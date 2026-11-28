@@ -134,3 +134,12 @@ owner runs that conformity review.
 ## Update (2026-11-26): Markdown in the long texts
 
 The Markdown bar (`markdown-bar.js`) and the Markdown renderer (`markdown.js`) are catalog components ([ADR-077](077-markdown-in-long-texts.md)).
+
+## 8. Addendum 2026-11-28: size and look belong to the component
+
+The rule of §6 (*modules, not one-offs*) covers the **size and look** of a control as well, for every contributor, people and automated
+tools alike. A shared control looks the same wherever it is used: a different size is a property of the component (a named option such
+as `Checkbox` `size: "md"`, used by every form row), never a selector at the place of use that restyles it (the case that led to this
+addendum: the *Required* box of a field was enlarged by a rule of the field rows while *Show on card* used the base size, so the same
+checkbox showed two sizes). A change that restyles a shared control at its place of use is sent back; the fix is a size or variant of the
+component.
