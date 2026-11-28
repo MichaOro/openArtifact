@@ -81,7 +81,7 @@ export class InspectorBlocks {
     const type = typeOf(node);
     const rename = type.renamable(node) ? { label: `${type.label} name`, onCommit: (name) => this.editor.renameNode(node, name) } : null;
     const { label, number } = nameParts(node);
-    const head = heading(rename ? displayName(node) : label, type.subtitle(node), rename, rename ? null : number);
+    const head = heading(rename ? displayName(node) : label, type.subtitle(node, this.model.nodes), rename, rename ? null : number);
     const glyph = type.constructor.icon;
     if (!glyph) return head;
     // the icon of the node's kind in its colour, as on the canvas

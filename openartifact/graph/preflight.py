@@ -97,6 +97,11 @@ def _named_strings(config: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
             yield str(key), text
 
 
+_NODE_BY_ID = re.compile(
+    r"\$\{node:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\."
+)
+
+
 def _label(node: Mapping[str, Any]) -> str:
     return str(node.get("label") or node.get("name") or "")
 
@@ -167,8 +172,18 @@ class _Checker:
                 self.by_key[node_key(str(node["name"]))].append(node)
         self.findings: list[Finding] = []
 
+    def readable(self, message: str) -> str:
+        """The message without an id: a reference written ``${node:<uuid>.field}`` reads ``${node:<name>.field}`` (the node's name; an id no
+        node has any more reads ``(deleted node)``), so the user never reads a uuid in a check result (ADR-082 addendum 3)."""
+
+        def name_of(match: re.Match[str]) -> str:
+            node = self.by_id.get(match[1])
+            return f"${{node:{_label(node) if node else '(deleted node)'}."
+
+        return _NODE_BY_ID.sub(name_of, message)
+
     def add(self, level: Level, code: str, node: Mapping[str, Any], message: str) -> None:
-        item = Finding(level, code, str(node["id"]), _label(node), message)
+        item = Finding(level, code, str(node["id"]), _label(node), self.readable(message))
         if item not in self.findings:
             self.findings.append(item)
 

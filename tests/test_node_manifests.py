@@ -486,3 +486,16 @@ def test_a_step_of_every_kind_carries_the_glyph_its_manifest_names() -> None:
     )
     assert step_icon("a_kind_from_the_future") is None
     assert NodeResultRead.model_construct(kind="postgres").icon == "database"
+
+
+def test_no_caption_template_writes_a_node_id_and_every_caption_of_a_card_is_made_from_the_shown_names() -> (
+    None
+):
+    """The line under a card's name shows the node's name where a setting holds a reference by id (ADR-082 addendum 3): the templates
+    themselves never contain an id form, and the canvas and the inspector hand the graph's nodes to the caption (the one conversion)."""
+    for made in manifest.read_all():
+        template = made.ui.caption.template if made.ui.caption else None
+        assert template is None or "${node:" not in template, made.kind
+    root = Path(__file__).resolve().parents[1] / "openartifact" / "static" / "js" / "editor"
+    assert "type.caption(node, this.nodes)" in (root / "canvas.js").read_text()
+    assert "type.subtitle(node, this.model.nodes)" in (root / "inspector.js").read_text()
