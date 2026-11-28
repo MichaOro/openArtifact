@@ -10,7 +10,7 @@ and puts them in ``data``: one object as the object itself, a list as ``{"items"
 bool}``, so that a later step (a loop) can take the list. The output is the same as JSON, or the text of a file or
 of a diff.
 
-Writing: every operation that changes something on GitHub names the switch of its group in :data:`WRITE_SWITCHES`;
+Writing: every operation that changes something on GitHub (also *Invite user*) names the switch of its group in :data:`WRITE_SWITCHES`;
 with the switch off the node fails before it sends anything. No operation merges or closes a pull request or
 deletes a branch: *Update pull request* sends only the title, the text and the base, *Edit issue* never the state
 (GitHub's issues are pull requests too, so a state there could close one).
@@ -94,9 +94,12 @@ WRITE_SWITCHES: dict[str, tuple[str, str]] = {
     "Create release": ("allow_releases", "Allow releases"),
     "Update release": ("allow_releases", "Allow releases"),
     "Delete release": ("allow_releases", "Allow releases"),
+    "Invite user": ("allow_invitations", "Allow invitations"),
 }
 _REVIEW_EVENTS = {"Comment": "COMMENT", "Approve": "APPROVE", "Request changes": "REQUEST_CHANGES"}
 _LOCK_REASONS = ("resolved", "off-topic", "too heated", "spam")
+#: The roles an invitation may give (GitHub's names); ``admin`` is left out: it could delete the repository.
+_PERMISSIONS = ("pull", "triage", "push", "maintain")
 _USER_AGENT = "OpenArtifact"
 
 
@@ -525,6 +528,18 @@ def _pull_request(
     return None
 
 
+def _invite_request(
+    base: str, config: Mapping[str, Any], view: RunView, operation: str
+) -> _Request | None:
+    if operation != "Invite user":
+        return None
+    invitee = _account(config, view)
+    permission = str(config.get("permission") or "pull")
+    if permission not in _PERMISSIONS:
+        raise GithubError(f"The permission is one of: {', '.join(_PERMISSIONS)}")
+    return "PUT", f"{base}/collaborators/{invitee}", *_json_body({"permission": permission})
+
+
 def _release_request(
     base: str, config: Mapping[str, Any], view: RunView, operation: str
 ) -> _Request | None:
@@ -601,6 +616,7 @@ def _request(
         _pull_request(base, config, view, operation, number),
         _release_request(base, config, view, operation),
         _file_request(base, config, view, operation, sha),
+        _invite_request(base, config, view, operation),
     ):
         if made is not None:
             return made
@@ -762,6 +778,31 @@ def _file_written(item: Any, operation: str) -> NodeResult:
     return NodeResult("pass", output=str(data["url"] or ""), data=data)
 
 
+def _invited(got: Exchange, config: Mapping[str, Any], view: RunView) -> NodeResult:
+    """201: an invitation was sent; 204: the account already had access (or, a member of the organization, was added)."""
+    invitee = _account(config, view)
+    permission = str(config.get("permission") or "pull")
+    if got.status == 204 or not got.text.strip():
+        data: dict[str, Any] = {
+            "id": None,
+            "invitee": invitee,
+            "permission": permission,
+            "invited": False,
+            "url": None,
+        }
+        return NodeResult("pass", output=f"{invitee} already has access", data=data)
+    item = _json(got, DATA_LIMIT_BYTES * 4)
+    item = item if isinstance(item, dict) else {}
+    data = {
+        "id": item.get("id"),
+        "invitee": _login(item.get("invitee")) or invitee,
+        "permission": item.get("permissions") or permission,
+        "invited": True,
+        "url": item.get("html_url"),
+    }
+    return NodeResult("pass", output=str(data["url"] or ""), data=data)
+
+
 #: How the answer of each reading operation (and of a write with an object back) becomes the result.
 _READ_RESULTS: dict[str, Callable[[Any], NodeResult]] = {
     "Get repository": lambda p: _object(p, _shape_repository),
@@ -804,6 +845,8 @@ def _result(
             output=f"#{number} locked",
             data={"number": number, "locked": True, "lock_reason": reason},
         )
+    if operation == "Invite user":
+        return _invited(got, config, view)
     if operation == "Delete release":  # 204, no body
         release = int(_whole(config, "release_id", "release ID", view))
         return NodeResult(

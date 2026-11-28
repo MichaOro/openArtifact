@@ -229,7 +229,9 @@ def test_the_github_dialog_pairs_resource_and_operation_and_draws_only_what_the_
     # Get repository needs only the repository: nothing about issues, files or comments
     for label in ("Number", "File path", "Comment", "State", "Limit"):
         expect(dialog.get_by_label(label, exact=True)).to_have_count(0)
-    # what is built can be chosen and carries no WIP mark (card #159 built all but Invite user)
+    # every operation is built: nothing is greyed or carries a WIP mark (card #159)
+    expect(dialog.locator("option[disabled]")).to_have_count(0)
+    expect(dialog.locator("option", has_text="WIP")).to_have_count(0)
     expect(resource.locator("option", has_text="Release")).to_be_enabled()
     expect(resource.locator("option", has_text="Release")).not_to_contain_text("WIP")
     expect(operation.locator("option", has_text="Get license")).to_be_enabled()
@@ -256,13 +258,15 @@ def test_the_github_dialog_pairs_resource_and_operation_and_draws_only_what_the_
     expect(dialog.get_by_label("Allow pull requests", exact=True)).not_to_be_checked()
     expect(dialog.get_by_label("Head branch", exact=True)).to_be_visible()
     expect(dialog.get_by_label("Allow comments", exact=True)).to_have_count(0)
-    # a User works on an account, not a repository; what is not built is greyed: "<name> | WIP", so it is spotted
+    # a User's list works on an account, not a repository; Invite user needs both, and its own switch
     resource.select_option("User")
     expect(operation).to_have_value("List user repositories")
     expect(dialog.get_by_label("Organization or user", exact=True)).to_be_visible()
     expect(dialog.get_by_label("Repository", exact=True)).to_have_count(0)
-    expect(operation.locator("option", has_text="Invite user")).to_be_disabled()
-    expect(operation.locator("option", has_text="Invite user")).to_have_text("Invite user | WIP")
+    operation.select_option("Invite user")
+    expect(dialog.get_by_label("Repository", exact=True)).to_be_visible()
+    expect(dialog.get_by_label("Organization or user", exact=True)).to_be_visible()
+    expect(dialog.get_by_label("Allow invitations", exact=True)).not_to_be_checked()
 
 
 def test_the_github_mcp_node_has_the_credential_first_and_no_resource_or_operation(

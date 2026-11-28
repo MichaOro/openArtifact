@@ -104,7 +104,8 @@ no approval step before a tool call. Model values are filled in after the refere
 by writing `${secret:...}`; the run's secret values are masked in tool answers before the model reads them.
 
 **GitHub and Postgres (ADR-041, ADR-103).** The *GitHub node* reads, and writes only what a switch of its group allows
-(*Allow comments*, *issues*, *pull requests*, *reviews*, *files*, *releases*, each off by default); it never merges or
+(*Allow comments*, *issues*, *pull requests*, *reviews*, *files*, *releases*, *invitations*, each off by default; an
+invitation gives at most *maintain*); it never merges or
 closes a pull request or deletes a branch. Give its token only the scopes the flow needs, best a fine-grained token on
 one repository. The *Postgres node* and *Postgres Tool* run one
 statement with the values as bound parameters, never as SQL text, and read-only by the database's own enforcement unless

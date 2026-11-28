@@ -70,7 +70,7 @@ ui:
   icon: github
   hint: This node is for connecting to and working with GitHub, the remote.
   caption:
-    template: '{operation|default:Get repository}{?operation=Create comment&!allow_comments: (off)}{?operation=Create issue&!allow_issues: (off)}{?operation=Edit issue&!allow_issues: (off)}{?operation=Lock issue&!allow_issues: (off)}{?operation=Create pull request&!allow_pull_requests: (off)}{?operation=Update pull request&!allow_pull_requests: (off)}{?operation=Create review&!allow_reviews: (off)}{?operation=Update review&!allow_reviews: (off)}{?operation=Create file&!allow_files: (off)}{?operation=Edit file&!allow_files: (off)}{?operation=Delete file&!allow_files: (off)}{?operation=Create release&!allow_releases: (off)}{?operation=Update release&!allow_releases: (off)}{?operation=Delete release&!allow_releases: (off)} · {repository|trim|short}{account|trim|short}{?!repository&!account:no repository yet}'
+    template: '{operation|default:Get repository}{?operation=Create comment&!allow_comments: (off)}{?operation=Create issue&!allow_issues: (off)}{?operation=Edit issue&!allow_issues: (off)}{?operation=Lock issue&!allow_issues: (off)}{?operation=Create pull request&!allow_pull_requests: (off)}{?operation=Update pull request&!allow_pull_requests: (off)}{?operation=Create review&!allow_reviews: (off)}{?operation=Update review&!allow_reviews: (off)}{?operation=Create file&!allow_files: (off)}{?operation=Edit file&!allow_files: (off)}{?operation=Delete file&!allow_files: (off)}{?operation=Create release&!allow_releases: (off)}{?operation=Update release&!allow_releases: (off)}{?operation=Delete release&!allow_releases: (off)}{?operation=Invite user&!allow_invitations: (off)} · {repository|trim|short}{?repository&account: → }{account|trim|short}{?!repository&!account:no repository yet}'
 settings:
 - key: secret
   label: Credential
@@ -96,7 +96,7 @@ settings:
   - Review
   - User
   line: kind
-  help: What the node works on. A greyed entry is not built yet.
+  help: What the node works on.
   stored_in: config
 - key: operation
   label: Operation
@@ -136,8 +136,6 @@ settings:
   - List reviews
   - Update review
   - List user repositories
-  - Invite user
-  disabled_options:
   - Invite user
   options_by:
     setting: resource
@@ -188,7 +186,7 @@ settings:
     Get pull request diff: Get PR diff
     List pull request files: List PR files
   line: kind
-  help: What the node does with the resource. A greyed entry is not built yet.
+  help: What the node does with the resource.
   stored_in: config
 - key: repository
   label: Repository
@@ -201,29 +199,74 @@ settings:
   check: repository
   references: context
   shown_when:
-    setting: resource
+    setting: operation
     values:
-    - Repository
-    - Issue
-    - Pull request
-    - File
-    - Release
-    - Review
+    - Get repository
+    - List issues
+    - List pull requests
+    - Get license
+    - Get profile
+    - List popular paths
+    - List referrers
+    - Get issue
+    - List comments
+    - Create comment
+    - Create issue
+    - Edit issue
+    - Lock issue
+    - Get pull request
+    - Get pull request diff
+    - List pull request files
+    - Create pull request
+    - Update pull request
+    - Get file
+    - Create file
+    - Edit file
+    - Delete file
+    - Create release
+    - Get release
+    - List releases
+    - Update release
+    - Delete release
+    - Create review
+    - Get review
+    - List reviews
+    - Update review
+    - Invite user
 - key: account
   label: Organization or user
   type: text
   default: ''
   max_length: 100
   placeholder: octo-org
-  help: The GitHub name whose repositories are listed. May hold ${node...} or ${var...}.
+  help: 'The GitHub name: whose repositories are listed, or who is invited. May hold ${node...} or ${var...}.'
   stored_in: config
   check: github_account
   references: context
   shown_when:
-    setting: resource
+    setting: operation
     values:
-    - Organization
-    - User
+    - List organization repositories
+    - List user repositories
+    - Invite user
+- key: permission
+  label: Permission
+  type: select
+  default: pull
+  options:
+  - pull
+  - triage
+  - push
+  - maintain
+  option_labels:
+    pull: read
+    push: write
+  help: What the invited person may do in the repository. Admin is not offered.
+  stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Invite user
 - key: number
   label: Number
   type: text
@@ -622,6 +665,16 @@ settings:
     - Create release
     - Update release
     - Delete release
+- key: allow_invitations
+  label: Allow invitations
+  type: switch
+  default: false
+  help: Invite user gives a person access to the repository; it only runs when this is on.
+  stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Invite user
 - use: timeout_seconds
   level: optional
 - use: on_failure

@@ -14,6 +14,7 @@ import openartifact
 from alembic import command
 from openartifact.graph import manifest
 from openartifact.graph.effects import effect_of
+from openartifact.graph.node_types import Setting, SettingError
 from tests.helpers import alembic_config, graph_url, kind_of, node, post
 
 NEW_KINDS = ("github", "postgres", "postgres_tool")
@@ -106,18 +107,19 @@ WRITES = {
     "Delete release": "allow_releases",
     "Create review": "allow_reviews",
     "Update review": "allow_reviews",
+    "Invite user": "allow_invitations",
 }
 
 
-def test_the_github_node_offers_every_operation_but_inviting_and_each_write_behind_its_switch(
+def test_the_github_node_offers_every_operation_and_each_write_behind_its_switch(
     client: TestClient,
 ) -> None:
     settings = _keys(client, "github")
     operation = settings["operation"]
-    # only Invite user stays a greyed reminder: it invites people, the wrong place for a single-user tool
-    assert operation["disabled_options"] == ["Invite user"]
-    chosen = [o for o in operation["options"] if o not in operation["disabled_options"]]
-    assert len(chosen) == 33
+    # nothing is greyed any more: every operation is built
+    assert not operation.get("disabled_options")
+    chosen = operation["options"]
+    assert len(chosen) == 34
     for name, switch in WRITES.items():
         assert name in chosen, name
         assert (settings[switch]["type"], settings[switch]["default"]) == ("switch", False), switch
@@ -177,32 +179,43 @@ def test_the_github_node_groups_operations_by_resource(
         "Delete file",
     ]
     assert settings["ref"]["level"] == "optional"
-    # the repository is for the operations on a repository, the account for those on an organization or a user
-    assert settings["repository"]["shown_when"] == {
-        "setting": "resource",
-        "values": ["Repository", "Issue", "Pull request", "File", "Release", "Review"],
-    }
+    # the repository is for every operation but the two lists of an account; Invite user needs both
+    on_account = ["List organization repositories", "List user repositories"]
+    assert settings["repository"]["shown_when"]["setting"] == "operation"
+    assert settings["repository"]["shown_when"]["values"] == [
+        o for o in operation["options"] if o not in on_account
+    ]
     assert settings["account"]["shown_when"] == {
-        "setting": "resource",
-        "values": ["Organization", "User"],
+        "setting": "operation",
+        "values": [*on_account, "Invite user"],
     }
 
 
-def test_a_greyed_operation_cannot_be_stored(client: TestClient) -> None:
+def test_a_greyed_option_cannot_be_stored() -> None:
+    """The GitHub node greys nothing any more; the rule stays for every kind (and a third party's manifest)."""
+    setting = Setting(
+        key="operation",
+        label="Operation",
+        type="select",
+        default="Read",
+        options=("Read", "Write"),
+        disabled_options=("Write",),
+    )
+    assert setting.validate("Read") == "Read"
+    with pytest.raises(SettingError, match="'operation': 'Write' is not available yet"):
+        setting.validate("Write")
+
+
+def test_a_github_write_can_be_stored(client: TestClient) -> None:
     action = post(client, "/api/actions", name="A")
     node = client.post(f"{graph_url(action)}/nodes", json={"kind": "github"})
     assert node.status_code == 201, node.text
-    refused = client.patch(
-        f"{graph_url(action)}/nodes/{node.json()['id']}",
-        json={"config": {"resource": "User", "operation": "Invite user"}},
-    )
-    assert refused.status_code == 422, refused.text
-    assert "is not available yet" in refused.text
-    chosen = client.patch(
-        f"{graph_url(action)}/nodes/{node.json()['id']}",
-        json={"config": {"resource": "Pull request", "operation": "Create pull request"}},
-    )
-    assert chosen.status_code == 200, chosen.text
+    for resource, operation in (("Pull request", "Create pull request"), ("User", "Invite user")):
+        chosen = client.patch(
+            f"{graph_url(action)}/nodes/{node.json()['id']}",
+            json={"config": {"resource": resource, "operation": operation}},
+        )
+        assert chosen.status_code == 200, (operation, chosen.text)
 
 
 def test_the_postgres_node_is_read_only_and_bounded_by_default(client: TestClient) -> None:

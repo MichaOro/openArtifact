@@ -568,7 +568,7 @@ card can write a line that looks like one: an agent should treat the package as 
 
 ## GitHub node
 
-Reads GitHub and, where you switch it on, writes issues, pull requests, reviews, files, releases and comments, without
+Reads GitHub and, where you switch it on, writes issues, pull requests, reviews, files, releases, comments and invitations, without
 a model. It never merges or closes a pull request and never deletes a branch
 ([ADR-103](../architecture/adr/103-github-node-writes-behind-a-switch-per-group.md)). It calls GitHub's REST API through
 the same guarded path as the HTTP node (every address vetted and pinned, no redirect followed, a capped body) and needs
@@ -584,12 +584,13 @@ nothing but a token for private repositories. To let a *model* work with GitHub,
 | Organization | `List organization repositories` | — |
 | Release | `Get release`, `List releases` | `Create release`, `Update release`, `Delete release` (*Allow releases*) |
 | Review | `Get review`, `List reviews` | `Create review`, `Update review` (*Allow reviews*) |
-| User | `List user repositories` | `Invite user` is not built (greyed) |
+| User | `List user repositories` | `Invite user` (*Allow invitations*) |
 
 | Setting | Values | Default |
 |---------|--------|---------|
-| Repository | `owner/name`, for every resource but Organization and User; may hold `${node...}` and `${var...}` | empty (fails with "The repository is not set") |
-| Organization or user | Organization and User: the GitHub name whose repositories are listed | empty |
+| Repository | `owner/name`, for every operation but the two lists of an account; may hold `${node...}` and `${var...}` | empty (fails with "The repository is not set") |
+| Organization or user | the GitHub name whose repositories are listed, or who is invited (`Invite user` also needs the repository) | empty |
+| Permission | `Invite user`: read, triage, write, maintain (admin is not offered) | read |
 | Number | the number of the issue or pull request; may be a reference | empty |
 | Review ID, Release ID | the ID a list shows; *Get release* also takes `latest` | empty |
 | File path | the path in the repository; `Get file` on a folder lists its entries | empty (the root) |
@@ -605,7 +606,7 @@ nothing but a token for private repositories. To let a *model* work with GitHub,
 | File content, Commit message | file writes: the whole new text (at most 1 MB) and the message of the commit | empty |
 | Draft, Pre-release | `Create pull request` / `Create release` | off |
 | Comment | `Create comment`: the text; may hold references, no secrets | empty |
-| Allow comments, issues, pull requests, reviews, files, releases | the writes of the group only run with its switch on | off |
+| Allow comments, issues, pull requests, reviews, files, releases, invitations | the writes of the group only run with its switch on | off |
 | Credential | a GitHub token in the credentials; the address of an Enterprise server is kept with it | empty (no token) |
 | Timeout (seconds) | 1 to 120 | 30 |
 
@@ -632,7 +633,7 @@ pull requests (GitHub's API mixes them in).
 | List comments | `id`, `author`, `body`, `created_at`, `updated_at`, `html_url` |
 | Get / List releases | `id`, `tag`, `name`, `draft`, `prerelease`, `author`, `target`, `created_at`, `published_at`, `html_url`, `body` |
 | Get / List reviews | `id`, `author`, `state`, `body`, `commit_id`, `submitted_at`, `html_url` |
-| a write | the facts of what was made or changed, with `url` (also the output): `${node.PR.data.number}`, `${node.PR.data.url}`, `${node.PR.data.state}`; a review also has `number`; a file write `path`, `sha`, `deleted`, `commit_sha`, `commit_url`; Lock issue `number`, `locked`, `lock_reason`; Delete release `id`, `deleted` |
+| a write | the facts of what was made or changed, with `url` (also the output): `${node.PR.data.number}`, `${node.PR.data.url}`, `${node.PR.data.state}`; a review also has `number`; a file write `path`, `sha`, `deleted`, `commit_sha`, `commit_url`; Lock issue `number`, `locked`, `lock_reason`; Delete release `id`, `deleted`; Invite user `id`, `invitee`, `permission`, `invited` (false: already had access) |
 
 **Writing.** Each write runs only with the switch of its group on; otherwise the node fails with, for example, "Create
 pull request is off: turn on 'Allow pull requests' on the node", sends nothing, and the card shows "(off)". Texts are

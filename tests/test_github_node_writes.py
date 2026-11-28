@@ -231,6 +231,7 @@ WRITE_CONFIGS: dict[str, dict[str, Any]] = {
     "Create release": {"tag": "v2.0.0"},
     "Update release": {"release_id": "5", "release_name": "Two"},
     "Delete release": {"release_id": "5"},
+    "Invite user": {"account": "newbie"},
 }
 
 
@@ -238,7 +239,8 @@ def test_every_write_the_node_offers_has_a_switch_and_a_case_here() -> None:
     settings = {s.key: s for s in NODE_TYPES[NodeKind.GITHUB].settings}
     options = list(settings["operation"].options or [])
     reading = (NODE_TYPES[NodeKind.GITHUB].effect or {})["reading"]
-    offered_writes = {o for o in options if o not in reading and o != "Invite user"}
+    assert not settings["operation"].disabled_options, "nothing is greyed: every operation is built"
+    offered_writes = {o for o in options if o not in reading}
     assert offered_writes == set(WRITE_SWITCHES) == set(WRITE_CONFIGS)
     for key, _ in WRITE_SWITCHES.values():
         assert settings[key].type == "switch" and settings[key].default is False, key
@@ -481,10 +483,8 @@ async def test_no_operation_merges_closes_or_deletes_a_branch(github: FakeGithub
         **ALL_ON,
     }
     for operation in settings["operation"].options or []:
-        if operation == "Invite user":
-            continue
         await _run(github, operation, **everything)
-    assert len(github.hits) >= 33
+    assert len(github.hits) >= 34
     for hit in github.hits:
         assert "/merge" not in hit.route and "/git/" not in hit.route, hit.route
         assert not (hit.method == "DELETE" and "/branches" in hit.route), hit.route
@@ -634,6 +634,52 @@ async def test_a_release_is_updated_with_what_is_set_and_deleted_by_its_id(
     assert deleted.data == {"id": 5, "deleted": True}
     latest = await _run(github, "Delete release", release_id="latest", allow_releases=True)
     assert latest.outcome == "fail" and "whole number" in (latest.reason or "")
+
+
+# ── inviting ─────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(("permission", "given"), [("pull", "read"), ("push", "write")])
+async def test_a_person_is_invited_with_a_permission(
+    github: FakeGithub, permission: str, given: str
+) -> None:
+    result = await _run(
+        github, "Invite user", account="newbie", permission=permission, allow_invitations=True
+    )
+    assert _sent(github) == [
+        ("PUT", "/repos/acme/tool/collaborators/newbie", {"permission": permission})
+    ]
+    assert result.data == {
+        "id": 31,
+        "invitee": "newbie",
+        "permission": given,
+        "invited": True,
+        "url": "https://github.example/acme/tool/invitations",
+    }
+    assert result.output == result.data["url"]
+
+
+async def test_someone_who_already_has_access_is_not_invited_again(github: FakeGithub) -> None:
+    result = await _run(github, "Invite user", account="octo", allow_invitations=True)
+    assert result.outcome == "pass" and result.output == "octo already has access"
+    assert result.data is not None and result.data["invited"] is False
+
+
+@pytest.mark.parametrize(
+    ("config", "message"),
+    [
+        ({"account": "newbie", "permission": "admin"}, "The permission is one of"),
+        ({"account": "newbie/../../x"}, "GitHub name"),
+        ({"account": ""}, "The organization or user is not set"),
+        ({"account": "newbie", "repository": ""}, "The repository is not set"),
+    ],
+)
+async def test_an_invitation_with_unusable_values_is_not_sent(
+    github: FakeGithub, config: dict[str, Any], message: str
+) -> None:
+    result = await _run(github, "Invite user", **config, allow_invitations=True)
+    assert result.outcome == "fail" and message in (result.reason or "")
+    assert github.hits == []
 
 
 # ── the dry run ──────────────────────────────────────────────────────

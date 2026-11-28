@@ -475,6 +475,26 @@ def _write(request: Request, rest: str) -> tuple[int, Any, dict[str, str]]:
         )
     if (method, rest) == ("DELETE", "/releases/5"):
         return 204, None, {}
+    if (method, rest) == ("PUT", "/collaborators/newbie"):
+        invitation = {
+            "id": 31,
+            "node_id": "RI_31",
+            "repository": REPO,
+            "invitee": {**USER, "login": "newbie"},
+            "inviter": USER,
+            "permissions": {
+                "pull": "read",
+                "triage": "triage",
+                "push": "write",
+                "maintain": "maintain",
+            }[sent["permission"]],
+            "created_at": "2026-11-08T10:00:00Z",
+            "url": "https://api.example/invitations/31",
+            "html_url": "https://github.example/acme/tool/invitations",
+        }
+        return 201, invitation, {}
+    if (method, rest) == ("PUT", "/collaborators/octo"):
+        return 204, None, {}  # already a collaborator
     if rest.startswith("/contents/"):
         path = rest.removeprefix("/contents/")
         exists = path == "docs/README.md"

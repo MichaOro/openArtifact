@@ -2278,7 +2278,7 @@
      "User"
     ],
     "line": "kind",
-    "help": "What the node works on. A greyed entry is not built yet.",
+    "help": "What the node works on.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -2331,9 +2331,6 @@
      "Get pull request diff": "Get PR diff",
      "List pull request files": "List PR files"
     },
-    "disabled_options": [
-     "Invite user"
-    ],
     "options_by": {
      "setting": "resource",
      "map": {
@@ -2390,7 +2387,7 @@
      }
     },
     "line": "kind",
-    "help": "What the node does with the resource. A greyed entry is not built yet.",
+    "help": "What the node does with the resource.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -2404,14 +2401,40 @@
     "default": "",
     "stored_in": "config",
     "shown_when": {
-     "setting": "resource",
+     "setting": "operation",
      "values": [
-      "Repository",
-      "Issue",
-      "Pull request",
-      "File",
-      "Release",
-      "Review"
+      "Get repository",
+      "List issues",
+      "List pull requests",
+      "Get license",
+      "Get profile",
+      "List popular paths",
+      "List referrers",
+      "Get issue",
+      "List comments",
+      "Create comment",
+      "Create issue",
+      "Edit issue",
+      "Lock issue",
+      "Get pull request",
+      "Get pull request diff",
+      "List pull request files",
+      "Create pull request",
+      "Update pull request",
+      "Get file",
+      "Create file",
+      "Edit file",
+      "Delete file",
+      "Create release",
+      "Get release",
+      "List releases",
+      "Update release",
+      "Delete release",
+      "Create review",
+      "Get review",
+      "List reviews",
+      "Update review",
+      "Invite user"
      ]
     },
     "max_length": 200,
@@ -2431,16 +2454,46 @@
     "default": "",
     "stored_in": "config",
     "shown_when": {
-     "setting": "resource",
+     "setting": "operation",
      "values": [
-      "Organization",
-      "User"
+      "List organization repositories",
+      "List user repositories",
+      "Invite user"
      ]
     },
     "max_length": 100,
     "placeholder": "octo-org",
-    "help": "The GitHub name whose repositories are listed. May hold ${node...} or ${var...}.",
+    "help": "The GitHub name: whose repositories are listed, or who is invited. May hold ${node...} or ${var...}.",
     "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "permission",
+    "label": "Permission",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "pull",
+    "stored_in": "config",
+    "options": [
+     "pull",
+     "triage",
+     "push",
+     "maintain"
+    ],
+    "option_labels": {
+     "pull": "read",
+     "push": "write"
+    },
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Invite user"
+     ]
+    },
+    "help": "What the invited person may do in the repository. Admin is not offered.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -3071,6 +3124,25 @@
     "inherits": null
    },
    {
+    "key": "allow_invitations",
+    "label": "Allow invitations",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Invite user"
+     ]
+    },
+    "help": "Invite user gives a person access to the repository; it only runs when this is on.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
     "key": "timeout_seconds",
     "label": "Timeout (seconds)",
     "type": "integer",
@@ -3150,7 +3222,7 @@
    "icon": "github",
    "color": "github",
    "caption": {
-    "template": "{operation|default:Get repository}{?operation=Create comment&!allow_comments: (off)}{?operation=Create issue&!allow_issues: (off)}{?operation=Edit issue&!allow_issues: (off)}{?operation=Lock issue&!allow_issues: (off)}{?operation=Create pull request&!allow_pull_requests: (off)}{?operation=Update pull request&!allow_pull_requests: (off)}{?operation=Create review&!allow_reviews: (off)}{?operation=Update review&!allow_reviews: (off)}{?operation=Create file&!allow_files: (off)}{?operation=Edit file&!allow_files: (off)}{?operation=Delete file&!allow_files: (off)}{?operation=Create release&!allow_releases: (off)}{?operation=Update release&!allow_releases: (off)}{?operation=Delete release&!allow_releases: (off)} · {repository|trim|short}{account|trim|short}{?!repository&!account:no repository yet}"
+    "template": "{operation|default:Get repository}{?operation=Create comment&!allow_comments: (off)}{?operation=Create issue&!allow_issues: (off)}{?operation=Edit issue&!allow_issues: (off)}{?operation=Lock issue&!allow_issues: (off)}{?operation=Create pull request&!allow_pull_requests: (off)}{?operation=Update pull request&!allow_pull_requests: (off)}{?operation=Create review&!allow_reviews: (off)}{?operation=Update review&!allow_reviews: (off)}{?operation=Create file&!allow_files: (off)}{?operation=Edit file&!allow_files: (off)}{?operation=Delete file&!allow_files: (off)}{?operation=Create release&!allow_releases: (off)}{?operation=Update release&!allow_releases: (off)}{?operation=Delete release&!allow_releases: (off)}{?operation=Invite user&!allow_invitations: (off)} · {repository|trim|short}{?repository&account: → }{account|trim|short}{?!repository&!account:no repository yet}"
    },
    "hint": "This node is for connecting to and working with GitHub, the remote."
   }

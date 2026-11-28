@@ -90,4 +90,7 @@ test("the GitHub card says (off) for a write whose switch is off, and names the 
   assert.equal(renderCaption(template, node({ operation: "Get license", repository: "acme/tool" })), "Get license · acme/tool");
   assert.equal(renderCaption(template, node({ operation: "List user repositories", account: "octo" })), "List user repositories · octo");
   assert.equal(renderCaption(template, node({})), "Get repository · no repository yet");
+  const invite = { operation: "Invite user", repository: "acme/tool", account: "newbie" };
+  assert.equal(renderCaption(template, node(invite)), "Invite user (off) · acme/tool → newbie");
+  assert.equal(renderCaption(template, node({ ...invite, allow_invitations: true })), "Invite user · acme/tool → newbie");
 });
