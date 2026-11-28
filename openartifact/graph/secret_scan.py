@@ -1,8 +1,9 @@
-"""Does a text of a node look like a secret written in plain text? (ADR-101, a warning of the publish check of ADR-082.)
+"""Does a text of a node look like a secret written in plain text? (ADR-101; the token shapes are errors, the heuristics warnings: ADR-102.)
 
 A secret belongs in the credential store and a node refers to it (``${secret:NAME}``); a token typed into a node would be
 published with the version, shown in the editor and kept in every copy. This module only *recognises* the usual shapes; the
-publish check turns what it finds into a warning the owner may confirm.
+publish check turns a token shape into an error and a heuristic finding into a warning the owner may confirm; a setting that holds a token
+shape is not even saved (ADR-102).
 
 Pure, no I/O. :func:`scan` returns the **kinds** it recognised (``"a GitHub token"``), never the text it found, so no message built
 from it can repeat a secret.
@@ -62,12 +63,46 @@ def is_placeholder(value: str) -> bool:
     return any(word in text for word in _PLACEHOLDER_WORDS)
 
 
+def shapes(text: str) -> list[str]:
+    """The kinds of the well-known token shapes (GitHub, sk-…, AWS, Slack, Google, a private key block) in ``text``: the HIGH-CONFIDENCE
+    findings. They are errors of the publish check and refused when a setting is saved (ADR-102); they can be recognised in any text."""
+    text = _REFERENCE.sub(" ", text)
+    found: list[tuple[int, str]] = []
+    for pattern, kind in _SHAPES:
+        for match in pattern.finditer(text):
+            if not is_placeholder(match.group(0)):
+                found.append((match.start(), kind))
+    return _kinds(found)
+
+
+def assigned(text: str) -> list[str]:
+    """The kinds of the HEURISTIC findings: ``Authorization: Bearer <token>`` and ``password=``/``api_key=``/``token=``-style assignments
+    with a value of 8 or more characters that is no reference or placeholder. Only a warning of the publish check (the owner confirms):
+    a script may have such a line for good reasons, and only places where that line is configuration (HTTP, code) are looked at."""
+    text = _REFERENCE.sub(" ", text)
+    found: list[tuple[int, str]] = []
+    for match in _BEARER.finditer(text):
+        if not is_placeholder(match.group(1)):
+            found.append((match.start(), "a bearer token"))
+    for match in _ASSIGNED.finditer(text):
+        if not is_placeholder(match.group(2)):
+            found.append((match.start(), f"a value assigned to '{match.group(1).lower()}'"))
+    return _kinds(found)
+
+
+def _kinds(found: list[tuple[int, str]]) -> list[str]:
+    kinds: list[str] = []
+    for _, kind in sorted(found):
+        if kind not in kinds:
+            kinds.append(kind)
+    return kinds
+
+
 def scan(text: str, *, assignments: bool = False) -> list[str]:
     """The kinds of secret that ``text`` looks like it holds, in order of appearance, without repeats; empty for a clean text.
 
-    The token shapes are recognised everywhere. ``assignments`` also looks for ``Authorization: Bearer <token>`` and
-    ``password=``/``api_key=``/``token=``-style assignments with a value of 8 or more characters that is no reference or placeholder:
-    that is for places where such a line is configuration (HTTP headers, url, body, scripts), not for free prose such as a prompt.
+    The token shapes (:func:`shapes`) are recognised everywhere. ``assignments`` also looks for the heuristics (:func:`assigned`), for
+    places where such a line is configuration (HTTP headers, url, body, scripts), not for free prose such as a prompt.
     """
     text = _REFERENCE.sub(" ", text)
     found: list[tuple[int, str]] = []
@@ -82,8 +117,4 @@ def scan(text: str, *, assignments: bool = False) -> list[str]:
         for match in _ASSIGNED.finditer(text):
             if not is_placeholder(match.group(2)):
                 found.append((match.start(), f"a value assigned to '{match.group(1).lower()}'"))
-    kinds: list[str] = []
-    for _, kind in sorted(found):
-        if kind not in kinds:
-            kinds.append(kind)
-    return kinds
+    return _kinds(found)

@@ -28,6 +28,7 @@ from openartifact.graph.manifest import (
     menu_groups,
     read_all,
 )
+from openartifact.graph.secret_scan import shapes as token_shapes
 from openartifact.graph.validators import (
     VALIDATORS,
     SettingError,
@@ -343,15 +344,19 @@ class Setting:
                 raise SettingError(str(error)) from error
         if self.type == "fields":
             try:
-                return field_schema.normalise(
+                fields = field_schema.normalise(
                     value,
                     self.field_extra,
                     field_schema.RESERVED_NAMES.get(self.field_reserved or "", ()),
                 )
             except ValueError as error:
                 raise SettingError(str(error)) from error
+            refuse_token(self.label, *_texts_of(fields))
+            return fields
         if self.type == "mapping":
-            return self._mapping(value)
+            mapped = self._mapping(value)
+            refuse_token(self.label, *mapped.values())
+            return mapped
         if self.type == "size":
             low, high = self.minimum or 0, self.maximum
             if not _whole(value) or value < low or (high is not None and value > high):
@@ -376,9 +381,33 @@ class Setting:
             raise SettingError(f"'{self.key}' is too long")
         if self.type == "text" and ("\n" in value or "\r" in value):
             raise SettingError(f"'{self.key}' is a single line")
+        refuse_token(self.label, value)
         if self.check is not None:
             self.check(value)
         return value
+
+
+def refuse_token(label: str, *texts: str) -> None:
+    """A setting never holds a secret written in plain text (ADR-102): a text with the shape of a known token (GitHub, sk-…, AWS, Slack,
+    Google, a private key) is refused when it is saved, so it cannot even be in a draft. The message names the setting and the kind,
+    never the text; the way out is the credential store (``${secret:NAME}`` or a credential field)."""
+    for text in texts:
+        for kind in token_shapes(text):
+            raise SettingError(
+                f"'{label}' looks like {kind} written in plain text: keep it in the credential store (Settings, Credentials) "
+                "and refer to it with ${secret:NAME} or a credential field"
+            )
+
+
+def _texts_of(value: Any) -> list[str]:
+    """Every text in a setting value, however deep (the default of an input, the value of an output)."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [t for item in value.values() for t in _texts_of(item)]
+    if isinstance(value, list | tuple):
+        return [t for item in value for t in _texts_of(item)]
+    return []
 
 
 def _whole(value: Any) -> bool:

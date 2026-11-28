@@ -415,13 +415,23 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
     ) -> PublishedGraph:
         """Publish the draft as a new version; executions that start from now on use it. 409 when the draft equals the published
         version (nothing new to publish), and 409 with ``findings`` when the check (``GET .../check``) found something and the body
-        does not say ``{"acknowledge": true}``: the caller has seen the findings and publishes anyway (ADR-082)."""
+        does not say ``{"acknowledge": true}``: the caller has seen the findings and publishes anyway (ADR-082). A secret written in plain text
+        is no such finding: 409 ``secret_in_plaintext``, also with ``acknowledge`` (ADR-102)."""
         graph = await _graph(GraphRepository(session), graph_id)
-        if not (body and body.acknowledge) and await publishing.would_change(session, graph):
+        if await publishing.would_change(session, graph):
             found = await preflight.check(
                 session, graph.id, await request.app.state.secret_store.plain_values()
             )
-            if found:
+            blocked = [f for f in found if f.blocking]
+            if blocked:  # a secret in plain text is never published, whatever the caller acknowledges (ADR-102)
+                raise ArtifactError(
+                    409,
+                    f"{len(blocked)} secret(s) are written in plain text in the draft: use a stored credential "
+                    "(${secret:NAME} or the credential field of the node) and publish again",
+                    code="secret_in_plaintext",
+                    extra={"findings": [f.as_dict() for f in found]},
+                )
+            if found and not (body and body.acknowledge):
                 raise ArtifactError(
                     409,
                     f"The check found {len(found)} thing(s) to look at before publishing; "

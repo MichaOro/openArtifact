@@ -107,7 +107,11 @@ model for anything new.
   settings. See `engine/http_runner.py`.
 - Secrets are referenced by name in the node, resolved at run time by the executor and never stored in a
   snapshot, a log line, an event or a result. Everything the node returns passes through masking.
-  See [Credentials](credentials.md).
+  See [Credentials](credentials.md). **A setting that takes a secret is a credential field** (`type: credential`) or
+  takes only the name of a stored secret (check `secret_name` / `secret_names`); a free text field is never where a
+  token is typed. `tests/test_secret_fields_inventory.py` walks every manifest and fails for a setting whose key or label
+  says secret, token, password, api key, key or credential that is neither, and for a text setting that does not refuse a
+  token shape ([ADR-102](../architecture/adr/102-secrets-only-through-credentials.md)).
 - Everything the node returns is untrusted text that ends up in the history and in agents' prompts: it is
   rendered with `textContent`, never as HTML.
 - A new node that needs the API token or a secret key must state so in its `help` text and refuse to run

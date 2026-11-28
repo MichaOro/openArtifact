@@ -17,7 +17,7 @@
 import { icon } from "../components/icons.js";
 import { t } from "../i18n.js";
 import { checkGraph, discardGraphDraft, publishGraph } from "./api.js";
-import { findingsConfirm } from "./findings.js";
+import { findingsConfirm, hasBlocking } from "./findings.js";
 import { publicationOffer, publicationOf } from "./versions-model.js";
 import { editorChip } from "./versions-tab.js";
 
@@ -198,6 +198,10 @@ export class PublicationControl {
     await this.#run(async () => {
       const found = this.calls.check && this.confirmFindings ? await this.calls.check() : null;
       if (found?.findings?.length) {
+        if (hasBlocking(found.findings)) {
+          await this.confirmFindings(findingsConfirm(found.findings)); // a notice only: a secret in plain text is never published (ADR-102)
+          return CANCELLED;
+        }
         if (!(await this.confirmFindings(findingsConfirm(found.findings)))) return CANCELLED; // back to editing: nothing is published
         return this.calls.publish(true);
       }

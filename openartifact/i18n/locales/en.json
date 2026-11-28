@@ -1619,6 +1619,8 @@
  "graph_versions.findings_title": "Publish with findings?",
  "graph_versions.findings_message": "The check found {errors} error(s) and {warnings} warning(s) in the draft. An error cannot work and fails a run where it is; a warning may not work. Publish anyway, or cancel and keep editing?",
  "graph_versions.publish_anyway": "Publish anyway",
+ "graph_versions.blocked_title": "A secret is written in plain text",
+ "graph_versions.blocked_message": "{count} secret(s) are written in plain text in the draft, so it cannot be published. Keep them in the credential store (Settings, Credentials) and refer to them with ${secret:NAME} or the credential field of the node, then publish again.",
  "graph_versions.finding_error": "Error",
  "graph_versions.finding_warning": "Warning",
  "editor.reference_completion.an_input": "An input of this graph",

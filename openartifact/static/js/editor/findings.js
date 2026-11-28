@@ -20,6 +20,7 @@ export function findingItems(findings) {
  * @param {{level: string, node_name: string, message: string}[]} findings
  */
 export function findingsConfirm(findings) {
+  if (findings.some((f) => f.blocking)) return findingsBlocked(findings);
   const errors = findings.filter((f) => f.level === "error").length;
   const warnings = findings.length - errors;
   return {
@@ -28,5 +29,21 @@ export function findingsConfirm(findings) {
     items: findingItems(findings),
     confirmLabel: t("graph_versions.publish_anyway"),
     tone: errors ? "danger" : "primary",
+  };
+}
+
+/** True when a finding stops the publication for good (a secret in plain text, ADR-102): the window only lists what has to change. */
+export const hasBlocking = (findings) => findings.some((f) => f.blocking === true);
+
+/** The notice for findings that block: nothing to confirm, the way out is the credential store. */
+export function findingsBlocked(findings) {
+  const blocking = findings.filter((f) => f.blocking).length;
+  return {
+    title: t("graph_versions.blocked_title"),
+    message: t("graph_versions.blocked_message", { count: blocking }),
+    items: findingItems(findings),
+    confirmLabel: t("graph_versions.publish_anyway"),
+    tone: "danger",
+    blocked: true,
   };
 }

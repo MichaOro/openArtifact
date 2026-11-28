@@ -2338,6 +2338,8 @@
  "graph_versions.findings_title": "Mit Befunden veröffentlichen?",
  "graph_versions.findings_message": "Die Prüfung hat {errors} Fehler und {warnings} Warnung(en) im Entwurf gefunden. Ein Fehler kann nicht funktionieren und lässt einen Lauf dort scheitern; eine Warnung funktioniert vielleicht nicht. Trotzdem veröffentlichen oder abbrechen und weiter bearbeiten?",
  "graph_versions.publish_anyway": "Trotzdem veröffentlichen",
+ "graph_versions.blocked_title": "Ein Geheimnis steht im Klartext",
+ "graph_versions.blocked_message": "{count} Geheimnis(se) stehen im Entwurf im Klartext, deshalb kann er nicht veröffentlicht werden. Lege sie im Zugangsdaten-Speicher ab (Einstellungen, Zugangsdaten) und verweise mit ${secret:NAME} oder dem Zugangsfeld des Knotens darauf, dann veröffentliche erneut.",
  "graph_versions.finding_error": "Fehler",
  "graph_versions.finding_warning": "Warnung",
  "editor.reference_completion.an_input": "Ein Input dieses Graphen",
