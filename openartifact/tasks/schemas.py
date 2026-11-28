@@ -89,15 +89,40 @@ class TaskUpdate(BaseModel):
     action_id: str | None = None
     #: Field values to set; the others stay (``null`` as a value clears one: it reads as the default).
     fields: dict[str, Any] | None = None
+    #: Labels to put on the card (by name or id) on top of the ones it has (ADR-110); not together with ``labels``.
+    labels_add: list[str] | None = None
+    #: Labels to take off the card (by name or id; one it does not carry is no error); not together with ``labels``, and no label may be in both lists.
+    labels_remove: list[str] | None = None
+    #: ``true``: archive the card after the other changes, in the same transaction (ADR-110). A card a run works on is archived when that run
+    #: ends, if the run itself asks. ``false`` is no change: an archived card is taken out with ``unarchive``.
+    archive: bool | None = None
 
     @model_validator(mode="after")
     def _check_fields(self) -> TaskUpdate:
         sent = self.model_fields_set
         if not sent:
             raise ValueError("At least one field to change is required")
-        for name in ("title", "status", "state", "labels", "fields", "pinned"):
+        for name in (
+            "title",
+            "status",
+            "state",
+            "labels",
+            "fields",
+            "pinned",
+            "labels_add",
+            "labels_remove",
+            "archive",
+        ):
             if name in sent and getattr(self, name) is None:
                 raise ValueError(f"{name} must not be null")
+        if "labels" in sent and sent & {"labels_add", "labels_remove"}:
+            raise ValueError(
+                "Give either labels (the whole set) or labels_add/labels_remove, not both"
+            )
+        if self.archive is False:
+            raise ValueError(
+                "archive can only be true; take a card out of the archive with unarchive"
+            )
         return self
 
 

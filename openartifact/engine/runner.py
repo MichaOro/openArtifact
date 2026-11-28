@@ -17,7 +17,7 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import Awaitable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
@@ -333,6 +333,13 @@ class RunEngine:
         self.guard_settings = guards or GuardSettings()
         #: The guard monitor of every execution that runs, by execution id (heartbeats, previews).
         self.monitors: dict[str, tuple[str, Monitor]] = {}
+        #: What a run asked to be done to its own card when it ends (ADR-110), by task id: ``(execution id, "archive" | "delete", who
+        #: asked)``. Kept in memory: a restart interrupts the run, and the card stays as it was.
+        self._end_actions: dict[str, tuple[str, str, Any]] = {}
+        #: The cards whose run is being stopped by hand: :meth:`stop` does their end action after the run is closed, not the run's own ending.
+        self._stopping: set[str] = set()
+        #: Does an end action (``(task id, action, who asked)``); the artifact service sets it, the engine does not know how to archive or delete.
+        self.on_run_end: Callable[[str, str, Any], Awaitable[None]] | None = None
 
     # ── reading ───────────────────────────────────────────────────────
 
@@ -852,27 +859,63 @@ class RunEngine:
     async def stop(self, task_id: str, note: str = "stopped") -> RunRead:
         """Stop a running artifact; it stays at its stage and action and can be started again.
 
-        ``note`` is what the run and its execution say about the end (the emergency stop gives its own).
+        ``note`` is what the run and its execution say about the end (the emergency stop gives its own). What the run asked to be done to its
+        card at its end (ADR-110) is done after the run is closed.
         """
         if task_id in self._starting:
             raise ArtifactError(409, "The artifact is just being started")
-        job = self._jobs.pop(task_id, None)
-        if job is not None:
-            job.cancel()
-            await asyncio.gather(job, return_exceptions=True)
-        async with self._session() as session:
-            run = await self._run_of(session, task_id)
-            if run is None or run.status != RunStatus.RUNNING:
-                raise ArtifactError(409, "The artifact is not being processed")
-            run.status = RunStatus.STOPPED
-            run.note = note
-            await self._pause_running_stages(session, run.id)
-            changes = await self._close_execution(session, run)
-            await session.commit()
-            result = await self.read(session, run)
+        self._stopping.add(task_id)
+        try:
+            job = self._jobs.pop(task_id, None)
+            if job is not None:
+                job.cancel()
+                await asyncio.gather(job, return_exceptions=True)
+            async with self._session() as session:
+                run = await self._run_of(session, task_id)
+                if run is None or run.status != RunStatus.RUNNING:
+                    raise ArtifactError(409, "The artifact is not being processed")
+                run.status = RunStatus.STOPPED
+                run.note = note
+                execution_id = run.execution_id
+                await self._pause_running_stages(session, run.id)
+                changes = await self._close_execution(session, run)
+                await session.commit()
+                result = await self.read(session, run)
+        finally:
+            self._stopping.discard(task_id)
         self._bus.publish("run.updated", result.model_dump(mode="json"))
         self.history.publish(changes)
+        if execution_id is not None:
+            await self._apply_end(task_id, execution_id)
         return result
+
+    # ── what a run does to its own card at its end (ADR-110) ────────────
+
+    def defer_to_end(self, task_id: str, execution_id: str, action: str, actor: Any = None) -> None:
+        """Remember that the run ``execution_id`` asked (as ``actor``) to archive or delete its own card when it ends; a delete wins over an
+        archive."""
+        found = self._end_actions.get(task_id)
+        if found is not None and found[0] == execution_id and found[1] == "delete":
+            return
+        self._end_actions[task_id] = (execution_id, action, actor)
+
+    def deferred(self, task_id: str) -> str | None:
+        """``"archive"`` or ``"delete"`` when the run that works on the card asked for it at its end, else ``None``."""
+        found = self._end_actions.get(task_id)
+        return found[1] if found else None
+
+    async def _apply_end(self, task_id: str, execution_id: str) -> None:
+        """Do the end action of the run ``execution_id`` (if it asked for one); a failure is logged, the run is over either way."""
+        found = self._end_actions.get(task_id)
+        if found is None or found[0] != execution_id:
+            return
+        del self._end_actions[task_id]
+        if self.on_run_end is None:
+            return
+        try:
+            await self.on_run_end(task_id, found[1], found[2])
+        except Exception:
+            logger.exception("The end action %s of artifact %s failed", found[1], task_id)
 
     # ── the emergency stop (ADR-076) ─────────────────────────────────────
 
@@ -1263,6 +1306,8 @@ class RunEngine:
             self.monitors.pop(execution_id, None)
             # a stopped run must not remove the bookkeeping of the run that replaced it
             self._release(task_id)
+            if task_id not in self._stopping:  # stop() does it after it has closed the run
+                await self._apply_end(task_id, execution_id)
 
     async def _walk(
         self,
