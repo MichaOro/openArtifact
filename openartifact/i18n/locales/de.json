@@ -1762,6 +1762,8 @@
  "tasks.main.moved_to_position": "{title} an Position {position} verschoben",
  "tasks.main.no_parent": "Kein übergeordnetes Artefakt",
  "tasks.main.parent": "Übergeordnet",
+ "tasks.main.parent_search": "Nach Nummer oder Titel suchen",
+ "tasks.main.parent_search_empty": "Keine Karte gefunden",
  "tasks.main.parent_change_failed": "Das Übergeordnete von „{title}“ konnte nicht geändert werden: {why}",
  "tasks.main.please_try_again": "bitte versuche es erneut.",
  "tasks.main.sub_artifacts.one": "Sein {count} Unterartefakt verliert das Übergeordnete, wird aber nicht gelöscht.",

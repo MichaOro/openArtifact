@@ -1138,6 +1138,8 @@
  "tasks.main.moved_to_position": "{title} moved to position {position}",
  "tasks.main.no_parent": "No parent",
  "tasks.main.parent": "Parent",
+ "tasks.main.parent_search": "Search by number or title",
+ "tasks.main.parent_search_empty": "No cards found",
  "tasks.main.parent_change_failed": "Could not change the parent of \"{title}\": {why}",
  "tasks.main.please_try_again": "please try again.",
  "tasks.main.sub_artifacts.one": "Its {count} sub-artifact will lose their parent but are not deleted.",

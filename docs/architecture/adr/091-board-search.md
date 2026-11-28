@@ -27,3 +27,15 @@ The board had no search: with a few hundred cards the owner could not find *Zusa
 
 - The board search and `search_artifacts` differ on purpose: the board finds by title and number, the MCP tool also reads the body.
 - A card hidden by the query is still in the data (references with `#` offer it, a rule acts on it).
+
+## 4. Addendum 2026-11-28: the parent picker searches the same way
+
+The list of possible parents of a card (the *Parent* field in the rail of the artifact window) has a **search row** at the top, because with a few hundred
+cards nobody finds a parent by scrolling. It uses the matching of the board search (`board-search-model.js`, §2: the number with or without `#` and the
+words of the title, case and accents ignored, never the body): one matcher, no second copy. The shared list picker (`components/lane-picker.js`) takes an
+optional `search` (placeholder, empty text, parse, match) and keeps the caption and the field at the top while the rows scroll; the choices and the
+filter of this list are the pure `tasks/parent-picker-model.js`. *No parent* is `sticky` (a query never hides it), the card itself and its descendants are
+not offered (as before), and a query without a match says *No cards found*. The field has the focus when the list opens; Enter takes the only match,
+ArrowDown moves into the list and ArrowUp back to the field; Escape clears the text first and closes the list on the second press, never the window around it.
+The other pickers (lane, pipeline, stage, action) have no search row: their lists are short.
+
