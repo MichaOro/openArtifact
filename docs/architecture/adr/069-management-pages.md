@@ -194,14 +194,21 @@ The page size now comes from the room of the list (`components/management-page.j
 - **Row height stays constant** so the page size, which measures the first row (§12), stays right: the title is one line (the whole title in its tooltip); on a
   screen narrower than 40 rem it may take two lines and every row has room for two.
 
-## 14. Addendum (2026-11-28): the pager is a glass bar, not a tint of the page colour
+## 14. Addendum (2026-11-28): the pager has no background
 
-- **The error.** The pager (`.mg__pager`) sticks to the lower edge of the area and was filled with `--color-background` at 92 %. The page is not that
+- **The error.** The pager (`.mg__pager`) stuck to the lower edge of the area and was filled with `--color-background` at 92 %. The page is not that
   colour: it is an atmospheric gradient on `body::before`, and `--color-background` is only its darkest (dark theme) or flattest (light theme) point. Measured
   at the right end of the strip in the dark theme: the page behind it is rgb(37, 25, 71), the strip rgb(9, 6, 28), a dark band; in the light theme the
   difference is one level, so it shows only where the gradient glows.
-- **The rule.** A bar that sticks over scrolling content takes the glass of the header and the sidebar: the token `--surface-bar` (= `--surface-glass`) with
-  `blur(var(--blur-glass))` and a hairline `--glass-border` at its edge, so it reads as a bar on purpose. The flat page colour is never a fill of a sticky bar.
-  Insets (fields, code blocks, tracks) may darken a surface with `color-mix(--color-background ...)` because they have their own border and sit on a card, not on
-  the page.
-- `tests/e2e/test_management_pager.py` guards it: the strip's background has the same colour as the glass of the header, in both themes.
+- **First answer, replaced.** A glass fill (`--surface-bar`, the glass of the header) was tried the same day. It was still a tint against the gradient, only
+  shifted: any fill on that bar differs from what is behind it. The token is removed.
+- **Decision (owner).** The pager bar has **no background**: transparent, no blur, no edge line. It always shows the gradient.
+- **Consequence and how overlap is avoided.** Without a fill nothing may run under the bar, so it no longer sticks: it follows the list, below the last
+  row, so no card is ever drawn behind its text. This is the smaller, robust choice (no padding arithmetic, no second layer). Addendum 12 keeps the page
+  size fitting the room, so the page normally fits and "Next" is in view; only a larger "Per page" than the room scrolls, and then the pager is at the end
+  of the list.
+- **The rule.** A bar that lies over the page gets no fill; a sticky bar is allowed only where it sits on a surface that has glass and then takes
+  `--surface-glass`. Insets (fields, code blocks, tracks) may darken a surface with `color-mix(--color-background ...)` because they have their own border
+  and sit on a card, not on the page.
+- `tests/e2e/test_management_pager.py` guards it: the computed background is transparent, there is no backdrop filter, in both themes, and the last
+  row of cards is not covered by the pager at the bottom scroll position.
