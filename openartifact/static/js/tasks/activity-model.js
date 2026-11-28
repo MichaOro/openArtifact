@@ -66,6 +66,15 @@ export function scopeOf(d) {
   return d.scope_name ?? "?";
 }
 
+/** The sentence of a change of the labels of a card (ADR-098): what was put on and what was taken off, by name. */
+function labelsSentence(d) {
+  const added = d.added ?? [];
+  const removed = d.removed ?? [];
+  const on = added.length ? plural("tasks.activity.labels_added", added.length, { labels: added.map(quote).join(", ") }) : "";
+  const off = removed.length ? plural("tasks.activity.labels_removed", removed.length, { labels: removed.map(quote).join(", ") }) : "";
+  return on && off ? t("tasks.activity.labels_both", { added: on, removed: off }) : on || off;
+}
+
 export function sentenceOf(entry) {
   const d = entry.data ?? {};
   switch (entry.kind) {
@@ -73,6 +82,8 @@ export function sentenceOf(entry) {
       return d.lane ? t("tasks.activity.created_in_lane", { lane: d.lane }) : t("tasks.activity.created");
     case "lane":
       return t("tasks.activity.moved", { from: d.from ?? "?", to: d.to ?? "?" });
+    case "labels":
+      return labelsSentence(d);
     case "state":
       return d.from ? t("tasks.activity.state_changed", { from: d.from, to: d.to ?? "?" }) : t("tasks.activity.state_set", { to: d.to ?? "?" });
     case "title":
@@ -208,6 +219,7 @@ const KIND_MARKERS = {
   created: { icon: "plug", tone: "ok" },
   lane: { icon: "columns", tone: "accent" },
   state: { icon: "flag", tone: "accent" },
+  labels: { icon: "tags", tone: "accent" },
   parent: { icon: "parent", tone: "accent" },
   title: { icon: "pencil", tone: "muted" },
   description: { icon: "pencil", tone: "muted" },

@@ -33,6 +33,7 @@ from openartifact.api.forms import router as forms_router
 from openartifact.api.graphs import actions_router, node_types_router, pipelines_router
 from openartifact.api.guards import build_guards_router
 from openartifact.api.hardening import BodyLimit, CrossSiteGuard, HostCheck, SecurityHeaders
+from openartifact.api.labels import build_labels_router
 from openartifact.api.lanes import router as lanes_router
 from openartifact.api.mcp import build_mcp
 from openartifact.api.observe import build_observe_router
@@ -320,6 +321,7 @@ def _create_app(settings: Settings) -> FastAPI:
     app.include_router(tasks_router)
     app.include_router(lanes_router)
     app.include_router(build_states_router("/api/board/states", ["states"], gated=True))
+    app.include_router(build_labels_router("/api/board/labels", ["labels"], gated=True))
     app.include_router(card_rules_router)
     app.include_router(artifact_fields_router)
     app.include_router(executions_router)

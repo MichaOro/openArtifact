@@ -16,6 +16,7 @@ KINDS = (
     "created",
     "lane",
     "state",
+    "labels",
     "title",
     "description",
     "parent",

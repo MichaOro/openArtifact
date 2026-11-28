@@ -159,6 +159,14 @@ def _reset_states(client: httpx.Client) -> None:
         client.put("/api/board/states/title", json={"title": "Status"}).raise_for_status()
 
 
+def _reset_labels(client: httpx.Client) -> None:
+    """The card labels (ADR-098) back to what a board starts with: none (the cards and the rules that used them are gone by now)."""
+    for label in client.get("/api/board/labels").json()["labels"]:
+        client.delete(
+            f"/api/board/labels/{label['id']}", params={"confirm": "true"}
+        ).raise_for_status()
+
+
 @pytest.fixture
 def api(base_url: str) -> Iterator[httpx.Client]:
     """REST client; the server is emptied before each test: runs stopped, artifacts, pipelines and
@@ -181,6 +189,7 @@ def api(base_url: str) -> Iterator[httpx.Client]:
         ).raise_for_status()  # a test may have switched the view (ADR-095)
         _reset_lanes(client)
         _reset_states(client)
+        _reset_labels(client)
         for path in ("/api/pipelines", "/api/actions"):
             for graph in client.get(path).json():
                 assert client.delete(f"{path}/{graph['id']}").status_code == 204

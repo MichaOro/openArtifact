@@ -17,6 +17,9 @@ import { buildSchema } from "./card-rules-schema.js";
 import { marksOfRule } from "./card-marks.js";
 import { sampleCard } from "./card-sample.js";
 import { StatesPane } from "./states-pane.js";
+import { LabelsPane } from "./labels-pane.js";
+import { listLabels } from "./label-api.js";
+import { ruleOptions as labelOptions } from "./label-model.js";
 import { listStates } from "./state-api.js";
 import { titleOf } from "./state-model.js";
 import { t, tn } from "../i18n.js";
@@ -55,6 +58,9 @@ export class CardRulesDialog extends ActionDialog {
     this.cancelText = this.cancelButton.textContent;
     this.tabs = new Tabs(this.tabStrip, (name) => this.#area(name));
     this.statesPane = new StatesPane(this.root.querySelector("[data-states]"), { onChanged: (states) => this.#statesChanged(states) });
+    // the third area, the labels (ADR-098), is changed on the spot like the state
+    this.labels = null;
+    this.labelsPane = new LabelsPane(this.root.querySelector("[data-labels]"), { onChanged: (labels) => this.#labelsChanged(labels) });
     this.list = null;
     this.editor = null;
     this.root.querySelector("[data-done]").addEventListener("click", () => this.#showList());
@@ -106,9 +112,10 @@ export class CardRulesDialog extends ActionDialog {
     this.#showList(false);
     this.modal.open();
     try {
-      const [server, stored, states] = await Promise.all([request(urls(scope).schema), request(urls(scope).rules), listStates()]);
-      this.schema = buildSchema(server, { lanes, scope: scope.kind, states });
+      const [server, stored, states, labels] = await Promise.all([request(urls(scope).schema), request(urls(scope).rules), listStates(), listLabels()]);
+      this.schema = buildSchema(server, { lanes, scope: scope.kind, states, labels });
       this.#statesChanged(states, { fromServer: true });
+      this.#labelsChanged(labels, { fromServer: true });
       this.#mount();
       this.list.load(stored.rules);
       this.#changed();
@@ -118,11 +125,19 @@ export class CardRulesDialog extends ActionDialog {
     }
   }
 
-  /** The area shown: "rules" (with Save) or "states" (changed on the spot: the button says Close and Save is gone). */
+  /** The area shown: "rules" (with Save) or "states" or "labels" (changed on the spot: the button says Close and Save is gone). */
   #area(name) {
-    const states = name === "states";
-    this.submitButton.hidden = states;
-    this.cancelButton.textContent = states ? t("common.close") : this.cancelText;
+    const onTheSpot = name === "states" || name === "labels";
+    this.submitButton.hidden = onTheSpot;
+    this.cancelButton.textContent = onTheSpot ? t("common.close") : this.cancelText;
+  }
+
+  /** The labels changed (here, or in the answer of the first load): the choices of the rule builder follow. */
+  #labelsChanged(labels, { fromServer = false } = {}) {
+    this.labels = labels;
+    if (fromServer) this.labelsPane.load(labels);
+    const field = this.schema?.fields.find((f) => f.key === "label");
+    if (field) field.options = labelOptions(labels);
   }
 
   /** The state's values or title changed (here, or in the answer of the first load): the tab and the choices of the rule builder follow. */

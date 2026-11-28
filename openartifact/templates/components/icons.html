@@ -1,6 +1,6 @@
 {# Inline SVG icon macro (Lucide-style, stroke = currentColor). Add new icons here, and to `icon_names`:
    base.html renders every icon once into <template id="icons"> for static/js/components/icons.js. #}
-{% set icon_names = ["board", "pipeline", "action", "play", "stop", "layers", "logout", "pencil", "chevrons-left", "sun", "moon", "inbox", "parent", "columns", "chevrons-right", "plus", "trash", "x", "check", "logo", "code", "http", "clock", "list", "more", "if", "switch", "tag", "arrow-up", "arrow-down", "settings", "agent", "plug", "refresh", "undo", "github", "database", "line-curved", "line-straight", "line-elbow", "chevron-down", "message", "grip", "key", "copy", "info", "user", "globe", "resize-corner", "shield", "chevron-right", "chevron-left", "layout", "card", "search", "filter", "grid", "expand", "bold", "italic", "strike", "heading", "list-ordered", "quote", "code-block", "link", "pin", "eye", "hand", "fast-forward", "flag"] %}
+{% set icon_names = ["board", "pipeline", "action", "play", "stop", "layers", "logout", "pencil", "chevrons-left", "sun", "moon", "inbox", "parent", "columns", "chevrons-right", "plus", "trash", "x", "check", "logo", "code", "http", "clock", "list", "more", "if", "switch", "tag", "arrow-up", "arrow-down", "settings", "agent", "plug", "refresh", "undo", "github", "database", "line-curved", "line-straight", "line-elbow", "chevron-down", "message", "grip", "key", "copy", "info", "user", "globe", "resize-corner", "shield", "chevron-right", "chevron-left", "layout", "card", "search", "filter", "grid", "expand", "bold", "italic", "strike", "heading", "list-ordered", "quote", "code-block", "link", "pin", "eye", "hand", "fast-forward", "flag", "tags"] %}
 {% macro icon(name, class="") -%}
 <svg class="icon {{ class }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
 {%- if name == "board" %}<rect x="3" y="3" width="5" height="18" rx="1.5"/><rect x="10" y="3" width="5" height="12" rx="1.5"/><rect x="17" y="3" width="4" height="8" rx="1.5"/>
@@ -74,5 +74,6 @@
 {%- elif name == "pin" %}<path d="M12 17v5"/><path d="M9 3h6l-1 6 3 4H7l3-4Z"/>
 {%- elif name == "link" %}<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
 {%- elif name == "flag" %}<path d="M5 21V4"/><path d="M5 4h11l-2.5 4L16 12H5"/>
+{%- elif name == "tags" %}<path d="m15 5 6.3 6.3a2.4 2.4 0 0 1 0 3.4L17 19"/><path d="M9.586 5.586A2 2 0 0 0 8.172 5H3a1 1 0 0 0-1 1v5.172a2 2 0 0 0 .586 1.414L8.29 18.29a2.426 2.426 0 0 0 3.42 0l3.58-3.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="6.5" cy="9.5" r=".5" fill="currentColor"/>
 {%- endif %}</svg>
 {%- endmacro %}

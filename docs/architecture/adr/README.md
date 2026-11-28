@@ -107,6 +107,7 @@ relevant, nothing replaces it). **Relations** are written on both sides.
 | [095](095-grouped-board-view.md) | The board has a Grouped view (personal setting *Board view*): a card with a parent and no children of its own is a row in the accordion of its parent, every card keeps its lane, the classic view puts all back | Accepted | 2026-11-28 | amends ADR-011, ADR-091 |
 | [096](096-expand-a-long-text-in-the-reader.md) | A text that scrolls can be opened whole in the reader window, next to the copy button: the artifact dialog's shape up to the screen edge, a copy button and no expand control inside | Accepted | 2026-11-28 | adds to the copy button; one more dialog size (ADR-059) |
 | [097](097-card-state.md) | A card has one **state** (shown as *Status*, stored and spoken as `state` because `status` is the lane): values and the field's title are the user's, the preset is *Open* (the default), a rule can ask *State is …* by id, the card shows a chip only for a non-default value; the board settings get a second area for it |
+| [098](098-card-labels.md) | A card carries any number of **labels**: stored, user-defined words (a tone from the rules' set, never a free colour) set by hand in a list that stays open, shown as chips, asked for by a rule *Label has …* by id; what a rule's action `label` draws is now called a **mark** on the page; the board settings get a third area for it |
 
 ## Notes
 

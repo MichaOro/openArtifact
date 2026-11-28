@@ -169,6 +169,7 @@ def test_the_list_pages_filters_and_can_be_brief(api: TestClient) -> None:
         "lane",
         "lane_id",
         "state",
+        "labels",
         "parent",
         "archived",
         "archived_at",

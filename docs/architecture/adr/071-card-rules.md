@@ -22,7 +22,8 @@ or how long nothing happened to it.
   (`ACTIONS`): `set_done` (lane only), `archive` (lane, board), `delete` (board only), `label` (`text` 1 to 24 characters, `tone`) and `colour`
   (`tone`, `mode` `fill` or `border`). Tones are the semantic ones green, red, yellow, blue, neutral, never a free colour. A new condition or
   action is one entry in the catalog and one in the registry.
-- **Conditions:** lane, state (a list of the ids of values of the card state, [ADR-097](097-card-state.md)), time in the lane, time since the last activity, age of the card, time since archived, title, text, has a parent,
+- **The word *mark* (ADR-098):** on the page the action `label` is called *Add a mark* (the chip it draws is computed from the rules and stored nowhere); *label* means the stored labels of a card. The key `label` and `marks.labels` stay as they are in the API.
+- **Conditions:** lane, state (a list of the ids of values of the card state, [ADR-097](097-card-state.md)), label (*has* or *has not*, a list of the ids of labels, [ADR-098](098-card-labels.md)), time in the lane, time since the last activity, age of the card, time since archived, title, text, has a parent,
   artifact fields (`field.<name>`). Durations are seconds in the API.
 - **Time in the lane** comes from the history (`task_activity`): the newest entry of kind `lane` or `created` of the card. No new column and
   no backfill: the history is already there for every card. A card whose entries were pruned (more than 500 per card) falls back to its creation.

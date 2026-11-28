@@ -294,10 +294,21 @@ def _as_text(value: Any) -> str | None:
     return str(value)
 
 
+def uses_field(rules: CardRules | Rule, key: str) -> bool:
+    """Whether a rule that is on (or this one rule) tests the card field ``key``: the facts that cost a query are only read for it."""
+    if isinstance(rules, Rule):
+        return rules.enabled and key in tree.fields_of(rules.when)
+    every = [*rules.board, *(rule for lane in rules.lanes.values() for rule in lane)]
+    return any(r.enabled and key in tree.fields_of(r.when) for r in every)
+
+
 async def load_facts(
-    session: AsyncSession, tasks: Sequence[Task], now: datetime
+    session: AsyncSession, tasks: Sequence[Task], now: datetime, *, labels: bool = False
 ) -> dict[str, dict[str, Any]]:
     """The facts every condition reads, per task id; three grouped queries however many cards there are.
+
+    ``labels`` adds the fact ``label`` (the ids of the labels a card carries, ADR-098) with one more grouped query; callers ask for it only while a
+    rule tests labels (:func:`uses_field`), so nothing is queried for it otherwise.
 
     *Time in the lane* counts from the card's last move (or its creation); *time since the last activity* from the newest of its
     activity, comments and last change; *time since archived* only exists for an archived card (a condition on it never holds for
@@ -330,6 +341,13 @@ async def load_facts(
         for task_id, moment in comments:
             moment = _aware(moment)
             active[task_id] = max(active.get(task_id, moment), moment)
+    carried: dict[str, list[str]] = {}
+    if labels:
+        from openartifact.tasks import (
+            labels as card_labels,
+        )  # imported here: labels.py reads the rules from this module
+
+        carried = await card_labels.label_ids_by_task(session, ids)
     facts: dict[str, dict[str, Any]] = {}
     for task in tasks:
         created = _aware(task.created_at)
@@ -345,6 +363,8 @@ async def load_facts(
             "body": task.body or "",
             "has_parent": "yes" if task.parent_id else "no",
         }
+        if labels:
+            found["label"] = carried.get(task.id, [])
         if task.archived_at is not None:
             found["archived_for"] = max((now - _aware(task.archived_at)).total_seconds(), 0.0)
         try:
@@ -399,7 +419,9 @@ async def marks_for(
     rules = await load_rules(session)
     if not rules.any_on():
         return {}
-    facts = await load_facts(session, tasks, now or datetime.now(UTC))
+    facts = await load_facts(
+        session, tasks, now or datetime.now(UTC), labels=uses_field(rules, "label")
+    )
     found: dict[str, CardMarks] = {}
     for task in tasks:
         marks = marks_of(task.status, rules, facts[task.id], archived=task.archived_at is not None)

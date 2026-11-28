@@ -12,6 +12,7 @@ evaluate it here over a mapping of facts (``evaluate``). Both agree on the meani
 - a group with nothing in it (counting inner groups that are empty too) is false at the top and is left out of
   the group around it, so an empty rule matches nothing;
 - ``is`` / ``is_not`` test a choice (one of some values) or a text (ignoring case), ``contains`` a part of a text;
+- ``has`` / ``has_not`` test a list (the labels of a card): any of the named values is in it / none of them is (an empty list holds ``has_not``);
 - ``older_than`` is *more than* N seconds, ``beyond`` is *at least* N newer ones (*keep the last N*);
 - ``at_least`` / ``below`` / ``equals`` compare numbers, counts and durations (seconds);
 - a fact that is missing (``None``) makes every condition on it false: an unknown never fires a rule.
@@ -85,6 +86,13 @@ def holds(condition: Any, facts: Mapping[str, Any]) -> bool:
     if fact is None:
         return False
     op, value = condition.op, condition.value
+    if (
+        op in ("has", "has_not")
+    ):  # the fact is a list (the ids of a card's labels): any of the named ones is in it / none of them is
+        carried = {str(f) for f in fact} if isinstance(fact, list | tuple | set) else {str(fact)}
+        named = {str(v) for v in value} if isinstance(value, list) else {str(value)}
+        hit = bool(carried & named)
+        return hit if op == "has" else not hit
     if op in ("is", "is_not"):
         if isinstance(value, list):
             hit = str(fact) in {str(v) for v in value}

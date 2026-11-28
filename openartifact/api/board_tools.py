@@ -192,6 +192,24 @@ class BoardTools:
             ],
         }
 
+    async def list_labels(self) -> list[dict[str, Any]]:
+        """The labels in order (ADR-098): ``name`` (what ``labels`` of the other tools takes), ``id`` (a uuid: stable, survives a rename; ``labels``
+        takes it too), ``tone``, ``position``, ``artifact_count``, ``rule_count`` and ``deletable``. A card carries any number of them and says
+        which in ``labels`` (each ``id``, ``name`` and ``tone``). The labels are the user's own words and mean nothing to the board; they are not the
+        ``marks`` that a rule draws on a card. Read only: the labels are managed in the browser or through the REST API."""
+        return [
+            {
+                "name": label.name,
+                "id": label.id,
+                "tone": label.tone,
+                "position": label.position,
+                "artifact_count": label.artifact_count,
+                "rule_count": label.rule_count,
+                "deletable": label.deletable,
+            }
+            for label in (await self._service.labels()).labels
+        ]
+
     async def _lane_key(self, lane: str | None) -> str | None:
         """The storage key of the lane a tool call names (its name or id), or ``None`` for no filter; an unknown one is an error that
         lists the lanes by name."""
@@ -214,6 +232,7 @@ class BoardTools:
                 "lane": a.lane_name,
                 "lane_id": a.lane_id,
                 "state": a.state_name,
+                "labels": [label.name for label in a.labels],
                 "parent": numbers.get(a.parent_id) if a.parent_id else None,
                 "archived": a.archived_at is not None,
                 "archived_at": a.archived_at.isoformat() if a.archived_at else None,
@@ -233,9 +252,10 @@ class BoardTools:
         limit: int | None = None,
         offset: int = 0,
         parent: str | None = None,
+        labels: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Artifacts (cards) in board order; ``lane`` (the name of a lane or its id, see list_lanes) and ``parent`` (the number of
-        a card: only its children) filter. An unknown lane is an error that lists the lanes. Cards that were archived are left out unless ``include_archived`` or ``archived``: ``exclude`` (the board,
+        a card: only its children) and ``labels`` (names or ids from list_labels: only the cards that carry all of them) filter. An unknown lane is an error that lists the lanes. Cards that were archived are left out unless ``include_archived`` or ``archived``: ``exclude`` (the board,
         default), ``include`` (both) or ``only`` (the archive; the newest archived first). ``limit`` (1 to 500) and ``offset`` page
         the answer (``count_artifacts`` says how many there are in all). With ``brief`` each card is a short record (``number``,
         ``title``, ``lane``, ``parent`` (a number), ``archived``, ``archived_at``, ``created_at``, ``updated_at``, ``processing``):
@@ -250,7 +270,7 @@ class BoardTools:
         lane_key = await self._lane_key(lane)
         found = [
             a
-            for a in await self._service.list_all(mode)
+            for a in await guarded(self._service.list_all(mode, labels=labels))
             if (lane_key is None or a.status == lane_key)
             and (parent_id is None or a.parent_id == parent_id)
         ]
@@ -502,9 +522,10 @@ class BoardTools:
         action: str | None = None,
         fields: dict[str, Any] | None = None,
         state: str | None = None,
+        labels: list[str] | None = None,
     ) -> dict[str, Any]:
         """Create an artifact (card). ``lane`` is the name of a lane or its id, see list_lanes (default: the first lane); ``state`` is the name
-        of a state or its id, see list_states (default: the default state); ``parent`` is the number of
+        of a state or its id, see list_states (default: the default state); ``labels`` are the names or ids of the labels it carries, see list_labels (a label that is not defined is an error, none is made); ``parent`` is the number of
         another artifact; ``pipeline`` (by name) is where it starts, with the first stage and its first
         action unless ``stage`` and ``action`` (by name) say otherwise. ``fields`` ({name: value}, see
         ``list_artifact_fields``) are checked now and the error names the field; defaults fill the rest.
@@ -516,6 +537,7 @@ class BoardTools:
             body=body,
             status=lane,
             state=state,
+            labels=labels,
             parent_id=parent_id,
             pipeline_id=pipeline_id,
             stage_id=stage_id,
@@ -535,8 +557,9 @@ class BoardTools:
         lane: str | None = None,
         fields: dict[str, Any] | None = None,
         state: str | None = None,
+        labels: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Change the title, body, lane, state (its name or id, see list_states) or field values of an artifact (not while it is being processed).
+        """Change the title, body, lane, state (its name or id, see list_states), labels (the whole set, by name or id, see list_labels; ``[]`` takes them all off) or field values of an artifact (not while it is being processed).
         ``fields`` are merged into the stored ones (``null`` clears one: it then reads as the default)."""
         changes: dict[str, Any] = {}
         if title is not None:
@@ -547,10 +570,12 @@ class BoardTools:
             changes["status"] = lane
         if state is not None:
             changes["state"] = state
+        if labels is not None:
+            changes["labels"] = labels
         if fields is not None:
             changes["fields"] = fields
         if not changes:
-            raise McpError("Give a title, a body, a lane, a state or fields to change")
+            raise McpError("Give a title, a body, a lane, a state, labels or fields to change")
         changed = await guarded(
             self._service.update(artifact, TaskUpdate(**changes), actor=self._actor())
         )

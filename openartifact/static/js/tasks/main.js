@@ -26,6 +26,9 @@ import { ArchiveView } from "./archive-view.js";
 import { ChildrenOverlay } from "./children-overlay.js";
 import { BoardSearch } from "./board-search.js";
 import { listStates } from "./state-api.js";
+import { listLabels } from "./label-api.js";
+import { LabelPicker } from "./label-picker.js";
+import { carriedIds, pickerItems, toggled } from "./label-model.js";
 import { stateChoices } from "./state-model.js";
 import { t, tn } from "../i18n.js";
 
@@ -103,15 +106,25 @@ const comments = new CommentsTab({
   onChange: () => history.refresh(), // the History tab shows the first words of a comment, read live
 });
 
+/** The labels the user defined (ADR-098): kept on the board for the dialog, the rail's field and the open picker follow. */
+function showLabelList(labels) {
+  board.setLabels(labels);
+  if (artifactDialog.modal.isOpen) artifactDialog.showLabels();
+  labelPicker.update(pickerItems(labels, artifactDialog.currentLabelIds()));
+}
+
 /** Show the card state everywhere: the chips of the cards, and the rail's field of the open dialog (ADR-097). */
 function showStates(states) {
   board.setStates(states);
   if (artifactDialog.modal.isOpen) artifactDialog.showState();
 }
 
+const labelPicker = new LabelPicker(document.getElementById("create-task-modal"));
+
 const artifactDialog = new ArtifactDialog({
   modal: new Modal(document.getElementById("create-task-modal")),
   states: () => board.states,
+  labels: () => board.labels,
   createTask: async (payload) => {
     const task = await createTask(payload);
     board.keepVisible(task.id); // a card the user has just made must not vanish behind the search
@@ -394,6 +407,37 @@ cardNavRoot.querySelector('[data-card-field="parent"]').addEventListener("click"
 artifactDialog.subtitle.addEventListener("click", (event) => {
   if (!board.locked.has(artifactDialog.editing?.id)) pickLane(event.currentTarget, "below", "chips");
 });
+/** Give the card in the dialog another set of labels (ADR-098): optimistic like the state, put back when the server refuses; a card that is being
+ * created only remembers the choice. */
+async function setCardLabels(ids) {
+  const editing = artifactDialog.editing;
+  if (!editing) {
+    artifactDialog.setLabelIds(ids);
+    return labelPicker.update(pickerItems(board.labels, ids));
+  }
+  const task = board.tasks.get(editing.id) ?? editing;
+  const previous = carriedIds(task);
+  artifactDialog.setLabelIds(ids);
+  labelPicker.update(pickerItems(board.labels, ids));
+  try {
+    const saved = await updateTask(task.id, { labels: ids });
+    board.upsert(saved);
+    artifactDialog.setLabelIds(carriedIds(saved));
+  } catch (error) {
+    if (error.status === 404) return board.remove(task.id);
+    artifactDialog.setLabelIds(previous);
+    labelPicker.update(pickerItems(board.labels, previous));
+    board.showError(t("tasks.main.labels_change_failed", { title: task.title }));
+  }
+}
+cardNavRoot.querySelector('[data-card-field="labels"]').addEventListener("click", (event) => {
+  labelPicker.toggle({
+    trigger: event.currentTarget,
+    items: pickerItems(board.labels, artifactDialog.currentLabelIds()),
+    caption: t("nav.labels.label"),
+    onToggle: (id) => setCardLabels(toggled(artifactDialog.currentLabelIds(), id)),
+  });
+});
 /** Give the card in the dialog another state (ADR-097): optimistic like the parent, put back when the server refuses; a card that is being
  * created only remembers the choice. */
 async function setCardState(stateId) {
@@ -530,6 +574,7 @@ connectEvents({
     board.load(); // first connect and every reconnect: resync
     listLanes().then(showLanes).catch(() => {});
     listStates().then(showStates).catch(() => {});
+    listLabels().then(showLabelList).catch(() => {});
     listFields().then(showFields).catch(() => {});
     listRuns().then((runs) => processing.setRuns(runs)).catch(() => {});
     history.load(); // missed events are not replayed
@@ -554,6 +599,7 @@ connectEvents({
     }
     else if (type === "board.lanes") showLanes(data.lanes);
     else if (type === "board.states") showStates(data);
+    else if (type === "board.labels") showLabelList(data);
     else if (type === "artifact_fields.changed") {
       showFields(data);
       board.load(); // the first words of a card come from its fields
@@ -594,7 +640,7 @@ async function applyBoardView() {
 board.onOpenRow = (task) => showTask(task); // a row of an accordion opens its card like the card itself
 board.onOpenChildren = (task, options) => childrenOverlay.open(task, options); // the expand control, "+N archived" or the link of a card
 
-applyBoardView().then(() => listStates().then(showStates).catch(() => {})).then(() => board.load()).then(() => {
+applyBoardView().then(() => listStates().then(showStates).catch(() => {})).then(() => listLabels().then(showLabelList).catch(() => {})).then(() => board.load()).then(() => {
   // do not depend on the event stream for the first paint
   const task = wanted && [...board.tasks.values()].find((t) => String(t.number) === wanted.replace(/^#/, ""));
   if (task) showTask(task);

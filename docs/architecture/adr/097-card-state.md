@@ -48,5 +48,5 @@ in one object. And a *label* is a short word a rule draws on a card (ADR-071) or
 - A board can be sorted in a second way without a new lane: *Status is MVP* paints the cards; the lane says where they are in the flow.
 - The default value says nothing on the board, so a board that never uses the field looks exactly as before.
 - A value cannot be removed while it is used. To retire one, move its cards (a bulk change by the MCP tools or the API), then delete it.
-- Open: several values per card (labels, card #162) are a different object with their own table; this one stays a single value.
+- Open: several words per card are a different object with their own tables (labels, [ADR-098](098-card-labels.md)); this one stays a single value.
 - The rule builder of the lane `lane` condition sends a list for its choice field while the catalog declares `lane` as text: noticed here, left as it is (a separate question).
