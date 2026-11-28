@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from openartifact.agents.board_tool_names import RUN_ONLY_TOOLS
 from openartifact.api.board_tools import (
     BOARD_TOOLS,
     BULK_MAX,
@@ -48,8 +49,12 @@ def _by_number(answer: dict[str, Any]) -> dict[int, dict[str, Any]]:
 
 
 def test_the_server_offers_every_board_tool_and_none_that_deletes(api: TestClient) -> None:
+    """Every board tool but the run-only ones: the agent's question to the user (`ask_yes_no`, card #183 part B, ADR-111) is a tool of an
+    agent inside a run, "the MCP server of the application does not offer them, there is no run to end" (`RUN_ONLY_TOOLS`, which came with
+    the tool without this test following). The server must not offer it: a call from outside has no run to end."""
     names = {t["name"] for t in _mcp(api, "tools/list")["result"]["tools"]}
-    assert set(BOARD_TOOLS) <= names
+    assert set(BOARD_TOOLS) - set(RUN_ONLY_TOOLS) <= names
+    assert names.isdisjoint(RUN_ONLY_TOOLS)
     assert set(READ_TOOLS).isdisjoint(WRITE_TOOLS)
     assert not [n for n in names if any(word in n for word in ("delete", "remove", "purge"))]
 
