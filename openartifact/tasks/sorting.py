@@ -27,7 +27,18 @@ from openartifact.tasks.schemas import (
 
 SETTING_KEY = "board.sort"
 #: The criteria a rule can use. ``state`` and ``labels`` carry a custom order; the others have none.
-CRITERIA = ("title", "number", "state", "labels", "updated", "created", "in_lane")
+CRITERIA = (
+    "title",
+    "number",
+    "state",
+    "labels",
+    "updated",
+    "created",
+    "in_lane",
+    "waiting",
+    "running",
+    "last_activity",
+)
 CUSTOM = ("state", "labels")
 DIRECTIONS = ("asc", "desc")
 LANE_MODES = ("manual", "rule", "default")

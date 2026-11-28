@@ -198,7 +198,7 @@ class BoardTools:
     async def get_sort_rules(self) -> dict[str, Any]:
         """How the cards of a lane are ordered on the board (ADR-107), read only: ``default`` is the board's rule and ``lanes`` the rule of every lane (``name``,
         ``id``, ``mode``: ``default`` takes the board's rule, ``manual`` is the position the user gave by dragging, ``rule`` uses ``criteria``). A rule is
-        a list of criteria in order (title, number, state, labels, updated, created, in_lane), each ``asc`` or ``desc``; state and labels carry an ``order`` of
+        a list of criteria in order (title, number, state, labels, updated, created, in_lane, waiting, running, last_activity), each ``asc`` or ``desc`` (``waiting``: cards with an open question first; ``running``: cards with a run in progress first, known to the browser live); state and labels carry an ``order`` of
         ids. The rules are a view of the board: the tools that list cards keep their position order. Changed in the browser or through the REST API."""
         rules = await self._service.sort_rules()
         return rules.model_dump(mode="json", exclude_none=True)
@@ -246,6 +246,7 @@ class BoardTools:
                 "lane_id": a.lane_id,
                 "state": a.state_name,
                 "labels": [label.name for label in a.labels],
+                "pinned": a.pinned,
                 "parent": numbers.get(a.parent_id) if a.parent_id else None,
                 "archived": a.archived_at is not None,
                 "archived_at": a.archived_at.isoformat() if a.archived_at else None,
@@ -619,8 +620,10 @@ class BoardTools:
         fields: dict[str, Any] | None = None,
         state: str | None = None,
         labels: list[str] | None = None,
+        pinned: bool | None = None,
     ) -> dict[str, Any]:
-        """Change the title, body, lane, state (its name or id, see list_states), labels (the whole set, by name or id, see list_labels; ``[]`` takes them all off) or field values of an artifact (not while it is being processed).
+        """Change the title, body, lane, state (its name or id, see list_states), labels (the whole set, by name or id, see list_labels; ``[]`` takes them all off), pin or field values of an artifact (not while it is being processed).
+        ``pinned``: ``true`` pins the card (it stands above the unpinned cards of its lane, at the end of the pinned ones), ``false`` unpins it; a pinned card moved to another lane stays pinned, after that lane's pins.
         ``fields`` are merged into the stored ones (``null`` clears one: it then reads as the default)."""
         changes: dict[str, Any] = {}
         if title is not None:
@@ -633,10 +636,14 @@ class BoardTools:
             changes["state"] = state
         if labels is not None:
             changes["labels"] = labels
+        if pinned is not None:
+            changes["pinned"] = pinned
         if fields is not None:
             changes["fields"] = fields
         if not changes:
-            raise McpError("Give a title, a body, a lane, a state, labels or fields to change")
+            raise McpError(
+                "Give a title, a body, a lane, a state, labels, pinned or fields to change"
+            )
         changed = await guarded(
             self._service.update(artifact, TaskUpdate(**changes), actor=self._actor())
         )

@@ -195,7 +195,9 @@ def api(base_url: str) -> Iterator[httpx.Client]:
                     f"/api/tasks/{task['id']}/unarchive"
                 ).raise_for_status()  # an archived card is read-only
             client.post(f"/api/tasks/{task['id']}/run/stop")  # 409 when nothing runs
-            assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
+            assert (
+                client.delete(f"/api/tasks/{task['id']}").status_code == 204
+            )  # a card's pin (ADR-108) goes with the card
         client.put("/api/artifact-fields", json={"fields": []}).raise_for_status()
         client.put(
             "/api/settings/personal",

@@ -93,3 +93,35 @@ test("the edits of the tab: add, remove, flip, move, order and the body of a sav
   assert.equal(body.default.mode, "rule");
   assert.deepEqual(body.lanes.map((l) => l.lane), ["L2", "L3"], "a lane on the default without criteria is not sent");
 });
+
+test("pinned cards stand first, in the order of their positions, whatever the rule says", () => {
+  const cards = [card(1), card(2, { pinned: true, position: 9 }), card(3), card(4, { pinned: true, position: 5 })];
+  assert.deepEqual(numbers(cards, [{ key: "number", direction: "asc" }]), [4, 2, 1, 3], "the pins by position, then the rule");
+  assert.deepEqual(numbers(cards, [{ key: "number", direction: "desc" }]), [4, 2, 3, 1], "the direction touches only the unpinned cards");
+});
+
+test("Waiting for you puts the cards with an open question first when ascending, last when descending", () => {
+  const cards = [card(1), card(2, { open_questions: 2 }), card(3), card(4, { open_questions: 1 })];
+  assert.deepEqual(numbers(cards, [{ key: "waiting" }]), [2, 4, 1, 3]);
+  assert.deepEqual(numbers(cards, [{ key: "waiting", direction: "desc" }]), [1, 3, 2, 4]);
+});
+
+test("Running now reads the live state the page gives: the cards that run come first when ascending", () => {
+  const cards = [card(1), card(2), card(3)];
+  const running = new Set(["c3"]);
+  const ordered = (direction) => m.sortedBy(cards, [{ key: "running", direction }], { ...defs, isRunning: (c) => running.has(c.id) }, "en").map((c) => c.number);
+  assert.deepEqual(ordered("asc"), [3, 1, 2]);
+  assert.deepEqual(ordered("desc"), [1, 2, 3]);
+  running.clear();
+  assert.deepEqual(ordered("asc"), [1, 2, 3], "nothing runs: the positions");
+});
+
+test("Last activity orders by the newest activity; a card without a moment is last in both directions", () => {
+  const cards = [card(1, { last_activity: "2026-11-03T10:00:00Z" }), card(2), card(3, { last_activity: "2026-11-02T10:00:00Z" })];
+  assert.deepEqual(numbers(cards, [{ key: "last_activity" }]), [3, 1, 2]);
+  assert.deepEqual(numbers(cards, [{ key: "last_activity", direction: "desc" }]), [1, 3, 2]);
+});
+
+test("the three new criteria can be added to a rule", () => {
+  for (const key of ["waiting", "running", "last_activity"]) assert.ok(m.available([]).includes(key));
+});

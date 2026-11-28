@@ -105,6 +105,10 @@ export function sentenceOf(entry) {
       return t("tasks.activity.action_set", { to: d.to ?? "?" });
     case "guard":
       return guardSentence(d);
+    case "pinned":
+      return t("tasks.activity.pinned");
+    case "unpinned":
+      return t("tasks.activity.unpinned");
     case "archived":
       return t("tasks.activity.archived");
     case "unarchived":

@@ -32,3 +32,17 @@ labels, by how long a card has been in the lane.
 ## 3. Consequences
 
 Sorting costs nothing in the data and is reversible. Rules reference ids in a JSON row, so there is no referential integrity: stale ids are dropped on read.
+
+## Addendum 1 (2026-11-28): pinned cards, three criteria, the editor in the lane's settings
+
+- **Pinned cards** ([ADR-108](108-pinned-cards.md)) are the first block of a lane and are never sorted: the comparison puts them first in the order of their
+  `position`, then applies the rule to the others. A drag of an unpinned card inside a sorted lane stays refused; a pinned card can still be ordered among the pins.
+- **Three criteria** join the list: `waiting` (*Waiting for you*: a card with an open question first when ascending, `open_questions`), `running` (*Running now*:
+  a card that is being processed first when ascending; this is live state of the page, so a lane sorted by it follows the runs without a reload) and `last_activity`
+  (*Last activity*: the newest of the card's activity, comments and last change, the moment the card rule fact *time since the last activity* counts from; `last_activity`
+  is on the card read model, one grouped pass together with `lane_since`). A card without that moment is last in both directions. *Parent* and *Pipeline / Stage /
+  Action* are not criteria.
+- **The editor is one component** (`tasks/sort-editor.js`) used by the *Sorting* area of the board's settings (`sort-pane.js`, all lanes) and by a *Sorting* area of
+  the lane's own settings (`lane-sort.js`: this lane, with the board's default shown as a hint). Both draw the same saved set and redraw on every change and on the
+  `board.sort` event, so a change in one place shows in the other.
+- **Fix:** the menu of *Add criterion* did not open: the shared `ActionMenu` drew an icon for every entry and threw for an entry without one. An entry may now have no icon.
