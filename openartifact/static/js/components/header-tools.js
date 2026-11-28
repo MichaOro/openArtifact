@@ -7,7 +7,7 @@ import { IconList } from "./icon-list.js";
 import { defineVariant } from "./icon-list-model.js";
 
 /** The places of the entries in a dialog's header, left to right. */
-export const HEADER_ORDER = { number: 10, origin: 20, close: 30 };
+export const HEADER_ORDER = { number: 10, origin: 20, back: 25, close: 30 };
 
 /** What the header of a dialog allows. */
 export const HEADER_TOOLS = defineVariant({
@@ -17,7 +17,7 @@ export const HEADER_TOOLS = defineVariant({
   attrs: { key: "headerTool", order: "headerOrder" },
 });
 
-const SELECTORS = { number: "[data-modal-number]", origin: "[data-modal-origin]", close: "[data-modal-close]" };
+const SELECTORS = { number: "[data-modal-number]", origin: "[data-modal-origin]", back: "[data-modal-back]", close: "[data-modal-close]" };
 
 /**
  * The icon list of a dialog's header (the dialogs made with `origin` or `subtitle`, see templates/components/modal.html), or null when the
@@ -34,4 +34,25 @@ export function headerTools(dialog) {
     if (element) list.add({ key, element, visible: !element.hidden });
   }
   return list;
+}
+
+/**
+ * The way back of a dialog with two views (a list and one entry of it): a button directly left of the close button, so the two are a pair.
+ * The button is hidden until `hidden` is set to false by the caller.
+ * @param {HTMLElement} dialog
+ * @param {{ label: string, ariaLabel: string, icon: Element, className?: string }} options
+ * @returns {HTMLButtonElement}
+ */
+export function addBackButton(dialog, { label, ariaLabel, icon, className = "" }) {
+  const row = dialog.querySelector("[data-modal-tools]");
+  const button = Object.assign(document.createElement("button"), {
+    type: "button",
+    className: `button button--ghost button--sm ${className}`.trim(),
+    hidden: true,
+  });
+  button.dataset.modalBack = "";
+  button.setAttribute("aria-label", ariaLabel);
+  button.append(icon, Object.assign(document.createElement("span"), { textContent: label }));
+  row.insertBefore(button, row.querySelector("[data-modal-close]"));
+  return button;
 }

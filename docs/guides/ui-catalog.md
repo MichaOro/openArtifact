@@ -21,6 +21,9 @@ not suggestions, and a change that breaks one is sent back.
 2. **Windows are sized by their content.** As wide as necessary, as narrow as possible, but cleanly readable. A window
    does not grow into an endless page to scroll: when there is room its sections sit side by side in a two-column grid,
    and it falls back to one column on a narrow screen. A window that is wider than the default is a named exception.
+   The natural width of a wrapping row is the sum of its items, so parts that stand one under the other are a column,
+   and prose in a window wraps at a readable measure (ADR-059 add. 9). The right edge of every window header is one row
+   (`modal__tools`): a way back is added with `addBackButton` and stands directly left of the close button.
 3. **A window that saves carries its name in its title** (rule 6 below), and its configuration is described as data where
    a description exists (node kinds, ADR-054), so that one renderer lays it out.
    **Every window and every overlay that asks for something is a form manifest** ([ADR-065](../architecture/adr/065-every-window-is-a-form-manifest.md)):

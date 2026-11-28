@@ -86,6 +86,13 @@
 /* The Format action: its two sections (`.fv-section` of the form view) stand one under the other, each as wide as the row; a row of checkboxes in a section keeps its own height */
 .rs-rule__param--format { align-items: stretch; flex: 1 1 100%; gap: var(--space-3); }
 .rs-rule__params--group { flex: none; }
+/* the introduction of the list of rules is prose: it wraps at a readable measure instead of deciding the width of the dialog */
+.rl-view > .field__help { max-width: 34rem; }
+/* Sections that stand one under the other are a column, not a wrapping row: a wrapping row asks for the sum of its items as its natural width, and the dialog (sized by its content) would grow to it */
+.rs-rule__params:has(> .rs-rule__param--format) { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+/* and the row of the action (label, choice) with such sections under it is a grid whose sections span it, for the same reason */
+.rs-rule__then:has(> .rs-rule__params > .rs-rule__param--format) { display: grid; grid-template-columns: auto minmax(0, 18rem) 1fr; align-items: center; }
+.rs-rule__then:has(> .rs-rule__params > .rs-rule__param--format) > .rs-rule__params { grid-column: 1 / -1; }
 .cr-sample { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border: 1px dashed var(--glass-border); border-radius: var(--radius-md); }
 .cr-sample__cards { display: flex; flex-direction: column; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
 .cr-sample .task-card, .cr-popover .task-card { cursor: default; }
