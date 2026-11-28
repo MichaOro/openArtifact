@@ -15,6 +15,9 @@ not suggestions, and a change that breaks one is sent back.
    list of rules, a form block, a popup of choices, a header with its actions) is a **reusable component**: one
    definition, used wherever it is needed. If the component you need does not exist, add it to the catalog first and use
    it from there; never write markup or CSS for one feature that another could have used.
+   **This includes size and look:** they belong to the component (an option such as `Checkbox` `size: "md"`), never to the
+   place that uses it. A selector like `.some-window .some-row input.check { width: … }` that makes one use of a shared control
+   look different is a violation of this rule: change the component (or add a size to it) so that every use stays the same.
 2. **Windows are sized by their content.** As wide as necessary, as narrow as possible, but cleanly readable. A window
    does not grow into an endless page to scroll: when there is room its sections sit side by side in a two-column grid,
    and it falls back to one column on a narrow screen. A window that is wider than the default is a named exception.
