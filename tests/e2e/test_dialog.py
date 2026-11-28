@@ -140,8 +140,9 @@ def test_parent_picker_keeps_every_option_readable_when_the_list_scrolls(board: 
     expect(options).to_have_count(40)  # "No parent" and the 39 others
     heights = [box["height"] for box in (options.nth(i).bounding_box() for i in (0, 1, 20))]  # type: ignore[index]  # the options are drawn
     assert all(height >= 24 for height in heights), heights
-    popover = dialog.root.locator(".popover:not([hidden])")
-    assert popover.evaluate("el => el.scrollHeight > el.clientHeight"), "the list should scroll"
+    # the list scrolls under the caption and the search row (the rows are in .popover__list, the popover itself does not scroll)
+    scroller = dialog.root.locator(".popover:not([hidden]) .popover__list")
+    assert scroller.evaluate("el => el.scrollHeight > el.clientHeight"), "the list should scroll"
 
 
 def test_delete_through_the_rail(board: Board) -> None:

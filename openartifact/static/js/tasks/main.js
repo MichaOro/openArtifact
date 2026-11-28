@@ -1,6 +1,7 @@
 /* Entry point: wires board, modals, drag & drop and live updates together. */
 import { CollapsibleNav } from "../components/collapsible-nav.js";
 import { LanePicker } from "../components/lane-picker.js";
+import { parentChoices, parentSearch } from "./parent-picker-model.js";
 import { Modal } from "../components/modal.js";
 import { ReferencePicker } from "../components/reference-picker.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
@@ -389,18 +390,20 @@ cardNavRoot.querySelector('[data-card-field="parent"]').addEventListener("click"
   const task = editing && board.tasks.get(editing.id);
   if (!task || board.locked.has(task.id)) return;
   const blocked = board.descendantIds(task.id);
-  const items = [
-    { value: "", label: t("tasks.main.no_parent"), selected: !task.parent_id },
-    ...board
-      .inBoardOrder()
-      .filter((t) => t.id !== task.id && !blocked.has(t.id))
-      .map((t) => ({ value: t.id, label: t.title, hue: board.laneHue(t.status), selected: t.id === task.parent_id })),
-  ];
+  const items = parentChoices({
+    cards: board.inBoardOrder(),
+    selfId: task.id,
+    blocked,
+    currentParentId: task.parent_id,
+    noParentLabel: t("tasks.main.no_parent"),
+    hueOf: (card) => board.laneHue(card.status),
+  });
   lanePicker.toggle({
     trigger: event.currentTarget,
     items,
     caption: t("tasks.main.parent"),
     placement: "left",
+    search: parentSearch(t("tasks.main.parent_search"), t("tasks.main.parent_search_empty")), // the matching of the board search (ADR-091)
     onSelect: (value) => setParent(task.id, value || null),
   });
 });
