@@ -1282,6 +1282,7 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* ── The overlay for executions the system ended (ADR-106; static/js/components/uncontrolled-overlay.js) ─────── */
 .uncontrolled__intro { margin: 0 0 var(--space-3); font-size: 0.875rem; color: var(--color-text-secondary); }
+.uncontrolled__hint { margin: calc(var(--space-2) * -1) 0 var(--space-3); font-size: 0.8125rem; color: var(--color-text-muted); }
 .uncontrolled__list { display: flex; flex-direction: column; gap: var(--space-2); max-height: min(60vh, 28rem); overflow-y: auto; margin: 0; padding: 0; list-style: none; }
 .uncontrolled__note { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .uncontrolled__facts { min-width: 0; max-width: 15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
