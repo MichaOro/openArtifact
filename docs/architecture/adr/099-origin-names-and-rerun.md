@@ -17,12 +17,12 @@ started again from where the owner looks at it (the Executions page and the Hist
 
 ## 2. Decision
 
-**One label table for origins.** `components/origin.js` is the only place: `user` is shown as **Browser** (de *Oberfläche*), `api` as *API*, `mcp` as
+**One label table for origins.** `components/origin.js` is the only place: `user` is shown as **User** (de *Benutzer*; the person at the screen), `api` as *API*, `mcp` as
 *MCP*, `system` as *System*, `run` as *Run*. The stored and API value stays `user` (display only). Every list that shows an origin takes its label
 from there: *Started by* of the executions (column, filter chips, retention rule), the history rows, the execution's facts, the versions. The label of a
 **person** (the author of a comment, *You*) is another thing and keeps its own table (`comment-format.js`).
 
-**Published by.** A version of a pipeline, action, guard or agent says *Published by Browser | API | MCP | System* (a rollback: *Rollback to version N,
+**Published by.** A version of a pipeline, action, guard or agent says *Published by User | API | MCP | System* (a rollback: *Rollback to version N,
 published by …*), from `published_via`. Every path records its door: the browser's publish route `user`, the `/api/v1` routes `api`, and the observe
 setting that publishes in the same call the door it was called through (`user`, `api` or `mcp`: it said `api` for MCP before, and so did the record of
 the observe decision). There is no `/api/v1` publish route for pipelines and actions; a seed or an import would write `system`.

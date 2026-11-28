@@ -1026,6 +1026,11 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
    A specialisation changes the colours with a modifier, as ge-switch--danger does. */
 .ck { display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; font-size: 0.8125rem; color: var(--color-text-secondary); }
 .ck--bare { gap: 0; }
+/* The medium size (Checkbox `size: "md"`): the box of a form row, between the base of a list and the tall box that stood in the field rows. */
+.ck--md { --check-md: 1.75rem; }
+.ck--md input.check { width: var(--check-md); height: var(--check-md); border-radius: 0.45rem; }
+.ck--md input.check:checked::after { width: 0.5rem; height: 0.9rem; margin-top: 0.2rem; border-width: 0 3px 3px 0; }
+.ck--md input.check:indeterminate::after { width: 0.85rem; border-top-width: 3px; }
 .ck:has(input:disabled) { cursor: not-allowed; }
 .ck--danger input.check:checked { border-color: var(--color-danger); background: var(--color-danger); }
 .ck--danger input.check:hover:not(:disabled) { border-color: var(--color-danger); }
@@ -1169,7 +1174,7 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 /* The wide variant (Trigger, Output and Complete windows, ADR-083): one row per field under a row of column heads; the columns and their
    areas come from rowPlan (schema-fields-model.js) as --sf-cols, --sf-row and --sf-row-2 on the list. It needs the room of its window
    (container query): in a narrower one the stacked layout above stays. The head is only for the eye (aria-hidden), the inputs name themselves. */
-.sf--wide { container-type: inline-size; --sf-box: 2.7rem; }
+.sf--wide { container-type: inline-size; }
 .sf__head { display: none; }
 @container (min-width: 28rem) {
   .sf--wide .sf__head,
@@ -1178,8 +1183,6 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
   .sf--wide .sf__row { grid-template-areas: var(--sf-row) var(--sf-row-d) var(--sf-row-e) var(--sf-row-c); row-gap: 0; }
   .sf--wide .sf__line { margin-top: var(--space-2); }
   .sf--wide .sf__row { padding-bottom: var(--space-3); }
-  .sf--wide .sf__required input.check { width: var(--sf-box); height: var(--sf-box); border-radius: 0.55rem; } /* the box is as tall as the fields beside it */
-  .sf--wide .sf__required input.check:checked::after { width: 0.65rem; height: 1.15rem; margin-top: 0.55rem; border-width: 0 4px 4px 0; }
   .sf--wide .sf__more { grid-area: more; justify-self: center; }
   .sf--wide .sf__h { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sf--wide .sf__h--required { text-align: center; }

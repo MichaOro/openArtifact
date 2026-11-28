@@ -1912,7 +1912,6 @@
  "labels.add": "Add",
  "labels.could_not_save": "That did not work. Please try again.",
  "labels.picker_none": "No labels yet. Add them in the board settings.",
- "common.origin_browser": "Browser",
  "versions.published_by": "Published by {origin}",
  "versions.rollback_published_by": "Rollback to version {source_number}, published by {origin}",
  "executions.rerun": "Rerun",

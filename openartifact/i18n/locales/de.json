@@ -2664,7 +2664,6 @@
  "labels.add": "Hinzufügen",
  "labels.could_not_save": "Das hat nicht geklappt. Bitte erneut versuchen.",
  "labels.picker_none": "Noch keine Labels. Lege sie in den Board-Einstellungen an.",
- "common.origin_browser": "Oberfläche",
  "versions.published_by": "Veröffentlicht von {origin}",
  "versions.rollback_published_by": "Rollback auf Version {source_number}, veröffentlicht von {origin}",
  "executions.rerun": "Erneut ausführen",

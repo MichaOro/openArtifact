@@ -73,6 +73,7 @@ export class LabelsPane {
       checked: label.show_on_card,
       className: "lb-row__show",
       inputClass: "lb-row__show-input",
+      size: "md",
       onChange: (on) => this.#send(() => updateLabel(label.id, { show_on_card: on })),
     });
 

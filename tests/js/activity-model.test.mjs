@@ -202,7 +202,7 @@ test("a guard entry says what the guard did and the facts it fired on, belongs t
 
 test("an entry made through a channel without a named person reads as that channel, a person or a token keeps its name (ADR-099)", () => {
   const by = (kind, name) => entry("comment", {}, { actor_kind: kind, actor_name: name });
-  assert.equal(actorName(by("user", "user")), "Browser");
+  assert.equal(actorName(by("user", "user")), "User");
   assert.equal(actorName(by("api", "api")), "API");
   assert.equal(actorName(by("mcp", "mcp")), "MCP");
   assert.equal(actorName(by("user", "You")), "You");

@@ -77,6 +77,7 @@ export class StatesPane {
       checked: state.show_on_card,
       className: "st-row__show",
       inputClass: "st-row__show-input",
+      size: "md",
       onChange: (on) => this.#send(() => updateState(state.id, { show_on_card: on })),
     });
 

@@ -1,6 +1,6 @@
 """Rerun (ADR-099) and the one way an origin is named: the Rerun button of the bulk bar of the Executions page and of the rows of an
 artifact's History tab (a real run asks first, a dry run starts at once, a running one is greyed), the Versions tab saying who published
-a version, and "Browser" for the origin `user` in the Started by chips."""
+a version, and "User" for the origin `user` in the Started by chips."""
 
 from __future__ import annotations
 
@@ -173,7 +173,7 @@ def test_the_started_by_chips_name_the_browser_not_a_user(page: Page, base_url: 
         text.strip()
         for text in page.locator('[name="started_by"] ~ span:last-child').all_inner_texts()
     ]
-    assert labels == ["Browser", "API", "MCP", "System"], labels
+    assert labels == ["User", "API", "MCP", "System"], labels
 
 
 # ── the Versions tab ──────────────────────────────────────────────────
@@ -188,5 +188,5 @@ def test_a_version_says_who_published_it(page: Page, base_url: str, api: httpx.C
     panel.get_by_role("button", name="Publish", exact=True).click()
     page.locator("#confirm-modal").get_by_role("button", name="Publish").click()
     row = panel.locator('.mg-version[data-version="1"]')
-    expect(row).to_contain_text("Published by Browser")
+    expect(row).to_contain_text("Published by User")
     expect(row).not_to_contain_text(re.compile("in the browser", re.I))

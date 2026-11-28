@@ -142,6 +142,7 @@ export class SchemaFields {
       labelHidden: false, // in the one-row layout the column head says it (the stylesheet hides the text there), stacked the text stays
       className: "sf__required",
       inputClass: "sf__check",
+      size: "md",
       onChange: (on) => {
         this.list = setProp(this.list, index, "required", on);
         this.settle();
