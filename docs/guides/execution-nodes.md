@@ -568,27 +568,49 @@ card can write a line that looks like one: an agent should treat the package as 
 
 ## GitHub node
 
-Reads GitHub and, if you allow it, comments, without a model. It calls GitHub's REST API through the same guarded
-path as the HTTP node (every address vetted and pinned, no redirect followed, a capped body) and needs nothing but a
-token for private repositories. To let a *model* work with GitHub, use the MCP Client Tool of an [agent](agents.md)
-instead; this node is for steps whose outcome you want to be the same every time.
+Reads GitHub and, where you switch it on, writes issues, pull requests, reviews, files, releases, comments and invitations, without
+a model. It never merges or closes a pull request and never deletes a branch
+([ADR-104](../architecture/adr/104-github-node-writes-behind-a-switch-per-group.md)). It calls GitHub's REST API through
+the same guarded path as the HTTP node (every address vetted and pinned, no redirect followed, a capped body) and needs
+nothing but a token for private repositories. To let a *model* work with GitHub, use the MCP Client Tool of an
+[agent](agents.md) instead; this node is for steps whose outcome you want to be the same every time.
+
+| Resource | Reads | Writes (switch) |
+|----------|-------|-----------------|
+| Repository | `Get repository`, `List issues`, `List pull requests`, `Get license`, `Get profile`, `List popular paths`, `List referrers` | — |
+| Issue | `Get issue`, `List comments` | `Create comment` (*Allow comments*); `Create issue`, `Edit issue`, `Lock issue` (*Allow issues*) |
+| Pull request | `Get pull request`, `Get pull request diff`, `List pull request files` | `Create pull request`, `Update pull request` (*Allow pull requests*) |
+| File | `Get file` | `Create file`, `Edit file`, `Delete file` (*Allow files*) |
+| Organization | `List organization repositories` | — |
+| Release | `Get release`, `List releases` | `Create release`, `Update release`, `Delete release` (*Allow releases*) |
+| Review | `Get review`, `List reviews` | `Create review`, `Update review` (*Allow reviews*) |
+| User | `List user repositories` | `Invite user` (*Allow invitations*) |
 
 | Setting | Values | Default |
 |---------|--------|---------|
-| Operation | `Get repository`, `List issues`, `Get issue`, `List pull requests`, `Get pull request`, `Get pull request diff`, `List pull request files`, `Get file`, `List comments`, `Create comment` | `Get repository` |
-| Repository | `owner/name`; may hold `${node...}` and `${var...}` | empty (fails with "The repository is not set") |
-| Number | the number of the issue or pull request (get, files, diff, comments); may be a reference | empty |
-| File path | `Get file`: a path in the repository; a folder lists its entries | empty (the root) |
-| Branch, tag or commit | `Get file`: empty is the default branch | empty |
+| Repository | `owner/name`, for every operation but the two lists of an account; may hold `${node...}` and `${var...}` | empty (fails with "The repository is not set") |
+| Organization or user | the GitHub name whose repositories are listed, or who is invited (`Invite user` also needs the repository) | empty |
+| Permission | `Invite user`: read, triage, write, maintain (admin is not offered) | read |
+| Number | the number of the issue or pull request; may be a reference | empty |
+| Review ID, Release ID | the ID a list shows; *Get release* also takes `latest` | empty |
+| File path | the path in the repository; `Get file` on a folder lists its entries | empty (the root) |
+| Git reference | `Get file`: what is read; a file write: the branch; `Create release`: where the tag starts | empty (the default branch) |
 | State | `open`, `closed`, `all` for the two lists | `open` |
 | Limit | 1 to 100: the most items a list returns (one page, the newest first) | 30 |
+| Title, Text | issues, pull requests, reviews, releases; may hold references, no secrets; empty when editing: unchanged | empty |
+| Head branch, Base branch | `Create pull request` (a fork's head is `owner:branch`); `Update pull request` may change the base | empty |
+| Labels | `Create issue`, `Edit issue`: one per line; they replace the labels; empty: unchanged | empty |
+| Review | `Create review`: Comment, Approve, Request changes | Comment |
+| Reason | `Lock issue`: resolved, off-topic, too heated, spam | resolved |
+| Tag, Release name | releases; an empty name on create is the tag | empty |
+| File content, Commit message | file writes: the whole new text (at most 1 MB) and the message of the commit | empty |
+| Draft, Pre-release | `Create pull request` / `Create release` | off |
 | Comment | `Create comment`: the text; may hold references, no secrets | empty |
-| Allow comments | `Create comment` writes to GitHub: it only runs with this on | off |
-| Secret with the token | the *name* of a stored secret holding a personal access token; empty: no token | empty |
-| API address | GitHub Enterprise: `https://HOST/api/v3` | `https://api.github.com` |
+| Allow comments, issues, pull requests, reviews, files, releases, invitations | the writes of the group only run with its switch on | off |
+| Credential | a GitHub token in the credentials; the address of an Enterprise server is kept with it | empty (no token) |
 | Timeout (seconds) | 1 to 120 | 30 |
 
-Settings an operation does not use are ignored.
+Settings an operation does not use are ignored and not shown.
 
 **What comes back.** GitHub's objects are large and full of URLs, so the node keeps the useful facts of each (listed
 below) and puts them in `data`; the step's `output` is the same as JSON. One object is the object itself, so
@@ -599,19 +621,29 @@ pull requests (GitHub's API mixes them in).
 
 | Operation | `data` |
 |-----------|--------|
-| Get repository | `full_name`, `description`, `private`, `archived`, `default_branch`, `language`, `topics`, `stars`, `forks`, `open_issues`, `license`, `html_url`, `created_at`, `pushed_at` |
+| Get repository, List organization / user repositories | `full_name`, `description`, `private`, `archived`, `default_branch`, `language`, `topics`, `stars`, `forks`, `open_issues`, `license`, `html_url`, `created_at`, `pushed_at` |
+| Get license | `name`, `spdx_id`, `path`, `html_url`, `content`, `truncated`; the output is the license text |
+| Get profile | `health_percentage`, `description`, `documentation`, `files` (the names of those present), `updated_at` |
+| List popular paths / referrers | `path`, `title` / `referrer`, and `count`, `uniques` (GitHub's top ten; needs push access) |
 | List issues, Get issue | `number`, `title`, `state`, `author`, `labels` (names), `assignees` (logins), `comments`, `created_at`, `updated_at`, `closed_at`, `html_url`, `body` |
 | List pull requests, Get pull request | the issue's fields and `draft`, `merged`, `mergeable`, `head` (branch), `head_sha`, `base`, `additions`, `deletions`, `changed_files`, `commits`, `merged_at` (some only come with *Get*) |
 | List pull request files | `filename`, `status`, `additions`, `deletions`, `changes`, `patch` |
 | Get pull request diff | `diff`, `truncated`; the output is the diff as text |
 | Get file | `name`, `path`, `type`, `size`, `sha`, `html_url`, `content`, `truncated`; the output is the file's text (a folder is a list of `name`, `path`, `type`, `size`, `html_url`) |
 | List comments | `id`, `author`, `body`, `created_at`, `updated_at`, `html_url` |
-| Create comment | the same for the new comment; the output is its address |
+| Get / List releases | `id`, `tag`, `name`, `draft`, `prerelease`, `author`, `target`, `created_at`, `published_at`, `html_url`, `body` |
+| Get / List reviews | `id`, `author`, `state`, `body`, `commit_id`, `submitted_at`, `html_url` |
+| a write | the facts of what was made or changed, with `url` (also the output): `${node.PR.data.number}`, `${node.PR.data.url}`, `${node.PR.data.state}`; a review also has `number`; a file write `path`, `sha`, `deleted`, `commit_sha`, `commit_url`; Lock issue `number`, `locked`, `lock_reason`; Delete release `id`, `deleted`; Invite user `id`, `invitee`, `permission`, `invited` (false: already had access) |
 
-**Writing.** Create comment is the only operation that writes, and only on an issue or pull request, only with
-*Allow comments* on; otherwise the node fails with "Create comment is off: turn on 'Allow comments' on the node" and
-sends nothing. The comment is sent as a JSON string, so quotes and line breaks in it cannot break the request. Use a
-token that may comment and nothing more.
+**Writing.** Each write runs only with the switch of its group on; otherwise the node fails with, for example, "Create
+pull request is off: turn on 'Allow pull requests' on the node", sends nothing, and the card shows "(off)". Texts are
+sent as JSON strings, so quotes and line breaks cannot break a request. *Update pull request* sends only the title, the
+text and the base; *Edit issue* never sends a state (an issue number may be a pull request, and a state would close
+it). *Edit file* and *Delete file* read the file on the branch first and name its blob, so they fail instead of
+overwriting a newer version. GitHub's reason for a refusal is in the node's reason ("GitHub answered HTTP 422:
+Validation Failed (No commits between main and feature)"); route it with *On Fail* like any failure. In a dry run every
+write is skipped (it can be mocked) and the step says what it would have sent. Use a token that may do what the flow
+needs and nothing more.
 
 **Values in the address.** The repository, the number and the path are checked after the references are resolved
 (`owner/name`, a whole number, no `..`), and a path is percent-encoded segment by segment, so an earlier result cannot

@@ -103,8 +103,11 @@ tool descriptions are text from outside and can steer the model. Offer only the 
 no approval step before a tool call. Model values are filled in after the references, so a model cannot reach a secret
 by writing `${secret:...}`; the run's secret values are masked in tool answers before the model reads them.
 
-**GitHub and Postgres (ADR-041).** The *GitHub node* reads and, only with *Allow comments* on, writes one kind of thing:
-a comment; give its token the scope to comment and nothing more. The *Postgres node* and *Postgres Tool* run one
+**GitHub and Postgres (ADR-041, ADR-104).** The *GitHub node* reads, and writes only what a switch of its group allows
+(*Allow comments*, *issues*, *pull requests*, *reviews*, *files*, *releases*, *invitations*, each off by default; an
+invitation gives at most *maintain*); it never merges or
+closes a pull request or deletes a branch. Give its token only the scopes the flow needs, best a fine-grained token on
+one repository. The *Postgres node* and *Postgres Tool* run one
 statement with the values as bound parameters, never as SQL text, and read-only by the database's own enforcement unless
 *Allow changes* is on; that switch is no replacement for a database role with only the privileges the statement needs, so
 connect with such a role, and with TLS (`?sslmode=require`) beyond a trusted network. The connection URL is a secret; it

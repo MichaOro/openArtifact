@@ -11,10 +11,22 @@ addable: true
 chain: true
 reference_keys:
 - repository
+- account
 - number
 - path
 - ref
 - comment
+- title
+- body
+- labels
+- head
+- base
+- review_id
+- release_id
+- tag
+- release_name
+- file_content
+- commit_message
 menu:
   group: Apps and data
   order: 1
@@ -58,8 +70,7 @@ ui:
   icon: github
   hint: This node is for connecting to and working with GitHub, the remote.
   caption:
-    template: '{operation|default:Get repository}{?operation=Create comment&!allow_comments: (off)} · {repository|trim|short|default:no
-      repository yet}'
+    template: '{operation|default:Get repository}{?operation=Create comment&!allow_comments: (off)}{?operation=Create issue&!allow_issues: (off)}{?operation=Edit issue&!allow_issues: (off)}{?operation=Lock issue&!allow_issues: (off)}{?operation=Create pull request&!allow_pull_requests: (off)}{?operation=Update pull request&!allow_pull_requests: (off)}{?operation=Create review&!allow_reviews: (off)}{?operation=Update review&!allow_reviews: (off)}{?operation=Create file&!allow_files: (off)}{?operation=Edit file&!allow_files: (off)}{?operation=Delete file&!allow_files: (off)}{?operation=Create release&!allow_releases: (off)}{?operation=Update release&!allow_releases: (off)}{?operation=Delete release&!allow_releases: (off)}{?operation=Invite user&!allow_invitations: (off)} · {repository|trim|short}{?repository&account: → }{account|trim|short}{?!repository&!account:no repository yet}'
 settings:
 - key: secret
   label: Credential
@@ -84,13 +95,8 @@ settings:
   - Release
   - Review
   - User
-  disabled_options:
-  - Organization
-  - Release
-  - Review
-  - User
   line: kind
-  help: What the node works on. A greyed entry is not built yet.
+  help: What the node works on.
   stored_in: config
 - key: operation
   label: Operation
@@ -116,31 +122,6 @@ settings:
   - Create pull request
   - Update pull request
   - Get file
-  - Create file
-  - Edit file
-  - Delete file
-  - List organization repositories
-  - Create release
-  - Get release
-  - List releases
-  - Update release
-  - Delete release
-  - Create review
-  - Get review
-  - List reviews
-  - Update review
-  - List user repositories
-  - Invite user
-  disabled_options:
-  - Get license
-  - Get profile
-  - List popular paths
-  - List referrers
-  - Create issue
-  - Edit issue
-  - Lock issue
-  - Create pull request
-  - Update pull request
   - Create file
   - Edit file
   - Delete file
@@ -205,7 +186,7 @@ settings:
     Get pull request diff: Get PR diff
     List pull request files: List PR files
   line: kind
-  help: What the node does with the resource. A greyed entry is not built yet.
+  help: What the node does with the resource.
   stored_in: config
 - key: repository
   label: Repository
@@ -213,16 +194,85 @@ settings:
   default: ''
   max_length: 200
   placeholder: owner/name
-  help: owner/name, for every operation. May hold ${node...} or ${var...}.
+  help: owner/name, for every operation on a repository. May hold ${node...} or ${var...}.
   stored_in: config
   check: repository
   references: context
+  shown_when:
+    setting: operation
+    values:
+    - Get repository
+    - List issues
+    - List pull requests
+    - Get license
+    - Get profile
+    - List popular paths
+    - List referrers
+    - Get issue
+    - List comments
+    - Create comment
+    - Create issue
+    - Edit issue
+    - Lock issue
+    - Get pull request
+    - Get pull request diff
+    - List pull request files
+    - Create pull request
+    - Update pull request
+    - Get file
+    - Create file
+    - Edit file
+    - Delete file
+    - Create release
+    - Get release
+    - List releases
+    - Update release
+    - Delete release
+    - Create review
+    - Get review
+    - List reviews
+    - Update review
+    - Invite user
+- key: account
+  label: Organization or user
+  type: text
+  default: ''
+  max_length: 100
+  placeholder: octo-org
+  help: 'The GitHub name: whose repositories are listed, or who is invited. May hold ${node...} or ${var...}.'
+  stored_in: config
+  check: github_account
+  references: context
+  shown_when:
+    setting: operation
+    values:
+    - List organization repositories
+    - List user repositories
+    - Invite user
+- key: permission
+  label: Permission
+  type: select
+  default: pull
+  options:
+  - pull
+  - triage
+  - push
+  - maintain
+  option_labels:
+    pull: read
+    push: write
+  help: What the invited person may do in the repository. Admin is not offered.
+  stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Invite user
 - key: number
   label: Number
   type: text
   default: ''
   max_length: 40
-  help: The number of the issue or pull request (get, comments, files, diff).
+  help: The number of the issue or pull request.
   stored_in: config
   check: github_number
   references: context
@@ -232,16 +282,52 @@ settings:
     - Get issue
     - List comments
     - Create comment
+    - Edit issue
+    - Lock issue
     - Get pull request
     - Get pull request diff
     - List pull request files
+    - Update pull request
+    - Create review
+    - Get review
+    - List reviews
+    - Update review
+- key: review_id
+  label: Review ID
+  type: text
+  default: ''
+  max_length: 40
+  help: The ID of the review (List reviews shows it).
+  stored_in: config
+  check: github_number
+  references: context
+  shown_when:
+    setting: operation
+    values:
+    - Get review
+    - Update review
+- key: release_id
+  label: Release ID
+  type: text
+  default: ''
+  max_length: 40
+  help: The ID of the release (List releases shows it). Get release also takes latest.
+  stored_in: config
+  check: github_release
+  references: context
+  shown_when:
+    setting: operation
+    values:
+    - Get release
+    - Update release
+    - Delete release
 - key: path
   label: File path
   type: text
   default: ''
   max_length: 500
   placeholder: docs/README.md
-  help: 'Get file: the path in the repository (a folder lists its files).'
+  help: The path in the repository. Get file on a folder lists its files.
   stored_in: config
   check: file_path
   references: context
@@ -249,18 +335,25 @@ settings:
     setting: operation
     values:
     - Get file
+    - Create file
+    - Edit file
+    - Delete file
 - key: ref
   label: Git reference
   type: text
   default: ''
   max_length: 200
-  help: 'Get file: empty is the default branch.'
+  help: 'Get file: what is read; a file write: the branch; Create release: where the tag starts. Empty: the default branch.'
   stored_in: config
   level: optional
   shown_when:
     setting: operation
     values:
     - Get file
+    - Create file
+    - Edit file
+    - Delete file
+    - Create release
   check: not_secret
   references: context
 - key: state
@@ -293,6 +386,117 @@ settings:
     - List pull requests
     - List pull request files
     - List comments
+    - List organization repositories
+    - List releases
+    - List reviews
+    - List user repositories
+- key: title
+  label: Title
+  type: text
+  default: ''
+  max_length: 256
+  help: The title, may hold ${node...} or ${var...}; no secrets. Empty when editing leaves it as it is.
+  stored_in: config
+  check: not_secret
+  references: context
+  shown_when:
+    setting: operation
+    values:
+    - Create issue
+    - Edit issue
+    - Create pull request
+    - Update pull request
+- key: head
+  label: Head branch
+  type: text
+  default: ''
+  max_length: 255
+  placeholder: feature or owner:feature
+  help: The branch with the changes.
+  stored_in: config
+  check: not_secret
+  references: context
+  line: branches
+  shown_when:
+    setting: operation
+    values:
+    - Create pull request
+- key: base
+  label: Base branch
+  type: text
+  default: ''
+  max_length: 255
+  placeholder: main
+  help: The branch the changes are meant for. Update pull request leaves it as it is when empty.
+  stored_in: config
+  check: not_secret
+  references: context
+  line: branches
+  shown_when:
+    setting: operation
+    values:
+    - Create pull request
+    - Update pull request
+- key: tag
+  label: Tag
+  type: text
+  default: ''
+  max_length: 255
+  placeholder: v1.2.0
+  help: The tag of the release; Create release makes it when it does not exist.
+  stored_in: config
+  check: not_secret
+  references: context
+  line: release
+  shown_when:
+    setting: operation
+    values:
+    - Create release
+    - Update release
+- key: release_name
+  label: Release name
+  type: text
+  default: ''
+  max_length: 255
+  help: The name shown on GitHub. Empty when creating is the tag.
+  stored_in: config
+  check: not_secret
+  references: context
+  line: release
+  shown_when:
+    setting: operation
+    values:
+    - Create release
+    - Update release
+- key: review_event
+  label: Review
+  type: select
+  default: Comment
+  options:
+  - Comment
+  - Approve
+  - Request changes
+  help: What the review says about the pull request. It never merges.
+  stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Create review
+- key: lock_reason
+  label: Reason
+  type: select
+  default: resolved
+  options:
+  - resolved
+  - off-topic
+  - too heated
+  - spam
+  help: Why the conversation is locked.
+  stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Lock issue
 - key: comment
   label: Comment
   type: lines
@@ -306,16 +510,171 @@ settings:
     setting: operation
     values:
     - Create comment
+- key: body
+  label: Text
+  type: lines
+  default: ''
+  max_length: 20000
+  help: The text, may hold ${node...} or ${var...}; no secrets. Empty when editing leaves it as it is.
+  stored_in: config
+  check: not_secret
+  references: context
+  shown_when:
+    setting: operation
+    values:
+    - Create issue
+    - Edit issue
+    - Create pull request
+    - Update pull request
+    - Create review
+    - Update review
+    - Create release
+    - Update release
+- key: labels
+  label: Labels
+  type: lines
+  default: ''
+  max_length: 2000
+  help: One label per line; they replace the labels of the issue. Empty leaves them as they are.
+  stored_in: config
+  level: optional
+  check: not_secret
+  references: context
+  shown_when:
+    setting: operation
+    values:
+    - Create issue
+    - Edit issue
+- key: file_content
+  label: File content
+  type: lines
+  default: ''
+  max_length: 100000
+  help: The whole new text of the file, may hold ${node...} or ${var...}; no secrets.
+  stored_in: config
+  check: not_secret
+  references: context
+  shown_when:
+    setting: operation
+    values:
+    - Create file
+    - Edit file
+- key: commit_message
+  label: Commit message
+  type: text
+  default: ''
+  max_length: 500
+  help: The message of the commit the change makes.
+  stored_in: config
+  check: not_secret
+  references: context
+  shown_when:
+    setting: operation
+    values:
+    - Create file
+    - Edit file
+    - Delete file
+- key: draft
+  label: Draft
+  type: switch
+  default: false
+  help: Create it as a draft.
+  stored_in: config
+  line: flags
+  shown_when:
+    setting: operation
+    values:
+    - Create pull request
+    - Create release
+- key: prerelease
+  label: Pre-release
+  type: switch
+  default: false
+  help: Mark the release as a pre-release.
+  stored_in: config
+  line: flags
+  shown_when:
+    setting: operation
+    values:
+    - Create release
 - key: allow_comments
   label: Allow comments
   type: switch
   default: false
-  help: 'Create comment writes to GitHub: it only runs when this is on. Every other operation reads.'
+  help: Create comment writes to GitHub; it only runs when this is on.
   stored_in: config
   shown_when:
     setting: operation
     values:
     - Create comment
+- key: allow_issues
+  label: Allow issues
+  type: switch
+  default: false
+  help: Creating, editing and locking issues writes to GitHub; it only runs when this is on.
+  stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Create issue
+    - Edit issue
+    - Lock issue
+- key: allow_pull_requests
+  label: Allow pull requests
+  type: switch
+  default: false
+  help: Creating and updating pull requests writes to GitHub; it only runs when this is on. Nothing here merges or closes.
+  stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Create pull request
+    - Update pull request
+- key: allow_reviews
+  label: Allow reviews
+  type: switch
+  default: false
+  help: Creating and updating reviews writes to GitHub; it only runs when this is on.
+  stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Create review
+    - Update review
+- key: allow_files
+  label: Allow files
+  type: switch
+  default: false
+  help: Creating, editing and deleting files makes commits on GitHub; it only runs when this is on.
+  stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Create file
+    - Edit file
+    - Delete file
+- key: allow_releases
+  label: Allow releases
+  type: switch
+  default: false
+  help: Creating, updating and deleting releases writes to GitHub; it only runs when this is on.
+  stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Create release
+    - Update release
+    - Delete release
+- key: allow_invitations
+  label: Allow invitations
+  type: switch
+  default: false
+  help: Invite user gives a person access to the repository; it only runs when this is on.
+  stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Invite user
 - use: timeout_seconds
   level: optional
 - use: on_failure

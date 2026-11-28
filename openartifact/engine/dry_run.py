@@ -52,7 +52,11 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
     if kind == NodeKind.GITHUB:
         operation = str(config.get("operation") or "Get repository")
         repository = view.render(str(config.get("repository") or ""))
-        comment = view.render(str(config.get("comment") or ""))
+        # what a write would have sent: the comment, else the title, the text, the commit message
+        comment = ""
+        for key in ("comment", "title", "body", "commit_message"):
+            if comment := view.render(str(config.get(key) or "")):
+                break
         number = view.render(str(config.get("number") or ""))
         where = f" on {repository}" if repository else ""
         target = f" #{number}" if number else ""
