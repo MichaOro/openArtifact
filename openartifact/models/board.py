@@ -141,6 +141,8 @@ class CardState(Base):
     tone: Mapped[str] = mapped_column(String(16), default="neutral", server_default="neutral")
     position: Mapped[int] = mapped_column(Integer)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    #: Whether the board draws a chip for this value on a card (migration 0072); off for every value made from then on.
+    show_on_card: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class CardLabel(Base):
@@ -156,6 +158,8 @@ class CardLabel(Base):
     name: Mapped[str] = mapped_column(String(24, collation="NOCASE"))
     tone: Mapped[str] = mapped_column(String(16), default="neutral", server_default="neutral")
     position: Mapped[int] = mapped_column(Integer)
+    #: Whether the board draws this label as a chip on the cards that carry it (migration 0072); off for every label made from then on.
+    show_on_card: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class TaskLabel(Base):

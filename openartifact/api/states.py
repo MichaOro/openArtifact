@@ -38,17 +38,18 @@ NAME_RULES = (
 LIST_DESCRIPTION = (
     f"The title of the field (``title``: ``{DEFAULT_TITLE}`` unless the owner renamed it, shown as typed in every language) and the states "
     "in order: ``id`` (a uuid: never changes, says nothing, survives a rename; cards and rules point at it), ``name``, ``tone`` (green, red, "
-    "yellow, blue or neutral), ``position``, ``is_default`` (what a new card gets; exactly one), ``artifact_count`` and ``rule_count`` (how "
+    "yellow, blue or neutral), ``position``, ``is_default`` (what a new card gets; exactly one), ``show_on_card`` (whether the board draws a chip for the value on a card; off for a "
+    "value that is made now), ``artifact_count`` and ``rule_count`` (how "
     "many cards and rules use it) and ``deletable`` (not the default and used by nothing). A state means nothing to the board: it is the "
     "user's own word (Open, MVP, a repository). Wherever a state is named (a card's ``state``, the state in a path) its name or its ``id`` is "
     "taken, in that order."
 )
 CREATE_DESCRIPTION = (
-    f"Append a state (``name``, optional ``tone``, default neutral). {NAME_RULES} At most {MAX_STATES} states (422). Returns the title and "
+    f"Append a state (``name``, optional ``tone``, default neutral, optional ``show_on_card``, default false). {NAME_RULES} At most {MAX_STATES} states (422). Returns the title and "
     "the states and publishes ``board.states``."
 )
 UPDATE_DESCRIPTION = (
-    "Change a state's ``name``, ``tone`` and/or make it the default (``default: true``; the previous default stops being one); at least one "
+    "Change a state's ``name``, ``tone``, ``show_on_card`` and/or make it the default (``default: true``; the previous default stops being one); at least one "
     f"is required (422). {NAME_RULES} Rules and cards follow a rename (they point at the id). The default cannot be unset, only moved. "
     "Returns the title and the states and publishes ``board.states``."
 )
@@ -88,7 +89,7 @@ def build_states_router(prefix: str, tags: list[str | Enum], *, gated: bool = Fa
         responses=errors(422, write=True, body=True),
     )
     async def create_state(payload: StateWrite, service: ServiceDep) -> StatesRead:
-        return await service.create_state(payload.name, payload.tone)
+        return await service.create_state(payload.name, payload.tone, payload.show_on_card)
 
     @router.post(
         "/order",
@@ -118,7 +119,9 @@ def build_states_router(prefix: str, tags: list[str | Enum], *, gated: bool = Fa
         responses=errors(404, 422, write=True, body=True),
     )
     async def update_state(state: str, payload: StateUpdate, service: ServiceDep) -> StatesRead:
-        return await service.update_state(state, payload.name, payload.tone, payload.default)
+        return await service.update_state(
+            state, payload.name, payload.tone, payload.default, payload.show_on_card
+        )
 
     @router.delete(
         "/{state}",

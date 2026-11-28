@@ -7,9 +7,9 @@ const model = await import("../../openartifact/static/js/tasks/label-model.js");
 const { buildSchema } = await import("../../openartifact/static/js/tasks/card-rules-schema.js");
 const { sentenceOf } = await import("../../openartifact/static/js/tasks/activity-model.js");
 
-const REVIEW = { id: "l-review", name: "Needs review", tone: "yellow", position: 0, artifact_count: 2, rule_count: 0, deletable: true };
-const BUG = { id: "l-bug", name: "Bug", tone: "red", position: 1, artifact_count: 0, rule_count: 0, deletable: true };
-const ASKED = { id: "l-asked", name: "Asked", tone: "blue", position: 2, artifact_count: 1, rule_count: 2, deletable: false };
+const REVIEW = { id: "l-review", name: "Needs review", tone: "yellow", position: 0, show_on_card: true, artifact_count: 2, rule_count: 0, deletable: true };
+const BUG = { id: "l-bug", name: "Bug", tone: "red", position: 1, show_on_card: true, artifact_count: 0, rule_count: 0, deletable: true };
+const ASKED = { id: "l-asked", name: "Asked", tone: "blue", position: 2, show_on_card: false, artifact_count: 1, rule_count: 2, deletable: false };
 const LABELS = { labels: [REVIEW, BUG, ASKED] };
 const ref = (label) => ({ id: label.id, name: label.name, tone: label.tone });
 
@@ -20,14 +20,14 @@ test("a card carries the labels the server sent, and none when it sent none", ()
   assert.deepEqual(model.carried(null), []);
 });
 
-test("the board draws the first chips and says how many more there are", () => {
-  const four = { labels: [ref(REVIEW), ref(BUG), ref(ASKED), { id: "l-4", name: "Four", tone: "green" }] };
-  const { shown, more } = model.chips(four);
-  assert.equal(shown.length, model.MAX_CHIPS);
-  assert.equal(more, 1);
-  assert.deepEqual(model.chips({ labels: [ref(BUG)] }), { shown: [ref(BUG)], more: 0 });
-  assert.deepEqual(model.chips({}), { shown: [], more: 0 });
-  assert.equal(model.chips(four, 2).more, 2, "the limit is a parameter");
+const FOUR = { id: "l-4", name: "Four", tone: "green", position: 3, show_on_card: true, artifact_count: 1, rule_count: 0, deletable: true };
+
+test("only the labels whose \"Show on card\" is on are drawn on the card, in the order the card carries them", () => {
+  const task = { labels: [ref(REVIEW), ref(ASKED), ref(BUG), ref(FOUR)] };
+  assert.deepEqual(model.visible(task, LABELS).map((l) => l.id), ["l-review", "l-bug"], "Asked has the box off, Four is not in the list");
+  assert.deepEqual(model.visible({ labels: [ref(ASKED)] }, LABELS), [], "all boxes off: none");
+  assert.deepEqual(model.visible(task, null), [], "before the list of labels is known nothing is drawn");
+  assert.deepEqual(model.visible({}, LABELS), []);
 });
 
 test("the picker gets id, name, tone and whether the card carries the label", () => {
@@ -73,6 +73,7 @@ test("moving a row gives the order the server takes, and the same order at the e
   assert.deepEqual(model.movedOrder(rows, 2, -1), ["l-review", "l-asked", "l-bug"]);
   assert.deepEqual(model.movedOrder(rows, 0, -1), ["l-review", "l-bug", "l-asked"]);
   assert.deepEqual(model.movedOrder(rows, 2, 1), ["l-review", "l-bug", "l-asked"]);
+  assert.deepEqual(model.movedOrder(rows, 2, -2), ["l-asked", "l-review", "l-bug"], "a drop moves a row by more than one place (to - from)");
 });
 
 const SERVER = {

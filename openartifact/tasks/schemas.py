@@ -296,6 +296,8 @@ class StateRead(BaseModel):
     position: int
     #: The value a new card gets; exactly one.
     is_default: bool
+    #: Whether the board draws a chip for this value on a card (default off for a value that is made now).
+    show_on_card: bool = False
     #: How many cards have it, and how many rules ask for it (by a *State is ...* condition).
     artifact_count: int
     rule_count: int
@@ -317,16 +319,18 @@ class StateWrite(BaseModel):
 
     name: str
     tone: str | None = None
+    show_on_card: bool = False
 
 
 class StateUpdate(BaseModel):
-    """Payload for changing a value: ``name``, ``tone``, ``default`` (true: it becomes the default), or a combination (at least one)."""
+    """Payload for changing a value: ``name``, ``tone``, ``default`` (true: it becomes the default), ``show_on_card``, or a combination (at least one)."""
 
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = None
     tone: str | None = None
     default: bool | None = None
+    show_on_card: bool | None = None
 
 
 class StateOrder(BaseModel):
@@ -354,6 +358,8 @@ class LabelRead(BaseModel):
     #: One of the semantic tones (green, red, yellow, blue, neutral).
     tone: str
     position: int
+    #: Whether the board draws it as a chip on the cards that carry it (default off for a label that is made now).
+    show_on_card: bool = False
     #: How many cards carry it, and how many rules ask for it (by a *Has label ...* condition).
     artifact_count: int
     rule_count: int
@@ -374,15 +380,17 @@ class LabelWrite(BaseModel):
 
     name: str
     tone: str | None = None
+    show_on_card: bool = False
 
 
 class LabelUpdate(BaseModel):
-    """Payload for changing a label: ``name``, ``tone`` or both (at least one)."""
+    """Payload for changing a label: ``name``, ``tone``, ``show_on_card``, or a combination (at least one)."""
 
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = None
     tone: str | None = None
+    show_on_card: bool | None = None
 
 
 class LabelOrder(BaseModel):

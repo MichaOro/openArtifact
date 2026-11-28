@@ -31,17 +31,18 @@ NAME_RULES = (
 )
 LIST_DESCRIPTION = (
     "The labels in order: ``id`` (a uuid: never changes, says nothing, survives a rename; cards and rules point at it), ``name``, ``tone`` (green, "
-    "red, yellow, blue or neutral), ``position``, ``artifact_count`` and ``rule_count`` (how many cards carry it and how many rules ask for it) "
+    "red, yellow, blue or neutral), ``position``, ``show_on_card`` (whether the board draws it as a chip on the cards that carry it; off for a label "
+    "that is made now), ``artifact_count`` and ``rule_count`` (how many cards carry it and how many rules ask for it) "
     "and ``deletable`` (no rule asks for it). A card carries any number of them. A label means nothing to the board: it is the user's own word "
     "(Needs review, a project). Wherever a label is named (a card's ``labels``, the label in a path or in the ``label`` filter) its name or its "
     "``id`` is taken, in that order. These are the *stored* labels; the chips that a rule's action draws are *marks* (``marks.labels`` of a card)."
 )
 CREATE_DESCRIPTION = (
-    f"Append a label (``name``, optional ``tone``, default neutral). {NAME_RULES} At most {MAX_LABELS} labels (422). Returns the labels and "
+    f"Append a label (``name``, optional ``tone``, default neutral, optional ``show_on_card``, default false). {NAME_RULES} At most {MAX_LABELS} labels (422). Returns the labels and "
     "publishes ``board.labels``."
 )
 UPDATE_DESCRIPTION = (
-    f"Change a label's ``name`` and/or ``tone``; at least one is required (422). {NAME_RULES} Rules and cards follow a rename (they point at the id). "
+    f"Change a label's ``name``, ``tone`` and/or ``show_on_card``; at least one is required (422). {NAME_RULES} Rules and cards follow a rename (they point at the id). "
     "Returns the labels and publishes ``board.labels``."
 )
 ORDER_DESCRIPTION = (
@@ -76,7 +77,7 @@ def build_labels_router(prefix: str, tags: list[str | Enum], *, gated: bool = Fa
         responses=errors(422, write=True, body=True),
     )
     async def create_label(payload: LabelWrite, service: ServiceDep) -> LabelsRead:
-        return await service.create_label(payload.name, payload.tone)
+        return await service.create_label(payload.name, payload.tone, payload.show_on_card)
 
     @router.post(
         "/order",
@@ -96,7 +97,7 @@ def build_labels_router(prefix: str, tags: list[str | Enum], *, gated: bool = Fa
         responses=errors(404, 422, write=True, body=True),
     )
     async def update_label(label: str, payload: LabelUpdate, service: ServiceDep) -> LabelsRead:
-        return await service.update_label(label, payload.name, payload.tone)
+        return await service.update_label(label, payload.name, payload.tone, payload.show_on_card)
 
     @router.delete(
         "/{label}",

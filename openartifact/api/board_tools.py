@@ -171,7 +171,7 @@ class BoardTools:
     async def list_states(self) -> dict[str, Any]:
         """The values of the card state in order (ADR-097): ``title`` is what the board calls the field (``Status`` unless renamed) and
         ``states`` the values, each with ``name`` (what the other tools take as ``state``), ``id`` (a uuid: stable, survives a rename; ``state``
-        takes it too), ``tone``, ``position``, ``is_default`` (what a new card gets), ``artifact_count``, ``rule_count`` and ``deletable``. The
+        takes it too), ``tone``, ``position``, ``is_default`` (what a new card gets), ``show_on_card`` (whether the board draws a chip for it on a card), ``artifact_count``, ``rule_count`` and ``deletable``. The
         values are the user's own and mean nothing to the board; a card has exactly one. Read only: the values are managed in the browser or
         through the REST API."""
         states = await self._service.states()
@@ -184,6 +184,7 @@ class BoardTools:
                     "tone": s.tone,
                     "position": s.position,
                     "is_default": s.is_default,
+                    "show_on_card": s.show_on_card,
                     "artifact_count": s.artifact_count,
                     "rule_count": s.rule_count,
                     "deletable": s.deletable,
@@ -194,7 +195,7 @@ class BoardTools:
 
     async def list_labels(self) -> list[dict[str, Any]]:
         """The labels in order (ADR-098): ``name`` (what ``labels`` of the other tools takes), ``id`` (a uuid: stable, survives a rename; ``labels``
-        takes it too), ``tone``, ``position``, ``artifact_count``, ``rule_count`` and ``deletable``. A card carries any number of them and says
+        takes it too), ``tone``, ``position``, ``show_on_card`` (whether the board draws it on the cards that carry it), ``artifact_count``, ``rule_count`` and ``deletable``. A card carries any number of them and says
         which in ``labels`` (each ``id``, ``name`` and ``tone``). The labels are the user's own words and mean nothing to the board; they are not the
         ``marks`` that a rule draws on a card. Read only: the labels are managed in the browser or through the REST API."""
         return [
@@ -203,6 +204,7 @@ class BoardTools:
                 "id": label.id,
                 "tone": label.tone,
                 "position": label.position,
+                "show_on_card": label.show_on_card,
                 "artifact_count": label.artifact_count,
                 "rule_count": label.rule_count,
                 "deletable": label.deletable,

@@ -238,16 +238,16 @@ match the integration API where the names match.
 | POST | `/api/lanes/order` | Put the lanes in a new order: body `{"lanes": [...]}`, every lane exactly once, each by title, id or `status` key; `position` becomes 0 to n-1, the answer is the lanes, publishes `board.lanes`; the first lane is where a card goes when none is named | 422 |
 | PUT | `/api/lanes/{status}` | Change: body `{"title"?: string, "style"?: "normal"\|"finished"}` (at least one); answers the lanes; publishes `board.lanes` | 404, 422 |
 | DELETE | `/api/lanes/{status}` | Delete an empty lane (not the last); answers the lanes; publishes `board.lanes` | 404, 409 |
-| GET | `/api/board/states` | The card state ([ADR-097](../architecture/adr/097-card-state.md)): `{title, states}`; `title` is what the board calls the field (`Status` unless renamed), each state has `id`, `name`, `tone`, `position`, `is_default`, `artifact_count`, `rule_count`, `deletable` |  |
-| POST | `/api/board/states` | Add a state (`{name, tone?}`); `201`; publishes `board.states` and `board.resync` | 422 |
-| PUT | `/api/board/states/{state}` | Change a state by name or id: `{name?, tone?, default?: true}` (at least one) | 404, 422 |
+| GET | `/api/board/states` | The card state ([ADR-097](../architecture/adr/097-card-state.md)): `{title, states}`; `title` is what the board calls the field (`Status` unless renamed), each state has `id`, `name`, `tone`, `position`, `is_default`, `show_on_card` (whether the board draws a chip for it on a card; false for a state made now), `artifact_count`, `rule_count`, `deletable` |  |
+| POST | `/api/board/states` | Add a state (`{name, tone?, show_on_card?}`); `201`; publishes `board.states` and `board.resync` | 422 |
+| PUT | `/api/board/states/{state}` | Change a state by name or id: `{name?, tone?, default?: true, show_on_card?}` (at least one) | 404, 422 |
 | DELETE | `/api/board/states/{state}` | Delete a state no card and no rule uses; never the default or the last one | 404, 409 |
 | POST | `/api/board/states/order` | Put the states in a new order: `{"states": [...]}`, every state once, by name or id | 422 |
 | PUT | `/api/board/states/title` | Rename the field: `{"title": string}` (1 to 24 characters) | 422 |
 | GET, POST, PUT, DELETE | `/api/v1/states` (and `/order`, `/title`, `/{state}`) | The same for integrations | as above |
-| GET | `/api/board/labels` | The card labels ([ADR-098](../architecture/adr/098-card-labels.md)): `{labels}`, each with `id`, `name`, `tone`, `position`, `artifact_count`, `rule_count`, `deletable` (no rule asks for it); a card carries any number of them |  |
-| POST | `/api/board/labels` | Add a label (`{name, tone?}`; the name 1 to 24 characters, unique ignoring case); `201`; publishes `board.labels` and `board.resync` | 422 |
-| PUT | `/api/board/labels/{label}` | Change a label by name or id: `{name?, tone?}` (at least one) | 404, 422 |
+| GET | `/api/board/labels` | The card labels ([ADR-098](../architecture/adr/098-card-labels.md)): `{labels}`, each with `id`, `name`, `tone`, `position`, `show_on_card` (whether the board draws it on the cards that carry it; false for a label made now), `artifact_count`, `rule_count`, `deletable` (no rule asks for it); a card carries any number of them |  |
+| POST | `/api/board/labels` | Add a label (`{name, tone?, show_on_card?}`; the name 1 to 24 characters, unique ignoring case); `201`; publishes `board.labels` and `board.resync` | 422 |
+| PUT | `/api/board/labels/{label}` | Change a label by name or id: `{name?, tone?, show_on_card?}` (at least one) | 404, 422 |
 | DELETE | `/api/board/labels/{label}` | Delete a label. 409 while a rule asks for it, and while cards carry it unless `?confirm=true` (then it is taken off them) | 404, 409 |
 | POST | `/api/board/labels/order` | Put the labels in a new order: `{"labels": [...]}`, every label once, by name or id | 422 |
 | GET, POST, PUT, DELETE | `/api/v1/labels` (and `/order`, `/{label}`) | The same for integrations | as above |

@@ -183,6 +183,7 @@ async def effective_states(session: AsyncSession) -> StatesRead:
                 tone=row.tone,
                 position=row.position,
                 is_default=row.is_default,
+                show_on_card=row.show_on_card,
                 artifact_count=counts.get(row.id, 0),
                 rule_count=in_rules.get(row.id, 0),
                 deletable=not row.is_default
@@ -200,7 +201,9 @@ def _check_unique(rows: list[CardState], name: str, *, ignoring: str | None = No
             raise StateError(422, f'Another state is already called "{other.name}".')
 
 
-async def create_state(session: AsyncSession, name: str, tone: str | None) -> StatesRead:
+async def create_state(
+    session: AsyncSession, name: str, tone: str | None, show_on_card: bool = False
+) -> StatesRead:
     """Append a value (at most :data:`MAX_STATES`). :class:`StateError` (422) for a bad name, a duplicate or the limit."""
     chosen = _clean(name, "state", NAME_MAX_LENGTH)
     rows = await ensure_default(session)
@@ -213,6 +216,7 @@ async def create_state(session: AsyncSession, name: str, tone: str | None) -> St
             name=chosen,
             tone=_tone(tone or "neutral"),
             position=max((r.position for r in rows), default=-1) + 1,
+            show_on_card=show_on_card,
         )
     )
     try:
@@ -229,8 +233,9 @@ async def update_state(
     name: str | None,
     tone: str | None,
     make_default: bool | None,
+    show_on_card: bool | None = None,
 ) -> StatesRead:
-    """Change a value's name, tone and/or whether it is the default (the id stays; the rules follow a rename).
+    """Change a value's name, tone, whether it is the default and/or whether the board draws it on a card (the id stays; the rules follow a rename).
 
     :class:`StateError`: 404 unknown, 422 for nothing to change, a bad name or tone, or for taking the default away without naming another.
     """
@@ -238,8 +243,8 @@ async def update_state(
     state = pick_state(rows, ref)
     if state is None:
         raise StateError(404, f"Unknown state '{ref[:40]}'")
-    if name is None and tone is None and make_default is None:
-        raise StateError(422, "Give a name, a tone, or default, or a combination.")
+    if name is None and tone is None and make_default is None and show_on_card is None:
+        raise StateError(422, "Give a name, a tone, default or show_on_card, or a combination.")
     chosen = state.name
     if name is not None:
         chosen = _clean(name, "state", NAME_MAX_LENGTH)
@@ -247,6 +252,8 @@ async def update_state(
         state.name = chosen
     if tone is not None:
         state.tone = _tone(tone)
+    if show_on_card is not None:
+        state.show_on_card = show_on_card
     if make_default is True:
         for row in rows:
             row.is_default = row.id == state.id

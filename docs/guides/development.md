@@ -91,3 +91,13 @@ derived from `OPENARTIFACT_SECRET_KEY`). The history grows with every run until 
 executions per artifact) deletes the oldest. The database runs with `auto_vacuum = FULL`, so deleted rows give their space
 back to the file system ([ADR-005](../architecture/adr/005-database-persistence.md), update of 2026-11-22).
 Back up the file together with the secret key ([operations guide](operations.md)).
+
+## Code kept on purpose
+
+Some code has no caller today and stays anyway, because the owner decided so. **It is not dead code, and no clean-up removes it.** A dead-code, unused-code, Clean-Code, SOLID or architecture
+audit, a clean-up task and a final report **must not delete, quarantine (`quarantine.json`) or "simplify" it**; they list it under **"kept by the owner's decision"**. (`tools/check_quarantine.py`
+only looks at the entries of `quarantine.json`, so a file that is not in it is never removed by the 14-day rule.)
+
+| Code | What it is | Why it stays |
+|---|---|---|
+| `openartifact/static/js/components/move-buttons.js` (+ `tests/js/move-buttons.test.mjs`, the texts `common.move_up` / `common.move_down`) | Two arrow buttons that move an entry one place up or down (`moveButtons({name, onMove, index, last})`). The *Status* and *Labels* tabs of the board settings used them; the drag grip of `sortable.js` replaced them there (ADR-097 addition 3). | On devices without mouse and keyboard (touch, the installable web app of card #94 "MVP 26") dragging a row is hard. **Plan (not built):** with touch operation the grip is hidden and drag and drop is switched off, and these buttons are used instead; first in the *Status* and *Labels* tabs, then wherever a grip exists. That larger change belongs to card #94 or its touch follow-up card. |

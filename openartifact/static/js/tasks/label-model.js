@@ -1,9 +1,6 @@
-/* The card labels (ADR-098) without the page: which labels a card carries, how many chips the board draws, how the picker and the rule builder
+/* The card labels (ADR-098) without the page: which labels a card carries and which of them show on the card (the chips themselves: `card-chips.js`), how the picker and the rule builder
  * offer them, and what the settings may do with a row. `labels` is what `GET /api/board/labels` answers:
- * `{labels: [{id, name, tone, position, artifact_count, rule_count, deletable}]}`; a card carries `labels: [{id, name, tone}]`. */
-
-/** How many label chips a board card draws before it says "+k". */
-export const MAX_CHIPS = 3;
+ * `{labels: [{id, name, tone, position, show_on_card, artifact_count, rule_count, deletable}]}`; a card carries `labels: [{id, name, tone}]`. */
 
 /** The labels a card carries, in the order the server gave. */
 export function carried(task) {
@@ -15,10 +12,11 @@ export function carriedIds(task) {
   return carried(task).map((l) => l.id);
 }
 
-/** The chips of a board card: the first `max` labels and how many more there are. */
-export function chips(task, max = MAX_CHIPS) {
-  const all = carried(task);
-  return { shown: all.slice(0, max), more: Math.max(all.length - max, 0) };
+/** The labels of a card the board draws: only those whose "Show on card" is on. Before the list of labels is known nothing is drawn (the
+ * chips come when it is). */
+export function visible(task, labels) {
+  const on = new Set((labels?.labels ?? []).filter((l) => l.show_on_card).map((l) => l.id));
+  return carried(task).filter((l) => on.has(l.id));
 }
 
 /** The labels as the choices of the picker: `{value: id, label: name, tone, checked}`. */

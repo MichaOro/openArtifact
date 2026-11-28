@@ -1,5 +1,6 @@
 """The card state in the browser (ADR-097): the Status area of the board's settings (values, the title of the field), the third field of the
-dialog's rail, the chip of a card whose state is not the default, a rule *State is ...* and the refusal to delete a value that is in use."""
+dialog's rail, the chip of a card whose value has "Show on card" on, the grip that orders the values, a rule *State is ...* and the refusal to delete a
+value that is in use."""
 
 from __future__ import annotations
 
@@ -11,8 +12,8 @@ from playwright.sync_api import Page, expect
 from tests.e2e.helpers import Board, eventually
 
 
-def _add(api: httpx.Client, name: str, tone: str = "neutral") -> dict[str, Any]:
-    reply = api.post("/api/board/states", json={"name": name, "tone": tone})
+def _add(api: httpx.Client, name: str, tone: str = "neutral", show: bool = False) -> dict[str, Any]:
+    reply = api.post("/api/board/states", json={"name": name, "tone": tone, "show_on_card": show})
     reply.raise_for_status()
     return next(s for s in reply.json()["states"] if s["name"] == name)
 
@@ -76,22 +77,28 @@ def test_a_refused_name_stays_in_the_editor_with_the_servers_words(board: Board)
     expect(dialog.locator(".st-row")).to_have_count(1)
 
 
-def test_the_dialog_sets_the_state_and_only_a_state_that_is_not_the_default_is_a_chip(
+def test_the_dialog_sets_the_state_and_only_a_value_with_show_on_card_is_a_chip(
     board: Board,
 ) -> None:
-    _add(board.api, "MVP", "blue")
+    _add(board.api, "MVP", "blue", show=True)
     board.create("Plain", "backlog")
     board.create("Chosen", "backlog")
     board.open()
-    expect(board.card("Plain").locator(".task-card__state")).to_be_hidden()
+    expect(
+        board.card("Plain").locator(".task-card__tags .card-tag[data-chip-kind='state']")
+    ).to_be_hidden()
 
     dialog = board.open_card("Chosen")
     expect(dialog.rail("state")).to_contain_text("Open")
     dialog.rail("state").click()
     dialog.option("MVP").click()
     expect(dialog.rail("state")).to_contain_text("MVP")
-    expect(board.card("Chosen").locator(".task-card__state")).to_have_text("MVP")
-    expect(board.card("Plain").locator(".task-card__state")).to_be_hidden()
+    expect(
+        board.card("Chosen").locator(".task-card__tags .card-tag[data-chip-kind='state']")
+    ).to_have_text("MVP")
+    expect(
+        board.card("Plain").locator(".task-card__tags .card-tag[data-chip-kind='state']")
+    ).to_be_hidden()
     eventually(lambda: board.stored()["Chosen"]["state_name"], "MVP")
 
     dialog.tab("history").click()
@@ -138,3 +145,97 @@ def test_a_rule_state_is_colours_the_cards_in_that_state(board: Board) -> None:
     expect(board.card("In")).to_have_attribute(
         "data-colour-tone", "green"
     )  # the rule follows the rename
+
+
+def _names(dialog: Any) -> list[str]:
+    return dialog.locator(".st-row .st-row__name").all_inner_texts()
+
+
+def test_show_on_card_decides_which_values_get_a_chip_the_default_included(board: Board) -> None:
+    mvp = _add(board.api, "MVP", "blue")  # made now: the box is off
+    board.create("Plain", "backlog")
+    board.create("Chosen", "backlog", state=mvp["id"])
+    board.open()
+    expect(
+        board.card("Chosen").locator(".task-card__tags .card-tag[data-chip-kind='state']")
+    ).to_be_hidden()
+    expect(
+        board.card("Plain").locator(".task-card__tags .card-tag[data-chip-kind='state']")
+    ).to_be_hidden()
+
+    dialog = _settings(board.page)
+    dialog.get_by_role("tab", name="Status").click()
+    box = dialog.locator(".st-row", has_text="MVP").locator(".st-row__show")
+    expect(box.locator("input")).not_to_be_checked()
+    box.click()
+    eventually(lambda: board.api.get("/api/board/states").json()["states"][1]["show_on_card"], True)
+    dialog.get_by_role("button", name="Close", exact=True).click()
+    expect(
+        board.card("Chosen").locator(".task-card__tags .card-tag[data-chip-kind='state']")
+    ).to_have_text("MVP")
+    expect(
+        board.card("Plain").locator(".task-card__tags .card-tag[data-chip-kind='state']")
+    ).to_be_hidden()
+
+    # the default value may be shown too: the box belongs to the value, not to the default
+    dialog = _settings(board.page)
+    dialog.get_by_role("tab", name="Status").click()
+    dialog.locator(".st-row", has_text="Open").locator(".st-row__show").click()
+    dialog.get_by_role("button", name="Close", exact=True).click()
+    expect(
+        board.card("Plain").locator(".task-card__tags .card-tag[data-chip-kind='state']")
+    ).to_have_text("Open")
+
+    # switched off again: the chip goes, the dialog's rail still says the value
+    dialog = _settings(board.page)
+    dialog.get_by_role("tab", name="Status").click()
+    dialog.locator(".st-row", has_text="MVP").locator(".st-row__show").click()
+    dialog.get_by_role("button", name="Close", exact=True).click()
+    expect(
+        board.card("Chosen").locator(".task-card__tags .card-tag[data-chip-kind='state']")
+    ).to_be_hidden()
+    card = board.open_card("Chosen")
+    expect(card.rail("state")).to_contain_text("MVP")
+
+
+def test_the_grip_orders_the_values_by_keyboard_and_pointer_and_the_order_stays(
+    board: Board,
+) -> None:
+    for name in ("A", "B", "C"):
+        _add(board.api, name)
+    board.open()
+    dialog = _settings(board.page)
+    dialog.get_by_role("tab", name="Status").click()
+    grips = dialog.locator(".st-grip")
+    expect(grips).to_have_count(4)
+    assert _names(dialog) == ["Open", "A", "B", "C"]
+    expect(dialog.locator(".st-row [aria-label^='Move']")).to_have_count(
+        0
+    )  # the arrows are gone from the row
+    # the keyboard: the grip of "A" down one place; the focus stays on the moved row's grip
+    grips.nth(1).focus()
+    board.page.keyboard.press("ArrowDown")
+    eventually(
+        lambda: [s["name"] for s in board.api.get("/api/board/states").json()["states"]],
+        ["Open", "B", "A", "C"],
+    )
+    expect(dialog.locator(".st-row .st-row__name").nth(2)).to_have_text("A")
+    expect(grips.nth(2)).to_be_focused()
+    # the pointer: "C" to the top
+    grip = grips.nth(3).bounding_box()
+    top = dialog.locator(".st-row").first.bounding_box()
+    assert grip and top
+    mouse = board.page.mouse
+    mouse.move(grip["x"] + grip["width"] / 2, grip["y"] + grip["height"] / 2)
+    mouse.down()
+    mouse.move(grip["x"] + grip["width"] / 2, top["y"] + 2, steps=12)
+    mouse.up()
+    eventually(
+        lambda: [s["name"] for s in board.api.get("/api/board/states").json()["states"]],
+        ["C", "Open", "B", "A"],
+    )
+    # it stays after a reload
+    board.page.reload()
+    dialog = _settings(board.page)
+    dialog.get_by_role("tab", name="Status").click()
+    assert _names(dialog) == ["C", "Open", "B", "A"]

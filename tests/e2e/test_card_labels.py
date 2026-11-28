@@ -11,8 +11,8 @@ from playwright.sync_api import Locator, Page, expect
 from tests.e2e.helpers import Board, eventually
 
 
-def _add(api: httpx.Client, name: str, tone: str = "neutral") -> dict[str, Any]:
-    reply = api.post("/api/board/labels", json={"name": name, "tone": tone})
+def _add(api: httpx.Client, name: str, tone: str = "neutral", show: bool = False) -> dict[str, Any]:
+    reply = api.post("/api/board/labels", json={"name": name, "tone": tone, "show_on_card": show})
     reply.raise_for_status()
     return next(x for x in reply.json()["labels"] if x["name"] == name)
 
@@ -80,8 +80,8 @@ def test_a_label_that_a_rule_asks_for_cannot_be_deleted_and_says_so(board: Board
 def test_the_dialog_sets_two_labels_in_a_picker_that_stays_open_and_the_card_shows_them(
     board: Board,
 ) -> None:
-    _add(board.api, "Bug", "red")
-    _add(board.api, "Review", "yellow")
+    _add(board.api, "Bug", "red", show=True)
+    _add(board.api, "Review", "yellow", show=True)
     board.create("Chosen", "backlog")
     board.create("Plain", "backlog")
     board.open()
@@ -118,7 +118,7 @@ def test_the_dialog_sets_two_labels_in_a_picker_that_stays_open_and_the_card_sho
 def test_a_rule_label_has_colours_the_cards_and_the_old_label_action_is_a_mark(
     board: Board,
 ) -> None:
-    bug = _add(board.api, "Bug", "red")
+    bug = _add(board.api, "Bug", "red", show=True)
     board.create("In", "backlog", labels=[bug["id"]])
     board.create("Out", "backlog")
     rules = [
@@ -149,4 +149,127 @@ def test_a_rule_label_has_colours_the_cards_and_the_old_label_action_is_a_mark(
     dialog = _settings(board.page)
     expect(dialog.locator(".rl-row__summary").nth(0)).to_have_text(
         "Colour cards where Label has Defect."
+    )
+
+
+def _names(dialog: Locator) -> list[str]:
+    return dialog.locator(".lb-row .lb-row__name").all_inner_texts()
+
+
+def test_show_on_card_decides_which_labels_are_chips_and_the_dialog_shows_all(board: Board) -> None:
+    bug = _add(board.api, "Bug", "red")  # made now: the box is off
+    idea = _add(board.api, "Idea", "green", show=True)
+    board.create("Both", "backlog", labels=[bug["id"], idea["id"]])
+    board.open()
+    chips = board.card("Both").locator(".task-card__tags .card-tag")
+    expect(chips).to_have_text(["Idea"])  # Bug has the box off
+
+    dialog = _settings(board.page)
+    dialog.get_by_role("tab", name="Labels").click()
+    box = dialog.locator(".lb-row", has_text="Bug").locator(".lb-row__show")
+    expect(box.locator("input")).not_to_be_checked()
+    box.click()
+    eventually(
+        lambda: [x["show_on_card"] for x in board.api.get("/api/board/labels").json()["labels"]],
+        [True, True],
+    )
+    dialog.get_by_role("button", name="Close", exact=True).click()
+    expect(chips).to_have_text(["Bug", "Idea"])
+
+    dialog = _settings(board.page)
+    dialog.get_by_role("tab", name="Labels").click()
+    dialog.locator(".lb-row", has_text="Idea").locator(".lb-row__show").click()
+    dialog.get_by_role("button", name="Close", exact=True).click()
+    expect(chips).to_have_text(["Bug"])
+
+    # every box off: no chips at all, and still both labels in the dialog's rail
+    dialog = _settings(board.page)
+    dialog.get_by_role("tab", name="Labels").click()
+    dialog.locator(".lb-row", has_text="Bug").locator(".lb-row__show").click()
+    dialog.get_by_role("button", name="Close", exact=True).click()
+    expect(board.card("Both").locator(".task-card__tags")).to_be_hidden()
+    card = board.open_card("Both")
+    expect(card.rail("labels")).to_contain_text("Bug, Idea")
+
+
+def test_the_grip_orders_the_labels_by_keyboard_and_pointer_and_the_order_stays(
+    board: Board,
+) -> None:
+    for name in ("A", "B", "C"):
+        _add(board.api, name)
+    board.open()
+    dialog = _settings(board.page)
+    dialog.get_by_role("tab", name="Labels").click()
+    grips = dialog.locator(".lb-grip")
+    expect(grips).to_have_count(3)
+    assert _names(dialog) == ["A", "B", "C"]
+    expect(dialog.locator(".lb-row [aria-label^='Move']")).to_have_count(
+        0
+    )  # the arrows are gone from the row
+    grips.nth(0).focus()
+    board.page.keyboard.press("ArrowDown")
+    eventually(
+        lambda: [x["name"] for x in board.api.get("/api/board/labels").json()["labels"]],
+        ["B", "A", "C"],
+    )
+    expect(grips.nth(1)).to_be_focused()
+    grip = grips.nth(2).bounding_box()
+    top = dialog.locator(".lb-row").first.bounding_box()
+    assert grip and top
+    mouse = board.page.mouse
+    mouse.move(grip["x"] + grip["width"] / 2, grip["y"] + grip["height"] / 2)
+    mouse.down()
+    mouse.move(grip["x"] + grip["width"] / 2, top["y"] + 2, steps=12)
+    mouse.up()
+    eventually(
+        lambda: [x["name"] for x in board.api.get("/api/board/labels").json()["labels"]],
+        ["C", "B", "A"],
+    )
+    board.page.reload()
+    dialog = _settings(board.page)
+    dialog.get_by_role("tab", name="Labels").click()
+    assert _names(dialog) == ["C", "B", "A"]
+
+
+def test_the_status_and_the_labels_are_one_alphabetical_collection_and_the_marks_stay_apart(
+    board: Board,
+) -> None:
+    mvp = board.api.post("/api/board/states", json={"name": "MVP", "show_on_card": True})
+    mvp.raise_for_status()
+    state_id = next(s["id"] for s in mvp.json()["states"] if s["name"] == "MVP")
+    bug = _add(board.api, "Bug", "red", show=True)
+    idea = _add(board.api, "idea", "green", show=True)
+    zed = _add(board.api, "Zed", "blue", show=True)
+    board.create("Mixed", "backlog", state=state_id, labels=[zed["id"], idea["id"], bug["id"]])
+    board.api.put(
+        "/api/board/rules",
+        json={
+            "rules": [
+                {
+                    "action": "label",
+                    "when": _when(bug["id"]),
+                    "params": {"text": "a mark", "tone": "yellow"},
+                }
+            ]
+        },
+    ).raise_for_status()
+    board.open()
+    chips = board.card("Mixed").locator(".task-card__tags li")
+    # one collection, sorted by text ignoring case (Bug, idea, MVP, Zed), cut after three, and "+1" for the rest
+    expect(chips).to_have_text(["Bug", "idea", "MVP", "+1"])
+    expect(board.card("Mixed").locator(".task-card__tags li[data-chip-kind='state']")).to_have_text(
+        "MVP"
+    )
+    expect(chips.nth(3)).to_have_attribute("title", "Zed")
+    # the same look for the status and the labels: they are chips of one list
+    kinds = chips.evaluate_all("els => els.map(e => e.className)")
+    assert all("card-tag" in k for k in kinds), kinds
+    # the mark of the rule stays apart, after the collection
+    expect(board.card("Mixed").locator(".task-card__labels .card-label")).to_have_text("a mark")
+    assert (
+        board.card("Mixed")
+        .locator(".task-card__tags")
+        .evaluate(
+            "list => list.compareDocumentPosition(list.parentElement.querySelector('.task-card__labels')) & Node.DOCUMENT_POSITION_FOLLOWING"
+        )
     )

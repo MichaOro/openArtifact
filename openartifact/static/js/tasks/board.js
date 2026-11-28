@@ -5,8 +5,7 @@
  * Both are idempotent, so the same change arriving twice is harmless.
  * Content is always set via textContent (never innerHTML). */
 import { applyMarks } from "./card-marks.js";
-import { chipState } from "./state-model.js";
-import { chips as labelChips } from "./label-model.js";
+import { cardChips } from "./card-chips.js";
 import { cardPreview, previewSegments } from "./body-model.js";
 import { renderBody } from "./references.js";
 import { AlertBar } from "../components/alert-bar.js";
@@ -19,7 +18,7 @@ import { isScrollable } from "../components/copy-model.js";
 import { IconList } from "../components/icon-list.js";
 import { defineVariant } from "../components/icon-list-model.js";
 import { icon } from "../components/icons.js";
-import { t, tn } from "../i18n.js";
+import { language, t, tn } from "../i18n.js";
 
 const LANE_NAME_MAX_LENGTH = 40;
 
@@ -92,52 +91,45 @@ export class Board {
     this.element.addEventListener("click", (event) => this.#groupClick(event));
   }
 
-  /** The values of the card state and the title of the field (ADR-097): `{title, states}` as the server answers. A card draws a chip for its
-   * state only while the state is not the default; a change of the values draws every card again. */
+  /** The values of the card state and the title of the field (ADR-097): `{title, states}` as the server answers. A change of the values draws the
+   * chips of every card again ("Show on card" of a value may have changed). */
   setStates(states) {
     this.states = states;
-    for (const [id, card] of this.cards) this.#renderState(card, this.tasks.get(id));
+    for (const [id, card] of this.cards) this.#renderChips(card, this.tasks.get(id));
   }
 
-  /** The labels the card carries (ADR-098), as chips between the state and the marks of the rules: the first few, then "+k". */
-  #renderLabels(card, task) {
+  /** The labels the user defined (ADR-098): the dialog's field and picker read them from here; a change draws the chips of every card again. */
+  setLabels(labels) {
+    this.labels = labels;
+    for (const [id, card] of this.cards) this.#renderChips(card, this.tasks.get(id));
+  }
+
+  /** The chips of a card: its status and its labels as ONE collection, sorted by text, the first few and then a dashed "+k" (`card-chips.js`). Only
+   * the values and labels whose "Show on card" is on take part; the marks of the card rules are drawn apart, after these. */
+  #renderChips(card, task) {
     const list = card.querySelector(".task-card__tags");
-    if (!list) return;
-    const { shown, more } = labelChips(task);
+    if (!list || !task) return;
+    const { shown, more, rest: hidden } = cardChips(task, this.states, this.labels, { locale: language() });
     list.replaceChildren(
-      ...shown.map((label) => {
-        const chip = document.createElement("li");
-        chip.className = "card-label card-tag";
-        chip.dataset.tone = label.tone;
-        chip.dataset.labelId = label.id;
-        chip.textContent = label.name;
-        chip.title = label.name;
-        return chip;
+      ...shown.map((chip) => {
+        const item = document.createElement("li");
+        item.className = "card-label card-tag";
+        item.dataset.tone = chip.tone;
+        item.dataset.chipKind = chip.kind;
+        item.dataset.chipId = chip.id;
+        item.textContent = chip.text;
+        item.title = chip.text;
+        return item;
       }),
     );
     if (more) {
       const rest = document.createElement("li");
       rest.className = "card-label card-tag card-tag--more";
       rest.textContent = `+${more}`;
-      rest.title = (task.labels ?? []).slice(-more).map((l) => l.name).join(", ");
+      rest.title = hidden.map((chip) => chip.text).join(", ");
       list.append(rest);
     }
     list.hidden = shown.length === 0;
-  }
-
-  /** The labels the user defined (ADR-098): the dialog's field and picker read them from here. */
-  setLabels(labels) {
-    this.labels = labels;
-  }
-
-  #renderState(card, task) {
-    const chip = card.querySelector(".task-card__state");
-    if (!chip) return;
-    const state = chipState(this.states, task);
-    chip.hidden = !state;
-    chip.textContent = state?.name ?? "";
-    if (state) chip.dataset.tone = state.tone;
-    else delete chip.dataset.tone;
   }
 
   /** The board view: "classic" (every card in its lane) or "grouped" (a card with a parent is a row under its parent; ADR-095). */
@@ -508,8 +500,7 @@ export class Board {
   #renderContent(card, task) {
     this.#renderRun(card, task.id);
     card.querySelector(".task-card__title").textContent = task.title;
-    this.#renderState(card, task);
-    this.#renderLabels(card, task);
+    this.#renderChips(card, task);
     applyMarks(card, task.marks);
     const body = card.querySelector(".task-card__body");
 

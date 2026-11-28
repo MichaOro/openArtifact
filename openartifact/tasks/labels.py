@@ -210,6 +210,7 @@ async def effective_labels(session: AsyncSession) -> LabelsRead:
                 name=row.name,
                 tone=row.tone,
                 position=row.position,
+                show_on_card=row.show_on_card,
                 artifact_count=counts.get(row.id, 0),
                 rule_count=in_rules.get(row.id, 0),
                 deletable=in_rules.get(row.id, 0) == 0,
@@ -225,7 +226,9 @@ def _check_unique(rows: list[CardLabel], name: str, *, ignoring: str | None = No
             raise LabelError(422, f'Another label is already called "{other.name}".')
 
 
-async def create_label(session: AsyncSession, name: str, tone: str | None) -> LabelsRead:
+async def create_label(
+    session: AsyncSession, name: str, tone: str | None, show_on_card: bool = False
+) -> LabelsRead:
     """Append a label (at most :data:`MAX_LABELS`). :class:`LabelError` (422) for a bad name, a duplicate or the limit."""
     chosen = _clean(name)
     rows = await _rows(session)
@@ -238,6 +241,7 @@ async def create_label(session: AsyncSession, name: str, tone: str | None) -> La
             name=chosen,
             tone=_tone(tone or "neutral"),
             position=max((r.position for r in rows), default=-1) + 1,
+            show_on_card=show_on_card,
         )
     )
     try:
@@ -249,9 +253,13 @@ async def create_label(session: AsyncSession, name: str, tone: str | None) -> La
 
 
 async def update_label(
-    session: AsyncSession, ref: str, name: str | None, tone: str | None
+    session: AsyncSession,
+    ref: str,
+    name: str | None,
+    tone: str | None,
+    show_on_card: bool | None = None,
 ) -> LabelsRead:
-    """Change a label's name and/or tone (the id stays; cards and rules follow a rename).
+    """Change a label's name, tone and/or whether the board draws it on a card (the id stays; cards and rules follow a rename).
 
     :class:`LabelError`: 404 unknown, 422 for nothing to change or a bad name or tone.
     """
@@ -259,8 +267,8 @@ async def update_label(
     label = pick_label(rows, ref)
     if label is None:
         raise LabelError(404, f"Unknown label '{ref[:40]}'")
-    if name is None and tone is None:
-        raise LabelError(422, "Give a name, a tone, or both.")
+    if name is None and tone is None and show_on_card is None:
+        raise LabelError(422, "Give a name, a tone, show_on_card, or a combination.")
     chosen = label.name
     if name is not None:
         chosen = _clean(name)
@@ -268,6 +276,8 @@ async def update_label(
         label.name = chosen
     if tone is not None:
         label.tone = _tone(tone)
+    if show_on_card is not None:
+        label.show_on_card = show_on_card
     try:
         await session.commit()
     except IntegrityError as error:

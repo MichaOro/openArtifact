@@ -1,9 +1,11 @@
 /* The "Status" area of the board's settings (ADR-097): the title of the field and its values. Every change is sent at once (like the lanes) and
  * the answer, the whole list, is drawn again; the dialog's Save belongs to the rules and is not needed here.
  *
- * A row: the tone as a dot, the name (click to rename), the tone, "Default" (the value a new card gets), up and down, and the bin, which is
+ * A row: the grip (drag the row, or ArrowUp / ArrowDown on the grip: `sortable.js`), the tone as a dot, the name (click to rename), the tone, "Show on card" (whether the board draws a chip for the value on a card), "Default" (the value a new card gets), and the bin, which is
  * greyed with the reason while a card or a rule uses the value or the value is the default. The last row adds a value. */
+import { Checkbox } from "../components/checkbox.js";
 import { InlineName } from "../components/inline-name.js";
+import { Sortable } from "../components/sortable.js";
 import { icon } from "../components/icons.js";
 import { TONES } from "./card-marks.js";
 import { movedOrder, whyNotDeletable } from "./state-model.js";
@@ -48,14 +50,14 @@ export class StatesPane {
     const hint = make("p", "field__help", t("states.title_hint"));
 
     const rows = make("ul", "st-rows");
-    const last = states.states.length - 1;
-    states.states.forEach((state, index) => rows.append(this.#row(state, index, last)));
+    states.states.forEach((state) => rows.append(this.#row(state)));
+    new Sortable(rows, { handle: ".st-grip", onMove: (from, to) => this.#moved(from, to) });
 
     this.error.hidden = true;
     this.root.replaceChildren(make("p", "field__help", t("states.intro")), title, hint, rows, this.#adder(), this.error);
   }
 
-  #row(state, index, last) {
+  #row(state) {
     const row = make("li", "st-row");
     row.dataset.stateId = state.id;
     row.dataset.tone = state.tone;
@@ -69,16 +71,26 @@ export class StatesPane {
     for (const value of TONES) tone.append(Object.assign(make("option", "", t(`cards_rules.tone.${value}`)), { value, selected: value === state.tone }));
     tone.addEventListener("change", () => this.#send(() => updateState(state.id, { tone: tone.value })));
 
+    const show = new Checkbox({
+      label: t("states.show_on_card"),
+      ariaLabel: t("states.show_on_card_label", { name: state.name }),
+      checked: state.show_on_card,
+      className: "st-row__show",
+      inputClass: "st-row__show-input",
+      onChange: (on) => this.#send(() => updateState(state.id, { show_on_card: on })),
+    });
+
     const radio = make("label", "st-row__default");
     const input = Object.assign(document.createElement("input"), { type: "radio", name: "state-default", checked: state.is_default });
     input.setAttribute("aria-label", t("states.default_label", { name: state.name }));
     input.addEventListener("change", () => this.#send(() => updateState(state.id, { default: true })));
     radio.append(input, make("span", "", t("states.default")));
 
-    const up = iconButton("arrow-up", t("states.move_up", { name: state.name }), () => this.#send(() => orderStates(movedOrder(this.states.states, index, -1))));
-    const down = iconButton("arrow-down", t("states.move_down", { name: state.name }), () => this.#send(() => orderStates(movedOrder(this.states.states, index, 1))));
-    up.disabled = index === 0;
-    down.disabled = index === last;
+    const grip = make("button", "icon-button icon-button--sm st-grip");
+    grip.type = "button";
+    grip.setAttribute("aria-label", t("states.grip_label", { name: state.name }));
+    grip.title = t("states.grip_label", { name: state.name });
+    grip.append(icon("grip"));
 
     const why = whyNotDeletable(state, {
       default: t("states.cannot_delete_default"),
@@ -89,8 +101,21 @@ export class StatesPane {
     bin.disabled = why !== null;
     bin.dataset.deleteState = "";
 
-    row.append(dot, name, tone, radio, up, down, bin);
+    row.append(grip, dot, name, tone, show.element, radio, bin);
     return row;
+  }
+
+  /** A row was dropped (or moved with the keys) from `from` to `to`: save the new order at once, draw the answer, and keep the focus on the grip. */
+  async #moved(from, to) {
+    const saved = await this.#send(() => orderStates(movedOrder(this.states.states, from, to - from)));
+    if (!saved) {
+      const message = this.error.textContent;
+      this.load(this.states); // the drop moved the row in the document: show the order the server still has
+      this.error.textContent = message;
+      this.error.hidden = false;
+      return;
+    }
+    this.root.querySelectorAll(".st-grip")[to]?.focus();
   }
 
   #adder() {
