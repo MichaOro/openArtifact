@@ -121,12 +121,18 @@ def _many(count: int) -> list[dict[str, Any]]:
 
 
 def test_the_dialog_grows_with_its_navigation_and_shrinks_again(board: Board) -> None:
-    """The fields below "Fields" make the rail taller: the dialog takes the height instead of scrolling the rail."""
+    """The fields below "Fields" make the rail taller: the dialog takes the height instead of scrolling the rail.
+
+    The window is 1300 px high because the rail has grown by decisions of the owner since this test was written (the card state
+    row, ADR-097, with the labels row, ADR-098, and the *Pin card* entry, ADR-108): four open fields need a rail of 970 px plus
+    97 px of header and footer = 1067 px, and a dialog is at most 90 % of the window (ADR-050): 1100 px allow 990 px, so
+    the rail rightly scrolls there (tests below: "beyond the window ... the rail scrolls"); from 1186 px up it must not.
+    """
     _define(board, _many(4))
     board.create("Card")
     board.open()
     page = board.page
-    page.set_viewport_size({"width": 1400, "height": 1100})
+    page.set_viewport_size({"width": 1400, "height": 1300})
     dialog = board.open_card("Card")
     rail = dialog.root.locator("[data-card-nav]")
     panel = dialog.root.locator(".modal__panel")
