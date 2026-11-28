@@ -99,6 +99,8 @@ html:has(.modal[open]) { overflow: hidden; }
 }
 /* Inside a dialog a control keeps a usable width, so a dialog with one select is compact but not a sliver. */
 .modal__panel .field__control { min-width: 16rem; max-width: 100%; }
+/* a combobox takes the width of the box it stands in (the changes of the Artifact node put two side by side), not the minimum width of a field of a window */
+.modal__panel .combobox .field__control { min-width: 0; }
 @media (max-width: 40rem) { .modal__panel .field__control { min-width: 0; } }
 
 .modal__header {

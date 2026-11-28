@@ -577,10 +577,15 @@
 .ge-source__names { flex: 1 1 auto; min-height: 0; height: 4.5rem; resize: vertical; }
 .ge-source__bin { flex: 0 0 auto; order: 2; }
 .ge-sources__add { align-self: flex-start; width: auto; min-width: 12rem; }
-/* The changes of the Artifact node (ChangesControl, ADR-111): the same rows; the value (and the field name of Set field) takes the width */
-.ge-change__suggested { display: flex; flex: 1 1 auto; min-width: 0; }
-.ge-change__suggested > .field__control, .ge-change__value > .ge-change__input { flex: 1 1 auto; width: auto; min-width: 0; }
-.ge-change__value > .ge-change__suggested:first-child:not(:last-child) { flex: 0 1 9rem; }
+/* The changes of the Artifact node (ChangesControl, ADR-111): the same rows; the value (and the field name of Set field) takes the width. The pickers are
+   the shared combobox, the add button the shared ghost button; a row may carry a note under it (the title of the parent card, components/card-ref.js). */
+.ge-changes__add { align-self: flex-start; }
+.ge-change__value { flex-wrap: wrap; }
+.ge-change__pick { display: flex; flex: 1 1 9rem; min-width: 0; }
+.ge-change__pick > .combobox, .ge-change__value > .ge-change__input { width: auto; min-width: 0; }
+.ge-change__pick > .combobox { flex: 1 1 auto; }
+.ge-change__value > .ge-change__input { flex: 2 1 11rem; }
+.ge-source__note { flex: 1 1 100%; order: 4; min-width: 0; padding-left: 2.25rem; }
 .ge-change__body { flex: 1 1 auto; min-height: 0; height: 4.5rem; resize: vertical; }
 
 /* The Dry run tab of the Trigger window (editor/dry-run-panel.js, ADR-086) */

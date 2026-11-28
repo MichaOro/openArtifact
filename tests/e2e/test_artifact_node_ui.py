@@ -1,0 +1,155 @@
+"""The settings of the Artifact node follow the catalog (card #183, ADR-111 add. 1): the pickers of the changes are the shared combobox
+(never a native datalist, whose dark popup is not the app's), "Add change" is the shared ghost button with the action menu like "Add
+criterion" of the sorting editor, and the number of a card shows the title of that card under it, so the user sees that the mapping worked."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import httpx
+from playwright.sync_api import Locator, Page, expect
+
+from tests.e2e.helpers import eventually, pick_node
+from tests.helpers import graph_url
+
+
+def _open_node(page: Page, base_url: str, api: httpx.Client, operation: str) -> tuple[Any, Locator]:
+    """An action definition with an Artifact node, its dialog open, Resource Artifact and this operation chosen."""
+    definition = api.post("/api/actions", json={"name": "Artifact UI"}).json()
+    page.goto(f"{base_url}/actions/{definition['slug']}")
+    expect(page.locator(".ge-node--output")).to_be_visible()
+    page.click("[data-add-menu]")
+    pick_node(page, "artifact")
+    page.locator(".ge-node--artifact").dblclick(position={"x": 30, "y": 5})
+    dialog = page.locator("#node-modal")
+    expect(dialog).to_be_visible()
+    dialog.get_by_label("Resource", exact=True).select_option("Artifact")
+    dialog.get_by_label("Operation", exact=True).select_option(label=operation)
+    return definition, dialog
+
+
+def _config(api: httpx.Client, definition: Any) -> dict[str, Any]:
+    nodes = api.get(graph_url(definition)).json()["nodes"]
+    return next(n["config"] for n in nodes if n["kind"] == "artifact")
+
+
+def _add_change(page: Page, dialog: Locator, name: str) -> None:
+    dialog.get_by_role("button", name="Add change").click()
+    page.get_by_role("menuitem", name=name, exact=True).click()
+
+
+def test_add_change_is_the_ghost_button_with_the_action_menu_and_a_used_kind_is_not_offered_again(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    _, dialog = _open_node(page, base_url, api, "Update")
+    add = dialog.get_by_role("button", name="Add change")
+    expect(add).to_have_class(
+        re.compile(r"\bbutton--ghost\b")
+    )  # the add button of the sorting editor, not a native select
+    expect(dialog.locator("select.ge-sources__add")).to_have_count(0)
+    add.click()
+    menu = page.get_by_role("menu")
+    expect(menu).to_be_visible()
+    items = menu.get_by_role("menuitem")
+    assert "Set title" in items.all_inner_texts()
+    assert "Archive" in items.all_inner_texts()
+    page.get_by_role("menuitem", name="Set title", exact=True).click()
+    expect(dialog.locator(".ge-change")).to_have_count(1)
+    add.click()
+    # Set title can be there once: it is not offered again (a field, a label are repeatable and stay)
+    assert "Set title" not in page.get_by_role("menu").get_by_role("menuitem").all_inner_texts()
+    assert "Set field" in page.get_by_role("menu").get_by_role("menuitem").all_inner_texts()
+
+
+def test_the_pickers_of_the_changes_are_the_shared_combobox_and_no_native_datalist(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    api.put(
+        "/api/artifact-fields",
+        json={"fields": [{"name": "repository", "label": "Repository", "kind": "text"}]},
+    ).raise_for_status()
+    api.post("/api/board/states", json={"name": "Reviewing", "tone": "blue"}).raise_for_status()
+    definition, dialog = _open_node(page, base_url, api, "Update")
+    _add_change(page, dialog, "Set field")
+    _add_change(page, dialog, "Set state")
+    expect(dialog.locator("datalist")).to_have_count(
+        0
+    )  # the dark native popup of the owner's screenshot
+    assert dialog.locator("input[list]").count() == 0
+    field_picker = dialog.get_by_role("combobox", name=re.compile("Field name"))
+    expect(field_picker).to_have_count(1)
+    field_picker.click()
+    field_picker.press("ArrowDown")
+    listbox = page.get_by_role("listbox")
+    expect(listbox).to_be_visible()
+    expect(listbox).to_have_class(re.compile(r"\bcombobox__list\b"))  # the shared popup of the app
+    expect(listbox.get_by_role("option", name="repository")).to_be_visible()
+    # the look is the shared one: the same background as the other popups of the app (a menu), not the browser's dark popup
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_visible()  # Escape closed only the list
+    field_picker.click()
+    field_picker.press("ArrowDown")
+    page.get_by_role("option", name="repository").click()
+    expect(field_picker).to_have_value("repository")
+    eventually(lambda: _config(api, definition)["changes"][0].get("field"), "repository")
+    # a text that is no choice (a reference) is kept as typed, and saved when the field is confirmed
+    value = dialog.get_by_label(re.compile("Value: Set field"))
+    value.fill("${node.Create.data.number}")
+    value.press("Enter")
+    eventually(
+        lambda: _config(api, definition)["changes"][0].get("value"), "${node.Create.data.number}"
+    )
+    # a name that is not defined is kept as typed too: the combobox of a state takes text that is no choice
+    state_text = dialog.get_by_role("combobox", name=re.compile("Value: Set state"))
+    state_text.fill("${var.state}")
+    state_text.press("Enter")
+    eventually(lambda: _config(api, definition)["changes"][1].get("value"), "${var.state}")
+    # a state is chosen from the defined ones
+    state = dialog.get_by_role("combobox", name=re.compile("Value: Set state"))
+    state.click()
+    state.press("ArrowDown")
+    page.get_by_role("option", name="Reviewing").click()
+    eventually(lambda: _config(api, definition)["changes"][1].get("value"), "Reviewing")
+
+
+def test_the_card_number_shows_the_title_of_the_card_under_it(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    card = api.post("/api/tasks", json={"title": "Write the release notes", "status": "backlog"})
+    card.raise_for_status()
+    number = card.json()["number"]
+    _, dialog = _open_node(page, base_url, api, "Update")
+    dialog.get_by_label("Artifact", exact=True).select_option("Another artifact")
+    field = dialog.get_by_label("Card number", exact=True)
+    note = dialog.locator(".card-ref")
+    expect(note).to_be_hidden()  # nothing typed: no line
+    field.fill(str(number))
+    expect(note).to_have_text(f"#{number} · Write the release notes")
+    expect(note).not_to_have_class(re.compile("is-error"))
+    field.fill("987654")
+    expect(note).to_have_text("No card with the number 987654")
+    expect(note).to_have_class(re.compile("is-error"))
+    field.fill("${node.Create.data.number}")
+    expect(note).to_have_text("Resolved when the pipeline runs")
+    expect(note).not_to_have_class(re.compile("is-error"))
+    assert "-" not in note.inner_text().split("·")[0]  # no id of a card is ever shown
+
+
+def test_an_archived_card_is_marked_and_the_parent_of_a_change_shows_the_same_line(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    card = api.post("/api/tasks", json={"title": "Old epic", "status": "backlog"}).json()
+    api.post(f"/api/tasks/{card['id']}/archive").raise_for_status()
+    _, dialog = _open_node(page, base_url, api, "Update")
+    dialog.get_by_label("Artifact", exact=True).select_option("Another artifact")
+    dialog.get_by_label("Card number", exact=True).fill(str(card["number"]))
+    note = dialog.locator("[data-state=found]").first
+    expect(note).to_contain_text(f"#{card['number']} · Old epic")
+    expect(note.locator(".mg-chip")).to_have_text("Archived")
+    _add_change(page, dialog, "Set parent")
+    parent = dialog.get_by_label(re.compile("Value: Set parent"))
+    parent.fill(str(card["number"]))
+    expect(dialog.locator(".ge-change .card-ref")).to_contain_text("Old epic")
+    parent.fill("4242424")
+    expect(dialog.locator(".ge-change .card-ref")).to_have_text("No card with the number 4242424")

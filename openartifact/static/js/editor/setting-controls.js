@@ -4,6 +4,9 @@
  * keeps what the user typed when the save is refused. When a control saves is the policy of persist-policy.js (a text
  * on leaving the field or Enter, a choice when it changes, never on a keystroke). Add a type by subclassing
  * SettingControl and listing it in CONTROLS. */
+import { ActionMenu } from "../components/action-menu.js";
+import { CardReference } from "../components/card-ref.js";
+import { Combobox } from "../components/combobox.js";
 import { CredentialDialog } from "../components/credential-dialog.js";
 import { DurationInput } from "../components/duration-input.js";
 import { describeDuration } from "../components/duration-model.js";
@@ -29,6 +32,10 @@ const INDENT = "  ";
 /** What an added size setting starts at: the default output limit of an instance (64 KiB). */
 const SIZE_START = 64 * 1024;
 const LEAVE_HINT = t("editor.setting_controls.tab_indents_press_escape_then");
+
+/** The one action menu of the "Add …" buttons of this editor (it lives in the page, one instance serves every trigger). */
+let sharedAddMenu = null;
+const addMenu = () => (sharedAddMenu ??= new ActionMenu());
 
 function element(tag, className, text = null) {
   const el = document.createElement(tag);
@@ -454,6 +461,19 @@ class TextControl extends SettingControl {
   }
 }
 
+/** A text that is the number of a card (`names: card`, ADR-111 add. 1): under the field the title of that card (components/card-ref.js), so the
+ * user sees that the number points where it should. Saving is the text's own. */
+class CardControl extends TextControl {
+  build() {
+    const box = super.build();
+    this.ref = new CardReference();
+    this.ref.show(this.input.value);
+    this.input.addEventListener("input", () => this.ref.show(this.input.value));
+    box.insertBefore(this.ref.element, this.error);
+    return box;
+  }
+}
+
 /** Several lines: saved when the field is left (and on Ctrl+Enter), never while typing; a counter shows the length. */
 class LinesControl extends SettingControl {
   static kind = "multiline";
@@ -856,9 +876,15 @@ class ChangesControl extends SettingControl {
     box.dataset.focusKey = `setting-${this.setting.key}`;
     this.rows = element("ul", "ge-sources__list");
     this.rows.setAttribute("aria-label", this.setting.label);
-    this.add = element("select", "field__control ge-sources__add");
+    // "Add change…" is the add button of the sorting editor ("Add criterion"): a ghost button with the plus, its menu the shared action menu
+    this.menu = addMenu();
+    this.add = element("button", "button button--ghost button--sm ge-changes__add");
+    this.add.type = "button";
     this.add.dataset.focusKey = `setting-${this.setting.key}-add`;
-    this.add.addEventListener("change", () => this.addChosen());
+    this.add.setAttribute("aria-haspopup", "menu");
+    this.add.setAttribute("aria-label", t("editor.changes.add")); // the field's label points at this button: its own name stays what it does
+    this.add.append(icon("plus"), element("span", "", t("editor.changes.add")));
+    this.add.addEventListener("click", () => this.menu.toggle(this.add, this.menuItems(), t("editor.changes.add")));
     this.live = element("p", "visually-hidden");
     this.live.setAttribute("aria-live", "polite");
     box.append(this.rows, this.add, this.live);
@@ -898,9 +924,16 @@ class ChangesControl extends SettingControl {
 
   draw() {
     this.rows.replaceChildren(...this.list.map((row, index) => this.row(row, index)));
-    const free = available(this.list, this.specs, this.creating);
-    this.add.replaceChildren(new Option(t("editor.changes.add"), ""), ...free.map((spec) => new Option(this.changeLabel(spec.key), spec.key)));
-    this.add.disabled = !free.length || this.list.length >= this.max;
+    this.add.disabled = !this.free().length || this.list.length >= this.max;
+  }
+
+  /** The changes the menu can still add (changes-model.js `available`). */
+  free() {
+    return available(this.list, this.specs, this.creating);
+  }
+
+  menuItems() {
+    return this.free().map((spec) => ({ label: this.changeLabel(spec.key), onSelect: () => this.addChosen(spec) }));
   }
 
   row(entry, index) {
@@ -914,8 +947,17 @@ class ChangesControl extends SettingControl {
     const name = element("span", "ge-source__name", this.changeLabel(spec.key));
     name.title = spec.help ?? "";
     const options = element("span", "ge-source__options ge-change__value");
-    if (spec.field) options.append(this.textInput(entry, index, "field", spec, "fields"));
-    if (spec.value) options.append(spec.key === "body" ? this.bodyInput(entry, index, spec) : this.textInput(entry, index, "value", spec, spec.suggest));
+    if (spec.field) options.append(this.picked(entry, index, "field", spec, "fields"));
+    let note = null;
+    if (spec.value) {
+      if (spec.key === "body") options.append(this.bodyInput(entry, index, spec));
+      else if (spec.suggest) options.append(this.picked(entry, index, "value", spec, spec.suggest));
+      else {
+        const input = this.textInput(entry, index, "value", spec);
+        options.append(input);
+        if (spec.key === "parent") note = this.cardReference(entry, input);
+      }
+    }
     const bin = element("button", "icon-button icon-button--sm ge-source__bin");
     bin.type = "button";
     bin.title = t("editor.changes.remove", { label: this.changeLabel(spec.key) });
@@ -923,7 +965,17 @@ class ChangesControl extends SettingControl {
     bin.append(icon("trash"));
     bin.addEventListener("click", () => this.removeRow(index));
     item.append(grip, name, options, bin);
+    if (note) item.append(note);
     return item;
+  }
+
+  /** The number of the parent shows the title of that card under the row, like the card number of the node (components/card-ref.js). */
+  cardReference(entry, input) {
+    const ref = new CardReference();
+    ref.element.classList.add("ge-source__note");
+    ref.show(entry.value ?? "");
+    input.addEventListener("input", () => ref.show(input.value));
+    return ref.element;
   }
 
   /** A typed value is kept in the list as it is typed; it is saved when the field is left (the policy of persist-policy.js). */
@@ -936,7 +988,7 @@ class ChangesControl extends SettingControl {
     registerDirty({ isDirty: () => this.isDirty(), commit: () => this.commit(), element: input });
   }
 
-  textInput(entry, index, part, spec, suggest) {
+  textInput(entry, index, part, spec) {
     const input = element("input", "field__control ge-change__input");
     input.type = "text";
     input.autocomplete = "off";
@@ -956,10 +1008,45 @@ class ChangesControl extends SettingControl {
       this.list = setPart(this.list, index, part, input.value);
     });
     this.typed(input, "text");
-    if (!suggest) return input;
-    const wrap = element("span", "ge-change__suggested");
-    wrap.append(input, this.offer(input, suggest, index, part));
-    return wrap;
+    return input;
+  }
+
+  /** A part that is a name on the board (a field, a lane, a state, a label, a pipeline, a stage, an action): the shared combobox, which also
+   * takes a text that is no choice (a ${...} reference, a name that is not there yet). A choice from the list saves at once, typed text when
+   * the field is left or confirmed. */
+  picked(entry, index, part, spec, kind) {
+    const label = this.changeLabel(spec.key);
+    const host = element("span", "ge-change__pick");
+    const box = new Combobox(host, {
+      label: part === "field" ? t("editor.changes.field_label", { label }) : t("editor.changes.value_label", { label }),
+      options: [],
+      placeholder: part === "field" ? t("editor.changes.field_placeholder") : t("editor.changes.value_placeholder"),
+      freeText: true,
+      emptyText: t("editor.changes.no_name"),
+      onChange: (option) => {
+        if (!option) return;
+        this.list = setPart(this.list, index, part, option.value);
+        this.markDirty();
+        this.commit();
+      },
+    });
+    box.input.classList.add("ge-change__input");
+    box.input.maxLength = 2000;
+    box.setText(entry[part] ?? "");
+    if (this.source && part === "value") suggestReferences(box.input, this.source, { allowSecrets: false });
+    box.input.addEventListener("input", () => {
+      this.list = setPart(this.list, index, part, box.value);
+    });
+    this.typed(box.input, "text");
+    const refresh = () => this.namesOf(kind).then((found) => box.setOptions(found.map((name) => ({ value: name, label: name }))));
+    refresh();
+    box.input.addEventListener("focus", refresh); // the stages and actions follow the pipeline that is set now
+    return host;
+  }
+
+  /** The names a kind of value is chosen from. */
+  namesOf(kind) {
+    return kind === "stages" || kind === "actions" ? this.chainNames(kind) : suggestionsOf(kind);
   }
 
   bodyInput(entry, index, spec) {
@@ -975,17 +1062,7 @@ class ChangesControl extends SettingControl {
     return area;
   }
 
-  /** Names of the board to choose from (a datalist; any text, or a reference, can still be typed). The stages and actions are those of the
-   * pipeline the list sets. */
-  offer(input, kind, index, part) {
-    const list = element("datalist", "");
-    list.id = `changes-${this.setting.key}-${index}-${part}`;
-    input.setAttribute("list", list.id);
-    const names = kind === "stages" || kind === "actions" ? this.chainNames(kind) : suggestionsOf(kind);
-    names.then((found) => list.replaceChildren(...found.map((nameText) => new Option(nameText))));
-    return list;
-  }
-
+  /** The stages and actions to choose from are those of the pipeline the list sets. */
   async chainNames(kind) {
     const pipeline = this.list.find((row) => row.change === "pipeline")?.value?.trim();
     if (!pipeline) return [];
@@ -1001,8 +1078,7 @@ class ChangesControl extends SettingControl {
     }
   }
 
-  addChosen() {
-    const spec = changeSpecOf(this.specs, this.add.value);
+  addChosen(spec) {
     if (!spec || this.list.length >= this.max) return;
     this.list = addChange(this.list, spec);
     this.draw();
@@ -1169,5 +1245,6 @@ const CONTROLS = {
 
 /** The control for a setting; a type this editor does not know is shown as plain text. */
 export function createControl(setting, value, save, suggest = null, options = {}) {
-  return new (CONTROLS[setting.type] ?? TextControl)(setting, value, save, suggest, options);
+  const kind = setting.type === "text" && setting.names === "card" ? CardControl : (CONTROLS[setting.type] ?? TextControl);
+  return new kind(setting, value, save, suggest, options);
 }

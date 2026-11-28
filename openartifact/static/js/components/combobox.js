@@ -6,6 +6,10 @@
  *
  *   const box = new Combobox(host, {label: "Guard", options: [{value, label, description?, keywords?}], placeholder, onChange});
  *   box.selected  // the chosen option or null (typing again clears it)
+ *
+ * `freeText: true`: the field also takes text that is no choice (a name that is not there yet, a ${...} reference): typing does not clear
+ * anything, the list only narrows; `box.value` is what the field holds, `onChange` still hears a choice taken from the list, and the field's own
+ * events (`input`, `focusout`) are the caller's to bind. The artifact node's changes use it (ADR-111 add. 1).
  */
 import { icon } from "./icons.js";
 import { placePopover } from "./popover.js";
@@ -25,9 +29,10 @@ export class Combobox {
   /**
    * @param {HTMLElement} host where the field goes
    * @param {{label: string, options: {value: string, label: string, description?: string, keywords?: string}[], placeholder?: string,
-   *   onChange?: (option: object|null) => void, emptyText?: string}} config
+   *   onChange?: (option: object|null) => void, emptyText?: string, freeText?: boolean}} config
    */
-  constructor(host, { label, options, placeholder = "", onChange = () => {}, emptyText = "" }) {
+  constructor(host, { label, options, placeholder = "", onChange = () => {}, emptyText = "", freeText = false }) {
+    this.freeText = freeText;
     this.options = options;
     this.onChange = onChange;
     this.emptyText = emptyText;
@@ -59,7 +64,8 @@ export class Combobox {
     this.el.append(field);
     host.append(this.el);
     this.input.addEventListener("input", () => {
-      this.#select(null);
+      if (this.freeText) this.selected = null;
+      else this.#select(null);
       this.#open();
     });
     this.input.addEventListener("focus", () => this.input.select());
@@ -72,6 +78,17 @@ export class Combobox {
 
   get isOpen() {
     return !this.list.hidden;
+  }
+
+  /** What the field holds: the text of a free-text field, else the value of the chosen option (null: none). */
+  get value() {
+    return this.freeText ? this.input.value : (this.selected?.value ?? null);
+  }
+
+  /** Put a text in a free-text field without a choice being heard. */
+  setText(text) {
+    this.input.value = text;
+    this.selected = this.options.find((o) => o.value === text) ?? null;
   }
 
   focus() {
@@ -167,6 +184,10 @@ export class Combobox {
       event.preventDefault(); // takes the choice, does not submit the dialog's form
       this.#select(this.shown[this.active]);
       this.close();
+      return;
+    }
+    if (event.key === "Enter" && this.isOpen && this.freeText) {
+      this.close(); // the text typed is the value: nothing in the list was chosen, the list is done (the caller's own Enter handling confirms the text)
       return;
     }
     if (event.key === "Escape" && this.isOpen) {
