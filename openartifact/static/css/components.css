@@ -640,6 +640,25 @@ button.nav-link { width: 100%; border: 0; background: transparent; font: inherit
   box-shadow: var(--shadow-card-hover);
   animation: popover-in 140ms ease-out;
 }
+/* The panel under a trigger button (components/popover-panel.js): any content that should not take room until it is wanted. It fades in
+ * and out; it sits in `.popover-anchor` (position: relative) and so stays inside a form or a glass card. */
+.popover-anchor { position: relative; display: inline-flex; }
+.popover-panel {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  right: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-glass-card) 96%, var(--color-background));
+  box-shadow: var(--shadow-card-hover);
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 140ms ease-out, transform 140ms ease-out;
+}
+.popover-panel.is-open { opacity: 1; transform: none; }
+.popover-panel[hidden] { display: none; }
 /* The popover with a search row (LanePicker `search`): the caption and the field stay, the rows scroll under them. */
 .popover--search { width: 18rem; overflow: hidden; } /* the width stays while the list is filtered */
 .popover__search { flex: none; }

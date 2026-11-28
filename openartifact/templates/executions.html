@@ -24,18 +24,20 @@
     </section>
 
     <form class="ex-filters glass" role="search" aria-label="{{ t('executions.filter_executions') }}" novalidate data-filters>
-        <details class="ex-filters__disclosure" open data-filters-disclosure>
-            <summary class="ex-filters__summary"><span>{{ t('executions.filters') }}</span><span class="ex-filters__active" data-filters-active></span></summary>
-            <div class="ex-filters__body">
-                <div class="field ex-field">
+        <div class="ex-filters__body">
+            <div class="field ex-field">
                     <label class="field__label" for="ex-q">{{ t('executions.search') }}</label>
                     <input class="field__control" id="ex-q" name="q" type="search" autocomplete="off" placeholder="{{ t('executions.artifact_title_number_note') }}">
                 </div>
-                <div class="field ex-field">
+            <div class="field ex-field">
                     <label class="field__label" for="ex-pipeline">{{ t('common.pipeline') }}</label>
                     <input class="field__control" id="ex-pipeline" name="pipeline" type="text" autocomplete="off" placeholder="{{ t('executions.name_or_part_of_it') }}">
                 </div>
-                <fieldset class="ex-group">
+            {# The chips are behind the filter icon (static/js/components/popover-panel.js): a small panel that fades in and out; its inputs stay in this form. #}
+            <span class="popover-anchor ex-filters__anchor">
+                <button type="button" class="button button--ghost button--sm ex-filters__toggle" data-filters-toggle aria-haspopup="dialog" aria-label="{{ t('executions.filters') }}" title="{{ t('executions.filters') }}">{{ icon("filter") }}<span class="ex-filters__active" data-filters-active></span></button>
+                <div class="popover-panel ex-filters__panel" data-filters-panel hidden aria-label="{{ t('executions.filters') }}">
+                    <fieldset class="ex-group">
                     <legend class="ex-group__legend">{{ t('common.status') }}</legend>
                     <div class="ex-group__items">
                         {% for value, label in [("running", t('common.running')), ("done", t('common.done')), ("failed", t('common.failed')), ("stopped", t('common.stopped'))] %}
@@ -43,7 +45,7 @@
                         {% endfor %}
                     </div>
                 </fieldset>
-                <fieldset class="ex-group">
+                    <fieldset class="ex-group">
                     <legend class="ex-group__legend">{{ t('executions.started_by') }}</legend>
                     <div class="ex-group__items">
                         {% for value, label in [("user", t('common.user')), ("api", t('common.api')), ("mcp", t('common.mcp')), ("system", t('common.system'))] %}
@@ -51,7 +53,7 @@
                         {% endfor %}
                     </div>
                 </fieldset>
-                <fieldset class="ex-group">
+                    <fieldset class="ex-group">
                     <legend class="ex-group__legend">{{ t('executions.kind') }}</legend>
                     <div class="ex-group__items">
                         {% for value, label in [("all", t('executions.any_kind')), ("exclude", t('executions.real_runs')), ("only", t('executions.dry_runs')), ("observed", t('executions.observed'))] %}
@@ -59,7 +61,7 @@
                         {% endfor %}
                     </div>
                 </fieldset>
-                <fieldset class="ex-group">
+                    <fieldset class="ex-group">
                     <legend class="ex-group__legend">{{ t('executions.started') }}</legend>
                     <div class="ex-group__items">
                         {% for value, label in [("1h", t('executions.last_hour')), ("24h", t('executions.24_hours')), ("7d", t('executions.7_days')), ("all", t('common.all'))] %}
@@ -68,11 +70,12 @@
                     </div>
                     <p class="ex-custom" data-custom hidden><span data-custom-text></span> <button type="button" class="button button--ghost button--sm" data-custom-clear>{{ t('executions.clear') }}</button></p>
                 </fieldset>
-                <div class="ex-filters__actions">
+                    <div class="ex-filters__actions">
                     <button type="button" class="button button--ghost button--sm" data-reset hidden>{{ t('executions.reset_filters') }}</button>
                 </div>
-            </div>
-        </details>
+                </div>
+            </span>
+        </div>
     </form>
 
     <div class="visually-hidden" role="status" aria-live="polite" data-live></div>

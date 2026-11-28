@@ -39,3 +39,6 @@ not offered (as before), and a query without a match says *No cards found*. The 
 ArrowDown moves into the list and ArrowUp back to the field; Escape clears the text first and closes the list on the second press, never the window around it.
 The other pickers (lane, pipeline, stage, action) have no search row: their lists are short.
 
+## Addendum 5 (2026-11-28): the filters of the Executions page sit behind a filter icon
+
+The search and pipeline fields of the Executions page stay in sight; the chips for *Status*, *Started by*, *Kind* and *Started* (and *Reset*) are in a small panel under a filter icon (`components/popover-panel.js`, a shared module for any content that should not take room until it is wanted). The panel fades in and out, stays open while chips are chosen, and closes on Escape (focus back to the icon) and on a click elsewhere. Its inputs stay in the filter form, so the form's change handling is unchanged. The icon carries a small count of the active filters (`aria-label` "3 active"); the phone no longer needs a disclosure.

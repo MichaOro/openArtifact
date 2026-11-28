@@ -100,6 +100,15 @@ def _query(page: Page) -> str:
 # ── the list ──────────────────────────────────────────────────────────
 
 
+def _toggle(page: Page, label: str) -> None:
+    """Click a chip of the filters: they sit behind the filter icon, in a small panel that is opened first."""
+    toggle = page.locator("[data-filters-toggle]")
+    if toggle.get_attribute("aria-expanded") != "true":
+        toggle.click()
+    expect(page.locator("[data-filters-panel]")).to_be_visible()
+    page.locator(".ex-toggle", has_text=label).click()
+
+
 def test_every_execution_of_every_artifact_newest_first(
     page: Page, secured_url: str, api: httpx.Client
 ) -> None:
@@ -217,10 +226,10 @@ def test_each_filter_narrows_the_list_and_lives_in_the_url(
     rows = _open(page, secured_url)
     count = page.locator("[data-count]")
 
-    page.locator(".ex-toggle", has_text="Failed").click()
+    _toggle(page, "Failed")
     expect(rows).to_have_count(1)
     assert _query(page) == "status=failed"
-    page.locator(".ex-toggle", has_text="Done").click()
+    _toggle(page, "Done")
     expect(rows).to_have_count(3)
     assert _query(page) == "status=done%2Cfailed"
     expect(count).to_have_text("3 executions")
@@ -229,10 +238,10 @@ def test_each_filter_narrows_the_list_and_lives_in_the_url(
     assert _query(page) == ""
     expect(page.locator("input[name=status]:checked")).to_have_count(0)
 
-    page.locator(".ex-toggle", has_text="API").click()
+    _toggle(page, "API")
     expect(rows).to_have_count(1)
     assert _titles(rows) == [f"#{b}/#1"]
-    page.locator(".ex-toggle", has_text="API").click()
+    _toggle(page, "API")
     expect(rows).to_have_count(4)
 
     page.fill("#ex-pipeline", "failing")  # debounced
@@ -250,20 +259,20 @@ def test_each_filter_narrows_the_list_and_lives_in_the_url(
     page.fill("#ex-q", "")
     expect(rows).to_have_count(4)
 
-    page.locator(".ex-toggle", has_text="Last hour").click()
+    _toggle(page, "Last hour")
     expect(rows).to_have_count(4)
     assert _query(page) == "range=1h"
-    page.locator(".ex-toggle", has_text="All").click()
+    _toggle(page, "All")
     assert _query(page) == ""
 
     # combined
-    page.locator(".ex-toggle", has_text="Done").click()
-    page.locator(".ex-toggle", has_text="User").click()
+    _toggle(page, "Done")
+    _toggle(page, "User")
     page.fill("#ex-q", "alpha")
     expect(page).to_have_url(re.compile(r"q=alpha"))
     expect(rows).to_have_count(1)
     assert set(_query(page).split("&")) == {"status=done", "started_by=user", "q=alpha"}
-    expect(page.locator("[data-filters-active]")).to_have_text("3 active")
+    expect(page.locator("[data-filters-active]")).to_have_text("3")
 
 
 def test_a_reload_and_the_back_button_restore_the_filters(
@@ -281,7 +290,7 @@ def test_a_reload_and_the_back_button_restore_the_filters(
     expect(rows).to_have_count(2)
     expect(page.locator("#ex-q")).to_have_value("alpha")
 
-    page.locator(".ex-toggle", has_text="Failed").click()  # a new history entry
+    _toggle(page, "Failed")  # a new history entry
     expect(rows).to_have_count(1)
     page.go_back()
     expect(rows).to_have_count(2)
@@ -299,12 +308,16 @@ def test_a_range_given_by_since_and_until_is_kept_and_can_be_cleared(
     expect(rows).to_have_count(0)
     expect(page.locator("[data-custom]")).to_contain_text("Custom range")
     expect(page.locator("[data-empty-match]")).to_be_visible()
+    page.locator(
+        "[data-filters-toggle]"
+    ).click()  # the note of the custom range is in the panel of the filter icon
+    expect(page.locator("[data-custom]")).to_be_visible()
     page.locator("[data-custom-clear]").click()
     expect(rows).to_have_count(4)
     assert _query(page) == ""
     rows = _open(page, secured_url, "?since=2020-01-01T00:00:00Z")
     expect(rows).to_have_count(4)  # everything started after 2020
-    page.locator(".ex-toggle", has_text="24 hours").click()  # a preset replaces the custom range
+    _toggle(page, "24 hours")  # a preset replaces the custom range
     assert _query(page) == "range=24h"
     expect(page.locator("[data-custom]")).to_be_hidden()
 
@@ -338,7 +351,7 @@ def test_load_more_appends_the_next_page_and_never_scrolls_by_itself(
     expect(rows.nth(3).locator("[data-open]")).to_be_focused()
     assert "page_size=3" in _query(page) or _query(page) == ""
     # a filter change starts again from the first page
-    page.locator(".ex-toggle", has_text="Done").click()
+    _toggle(page, "Done")
     expect(rows).to_have_count(2)
     expect(more).to_be_hidden()
 
@@ -547,7 +560,7 @@ def test_a_failed_request_keeps_what_is_shown_and_retry_works(
         route.fulfill(status=500, json={"detail": "boom"})
 
     page.route("**/api/executions?*", refuse)
-    page.locator(".ex-toggle", has_text="Done").click()
+    _toggle(page, "Done")
     alert = page.locator("[data-alert]")
     expect(alert).to_be_visible()
     expect(rows).to_have_count(4)  # the old content stays
@@ -591,6 +604,11 @@ def test_the_filters_and_rows_work_from_the_keyboard(
 ) -> None:
     _seed(api)
     rows = _open(page, secured_url)
+    page.locator(
+        "[data-filters-toggle]"
+    ).focus()  # the chips are behind the filter icon: Enter opens them
+    page.keyboard.press("Enter")
+    expect(page.locator("[data-filters-panel]")).to_be_visible()
     page.locator("input[name=status][value=failed]").focus()
     page.keyboard.press("Space")
     expect(rows).to_have_count(1)
@@ -629,7 +647,7 @@ def test_the_page_only_reads_and_deletes(page: Page, secured_url: str, api: http
     methods: list[str] = []
     page.on("request", lambda r: methods.append(r.method) if "/api/" in r.url else None)
     rows = _open(page, secured_url)
-    page.locator(".ex-toggle", has_text="Done").click()
+    _toggle(page, "Done")
     page.fill("#ex-q", "alpha")
     expect(rows).to_have_count(1)
     page.locator("[data-summary=total]").click()
@@ -637,24 +655,51 @@ def test_the_page_only_reads_and_deletes(page: Page, secured_url: str, api: http
     assert set(methods) == {"GET"}
 
 
-def test_a_phone_shows_cards_and_the_filters_in_a_disclosure(
+def test_the_filter_chips_open_in_a_panel_that_closes_on_escape_and_on_a_click_elsewhere(
+    page: Page, secured_url: str, api: httpx.Client
+) -> None:
+    _seed(api)
+    rows = _open(page, secured_url)
+    toggle = page.locator("[data-filters-toggle]")
+    panel = page.locator("[data-filters-panel]")
+    expect(panel).to_be_hidden()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    toggle.click()
+    expect(panel).to_be_visible()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(panel.get_by_role("group", name="Status")).to_be_visible()
+    expect(panel.get_by_role("group", name="Started by")).to_be_visible()
+    expect(panel.get_by_role("group", name="Kind")).to_be_visible()
+    expect(panel.get_by_role("group", name="Started", exact=True)).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(panel).to_be_hidden()
+    expect(toggle).to_be_focused()  # the focus goes back to the icon
+    toggle.click()
+    expect(panel).to_be_visible()
+    rows.first.click(position={"x": 5, "y": 5})  # a click elsewhere closes it
+    expect(panel).to_be_hidden()
+
+
+def test_a_phone_shows_cards_and_the_filters_behind_the_filter_icon(
     page: Page, secured_url: str, api: httpx.Client
 ) -> None:
     _seed(api)
     page.set_viewport_size({"width": 390, "height": 844})
     rows = _open(page, secured_url)
     expect(rows).to_have_count(4)
-    disclosure = page.locator("[data-filters-disclosure]")
-    assert page.evaluate("document.querySelector('[data-filters-disclosure]').open") is False
-    expect(page.locator("#ex-q")).to_be_hidden()
-    page.locator(".ex-filters__summary").click()
-    expect(page.locator("#ex-q")).to_be_visible()
-    page.locator(".ex-toggle", has_text="Failed").click()
+    expect(page.locator("#ex-q")).to_be_visible()  # the search stays; the chips are in the panel
+    expect(page.locator("[data-filters-panel]")).to_be_hidden()
+    _toggle(page, "Failed")
     expect(rows).to_have_count(1)
-    expect(page.locator("[data-filters-active]")).to_have_text("1 active")
-    assert disclosure.evaluate("el => el.open") is True
+    expect(page.locator("[data-filters-active]")).to_have_text("1")
+    expect(page.locator("[data-filters-active]")).to_have_attribute("aria-label", "1 active")
+    expect(
+        page.locator("[data-filters-panel]")
+    ).to_be_visible()  # the panel stays open while chips are chosen
     page.locator("[data-reset]").first.click()
     expect(rows).to_have_count(4)
+    page.keyboard.press("Escape")  # the panel hangs over the list while it is open
+    expect(page.locator("[data-filters-panel]")).to_be_hidden()
     assert rows.first.evaluate("el => getComputedStyle(el).display") == "grid"
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     assert page.evaluate("document.querySelector('.content').scrollWidth <= window.innerWidth + 1")

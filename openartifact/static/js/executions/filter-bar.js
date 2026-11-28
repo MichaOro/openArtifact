@@ -1,11 +1,11 @@
-/* The filter form: status and origin toggles, the pipeline and search fields, the time range, "Reset".
- * It reads and writes a Filters value; the page decides what a change means. Text fields are applied
- * after a short pause, the toggles at once. On a phone the form is a disclosure that starts closed. */
+/* The filter form: the search and pipeline fields, and behind the filter icon (PopoverPanel) the status and origin toggles, the kind, the
+ * time range and "Reset". It reads and writes a Filters value; the page decides what a change means. Text fields are applied
+ * after a short pause, the toggles at once. */
+import { PopoverPanel } from "../components/popover-panel.js";
 import { Filters } from "./filters.js";
 import { t } from "../i18n.js";
 
 const TYPING_MS = 300;
-const WIDE = "(min-width: 48rem)";
 
 export class FilterBar {
   /**
@@ -19,7 +19,7 @@ export class FilterBar {
     this.timer = null;
     this.pipeline = form.elements.pipeline;
     this.q = form.elements.q;
-    this.disclosure = form.querySelector("[data-filters-disclosure]");
+    this.panel = new PopoverPanel({ trigger: form.querySelector("[data-filters-toggle]"), panel: form.querySelector("[data-filters-panel]") });
     this.activeBadge = form.querySelector("[data-filters-active]");
     this.custom = form.querySelector("[data-custom]");
     this.resets = [...document.querySelectorAll("[data-reset]")];
@@ -42,11 +42,6 @@ export class FilterBar {
     }
     form.querySelector("[data-custom-clear]").addEventListener("click", () => this.#emit(this.filters.with({ since: "", until: "" })));
     for (const button of this.resets) button.addEventListener("click", () => this.#emit(new Filters({ pageSize: this.filters.pageSize })));
-
-    // wide screens always show the filters; a phone starts with them closed
-    const wide = window.matchMedia(WIDE);
-    this.disclosure.open = wide.matches;
-    wide.addEventListener("change", () => (this.disclosure.open = wide.matches || this.disclosure.open));
   }
 
   /** Show these filters in the controls (they came from the URL or from a counter). */
@@ -67,7 +62,9 @@ export class FilterBar {
       this.custom.querySelector("[data-custom-text]").textContent = t("executions.filter_bar.custom_range", { range });
     }
     const count = filters.activeCount;
-    this.activeBadge.textContent = count ? t("executions.filter_bar.active_count", { count }) : "";
+    this.activeBadge.textContent = count ? String(count) : "";
+    this.activeBadge.hidden = !count;
+    this.activeBadge.setAttribute("aria-label", count ? t("executions.filter_bar.active_count", { count }) : "");
     for (const button of this.resets) if (!button.closest("[data-empty-match]")) button.hidden = !filters.active;
   }
 
