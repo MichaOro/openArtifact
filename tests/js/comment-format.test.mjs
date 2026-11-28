@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { canSend, countText, inOrder, isEdited, kindOf, runLink, withComment } from "../../openartifact/static/js/tasks/comment-format.js";
+import { canEdit, canSend, countText, inOrder, isEdited, kindOf, runLink, withComment } from "../../openartifact/static/js/tasks/comment-format.js";
 
 const comment = (id, at, extra = {}) => ({ id, created_at: at, updated_at: at, author_kind: "user", author: "You", body: id, execution_id: null, ...extra });
 
@@ -33,6 +33,15 @@ test("comments are shown oldest first, newest last, and a changed one replaces i
   assert.deepEqual(next.map((c) => c.id), ["a", "b"]);
   assert.equal(next[0].body, "new");
   assert.equal(withComment([a], a).length, 1); // an event that arrives after the answer adds nothing twice
+});
+
+test("the Edit entry is offered only when the server says the comment is editable, and never in a read-only window", () => {
+  assert.equal(canEdit({ editable: true }), true);
+  assert.equal(canEdit({ editable: false }), false); // an answer, a question, a run's or another channel's comment
+  assert.equal(canEdit({}), false); // the client never guesses who wrote it
+  assert.equal(canEdit(undefined), false);
+  assert.equal(canEdit({ editable: "yes" }), false);
+  assert.equal(canEdit({ editable: true }, { readOnly: true }), false); // an archived card
 });
 
 test("the count is said in words and white space alone cannot be sent", () => {

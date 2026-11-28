@@ -13,11 +13,13 @@ from openartifact.comments.questions import answers_of, open_counts
 from openartifact.comments.schemas import (
     ANSWER,
     AUTHOR_MAX_LENGTH,
+    BROWSER,
     COMMENT,
     COMMENT_KINDS,
     QUESTION,
     Author,
     CommentRead,
+    edit_refusal,
 )
 from openartifact.database import SessionOpener
 from openartifact.events import EventBus
@@ -53,8 +55,11 @@ class CommentService:
         self._session = session
         self._bus = bus
 
-    async def comments(self, ref: str, newest: int | None = None) -> list[CommentRead]:
-        """The comments of an artifact, oldest first; with ``newest`` only that many of the newest ones (still oldest first)."""
+    async def comments(
+        self, ref: str, newest: int | None = None, caller: Author | None = None
+    ) -> list[CommentRead]:
+        """The comments of an artifact, oldest first; with ``newest`` only that many of the newest ones (still oldest first). ``caller`` is who
+        asks: each comment says whether that caller may edit it (``editable``)."""
         async with self._session() as session:
             task = await ArtifactService._task(session, ref)
             query = select(TaskComment).where(TaskComment.task_id == task.id)
@@ -71,17 +76,24 @@ class CommentService:
                 rows = list(
                     await session.scalars(query.order_by(TaskComment.created_at, TaskComment.id))
                 )
-            return await self._reads(session, rows)
+            return await self._reads(session, rows, caller)
 
     @staticmethod
-    async def _reads(session: AsyncSession, rows: list[TaskComment]) -> list[CommentRead]:
-        """The comments as the API shows them: a question says whether (and by which comment) it was answered (one query for all)."""
+    async def _reads(
+        session: AsyncSession, rows: list[TaskComment], caller: Author | None = None
+    ) -> list[CommentRead]:
+        """The comments as the API shows them: a question says whether (and by which comment) it was answered (one query for all), and each
+        says whether ``caller`` may edit it (``False`` without a caller)."""
         answers = await answers_of(session, [r.id for r in rows if r.kind == QUESTION])
         reads = [CommentRead.model_validate(r) for r in rows]
         for read in reads:
             if read.kind == QUESTION:
                 read.answer_id = answers.get(read.id)
                 read.answered = read.answer_id is not None
+            read.editable = (
+                caller is not None
+                and edit_refusal(read.kind, read.author_kind, read.author, caller) is None
+            )
         return reads
 
     async def add(
@@ -120,9 +132,10 @@ class CommentService:
                 session, task.id, "comment", author, {"comment_id": row.id}, at=now
             )
             await session.commit()
-            read = (await self._reads(session, [row]))[0]
+            read = (await self._reads(session, [row], author))[0]
+            shown = (await self._reads(session, [row], BROWSER))[0]
             opened = await self._open_event(session, task.id) if kind != COMMENT else None
-        self._bus.publish("comment.created", read.model_dump(mode="json"))
+        self._bus.publish("comment.created", shown.model_dump(mode="json"))
         self._bus.publish("activity.created", entry.model_dump(mode="json"))
         if opened is not None:
             self._bus.publish("task.questions", opened)
@@ -169,15 +182,20 @@ class CommentService:
                 raise ArtifactError(422, "That comment is not a question")
             return (await self._reads(session, [row]))[0]
 
-    async def update(self, ref: str, comment_id: str, body: str) -> CommentRead:
-        """Change the text of a comment (the owner may change any); ``updated_at`` marks it as edited."""
+    async def update(self, ref: str, comment_id: str, body: str, caller: Author) -> CommentRead:
+        """Change the text of a comment; ``updated_at`` marks it as edited. Only its own writer may (``edit_refusal``: same author kind and
+        name); an answer and a question never: 403 ``not_editable`` and the comment stays as it is."""
         async with self._session() as session:
             row = await self._row(session, ref, comment_id)
+            refusal = edit_refusal(row.kind, row.author_kind, row.author, caller)
+            if refusal is not None:
+                raise ArtifactError(403, refusal, "not_editable")
             row.body = body
             row.updated_at = datetime.now(UTC)
             await session.commit()
-            read = (await self._reads(session, [row]))[0]
-        self._bus.publish("comment.updated", read.model_dump(mode="json"))
+            read = (await self._reads(session, [row], caller))[0]
+            shown = (await self._reads(session, [row], BROWSER))[0]
+        self._bus.publish("comment.updated", shown.model_dump(mode="json"))
         return read
 
     async def delete(self, ref: str, comment_id: str, actor: Author = SYSTEM) -> None:

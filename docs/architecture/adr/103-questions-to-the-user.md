@@ -78,3 +78,5 @@ dialog uses too, and not a second implementation:
 - The three fields are no longer fields of the manifest (`ui/forms/answer.yaml` has the question and the answer); the window asks for all three before it sends (`question-model.js` `answerPlan`)
   and never changes the card: the module only reports. The server flow, the API and MCP are unchanged.
 
+
+**Addendum 5 (2026-11-28): the toggle of the rail sits at the foot.** In the answer window the collapse button of the rail stood right under the *Action* entry; in the artifact dialog it sits at the bottom of the rail because the actions group (`margin-top: auto`) pushes it down. One rule of the shared rail now covers both: `.card-nav:not(:has(.card-nav__actions)) .card-nav__foot { margin-top: auto }` (task-dialog.css), so a rail without an actions group keeps its toggle at the bottom. No rule for the one window. `tests/e2e/test_questions.py` compares the two (the toggle's bottom edge against the rail's, and a clear gap to the last entry).

@@ -31,6 +31,27 @@ class Author:
     execution_id: str | None = None
 
 
+#: Who may change the text of a comment (ADR-055 addendum, 2026-11-28): only whoever wrote it; an answer and a question never.
+ANSWER_NOT_EDITABLE = "An answer cannot be edited"
+QUESTION_NOT_EDITABLE = "A question cannot be edited"
+FOREIGN_NOT_EDITABLE = "You can only edit your own comments"
+#: The caller the browser's API stands for (``author_of("user")``): events go to the browser, so their ``editable`` is read for this one.
+BROWSER = Author("user", "You")
+
+
+def edit_refusal(kind: str, author_kind: str, author: str, caller: Author) -> str | None:
+    """Why ``caller`` may not change the text of a comment (the message), or ``None`` when it may. A comment is its writer's: the caller
+    must be of the same author kind AND carry the same name (a managed token writes under its own name, the browser as "You"). An
+    answer was acknowledged and a question is written by a node, not by a person: neither is ever edited."""
+    if kind == ANSWER:
+        return ANSWER_NOT_EDITABLE
+    if kind == QUESTION:
+        return QUESTION_NOT_EDITABLE
+    if (author_kind, author) != (caller.kind, caller.name):
+        return FOREIGN_NOT_EDITABLE
+    return None
+
+
 def _body(value: str) -> str:
     """The text as written (line breaks and indentation kept); only an empty one is refused."""
     if not value.strip():
@@ -99,5 +120,7 @@ class CommentRead(BaseModel):
     #: For a ``question``: whether an answer exists (it is open until then) and the id of that answer; derived when it is read.
     answered: bool = False
     answer_id: str | None = None
+    #: Whether the CALLER may change the text (``edit_refusal``): derived when it is read, for the channel the request came in by.
+    editable: bool = False
     created_at: UtcDateTime
     updated_at: UtcDateTime

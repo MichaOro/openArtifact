@@ -72,7 +72,7 @@ An *artifact* is addressed by `{ref}`: its number (`12`) or its id.
 | GET | `/api/v1/artifacts/{ref}/activity` | What changed on the artifact and who did it, newest first, in pages: `limit` 1 to 200 (default 50), `before` = the `next` cursor of the previous page; a delete action on executions is one `run` entry, a comment is a `comment` entry (its id, never its text); executions that still exist are not repeated | 404, 422 |
 | GET | `/api/v1/artifacts/{ref}/comments` | The artifact's comments, oldest first (Markdown text, stored as written; `author`, `author_kind`, `execution_id`) | 404 |
 | POST | `/api/v1/artifacts/{ref}/comments` | Add a comment `{"body", "author"?}` (1 to 65536 characters); `201`. The author is the managed token's name; only the environment token may pass `author`. Publishes `comment.created` | 404, 422 |
-| PATCH | `/api/v1/artifacts/{ref}/comments/{comment_id}` | Change the text `{"body"}`; publishes `comment.updated` | 404, 422 |
+| PATCH | `/api/v1/artifacts/{ref}/comments/{comment_id}` | Change the text `{"body"}`; only the writer (the same author kind and name) may, an answer and a question never (403 `not_editable`); publishes `comment.updated` | 403 `not_editable`, 404, 422 |
 | DELETE | `/api/v1/artifacts/{ref}/comments/{comment_id}` | Delete a comment; `204`; publishes `comment.deleted` | 404 |
 | POST | `/api/v1/artifacts/{ref}/questions/{comment_id}/answer` | Answer a question to the user and carry on (`/api/tasks/{ref}/questions/{comment_id}/answer` is the browser's twin): `{text, pipeline, stage, action, author?}`, an id, a slug or a name, all three required; stores the answer (a comment of the kind `answer`) and starts a NEW run there; the artifact keeps its own pipeline, stage, action, lane and position; nothing is stored when the run cannot start. `201` `{comment, run}`; publishes `comment.created`, `task.questions`, `run.updated` ([ADR-103](../architecture/adr/103-questions-to-the-user.md)) | 404, 409 (`answered`, `archived`, `already being processed`, `stopped`, `parallel_limit`), 422, 429 |
 | GET | `/api/v1/executions` | The executions of all artifacts: filters and keyset paging, see [integration](integration.md#executions-and-history) | 422 |
@@ -351,7 +351,7 @@ The same four operations as the integration API, for the browser; a comment from
 |--------|------|------|--------|
 | GET | `/api/tasks/{ref}/comments` | The artifact's comments, oldest first | 404 |
 | POST | `/api/tasks/{ref}/comments` | Add `{"body"}`; `201` | 404, 422 |
-| PATCH | `/api/tasks/{ref}/comments/{comment_id}` | Change the text | 404, 422 |
+| PATCH | `/api/tasks/{ref}/comments/{comment_id}` | Change the text (only the writer; an answer and a question never: 403 `not_editable`) | 403, 404, 422 |
 | DELETE | `/api/tasks/{ref}/comments/{comment_id}` | Delete; `204` | 404 |
 
 A comment is `{id, task_id, body, author_kind (user, api, mcp, run, system), author, execution_id, created_at, updated_at}`. Who
