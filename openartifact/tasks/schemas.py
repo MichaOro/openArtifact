@@ -216,6 +216,9 @@ class TaskRead(BaseModel):
     archived_children: int = 0
     #: How many questions to the user (comments of the kind ``question``, ADR-103) have no answer yet; derived when the card is read.
     open_questions: int = 0
+    #: When the card entered its lane (its last move, or its creation; ADR-107): what the sort criterion *Time in the lane* reads. Derived when the
+    #: card is read, with one grouped query for every card of a list.
+    lane_since: UtcDateTime | None = None
     #: What the card rules say about the card right now (derived when it is read, never stored): ``{"done": bool, "labels":
     #: [{"text", "tone"}], "colour": {"tone", "mode"} | null}``; ``null`` when no rule says anything.
     marks: CardMarks | None = None
@@ -401,3 +404,55 @@ class LabelOrder(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     labels: list[str] = Field(min_length=1)
+
+
+class SortCriterion(BaseModel):
+    """One criterion of a sort rule (ADR-107): ``key`` (title, number, state, labels, updated, created, in_lane), ``direction`` (asc or desc) and,
+    for ``state`` and ``labels`` only, ``order``: the ids of the values first to last (what ascending means for them)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    direction: str = "asc"
+    order: list[str] | None = None
+
+
+class SortRule(BaseModel):
+    """How the cards of a lane (or the board's default) are ordered: ``mode`` is ``manual`` (the position the user gave by dragging), ``rule`` (the
+    ``criteria`` in order, a tie falls to the next) or, for a lane only, ``default`` (what the board's default says). The criteria are kept in
+    every mode, so switching back to ``rule`` finds them again."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: str = "manual"
+    criteria: list[SortCriterion] = Field(default_factory=list)
+
+
+class LaneSortRead(SortRule):
+    """The rule of one lane: its id (a uuid) and its title."""
+
+    id: str
+    name: str
+
+
+class SortRead(BaseModel):
+    """The board's default rule and the rule of every lane, in the order of the lanes (ADR-107)."""
+
+    default: SortRule
+    lanes: list[LaneSortRead]
+
+
+class LaneSortWrite(SortRule):
+    """A lane's rule in a request: the lane by its id, its title or its key."""
+
+    lane: str
+
+
+class SortWrite(BaseModel):
+    """The whole set of rules to store: the default and the lanes that have a rule of their own or ``manual``; a lane that is not listed takes the
+    board's default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    default: SortRule = Field(default_factory=SortRule)
+    lanes: list[LaneSortWrite] = Field(default_factory=list)

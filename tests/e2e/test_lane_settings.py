@@ -113,28 +113,31 @@ def test_the_rules_dialog_saves_a_rule_that_marks_the_cards_in_all_tabs(board: B
     expect(dialog.locator("[data-modal-chip]")).to_have_text("Done")
     expect(dialog.get_by_text("No rules yet")).to_be_visible()
     dialog.get_by_role("button", name="Add rule").click()
-    # the open rule: Then "Set card as done" is the first action of a lane, and a card is drawn as the rule draws it
-    expect(dialog.get_by_label("Then")).to_have_value("set_done")
+    # the open rule: Then "Format the card" is the first action of a lane (it replaced "Set card as done", ADR-071 addendum), and a card
+    # is drawn as the rule draws it: the title struck through once that effect is on
+    expect(dialog.get_by_label("Then")).to_have_value("format")
     sample = dialog.locator("[data-rule-sample] .task-card")
-    expect(sample).to_have_class(re.compile(DONE))
-    assert _strike(sample) == "line-through"
+    dialog.locator('[data-format-part="title"] input[data-effect="strikethrough"]').check()
+    expect(sample.locator(".task-card__title")).to_have_css("text-decoration-line", "line-through")
     expect(dialog.locator("[data-rule-count]")).to_have_text("1 card matches now.")
     dialog.get_by_role("button", name="Done", exact=True).click()
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).not_to_be_visible()
-    assert board.api.get("/api/lanes/done/rules").json()["rules"][0]["action"] == "set_done"
-    expect(card).to_have_class(re.compile(DONE))
-    assert _strike(card) == "line-through"
+    assert board.api.get("/api/lanes/done/rules").json()["rules"][0]["action"] == "format"
+    expect(card.locator(".task-card__title")).to_have_css("text-decoration-line", "line-through")
     assert (
         card.locator(".task-card__body").evaluate("e => getComputedStyle(e).textDecorationLine")
         == "none"
     )
-    expect(other.card("Shipped thing")).to_have_class(re.compile(DONE))  # live
+    other_title = other.card("Shipped thing").locator(".task-card__title")
+    expect(other_title).to_have_css("text-decoration-line", "line-through")  # live
     board.page.reload()
-    expect(board.card("Shipped thing")).to_have_class(re.compile(DONE))
+    expect(board.card("Shipped thing").locator(".task-card__title")).to_have_css(
+        "text-decoration-line", "line-through"
+    )
     # and back: the other tab follows
     board.api.put("/api/lanes/done/rules", json={"rules": []}).raise_for_status()
-    expect(other.card("Shipped thing")).not_to_have_class(re.compile(DONE))
+    expect(other_title).to_have_css("text-decoration-line", "none")
 
 
 def test_a_rule_is_always_or_only_when_its_conditions_hold(board: Board) -> None:
@@ -154,12 +157,14 @@ def test_a_rule_is_always_or_only_when_its_conditions_hold(board: Board) -> None
     mode.select_option("always")
     expect(dialog.get_by_role("button", name="Save")).to_be_enabled()
     dialog.get_by_role("button", name="Done", exact=True).click()
-    expect(dialog.locator(".rl-row__summary")).to_have_text("Always: Set card as done")
+    expect(dialog.locator(".rl-row__summary")).to_have_text("Always: Format the card")
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).not_to_be_visible()
     saved = board.api.get("/api/lanes/done/rules").json()["rules"][0]
-    assert saved["action"] == "set_done" and saved["when"]["items"] == []
-    expect(board.card("Shipped thing")).to_have_class(re.compile(DONE))
+    assert saved["action"] == "format" and saved["when"]["items"] == []
+    expect(board.card("Shipped thing").locator(".task-card__title")).to_have_css(
+        "font-weight", "700"
+    )
 
 
 def test_hovering_a_rule_shows_the_card_it_makes(board: Board) -> None:

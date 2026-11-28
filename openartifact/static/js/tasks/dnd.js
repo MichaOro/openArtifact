@@ -10,9 +10,13 @@
  *    reordering needs no extra indicator; releasing calls onDrop with the new lane and the
  *    task it was placed before.
  *  - Near the board's left/right edge the board auto-scrolls (horizontal snap layout).
+ *  - A lane that is sorted by a rule (ADR-107) takes no reordering inside itself: a card dragged within it goes back and the user is told why; a
+ *    card dragged into it stands where the rule puts it.
  *  - Escape or pointercancel aborts without side effects.
  *
  * The controller knows nothing about the API: it only reports the placement. */
+
+import { t } from "../i18n.js";
 
 const MOUSE_THRESHOLD = 6;
 const TOUCH_INTENT_DISTANCE = 8;
@@ -188,6 +192,16 @@ export class CardDragController {
       return;
     }
     const list = lane.querySelector(".lane__cards");
+    const status = lane.dataset.status;
+    if (this.board.isSorted(status)) {
+      if (status === d.task.status) {
+        this.#restore(); // no reordering inside a sorted lane
+        return;
+      }
+      const placed = this.board.ruleReference(status, d.task) ?? null; // where the rule puts the card, whatever the pointer says
+      if (d.card.parentElement !== list || d.card.nextElementSibling !== placed) list.insertBefore(d.card, placed);
+      return;
+    }
     const others = [...list.children].filter((c) => c !== d.card);
     const reference = others.find((c) => {
       const r = c.getBoundingClientRect();
@@ -263,6 +277,15 @@ export class CardDragController {
       return;
     }
     const status = lane.dataset.status;
+    if (this.board.isSorted(status)) {
+      if (status === d.task.status) {
+        this.#restore(d);
+        this.board.showError(t("sort.drag_refused", { rule: this.board.sortSummary(status) }));
+        return;
+      }
+      this.onDrop(d.task, { status, beforeId: undefined, position: this.board.topPosition(status) }); // the rule decides where it stands
+      return;
+    }
     const next = d.card.nextElementSibling;
     const unchanged =
       status === d.task.status && d.card.parentElement === d.origin.parent && next === d.origin.next;

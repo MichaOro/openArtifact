@@ -135,8 +135,12 @@ def test_the_schemas_endpoint_describes_lane_and_board_rules(client: TestClient)
     schemas = {s["purpose"]: s for s in client.get("/api/rules/schemas").json()}
     lane = {c["key"] for c in schemas["lane"]["consequences"]}
     board = {c["key"] for c in schemas["board"]["consequences"]}
-    assert lane == {"set_done", "archive", "label", "colour"}
-    assert board == {"archive", "delete", "label", "colour"}  # set_done only on a lane
+    assert lane == {"set_done", "archive", "label", "colour", "format"}
+    assert board == {"archive", "delete", "label", "colour", "format"}  # set_done only on a lane
+    legacy = {c["key"] for c in schemas["lane"]["consequences"] if c["legacy"]}
+    assert legacy == {"set_done"}, (
+        "Format replaces it for new rules (ADR-071 addendum); old rules keep working"
+    )
     assert not schemas["lane"]["planned"]
     fields = {f["key"] for f in schemas["board"]["fields"]}
     assert {

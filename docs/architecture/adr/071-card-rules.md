@@ -143,3 +143,24 @@ yet* looked unfinished). No data change, no migration.
   `POST /api/tasks/{id}/unarchive` as the panel (`ArchiveView.restore`), closes the window and takes the tile out of the archive.
 - **Events:** the event that archives a card closes its dialog on the board, but not the read-only one (that is where it is looked at); the
   read-only window closes when the card leaves the archive elsewhere or is deleted.
+
+## Addendum 5 (2026-11-28): a colour of one's own and the Format action
+
+- **Custom colours (the owner's decision).** The five tones were not enough. *Colour the card* takes the tone `custom` with `params.hex`; the rule's
+  mark is `colour: {tone: "custom", hex, mode}`. **HEX** (`#RGB` or `#RRGGBB`, the `#` optional) is the notation because it is what people copy from
+  a design tool or a brand guide, it is one short text, and the browser's colour picker speaks it. The server writes it as upper-case `#RRGGBB`
+  (`normalise_hex`) and refuses anything else with the reason *a colour is written as #RGB or #RRGGBB*; the dialog keeps *Save* off with the same
+  words while the field is not a colour. No other notation (names, `rgb()`, alpha) is taken. The fill stays a soft tint (`color-mix`, 18%) of the
+  colour, so the card's text stays the theme's and readable whatever colour is chosen; a *text* colour gets a hint with the contrast ratio when it
+  falls under 4.5:1 on the surface it stands on. The field is the shared component `components/colour-field.js` (with `colour-model.js`: parsing and
+  the WCAG contrast), used by *Colour the card* and by *Format*.
+- **Format replaces *Set card as done* for new rules.** A new lane rule offers *Format the card* (the board's rules offer it too). `params` has a `title`
+  and a `body` part, each with a colour (`tone`, or `custom` with `hex`; left out = unchanged) and the effects `bold`, `italic`, `strikethrough`,
+  `underline` (only the ones that are on are stored); at least one setting is needed (422 otherwise). The mark is `marks.format: {title, body}`; the
+  first matching format rule wins, as the first colour does. A card on the board draws the title and the text apart; the dialog's title follows; the
+  Grouped view's rows stay as they are.
+- **How "done" is expressed now.** *Format* with *Strikethrough* on the title and a grey text colour does what *Set card as done* did. The old action
+  is not removed: a stored `set_done` rule keeps its mark `done`, the lane style `finished` still follows the unconditional `set_done` rule (the
+  `style` of the lane API is unchanged), and the rule editor shows the action on the rule that has it (`legacy` in the schema of
+  `GET /api/rules/schemas`), but never offers it for a new rule.
+- **Out of scope.** Colouring a part of the text (inline Markdown colour) is not part of this; it could come later as a Markdown extension.

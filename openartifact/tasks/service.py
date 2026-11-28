@@ -78,7 +78,7 @@ from openartifact.models import (
     Task,
     TaskLabel,
 )
-from openartifact.tasks import card_rules, card_sweeper, states, technical
+from openartifact.tasks import card_rules, card_sweeper, sorting, states, technical
 from openartifact.tasks import labels as label_rules
 from openartifact.tasks import lanes as lane_rules
 from openartifact.tasks.card_rules import Rule
@@ -86,6 +86,8 @@ from openartifact.tasks.repository import ParentError, PlacementError, TaskRepos
 from openartifact.tasks.schemas import (
     LabelsRead,
     LaneRead,
+    SortRead,
+    SortWrite,
     StatesRead,
     TaskCreate,
     TaskRead,
@@ -239,7 +241,9 @@ class ArtifactService:
             archived_children = await self._archived_children(session, {t.id for t in tasks})
             questions = await open_counts(session, [t.id for t in tasks])
             carried = await label_rules.labels_of(session, [t.id for t in tasks])
+            entered = await card_rules.lane_since(session, tasks)
             for read in reads:
+                read.lane_since = entered.get(read.id)
                 read.labels = carried.get(read.id, [])
                 read.marks = card_marks.get(read.id)
                 read.archived_from_lane = titles.get(read.archived_from_status or "")
@@ -345,6 +349,7 @@ class ArtifactService:
                 task.id, 0
             )
             read.open_questions = (await open_counts(session, [task.id])).get(task.id, 0)
+            read.lane_since = (await card_rules.lane_since(session, [task])).get(task.id)
             return read
 
     @staticmethod
@@ -396,6 +401,7 @@ class ArtifactService:
         read.labels = (await label_rules.labels_of(session, [task.id])).get(task.id, [])
         read.archived_children = (await self._archived_children(session, {task.id})).get(task.id, 0)
         read.open_questions = (await open_counts(session, [task.id])).get(task.id, 0)
+        read.lane_since = (await card_rules.lane_since(session, [task])).get(task.id)
         if has_references(task.body):
             read.warnings = unknown_references(task.body, set(body_card(specs, task)))
         return read
@@ -462,6 +468,21 @@ class ArtifactService:
             "board.lanes", {"lanes": [lane.model_dump(mode="json") for lane in lanes]}
         )
         return lanes
+
+    async def sort_rules(self) -> SortRead:
+        """The board's default sort rule and the rule of every lane (ADR-107)."""
+        async with self._session() as session:
+            return await sorting.effective_sort(session)
+
+    async def replace_sort_rules(self, payload: SortWrite) -> SortRead:
+        """Store the whole set of sort rules (validated); publishes ``board.sort`` so open boards order their lanes at once."""
+        async with self._session() as session:
+            try:
+                result = await sorting.replace_sort(session, payload)
+            except sorting.SortError as error:
+                raise ArtifactError(error.code, error.message) from error
+        self._bus.publish("board.sort", result.model_dump(mode="json", exclude_none=True))
+        return result
 
     async def states(self) -> StatesRead:
         """The title of the state field and its values in order (ADR-097)."""

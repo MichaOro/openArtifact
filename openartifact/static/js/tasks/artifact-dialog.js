@@ -7,7 +7,7 @@ import { attachCopy } from "../components/copy-button.js";
 import { FormDialog } from "../components/form-dialog.js";
 import { Tabs } from "../components/tabs.js";
 import { headerTools } from "../components/header-tools.js";
-import { drawLabels } from "./card-marks.js";
+import { applyColour, applyFormat, drawLabels } from "./card-marks.js";
 import { ResolvedLegend } from "../components/resolved-legend.js";
 import { bodySegments, bodyText, rememberWarnings, warningsFor } from "./body-model.js";
 import { MarkdownBar } from "../components/markdown-bar.js";
@@ -332,8 +332,8 @@ export class ArtifactDialog extends FormDialog {
     this.viewTitle.classList.toggle("task-view__title--done", Boolean(task.marks?.done)); // the rules of the lane and the board (ADR-071)
     drawLabels(this.viewLabels, task.marks?.labels ?? []);
     const panel = this.viewPanel; // the colour of the rules frames the details, as it does the card on the board
-    if (task.marks?.colour) Object.assign(panel.dataset, { colourTone: task.marks.colour.tone, colourMode: task.marks.colour.mode });
-    else delete panel.dataset.colourTone, delete panel.dataset.colourMode;
+    applyColour(panel, task.marks?.colour);
+    applyFormat(this.viewTitle, task.marks?.format?.title); // the format of the title follows the card into its dialog; the body is Markdown and keeps its own look
 
     const segments = bodySegments(task); // only while the personal setting marks resolved references
     this.viewBody.replaceChildren(renderBody(bodyText(task), this.findByNumber, { segments })); // Markdown, with the links and marks inside (ADR-077)

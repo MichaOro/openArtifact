@@ -1286,3 +1286,50 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .uncontrolled__list { display: flex; flex-direction: column; gap: var(--space-2); max-height: min(60vh, 28rem); overflow-y: auto; margin: 0; padding: 0; list-style: none; }
 .uncontrolled__note { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .uncontrolled__facts { min-width: 0; max-width: 15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Sorting of the lanes (ADR-107): the area in the board's settings and the mark in the lane header. */
+.lane__sort { flex: none; display: inline-flex; align-items: center; color: var(--color-text-muted); }
+.lane__sort[hidden] { display: none; }
+.lane__sort svg { width: 0.875rem; height: 0.875rem; }
+.so-layout { display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr); gap: var(--space-4); margin-top: var(--space-3); }
+.so-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.so-item__button { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 0.125rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: var(--glass-bg); color: inherit; text-align: left; cursor: pointer; }
+.so-item__button[aria-pressed="true"] { border-color: var(--color-accent); }
+.so-item__name { font-weight: 600; }
+.so-item__mode { font-size: 0.8125rem; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.so-editor { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.so-editor__title { margin: 0; font-size: 1rem; }
+.so-criteria { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
+.so-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); align-self: stretch; }
+.so-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: var(--glass-bg); }
+.so-row.is-dragging { opacity: 0.75; box-shadow: var(--shadow-card-hover); }
+.so-row__name { flex: 1 1 auto; min-width: 0; }
+.so-grip, .so-order-grip { cursor: grab; touch-action: none; color: var(--color-text-muted); }
+.so-order { flex: 1 1 100%; }
+.so-order__row { background: transparent; }
+@media (max-width: 40rem) { .so-layout { grid-template-columns: 1fr; } }
+
+/* The format of a card's text by the rules (ADR-071 addendum): the effects are the words of data-fmt, the colour the property --fmt-colour. */
+[data-fmt~="bold"] { font-weight: 700; }
+[data-fmt~="italic"] { font-style: italic; }
+[data-fmt~="strikethrough"] { text-decoration: line-through; }
+[data-fmt~="underline"] { text-decoration: underline; }
+[data-fmt~="strikethrough"][data-fmt~="underline"] { text-decoration: underline line-through; }
+[data-fmt-colour] { color: var(--fmt-colour); }
+.task-card--done [data-fmt-colour].task-card__title { color: var(--fmt-colour); }
+
+/* The colour field (components/colour-field.js) */
+.cf { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.cf__label { font-size: 0.8125rem; color: var(--color-text-secondary); }
+.cf__row { display: flex; align-items: center; gap: var(--space-2); }
+.cf__picker { flex: none; width: 2.25rem; height: 2.25rem; padding: 0; border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: transparent; cursor: pointer; }
+.cf__text { flex: 1 1 auto; min-width: 0; max-width: 9rem; font-variant-numeric: tabular-nums; }
+.cf__note { margin: 0; min-height: 1.1em; font-size: 0.75rem; color: var(--color-text-secondary); }
+.cf--invalid .cf__note { color: var(--color-danger, #c0392b); }
+
+/* The settings of the Format action (rule-editor): the title and the body side by side */
+.fmt { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); flex: 1 1 100%; }
+.fmt__part { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; padding: var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-md); }
+.fmt__title { margin: 0; font-size: 0.875rem; font-weight: 600; }
+.fmt__effects { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+@media (max-width: 40rem) { .fmt { grid-template-columns: 1fr; } }

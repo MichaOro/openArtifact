@@ -31,6 +31,7 @@ import { ChildrenOverlay } from "./children-overlay.js";
 import { BoardSearch } from "./board-search.js";
 import { listStates } from "./state-api.js";
 import { listLabels } from "./label-api.js";
+import { listSort } from "./sort-api.js";
 import { LabelPicker } from "./label-picker.js";
 import { carriedIds, pickerItems, toggled } from "./label-model.js";
 import { stateChoices } from "./state-model.js";
@@ -598,6 +599,7 @@ connectEvents({
     listLanes().then(showLanes).catch(() => {});
     listStates().then(showStates).catch(() => {});
     listLabels().then(showLabelList).catch(() => {});
+    listSort().then((sort) => board.setSort(sort)).catch(() => {});
     listFields().then(showFields).catch(() => {});
     listRuns().then((runs) => processing.setRuns(runs)).catch(() => {});
     history.load(); // missed events are not replayed
@@ -624,6 +626,7 @@ connectEvents({
     else if (type === "task.questions") board.setOpenQuestions(data.task_id, data.open_questions); // the "waiting for you" chip follows (ADR-103)
     else if (type === "board.states") showStates(data);
     else if (type === "board.labels") showLabelList(data);
+    else if (type === "board.sort") board.setSort(data); // the lanes order their cards by the new rules at once (ADR-107)
     else if (type === "artifact_fields.changed") {
       showFields(data);
       board.load(); // the first words of a card come from its fields
@@ -664,7 +667,7 @@ async function applyBoardView() {
 board.onOpenRow = (task) => showTask(task); // a row of an accordion opens its card like the card itself
 board.onOpenChildren = (task, options) => childrenOverlay.open(task, options); // the expand control, "+N archived" or the link of a card
 
-applyBoardView().then(() => listStates().then(showStates).catch(() => {})).then(() => listLabels().then(showLabelList).catch(() => {})).then(() => board.load()).then(() => {
+applyBoardView().then(() => listStates().then(showStates).catch(() => {})).then(() => listLabels().then(showLabelList).catch(() => {})).then(() => listSort().then((sort) => board.setSort(sort)).catch(() => {})).then(() => board.load()).then(() => {
   // do not depend on the event stream for the first paint
   const task = wanted && [...board.tasks.values()].find((t) => String(t.number) === wanted.replace(/^#/, ""));
   if (task) showTask(task);

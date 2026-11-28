@@ -2,11 +2,24 @@
  * (`GET /api/rules/schemas/lane` and `/board`) with their texts from the dictionary, the settings of the actions that have
  * some (a label's text and tone, a colour's tone and mode) and, for the board, its lanes as the choices of the field
  * "Lane". Without a DOM, so it is tested alone. */
-import { TONES } from "./card-marks.js";
+import { CUSTOM, EFFECTS, TONES } from "./card-marks.js";
 import { t } from "../i18n.js";
 
 const keyOf = (fieldKey) => fieldKey.replace(/\.$/, "").replace(/\./g, "_");
 const toneOptions = () => TONES.map((tone) => ({ value: tone, label: t(`cards_rules.tone.${tone}`) }));
+const START_HEX = "#2E7D32"; // what the custom colour starts with: a colour to change, never an empty field
+
+/** The title or the body of a card in a Format rule: the colour (as it is, a tone or one's own) and the effects. */
+const formatPart = (key) => ({
+  key,
+  kind: "format",
+  label: t(`cards_rules.format.${key}`),
+  colourLabel: t("cards_rules.format.colour"),
+  hexLabel: t("cards_rules.param.hex"),
+  hint: t("cards_rules.param.hex_hint"),
+  colours: [{ value: "", label: t("cards_rules.format.unchanged") }, ...toneOptions(), { value: CUSTOM, label: t("cards_rules.tone.custom") }],
+  effects: EFFECTS.map((effect) => ({ key: effect, label: t(`cards_rules.format.${effect}`) })),
+});
 
 /** The settings each action takes, with their defaults (what a new rule of that action starts with). */
 const PARAMS = {
@@ -20,7 +33,14 @@ const PARAMS = {
   colour: {
     defaults: { tone: "green", mode: "fill" },
     params: () => [
-      { key: "tone", kind: "choice", label: t("cards_rules.param.tone"), options: toneOptions() },
+      {
+        key: "tone",
+        kind: "choice",
+        label: t("cards_rules.param.tone"),
+        options: [...toneOptions(), { value: CUSTOM, label: t("cards_rules.tone.custom") }],
+        startColour: { when: CUSTOM, key: "hex", value: START_HEX }, // Custom reveals the colour field, the other tones drop it
+      },
+      { key: "hex", kind: "colour", label: t("cards_rules.param.hex"), hint: t("cards_rules.param.hex_hint"), showWhen: { tone: CUSTOM } },
       {
         key: "mode",
         kind: "choice",
@@ -31,6 +51,10 @@ const PARAMS = {
         ],
       },
     ],
+  },
+  format: {
+    defaults: { title: { bold: true } },
+    params: () => [formatPart("title"), formatPart("body")],
   },
 };
 
@@ -52,6 +76,7 @@ export function buildSchema(server, { lanes = [], scope = null, states = null, l
         label: t(`cards_rules.action.${c.key}`),
         phrase: t(`cards_rules.phrase.${c.key}`),
         effect: c.key === "delete" ? "deletes" : c.key === "archive" ? "hides" : "",
+        legacy: Boolean(c.legacy), // offered only on the rule that already has it (Set card as done, replaced by Format)
         startsOff: c.key === "delete", // a rule that deletes starts switched off (ADR-071)
         needsCondition: c.key === "delete", // ... and names what it deletes: it is never "always"
         defaults: PARAMS[c.key]?.defaults,

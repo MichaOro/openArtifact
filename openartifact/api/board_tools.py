@@ -194,6 +194,14 @@ class BoardTools:
             ],
         }
 
+    async def get_sort_rules(self) -> dict[str, Any]:
+        """How the cards of a lane are ordered on the board (ADR-107), read only: ``default`` is the board's rule and ``lanes`` the rule of every lane (``name``,
+        ``id``, ``mode``: ``default`` takes the board's rule, ``manual`` is the position the user gave by dragging, ``rule`` uses ``criteria``). A rule is
+        a list of criteria in order (title, number, state, labels, updated, created, in_lane), each ``asc`` or ``desc``; state and labels carry an ``order`` of
+        ids. The rules are a view of the board: the tools that list cards keep their position order. Changed in the browser or through the REST API."""
+        rules = await self._service.sort_rules()
+        return rules.model_dump(mode="json", exclude_none=True)
+
     async def list_labels(self) -> list[dict[str, Any]]:
         """The labels in order (ADR-098): ``name`` (what ``labels`` of the other tools takes), ``id`` (a uuid: stable, survives a rename; ``labels``
         takes it too), ``tone``, ``position``, ``show_on_card`` (whether the board draws it on the cards that carry it), ``artifact_count``, ``rule_count`` and ``deletable``. A card carries any number of them and says

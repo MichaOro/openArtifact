@@ -39,6 +39,7 @@ from openartifact.api.schemas import (
     PipelineChainRead,
 )
 from openartifact.api.secrets import StoreDep
+from openartifact.api.sort import build_sort_router
 from openartifact.api.states import build_states_router
 from openartifact.artifact_fields.schemas import ArtifactFieldsRead, ArtifactFieldsWrite
 from openartifact.comments.service import author_of
@@ -82,6 +83,7 @@ router.include_router(build_guards_router("", ["integration API"], editor=False)
 router.include_router(build_heartbeat_router("", ["integration API"]))
 router.include_router(build_observe_router("", ["integration API"], "api"))
 router.include_router(build_states_router("/states", ["integration API"]))
+router.include_router(build_sort_router("/sort", ["integration API"]))
 router.include_router(build_labels_router("/labels", ["integration API"]))
 
 

@@ -25,11 +25,21 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Annotated, Any, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -53,8 +63,73 @@ ENTERED_LANE = ("lane", "created", "unarchived")
 #: Activity that is no sign of life of the card (the sweeper's own entry).
 NOT_ACTIVITY = ("archived",)
 SCHEMAS: dict[str, RuleSchema] = {"lane": LANE, "board": BOARD}
-ACTIONS = ("set_done", "archive", "delete", "label", "colour")
+ACTIONS = ("set_done", "archive", "delete", "label", "colour", "format")
+#: The tone of a ``colour`` rule that is a colour of the owner's own: ``params.hex`` carries it (ADR-071, addendum).
+CUSTOM = "custom"
+_HEX = re.compile(r"#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
+#: The effects of a ``format`` rule on the title and on the body of a card.
+FORMAT_PARTS = ("title", "body")
+FORMAT_EFFECTS = ("bold", "italic", "strikethrough", "underline")
 _CHUNK = 500
+
+
+def normalise_hex(value: Any) -> str:
+    """``#RGB`` or ``#RRGGBB`` (the ``#`` may be left out) as upper-case ``#RRGGBB``; ``ValueError`` with the reason otherwise."""
+    match = _HEX.fullmatch(value.strip()) if isinstance(value, str) else None
+    if match is None:
+        raise ValueError("a colour is written as #RGB or #RRGGBB (for example #2E7D32)")
+    digits = match.group(1).upper()
+    if len(digits) == 3:
+        digits = "".join(c * 2 for c in digits)
+    return f"#{digits}"
+
+
+def _colour_choice(params: Mapping[str, Any], where: str, *, optional: bool) -> dict[str, str]:
+    """``{tone}`` or ``{tone: custom, hex}`` of a ``colour`` rule or of one part of a ``format`` rule (nothing when it is left as it is)."""
+    tone = params.get("tone")
+    if tone is None and optional:
+        if params.get("hex") is not None:
+            raise ValueError(f"{where}: a hex colour needs the tone 'custom'")
+        return {}
+    if tone == CUSTOM:
+        try:
+            return {"tone": CUSTOM, "hex": normalise_hex(params.get("hex"))}
+        except ValueError as error:
+            raise ValueError(f"{where}: {error}") from None
+    if tone not in TONES:
+        raise ValueError(f"{where}: tone is one of {', '.join((*TONES, CUSTOM))}")
+    if params.get("hex") is not None:
+        raise ValueError(f"{where}: a hex colour needs the tone 'custom'")
+    return {"tone": tone}
+
+
+def _format_params(params: Mapping[str, Any]) -> dict[str, Any]:
+    """The settings of a ``format`` rule: for ``title`` and ``body`` a ``tone`` (or custom ``hex``) and the effects that are on."""
+    extra = set(params) - set(FORMAT_PARTS)
+    if extra:
+        raise ValueError(
+            f"format: unknown setting {sorted(extra)[0]!r}: use {', '.join(FORMAT_PARTS)}"
+        )
+    result: dict[str, Any] = {}
+    for part in FORMAT_PARTS:
+        given = params.get(part) or {}
+        if not isinstance(given, Mapping):
+            raise ValueError(f"format: {part} is a group of settings")
+        unknown = set(given) - {"tone", "hex", *FORMAT_EFFECTS}
+        if unknown:
+            raise ValueError(f"format: {part}: unknown setting {sorted(unknown)[0]!r}")
+        entry: dict[str, Any] = _colour_choice(given, f"format {part}", optional=True)
+        for effect in FORMAT_EFFECTS:
+            flag = given.get(effect, False)
+            if not isinstance(flag, bool):
+                raise ValueError(f"format {part}: {effect} is true or false")
+            if flag:
+                entry[effect] = True
+        if entry:
+            result[part] = entry
+    if not result:
+        raise ValueError("format: choose a colour or an effect for the title or the body")
+    return result
 
 
 class Condition(tree.ConditionBase):
@@ -129,13 +204,15 @@ class Rule(BaseModel):
             extra = set(params) - {"text", "tone"}
             self.params = {"text": text.strip(), "tone": params["tone"]}
         elif action == "colour":
-            if params.get("tone") not in TONES:
-                raise ValueError(f"colour: tone is one of {', '.join(TONES)}")
+            chosen = _colour_choice(params, "colour", optional=False)
             mode = params.get("mode", "fill")
             if mode not in MODES:
                 raise ValueError(f"colour: mode is one of {', '.join(MODES)}")
-            extra = set(params) - {"tone", "mode"}
-            self.params = {"tone": params["tone"], "mode": mode}
+            extra = set(params) - {"tone", "hex", "mode"}
+            self.params = {**chosen, "mode": mode}
+        elif action == "format":
+            extra = set()
+            self.params = _format_params(params)
         else:
             extra = set(params)
             self.params = {}
@@ -185,6 +262,31 @@ class LabelMark(BaseModel):
 class ColourMark(BaseModel):
     tone: str
     mode: str = "fill"
+    #: Only for the tone ``custom``: the colour as ``#RRGGBB``.
+    hex: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_hex(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get("hex") is None:
+            data.pop("hex", None)  # a tone has no hex: the mark stays {tone, mode} as it was
+        return data
+
+
+class TextFormat(BaseModel):
+    """How the title or the body of a card is drawn: a colour (a tone, or ``custom`` with its ``hex``) and the effects that are on."""
+
+    tone: str | None = None
+    hex: str | None = None
+    bold: bool = False
+    italic: bool = False
+    strikethrough: bool = False
+    underline: bool = False
+
+
+class FormatMark(BaseModel):
+    title: TextFormat | None = None
+    body: TextFormat | None = None
 
 
 class CardMarks(BaseModel):
@@ -193,6 +295,7 @@ class CardMarks(BaseModel):
     done: bool = False
     labels: list[LabelMark] = Field(default_factory=list)
     colour: ColourMark | None = None
+    format: FormatMark | None = None
 
 
 def check_place(rules: Sequence[Rule], scope: str) -> None:
@@ -284,6 +387,22 @@ def _aware(moment: datetime) -> datetime:
 def _chunks(ids: Sequence[str]) -> Iterable[Sequence[str]]:
     for start in range(0, len(ids), _CHUNK):
         yield ids[start : start + _CHUNK]
+
+
+async def lane_since(session: AsyncSession, tasks: Sequence[Task]) -> dict[str, datetime]:
+    """When each card entered its lane (its last move, or its creation, or the moment it was taken out of the archive): the value of *Time in the
+    lane* as a moment, which the sort criterion of that name reads (ADR-107). One grouped query per chunk, however many cards there are."""
+    ids = [t.id for t in tasks]
+    entered: dict[str, datetime] = {}
+    for chunk in _chunks(ids):
+        rows = await session.execute(
+            select(TaskActivity.task_id, func.max(TaskActivity.created_at))
+            .where(TaskActivity.task_id.in_(chunk), TaskActivity.kind.in_(ENTERED_LANE))
+            .group_by(TaskActivity.task_id)
+        )
+        for task_id, moment in rows:
+            entered[task_id] = _aware(moment)
+    return {t.id: max(entered.get(t.id, _aware(t.created_at)), _aware(t.created_at)) for t in tasks}
 
 
 def _as_text(value: Any) -> str | None:
@@ -394,7 +513,7 @@ def marks_of(
     marks = CardMarks()
     seen: set[tuple[str, str]] = set()
     for rule in rules.for_card(lane):
-        if rule.action not in ("set_done", "label", "colour") or not holds(rule, facts):
+        if rule.action not in ("set_done", "label", "colour", "format") or not holds(rule, facts):
             continue
         if rule.action == "set_done":
             marks.done = True
@@ -403,9 +522,12 @@ def marks_of(
             if key not in seen:
                 seen.add(key)
                 marks.labels.append(LabelMark(text=key[0], tone=key[1]))
-        elif marks.colour is None:
-            marks.colour = ColourMark(tone=rule.params["tone"], mode=rule.params["mode"])
-    if not (marks.done or marks.labels or marks.colour):
+        elif rule.action == "colour":
+            if marks.colour is None:
+                marks.colour = ColourMark(**rule.params)
+        elif marks.format is None:  # the first rule that formats wins, like the first colour
+            marks.format = FormatMark(**rule.params)
+    if not (marks.done or marks.labels or marks.colour or marks.format):
         return None
     return marks
 

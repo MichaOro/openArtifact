@@ -37,9 +37,12 @@ def test_the_labels_area_adds_a_label_and_a_label_on_cards_asks_before_it_goes(
     board.create("Carrier", "backlog", labels=[used["id"]])
     board.open()
     dialog = _settings(board.page)
-    assert dialog.get_by_role("tab").all_inner_texts() == ["Rules", "Status", "Labels"], (
-        "a third area next to the rules and the status"
-    )
+    assert dialog.get_by_role("tab").all_inner_texts() == [
+        "Rules",
+        "Status",
+        "Labels",
+        "Sorting",
+    ], "a third area next to the rules and the status"
     dialog.get_by_role("tab", name="Labels").click()
     expect(dialog.locator(".lb-row")).to_have_count(1)
 

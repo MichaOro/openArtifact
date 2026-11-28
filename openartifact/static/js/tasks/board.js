@@ -13,6 +13,7 @@ import { AlertBar } from "../components/alert-bar.js";
 import { InlineName } from "../components/inline-name.js";
 import { longRow } from "../components/long-row.js";
 import { matches } from "./board-search-model.js";
+import { comparator, describe as describeRule, effectiveCriteria } from "./sort-model.js";
 import { KEYS, readStorage, writeStorage } from "../storage.js";
 import { accordionRows, archivedCount, hasAccordion, isOpen, laneGrouped, listHeight, plan as groupPlan, readOpen, rowLabel, showGroupExpand, writeOpen } from "./grouping-model.js";
 import { isScrollable } from "../components/copy-model.js";
@@ -52,6 +53,10 @@ export class Board {
     this.states = null;
     /** The card labels (ADR-098): `{labels}` from `GET /api/board/labels`, or null until it is known (the chips come with the cards). */
     this.labels = null;
+    /** The sort rules (ADR-107): `{default, lanes}` from `GET /api/board/sort`, or null until they are known (the lanes keep the positions). */
+    this.sort = null;
+    /** The comparison of a sorted lane by its status, made once per change of the rules, the lanes' names or the definitions. */
+    this.sortCompares = new Map();
     /** The board view (ADR-095): "classic" or "grouped". Grouped draws a card with a parent as a row in the accordion of its parent. */
     this.view = "classic";
     /** What the Grouped view makes of the cards now (grouping-model.js `plan`), or null in the classic view. */
@@ -97,12 +102,90 @@ export class Board {
   setStates(states) {
     this.states = states;
     for (const [id, card] of this.cards) this.#renderChips(card, this.tasks.get(id));
+    this.#sortChanged();
   }
 
   /** The labels the user defined (ADR-098): the dialog's field and picker read them from here; a change draws the chips of every card again. */
   setLabels(labels) {
     this.labels = labels;
     for (const [id, card] of this.cards) this.#renderChips(card, this.tasks.get(id));
+    this.#sortChanged();
+  }
+
+  /** The sort rules (ADR-107): the board's default and the rule of every lane. A lane with a rule orders its cards by it (a view: the positions stay);
+   * the lanes that are sorted show a small icon with the rule in words. */
+  setSort(sort) {
+    this.sort = sort;
+    this.#sortChanged();
+  }
+
+  /** Whether a lane is ordered by a rule now (its own, or the board's default while the lane takes it). */
+  isSorted(status) {
+    return this.#sortFor(status) !== null;
+  }
+
+  /** The rule of a lane in words ("Status, then Created (descending)"), or null when the lane keeps the positions. */
+  sortSummary(status) {
+    return this.#sortFor(status)?.summary ?? null;
+  }
+
+  /** The comparison and the words of the lane's rule, or null; kept until something it depends on changes. */
+  #sortFor(status) {
+    if (this.sortCompares.has(status)) return this.sortCompares.get(status);
+    const title = this.laneTitle(status).toLowerCase();
+    const own = this.sort?.lanes?.find((lane) => lane.name.toLowerCase() === title) ?? null;
+    const criteria = this.sort ? effectiveCriteria(own, this.sort.default) : null;
+    const made = criteria
+      ? {
+          compare: comparator(criteria, { states: this.states?.states ?? [], labels: this.labels?.labels ?? [] }, language()),
+          summary: describeRule(criteria, {
+            label: (key) => (key === "state" ? this.states?.title || t("nav.state.label") : t(`sort.criterion.${key}`)),
+            descending: t("sort.descending"),
+            then: t("sort.then"),
+          }),
+        }
+      : null;
+    this.sortCompares.set(status, made);
+    return made;
+  }
+
+  /** The rules, the names of the lanes or the definitions changed: order the sorted lanes again and show which lanes are sorted. */
+  #sortChanged() {
+    this.sortCompares.clear();
+    for (const [status, lane] of this.lanes) {
+      const rule = this.#sortFor(status);
+      const mark = lane.section.querySelector("[data-lane-sort]");
+      if (mark) {
+        mark.hidden = rule === null;
+        mark.title = rule ? t("sort.sorted_by", { rule: rule.summary }) : "";
+        mark.setAttribute("aria-label", rule ? t("sort.sorted_by", { rule: rule.summary }) : "");
+      }
+      lane.section.classList.toggle("lane--sorted", rule !== null);
+      this.#resort(lane, rule ? rule.compare : (a, b) => this.#compare(a, b)); // no rule: the positions again
+    }
+  }
+
+  /** The cards of a sorted lane in the order of its rule; only a card that is not where the rule puts it is moved in the page. */
+  #resort(lane, compare) {
+    const cards = [...lane.list.children].filter((c) => this.tasks.has(c.dataset.taskId));
+    const wanted = cards.map((c) => this.tasks.get(c.dataset.taskId)).sort(compare);
+    let at = lane.list.firstElementChild;
+    for (const task of wanted) {
+      const card = this.cards.get(task.id);
+      if (card === at) at = at.nextElementSibling;
+      else lane.list.insertBefore(card, at);
+    }
+  }
+
+  /** The card a dropped card would stand before in a sorted lane (null: the end): where the rule puts it, whatever the pointer says. */
+  ruleReference(status, task) {
+    const rule = this.#sortFor(status);
+    const list = this.lanes.get(status)?.list;
+    if (!rule || !list) return undefined;
+    return [...list.children].find((other) => {
+      const o = this.tasks.get(other.dataset.taskId);
+      return o && o.id !== task.id && rule.compare(task, o) < 0;
+    }) ?? null;
   }
 
   /** The chips of a card: its status and its labels as ONE collection, sorted by text, the first few and then a dashed "+k" (`card-chips.js`). Only
@@ -265,6 +348,7 @@ export class Board {
     for (const [status, lane] of this.lanes) if (!shown.has(status)) lane.section.remove();
     this.lanes = shown;
     this.#arrangeLanes();
+    this.#sortChanged(); // a lane that was renamed or added is looked up by its name again
     this.#refresh(); // the rows name the lane of their card
   }
 
@@ -374,7 +458,7 @@ export class Board {
     }
     this.#renderContent(card, task);
 
-    const moved = isNew || previous.status !== task.status || previous.position !== task.position;
+    const moved = isNew || previous.status !== task.status || previous.position !== task.position || this.isSorted(task.status);
     // A card that is being dragged is positioned by the drag, not by incoming data.
     if (moved && !card.classList.contains("task-card--placeholder")) {
       this.#place(card, task);
@@ -546,6 +630,8 @@ export class Board {
   }
 
   #compare(a, b) {
+    const rule = a.status === b.status ? this.#sortFor(a.status) : null;
+    if (rule) return rule.compare(a, b);
     if (a.position !== b.position) return a.position < b.position ? -1 : 1;
     if (a.created_at !== b.created_at) return a.created_at > b.created_at ? -1 : 1;
     return a.id < b.id ? -1 : 1;

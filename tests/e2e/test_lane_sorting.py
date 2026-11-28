@@ -1,0 +1,79 @@
+"""The sort rules of the lanes in the browser (ADR-107): the Sorting area of the board's settings, the lane that orders its cards by the rule at once and
+live, the mark with the rule in words, and what a drag may do in a sorted lane (inside it nothing, into it the rule decides)."""
+
+from __future__ import annotations
+
+from playwright.sync_api import Locator, Page, expect
+
+from tests.e2e.helpers import Board, eventually
+
+
+def _sorting(page: Page) -> Locator:
+    page.locator("[data-board-menu]").click()
+    page.get_by_role("menuitem", name="Settings").click()
+    dialog = page.locator("#card-rules-modal")
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("tab", name="Sorting").click()
+    return dialog
+
+
+def test_a_rule_orders_a_lane_live_and_a_drag_inside_it_is_refused(board: Board) -> None:
+    for title in ("Charlie", "Alpha", "Bravo"):
+        board.create(title, "backlog")
+    board.create("Elsewhere", "in_progress")
+    board.open()
+    assert board.titles("backlog") == ["Bravo", "Alpha", "Charlie"], "manual: the newest on top"
+
+    dialog = _sorting(board.page)
+    dialog.locator('[data-sort-item="board"]').click()
+    dialog.locator("[data-sort-mode]").select_option("rule")  # starts with the title, ascending
+    expect(dialog.locator(".so-row")).to_have_count(1)
+    eventually(
+        lambda: board.api.get("/api/board/sort").json()["default"],
+        {"mode": "rule", "criteria": [{"key": "title", "direction": "asc"}]},
+    )
+    dialog.locator("[data-sort-direction]").click()  # descending
+    board.page.keyboard.press("Escape")
+
+    eventually(lambda: board.titles("backlog"), ["Charlie", "Bravo", "Alpha"])
+    expect(board.lane("backlog").locator("[data-lane-sort]")).to_have_attribute(
+        "title", "Sorted by: Title (descending)"
+    )
+
+    # live: a card made later takes its place by the rule, without a reload
+    board.create("Delta", "backlog")
+    eventually(lambda: board.titles("backlog"), ["Delta", "Charlie", "Bravo", "Alpha"])
+
+    # a drag inside the sorted lane puts the card back and says why
+    board.drag(board.card("Alpha"), board.card("Delta"), edge="top")
+    eventually(lambda: board.titles("backlog"), ["Delta", "Charlie", "Bravo", "Alpha"])
+    expect(board.page.get_by_text("This lane is sorted by a rule")).to_be_visible()
+
+    # a drag into it: the rule decides where it stands, not the pointer
+    board.drag(board.card("Elsewhere"), board.card("Alpha"), edge="bottom")
+    eventually(lambda: board.titles("backlog"), ["Elsewhere", "Delta", "Charlie", "Bravo", "Alpha"])
+
+
+def test_manual_order_gives_the_drag_back_and_a_lane_can_have_its_own_rule(board: Board) -> None:
+    for title in ("One", "Two", "Three"):
+        board.create(title, "backlog")
+    board.api.put(
+        "/api/board/sort",
+        json={
+            "default": {"mode": "rule", "criteria": [{"key": "number", "direction": "asc"}]},
+            "lanes": [],
+        },
+    ).raise_for_status()
+    board.open()
+    assert board.titles("backlog") == ["One", "Two", "Three"], "the board default applies"
+
+    dialog = _sorting(board.page)
+    dialog.locator("[data-sort-item]").filter(has_text="Backlog").click()
+    dialog.locator("[data-sort-mode]").select_option("manual")
+    board.page.keyboard.press("Escape")
+    expect(board.lane("backlog").locator("[data-lane-sort]")).to_be_hidden()
+    eventually(lambda: board.titles("backlog"), ["Three", "Two", "One"])
+
+    board.drag(board.card("One"), board.card("Three"), edge="top")
+    eventually(lambda: board.titles("backlog"), ["One", "Three", "Two"])
+    eventually(lambda: board.stored_titles("backlog"), ["One", "Three", "Two"])

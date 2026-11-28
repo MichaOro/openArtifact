@@ -58,7 +58,7 @@ test("events: every type is forwarded parsed; a malformed frame is ignored; open
   const source = FakeEventSource.last;
   assert.equal(source.url, "/api/events");
   assert.deepEqual([...source.listeners.keys()].filter((k) => k.includes(".") || k.startsWith("board.")).sort(), [
-    "activity.created", "agent.tool_call", "agent.turn", "agents.changed", "artifact_fields.changed", "board.labels", "board.lanes", "board.resync", "board.states", "board.updated", "cards.rules.changed", "comment.created", "comment.deleted", "comment.updated", "credentials.changed", "execution.deleted", "execution.updated", "executions.acknowledged", "executions.uncontrolled", "graph.changed", "graph.contract_changed", "providers.changed", "run.updated", "settings.changed", "storage.cleaned", "task.created", "task.deleted", "task.moved", "task.questions", "task.updated",
+    "activity.created", "agent.tool_call", "agent.turn", "agents.changed", "artifact_fields.changed", "board.labels", "board.lanes", "board.resync", "board.sort", "board.states", "board.updated", "cards.rules.changed", "comment.created", "comment.deleted", "comment.updated", "credentials.changed", "execution.deleted", "execution.updated", "executions.acknowledged", "executions.uncontrolled", "graph.changed", "graph.contract_changed", "providers.changed", "run.updated", "settings.changed", "storage.cleaned", "task.created", "task.deleted", "task.moved", "task.questions", "task.updated",
   ]);
   source.listeners.get("task.created")({ data: '{"id":"1"}' });
   source.listeners.get("execution.updated")({ data: "not json" });
