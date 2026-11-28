@@ -129,8 +129,11 @@ catch a deliberate leak; a node that can read a secret can always exfiltrate it.
 **A secret typed into a node.** The check before a publication (ADR-082) warns when a text of a node holds the value of a stored credential
 (it names the credential and the node, never the text) or looks like a token, a key or a password: GitHub, `sk-…`, AWS, Slack and Google
 keys, private keys, an `Authorization: Bearer …` line, `password=`-style assignments in HTTP and code nodes ([ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md)).
-It is a warning the owner confirms, never an error. References (`${secret:NAME}`, `${input.x}`) and obvious placeholders are not flagged, and
-the check compares the stored values on the server without returning or logging them.
+The value of a stored credential and a known token shape are **errors that block a publication** (409 `secret_in_plaintext`, also when the findings are
+acknowledged), and a text with a token shape is **refused when a setting is saved**, so the draft never holds it; a bearer line and a `password=`
+assignment stay warnings the owner confirms ([ADR-102](../architecture/adr/102-secrets-only-through-credentials.md)). References (`${secret:NAME}`,
+`${input.x}`) and obvious placeholders are not flagged, and the check compares the stored values on the server without returning or logging them.
+The only place for a secret is the credential store; a node refers to it by name.
 
 **Artifact fields** (`${card.NAME}`, ADR-044) are plain user data: stored as they are in
 `tasks.field_values`, copied into the context of every execution, never masked. Do not put credentials in them; a

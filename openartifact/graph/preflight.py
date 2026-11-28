@@ -37,7 +37,7 @@ from openartifact.graph.contract import consumer_findings
 from openartifact.graph.observe import describe, of_content
 from openartifact.graph.observe_state import published_setting
 from openartifact.graph.publishing import graph_for_run
-from openartifact.graph.secret_scan import scan
+from openartifact.graph.secret_scan import assigned, shapes
 from openartifact.models import Graph, NodeKind, Secret
 
 Level = Literal["error", "warning"]
@@ -47,6 +47,9 @@ _SECRET = re.compile(r"\$\{secret:([^}\r\n]{1,80})\}")
 _UNREADABLE_SETTERS = {"code"}
 #: Kinds whose texts are configuration of a call or a script, where ``password=…`` / ``Authorization: Bearer …`` lines are looked for too (ADR-101)
 _CONFIG_KINDS = {"http", "code", "http_tool", "code_tool"}
+#: The findings that **block** a publication: acknowledging does not help (ADR-102). A secret in plain text is never published, in no
+#: version, whatever the owner confirms; the other findings (errors and warnings) are ones the caller may publish over (ADR-082).
+BLOCKING_CODES = frozenset({"secret_value_in_text", "secret_in_plaintext"})
 
 
 @dataclass(frozen=True)
@@ -59,6 +62,11 @@ class Finding:
     node_name: str
     message: str
 
+    @property
+    def blocking(self) -> bool:
+        """Whether this finding stops a publication for good (a secret in plain text, ADR-102): publishing over it is refused."""
+        return self.code in BLOCKING_CODES
+
     def as_dict(self) -> dict[str, Any]:
         return {
             "level": self.level,
@@ -66,6 +74,7 @@ class Finding:
             "node_id": self.node_id,
             "node_name": self.node_name,
             "message": self.message,
+            "blocking": self.blocking,
         }
 
 
@@ -79,6 +88,13 @@ def _strings(value: Any) -> Iterator[str]:
     elif isinstance(value, list | tuple):
         for item in value:
             yield from _strings(item)
+
+
+def _named_strings(config: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
+    """Every text of a node's configuration with the key of the setting it belongs to (the top-level key, however deep the text is)."""
+    for key, value in config.items():
+        for text in _strings(value):
+            yield str(key), text
 
 
 def _label(node: Mapping[str, Any]) -> str:
@@ -159,25 +175,36 @@ class _Checker:
     # ── a secret written in plain text (ADR-101) ─────────────────────
 
     def check_plaintext(self, node: Mapping[str, Any]) -> None:
-        """A warning when a text of the node holds the value of a stored credential or looks like a token, a key or a password. The
-        messages name the credential or the kind, never the text found. Only the published content is looked at (a mock is no setting)."""
+        """A secret written in a text of the node (ADR-101, ADR-102). ERRORS (nothing is published): the value of a stored credential and a
+        known token shape (GitHub, sk-…, AWS, Slack, Google, a private key). A WARNING the owner confirms: a bearer line or a ``password=``-
+        style assignment in an HTTP or code node (a script may have one for good reasons). The messages name the field and the credential
+        or the kind, never the text found. Only the published content is looked at (a mock is no setting)."""
         assignments = str(node["kind"]) in _CONFIG_KINDS
-        for text in _strings(node.get("config") or {}):
+        for key, text in _named_strings(node.get("config") or {}):
             for name, value in self.secret_values.items():
                 if value in text:
                     self.add(
-                        "warning",
+                        "error",
                         "secret_value_in_text",
                         node,
-                        f"a text contains the value of the credential '{name}': use a reference (${{secret:{name}}}) instead",
+                        f"the field '{key}' contains the value of the credential '{name}': use a reference (${{secret:{name}}}) instead",
                     )
-            for kind in scan(text, assignments=assignments):
+            for kind in shapes(text):
                 self.add(
-                    "warning",
+                    "error",
                     "secret_in_plaintext",
                     node,
-                    f"a text looks like {kind} written in plain text: keep it in the credential store and refer to it with ${{secret:NAME}}",
+                    f"the field '{key}' looks like {kind} written in plain text: use a stored credential "
+                    "(${secret:NAME} or the credential field of the node) instead",
                 )
+            if assignments:
+                for kind in assigned(text):
+                    self.add(
+                        "warning",
+                        "secret_assigned_in_plaintext",
+                        node,
+                        f"the field '{key}' looks like {kind} written in plain text: keep it in the credential store and refer to it with ${{secret:NAME}}",
+                    )
 
     # ── what a node's settings refer to ──────────────────────────────
 
