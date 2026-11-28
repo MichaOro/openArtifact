@@ -211,3 +211,69 @@ def test_with_two_done_lanes_the_check_mark_asks_where_the_parent_goes(board: Bo
     expect(menu.get_by_role("menuitem")).to_have_text(["Done", "Dropped"])
     menu.get_by_role("menuitem", name="Dropped").click()
     eventually(lambda: board.stored()["Epic"]["status"], "dropped")
+
+
+# ── the progress row spans the card's full content width (ADR-109, addendum) ────────────────────────────────────
+
+PERSONAL = "/api/settings/personal"
+
+
+def _edges(board: Board) -> dict[str, float]:
+    """Left and right edges of the progress row, of its last visible element and of the expanded accordion of child cards, and the bar's width."""
+    return board.card("Epic").evaluate(
+        """card => {
+            const box = el => el.getBoundingClientRect();
+            const row = card.querySelector('[data-progress]');
+            const visible = [...row.children].filter(e => !e.hidden && box(e).width > 0);
+            const list = card.querySelector('[data-group-list]');
+            return {
+                rowLeft: box(row).left, rowRight: box(row).right, rowWidth: box(row).width,
+                lastRight: box(visible[visible.length - 1]).right,
+                listLeft: box(list).left, listRight: box(list).right,
+                bar: box(row.querySelector('progress')).width,
+            };
+        }"""
+    )
+
+
+def _grouped_family(board: Board, done: int) -> None:
+    """A parent with two children, the first ``done`` of them in the done lane, in the grouped view with the accordion open."""
+    _done_lane(board)
+    parent = board.create("Epic", "backlog")
+    board.create("Child 1", "done" if done >= 1 else "backlog", parent_id=parent["id"])
+    board.create("Child 2", "done" if done >= 2 else "backlog", parent_id=parent["id"])
+    board.api.put(PERSONAL, json={"board_view": "grouped"}).raise_for_status()
+    board.open()
+    toggle = board.card("Epic").locator("[data-group-toggle]")
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+
+
+def test_the_progress_row_ends_where_the_accordion_of_the_children_ends(board: Board) -> None:
+    """The row is as wide as the child cards below it (the card's full content width): the delete button's column does not narrow it. Its
+    left and right ends are the accordion's, the number is flush right, and the bar takes the width the number leaves."""
+    try:
+        _grouped_family(board, done=1)
+        edges = _edges(board)
+        assert abs(edges["rowLeft"] - edges["listLeft"]) <= 1, edges
+        assert abs(edges["lastRight"] - edges["listRight"]) <= 1, edges
+        assert edges["bar"] >= edges["rowWidth"] * 0.5, edges
+    finally:
+        board.api.put(PERSONAL, json={"board_view": "classic"})
+
+
+def test_with_the_check_mark_the_bar_yields_and_the_row_keeps_its_width(board: Board) -> None:
+    """The check mark is added at the right end of the row: the bar becomes shorter (not below 40 % of the row), the row and its right end
+    stay where the child cards end."""
+    try:
+        _grouped_family(board, done=1)
+        without = _edges(board)
+        board.patch(board.stored()["Child 2"], status="done")
+        expect(_check(board)).to_be_visible()
+        with_mark = _edges(board)
+        assert abs(with_mark["lastRight"] - with_mark["listRight"]) <= 1, with_mark
+        assert abs(with_mark["rowRight"] - without["rowRight"]) <= 1, (without, with_mark)
+        assert with_mark["bar"] < without["bar"], (without, with_mark)
+        assert with_mark["bar"] >= with_mark["rowWidth"] * 0.4, with_mark
+    finally:
+        board.api.put(PERSONAL, json={"board_view": "classic"})

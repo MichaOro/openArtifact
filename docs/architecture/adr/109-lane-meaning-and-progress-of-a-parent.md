@@ -65,3 +65,7 @@ The owner's decisions (card #185, 2026-11-28):
   against its bound of fewer than 15, after the earlier features each added a grouped query) without anything having become per card; it now tests what its name says: reading the
   board with six times the cards takes the same number of queries.
 - Two cards in different done lanes both count as done. A parent in a done lane whose child comes back is not moved back (each card keeps its state).
+
+## 4. Addendum 1: the progress row
+
+The progress row of a parent card is a grid item of the card across both columns, like the accordion of the children, so the column of the delete button does not narrow it: its left and right ends are the accordion's, the bar takes the width the number leaves, and the check mark is added at the right end (the bar yields). `tests/e2e/test_lane_meaning.py` measures the edges.
