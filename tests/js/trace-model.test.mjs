@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { CHUNK, SHOWN, arrange, groupCalls, matches, roundsFromDetail, roundsFromLive, startsOpen, summarize } = await import("../../openartifact/static/js/execution/trace-model.js");
+const { CHUNK, SHOWN, arrange, cachedSummary, groupCalls, matches, requestFacts, roundsFromDetail, roundsFromLive, splitParts, startsOpen, summarize } = await import("../../openartifact/static/js/execution/trace-model.js");
 
 const round = (turn, extra = {}) => ({ turn, state: "done", tokens: 100 * turn, ms: 1000, startedAt: null, error: null, wrapUp: null, finishReason: null, text: "", calls: [], ...extra });
 const rounds = (n) => Array.from({ length: n }, (_, i) => round(i + 1));
@@ -124,4 +124,33 @@ test("the rounds of a working agent come from the events and keep the clipped wo
   assert.equal(list[0].text, "Looking.");
   assert.equal(list[1].calls[0].state, "running");
   assert.deepEqual(roundsFromLive(undefined), []);
+});
+
+const SPLIT = { fixed: { chars: 8400, tokens: 2100 }, tools: { chars: 3600, tokens: 900 }, history: { chars: 6000, tokens: 1500 }, results: { chars: 55600, tokens: 13900, cut: 2 } };
+
+test("a finished round carries what the provider said and the estimated split, and a missing number is null, never 0", () => {
+  const [told, silent] = roundsFromDetail({
+    turns: [
+      { attempts: [], tokens: 18400, prompt_tokens: 18000, completion_tokens: 400, cached_tokens: 14200, split: SPLIT, tool_calls: [] },
+      { attempts: [], tokens: 100, split: SPLIT, tool_calls: [] },
+    ],
+  });
+  assert.deepEqual([told.promptTokens, told.completionTokens, told.cachedTokens], [18000, 400, 14200]);
+  assert.deepEqual([silent.promptTokens, silent.completionTokens, silent.cachedTokens], [null, null, null], "not reported is not 0");
+  assert.equal(roundsFromDetail({ turns: [{ attempts: [], tool_calls: [] }] })[0].split, null, "a step from before has no split");
+  assert.equal(requestFacts({ cached_tokens: 0 }).cachedTokens, 0, "a reported 0 stays a 0");
+});
+
+test("the split is listed in the fixed order with the number of cut results, and a round without one lists nothing", () => {
+  const parts = splitParts({ split: SPLIT });
+  assert.deepEqual(parts.map((p) => [p.part, p.tokens, p.cut]), [["fixed", 2100, 0], ["tools", 900, 0], ["history", 1500, 0], ["results", 13900, 2]]);
+  assert.deepEqual(splitParts({ split: null }), []);
+});
+
+test("the cached share counts only the rounds in which the provider said it, against the prompt of those rounds", () => {
+  const told = (turn, prompt, cached) => round(turn, { promptTokens: prompt, cachedTokens: cached });
+  const sum = cachedSummary([told(1, 1000, 0), told(2, 1000, 500), round(3, { promptTokens: 5000, cachedTokens: null })]);
+  assert.equal(sum.cached, 500);
+  assert.equal(sum.share, 25, "500 of the 2000 prompt tokens of the two rounds that told; the silent round is not in it");
+  assert.deepEqual(cachedSummary([round(1), round(2)]), { cached: null, share: null }, "nothing reported: nothing shown");
 });

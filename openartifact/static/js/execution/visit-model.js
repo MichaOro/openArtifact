@@ -6,6 +6,8 @@
  * visit is entered from a node of its parent visit's graph. Node states: pass, fail, running,
  * stopped (the execution was stopped there), skipped (in front of where it started) or not-run. */
 
+import { requestFacts } from "./trace-model.js";
+
 /** What a node is called (a linked node carries the name of what it links to, as in the editor). */
 export const nameOf = (node) => {
   const name = node.definition_name ?? node.name;
@@ -68,6 +70,7 @@ export function noteAgentTurn(live, event) {
     round.error = event.error ?? null;
     round.text = event.text ?? "";
     round.tokens = event.tokens ?? null;
+    Object.assign(round, requestFacts(event)); // what the request consisted of, as the loop counted it
     round.finishReason = event.finish_reason ?? null;
     if (event.total_tokens != null) agent.tokens = event.total_tokens;
   }

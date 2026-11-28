@@ -37,6 +37,7 @@ from openartifact.agents.context_window import (
     WRAP_UP_OLDER_CHARS,
     WRAP_UP_RESULT_CHARS,
     fingerprint,
+    request_split,
     shape_messages,
 )
 from openartifact.agents.schemas import TOOL_RESULT_DEFAULT
@@ -244,6 +245,8 @@ async def run_turns(
             "text": None,
             "finish_reason": None,
             "tool_calls": [],
+            # what this request consisted of (an estimate from the messages: numbers only, ADR-037 addendum)
+            "split": request_split(view, tools),
         }
         if wrap_up:
             turn["wrap_up"] = wrap_up
@@ -258,6 +261,10 @@ async def run_turns(
         turn["text"], turn["finish_reason"] = done.text, done.finish_reason
         # the tokens of this round: the Execution Trace shows them per round
         turn["tokens"] = done.usage().get("total_tokens")
+        turn["prompt_tokens"] = done.prompt_tokens
+        turn["completion_tokens"] = done.completion_tokens
+        if done.cached_tokens is not None:  # only when the provider said so: no 0 is made up
+            turn["cached_tokens"] = done.cached_tokens
         data["usage"] = detail["usage"] = summed(data["usage"], done.usage())
         data["finish_reason"] = detail["finish_reason"] = done.finish_reason
         tell(
@@ -268,6 +275,10 @@ async def run_turns(
                 "text": _clip(done.text),
                 "finish_reason": done.finish_reason,
                 "tokens": done.usage().get("total_tokens"),
+                "prompt_tokens": done.prompt_tokens,
+                "completion_tokens": done.completion_tokens,
+                **({"cached_tokens": done.cached_tokens} if done.cached_tokens is not None else {}),
+                "split": turn["split"],
                 "total_tokens": data["usage"].get("total_tokens") if data["usage"] else None,
                 "tool_calls": len(done.tool_calls),
             },

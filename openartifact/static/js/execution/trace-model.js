@@ -12,6 +12,51 @@ export const CHUNK = 20;
 
 const CALL_STATE = (call) => (call.state === "running" ? "running" : call.state === "failed" || call.error ? "failed" : "ok");
 
+/** The parts a request consists of, in the order they are shown (the keys of `split`, agents/context_window.py `request_split`). */
+export const SPLIT_PARTS = ["fixed", "tools", "history", "results"];
+
+/**
+ * What a round says of its request: the numbers the provider reported (`promptTokens`, `completionTokens`, `cachedTokens`: each `null` when it
+ * did not say: a missing number is never drawn as 0) and the estimated split by part (`split`: part -> {chars, tokens, cut?}, or `null`).
+ * `source` is a finished turn (`detail.turns[]`) or what a live event told: both use the same names.
+ */
+export function requestFacts(source) {
+  const number = (value) => (Number.isFinite(value) ? value : null);
+  const split = source?.split && typeof source.split === "object" ? source.split : null;
+  return {
+    promptTokens: number(source?.prompt_tokens),
+    completionTokens: number(source?.completion_tokens),
+    cachedTokens: number(source?.cached_tokens),
+    split,
+  };
+}
+
+/** The parts of a round's split to draw: `[{part, tokens, chars, cut}]` in the fixed order; an empty list when the round has no split. */
+export function splitParts(round) {
+  if (!round.split) return [];
+  return SPLIT_PARTS.filter((part) => round.split[part]).map((part) => ({
+    part,
+    tokens: round.split[part].tokens ?? 0,
+    chars: round.split[part].chars ?? 0,
+    cut: part === "results" ? (round.split.results.cut ?? 0) : 0,
+  }));
+}
+
+/**
+ * The cached prompt tokens over the rounds: `{cached, share}`, both `null` when the provider never said. The share (percent) counts only the
+ * rounds in which it said how much it cached, against the prompt of those same rounds: a silent round is not counted as "nothing cached".
+ */
+export function cachedSummary(rounds) {
+  if (!rounds.some((r) => r.cachedTokens != null)) return { cached: null, share: null };
+  const told = rounds.filter((r) => r.cachedTokens != null && r.promptTokens != null);
+  const prompt = told.reduce((sum, r) => sum + r.promptTokens, 0);
+  const cached = told.reduce((sum, r) => sum + r.cachedTokens, 0);
+  return {
+    cached: rounds.reduce((sum, r) => sum + (r.cachedTokens ?? 0), 0),
+    share: prompt > 0 ? Math.round((cached / prompt) * 100) : null,
+  };
+}
+
 /**
  * The rounds of an agent that is working, from what the events told (`visit-model.js` `noteAgentTurn`, `noteAgentCall`).
  * @param {{rounds: object[], tokens: number|null}|undefined} agent
@@ -21,6 +66,7 @@ export function roundsFromLive(agent) {
     turn: round.turn,
     state: round.state === "failed" ? "failed" : round.state === "done" ? "done" : "running",
     tokens: round.tokens ?? null,
+    ...requestFacts(round),
     ms: round.ms ?? null,
     startedAt: round.startedAt ?? null,
     error: round.error ?? null,
@@ -50,6 +96,7 @@ export function roundsFromDetail(detail) {
       turn: index + 1,
       state: turn.error ? "failed" : "done",
       tokens: turn.tokens ?? null,
+      ...requestFacts(turn),
       ms: attempts.length ? attempts.reduce((sum, a) => sum + (a.duration_ms ?? 0), 0) : null,
       startedAt: attempts[0]?.started_at ?? null,
       error: turn.error ?? null,
