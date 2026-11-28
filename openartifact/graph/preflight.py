@@ -34,6 +34,7 @@ from openartifact.engine.context import (
 from openartifact.engine.fields import FieldsError, parse_fields
 from openartifact.graph.content import graph_of
 from openartifact.graph.contract import consumer_findings
+from openartifact.graph.node_types import NODE_TYPES
 from openartifact.graph.observe import describe, of_content
 from openartifact.graph.observe_state import published_setting
 from openartifact.graph.publishing import graph_for_run
@@ -45,8 +46,17 @@ Level = Literal["error", "warning"]
 _SECRET = re.compile(r"\$\{secret:([^}\r\n]{1,80})\}")
 #: Kinds that can set variables in ways the check cannot read (a script, an agent).
 _UNREADABLE_SETTERS = {"code"}
-#: Kinds whose texts are configuration of a call or a script, where ``password=…`` / ``Authorization: Bearer …`` lines are looked for too (ADR-101)
-_CONFIG_KINDS = {"http", "code", "http_tool", "code_tool"}
+
+
+def _config_texts(kind: str) -> bool:
+    """Whether the texts of this kind configure a call or a script, where ``password=…`` / ``Authorization: Bearer …`` lines are looked for
+    too (ADR-101): the manifest says (``config_texts: true``), no kind is named here (ADR-079 addendum 1)."""
+    try:
+        return NODE_TYPES[NodeKind(kind)].config_texts
+    except (KeyError, ValueError):
+        return False
+
+
 #: The findings that **block** a publication: acknowledging does not help (ADR-102). A secret in plain text is never published, in no
 #: version, whatever the owner confirms; the other findings (errors and warnings) are ones the caller may publish over (ADR-082).
 BLOCKING_CODES = frozenset({"secret_value_in_text", "secret_in_plaintext"})
@@ -194,7 +204,7 @@ class _Checker:
         known token shape (GitHub, sk-…, AWS, Slack, Google, a private key). A WARNING the owner confirms: a bearer line or a ``password=``-
         style assignment in an HTTP or code node (a script may have one for good reasons). The messages name the field and the credential
         or the kind, never the text found. Only the published content is looked at (a mock is no setting)."""
-        assignments = str(node["kind"]) in _CONFIG_KINDS
+        assignments = _config_texts(str(node["kind"]))
         for key, text in _named_strings(node.get("config") or {}):
             for name, value in self.secret_values.items():
                 if value in text:

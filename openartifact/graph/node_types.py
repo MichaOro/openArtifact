@@ -480,6 +480,7 @@ class NodeType:
         tool: bool = False,
         guardable: bool = False,
         produces_result: bool = False,
+        config_texts: bool = False,
         timed: bool = False,
         result_data: tuple[str, ...] = (),
         variables: dict[str, str] | None = None,
@@ -498,6 +499,8 @@ class NodeType:
         self.produces_result = (
             produces_result  # leaves output/data for later nodes (the reference suggestions)
         )
+        #: Its texts configure a call or a script: the publication check looks for assigned secrets in them too (ADR-101).
+        self.config_texts = config_texts
         self.timed = timed  # the flow panel shows how long a step took
         self.result_data = result_data  # keys of `data` it always leaves
         self.variables = variables  # the setting it sets run variables from
@@ -785,6 +788,7 @@ def load(directory: Any = NODES_DIR) -> list[NodeType]:
             tool=manifest.tool,
             guardable=manifest.guardable,
             produces_result=manifest.produces_result,
+            config_texts=manifest.config_texts,
             timed=manifest.timed,
             result_data=tuple(manifest.result_data),
             variables=manifest.variables.model_dump() if manifest.variables else None,

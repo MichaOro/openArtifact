@@ -241,3 +241,15 @@ def test_the_default_of_a_trigger_input_and_a_mapping_refuse_a_token_shape_too(
     )
     assert refused.status_code == 422, refused.text
     assert GITHUB not in refused.text
+
+
+def test_the_kinds_whose_texts_configure_a_call_or_a_script_are_read_from_their_manifests() -> None:
+    """The bearer line and the ``password=`` assignment are looked for in the texts of exactly the kinds that ``preflight.py`` named before the
+    manifest said it (ADR-079 addendum 1: the generic layer names no tool kind): the two call and script kinds and their two tool variants;
+    the prose of an agent, an If or a Set is not searched."""
+    from openartifact.graph.node_types import NODE_TYPES
+    from openartifact.graph.preflight import _config_texts
+
+    said = {str(k.value) for k in NODE_TYPES if _config_texts(str(k.value))}
+    assert said == {"http", "code", "http_tool", "code_tool"}
+    assert _config_texts("no_such_kind") is False
