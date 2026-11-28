@@ -225,6 +225,12 @@ const archive = new ArchiveView({
 // of the list shows the archive and opens that card; the card's window has "Back to board" until it is closed.
 const archivedChildren = new ArchivedChildren({
   modal: new Modal(document.getElementById("archived-children-modal")),
+  laneHue: (status) => board.laneHue(status),
+  onRestored: (task) => {
+    board.upsert(task);
+    board.announce(t("archive.restored", { title: task.title }));
+  },
+  onError: (message) => board.showError(message),
   onPick: (task) => {
     archivedChildren.close();
     showArchive(true);

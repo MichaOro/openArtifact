@@ -77,14 +77,17 @@ def test_a_child_is_a_row_under_its_parent_while_the_view_is_grouped_and_a_card_
     expect(epic_toggle).to_have_attribute("aria-expanded", "true")
     row = tree.card("Epic").locator("[data-group-row]")
     expect(row).to_have_count(1)  # the direct child only, not the task below it
-    expect(row.locator(".group-row__title")).to_have_text(f"#{numbers['Package']} Package")
-    expect(row.locator(".group-row__lane")).to_have_text(
+    expect(row.locator(".mg-card__name")).to_have_text("Package")  # the title ...
+    expect(row.locator(".mg-card__chips")).to_have_text(
+        f"#{numbers['Package']}"
+    )  # ... and the number at its right
+    expect(row.locator(".long-row__lane")).to_have_text(
         "Backlog"
     )  # the lane of the child itself, though it is drawn under its parent
 
     tree.card("Package").locator("[data-group-toggle]").click()
     task_row = tree.card("Package").locator("[data-group-row]")
-    expect(task_row.locator(".group-row__lane")).to_have_text("Done")
+    expect(task_row.locator(".long-row__lane")).to_have_text("Done")
     task_row.click()  # a row opens its card, not the card around it
     dialog_title = tree.page.locator("#create-task-modal [data-view-title]")
     expect(dialog_title).to_have_text("Task")
@@ -113,7 +116,7 @@ def test_a_search_finds_a_card_that_is_a_row_and_the_child_of_an_archived_parent
     expect(tree.card("Epic")).to_be_hidden()  # ... and what has no match and no row with one is not
     row = tree.card("Package").locator("[data-group-row]")
     expect(row).to_have_count(1)  # the accordion opens by itself and holds the matching row only
-    expect(row.locator(".group-row__title")).to_contain_text("Task")
+    expect(row.locator(".mg-card__name")).to_contain_text("Task")
     tree.page.locator("[data-board-search]").fill("")
 
     package = tree.stored()["Package"]

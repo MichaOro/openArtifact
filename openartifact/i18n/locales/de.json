@@ -2595,5 +2595,10 @@
  "archived_children.empty": "Diese Karte hat keine archivierten Karten.",
  "archived_children.failed": "Die archivierten Karten konnten nicht geladen werden.",
  "archived_children.lane_unknown": "–",
+ "archived_children.lane_title": "Archiviert aus {lane}",
+ "archived_children.row_menu": "Aktionen für {label}",
+ "archived_children.open": "Im Archiv öffnen",
+ "archived_children.restore": "Aus dem Archiv holen",
+ "archived_children.restore_failed": "Die Karte konnte nicht aus dem Archiv geholt werden.",
  "archived_children.back_to_board": "Zurück zum Board"
 }

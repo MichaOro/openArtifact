@@ -9,6 +9,7 @@ import { cardPreview, previewSegments } from "./body-model.js";
 import { renderBody } from "./references.js";
 import { AlertBar } from "../components/alert-bar.js";
 import { InlineName } from "../components/inline-name.js";
+import { longRow } from "../components/long-row.js";
 import { matches } from "./board-search-model.js";
 import { KEYS, readStorage, writeStorage } from "../storage.js";
 import { accordionRows, archivedCount, hasAccordion, isOpen, laneGrouped, plan as groupPlan, readOpen, rowLabel, writeOpen } from "./grouping-model.js";
@@ -536,49 +537,35 @@ export class Board {
     if (focused) list.querySelector(`[data-group-row="${CSS.escape(focused)}"]`)?.focus();
   }
 
-  /** The last row of an accordion: "+N archived", which opens the list of the archived children of the card. */
+  /** The last row of an accordion: "+N archived", which opens the list of the archived children of the card (a long row, quiet and dashed). */
   #archivedRow(task, count) {
-    const item = document.createElement("li");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "group-row group-row--archived";
-    button.dataset.archivedRow = task.id;
-    button.setAttribute("aria-label", t("tasks.board.group_archived_label", { count }));
-    const title = document.createElement("span");
-    title.className = "group-row__title";
-    title.textContent = t("tasks.board.group_archived", { count });
-    button.append(title);
-    item.append(button);
-    return item;
+    return longRow({
+      title: t("tasks.board.group_archived", { count }),
+      label: t("tasks.board.group_archived_label", { count }),
+      muted: true,
+      data: { archivedRow: task.id },
+    });
   }
 
-  /** One row of an accordion: the number and title on one line (cut with "…"), the lane of the card and the state of its run. */
+  /** One row of an accordion, the long row of the lists (components/long-row.js): the title, the number, the lane of the card and the state of its run. */
   #groupRow(task) {
-    const item = document.createElement("li");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "group-row";
-    button.dataset.groupRow = task.id;
-    const title = document.createElement("span");
-    title.className = "group-row__title";
-    title.textContent = rowLabel(task);
-    title.title = rowLabel(task);
-    const lane = document.createElement("span");
-    lane.className = "group-row__lane";
-    lane.dataset.laneHue = this.laneHue(task.status);
-    lane.textContent = this.laneTitle(task.status);
-    button.append(title, lane);
     const run = this.runs.get(task.id);
+    let note = null;
     if (run) {
-      const state = document.createElement("span");
-      state.className = "group-row__run";
-      state.dataset.status = run.status;
-      state.textContent = run.status;
-      state.title = `${run.stage_name ?? run.pipeline_name} · ${run.status}`;
-      button.append(state);
+      note = document.createElement("span");
+      note.className = "long-row__run";
+      note.dataset.status = run.status;
+      note.textContent = run.status;
+      note.title = `${run.stage_name ?? run.pipeline_name} \u00b7 ${run.status}`;
     }
-    item.append(button);
-    return item;
+    return longRow({
+      title: task.title,
+      number: task.number,
+      lane: this.laneTitle(task.status),
+      laneHue: this.laneHue(task.status),
+      note,
+      data: { groupRow: task.id },
+    });
   }
 
   /** A click on the toggle of an accordion or on one of its rows (not on the card around them). */

@@ -6,6 +6,7 @@
 import { attachCopy } from "../components/copy-button.js";
 import { FormDialog } from "../components/form-dialog.js";
 import { Tabs } from "../components/tabs.js";
+import { headerTools } from "../components/header-tools.js";
 import { drawLabels } from "./card-marks.js";
 import { ResolvedLegend } from "../components/resolved-legend.js";
 import { bodySegments, bodyText, rememberWarnings, warningsFor } from "./body-model.js";
@@ -52,6 +53,8 @@ export class ArtifactDialog extends FormDialog {
     this.bodyInput = this.fields.get("body").control;
     this.bodyBar = new MarkdownBar(this.bodyInput, { renderText: (piece) => renderReferences(piece, this.findByNumber) }); // Markdown (ADR-077)
     this.numberLabel = root.querySelector("[data-modal-number]");
+    /** The right edge of the header, from the close button to the left: the way back, the number (header-tools.js, a flexible icon list). */
+    this.tools = headerTools(root);
     this.subtitle = root.querySelector("[data-modal-subtitle]");
     this.cardNav = root.querySelector("[data-card-nav]");
     this.laneField = root.querySelector('[data-card-field="lane"]');
@@ -163,8 +166,8 @@ export class ArtifactDialog extends FormDialog {
   setOrigin(label, go = null) {
     this.origin = label ? go : null;
     if (!this.originButton) return;
-    this.originButton.hidden = !label;
     this.originButton.textContent = label ?? "";
+    this.tools.set("origin", Boolean(label));
   }
 
   /** Switch to a tab from code (a link in another tab); what selecting it by hand does follows. */
@@ -341,7 +344,7 @@ export class ArtifactDialog extends FormDialog {
   /** The artifact number in the header (only for saved artifacts). */
   #showNumber(number) {
     if (!this.numberLabel) return;
-    this.numberLabel.hidden = number == null;
+    this.tools.set("number", number != null);
     this.numberLabel.textContent = number == null ? "" : `#${number}`;
     this.numberLabel.title = t("tasks.artifact_dialog.artifact_number_reference_as_number", { number });
   }

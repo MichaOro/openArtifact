@@ -58,13 +58,13 @@ def test_the_last_row_counts_the_archived_children_and_leads_to_the_archived_car
     expect(modal).to_be_visible()
     listed = modal.locator("[data-archived-id]")
     expect(listed).to_have_count(2)
-    expect(listed.nth(0).locator(".group-row__title")).to_contain_text(
+    expect(listed.nth(0).locator(".mg-card__name")).to_contain_text(
         "Old two"
     )  # the newest archived first
-    expect(listed.nth(0).locator(".group-row__lane")).to_have_text(
+    expect(listed.nth(0).locator(".long-row__lane")).to_have_text(
         "Done"
     )  # the lane it was archived from
-    expect(listed.nth(1).locator(".group-row__lane")).to_have_text("Backlog")
+    expect(listed.nth(1).locator(".long-row__lane")).to_have_text("Backlog")
 
     listed.nth(0).click()
     expect(modal).to_be_hidden()
@@ -178,4 +178,130 @@ def test_the_accordion_setting_is_greyed_in_the_classic_view_and_decides_the_def
     # without the change having forgotten the choice, the card would stay closed under "open"
     expect(epic.card("Epic").locator("[data-group-toggle]")).to_have_attribute(
         "aria-expanded", "true"
+    )
+
+
+def _box(
+    locator,
+):  # the box of an element on the page, waiting until it is drawn and the opening animation of its window is over
+    expect(locator).to_be_visible()
+    locator.page.evaluate(
+        "Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})))"
+    )
+    box = locator.bounding_box()
+    assert box is not None
+    return box
+
+
+def test_the_header_of_the_archived_card_is_a_flexible_icon_list_number_then_back_then_close(
+    epic: Board,
+) -> None:
+    _open_epic(epic)
+    card = epic.page.locator("#create-task-modal")
+    tools = card.locator(".modal__tools")
+    epic.card("Epic").locator("[data-archived-row]").click()
+    epic.page.locator("#archived-children-modal [data-archived-id]").nth(0).click()
+    expect(card.locator("[data-view-title]")).to_have_text("Old two")
+
+    number = _box(tools.locator("[data-modal-number]"))
+    back = _box(tools.locator("[data-modal-origin]"))
+    close = _box(tools.locator("[data-modal-close]"))
+    assert number["x"] + number["width"] <= back["x"], "the number stands left of the way back"
+    assert back["x"] + back["width"] <= close["x"], "the way back stands left of the close button"
+    gap_back_close = close["x"] - (back["x"] + back["width"])
+    gap_number_back = back["x"] - (number["x"] + number["width"])
+    assert gap_number_back == pytest.approx(gap_back_close, abs=1), (
+        "the usual spacing, the same between all of them"
+    )
+    tools_right = tools.evaluate("(el) => el.getBoundingClientRect().right")
+    header_inner_right = card.locator(".modal__header").evaluate(
+        "(el) => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight)"
+    )
+    assert tools_right == pytest.approx(header_inner_right, abs=1), (
+        "anchored at the right edge of the header"
+    )
+
+    epic.page.keyboard.press("Escape")  # a card opened the normal way has no way back
+    epic.page.locator("[data-board-menu]").click()
+    epic.page.get_by_role("menuitem", name=re.compile("Hide archive")).click()
+    epic.card("Epic").locator(".task-card__title").click()
+    expect(card.locator("[data-view-title]")).to_have_text("Epic")
+    expect(tools.locator("[data-modal-origin]")).to_be_hidden()
+    number = _box(tools.locator("[data-modal-number]"))
+    close = _box(tools.locator("[data-modal-close]"))
+    gap = close["x"] - (number["x"] + number["width"])
+    assert 0 <= gap <= gap_back_close + 1, (
+        "no place is kept for the hidden way back: the number is directly beside the close button"
+    )
+
+
+def test_the_list_of_archived_children_draws_the_long_rows_and_a_row_menu_takes_a_card_out_of_the_archive(
+    epic: Board,
+) -> None:
+    _open_epic(epic)
+    epic.card("Epic").locator("[data-archived-row]").click()
+    modal = epic.page.locator("#archived-children-modal")
+    rows = modal.locator(".long-row")  # the long row of the archive page, not a row of its own
+    expect(rows).to_have_count(2)
+    first = rows.nth(0)
+    expect(first.locator(".mg-card__name")).to_have_text("Old two")
+    expect(first.locator(".mg-card__chips")).to_have_text(
+        re.compile(r"^#\d+$")
+    )  # the number, alone, at the right
+    expect(first.locator(".long-row__lane")).to_have_text("Done")
+    expect(first.locator(".mg-card__date")).not_to_be_empty()
+    title_box = _box(first.locator(".mg-card__name"))
+    number_box = _box(first.locator(".mg-card__chips"))
+    assert number_box["x"] >= title_box["x"], "the number stands at the right of the title line"
+    row_box = _box(first)
+    assert number_box["x"] + number_box["width"] <= row_box["x"] + row_box["width"], (
+        "nothing leaves the row"
+    )
+
+    first.locator(".long-row__menu").click()
+    expect(epic.page.get_by_role("menuitem")).to_have_text(
+        ["Open in the archive", "Remove from archive"]
+    )
+    epic.page.get_by_role("menuitem", name="Remove from archive").click()
+    expect(rows).to_have_count(1)  # the row is gone ...
+    expect(rows.nth(0).locator(".mg-card__name")).to_have_text("Old one")
+    eventually(
+        lambda: "Old two" in epic.stored(), True
+    )  # ... because the card is out of the archive: the board's list has it again
+    modal.locator("[data-modal-close]").first.click()
+    expect(epic.card("Epic").locator("[data-archived-row]")).to_have_text("+1 archived")
+    expect(epic.card("Epic").locator("[data-group-count]")).to_have_text(
+        "2"
+    )  # the restored card is a row of its parent again
+
+
+def test_the_rows_of_an_accordion_are_long_rows_and_stay_inside_a_card_with_a_long_title(
+    epic: Board,
+) -> None:
+    parent = epic.stored()["Epic"]
+    long_title = (
+        "A title that is far longer than the width of a card on the board can show in one line"
+    )
+    epic.create(long_title, "done", parent_id=parent["id"])
+    _open_epic(epic)
+    card = epic.card("Epic")
+    rows = card.locator("[data-group-list] .long-row")
+    expect(rows).to_have_count(3)  # two children and the archive row
+    card_box = _box(card)
+    for index in range(3):
+        box = _box(rows.nth(index))
+        assert box["x"] >= card_box["x"], f"row {index} starts inside the card"
+        assert box["x"] + box["width"] <= card_box["x"] + card_box["width"], (
+            f"row {index} ends inside the card"
+        )
+    name = card.locator("[data-group-row]").filter(has_text="far longer").locator(".mg-card__name")
+    expect(name).to_have_attribute("title", long_title)
+    lines = name.evaluate(
+        "(el) => [el.clientHeight / parseFloat(getComputedStyle(el).lineHeight), el.scrollHeight > el.clientHeight]"
+    )
+    assert lines[0] < 1.5 and lines[1], (
+        "the title is cut to one line (the rest is clipped), not wrapped"
+    )
+    expect(card.locator("[data-archived-row]").locator("xpath=ancestor::li[1]")).to_have_class(
+        re.compile("long-row--muted")
     )
