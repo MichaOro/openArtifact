@@ -193,7 +193,7 @@ def test_the_count_of_open_questions_is_one_grouped_query_not_one_per_card(
     assert statements() == few, "more cards with questions, the same number of statements"
 
 
-def test_a_question_and_its_deletion_publish_the_new_count(api: TestClient) -> None:
+def test_a_question_publishes_the_new_count_and_cannot_be_deleted(api: TestClient) -> None:
     events: list[tuple[str, dict[str, Any]]] = []
     bus = api.app.state.event_bus  # type: ignore[attr-defined]
     original = bus.publish
@@ -205,10 +205,11 @@ def test_a_question_and_its_deletion_publish_the_new_count(api: TestClient) -> N
     bus.publish = spy
     task, question = _asked(api)
     assert ("task.questions", {"task_id": task["id"], "open_questions": 1}) in events
-    deleted = api.delete(f"/api/tasks/{task['id']}/comments/{question['id']}")
-    assert deleted.status_code == 204
-    assert ("task.questions", {"task_id": task["id"], "open_questions": 0}) in events
-    assert _card(api, task)["open_questions"] == 0
+    # a question was written by a node and belongs to the history: it cannot be deleted any more (ADR-055 addendum, 2026-11-28)
+    refused = api.delete(f"/api/tasks/{task['id']}/comments/{question['id']}")
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "not_deletable"
+    assert _card(api, task)["open_questions"] == 1
 
 
 # ── answering ───────────────────────────────────────────────────────

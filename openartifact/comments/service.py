@@ -20,6 +20,7 @@ from openartifact.comments.schemas import (
     QUESTION,
     Author,
     CommentRead,
+    delete_refusal,
     edit_refusal,
 )
 from openartifact.database import SessionOpener
@@ -97,6 +98,10 @@ class CommentService:
             read.editable = (
                 caller is not None
                 and edit_refusal(read.kind, read.author_kind, read.author, caller) is None
+            )
+            read.deletable = (
+                caller is not None
+                and delete_refusal(read.kind, read.author_kind, read.author, caller) is None
             )
         return reads
 
@@ -222,9 +227,14 @@ class CommentService:
 
     async def delete(self, ref: str, comment_id: str, actor: Author = SYSTEM) -> None:
         """Delete a comment. Its ``comment`` entry in the activity is replaced by one ``comment_deleted`` entry (who, when);
-        the text is gone from everywhere (ADR-058)."""
+        the text is gone from everywhere (ADR-058). Only its own writer may (``delete_refusal``: same author kind and name); an answer and a
+        question never: 403 ``not_deletable`` and nothing changes. The application itself (``SYSTEM``) is not refused."""
         async with self._session() as session:
             row = await self._row(session, ref, comment_id)
+            if actor != SYSTEM:
+                refusal = delete_refusal(row.kind, row.author_kind, row.author, actor)
+                if refusal is not None:
+                    raise ArtifactError(403, refusal, "not_deletable")
             task_id = row.task_id
             counted = (
                 row.kind != COMMENT

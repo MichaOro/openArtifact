@@ -154,10 +154,10 @@ def test_a_comment_of_another_artifact_does_not_show(board: Board) -> None:
     expect(dialog.comment_items.first.locator("[data-comment-body]")).to_have_text("for this one")
 
 
-def test_only_the_own_comments_offer_edit_and_a_run_comment_or_an_answer_offers_none(
+def test_only_the_own_comments_offer_edit_and_delete_a_run_comment_or_an_answer_offers_none(
     board: Board,
 ) -> None:
-    """The writer edits (ADR-055 addendum): a comment of the user has Edit; the comment a node wrote and an answer have only Delete."""
+    """The writer edits and deletes (ADR-055 addendum): a comment of the user has Edit and Delete; the comment a node wrote and an answer have no menu at all."""
     task = board.create("Item")
     pipeline = build_pipeline(board.api, stages=1)
     definition = build_definition(board.api, "Say", output=None, fail_enabled=True)
@@ -179,12 +179,9 @@ def test_only_the_own_comments_offer_edit_and_a_run_comment_or_an_answer_offers_
     dialog = _open(board)
     run_item = dialog.comment_items.filter(has_text="Reviewed by the pipeline")
     mine = dialog.comment_items.filter(has_text="my own note")
-    run_item.locator("[data-comment-more]").click()
-    expect(board.page.get_by_role("menuitem", name="Delete")).to_be_visible()
-    expect(board.page.get_by_role("menuitem", name="Edit")).to_have_count(
-        0
-    )  # not the user's to edit
-    board.page.keyboard.press("Escape")
+    expect(
+        run_item.locator("[data-comment-more]")
+    ).to_be_hidden()  # not the user's to edit or to delete
     mine.locator("[data-comment-more]").click()
     expect(board.page.get_by_role("menuitem", name="Edit")).to_be_visible()
     expect(board.page.get_by_role("menuitem", name="Delete")).to_be_visible()
@@ -197,6 +194,9 @@ def test_only_the_own_comments_offer_edit_and_a_run_comment_or_an_answer_offers_
     refused = board.api.patch(f"/api/tasks/{task['id']}/comments/{run_id}", json={"body": "x"})
     assert refused.status_code == 403
     assert refused.json()["code"] == "not_editable"
+    gone = board.api.delete(f"/api/tasks/{task['id']}/comments/{run_id}")
+    assert gone.status_code == 403
+    assert gone.json()["code"] == "not_deletable"
 
 
 def test_a_comment_written_by_a_run_links_to_its_execution(board: Board) -> None:

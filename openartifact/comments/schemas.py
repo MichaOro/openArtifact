@@ -35,6 +35,11 @@ class Author:
 ANSWER_NOT_EDITABLE = "An answer cannot be edited"
 QUESTION_NOT_EDITABLE = "A question cannot be edited"
 FOREIGN_NOT_EDITABLE = "You can only edit your own comments"
+#: Who may delete a comment (ADR-055 addendum, 2026-11-28): the same as who may edit it. An answer is not a comment but part of the history
+#: (it was acknowledged and may have started a run): it is locked; a question was written by a node.
+ANSWER_NOT_DELETABLE = "An answer cannot be deleted"
+QUESTION_NOT_DELETABLE = "A question cannot be deleted"
+FOREIGN_NOT_DELETABLE = "You can only delete your own comments"
 #: The caller the browser's API stands for (``author_of("user")``): events go to the browser, so their ``editable`` is read for this one.
 BROWSER = Author("user", "You")
 
@@ -49,6 +54,18 @@ def edit_refusal(kind: str, author_kind: str, author: str, caller: Author) -> st
         return QUESTION_NOT_EDITABLE
     if (author_kind, author) != (caller.kind, caller.name):
         return FOREIGN_NOT_EDITABLE
+    return None
+
+
+def delete_refusal(kind: str, author_kind: str, author: str, caller: Author) -> str | None:
+    """Why ``caller`` may not delete a comment (the message), or ``None`` when it may: the same rule as ``edit_refusal`` (only the writer's own
+    comments; an answer and a question never, so the history stays whole)."""
+    if kind == ANSWER:
+        return ANSWER_NOT_DELETABLE
+    if kind == QUESTION:
+        return QUESTION_NOT_DELETABLE
+    if (author_kind, author) != (caller.kind, caller.name):
+        return FOREIGN_NOT_DELETABLE
     return None
 
 
@@ -133,6 +150,8 @@ class CommentRead(BaseModel):
     answer_id: str | None = None
     #: Whether the CALLER may change the text (``edit_refusal``): derived when it is read, for the channel the request came in by.
     editable: bool = False
+    #: Whether the CALLER may delete it (``delete_refusal``): the same rule as ``editable``, derived the same way.
+    deletable: bool = False
     #: For a ``question``: it is a yes/no question (ADR-105, answered with a decision, not a text and a target); the block that carries on is never shown.
     approval: bool = False
     #: For the ``answer`` to such a question: ``approved`` or ``rejected``.

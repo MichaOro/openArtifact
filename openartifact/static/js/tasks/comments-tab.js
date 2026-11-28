@@ -10,7 +10,7 @@ import { icon } from "../components/icons.js";
 import { MarkdownBar } from "../components/markdown-bar.js";
 import { renderMarkdown } from "../components/markdown.js";
 import { addComment, deleteComment, listComments, updateComment } from "./comments-api.js";
-import { canEdit, canSend, countText, inOrder, isEdited, kindOf, runLink, withComment } from "./comment-format.js";
+import { canDelete, canEdit, canSend, countText, inOrder, isEdited, kindOf, runLink, withComment } from "./comment-format.js";
 import { canReply, tagOf, withAnswered } from "./question-model.js";
 import { collapseComments, isHiddenComment, COLLAPSED } from "./activity-model.js";
 import { formatTime } from "./history-format.js";
@@ -264,6 +264,8 @@ export class CommentsTab {
     if (href) link.href = href;
     const more = row.querySelector("[data-comment-more]");
     more.replaceChildren(icon("more"));
+    // a comment the user may neither edit nor delete (an answer, a question, a run's or another channel's comment) has no menu at all
+    more.hidden = !(canEdit(comment, { readOnly: this.readOnly }) || canDelete(comment, { readOnly: this.readOnly }));
     more.setAttribute("aria-label", t("tasks.comments_tab.actions_comment_author", { author: comment.author }));
     const body = row.querySelector("[data-comment-body]");
     if (this.editingId === comment.id) {
@@ -360,7 +362,10 @@ export class CommentsTab {
         },
       });
     }
-    items.push({ label: t("common.delete"), icon: "trash", danger: true, onSelect: () => this.#confirmDelete(comment) });
+    if (canDelete(comment, { readOnly: this.readOnly })) {
+      items.push({ label: t("common.delete"), icon: "trash", danger: true, onSelect: () => this.#confirmDelete(comment) });
+    }
+    if (items.length === 0) return;
     this.menu.toggle(trigger, items, t("tasks.comments_tab.comment_actions"));
   }
 

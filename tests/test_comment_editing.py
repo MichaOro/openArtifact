@@ -103,14 +103,23 @@ def test_the_browser_edits_its_own_comment_and_nothing_else(
         assert _body(migrated_settings, comment_id) != "rewritten"  # the comment is unchanged
 
 
-def test_deleting_is_not_changed_by_the_rule(
+def test_only_your_own_comments_can_be_deleted_an_answer_and_a_question_never(
     client: TestClient, migrated_settings: Settings
 ) -> None:
-    """The owner has not decided who may delete: it stays as it was (any comment of a card that is not archived)."""
+    """Deleting follows the rule of editing (ADR-055 addendum): the writer's own comments; an answer is part of the history, locked."""
     task = make_task(client)
     url = f"/api/tasks/{task['id']}/comments"
+    mine = client.post(url, json={"body": "mine"}).json()["id"]
     node = _insert(migrated_settings, task["id"], "from a node", "run", "Ask node")
-    assert client.delete(f"{url}/{node}").status_code == 204
+    refused = client.delete(f"{url}/{node}")
+    assert refused.status_code == 403
+    assert refused.json()["code"] == "not_deletable"
+    assert "your own" in refused.json()["detail"]
+    assert client.get(url).json()
+    assert any(c["id"] == node for c in client.get(url).json())  # it is still there
+    shown = {c["id"]: c for c in client.get(url).json()}
+    assert shown[mine]["deletable"] is True and shown[node]["deletable"] is False
+    assert client.delete(f"{url}/{mine}").status_code == 204
 
 
 def test_the_event_for_the_browser_says_whether_the_browser_may_edit(

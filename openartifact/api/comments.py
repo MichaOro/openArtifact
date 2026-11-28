@@ -109,10 +109,11 @@ def build_comments_router(prefix: str, channel: str, tags: list[str | Enum]) -> 
         "/{ref}/comments/{comment_id}",
         status_code=status.HTTP_204_NO_CONTENT,
         summary="Delete a comment",
-        responses=errors(404, 422, write=True),
+        responses=errors(403, 404, 422, write=True),
     )
     async def delete_comment(ref: str, comment_id: str, service: CommentsDep) -> Response:
-        """Delete a comment. Publishes ``comment.deleted``."""
+        """Delete a comment. Only its own writer may (the same author kind and name); an answer and a question never: 403 ``not_deletable``
+        with the reason. Publishes ``comment.deleted``."""
         await service.delete(ref, comment_id, author_of(channel))
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 

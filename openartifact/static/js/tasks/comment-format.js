@@ -27,6 +27,11 @@ export function canEdit(comment, { readOnly = false } = {}) {
   return comment?.editable === true && !readOnly;
 }
 
+/** Whether the Delete entry is offered: the server says so (`deletable`: the same rule as editing: the caller wrote it; an answer and a question never). */
+export function canDelete(comment, { readOnly = false } = {}) {
+  return comment?.deletable === true && !readOnly;
+}
+
 /** The page of the execution a run comment came from, or null (any other comment, or an execution of no artifact). */
 export function runLink(comment, number) {
   if (comment.author_kind !== "run" || !comment.execution_id || number == null) return null;
