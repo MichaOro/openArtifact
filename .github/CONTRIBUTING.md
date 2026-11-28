@@ -16,7 +16,7 @@ Thank you for your interest in OpenArtifact. This guide covers setup, the checks
 
 ```bash
 uv sync --all-extras                      # installs uv.lock, as CI does; or, not locked: pip install -e ".[dev]"
-printf 'OPENARTIFACT_DATA_DIR=./.data\nOPENARTIFACT_HOST=127.0.0.1\n' > .env   # /data is not writable on a workstation; the host defaults to 0.0.0.0
+printf 'OPENARTIFACT_DATA_DIR=./.data\n' > .env   # /data is not writable on a workstation; the host defaults to 127.0.0.1
 uv run alembic upgrade head               # create the database
 uv run openartifact                       # http://localhost:2909
 ```

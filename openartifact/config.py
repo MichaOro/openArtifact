@@ -35,7 +35,9 @@ class Settings(BaseSettings):
 
     # ── Server ──────────────────────────────────────────────────────
 
-    host: str = "0.0.0.0"
+    # Loopback by default (ADR-101): a start by hand is reachable from this machine only. The image sets OPENARTIFACT_HOST=0.0.0.0 itself,
+    # because inside the container the application must listen on every address for the published port to arrive.
+    host: str = "127.0.0.1"
     port: int = Field(default=2909, ge=1, le=65535)
     debug: bool = False
 

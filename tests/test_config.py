@@ -10,7 +10,9 @@ from tests.helpers import bare_settings
 def test_settings_defaults() -> None:
     """Settings use documented defaults."""
     s = bare_settings()
-    assert s.host == "0.0.0.0"
+    assert (
+        s.host == "127.0.0.1"
+    )  # loopback by default since ADR-101; the image says 0.0.0.0 itself (tests/test_start_check.py)
     assert s.port == 2909
     assert s.debug is False
     assert s.log_level == "INFO"

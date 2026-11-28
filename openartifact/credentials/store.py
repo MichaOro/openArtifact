@@ -200,6 +200,22 @@ class SecretStore:
                 ) from error
         return values
 
+    async def plain_values(self, min_length: int = 8) -> dict[str, str]:
+        """The values of every readable secret of ``min_length`` characters or more, by name: for the publish check, which looks for one typed
+        into a node (ADR-101). Shorter values are left out (they would match by chance); a value that cannot be read is skipped. The result
+        is compared and thrown away: it is never returned by an endpoint or logged."""
+        async with self._session() as session:
+            rows = (await session.execute(select(Secret))).scalars().all()
+        values: dict[str, str] = {}
+        for row in rows:
+            try:
+                value = decrypt(self._settings.secret_key, row.name, row.value)
+            except SecretUnreadableError:
+                continue
+            if len(value) >= min_length:
+                values[row.name] = value
+        return values
+
     async def uses(self, name: str) -> list[SecretUse]:
         """The nodes that refer to ``name`` (Code, HTTP, GitHub, Postgres and the tools of agents), with the
         pipelines that call their action."""

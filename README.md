@@ -36,12 +36,12 @@ Open <http://localhost:2909> and sign in with the token. `curl http://localhost:
 
 ```bash
 uv sync --all-extras                  # installs uv.lock; or, not locked: pip install -e ".[dev]"
-printf 'OPENARTIFACT_DATA_DIR=./.data\nOPENARTIFACT_HOST=127.0.0.1\n' > .env
+printf 'OPENARTIFACT_DATA_DIR=./.data\n' > .env
 uv run alembic upgrade head           # create the database
 uv run openartifact                   # http://localhost:2909
 ```
 
-`OPENARTIFACT_HOST` defaults to `0.0.0.0`; bind to loopback on a workstation, especially without a token. In open mode (no
+A start by hand listens on `127.0.0.1` only (`OPENARTIFACT_HOST`); set it to another address deliberately and set a token first. In open mode (no
 token) Execute Command nodes are refused; for local work only, add `OPENARTIFACT_CODE_NODES_WITHOUT_TOKEN=true` to `.env`. Checks, tests
 and conventions: [CONTRIBUTING](.github/CONTRIBUTING.md) and the [development guide](docs/guides/development.md). The interactive
 API documentation of a running instance is at `/api/docs`.

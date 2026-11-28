@@ -370,11 +370,16 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         summary=f"Check the draft of a {kind} before it is published",
         responses=errors(404, 422),
     )
-    async def check_graph(graph_id: str, session: SessionDep) -> PublishCheck:
+    async def check_graph(graph_id: str, request: Request, session: SessionDep) -> PublishCheck:
         """What publishing the draft would run into (ADR-082): every reference that names something that is not there, a secret that
         does not exist, a required input without a value (errors), and what may not work (warnings). Reads only, runs nothing."""
         graph = await _graph(GraphRepository(session), graph_id)
-        found = [FindingRead(**f.as_dict()) for f in await preflight.check(session, graph.id)]
+        values = (
+            await request.app.state.secret_store.plain_values()
+        )  # to find one typed into a node (ADR-101), never returned
+        found = [
+            FindingRead(**f.as_dict()) for f in await preflight.check(session, graph.id, values)
+        ]
         return PublishCheck(
             findings=found,
             errors=sum(1 for f in found if f.level == "error"),
@@ -413,7 +418,9 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         does not say ``{"acknowledge": true}``: the caller has seen the findings and publishes anyway (ADR-082)."""
         graph = await _graph(GraphRepository(session), graph_id)
         if not (body and body.acknowledge) and await publishing.would_change(session, graph):
-            found = await preflight.check(session, graph.id)
+            found = await preflight.check(
+                session, graph.id, await request.app.state.secret_store.plain_values()
+            )
             if found:
                 raise ArtifactError(
                     409,

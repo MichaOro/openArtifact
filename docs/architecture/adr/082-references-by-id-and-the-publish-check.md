@@ -69,3 +69,7 @@ both through the nodes of the graph as they are now, so a rename changes the dis
 ` (2)`. A name that is ambiguous or names no node stays as typed (the publish check reports it). An id that no node has any more is shown as `(deleted node)` and goes
 back to its own id on save: a save never destroys a reference. The old form `${(Name).field}` stays valid and is shown as written. The line *Reads: …* under a
 field is gone, the field itself now says it. The check before publishing reads the draft as data and is not changed.
+
+## Update (2026-11-28): secrets typed into a node
+
+The check also warns about a secret written in plain text in a node (the value of a stored credential, known token shapes); see [ADR-101](101-plaintext-secret-warning-and-start-messages.md). They are warnings the owner confirms, like the others.
