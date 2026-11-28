@@ -130,9 +130,7 @@
 .history-row__actions { display: flex; align-items: center; gap: var(--space-1); }
 .history-row__rerun { flex: none; }
 .history-row__rerun[hidden] { display: none; }
-.history-row__rerun[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
-/* A button that is off but keeps its tooltip (the bulk bar's Rerun says why it is off). */
-.button[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+/* A control that is off but keeps its tooltip (the bulk bar's Rerun says why it is off) has the shared disabled look of forms.css (tokens, no opacity). */
 /* In the global list a running row shows the stop where the trash is (ADR-076): the same distance to the edge as the trash has. */
 .ex-row__actions .history-row__stop { margin-right: var(--space-2); }
 
