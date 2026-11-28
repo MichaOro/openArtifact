@@ -75,11 +75,17 @@ from openartifact.models import (
     StartedBy,
     Task,
 )
-from openartifact.tasks import card_rules, card_sweeper, technical
+from openartifact.tasks import card_rules, card_sweeper, states, technical
 from openartifact.tasks import lanes as lane_rules
 from openartifact.tasks.card_rules import Rule
 from openartifact.tasks.repository import ParentError, PlacementError, TaskRepository
-from openartifact.tasks.schemas import LaneRead, TaskCreate, TaskRead, TaskUpdate
+from openartifact.tasks.schemas import (
+    LaneRead,
+    StatesRead,
+    TaskCreate,
+    TaskRead,
+    TaskUpdate,
+)
 
 LANE_GONE = "The lane no longer exists."
 LOCKED_FIELDS = {
@@ -107,6 +113,7 @@ def _snapshot_of(task: Task) -> dict[str, Any]:
         "title": task.title,
         "body": task.body,
         "status": task.status,
+        "state_id": task.state_id,
         "parent_id": task.parent_id,
         "target": _target_of(task),
         "fields": json.loads(task.field_values or "{}"),
@@ -184,6 +191,7 @@ class ArtifactService:
             card_marks = await card_rules.marks_for(session, tasks)
             titles = await self._lane_titles(session)
             named = await self._lane_names(session)
+            state_names = await self._state_names(session)
             refs = any(has_references(t.body) for t in tasks)
             specs = await field_specs(session) if refs else []
             marks = refs and await personal_settings.marks_resolved_references(session)
@@ -193,6 +201,7 @@ class ArtifactService:
                 read.marks = card_marks.get(read.id)
                 read.archived_from_lane = titles.get(read.archived_from_status or "")
                 read.lane_id, read.lane_name = named.get(read.status, (None, None))
+                read.state_name = state_names.get(read.state_id or "")
                 read.archived_children = archived_children.get(read.id, 0)
             return reads
 
@@ -266,6 +275,7 @@ class ArtifactService:
             read.lane_id, read.lane_name = (await self._lane_names(session)).get(
                 task.status, (None, None)
             )
+            read.state_name = (await self._state_names(session)).get(task.state_id or "")
             read.archived_children = (await self._archived_children(session, {task.id})).get(
                 task.id, 0
             )
@@ -316,6 +326,7 @@ class ArtifactService:
         read.lane_id, read.lane_name = (await self._lane_names(session)).get(
             task.status, (None, None)
         )
+        read.state_name = (await self._state_names(session)).get(task.state_id or "")
         read.archived_children = (await self._archived_children(session, {task.id})).get(task.id, 0)
         if has_references(task.body):
             read.warnings = unknown_references(task.body, set(body_card(specs, task)))
@@ -383,6 +394,51 @@ class ArtifactService:
             "board.lanes", {"lanes": [lane.model_dump(mode="json") for lane in lanes]}
         )
         return lanes
+
+    async def states(self) -> StatesRead:
+        """The title of the state field and its values in order (ADR-097)."""
+        async with self._session() as session:
+            return await states.effective_states(session)
+
+    async def create_state(self, name: str, tone: str | None = None) -> StatesRead:
+        """Add a value; publishes ``board.states``."""
+        return await self._change_states(lambda session: states.create_state(session, name, tone))
+
+    async def update_state(
+        self,
+        ref: str,
+        name: str | None = None,
+        tone: str | None = None,
+        make_default: bool | None = None,
+    ) -> StatesRead:
+        """Change a value's name, tone and/or default; publishes ``board.states``."""
+        return await self._change_states(
+            lambda session: states.update_state(session, ref, name, tone, make_default)
+        )
+
+    async def reorder_states(self, values: list[str]) -> StatesRead:
+        """Put the values in a new order (each named once); publishes ``board.states``."""
+        return await self._change_states(lambda session: states.reorder_states(session, values))
+
+    async def delete_state(self, ref: str) -> StatesRead:
+        """Delete a value no card and no rule uses; publishes ``board.states``."""
+        return await self._change_states(lambda session: states.delete_state(session, ref))
+
+    async def rename_state_field(self, title: str) -> StatesRead:
+        """Rename the field (what the board calls the state); publishes ``board.states``."""
+        return await self._change_states(lambda session: states.set_field_title(session, title))
+
+    async def _change_states(
+        self, change: Callable[[AsyncSession], Awaitable[StatesRead]]
+    ) -> StatesRead:
+        async with self._session() as session:
+            try:
+                result = await change(session)
+            except states.StateError as error:
+                raise ArtifactError(error.code, error.message) from error
+        self._bus.publish("board.states", result.model_dump(mode="json"))
+        self._bus.publish("board.resync", {})  # the names on the cards changed
+        return result
 
     async def pipelines(self) -> list[dict[str, Any]]:
         """The pipelines with their stages in running order and the actions of every stage."""
@@ -667,11 +723,16 @@ class ArtifactService:
                     if data.status is None
                     else await lane_rules.require_lane(session, data.status)
                 )
+                state_id = (
+                    await states.default_state_id(session)
+                    if data.state is None
+                    else (await states.resolve_state(session, data.state)).id
+                )
                 target = await resolve_target(
                     session, data.pipeline_id, data.stage_id, data.action_id
                 )
                 task = await TaskRepository(session).create(
-                    data, status=status, created_by=created_by, target=target
+                    data, status=status, state_id=state_id, created_by=created_by, target=target
                 )
                 task.field_values = await values_of_new(session, data.fields)
                 lanes = await self._lane_titles(session)
@@ -681,7 +742,7 @@ class ArtifactService:
                     )
                 )
                 await session.commit()
-            except lane_rules.LaneError as error:
+            except (lane_rules.LaneError, states.StateError) as error:
                 raise ArtifactError(error.code, error.message) from error
             except (TargetError, ParentError) as error:
                 raise ArtifactError(422, str(error)) from error
@@ -709,6 +770,12 @@ class ArtifactService:
                     payload.status = await lane_rules.require_lane(session, payload.status)
                 except lane_rules.LaneError as error:
                     raise ArtifactError(error.code, error.message) from error
+            new_state_id = None
+            if payload.state is not None:
+                try:
+                    new_state_id = (await states.resolve_state(session, payload.state)).id
+                except states.StateError as error:
+                    raise ArtifactError(error.code, error.message) from error
             start_at = None
             if payload.model_fields_set & TARGET_FIELDS:
                 try:
@@ -720,7 +787,7 @@ class ArtifactService:
                 values = await values_of_update(session, task, payload.fields)
             before = _snapshot_of(task)
             try:
-                result = await repo.update(task, payload, start_at=start_at)
+                result = await repo.update(task, payload, start_at=start_at, state_id=new_state_id)
                 if values is not None and values != task.field_values:
                     task.field_values = values
                     result.changed.add("fields")
@@ -831,11 +898,14 @@ class ArtifactService:
         async with self._session() as session:
             try:
                 lane = await lane_rules.require_lane(session, lane)
+                await states.check_rules(session, rules)
                 stored = await card_rules.save_lane_rules(session, lane, rules)
             except lane_rules.LaneError as error:
                 raise ArtifactError(
                     404 if error.code == 422 else error.code, error.message
                 ) from error
+            except states.StateError as error:
+                raise ArtifactError(error.code, error.message) from error
             except ValueError as error:
                 raise ArtifactError(422, str(error)) from error
             await session.commit()
@@ -848,7 +918,10 @@ class ArtifactService:
         """Replace the rules of the board (422 for an action the board does not offer); a sweep follows."""
         async with self._session() as session:
             try:
+                await states.check_rules(session, rules)
                 stored = await card_rules.save_board_rules(session, rules)
+            except states.StateError as error:
+                raise ArtifactError(error.code, error.message) from error
             except ValueError as error:
                 raise ArtifactError(422, str(error)) from error
             await session.commit()
@@ -1106,6 +1179,11 @@ class ArtifactService:
         }
 
     @staticmethod
+    async def _state_names(session: AsyncSession) -> dict[str, str]:
+        """Id -> name of every state: how a card says which state it is in (ADR-097)."""
+        return {row.id: row.name for row in await states.ensure_default(session)}
+
+    @staticmethod
     async def _title_of(session: AsyncSession, task_id: str | None) -> str | None:
         task = None if task_id is None else await session.get(Task, task_id)
         return None if task is None else task.title
@@ -1135,6 +1213,12 @@ class ArtifactService:
             await add(
                 "lane",
                 {"from": lanes.get(before["status"]), "to": lanes.get(task.status)},
+            )
+        if task.state_id != before["state_id"]:
+            names = await self._state_names(session)
+            await add(
+                "state",
+                {"from": names.get(before["state_id"] or ""), "to": names.get(task.state_id or "")},
             )
         if task.title != before["title"]:
             await add("title", {"from": short(before["title"]), "to": short(task.title)})

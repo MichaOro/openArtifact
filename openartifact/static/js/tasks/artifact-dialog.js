@@ -33,9 +33,13 @@ export class ArtifactDialog extends FormDialog {
    * @param {() => void} options.onBack the Back button was pressed
    * @param {import("./history-tab.js").HistoryTab} options.history the History tab; follows the artifact shown
    * @param {import("./comments-tab.js").CommentsTab} options.comments the Comments tab; follows the artifact shown
+   * @param {() => object|null} [options.states] the card state as the board knows it (`{title, states}`, ADR-097), for the rail's field
    */
-  constructor({ modal, createTask, updateTask, onSaved, onGone, findByNumber, onReference, onBack, history, comments }) {
+  constructor({ modal, createTask, updateTask, onSaved, onGone, findByNumber, onReference, onBack, history, comments, states = () => null }) {
     super(modal);
+    this.states = states;
+    /** The state chosen for a card that is being created (an id); null: the default. */
+    this.stateChoice = null;
     this.createTask = createTask;
     this.updateTask = updateTask;
     this.onSaved = onSaved;
@@ -62,6 +66,8 @@ export class ArtifactDialog extends FormDialog {
     this.laneTitle = "";
     this.parentField = root.querySelector('[data-card-field="parent"]');
     this.parentValue = root.querySelector("[data-parent-value]");
+    this.stateField = root.querySelector('[data-card-field="state"]');
+    this.stateValue = root.querySelector("[data-state-value]");
     this.panel = root.querySelector(".modal__panel");
     /** Height of the saved artifact's content without any limit; measured when it is opened. */
     this.fittedHeight = 0;
@@ -131,11 +137,13 @@ export class ArtifactDialog extends FormDialog {
     this.readOnly = false;
     this.#applyReadOnly();
     this.status = status;
+    this.stateChoice = null;
     this.mode = "create";
     this.#present(t("dialog.create_artifact"));
     this.#unfit();
     this.#showNumber(null);
     this.setLane(status, laneTitle, hue);
+    this.showState();
     this.modal.open();
   }
 
@@ -150,6 +158,7 @@ export class ArtifactDialog extends FormDialog {
     this.backButton.hidden = !canGoBack;
     this.setLane(task.status, laneTitle, hue);
     this.setParent(parentTitle);
+    this.showState();
     this.#showNumber(task.number);
     this.#showView();
     if (!this.modal.isOpen) this.modal.open();
@@ -247,7 +256,7 @@ export class ArtifactDialog extends FormDialog {
   }
 
   async #create({ title, body }) {
-    this.onSaved(await this.createTask({ title, body, status: this.status })); // the fields' defaults fill the rest
+    this.onSaved(await this.createTask({ title, body, status: this.status, ...(this.stateChoice ? { state: this.stateChoice } : {}) })); // the fields' defaults fill the rest
   }
 
   async #save(values) {
@@ -353,6 +362,32 @@ export class ArtifactDialog extends FormDialog {
   setParent(parentTitle) {
     if (this.parentValue) this.parentValue.textContent = parentTitle ?? t("tasks.artifact_dialog.none");
     this.parentField?.setAttribute("aria-label", t("tasks.artifact_dialog.parent_change", { parent: parentTitle ?? t("common.none") }));
+  }
+
+  /** The id of the state shown: the card's, the one chosen for a new card, or the default. */
+  currentStateId() {
+    const states = this.states();
+    return this.editing?.state_id ?? this.stateChoice ?? states?.states.find((s) => s.is_default)?.id ?? null;
+  }
+
+  /** Show the state in the rail's field: its name as the value, the title of the field (the owner's word, not translated) as the label. */
+  showState() {
+    const states = this.states();
+    if (!this.stateField || !states) return;
+    const state = states.states.find((s) => s.id === this.currentStateId());
+    const title = states.title?.trim() || t("nav.state.label");
+    const key = this.stateField.querySelector(".card-nav__key");
+    if (key) key.textContent = title;
+    if (this.stateValue) this.stateValue.textContent = state?.name ?? t("tasks.artifact_dialog.none");
+    this.stateField.dataset.tone = state?.tone ?? "";
+    this.stateField.setAttribute("aria-label", t("tasks.artifact_dialog.state_change", { title, state: state?.name ?? t("common.none") }));
+  }
+
+  /** Remember the state chosen for a card that is being created, or the new state of the card being edited (the caller saved it). */
+  setState(stateId) {
+    if (this.editing) this.editing = { ...this.editing, state_id: stateId };
+    else this.stateChoice = stateId;
+    this.showState();
   }
 
   /** Lane of the task being edited, or the target lane of a new task. */

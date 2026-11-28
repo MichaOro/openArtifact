@@ -42,6 +42,7 @@ from openartifact.api.rules import router as rules_router
 from openartifact.api.runs import router as runs_router
 from openartifact.api.secrets import router as secrets_router
 from openartifact.api.settings import build_settings_router
+from openartifact.api.states import build_states_router
 from openartifact.api.tasks import router as tasks_router
 from openartifact.api.ui_layouts import build_ui_layouts_router
 from openartifact.api.v1 import router as v1_router
@@ -318,6 +319,7 @@ def _create_app(settings: Settings) -> FastAPI:
     app.include_router(api_router)
     app.include_router(tasks_router)
     app.include_router(lanes_router)
+    app.include_router(build_states_router("/api/board/states", ["states"], gated=True))
     app.include_router(card_rules_router)
     app.include_router(artifact_fields_router)
     app.include_router(executions_router)

@@ -48,12 +48,14 @@ class TaskRepository:
         data: TaskCreate,
         *,
         status: str,
+        state_id: str | None = None,
         created_by: CreatedBy = CreatedBy.USER,
         target: Target = (None, None, None),
     ) -> Task:
         """Insert a task at the top of lane ``status`` and flush so defaults are populated.
 
-        ``target`` is the resolved (pipeline, stage, action) it starts with; the parent must exist.
+        ``target`` is the resolved (pipeline, stage, action) it starts with; the parent must exist; ``state_id`` is the card's state
+        (ADR-097), already resolved by the service.
         """
         if data.parent_id is not None and await self.get(data.parent_id) is None:
             raise ParentError("Parent artifact not found")
@@ -63,6 +65,7 @@ class TaskRepository:
             title=data.title,
             body=data.body,
             status=status,
+            state_id=state_id,
             position=await self._top_position(status),
             parent_id=data.parent_id,
             pipeline_id=target[0],
@@ -97,7 +100,12 @@ class TaskRepository:
         return await self._session.get(Task, task_id)
 
     async def update(
-        self, task: Task, data: TaskUpdate, *, start_at: Target | None = None
+        self,
+        task: Task,
+        data: TaskUpdate,
+        *,
+        start_at: Target | None = None,
+        state_id: str | None = None,
     ) -> UpdateResult:
         """Apply the sent fields and, if requested, move/reorder the task.
 
@@ -121,6 +129,10 @@ class TaskRepository:
             task.pipeline_id, task.stage_id, task.action_id = start_at
             result.changed.add("pipeline")
 
+        if state_id is not None and state_id != task.state_id:
+            task.state_id = state_id
+            result.changed.add("state_id")
+
         new_values: dict[str, str | None] = {}
         if "title" in sent and data.title is not None:
             new_values["title"] = data.title
@@ -137,7 +149,7 @@ class TaskRepository:
         if "before_id" in sent or lane_changed:
             await self._place(task, target, data, result)
 
-        for name in result.changed - {"position", "parent_id", "pipeline"}:
+        for name in result.changed - {"position", "parent_id", "pipeline", "state_id"}:
             setattr(task, name, new_values[name])
         if "parent_id" in result.changed:
             task.parent_id = data.parent_id

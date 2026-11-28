@@ -5,6 +5,7 @@
  * Both are idempotent, so the same change arriving twice is harmless.
  * Content is always set via textContent (never innerHTML). */
 import { applyMarks } from "./card-marks.js";
+import { chipState } from "./state-model.js";
 import { cardPreview, previewSegments } from "./body-model.js";
 import { renderBody } from "./references.js";
 import { AlertBar } from "../components/alert-bar.js";
@@ -37,6 +38,8 @@ export class Board {
     this.reordering = false;
     /** The board search (ADR-091): the plan from board-search-model.js, or null while nothing is typed; `kept` are cards that stay shown. */
     this.filter = null;
+    /** The card state (ADR-097): `{title, states}` from `GET /api/board/states`, or null until it is known. */
+    this.states = null;
     /** The board view (ADR-095): "classic" or "grouped". Grouped draws a card with a parent as a row in the accordion of its parent. */
     this.view = "classic";
     /** What the Grouped view makes of the cards now (grouping-model.js `plan`), or null in the classic view. */
@@ -68,6 +71,23 @@ export class Board {
 
     this.alert.onRetry(() => this.load());
     this.element.addEventListener("click", (event) => this.#groupClick(event));
+  }
+
+  /** The values of the card state and the title of the field (ADR-097): `{title, states}` as the server answers. A card draws a chip for its
+   * state only while the state is not the default; a change of the values draws every card again. */
+  setStates(states) {
+    this.states = states;
+    for (const [id, card] of this.cards) this.#renderState(card, this.tasks.get(id));
+  }
+
+  #renderState(card, task) {
+    const chip = card.querySelector(".task-card__state");
+    if (!chip) return;
+    const state = chipState(this.states, task);
+    chip.hidden = !state;
+    chip.textContent = state?.name ?? "";
+    if (state) chip.dataset.tone = state.tone;
+    else delete chip.dataset.tone;
   }
 
   /** The board view: "classic" (every card in its lane) or "grouped" (a card with a parent is a row under its parent; ADR-095). */
@@ -438,6 +458,7 @@ export class Board {
   #renderContent(card, task) {
     this.#renderRun(card, task.id);
     card.querySelector(".task-card__title").textContent = task.title;
+    this.#renderState(card, task);
     applyMarks(card, task.marks);
     const body = card.querySelector(".task-card__body");
 

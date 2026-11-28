@@ -337,6 +337,7 @@ async def load_facts(
         latest = max(active.get(task.id, created), _aware(task.updated_at), created)
         found: dict[str, Any] = {
             "lane": task.status,
+            "state": task.state_id,
             "in_lane": max((now - since).total_seconds(), 0.0),
             "idle": max((now - latest).total_seconds(), 0.0),
             "age": max((now - created).total_seconds(), 0.0),

@@ -49,6 +49,9 @@ class FieldSpec:
     prefix: str | None = None
     #: Units the rule builder offers for a duration (largest first).
     units: tuple[str, ...] = ()
+    #: A choice whose options are the user's own (the values of the card state): the catalog cannot list them, so it only checks that the
+    #: value is a list of texts; the service that saves the rules checks that each one exists.
+    dynamic: bool = False
 
     def to_data(self) -> dict[str, Any]:
         return {
@@ -134,6 +137,14 @@ def _check_generic(schema: RuleSchema, c: Any) -> None:
             f"{spec.key}: the operator {c.op!r} does not fit; use {', '.join(spec.operators)}"
         )
     value = c.value
+    if spec.kind == "choice" and spec.dynamic:
+        if (
+            not isinstance(value, list)
+            or not value
+            or not all(isinstance(v, str) and 1 <= len(v) <= 120 for v in value)
+        ):
+            raise ValueError(f"{spec.key}: name at least one value")
+        return
     if spec.kind == "choice":
         if not isinstance(value, list) or not value:
             raise ValueError(f"{spec.key}: name at least one of {', '.join(spec.options)}")
@@ -369,6 +380,7 @@ _TEXT = ("is", "is_not", "contains")
 #: What a condition over cards may test; the value of a duration is in seconds. A rule over a lane does not need ``lane``.
 CARD_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("lane", "text", ("is", "is_not"), "Lane"),
+    FieldSpec("state", "choice", ("is", "is_not"), "State", dynamic=True),
     FieldSpec("in_lane", "duration", _AT, "Time in the lane", **_CARD_SPAN),
     FieldSpec("idle", "duration", _AT, "Time since the last activity", **_CARD_SPAN),
     FieldSpec("age", "duration", _AT, "Age of the card", **_CARD_SPAN),

@@ -25,6 +25,8 @@ import { FieldRail } from "./field-rail.js";
 import { ArchiveView } from "./archive-view.js";
 import { ArchivedChildren } from "./archived-children.js";
 import { BoardSearch } from "./board-search.js";
+import { listStates } from "./state-api.js";
+import { stateChoices } from "./state-model.js";
 import { t, tn } from "../i18n.js";
 
 const board = new Board({ loadTasks: listTasks, renameLane: (status, title) => laneControls.rename(status, title) });
@@ -101,8 +103,15 @@ const comments = new CommentsTab({
   onChange: () => history.refresh(), // the History tab shows the first words of a comment, read live
 });
 
+/** Show the card state everywhere: the chips of the cards, and the rail's field of the open dialog (ADR-097). */
+function showStates(states) {
+  board.setStates(states);
+  if (artifactDialog.modal.isOpen) artifactDialog.showState();
+}
+
 const artifactDialog = new ArtifactDialog({
   modal: new Modal(document.getElementById("create-task-modal")),
+  states: () => board.states,
   createTask: async (payload) => {
     const task = await createTask(payload);
     board.keepVisible(task.id); // a card the user has just made must not vanish behind the search
@@ -377,6 +386,34 @@ cardNavRoot.querySelector('[data-card-field="parent"]').addEventListener("click"
 artifactDialog.subtitle.addEventListener("click", (event) => {
   if (!board.locked.has(artifactDialog.editing?.id)) pickLane(event.currentTarget, "below", "chips");
 });
+/** Give the card in the dialog another state (ADR-097): optimistic like the parent, put back when the server refuses; a card that is being
+ * created only remembers the choice. */
+async function setCardState(stateId) {
+  const editing = artifactDialog.editing;
+  if (!editing) return artifactDialog.setState(stateId);
+  const task = board.tasks.get(editing.id) ?? editing;
+  if (task.state_id === stateId) return;
+  const previous = task.state_id;
+  artifactDialog.setState(stateId);
+  board.upsert({ ...task, state_id: stateId });
+  try {
+    board.upsert(await updateTask(task.id, { state: stateId }));
+  } catch (error) {
+    if (error.status === 404) return board.remove(task.id);
+    board.upsert({ ...task, state_id: previous });
+    artifactDialog.setState(previous);
+    board.showError(t("tasks.main.state_change_failed", { title: task.title }));
+  }
+}
+cardNavRoot.querySelector('[data-card-field="state"]').addEventListener("click", (event) => {
+  lanePicker.toggle({
+    trigger: event.currentTarget,
+    items: stateChoices(board.states, artifactDialog.currentStateId()),
+    caption: board.states?.title || t("nav.state.label"),
+    placement: "left",
+    onSelect: (value) => setCardState(value),
+  });
+});
 cardNavRoot.querySelector('[data-card-field="lane"]').addEventListener("click", (event) => {
   if (!board.locked.has(artifactDialog.editing?.id)) pickLane(event.currentTarget, "left");
 });
@@ -484,6 +521,7 @@ connectEvents({
   onOpen: () => {
     board.load(); // first connect and every reconnect: resync
     listLanes().then(showLanes).catch(() => {});
+    listStates().then(showStates).catch(() => {});
     listFields().then(showFields).catch(() => {});
     listRuns().then((runs) => processing.setRuns(runs)).catch(() => {});
     history.load(); // missed events are not replayed
@@ -507,6 +545,7 @@ connectEvents({
       processing.remove(data.id);
     }
     else if (type === "board.lanes") showLanes(data.lanes);
+    else if (type === "board.states") showStates(data);
     else if (type === "artifact_fields.changed") {
       showFields(data);
       board.load(); // the first words of a card come from its fields
@@ -547,7 +586,7 @@ async function applyBoardView() {
 board.onOpenRow = (task) => showTask(task); // a row of an accordion opens its card like the card itself
 board.onOpenArchived = (task) => archivedChildren.open(task); // "+N archived" of a card
 
-applyBoardView().then(() => board.load()).then(() => {
+applyBoardView().then(() => listStates().then(showStates).catch(() => {})).then(() => board.load()).then(() => {
   // do not depend on the event stream for the first paint
   const task = wanted && [...board.tasks.values()].find((t) => String(t.number) === wanted.replace(/^#/, ""));
   if (task) showTask(task);

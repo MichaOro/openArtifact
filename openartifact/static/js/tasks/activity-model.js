@@ -73,6 +73,8 @@ export function sentenceOf(entry) {
       return d.lane ? t("tasks.activity.created_in_lane", { lane: d.lane }) : t("tasks.activity.created");
     case "lane":
       return t("tasks.activity.moved", { from: d.from ?? "?", to: d.to ?? "?" });
+    case "state":
+      return d.from ? t("tasks.activity.state_changed", { from: d.from, to: d.to ?? "?" }) : t("tasks.activity.state_set", { to: d.to ?? "?" });
     case "title":
       return d.from ? t("tasks.activity.renamed", { from: quote(d.from), to: quote(d.to ?? "") }) : t("tasks.activity.changed_title");
     case "description":
@@ -205,6 +207,7 @@ const STATUS_MARKERS = {
 const KIND_MARKERS = {
   created: { icon: "plug", tone: "ok" },
   lane: { icon: "columns", tone: "accent" },
+  state: { icon: "flag", tone: "accent" },
   parent: { icon: "parent", tone: "accent" },
   title: { icon: "pencil", tone: "muted" },
   description: { icon: "pencil", tone: "muted" },

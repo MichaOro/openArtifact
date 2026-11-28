@@ -1,4 +1,4 @@
-"""The board: artifacts (``Task``), their lanes, the number counter and the artifact fields every artifact has."""
+"""The board: artifacts (``Task``), their lanes, the values of the card state, the number counter and the artifact fields every artifact has."""
 
 from __future__ import annotations
 
@@ -86,6 +86,14 @@ class Task(Base):
     archived_from_status: Mapped[str | None] = mapped_column(
         String(32), nullable=True, default=None
     )
+    #: The card's state (migration 0070, ADR-097): one of ``card_states``, never the lane (``status`` is the lane's key). Set by the
+    #: application for every card; the column is nullable only because SQLite adds a column with a foreign key that way.
+    state_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("card_states.id"),
+        nullable=True,
+        default=None,
+    )
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(UTC),
@@ -118,6 +126,24 @@ class Lane(Base):
     )
 
 
+class CardState(Base):
+    """A value of the card state (migration 0070, ADR-097): what a card is in, apart from its lane. The values are the user's own and mean
+    nothing to the application (open, closed, MVP, a repository); exactly one is the default, which a new card gets.
+
+    ``name`` is unique ignoring case. ``tone`` is one of the semantic tones of the card rules. The id never changes and survives a rename;
+    rules and cards point at it.
+    """
+
+    __tablename__ = "card_states"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    name: Mapped[str] = mapped_column(String(40, collation="NOCASE"))
+    tone: Mapped[str] = mapped_column(String(16), default="neutral", server_default="neutral")
+    position: Mapped[int] = mapped_column(Integer)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+
+Index("ux_card_states_name", CardState.name, unique=True)
 Index("ux_lanes_title", Lane.title, unique=True)
 Index("ux_lanes_uuid", Lane.uuid, unique=True)
 

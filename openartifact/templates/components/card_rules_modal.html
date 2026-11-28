@@ -4,7 +4,12 @@
    board's rules also have a "Preview now" pass and the log of what the rules deleted. #}
 {% call modal("card-rules-modal", t('dialog.lane_settings'), chip=True, size="wide", reason="the rule builder: rows of conditions") %}
 <form class="task-form" id="card-rules-form" novalidate>
-    <div class="modal__body">
+    {# The board's settings have two areas, the rules and the state (ADR-097); a lane's settings only the rules, and then there is no strip. #}
+    <div class="task-tabs" role="tablist" aria-label="{{ t('cards_rules.areas') }}" data-cr-tabs hidden>
+        <button type="button" class="task-tab" role="tab" id="cr-tab-rules" data-tab="rules" aria-controls="cr-panel-rules" aria-selected="true">{{ t('cards_rules.area_rules') }}</button>
+        <button type="button" class="task-tab" role="tab" id="cr-tab-states" data-tab="states" aria-controls="cr-panel-states" aria-selected="false" data-cr-tab-states>{{ t('nav.state.label') }}</button>
+    </div>
+    <div class="modal__body" role="tabpanel" id="cr-panel-rules" aria-labelledby="cr-tab-rules">
         <div class="rl-view" data-view="list">
             <p class="field__help" data-intro></p>
             <div data-rules></div>
@@ -29,6 +34,7 @@
         <p class="ag-warning" data-delete-warning role="alert" hidden></p>
         <p class="form-error" role="alert" hidden data-form-error></p>
     </div>
+    <div class="modal__body" role="tabpanel" id="cr-panel-states" aria-labelledby="cr-tab-states" data-states hidden></div>
     <footer class="modal__footer">
         <button type="button" class="button button--ghost" data-cancel>{{ t('common.cancel') }}</button>
         <button type="submit" class="button button--primary" data-submit>

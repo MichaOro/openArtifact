@@ -10,6 +10,7 @@ from __future__ import annotations
 READ_TOOLS = (
     "list_pipelines",
     "list_lanes",
+    "list_states",
     "list_artifact_fields",
     "list_artifacts",
     "count_artifacts",
