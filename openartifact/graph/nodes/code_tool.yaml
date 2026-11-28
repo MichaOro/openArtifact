@@ -6,6 +6,7 @@ scopes:
 - action
 addable: true
 tool: true
+config_texts: true
 menu:
   group: Agent tools
   order: 3
