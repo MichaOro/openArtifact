@@ -83,7 +83,7 @@ export class ChildrenOverlay {
       if (token !== this.token || this.parent?.id !== parent.id) return; // a newer answer or another card
       this.archived = tasks;
       this.error.hidden = true;
-      this.#render();
+      this.#render(["archived"]); // the rows on the board are already drawn and stay: they are not drawn again under a hand that reaches for one
     } catch {
       if (token === this.token) this.error.hidden = false;
     }
@@ -97,12 +97,13 @@ export class ChildrenOverlay {
     this.refresh = setTimeout(() => this.load(), 200);
   }
 
-  #render() {
+  /** Draw the blocks (``keys``: only these; the answer of the archive changes the archived block, the page's own children are drawn by the other calls). */
+  #render(keys = ["active", "archived"]) {
     const parent = this.parent;
     if (!parent) return;
     const { active, archived } = overlayBlocks(this.activeChildren(parent), this.archived);
     const drawn = { active, archived };
-    for (const key of ["active", "archived"]) {
+    for (const key of keys) {
       const tasks = drawn[key];
       this.blocks[key].hidden = !tasks;
       this.counts[key].textContent = tasks ? String(tasks.length) : "";
