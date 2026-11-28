@@ -62,7 +62,7 @@ def test_a_board_without_rules_is_manual_and_every_lane_takes_the_default(
 def test_a_rule_is_stored_whole_and_read_back_per_lane(client: TestClient) -> None:
     state = first_state(client)
     target = lanes(client)[0]
-    body = {
+    body: dict[str, Any] = {
         "default": {"mode": "rule", "criteria": [{"key": "title", "direction": "asc"}]},
         "lanes": [
             {
@@ -84,7 +84,7 @@ def test_a_rule_is_stored_whole_and_read_back_per_lane(client: TestClient) -> No
     assert first["criteria"][0]["order"] == [state]
     assert all(lane["mode"] == "default" for lane in lanes(client)[1:])
     # the lane is named by its id too
-    again = put(client, {**body, "lanes": [{**body["lanes"][0], "lane": target["id"]}]})  # type: ignore[dict-item]
+    again = put(client, {**body, "lanes": [{**body["lanes"][0], "lane": target["id"]}]})
     assert again.status_code == 200
 
 

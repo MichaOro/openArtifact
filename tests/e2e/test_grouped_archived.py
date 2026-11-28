@@ -8,7 +8,7 @@ import re
 from collections.abc import Iterator
 
 import pytest
-from playwright.sync_api import expect
+from playwright.sync_api import FloatRect, Locator, expect
 
 from tests.e2e.helpers import Board, eventually
 
@@ -182,8 +182,8 @@ def test_the_accordion_setting_is_greyed_in_the_classic_view_and_decides_the_def
 
 
 def _box(
-    locator,
-):  # the box of an element on the page, waiting until it is drawn and the opening animation of its window is over
+    locator: Locator,
+) -> FloatRect:  # the box of an element on the page, waiting until it is drawn and the opening animation of its window is over
     expect(locator).to_be_visible()
     locator.page.evaluate(
         "Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})))"
@@ -308,7 +308,7 @@ def test_the_rows_of_an_accordion_are_long_rows_and_stay_inside_a_card_with_a_lo
     )
 
 
-def _gaps(card, list_box, row_box) -> tuple[float, float]:
+def _gaps(card: FloatRect, list_box: FloatRect, row_box: FloatRect | None) -> tuple[float, float]:
     """(the gap at the left, the gap at the right) between the card's edge and a box inside it."""
     return (
         list_box["x"] - card["x"],

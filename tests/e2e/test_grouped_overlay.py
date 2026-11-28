@@ -6,9 +6,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
-from playwright.sync_api import expect
+from playwright.sync_api import Locator, expect
 
 from tests.e2e.helpers import Board
 
@@ -26,7 +27,7 @@ def grouped(board: Board) -> Iterator[Board]:
     board.api.put(URL, json={"board_view": "classic", "board_groups_open": "closed"})
 
 
-def _epic(board: Board, live: int, archived: int = 0) -> dict:
+def _epic(board: Board, live: int, archived: int = 0) -> dict[str, Any]:
     """A parent with `live` children on the board (numbered 1..) and `archived` archived ones."""
     parent = board.create("Epic", "in_progress")
     for i in range(live):
@@ -37,7 +38,7 @@ def _epic(board: Board, live: int, archived: int = 0) -> dict:
     return parent
 
 
-def _open_accordion(board: Board):
+def _open_accordion(board: Board) -> Locator:
     board.open()
     card = board.card("Epic")
     card.locator("[data-group-toggle]").click()

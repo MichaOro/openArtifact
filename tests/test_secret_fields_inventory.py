@@ -19,6 +19,7 @@ import pytest
 
 from openartifact.graph.node_types import NODE_TYPES, SettingError
 from openartifact.graph.validators import VALIDATORS
+from openartifact.models import NodeKind
 
 NODES = Path(__file__).resolve().parents[1] / "openartifact" / "graph" / "nodes"
 SUSPECT = re.compile(r"secret|token|password|passwd|api[_-]?key|\bkey\b|credential", re.IGNORECASE)
@@ -95,7 +96,7 @@ def test_every_text_setting_refuses_a_token_shape_and_never_repeats_it(
 
 
 def test_a_reference_is_accepted_where_a_token_is_refused() -> None:
-    http = {s.key: s for s in NODE_TYPES["http"].settings}
+    http = {s.key: s for s in NODE_TYPES[NodeKind.HTTP].settings}
     assert http["headers"].validate("Authorization: Bearer ${secret:API_TOKEN}")
     with pytest.raises(SettingError, match="plain text"):
         http["headers"].validate(f"Authorization: Bearer {GITHUB}")

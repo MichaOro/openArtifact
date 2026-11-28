@@ -66,9 +66,19 @@ class _Gateway:
     async def comments(self, ref: str, newest: int | None = None) -> list[CommentRead]:
         return []
 
-    async def add(self, ref: str, body: str, author: Author) -> CommentRead:
+    async def add(
+        self,
+        ref: str,
+        body: str,
+        author: Author,
+        kind: str = "comment",
+        resume: dict[str, Any] | None = None,
+    ) -> CommentRead:
         self.added.append((ref, body, author))
         return _comment(1, body)
+
+    async def resume_of(self, ref: str, comment_id: str) -> dict[str, Any] | None:
+        raise AssertionError("adding a comment never reads a resume")
 
 
 async def test_the_text_of_add_comment_may_hold_references_and_is_written_to_the_runs_artifact() -> (

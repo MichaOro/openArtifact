@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from playwright.sync_api import expect
+from typing import Any
+
+from playwright.sync_api import Locator, expect
 
 from tests.e2e.helpers import Board
 
 SHOWN = ".popover:not([hidden]) [role=option]:not([hidden])"
 
 
-def _open_picker(board: Board, title: str):
+def _open_picker(board: Board, title: str) -> tuple[Any, Locator]:
     dialog = board.open().open_card(title)
     dialog.rail("parent").click()
     search = dialog.root.locator(".popover:not([hidden]) .popover__search")
