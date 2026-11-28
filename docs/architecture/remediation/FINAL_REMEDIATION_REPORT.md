@@ -6,7 +6,7 @@
 | Basis | `ARCHITECTURE_AUDIT.md` (AUD), `ARCHITECTURE_AUDIT_REVIEW.md` (REV), `ARCHITECTURE_REMEDIATION_MANDATE.md` — local files of the owner at the repository root, kept out of git by the owner (the two audits through `.git/info/exclude`; the mandate untracked and left as it was found) |
 | Start | branch `feat/core-pipeline-functions`, commit `a2f2d72`, clean apart from the untracked mandate |
 | Result | local branch `chore/architecture-remediation`: the remediation commits on `a2f2d72`, final code at `b760e38`, these records after it; pushed with the owner's OK and opened as **PR #9 into `main`** (CI green, §5); merging is the owner's (§7) |
-| Records | [FINDING_REGISTER.md](FINDING_REGISTER.md) (78 findings, M01–M22, R1–R11) · [REMEDIATION_PLAN.md](REMEDIATION_PLAN.md) · [WORK_PACKAGE_TRACKER.md](WORK_PACKAGE_TRACKER.md) (WP-01 – WP-13) |
+| Records | The finding register (78 findings, M01–M22, R1–R11), the plan and the work package tracker (WP-01 – WP-13) were working records; they were removed from the tree on 2026-11-28 and stay in the git history. The decisions that last are in the ADRs and in this report. |
 
 ## 1. What the original audit identified
 
