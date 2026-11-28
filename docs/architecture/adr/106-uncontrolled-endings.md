@@ -4,7 +4,7 @@
 **Date:** 2026-11-28
 **Supersedes:** —
 **Superseded by:** —
-**Amends:** [ADR-094](094-single-process-lock.md) (what the recovery at start records), [ADR-099](099-origin-names-and-rerun.md) (the overlay uses the shared rerun flow), [ADR-091](091-board-search.md) (the filter panel of the Executions page)
+**Amends:** [ADR-094](094-one-process-per-data-directory-lock.md) (what the recovery at start records), [ADR-099](099-origin-names-and-rerun.md) (the overlay uses the shared rerun flow), [ADR-091](091-board-search.md) (the filter panel of the Executions page)
 **Implemented in:** `engine/runner.py` (`recover`, `_fail`, `END_RESTART`, `END_LOST`, `END_CRASH`), `models/runs.py` (`end_cause`, `acknowledged_at`, `acknowledged_by`), `alembic/versions/0076_uncontrolled_endings.py`, `engine/history_query.py` (`end_cause`, `acknowledged`), `engine/schemas.py` (`ExecutionRead`), `tasks/service.py` (`acknowledge_executions`), `api/executions.py`, `api/v1.py`, `api/board_tools.py` (`list_uncontrolled_executions`, `acknowledge_executions`), `static/js/components/uncontrolled-model.js` and `uncontrolled-overlay.js`, `templates/components/uncontrolled_modal.html`, `static/js/executions/filters.js`
 **Affected chapters:** guides [execution history](../../guides/execution-history.md), [API reference](../../guides/api-reference.md), [integration](../../guides/integration.md), [operations](../../guides/operations.md), [UI catalog](../../guides/ui-catalog.md)
 
