@@ -9,9 +9,11 @@ from enum import Enum
 from fastapi import APIRouter, Response, status
 
 from openartifact.api.contract import errors
-from openartifact.api.deps import CommentsDep
-from openartifact.comments.schemas import CommentRead, CommentUpdate, CommentWrite
+from openartifact.api.deps import CommentsDep, ServiceDep
+from openartifact.comments.answer import AnswerRead, answer_question
+from openartifact.comments.schemas import CommentRead, CommentUpdate, CommentWrite, QuestionWrite
 from openartifact.comments.service import author_of
+from openartifact.models import StartedBy
 
 LIST_DESCRIPTION = (
     "The comments of the artifact, oldest first. A comment is plain text; ``author_kind`` is ``user`` (the browser), "
@@ -21,6 +23,14 @@ ADD_DESCRIPTION = (
     "Add a comment (plain text, 1 to 65536 characters, line breaks are kept). It is written under the name of the "
     "managed token that made the request and cannot be changed by the caller; only the administrative token may pass "
     "``author`` (1 to 64 characters), else the author is the channel's name. Publishes ``comment.created``."
+)
+ANSWER_DESCRIPTION = (
+    "Answer a question (a comment of the kind ``question``, written by the Artifact node's *Ask the user*) and carry on: the ``text`` is stored as "
+    "a comment of the kind ``answer`` and a NEW run of the artifact starts at the ``pipeline``, ``stage`` and ``action`` named here (an id, a slug or "
+    "a name; all three are required, there is no default). The artifact keeps its own pipeline, stage, action, lane and position. Nothing is "
+    "stored when the run cannot start: 409 for a run that is on its way (``already being processed``), ``stopped``, ``parallel_limit`` or "
+    "``archived``, 422 for a target that does not fit, 409 ``answered`` for a question that has its answer. Publishes ``comment.created`` and "
+    "``task.questions``."
 )
 
 
@@ -49,6 +59,34 @@ def build_comments_router(prefix: str, channel: str, tags: list[str | Enum]) -> 
     )
     async def add_comment(ref: str, payload: CommentWrite, service: CommentsDep) -> CommentRead:
         return await service.add(ref, payload.body, author_of(channel, payload.author))
+
+    @router.post(
+        "/{ref}/questions/{comment_id}/answer",
+        response_model=AnswerRead,
+        status_code=status.HTTP_201_CREATED,
+        summary="Answer a question to the user and carry on in another pipeline",
+        description=ANSWER_DESCRIPTION,
+        responses=errors(404, 409, 422, 429, write=True, body=True),
+    )
+    async def answer(
+        ref: str,
+        comment_id: str,
+        payload: QuestionWrite,
+        comments: CommentsDep,
+        artifacts: ServiceDep,
+    ) -> AnswerRead:
+        return await answer_question(
+            comments,
+            artifacts,
+            ref,
+            comment_id,
+            payload.text,
+            payload.pipeline,
+            payload.stage,
+            payload.action,
+            author_of(channel, payload.author),
+            StartedBy.USER if channel == "user" else StartedBy.API,
+        )
 
     @router.patch(
         "/{ref}/comments/{comment_id}",

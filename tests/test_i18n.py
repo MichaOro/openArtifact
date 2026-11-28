@@ -189,10 +189,12 @@ def test_node_types_are_described_in_the_language_of_the_request(client: TestCli
     assert op["label"] == "Vorgang" and op["options"] == [
         "Get comments",
         "Add comment",
+        "Ask the user",
     ]  # the stored values stay
     assert op["option_labels"] == {
         "Get comments": "Kommentare lesen",
         "Add comment": "Kommentar hinzufügen",
+        "Ask the user": "Den Benutzer fragen",
     }
     assert (
         german["github"]["label"] == english["github"]["label"]

@@ -248,6 +248,7 @@ POST /api/settings/storage/preview -> StoragePlanRead
 POST /api/settings/storage/shrink -> ShrinkRead
 POST /api/tasks -> TaskRead
 POST /api/tasks/{ref}/comments -> CommentRead
+POST /api/tasks/{ref}/questions/{comment_id}/answer -> AnswerRead
 POST /api/tasks/{task_id}/archive -> TaskRead
 POST /api/tasks/{task_id}/dry-run/check -> DryRunProblems
 POST /api/tasks/{task_id}/run -> RunRead
@@ -261,6 +262,7 @@ POST /api/v1/agents/{ref}/versions/{number}/republish -> PublishResult
 POST /api/v1/artifacts -> TaskRead
 POST /api/v1/artifacts/{ref}/archive -> TaskRead
 POST /api/v1/artifacts/{ref}/comments -> CommentRead
+POST /api/v1/artifacts/{ref}/questions/{comment_id}/answer -> AnswerRead
 POST /api/v1/artifacts/{ref}/run -> RunRead
 POST /api/v1/artifacts/{ref}/run/stop -> RunRead
 POST /api/v1/artifacts/{ref}/unarchive -> TaskRead

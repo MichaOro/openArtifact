@@ -6,6 +6,7 @@
 {% set LANE_FIELDS = [{"name": "title", "label": t('dialog.lane_name'), "kind": "text", "required": True, "maxlength": 40}] %}
 {% from "components/confirm_modal.html" import confirm_modal %}
 {% from "components/modal.html" import modal %}
+{% from "components/manifest_modal.html" import manifest_modal %}
 {% block title %}{{ t('page.board') }} · OpenArtifact{% endblock %}
 {% block page_styles %}<link rel="stylesheet" href="/static/css/task-dialog.css">
 <link rel="stylesheet" href="/static/css/history.css">
@@ -72,6 +73,7 @@
 {{ confirm_modal("delete-task-modal", t('dialog.delete_artifact'), note="data-children-note") }}
 {{ confirm_modal("delete-execution-modal", t('dialog.delete_execution'), note="data-history-note") }}
 {{ confirm_modal("delete-comment-modal", t('dialog.delete_comment')) }}
+{{ manifest_modal("answer-modal", t('dialog.answer_question')) }}
 
 {% call modal("fields-modal", t('dialog.artifact_fields'), size="wide", reason="two panes: the list of fields and the settings of the chosen one") %}
 <form class="task-form at-editor" id="fields-modal-form" novalidate>

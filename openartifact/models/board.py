@@ -224,10 +224,15 @@ class TaskComment(Base):
         author_kind: ``user`` (the browser), ``api``, ``mcp``, ``run`` (a pipeline node) or ``system``.
         author: Who, as a name (at most 64 characters): "You", the name of a managed token, a node's name.
         execution_id: For ``run``: the execution that wrote it (no foreign key: the history may be pruned).
+        kind: ``comment`` (the default), ``question`` (asks the user, ADR-103) or ``answer`` (migration 0074).
+        answers_id: For an ``answer``: the id of the question it answers (no foreign key). A question is open while no answer points at it.
     """
 
     __tablename__ = "task_comments"
-    __table_args__ = (Index("ix_task_comments_task_created", "task_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_task_comments_task_created", "task_id", "created_at"),
+        Index("ix_task_comments_answers_id", "answers_id"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     task_id: Mapped[str] = mapped_column(String(36), ForeignKey("tasks.id", ondelete="CASCADE"))
@@ -235,6 +240,8 @@ class TaskComment(Base):
     author_kind: Mapped[str] = mapped_column(String(16))
     author: Mapped[str] = mapped_column(String(64))
     execution_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    kind: Mapped[str] = mapped_column(String(16), default="comment", server_default="comment")
+    answers_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 

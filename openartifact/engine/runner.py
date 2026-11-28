@@ -439,6 +439,7 @@ class RunEngine:
         inputs: Mapping[str, Any] | None = None,
         version: str | None = None,
         definition_id: str | None = None,
+        retarget: bool = True,
     ) -> RunRead:
         """Start (or restart) the artifact in a pipeline, at a stage and action (default: the first).
 
@@ -451,7 +452,9 @@ class RunEngine:
         ``dry_run`` (ADR-086): a run under real conditions that skips what writes; it leaves the artifact's own target (pipeline, stage,
         action) as it is. ``version`` (``draft`` or ``published``, dry runs only) says which version of the graphs it freezes:
         ``None`` is the published one. ``inputs`` are values for the declared inputs of the entry: the action's when ``action_id`` is
-        given, else the pipeline's own (dry runs only).
+        given, else the pipeline's own (dry runs only). A real start keeps the pipeline, stage and action it was started with on the artifact
+        (``retarget``, the default); ``retarget=False`` leaves the artifact's own target as it is, as a dry run does: the answer to a question
+        (ADR-103) starts a run elsewhere without moving the card.
         """
         if not dry_run and (inputs is not None or version is not None):
             raise ArtifactError(422, "inputs and version are for a dry run")
@@ -461,15 +464,7 @@ class RunEngine:
             raise ArtifactError(422, "version is draft or published")
         # Everything up to the registration of the background task happens for one artifact at a time:
         # the check below runs before the first await, so a second start cannot slip in.
-        if self._stopped:
-            raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
-        if task_id in self._starting or task_id in self._jobs:
-            raise ArtifactError(409, "The artifact is already being processed")
-        self._check_parallel_limit()
-        if len(self._starting) + len(self._jobs) >= self._max_runs:
-            raise ArtifactError(
-                429, f"{self._max_runs} runs are active, the limit; try again later"
-            )
+        self.check_can_start(task_id)
         self._starting.add(task_id)
         try:
             return await self._start(
@@ -482,9 +477,24 @@ class RunEngine:
                 inputs,
                 version,
                 definition_id,
+                retarget,
             )
         finally:
             self._starting.discard(task_id)
+
+    def check_can_start(self, task_id: str) -> None:
+        """Raise what would refuse a start of this artifact right now (the emergency stop, a run that is on its way or running, the parallel
+        limit, the operator's limit); reads memory only and starts nothing. :meth:`start` runs these checks first, so a caller that must not
+        store anything before a start would be refused (the answer to a question, ADR-103) can ask here beforehand."""
+        if self._stopped:
+            raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
+        if task_id in self._starting or task_id in self._jobs:
+            raise ArtifactError(409, "The artifact is already being processed")
+        self._check_parallel_limit()
+        if len(self._starting) + len(self._jobs) >= self._max_runs:
+            raise ArtifactError(
+                429, f"{self._max_runs} runs are active, the limit; try again later"
+            )
 
     def _check_parallel_limit(self) -> None:
         """Refuse a start while as many executions run as the user's limit allows (ADR-100).
@@ -525,6 +535,7 @@ class RunEngine:
         inputs: Mapping[str, Any] | None = None,
         version: str | None = None,
         definition_id: str | None = None,
+        retarget: bool = True,
     ) -> RunRead:
         async with self._session() as session:
             task = await session.get(Task, task_id)
@@ -581,7 +592,7 @@ class RunEngine:
                 previous = {}  # the stage states of a dry run say nothing about what the artifact has passed
             # the artifact keeps what it was started with, so the next start offers the same; a dry run leaves it as it is
             at_action = first_action if entry["kind"] == NodeKind.STAGE else None
-            if not dry_run:
+            if not dry_run and retarget:
                 task.pipeline_id, task.stage_id, task.action_id = (
                     pipeline_id,
                     entry["id"],

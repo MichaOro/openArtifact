@@ -402,7 +402,7 @@ sections:
 | field `options` | The choices of `select`, `choice` and `chips`; `config: {options_from_code: name}` leaves them to the window (`overrides`) |
 
 **2. Pick the widgets.** Built in (`components/form-widgets.js`): `text`, `number`, `textarea`, `select`, `choice` (one of
-a few, as chips), `chips` (several, ticked), `switch`, `readonly`. What needs code is a **custom widget** registered
+a few, as chips), `chips` (several, ticked), `switch`, `readonly`, `markdown-view` (a text shown as Markdown, read only) and `markdown-editor` (the Markdown field of the comment box). What needs code is a **custom widget** registered
 once, in the browser and on the server, so a manifest may name it:
 
 ```js

@@ -6,6 +6,7 @@
  * Content is always set via textContent (never innerHTML). */
 import { applyMarks } from "./card-marks.js";
 import { cardChips } from "./card-chips.js";
+import { waitingCount } from "./question-model.js";
 import { cardPreview, previewSegments } from "./body-model.js";
 import { renderBody } from "./references.js";
 import { AlertBar } from "../components/alert-bar.js";
@@ -18,7 +19,7 @@ import { isScrollable } from "../components/copy-model.js";
 import { IconList } from "../components/icon-list.js";
 import { defineVariant } from "../components/icon-list-model.js";
 import { icon } from "../components/icons.js";
-import { language, t, tn } from "../i18n.js";
+import { language, plural, t, tn } from "../i18n.js";
 
 const LANE_NAME_MAX_LENGTH = 40;
 
@@ -110,7 +111,9 @@ export class Board {
     const list = card.querySelector(".task-card__tags");
     if (!list || !task) return;
     const { shown, more, rest: hidden } = cardChips(task, this.states, this.labels, { locale: language() });
+    const waiting = waitingCount(task); // an open question to the user (ADR-103): its own chip, before the collection
     list.replaceChildren(
+      ...(waiting === null ? [] : [this.#waitingChip(waiting)]),
       ...shown.map((chip) => {
         const item = document.createElement("li");
         item.className = "card-label card-tag";
@@ -129,7 +132,27 @@ export class Board {
       rest.title = hidden.map((chip) => chip.text).join(", ");
       list.append(rest);
     }
-    list.hidden = shown.length === 0;
+    list.hidden = shown.length === 0 && waiting === null;
+  }
+
+  /** The chip of a card with open questions: "waiting for you" in the chip component's own look, with its own tone. */
+  #waitingChip(count) {
+    const chip = document.createElement("li");
+    chip.className = "card-label card-tag";
+    chip.dataset.tone = "yellow";
+    chip.dataset.chipKind = "question";
+    chip.textContent = t("tasks.board.waiting_for_you");
+    chip.title = plural("tasks.board.open_questions", count);
+    return chip;
+  }
+
+  /** The number of open questions of a card changed (`task.questions`, ADR-103): draw its chips again. */
+  setOpenQuestions(id, count) {
+    const task = this.tasks.get(id);
+    if (!task) return;
+    task.open_questions = count;
+    const card = this.cards.get(id);
+    if (card) this.#renderChips(card, task);
   }
 
   /** The board view: "classic" (every card in its lane) or "grouped" (a card with a parent is a row under its parent; ADR-095). */

@@ -1932,5 +1932,18 @@
  "tasks.rerun.started": "{n} started",
  "tasks.rerun.refused": "{n} refused",
  "tasks.rerun.and_more": "and {n} more",
- "tasks.history_row.rerun_subject": "Rerun {subject}"
+ "tasks.history_row.rerun_subject": "Rerun {subject}",
+ "tasks.board.waiting_for_you": "waiting for you",
+ "tasks.board.open_questions.one": "{count} open question to you",
+ "tasks.board.open_questions.other": "{count} open questions to you",
+ "tasks.comments_tab.tag_question": "Question",
+ "tasks.comments_tab.tag_answered": "Question, answered",
+ "tasks.comments_tab.tag_answer": "Answer",
+ "tasks.comments_tab.reply": "Reply",
+ "tasks.comments_tab.reply_to_question_from": "Reply to the question of {author}",
+ "tasks.answer.title": "Answer the question of #{number}",
+ "tasks.answer.submit": "Answer and continue",
+ "tasks.answer.choose": "Choose …",
+ "tasks.answer.pipelines_could_not_be_loaded": "The pipelines could not be loaded.",
+ "dialog.answer_question": "Answer a question"
 }

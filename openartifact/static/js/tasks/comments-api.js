@@ -14,3 +14,8 @@ export const updateComment = (taskId, id, body) =>
   request(`${base(taskId)}/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ body }) });
 
 export const deleteComment = (taskId, id) => request(`${base(taskId)}/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+/** Answers a question to the user (ADR-103): `{text, pipeline, stage, action}`; resolves to `{comment, run}`. Nothing is stored when the run cannot
+ * start (a 409 or 422 with the reason). */
+export const answerQuestion = (taskId, questionId, answer) =>
+  request(`/api/tasks/${encodeURIComponent(taskId)}/questions/${encodeURIComponent(questionId)}/answer`, { method: "POST", body: JSON.stringify(answer) });

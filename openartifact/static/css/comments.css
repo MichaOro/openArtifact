@@ -13,6 +13,12 @@
 .comment__edited { font-style: italic; }
 .comment__run { font-size: 0.75rem; }
 .comment__more { margin-left: auto; }
+/* A question to the user and its answer (ADR-103): a small tag after the author, a quiet accent on the border, and the reply button before the menu. */
+.comment__tag { font-size: 0.6875rem; padding: 0 var(--space-2); border-radius: var(--radius-pill); border: 1px solid var(--color-accent); color: var(--color-accent); }
+.comment[data-comment-kind="question"] { border-left: 3px solid var(--color-accent); }
+.comment[data-comment-kind="answer"] { border-left: 3px solid var(--glass-border-hover); }
+.comment__reply:not([hidden]) { margin-left: auto; }
+.comment__reply:not([hidden]) + .comment__more { margin-left: 0; }
 .comment__body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .comment__edit { display: flex; flex-direction: column; gap: var(--space-2); }
 .comment__edit-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }

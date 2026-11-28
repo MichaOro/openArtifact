@@ -11,6 +11,7 @@ import { MarkdownBar } from "../components/markdown-bar.js";
 import { renderMarkdown } from "../components/markdown.js";
 import { addComment, deleteComment, listComments, updateComment } from "./comments-api.js";
 import { canSend, countText, inOrder, isEdited, kindOf, runLink, withComment } from "./comment-format.js";
+import { canReply, tagOf, withAnswered } from "./question-model.js";
 import { collapseComments, isHiddenComment, COLLAPSED } from "./activity-model.js";
 import { formatTime } from "./history-format.js";
 import { plural, t } from "../i18n.js";
@@ -28,8 +29,10 @@ export class CommentsTab {
    * @param {import("../components/confirm-dialog.js").ConfirmDialog} options.confirm
    * @param {() => void} [options.onChange] the comments shown changed (the History tab reads their text live)
    */
-  constructor({ root, badge, confirm, onChange = () => {} }) {
+  constructor({ root, badge, confirm, onChange = () => {}, onReply = () => {} }) {
     this.onChange = onChange;
+    this.onReply = onReply; // the reply button of an open question (ADR-103): the page opens the answer window
+    this.readOnly = false; // the card is archived: nothing can be answered
     this.root = root;
     this.badge = badge;
     this.confirm = confirm;
@@ -70,6 +73,8 @@ export class CommentsTab {
       }
     });
     this.list.addEventListener("click", (event) => {
+      const reply = event.target.closest("[data-comment-reply]");
+      if (reply) return this.onReply(this.comments.find((c) => c.id === reply.closest(".comment").dataset.id), this.taskId);
       const more = event.target.closest("[data-comment-more]");
       if (more) this.#openMenu(more, this.comments.find((c) => c.id === more.closest(".comment").dataset.id));
     });
@@ -85,6 +90,7 @@ export class CommentsTab {
     const same = task.id === this.taskId;
     this.taskId = task.id;
     this.number = task.number;
+    this.readOnly = Boolean(task.archived_at);
     if (!same) {
       this.comments = [];
       this.expanded = false;
@@ -130,7 +136,9 @@ export class CommentsTab {
   handleEvent(type, data) {
     if (!this.taskId || data.task_id !== this.taskId) return;
     if (type === "comment.deleted") {
+      const removed = this.comments.find((c) => c.id === data.id);
       this.comments = this.comments.filter((c) => c.id !== data.id);
+      if (removed?.kind === "answer") this.load(); // its question is open again: ask the server which one
       if (this.editingId === data.id) this.editingId = null;
       this.#render();
       this.announce(t("tasks.comments_tab.comment_was_deleted"));
@@ -138,7 +146,7 @@ export class CommentsTab {
     }
     const atEnd = this.#atEnd();
     const changed = this.comments.some((c) => c.id === data.id);
-    this.comments = withComment(this.comments, data);
+    this.comments = withAnswered(withComment(this.comments, data), data); // an answer answers its question in the list at once
     if (this.editingId === data.id) return this.#render({ keep: true }); // what is typed stays
     this.#render({ scroll: atEnd && !changed });
     if (!changed) this.announce(t("tasks.comments_tab.new_comment_from_author", { author: data.author }));
@@ -239,6 +247,17 @@ export class CommentsTab {
     time.dateTime = comment.created_at;
     time.title = comment.created_at;
     row.querySelector("[data-comment-edited]").hidden = !isEdited(comment);
+    // a question to the user and its answer (ADR-103): a small tag, a quiet look, and for an open question the reply button
+    const tag = tagOf(comment);
+    row.dataset.commentKind = comment.kind ?? "comment";
+    const tagEl = row.querySelector("[data-comment-tag]");
+    tagEl.hidden = tag === null;
+    tagEl.textContent = tag === null ? "" : t(`tasks.comments_tab.tag_${tag}`);
+    const replyButton = row.querySelector("[data-comment-reply]");
+    replyButton.hidden = !canReply(comment, { readOnly: this.readOnly });
+    replyButton.replaceChildren(icon("rerun"));
+    replyButton.title = t("tasks.comments_tab.reply");
+    replyButton.setAttribute("aria-label", t("tasks.comments_tab.reply_to_question_from", { author: comment.author }));
     const href = runLink(comment, this.number);
     const link = row.querySelector("[data-comment-run]");
     link.hidden = href === null;

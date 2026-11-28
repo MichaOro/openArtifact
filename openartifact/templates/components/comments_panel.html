@@ -29,9 +29,11 @@
         <div class="comment__head">
             <span data-comment-avatar></span>
             <span class="comment__author" data-comment-author></span>
+            <span class="comment__tag" data-comment-tag hidden></span>
             <time class="comment__time" data-comment-time></time>
             <span class="comment__edited" data-comment-edited hidden>{{ t('comments.edited') }}</span>
             <a class="comment__run" data-comment-run hidden>{{ t('comments.open_the_execution') }}</a>
+            <button type="button" class="icon-button icon-button--sm comment__reply" data-comment-reply hidden></button>
             <button type="button" class="icon-button icon-button--sm comment__more" aria-haspopup="menu" aria-expanded="false" data-comment-more></button>
         </div>
         <div class="comment__body" data-comment-body></div>

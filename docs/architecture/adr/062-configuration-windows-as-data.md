@@ -28,7 +28,7 @@ that a third party can describe a window without writing layout code.
   free `config`). `columns: 2` and `width: <rem>` say how many columns a wide window has and how wide the form is. No code
   in a manifest.
 - **A widget is chosen by name** from a registry in the browser (`form-widgets.js`): the built-in `text`, `number`,
-  `textarea`, `select`, `choice` (one of a few as chips), `chips` (several, ticked), `switch`, `readonly`; the
+  `textarea`, `select`, `choice` (one of a few as chips), `chips` (several, ticked), `switch`, `readonly`, and later `markdown-view`, `markdown-editor` (ADR-103); the
   application registers more for what needs code (the guard form: `rule-tree`, `escalation-steps`, `action-picker`, in
   `guards/widgets.js`). A third party registers one with `registerWidget(name, factory)` and `register_widget(name)` on the
   server so a manifest may name it; a test checks that every widget a shipped manifest names exists in the browser.

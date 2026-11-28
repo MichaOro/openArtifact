@@ -13,6 +13,7 @@ import { CardDragController } from "./dnd.js";
 import { ProcessingPanel } from "./processing.js";
 import { connectEvents } from "./events.js";
 import { CommentsTab } from "./comments-tab.js";
+import { AnswerWindow } from "./answer-window.js";
 import { HistoryTab } from "./history-tab.js";
 import { FormDialog } from "../components/form-dialog.js";
 import { LaneControls, listLanes, reorderLanes } from "./lanes.js";
@@ -104,6 +105,16 @@ const comments = new CommentsTab({
   badge: document.querySelector("[data-comments-count]"),
   confirm: new ConfirmDialog(new Modal(document.getElementById("delete-comment-modal"))),
   onChange: () => history.refresh(), // the History tab shows the first words of a comment, read live
+  onReply: (question) => {
+    if (!question || !artifactDialog.editing) return;
+    answerWindow.open(artifactDialog.editing, question); // an open question: the answer window (ADR-103)
+  },
+});
+
+/** The window that answers a question to the user and carries on in another pipeline (ADR-103): the answer shows up as a comment (the event), the new run as an execution. */
+const answerWindow = new AnswerWindow({
+  modal: new Modal(document.getElementById("answer-modal")),
+  confirm: (options) => deleteDialog.open(options), // the question before the window's layout is reset (the shared confirm dialog)
 });
 
 /** The labels the user defined (ADR-098): kept on the board for the dialog, the rail's field and the open picker follow. */
@@ -598,6 +609,7 @@ connectEvents({
       processing.remove(data.id);
     }
     else if (type === "board.lanes") showLanes(data.lanes);
+    else if (type === "task.questions") board.setOpenQuestions(data.task_id, data.open_questions); // the "waiting for you" chip follows (ADR-103)
     else if (type === "board.states") showStates(data);
     else if (type === "board.labels") showLabelList(data);
     else if (type === "artifact_fields.changed") {

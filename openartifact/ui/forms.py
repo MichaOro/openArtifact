@@ -37,6 +37,8 @@ BUILT_IN_WIDGETS: tuple[str, ...] = (
     "chips",
     "switch",
     "readonly",
+    "markdown-view",
+    "markdown-editor",
 )
 #: Widgets the application registers in the browser for what the built-in ones cannot be (a rule tree, rows of steps, a
 #: picker of an action). A third party adds one with :func:`register_widget`.

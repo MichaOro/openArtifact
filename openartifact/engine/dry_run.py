@@ -37,6 +37,8 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
     kind = node.get("kind")
     if kind == NodeKind.ARTIFACT:
         text = view.render(str(config.get("text") or ""))
+        if config.get("operation") == "Ask the user":
+            return f"asked the user this question on the artifact: {_short(text)}"
         return f"added this comment to the artifact: {_short(text)}"
     if kind == NodeKind.HTTP:
         method = str(config.get("method") or "GET")

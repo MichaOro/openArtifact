@@ -2,7 +2,9 @@
 
 "Get comments" turns the newest comments into a readable transcript (the node output, at most the node's own limits) and
 into ``data.comments`` (``author``, ``kind``, ``body``, ``at``); "Add comment" writes one under the node's name, marked as
-written by a run, with the execution it came from. The artifact is never a setting: a node cannot reach another card.
+written by a run, with the execution it came from. "Ask the user" writes the same, as a comment of the kind ``question`` (ADR-103): nothing waits,
+the run goes on as wired, and the question stays open on the card until someone answers it. The artifact is never a setting: a node cannot reach
+another card.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from openartifact.exceptions import ArtifactError
 
 GET = "Get comments"
 ADD = "Add comment"
+ASK = "Ask the user"
 CUT_MARK = "…[cut]"
 #: The transcript stays under the node's output limit (4 KiB) with room for the cut mark.
 TRANSCRIPT_BYTES = NODE_OUTPUT_LIMIT_BYTES - 96
@@ -27,7 +30,7 @@ class CommentsGateway(Protocol):
 
     async def comments(self, ref: str, newest: int | None = None) -> list[CommentRead]: ...
 
-    async def add(self, ref: str, body: str, author: Any) -> CommentRead: ...
+    async def add(self, ref: str, body: str, author: Any, kind: str = "comment") -> CommentRead: ...
 
 
 def _cut(text: str, limit: int) -> str:
@@ -38,12 +41,16 @@ def _at(comment: CommentRead) -> str:
     return comment.created_at.strftime("%Y-%m-%d %H:%M")
 
 
+def _who(comment: CommentRead) -> str:
+    """``author (author kind)``; a question or an answer says so too (ADR-103): ``You (user, answer)``."""
+    extra = f", {comment.kind}" if comment.kind != "comment" else ""
+    return f"{comment.author} ({comment.author_kind}{extra})"
+
+
 def comment_blocks(comments: list[CommentRead]) -> str:
     """All the comments, oldest first, one block each: ``<author> (<kind>), <date time>: <text>`` (an agent's input
     of the part Comments, ADR-064); no limit of its own, the caller refuses a text that is too large."""
-    return "\n\n".join(
-        f"{c.author} ({c.author_kind}), {_at(c)}: {c.body.strip()}" for c in comments
-    )
+    return "\n\n".join(f"{_who(c)}, {_at(c)}: {c.body.strip()}" for c in comments)
 
 
 def transcript(
@@ -58,7 +65,7 @@ def transcript(
     used = 0
     for comment in reversed(comments):
         body = _cut(comment.body.strip(), max_chars)
-        block = f"[{_at(comment)}] {comment.author} ({comment.author_kind}):\n{body}"
+        block = f"[{_at(comment)}] {_who(comment)}:\n{body}"
         size = len(block) + 2
         if blocks and (used + size > max_total or len((block).encode()) + used > TRANSCRIPT_BYTES):
             break
@@ -70,6 +77,7 @@ def transcript(
                 {
                     "author": comment.author,
                     "kind": comment.author_kind,
+                    "type": comment.kind,
                     "body": body,
                     "at": comment.created_at.isoformat(),
                 },
@@ -97,16 +105,24 @@ async def run_artifact(
         return failed("Comments are not available here")
     operation = str(config.get("operation") or GET)
     try:
-        if operation == ADD:
+        if operation in (ADD, ASK):
+            asking = operation == ASK
+            what = "question" if asking else "comment"
             text = view.render(str(config.get("text") or "")).strip("\r\n")
             if not text.strip():
-                return failed("The comment is empty")
+                return failed(f"The {what} is empty")
             if len(text) > BODY_MAX_LENGTH:
-                return failed(f"The comment is too long (at most {BODY_MAX_LENGTH} characters)")
-            made = await gateway.add(
-                view.task_id, text, author_factory("run", node_name, view.execution_id)
+                return failed(f"The {what} is too long (at most {BODY_MAX_LENGTH} characters)")
+            author = author_factory("run", node_name, view.execution_id)
+            if asking:
+                made = await gateway.add(view.task_id, text, author, kind="question")
+            else:
+                made = await gateway.add(view.task_id, text, author)
+            return NodeResult(
+                "pass",
+                output=f"{what.capitalize()} added as {node_name}",
+                data={"id": made.id},
             )
-            return NodeResult("pass", output=f"Comment added as {node_name}", data={"id": made.id})
         if operation != GET:
             return failed(f"Unknown operation: {operation[:60]}")
         limit = int(config.get("limit") or 20)
