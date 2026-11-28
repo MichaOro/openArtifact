@@ -6,7 +6,8 @@
    was opened from the board). `subtitle`: a chip under the title. It is a button so it can open a menu (task dialog: lane
    switch); it deliberately has no icon or caret. `chip`: the same chip as plain text (lane settings).
    A dialog is sized by its content (modal.css). `size` declares an exception, always with its `reason`:
-   "wide" (may grow further: columns, rule builders), "full" (the whole window), "artifact" (form column and rail).
+   "wide" (may grow further: columns, rule builders), "full" (the whole window), "artifact" (form column and rail),
+   "reader" (one long text in the shape of the artifact dialog, up to the screen edge).
    The list of declared exceptions is held by tests/e2e/test_dialog_sizes.py. #}
 {% macro modal(id, title, subtitle=False, chip=False, size=None, reason=None, origin=False) -%}
 <dialog class="modal" id="{{ id }}" aria-labelledby="{{ id }}-title"{% if size %} data-dialog-size="{{ size }}" data-dialog-reason="{{ reason }}"{% endif %}>

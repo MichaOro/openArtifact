@@ -16,6 +16,11 @@
   background: color-mix(in srgb, var(--color-background) 52%, transparent);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
+  /* The proportions of a card-shaped window, held once for every dialog that takes the artifact dialog's shape (the artifact dialog and the reader):
+     width = clamp(base, ratio * height, max) */
+  --dialog-base-w: 34.75rem;
+  --dialog-max-w: 800px;
+  --dialog-ratio: 0.62;
 }
 .modal::backdrop { background: transparent; }
 .modal[open] { display: flex; animation: modal-overlay-in 180ms ease-out; }
@@ -47,7 +52,8 @@ html:has(.modal[open]) { overflow: hidden; }
 /* The declared exceptions (one mechanism, listed in docs/guides/ui-catalog.md; tests/e2e/test_dialog_sizes.py holds the list):
    wide  = still sized by its content, but may grow further (columns, rule builders, tables);
    full  = up to the whole window;
-   artifact = the artifact dialog: a form column and a rail, sized once from its content height. */
+   artifact = the artifact dialog: a form column and a rail, sized once from its content height;
+   reader = the window of one long text (the expand control of a copy button, ADR-096): the artifact dialog's shape up to the screen edge. */
 .modal[data-dialog-size="wide"] .modal__panel { --dialog-cap-w: 64rem; }
 .modal[data-dialog-size="full"] .modal__panel { --dialog-cap-w: 100vw; }
 /* (:where keeps the weight of the plain panel, so .modal__panel--fit below still wins where it must) */
@@ -58,9 +64,6 @@ html:has(.modal[open]) { overflow: hidden; }
   --rail-w: var(--rail-w-collapsed);
   /* the base width of the artifact dialog (form column plus the collapsed rail) and what a saved artifact
      may grow to: width = clamp(base, ratio * height, max) */
-  --dialog-base-w: 34.75rem;
-  --dialog-max-w: 800px;
-  --dialog-ratio: 0.62;
   --form-w: min(calc(var(--dialog-base-w) - var(--rail-w-collapsed)), calc(100vw - 2 * var(--space-4) - var(--rail-w-open)));
   width: calc(var(--form-w) + var(--rail-w));
   min-width: 0;
@@ -71,6 +74,17 @@ html:has(.modal[open]) { overflow: hidden; }
   --free: calc(100vw - 2 * var(--space-4) - var(--form-w) - var(--rail-w-collapsed));
   translate: min(calc(var(--grow) / 2), max(calc((var(--free) - var(--grow)) / 2), 0rem)) 0;
   transition: --rail-w 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* reader = one long text (components/reader.js, ADR-096): the shape of the artifact dialog, stretched up to the screen edge; the width follows from the height as
+   for a saved artifact. The body scrolls, header and footer stay. */
+.modal[data-dialog-size="reader"] .modal__panel {
+  --reader-h: calc(100dvh - 2 * var(--space-4));
+  display: flex;
+  flex-direction: column;
+  height: var(--reader-h);
+  min-width: 0;
+  width: min(clamp(var(--dialog-base-w), calc(var(--reader-h) * var(--dialog-ratio)), var(--dialog-max-w)), var(--dialog-room));
+  max-width: none;
 }
 /* Inside a dialog a control keeps a usable width, so a dialog with one select is compact but not a sliver. */
 .modal__panel .field__control { min-width: 16rem; max-width: 100%; }
