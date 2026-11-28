@@ -24,6 +24,9 @@ not suggestions, and a change that breaks one is sent back.
    The natural width of a wrapping row is the sum of its items, so parts that stand one under the other are a column,
    and prose in a window wraps at a readable measure (ADR-059 add. 9). The right edge of every window header is one row
    (`modal__tools`): a way back is added with `addBackButton` and stands directly left of the close button.
+   The field that is the main content of a window sized by its height (the text of a card) declares `fill: true` in the form's
+   field list and takes all the height the window leaves, its Markdown bar right below it; no other field grows with the window
+   (ADR-059 add. 10).
 3. **A window that saves carries its name in its title** (rule 6 below), and its configuration is described as data where
    a description exists (node kinds, ADR-054), so that one renderer lays it out.
    **Every window and every overlay that asks for something is a form manifest** ([ADR-065](../architecture/adr/065-every-window-is-a-form-manifest.md)):
