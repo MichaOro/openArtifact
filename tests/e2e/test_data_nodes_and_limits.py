@@ -77,6 +77,8 @@ def test_run_limits_are_shown_changed_and_refused_outside_their_bounds(
     assert (limits["max_steps"], limits["time_limit_minutes"]) == (250, 15)
     steps.fill("5")
     save.click()
-    expect(page.locator("[data-form-error]")).to_be_visible()
+    # this form's error line: since the report of uncontrolled endings (card #177, ADR-106, 9c6591e) every page carries the hidden confirm window
+    # of its overlay, which has a `[data-form-error]` line of its own; the other tests of the suite name their window or form the same way
+    expect(page.locator("[data-run-limits] [data-form-error]")).to_be_visible()
     eventually(lambda: api.get("/api/settings/run-limits").json()["max_steps"], 250)
     api.put("/api/settings/run-limits", json={"max_steps": 1000, "time_limit_minutes": 0})

@@ -9,11 +9,9 @@ import httpx
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.conftest import api, base_url, browser_context_args
 from tests.e2e.helpers import eventually
 from tests.helpers import connect, node, post
 
-__all__ = ["api", "base_url", "browser_context_args"]  # the fixtures of the e2e suite, used by name
 pytestmark = pytest.mark.e2e
 
 #: Where each tool sits relative to the agent at (480, 260): the owner's case is the tool above it.

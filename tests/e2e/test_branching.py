@@ -261,8 +261,9 @@ def test_typing_a_reference_suggests_and_the_keyboard_accepts(
     expect(listbox.get_by_role("option", name="exit_code")).to_have_count(0)
     # choosing a node shows what is behind it
     url.press_sequentially("(Decide).")
-    # the If node's own result: the 5 fields it had plus the 3 of the result core every node leaves (success, attempts, duration_ms: ADR-072)
-    expect(_options(page)).to_have_count(4 + 1 + 3)
+    # the If node's own result: the 5 fields it had plus the 4 of the result core every node leaves (success, attempts, duration_ms: ADR-072, and
+    # error_kind: ADR-112 'is offered in the list of references', card #188)
+    expect(_options(page)).to_have_count(4 + 1 + 4)
     url.fill("https://example.org/${(Fetch")
     expect(_options(page)).to_have_count(1)
     url.press("Enter")
