@@ -205,6 +205,9 @@ def api(base_url: str) -> Iterator[httpx.Client]:
                 "max_parallel_executions": None,
             },
         ).raise_for_status()  # a test may have switched the view (ADR-095) or set the limit (ADR-100)
+        client.put(
+            "/api/board/sort", json={"default": {"mode": "manual", "criteria": []}, "lanes": []}
+        ).raise_for_status()  # the sort rules (ADR-107): no lane is sorted
         _reset_lanes(client)
         _reset_states(client)
         _reset_labels(client)

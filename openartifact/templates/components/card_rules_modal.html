@@ -4,11 +4,12 @@
    board's rules also have a "Preview now" pass and the log of what the rules deleted. #}
 {% call modal("card-rules-modal", t('dialog.lane_settings'), chip=True, size="wide", reason="the rule builder: rows of conditions") %}
 <form class="task-form" id="card-rules-form" novalidate>
-    {# The board's settings have three areas, the rules, the state (ADR-097) and the labels (ADR-098); a lane's settings only the rules, and then there is no strip. #}
+    {# The board's settings have four areas, the rules, the state (ADR-097), the labels (ADR-098) and the sorting (ADR-107); a lane's settings only the rules, and then there is no strip. #}
     <div class="task-tabs" role="tablist" aria-label="{{ t('cards_rules.areas') }}" data-cr-tabs hidden>
         <button type="button" class="task-tab" role="tab" id="cr-tab-rules" data-tab="rules" aria-controls="cr-panel-rules" aria-selected="true">{{ t('cards_rules.area_rules') }}</button>
         <button type="button" class="task-tab" role="tab" id="cr-tab-states" data-tab="states" aria-controls="cr-panel-states" aria-selected="false" data-cr-tab-states>{{ t('nav.state.label') }}</button>
         <button type="button" class="task-tab" role="tab" id="cr-tab-labels" data-tab="labels" aria-controls="cr-panel-labels" aria-selected="false" data-cr-tab-labels>{{ t('nav.labels.label') }}</button>
+        <button type="button" class="task-tab" role="tab" id="cr-tab-sorting" data-tab="sorting" aria-controls="cr-panel-sorting" aria-selected="false" data-cr-tab-sorting>{{ t('cards_rules.area_sorting') }}</button>
     </div>
     <div class="modal__body" role="tabpanel" id="cr-panel-rules" aria-labelledby="cr-tab-rules">
         <div class="rl-view" data-view="list">
@@ -37,6 +38,7 @@
     </div>
     <div class="modal__body" role="tabpanel" id="cr-panel-states" aria-labelledby="cr-tab-states" data-states hidden></div>
     <div class="modal__body" role="tabpanel" id="cr-panel-labels" aria-labelledby="cr-tab-labels" data-labels hidden></div>
+    <div class="modal__body" role="tabpanel" id="cr-panel-sorting" aria-labelledby="cr-tab-sorting" data-sorting hidden></div>
     <footer class="modal__footer">
         <button type="button" class="button button--ghost" data-cancel>{{ t('common.cancel') }}</button>
         <button type="submit" class="button button--primary" data-submit>

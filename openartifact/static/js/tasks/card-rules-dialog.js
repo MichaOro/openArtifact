@@ -18,6 +18,8 @@ import { marksOfRule } from "./card-marks.js";
 import { sampleCard } from "./card-sample.js";
 import { StatesPane } from "./states-pane.js";
 import { LabelsPane } from "./labels-pane.js";
+import { SortPane } from "./sort-pane.js";
+import { listSort } from "./sort-api.js";
 import { listLabels } from "./label-api.js";
 import { ruleOptions as labelOptions } from "./label-model.js";
 import { listStates } from "./state-api.js";
@@ -61,6 +63,8 @@ export class CardRulesDialog extends ActionDialog {
     // the third area, the labels (ADR-098), is changed on the spot like the state
     this.labels = null;
     this.labelsPane = new LabelsPane(this.root.querySelector("[data-labels]"), { onChanged: (labels) => this.#labelsChanged(labels) });
+    // the fourth area, the sorting of the lanes (ADR-107), is changed on the spot as well
+    this.sortPane = new SortPane(this.root.querySelector("[data-sorting]"));
     this.list = null;
     this.editor = null;
     this.root.querySelector("[data-done]").addEventListener("click", () => this.#showList());
@@ -112,10 +116,11 @@ export class CardRulesDialog extends ActionDialog {
     this.#showList(false);
     this.modal.open();
     try {
-      const [server, stored, states, labels] = await Promise.all([request(urls(scope).schema), request(urls(scope).rules), listStates(), listLabels()]);
+      const [server, stored, states, labels, sort] = await Promise.all([request(urls(scope).schema), request(urls(scope).rules), listStates(), listLabels(), lane ? null : listSort()]);
       this.schema = buildSchema(server, { lanes, scope: scope.kind, states, labels });
       this.#statesChanged(states, { fromServer: true });
       this.#labelsChanged(labels, { fromServer: true });
+      if (sort) this.sortPane.load(sort);
       this.#mount();
       this.list.load(stored.rules);
       this.#changed();
@@ -125,9 +130,9 @@ export class CardRulesDialog extends ActionDialog {
     }
   }
 
-  /** The area shown: "rules" (with Save) or "states" or "labels" (changed on the spot: the button says Close and Save is gone). */
+  /** The area shown: "rules" (with Save) or "states", "labels" or "sorting" (changed on the spot: the button says Close and Save is gone). */
   #area(name) {
-    const onTheSpot = name === "states" || name === "labels";
+    const onTheSpot = name === "states" || name === "labels" || name === "sorting";
     this.submitButton.hidden = onTheSpot;
     this.cancelButton.textContent = onTheSpot ? t("common.close") : this.cancelText;
   }
@@ -135,6 +140,7 @@ export class CardRulesDialog extends ActionDialog {
   /** The labels changed (here, or in the answer of the first load): the choices of the rule builder follow. */
   #labelsChanged(labels, { fromServer = false } = {}) {
     this.labels = labels;
+    this.sortPane.setDefinitions({ states: this.states, labels });
     if (fromServer) this.labelsPane.load(labels);
     const field = this.schema?.fields.find((f) => f.key === "label");
     if (field) field.options = labelOptions(labels);
@@ -143,6 +149,7 @@ export class CardRulesDialog extends ActionDialog {
   /** The state's values or title changed (here, or in the answer of the first load): the tab and the choices of the rule builder follow. */
   #statesChanged(states, { fromServer = false } = {}) {
     this.states = states;
+    this.sortPane.setDefinitions({ states, labels: this.labels });
     this.stateTab.textContent = titleOf(states, t("nav.state.label"));
     if (fromServer) this.statesPane.load(states);
     const field = this.schema?.fields.find((f) => f.key === "state");
