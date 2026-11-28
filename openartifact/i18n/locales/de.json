@@ -2013,6 +2013,8 @@
  "components.copy_button.copy": "Kopieren",
  "components.copy_button.copied": "Kopiert",
  "components.copy_button.not_possible": "Kopieren ist hier nicht möglich",
+ "components.copy_button.expand": "Vergrößern",
+ "components.reader.title": "Gesamter Text",
  "agents.page.search": "Agents durchsuchen",
  "agents.page.published": "Veröffentlicht",
  "agents.page.draft": "Entwurf",

@@ -105,6 +105,7 @@ relevant, nothing replaces it). **Relations** are written on both sides.
 | [093](093-kinds-of-connection-are-data.md) | One pipeline for every connection: the kinds of connection (flow, a tool's attachment, later ones) are rows of a table; the tool connection gets the bar and the three line styles; a test keeps kind checks out of the common code |
 | [094](094-one-process-per-data-directory-lock.md) | One process per data directory: an exclusive `flock` on `openartifact.lock`, taken before recovery and held for the app's life; a second process is refused at start, a file system without locks only warns | Accepted | 2026-11-27 | amends ADR-020 |
 | [095](095-grouped-board-view.md) | The board has a Grouped view (personal setting *Board view*): a card with a parent and no children of its own is a row in the accordion of its parent, every card keeps its lane, the classic view puts all back | Accepted | 2026-11-28 | amends ADR-011, ADR-091 |
+| [096](096-expand-a-long-text-in-the-reader.md) | A text that scrolls can be opened whole in the reader window, next to the copy button: the artifact dialog's shape up to the screen edge, a copy button and no expand control inside | Accepted | 2026-11-28 | adds to the copy button; one more dialog size (ADR-059) |
 
 ## Notes
 

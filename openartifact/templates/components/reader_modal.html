@@ -1,0 +1,9 @@
+{% from "components/modal.html" import modal %}
+{# The reader (ADR-096; behaviour in static/js/components/reader.js): the whole text of a block that scrolls in its room, in one window the shape
+   of the artifact dialog. One per page, filled when the expand control of a copy button is used. #}
+{% call modal("reader-modal", t('components.reader.title'), size="reader", reason="shows one long text as large as the window allows, in the proportions of the artifact dialog (ADR-096)") %}
+<div class="modal__body reader__body" data-reader-body></div>
+<footer class="modal__footer">
+    <button type="button" class="button button--ghost" data-modal-close>{{ t('common.close') }}</button>
+</footer>
+{% endcall %}

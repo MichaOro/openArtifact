@@ -1325,6 +1325,8 @@
  "components.copy_button.copy": "Copy",
  "components.copy_button.copied": "Copied",
  "components.copy_button.not_possible": "Copying is not possible here",
+ "components.copy_button.expand": "Expand",
+ "components.reader.title": "Full text",
  "agents.page.search": "Search agents",
  "agents.page.published": "Published",
  "agents.page.draft": "Draft",

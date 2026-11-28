@@ -367,6 +367,10 @@ One component copies a long text whole (`components/copy-button.js`); a block th
   permission) it shows "Copying is not possible here" for a moment instead of failing silently.
 - **One writer:** `copyText` is the only code that writes to the clipboard: the text "Copy" buttons of a long text (`clamped-text.js`), of the run context and of the token window use it too.
 - **Not in a header:** step headers and status rows have none; the button belongs to a text block.
+- **The expand control (ADR-096):** next to the copy button (copy first, then expand), only while the text has a scrollbar in its room, and it comes and goes with the content and the size. It opens
+  the whole text in the **reader** (`components/reader.js`, one `#reader-modal` per page): a window in the shape of the artifact dialog up to the screen edge (the dialog size `reader`, whose
+  proportions are the ones of the artifact dialog, held once in `modal.css`), scrolling inside. The reader has the copy button and **no** expand control. A field is shown as its value, any other
+  block as a copy of itself (a rendered body stays rendered). `attachCopy` offers it by default; `attachCopy(block, getText, { expand: false })` does not.
 
 **The line from a tool to its agent** (`attachmentPath` in `editor/geometry.js`, the same for every tool kind, in the editor and on the flow page): a tool below its agent keeps the short curve from the top of the tool up to the agent's *Tools* port; a tool above or beside it goes round, above both cards, past both on the nearer side and up to the port from underneath. A line never runs through a card (ADR-079, addendum 1). Its line style is the one of the connection: the bar that shows when a connection is hovered or selected has the same buttons on every connection, a flow edge or a tool's attachment: the pencil with *Curved*, *Straight* and *Elbow*, and the bin (ADR-093).
 

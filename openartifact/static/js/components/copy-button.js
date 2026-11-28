@@ -7,11 +7,13 @@
  *   attachCopy(textarea, () => textarea.value, { always: true });   // a field: the current value
  *
  * The block is put into a `.copy-host` whose first child is a `.copy-bar` of no height with the button at its right end; the bar is sticky, so the button stays in
- * view at the block's top right however the block or the page around it scrolls; the block gets right padding (`.has-copy`) so the button never covers text. The button hides itself when the text
- * is too short (copy-model.js `shouldOffer`: more than one line or 80 characters or more); changes follow the block (a field's input, a block's
+ * view at the block's top right however the block or the page around it scrolls; the block gets right padding (`.has-copy`) so the button never covers text. Next to it, while the text
+ * has a scrollbar in its room, stands the expand control (ADR-096): it opens the whole text in the reader window (reader.js); the reader itself has none (`expand: false`).
+ * The button hides itself when the text is too short (copy-model.js `shouldOffer`: more than one line or 80 characters or more); changes follow the block (a field's input, a block's
  * text). The look is css/components.css `.copy-host`. */
 import { icon } from "./icons.js";
-import { blockText, shouldOffer } from "./copy-model.js";
+import { blockText, isScrollable, runsPast, shouldExpand, shouldOffer } from "./copy-model.js";
+import { hasReader, openReader } from "./reader.js";
 import { t } from "../i18n.js";
 
 const TICK_MS = 1500;
@@ -41,12 +43,35 @@ export async function copyText(text) {
   return done;
 }
 
+/** The nearest box around `node` that scrolls up and down, not the page and not a window's own overlay (those are not the room of a text). */
+export function scrollParentOf(node) {
+  for (let el = node.parentElement; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+    if (el.classList.contains("modal")) return null;
+    const overflow = window.getComputedStyle(el).overflowY;
+    if (overflow === "auto" || overflow === "scroll") return el;
+  }
+  return null;
+}
+
+/** Whether the text of `block` has a scrollbar in its room: the block scrolls itself, or the box around it scrolls and cuts the block off (a block above the
+ * fold of a box that scrolls for other reasons is whole). The place of the block in the box does not depend on how far the box has scrolled. */
+export function textScrolls(block) {
+  if (isScrollable(block.scrollHeight, block.clientHeight)) return true;
+  const parent = scrollParentOf(block);
+  if (!parent || !isScrollable(parent.scrollHeight, parent.clientHeight)) return false;
+  const room = parent.getBoundingClientRect();
+  const box = block.getBoundingClientRect();
+  const top = box.top - room.top - parent.clientTop + parent.scrollTop;
+  return runsPast(top, box.height, parent.clientHeight);
+}
+
 export class CopyButton {
   /**
-   * @param {{getText: () => string, label?: string, always?: boolean, minLength?: number}} options
-   *   `getText`: the full text, asked when the button is used and when its visibility is decided
+   * @param {{getText: () => string, label?: string, always?: boolean, minLength?: number, expand?: boolean}} options
+   *   `getText`: the full text, asked when the button is used and when its visibility is decided; `expand`: offer the expand control while the text
+   *   scrolls (no here, yes in `attachCopy`)
    */
-  constructor({ getText, label = t("components.copy_button.copy"), always = false, minLength = undefined } = {}) {
+  constructor({ getText, label = t("components.copy_button.copy"), always = false, minLength = undefined, expand = false } = {}) {
     this.getText = getText;
     this.label = label;
     this.options = { always, minLength };
@@ -60,6 +85,19 @@ export class CopyButton {
     this.status.setAttribute("role", "status");
     this.status.setAttribute("aria-live", "polite");
     this.element.addEventListener("click", () => this.copy());
+    this.expandAllowed = expand;
+    /** The expand control (null where the button does not offer it): hidden until the text scrolls. */
+    this.expander = null;
+    if (expand) {
+      this.expander = document.createElement("button");
+      this.expander.type = "button";
+      this.expander.className = "icon-button icon-button--quiet icon-button--xs copy-expand"; // not `copy-button`: that class names the copy button alone
+      this.expander.append(icon("expand"));
+      this.expander.title = t("components.copy_button.expand");
+      this.expander.setAttribute("aria-label", t("components.copy_button.expand"));
+      this.expander.hidden = true;
+      this.expander.addEventListener("click", () => this.expandText());
+    }
     this.timer = 0;
     this.host = null;
     this.block = null;
@@ -77,8 +115,24 @@ export class CopyButton {
     this.element.hidden = !show;
     this.host?.classList.toggle("copy-host--on", show);
     this.block?.classList.toggle("has-copy", show);
+    this.#syncExpand(show);
     this.#syncGutter();
     return show;
+  }
+
+  /** Show the expand control while the copy button is there and the text has a scrollbar in its room (the block's own, or that of the box that scrolls around it). */
+  #syncExpand(copyShown) {
+    if (!this.expander) return;
+    const scrolls = Boolean(this.block) && hasReader() && textScrolls(this.block);
+    const show = shouldExpand({ copyShown, scrolls, expand: this.expandAllowed });
+    this.expander.hidden = !show;
+    this.block?.classList.toggle("has-expand", show);
+  }
+
+  /** Open the whole text in the reader window. */
+  expandText() {
+    if (!this.block) return false;
+    return openReader({ source: this.block, text: this.getText, attachCopy });
   }
 
   /** Keep the button left of the block's own scrollbar: the bar sits on the host, over the block's right edge, which is where a classic vertical
@@ -125,10 +179,10 @@ export class CopyButton {
  * Give a block a copy button. The block is wrapped in a `.copy-host` (in place when it is in the page already; a block that has no parent yet is
  * wrapped too, and the host, `button.host`, is what the caller then appends).
  * @param {HTMLElement} block @param {() => string} [getText] default: the value of a field, else the text content
- * @param {{always?: boolean, minLength?: number, label?: string}} [options] @returns {CopyButton}
+ * @param {{always?: boolean, minLength?: number, label?: string, expand?: boolean}} [options] `expand: false` for the reader window itself @returns {CopyButton}
  */
 export function attachCopy(block, getText = () => blockText(block), options = {}) {
-  const button = new CopyButton({ getText, ...options });
+  const button = new CopyButton({ getText, expand: true, ...options });
   let host = block.parentElement?.classList.contains("copy-host") ? block.parentElement : null;
   if (!host) {
     host = document.createElement("div");
@@ -139,6 +193,7 @@ export function attachCopy(block, getText = () => blockText(block), options = {}
   const bar = document.createElement("div"); // a row of no height at the top of the host: it sticks while a long block scrolls past, in whatever scrolls
   bar.className = "copy-bar";
   bar.append(button.status, button.element);
+  if (button.expander) bar.append(button.expander); // after the copy button: a fixed order, no gap while it is hidden
   host.prepend(bar);
   button.host = host;
   button.block = block;
@@ -148,7 +203,12 @@ export function attachCopy(block, getText = () => blockText(block), options = {}
   } else {
     new MutationObserver(() => button.refresh()).observe(block, { childList: true, characterData: true, subtree: true });
   }
-  if (typeof ResizeObserver === "function") new ResizeObserver(() => button.refresh()).observe(block); // a scrollbar comes and goes with the block's size
+  if (typeof ResizeObserver === "function") {
+    const resize = new ResizeObserver(() => button.refresh()); // a scrollbar comes and goes with the block's size and with the size of the box that scrolls around it
+    resize.observe(block);
+    const around = button.expander ? scrollParentOf(block) : null;
+    if (around) resize.observe(around);
+  }
   button.refresh();
   return button;
 }

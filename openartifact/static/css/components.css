@@ -963,6 +963,15 @@ button.nav-link { width: 100%; border: 0; background: transparent; font: inherit
 .copy-bar > .copy-button[data-state="copied"] { color: var(--color-success, var(--color-accent)); }
 .has-copy { padding-right: 2rem; }
 textarea.has-copy, input.has-copy { padding-right: 2.25rem; }
+/* The expand control next to the copy button (ADR-096): the same quiet icon button, there only while the text has a scrollbar in its room; the block makes room for
+   the second button while it is shown. The reader window (css/modal.css `data-dialog-size="reader"`) holds the whole text and scrolls inside. */
+.copy-bar > .copy-expand { margin-top: 0.25rem; flex: none; background: color-mix(in srgb, var(--color-background) 70%, transparent); }
+.copy-bar > .copy-expand[hidden] { display: none; }
+.has-copy.has-expand { padding-right: 3.5rem; }
+textarea.has-copy.has-expand, input.has-copy.has-expand { padding-right: 4.25rem; }
+.reader__body { flex: 1; min-height: 0; overflow: auto; }
+.reader__body .reader__content { max-height: none; height: auto; overflow: visible; resize: none; margin: 0; }
+.reader__body pre.reader__content--text { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .copy-button__status:not(.visually-hidden) { margin-top: 0.3rem; padding: 0.1rem 0.4rem; border-radius: var(--radius-sm); font-size: 0.75rem; background: var(--color-glass-card, var(--color-background)); border: 1px solid var(--glass-border); color: var(--color-danger); white-space: nowrap; }
 
 /* The checkbox of lists (class "check"): a rounded square, filled in the accent colour with a tick when checked, with a
