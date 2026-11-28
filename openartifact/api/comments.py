@@ -6,13 +6,15 @@ from __future__ import annotations
 
 from enum import Enum
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Request, Response, status
 
 from openartifact.api.contract import errors
 from openartifact.api.deps import CommentsDep, ServiceDep
 from openartifact.comments.answer import AnswerRead, answer_question
+from openartifact.comments.origin import NOT_ANSWERABLE_BY_TOOL, made_by_tool
 from openartifact.comments.schemas import CommentRead, CommentUpdate, CommentWrite, QuestionWrite
 from openartifact.comments.service import author_of
+from openartifact.exceptions import ArtifactError
 from openartifact.models import StartedBy
 
 LIST_DESCRIPTION = (
@@ -32,7 +34,10 @@ ANSWER_DESCRIPTION = (
     "``archived``, 422 for a target that does not fit, 409 ``answered`` for a question that has its answer. Publishes ``comment.created`` and "
     "``task.questions``. A question of the Artifact node's *Ask yes or no* (``approval: true``) is answered with ``decision`` (``approve`` or ``reject``) "
     "and an optional ``text`` instead: ``pipeline``, ``stage`` and ``action`` must not be sent (422); the new run goes on in the pipeline that asked, after the "
-    "node, with its answer ``true`` or ``false``; 409 ``resume_gone`` when the published pipeline no longer has that node."
+    "node, with its answer ``true`` or ``false``; 409 ``resume_gone`` when the published pipeline no longer has that node. A guard's question "
+    "(consequence *Ask the user*, ADR-110) is a yes/no question too: ``approve`` starts a new run that goes on after the last completed node (or with the "
+    "next action or stage), ``reject`` stores the answer and starts nothing (``run`` is ``null``). A question is never answered by a tool of an agent: a "
+    "request that the engine made for an agent's HTTP or MCP tool carries a marker and is refused with 403 ``not_answerable_by_tool``."
 )
 
 
@@ -68,15 +73,18 @@ def build_comments_router(prefix: str, channel: str, tags: list[str | Enum]) -> 
         status_code=status.HTTP_201_CREATED,
         summary="Answer a question to the user and carry on in another pipeline",
         description=ANSWER_DESCRIPTION,
-        responses=errors(404, 409, 422, 429, write=True, body=True),
+        responses=errors(403, 404, 409, 422, 429, write=True, body=True),
     )
     async def answer(
         ref: str,
         comment_id: str,
         payload: QuestionWrite,
+        request: Request,
         comments: CommentsDep,
         artifacts: ServiceDep,
     ) -> AnswerRead:
+        if made_by_tool(request.headers):  # an agent's tool never answers for the person (ADR-110)
+            raise ArtifactError(403, NOT_ANSWERABLE_BY_TOOL, "not_answerable_by_tool")
         return await answer_question(
             comments,
             artifacts,

@@ -208,7 +208,6 @@ def test_a_definition_is_created_attached_switched_off_detached_and_only_then_de
     ("change", "reason"),
     [
         ({"consequence": "notify"}, "needs notifications (MVP 25, card #93)"),
-        ({"consequence": "handover"}, "needs handover (MVP 27, card #95)"),
         ({"scope_types": ["guard"]}, "no guards on guards"),
         ({"scope_types": []}, "at least 1 item"),
         ({"name": "   "}, "a guard needs a name"),

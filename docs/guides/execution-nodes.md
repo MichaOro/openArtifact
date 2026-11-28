@@ -525,7 +525,7 @@ The operation *Ask yes or no* writes a question that is answered with **Approve*
 
 - **The run ends at the node.** The question is a comment of the kind `question` (with `approval: true`); the run ends as an ordinary finished run right after that step (note *Waiting for the
   answer to the question asked by "…"*). Nothing after the node runs in it. No run is suspended and no slot is held.
-- **The answer** (the reply button, `POST …/questions/{id}/answer` with `{decision: approve | reject, text?}`, MCP `answer_question`) starts a **new run** of the same pipeline at the action that
+- **The answer** (the reply button, `POST …/questions/{id}/answer` with `{decision: approve | reject, text?}`, no MCP tool: a question is answered by the person, a user's API call or an HTTP Request node, not by a tool of an agent, ADR-110) starts a **new run** of the same pipeline at the action that
   asked, in the **published** version, and goes on from the node's **On Pass** connection. The node's output is `true` or `false`; `data.approved` is a boolean and `data.text` the note. A following
   *If* decides what a rejection means, e.g. `${node.ASK.output}` equals `true`. There is no second connection.
 - **The earlier nodes are not run again.** What later nodes refer to (`${node.NAME…}`, `${(Name)…}`, `${node:ID…}`, `${var.name}`) is kept in the question and put back into the new run's context, marked

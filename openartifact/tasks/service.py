@@ -667,8 +667,8 @@ class ArtifactService:
         self,
         ref: str,
         pipeline_id: str,
-        stage_id: str,
-        action_id: str,
+        stage_id: str | None,
+        action_id: str | None,
         resume: Mapping[str, Any] | None = None,
     ) -> None:
         """Raise what would refuse a real start of this artifact there, before anything is stored (ADR-103): an archived card, the emergency
