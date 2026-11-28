@@ -261,8 +261,10 @@ def test_an_agent_changes_an_artifact(api: TestClient) -> None:
     assert api.get("/api/v1/artifacts/1").json()["status"] == "done"
 
     empty = _tool(api, "update_artifact", artifact="1")
-    assert empty["isError"] and "Give a title, a body, a lane, a state, labels or fields" in _text(
-        empty
+    # the hint names what can be changed (pinned since ADR-108, parent, pipeline and archive since ADR-111)
+    assert empty["isError"] and (
+        "Give a title, a body, a lane, a state, labels, pinned, fields, a parent, a pipeline or archive"
+        in _text(empty)
     )
     bad_lane = _tool(api, "update_artifact", artifact="1", lane="sideways")
     assert bad_lane["isError"] and "Lanes: Backlog, In Progress, Done" in _text(bad_lane)

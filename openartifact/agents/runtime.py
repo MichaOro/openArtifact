@@ -82,6 +82,12 @@ def _settings(frozen: Mapping[str, Any]) -> dict[str, Any]:
 
 
 NO_AGENT = "This execution has no agent for the node"
+#: What the prompt of an agent gets, and only then, when its run started because the user answered the yes/no question it asked in an
+#: earlier run (ADR-111). The answer itself is on the card: the agent reads it with its board tools.
+ANSWERED_ADDENDUM = (
+    "In an earlier run you asked a question, and the user has answered it. Read the answer (approved or rejected, and any text) with "
+    "list_comments or list_open_questions before you go on; do not ask again about the same thing."
+)
 
 
 async def run_node(
@@ -158,6 +164,10 @@ async def run_node(
         return refuse(str(error))
     if not detail["user_prompt"].strip():
         return refuse("The user prompt is empty")
+    if node.get(
+        "resumed_question"
+    ):  # this run started because the user answered the agent's question (ADR-111): only then
+        detail["user_prompt"] = f"{detail['user_prompt']}\n\n{ANSWERED_ADDENDUM}"
     messages.append({"role": "user", "content": detail["user_prompt"]})
     if (
         provider.get("kind") != ProviderKind.OPENROUTER

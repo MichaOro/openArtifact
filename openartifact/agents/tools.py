@@ -257,6 +257,8 @@ class ToolContext:
     handovers: Any = None
     #: The run is a dry run (ADR-086): the tools that change something are not run.
     dry_run: bool = False
+    #: The name of the agent node the tools belong to: the actor of what its board tools change (ADR-111).
+    agent_name: str | None = None
 
 
 #: Builders of tools that run here (HTTP Request Tool, Code Tool), by kind: see ``agents/local_tools.py``.
@@ -339,7 +341,13 @@ async def open_toolbox(
                 from openartifact.agents.board_toolbox import board_tools
 
                 gateway = getattr(context.limits, "board", None)
-                board = gateway() if callable(gateway) else None
+                board = (
+                    gateway(
+                        run=getattr(context.view, "execution_id", None), agent=context.agent_name
+                    )
+                    if callable(gateway)
+                    else None
+                )
                 if board is None:
                     raise ToolboxError(f"Tool {label}: the board tools are not available here")
                 found, found_notes = board_tools(

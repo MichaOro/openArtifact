@@ -499,12 +499,19 @@ Then link an action of a pipeline to it (`PATCH /api/pipelines/$P/nodes/$ACTION`
 
 ## Artifact node
 
-Reads or writes the comments of **the artifact this run belongs to** (never another one; there is no setting for a target). The
-label "Artifact" is the manifest's; it sits in the *Data* group of the "+" menu.
+Works on the artifacts of the board itself. **Resource** *Comment*: reads or writes the comments of **the artifact this run belongs to**
+(comments are never another card's). **Resource** *Artifact* ([ADR-111](../architecture/adr/111-artifact-node-changes-cards.md)): creates a card, updates or
+archives this card or another one, deletes this card; see [Changing cards](#changing-cards-adr-110) below. A node saved before ADR-111 has no
+resource and is a Comment node. The label "Artifact" is the manifest's; it sits in the *Data* group of the "+" menu.
 
 | Setting | Meaning | Default |
 |---------|---------|---------|
-| Operation | `Get comments`, `Add comment`, `Ask the user` or `Ask yes or no` | Get comments |
+| Resource | `Comment` or `Artifact` | Comment |
+| Operation | Comment: `Get comments`, `Add comment`, `Ask the user` or `Ask yes or no`; Artifact: `Create`, `Update`, `Archive`, `Delete` | Get comments |
+| Artifact | Update and Archive: `This artifact` or `Another artifact` | This artifact |
+| Card number | Another artifact: its number, e.g. `42` or `${node.NAME.data.number}` | empty |
+| Changes | Create and Update: the list of changes (*Add change*) | empty |
+| Allow deleting | Delete: off, the node fails and nothing is deleted | off |
 | Newest comments | Get: how many of the newest comments (1 to 100) | 20 |
 | Characters per comment | Get: a longer one is cut with `…[cut]` (20 to 4000) | 800 |
 | Characters in total | Get: the transcript is at most this long (100 to 4000); older comments are left out first | 3500 |
@@ -534,6 +541,28 @@ The operation *Ask yes or no* writes a question that is answered with **Approve*
 - **Where it works:** in the pipeline that was started, not in one it calls (the node fails with that message). A pipeline whose published version no longer has the node refuses the answer (`409 resume_gone`)
   and the question stays open. The card keeps its placement, lane and position.
 - **Dry run:** skipped like every write (*would have asked the user this yes or no question*); a node that needs its answer asks for mock data, which can supply `approved`.
+
+### Changing cards ([ADR-111](../architecture/adr/111-artifact-node-changes-cards.md))
+
+- **Update** applies its **Changes** to the card in one go: *Set title*, *Set text*, *Move to lane*, *Set state*, *Add label*, *Remove
+  label*, *Set parent*, *Remove parent*, *Set pipeline* / *Set stage* / *Set action* (where the card starts next time; the run goes on
+  where it is), *Set field* (a field's name and its value; empty clears it), *Pin*, *Unpin*, *Archive*. Every value may hold
+  `${node...}`, `${var...}`, `${card...}`; names are those of the board (a lane, a state, a label, a pipeline by name; a parent by number).
+  Everything is checked first and done in one transaction: one value that does not fit fails the node and changes nothing. A lane with
+  rules (ADR-109) gives the card its state and labels as on any move. The history names the node, linked to its execution.
+- **This card or another one.** The card of the run is locked for everybody else while the run works on it; the run itself may change
+  it. **Another artifact** (by number, also one a node before made) can be updated and archived, never deleted; one another run works on
+  refuses.
+- **Create** makes a card from the same list (*Set title* is needed; what only an existing card can take is refused) at the top of its
+  lane and answers `data.number`, `data.title` and `data.url`. A retry of the node in the same run makes no second card; a new run does.
+- **Archive** and **Delete** of the run's own card are done when the run ends. Delete needs *Allow deleting*; after it, every other
+  operation of the run on its card fails with *deleted*. There is no bin.
+- **Dry run:** skipped, *would have changed the artifact of this run: set state Ready; add label bug*.
+- **The same over MCP and the API:** `update_artifact` (parent, pipeline, `labels_add`, `labels_remove`, `archive`), `PATCH
+  /api/v1/artifacts/{ref}`; a create takes `Idempotency-Key` (API) or `request_key` (MCP). An agent with the OpenArtifact MCP Tool and
+  *Allow writes* may change the card of its own run, and may ask the user **one** yes/no question per run with `ask_yes_no`; the answer
+  starts a new run of the agent whose prompt says that it asked, and it reads the answer with `list_comments`.
+
 ## Build Context node
 
 Builds **one package of text** for an agent from the card and what is around it, so the agent gets a small, fitting amount instead of

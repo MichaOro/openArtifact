@@ -30,7 +30,7 @@ from openartifact.credentials.refs import (
     parse_name_lines,
 )
 from openartifact.credentials.store import SecretResolveError
-from openartifact.engine.artifact_runner import CommentsGateway, run_artifact
+from openartifact.engine.artifact_runner import ArtifactsGateway, CommentsGateway, run_artifact
 from openartifact.engine.branching import evaluate_if, evaluate_switch
 from openartifact.engine.code_runner import CodeLimits, run_code
 from openartifact.engine.context import RunView
@@ -90,7 +90,10 @@ class Limits:
     publish: Callable[[str, dict[str, Any]], object] | None = None
     #: The board tools an agent's OpenArtifact MCP Tool node calls (``api/board_tools.py``, ADR-079): gives the tools when a run
     #: needs them (the services do not exist yet when the engine is made); ``None``: such a node fails before its first request.
-    board: Callable[[], object] | None = None
+    board: Callable[..., object] | None = None
+    #: The artifacts as the Artifact node changes them (``tasks/node_gateway.py``, ADR-111): gives the gateway when a node needs it
+    #: (the artifact service comes after the engine); ``None``: the node's artifact operations fail.
+    artifacts: Callable[[], ArtifactsGateway] | None = None
 
     @classmethod
     def from_settings(
@@ -101,7 +104,8 @@ class Limits:
         credential_settings: Callable[[str], Awaitable[dict[str, str]]] | None = None,
         publish: Callable[[str, dict[str, Any]], object] | None = None,
         cards: CardsGateway | None = None,
-        board: Callable[[], object] | None = None,
+        board: Callable[..., object] | None = None,
+        artifacts: Callable[[], ArtifactsGateway] | None = None,
     ) -> Limits:
         return cls(
             settings.code_nodes_enabled,
@@ -126,6 +130,7 @@ class Limits:
             },
             publish=publish,
             board=board,
+            artifacts=artifacts,
         )
 
 
@@ -335,13 +340,16 @@ async def _github(node: dict[str, Any], limits: Limits, view: RunView | None = N
 async def _artifact(
     node: dict[str, Any], limits: Limits, view: RunView | None = None
 ) -> NodeResult:
-    """Read or write the comments of the run's own artifact (``engine/artifact_runner.py``, ADR-055); no secret."""
+    """Read or write the comments of the run's own artifact (ADR-055), or create, change, archive or delete an artifact (ADR-111)
+    (``engine/artifact_runner.py``); no secret."""
     return await run_artifact(
         node["config"],
         node_name=str(node["name"]),
         view=view or RunView(),
         gateway=limits.comments,
         author_factory=Author,
+        artifacts=limits.artifacts() if limits.artifacts else None,
+        node_id=str(node.get("id") or ""),
     )
 
 
@@ -423,6 +431,7 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
             view=run_view,
             handovers=handovers,
             dry_run=run_view.dry_run,
+            agent_name=str(node.get("name") or "") or None,
         )
         result = await run_agent_node(
             node,

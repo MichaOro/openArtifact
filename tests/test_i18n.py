@@ -186,24 +186,39 @@ def test_node_types_are_described_in_the_language_of_the_request(client: TestCli
         german["artifact"]["menu"]["group_index"] == english["artifact"]["menu"]["group_index"]
     )  # the order is kept
     op = next(s for s in german["artifact"]["settings"] if s["key"] == "operation")
+    # the operations of the resource Artifact came with ADR-111; the stored values stay English
     assert op["label"] == "Vorgang" and op["options"] == [
         "Get comments",
         "Add comment",
         "Ask the user",
         "Ask yes or no",
-    ]  # the stored values stay
+        "Create artifact",
+        "Update artifact",
+        "Archive artifact",
+        "Delete artifact",
+    ]
     assert op["option_labels"] == {
         "Get comments": "Kommentare lesen",
         "Add comment": "Kommentar hinzufügen",
         "Ask the user": "Den Benutzer fragen",
         "Ask yes or no": "Ja oder Nein fragen",
+        "Create artifact": "Anlegen",
+        "Update artifact": "Ändern",
+        "Archive artifact": "Archivieren",
+        "Delete artifact": "Löschen",
     }
     assert (
         german["github"]["label"] == english["github"]["label"]
     )  # no override: the manifest's text
-    assert "option_labels" not in next(
-        s for s in english["artifact"]["settings"] if s["key"] == "operation"
-    )
+    # English shows the manifest's own short labels, nothing more
+    assert next(s for s in english["artifact"]["settings"] if s["key"] == "operation")[
+        "option_labels"
+    ] == {
+        "Create artifact": "Create",
+        "Update artifact": "Update",
+        "Archive artifact": "Archive",
+        "Delete artifact": "Delete",
+    }
 
 
 def test_english_node_descriptions_are_returned_untouched() -> None:

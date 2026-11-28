@@ -139,13 +139,30 @@ def build(
     action_id: str,
     definition_id: str,
     node: Mapping[str, Any],
+    rerun: bool = False,
 ) -> dict[str, Any]:
     """The block for a question asked by ``node`` now: where, and the results of the earlier nodes (and variables) that later nodes refer to.
+
+    ``rerun`` (an agent asked through its board tools, ADR-111): the answer runs the asking node itself again instead of going on after it, so
+    the references of the node itself are carried too.
 
     A node that did not run in this run has nothing to carry (a later node that needs it fails as in any run). :class:`ResumeError` when the block would be
     larger than :data:`TOTAL_MAX_BYTES`.
     """
     ids, names = references_needed(snapshot, definition_id, node["id"])
+    if rerun:  # what the asking node reads itself is needed too when it runs again
+        index = NodeIndex.of_snapshot(snapshot)
+        for text in _strings(node.get("config") or {}):
+            for _, ref, _problem in references_in(text):
+                if ref is None:
+                    continue
+                if ref.kind == "var":
+                    names.add(ref.name)
+                elif ref.kind == "node":
+                    if ref.node_id:
+                        ids.add(ref.node_id)
+                    else:
+                        ids.update(found.node_id for found in index.by_key.get(ref.name, []))
     references: dict[str, Any] = {}
     for node_id in sorted(ids):
         entry = context.entry_of(node_id)
@@ -159,6 +176,7 @@ def build(
         "definition_id": definition_id,
         "node_id": node["id"],
         "node_name": node["name"],
+        **({"rerun": True} if rerun else {}),
         "references": references,
         "vars": {name: context.vars[name] for name in sorted(names) if name in context.vars},
     }

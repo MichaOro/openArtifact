@@ -17,9 +17,19 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact.engine.artifact_runner import (
+    ARCHIVE,
+    ARTIFACT_OPERATIONS,
+    CREATE,
+    DELETE,
+    rendered_changes,
+    target_of,
+)
 from openartifact.engine.chain import pipeline_chain
 from openartifact.engine.context import ContextError, RunView, check_url_placement
 from openartifact.engine.results import NodeResult, failed
+from openartifact.exceptions import ArtifactError
+from openartifact.graph import artifact_changes
 from openartifact.graph.publishing import graph_for_run
 from openartifact.models import Graph, GraphKind, NodeKind
 
@@ -36,6 +46,9 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
     config = node.get("config") or {}
     kind = node.get("kind")
     if kind == NodeKind.ARTIFACT:
+        operation = str(config.get("operation") or "")
+        if operation in ARTIFACT_OPERATIONS:
+            return _artifact_would_have(operation, config, view)
         text = view.render(str(config.get("text") or ""))
         if config.get("operation") == "Ask the user":
             return f"asked the user this question on the artifact: {_short(text)}"
@@ -75,6 +88,41 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
         lines = len([line for line in code.splitlines() if line.strip()])
         return f"run the {config.get('language') or 'sh'} script of {lines} line(s)"
     return f"run the node '{node.get('name') or node.get('label') or kind}'"
+
+
+def _artifact_would_have(operation: str, config: dict[str, Any], view: RunView) -> str:
+    """What an artifact operation of the Artifact node would have done (ADR-111), its values worked out; a list that could not be done
+    fails the step like the real run (the board itself is not asked: nothing is looked up or changed)."""
+    if operation == DELETE:
+        if not config.get("allow_delete"):
+            raise ContextError(
+                "Deleting is off: switch on Allow deleting to delete the card of this run"
+            )
+        return "deleted the artifact of this run when the run ends"
+    try:
+        where = target_of(config, view)
+    except ArtifactError as error:
+        raise ContextError(error.message) from None
+    card = f"artifact #{where}" if where else "the artifact of this run"
+    if operation == ARCHIVE:
+        return f"archived {card}"
+    try:
+        changes = rendered_changes(config, view)
+    except ValueError as error:
+        raise ContextError(str(error)) from None
+    if problem := artifact_changes.run_problem(changes, creating=operation == CREATE):
+        raise ContextError(problem)
+    said = "; ".join(_change_words(row) for row in changes)
+    if operation == CREATE:
+        return f"created an artifact: {_short(said)}"
+    return f"changed {card}: {_short(said)}"
+
+
+def _change_words(row: dict[str, str]) -> str:
+    label = artifact_changes.CHANGES[row["change"]].label.lower()
+    if "field" in row:
+        return f"{label} {row['field']} = {row.get('value', '')}"
+    return f"{label} {row['value']}" if row.get("value") else label
 
 
 async def placements_of_action(session: AsyncSession, definition_id: str) -> list[dict[str, str]]:

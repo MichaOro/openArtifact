@@ -78,7 +78,15 @@ from openartifact.models import (
     Task,
     TaskLabel,
 )
-from openartifact.tasks import card_rules, card_sweeper, lane_entry, sorting, states, technical
+from openartifact.tasks import (
+    card_rules,
+    card_sweeper,
+    idempotency,
+    lane_entry,
+    sorting,
+    states,
+    technical,
+)
 from openartifact.tasks import labels as label_rules
 from openartifact.tasks import lanes as lane_rules
 from openartifact.tasks.card_rules import Rule
@@ -95,6 +103,8 @@ from openartifact.tasks.schemas import (
 )
 
 LANE_GONE = "The lane no longer exists."
+#: The run that works on the card asked to delete it at its end (ADR-111): nothing else may be done to it any more.
+DELETED_AT_END = "The artifact is deleted: it goes when the run ends"
 LOCKED_FIELDS = {
     "status",
     "before_id",
@@ -172,6 +182,9 @@ class ArtifactService:
         self._session = session
         self._bus = bus
         self._engine = engine
+        engine.on_run_end = (
+            self._end_of_run
+        )  # what a run asked to be done to its own card at its end (ADR-111)
 
     # ── reading ───────────────────────────────────────────────────────
 
@@ -972,13 +985,25 @@ class ArtifactService:
     # ── changing ──────────────────────────────────────────────────────
 
     async def create(
-        self, data: TaskCreate, created_by: CreatedBy = CreatedBy.USER, actor: Author = SYSTEM
+        self,
+        data: TaskCreate,
+        created_by: CreatedBy = CreatedBy.USER,
+        actor: Author = SYSTEM,
+        key: str | None = None,
     ) -> TaskRead:
         """Create an artifact: lane, optional parent, optional pipeline with its first stage and action.
 
-        ``actor`` is who asked (it goes into the activity, ADR-058).
+        ``actor`` is who asked (it goes into the activity, ADR-058). ``key`` is the request's idempotency key, with where it came from
+        in front (ADR-111): the same key with the same request gives the artifact it made before and makes none.
         """
         recorded: list[ActivityRead] = []
+        request_digest = idempotency.digest(data.model_dump(mode="json")) if key else ""
+        if key is not None:
+            async with self._session() as session:
+                found = await idempotency.earlier(session, key, request_digest)
+                await session.commit()  # an expired key was removed
+            if found is not None:
+                return await self.get(found)
         async with self._session() as session:
             try:
                 status = (
@@ -1016,21 +1041,38 @@ class ArtifactService:
                     session, task, keep_state=data.state is not None
                 )
                 recorded.extend(entered)  # the rules of the lane the card is created in (ADR-109)
+                if key is not None:
+                    await idempotency.remember(session, key, request_digest, task.id)
                 await session.commit()
             except (lane_rules.LaneError, states.StateError, label_rules.LabelError) as error:
                 raise ArtifactError(error.code, error.message) from error
             except (TargetError, ParentError) as error:
                 raise ArtifactError(422, str(error)) from error
-            except IntegrityError as error:  # the lane was deleted in the meantime
-                raise ArtifactError(409, LANE_GONE) from error
+            except IntegrityError as error:
+                if (
+                    key is not None
+                ):  # the same request at the same moment stored the key first: its artifact is the answer
+                    await session.rollback()
+                    found = await idempotency.earlier(session, key, request_digest)
+                    if found is not None:
+                        return await self.get(found)
+                raise ArtifactError(
+                    409, LANE_GONE
+                ) from error  # the lane was deleted in the meantime
             created = await self._read_after_save(session, task)
         self._bus.publish("task.created", created.model_dump(mode="json", exclude={"warnings"}))
         self._publish_activity(recorded)
         return created
 
-    async def update(self, ref: str, payload: TaskUpdate, actor: Author = SYSTEM) -> TaskRead:
-        """Edit, move, reorder or re-target an artifact (lane, order, parent and target are locked while it runs).
+    async def update(
+        self, ref: str, payload: TaskUpdate, actor: Author = SYSTEM, run: str | None = None
+    ) -> TaskRead:
+        """Edit, move, reorder, re-target, label or archive an artifact: every change that is sent is checked first and then done in ONE
+        transaction (ADR-111), so a value that does not fit changes nothing.
 
+        Lane, order, parent, target and fields are locked while a run works on the card. ``run`` is the execution that asks (only the
+        engine gives it, for the Artifact node and an agent's board tools): that run may change its own card. A new target is where the card
+        starts NEXT time (the run goes on with what it froze). Archiving the card of the run that asks is done when that run ends.
         Every real change is recorded in the artifact's activity under ``actor`` (ADR-058).
         """
         recorded: list[ActivityRead] = []
@@ -1038,8 +1080,11 @@ class ArtifactService:
             repo = TaskRepository(session)
             task = await self._task(session, ref)
             self.forbid_archived(task)
-            if payload.model_fields_set & LOCKED_FIELDS:
-                await self._forbid_while_processing(session, task.id)
+            self._forbid_deleted(task)
+            own_run = False
+            if payload.model_fields_set & LOCKED_FIELDS or payload.archive:
+                own_run = await self._forbid_while_processing(session, task.id, run)
+            archive_now = bool(payload.archive) and not own_run
             if payload.status is not None:
                 try:
                     payload.status = await lane_rules.require_lane(session, payload.status)
@@ -1052,11 +1097,15 @@ class ArtifactService:
                 except states.StateError as error:
                     raise ArtifactError(error.code, error.message) from error
             wanted_labels = None
-            if payload.labels is not None:
-                try:
+            try:
+                if payload.labels is not None:
                     wanted_labels = await label_rules.resolve_labels(session, payload.labels)
-                except label_rules.LabelError as error:
-                    raise ArtifactError(error.code, error.message) from error
+                elif payload.labels_add is not None or payload.labels_remove is not None:
+                    wanted_labels = await label_rules.changed_set(
+                        session, task, payload.labels_add or [], payload.labels_remove or []
+                    )
+            except label_rules.LabelError as error:
+                raise ArtifactError(error.code, error.message) from error
             start_at = None
             if payload.model_fields_set & TARGET_FIELDS:
                 try:
@@ -1077,7 +1126,7 @@ class ArtifactService:
                     label_change = await label_rules.set_labels(session, task, wanted_labels)
                     if label_change[0] or label_change[1]:
                         result.changed.add("labels")
-                if not result.changed and not result.renumbered:
+                if not result.changed and not result.renumbered and not payload.archive:
                     return await self._read_after_save(session, task)
                 recorded = await self._record_changes(
                     session, task, before, actor, labels=label_change
@@ -1090,30 +1139,48 @@ class ArtifactService:
                     )
                     recorded.extend(entered)
                     result.changed |= by_rule
+                if archive_now:  # after the other changes, in the same transaction
+                    recorded.extend(
+                        await card_sweeper.archive(session, [task], datetime.now(UTC), actor)
+                    )
                 await session.commit()
+                if archive_now:
+                    await session.refresh(task)
             except (PlacementError, ParentError) as error:
                 raise ArtifactError(422, str(error)) from error
             except IntegrityError as error:  # the lane was deleted in the meantime
                 raise ArtifactError(409, LANE_GONE) from error
             updated = await self._read_after_save(session, task)
+        if payload.archive and not archive_now and run is not None:
+            self._engine.defer_to_end(updated.id, run, "archive", actor)
+            updated.warnings.append("The artifact is archived when the run ends")
         # lane/position only -> "moved"; anything touching the content -> "updated"
-        moved_only = result.changed <= {"status", "position"}
+        moved_only = result.changed <= {"status", "position"} and not archive_now
         self._bus.publish(
             "task.moved" if moved_only else "task.updated",
             updated.model_dump(mode="json", exclude={"warnings"}),
         )
         self._publish_activity(recorded)
-        if result.renumbered:
-            self._bus.publish("board.resync", {})  # other tasks of the lane got new positions
+        if archive_now:
+            self._bus.publish("board.updated", {"archived": 1, "deleted": 0})
+        if result.renumbered or archive_now:
+            self._bus.publish("board.resync", {})  # the other cards of the lane moved
         return updated
 
-    async def delete(self, ref: str, by_rule: bool = False) -> str:
+    async def delete(self, ref: str, by_rule: bool = False, run: str | None = None) -> str:
         """Delete an artifact (not while it runs, not an archived one unless a board rule does it); its children become
-        parentless. Returns its id."""
+        parentless. Returns its id.
+
+        ``run`` (only the engine gives it, ADR-111): the run that works on the card deletes it. That is done when the run ends, and until
+        then nothing else may be done to the card. Whether a run may delete a card at all is the caller's rule (the node: only its own)."""
         async with self._session() as session:
             task = await self._task(session, ref)
             if not by_rule:
                 self.forbid_archived(task)
+            self._forbid_deleted(task)
+            if run is not None and await self._forbid_while_processing(session, task.id, run):
+                self._engine.defer_to_end(task.id, run, "delete")
+                return task.id
             await self._forbid_while_processing(session, task.id)
             task_id = task.id
             detached = await TaskRepository(session).delete(task)
@@ -1123,12 +1190,17 @@ class ArtifactService:
             self._bus.publish("board.resync", {})  # the children lost their parent
         return task_id
 
-    async def archive(self, ref: str, actor: Author = SYSTEM) -> TaskRead:
+    async def archive(self, ref: str, actor: Author = SYSTEM, run: str | None = None) -> TaskRead:
         """Archive a card by hand: it leaves the board, remembers its lane and can only be read until it is taken out again.
-        409 ``archived`` when it already is, 409 while it is being processed. Its children stay on the board."""
+        409 ``archived`` when it already is, 409 while it is being processed. Its children stay on the board.
+
+        ``run`` (only the engine gives it, ADR-111): the run that works on the card archives it when it ends."""
+        if run is not None:
+            return await self.update(ref, TaskUpdate(archive=True), actor=actor, run=run)
         async with self._session() as session:
             task = await self._task(session, ref)
             self.forbid_archived(task)
+            self._forbid_deleted(task)
             await self._forbid_while_processing(session, task.id)
             now = datetime.now(UTC)
             await card_sweeper.archive(session, [task], now, actor)
@@ -1671,11 +1743,45 @@ class ArtifactService:
         return row
 
     @staticmethod
-    async def _forbid_while_processing(session: AsyncSession, task_id: str) -> None:
-        running = await session.scalar(
-            select(PipelineRun.id).where(
-                PipelineRun.task_id == task_id, PipelineRun.status == RunStatus.RUNNING
+    async def _forbid_while_processing(
+        session: AsyncSession, task_id: str, run: str | None = None
+    ) -> bool:
+        """409 while a run works on the card, unless that run is ``run`` (the execution that asks, ADR-111). ``True`` when it is (the caller
+        is the card's own run), ``False`` when no run works on the card."""
+        running = (
+            await session.execute(
+                select(PipelineRun.id, PipelineRun.execution_id).where(
+                    PipelineRun.task_id == task_id, PipelineRun.status == RunStatus.RUNNING
+                )
             )
-        )
-        if running is not None:
-            raise ArtifactError(409, "The artifact is being processed")
+        ).first()
+        if running is None:
+            return False
+        if run is not None and running[1] == run:
+            return True
+        raise ArtifactError(409, "The artifact is being processed")
+
+    def agent_asks(self, execution_id: str, text: str, agent: str) -> str | None:
+        """An agent of the execution asks its one yes/no question (ADR-111); the refusal in words for the agent, or ``None``."""
+        return self._engine.agent_asks(execution_id, text, agent)
+
+    def deferred_end(self, task_id: str) -> str | None:
+        """``"archive"`` or ``"delete"`` when the run that works on the card asked for it at its end (ADR-111), else ``None``."""
+        return self._engine.deferred(task_id)
+
+    def _forbid_deleted(self, task: Task) -> None:
+        """409 when the run of the card asked to delete it at its end (ADR-111)."""
+        if self._engine.deferred(task.id) == "delete":
+            raise ArtifactError(409, DELETED_AT_END)
+
+    async def _end_of_run(self, task_id: str, action: str, actor: Author | None) -> None:
+        """What a run asked to be done to its own card, now that it has ended (ADR-111): archive or delete it. A card that is gone or
+        already archived is left as it is."""
+        async with self._session() as session:
+            task = await session.get(Task, task_id)
+            if task is None or task.archived_at is not None:
+                return
+        if action == "delete":
+            await self.delete(task_id)
+        else:
+            await self.archive(task_id, actor or SYSTEM)

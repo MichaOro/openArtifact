@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.activity.service import ActivityService
@@ -16,6 +16,7 @@ from openartifact.database import get_db_session
 from openartifact.engine.runner import RunEngine
 from openartifact.events import EventBus
 from openartifact.graph.observe_service import ObserveService
+from openartifact.tasks.idempotency import check_key
 from openartifact.tasks.service import ArtifactService
 
 SessionDep = Annotated[AsyncSession, Depends(get_db_session)]
@@ -84,3 +85,18 @@ ProvidersDep = Annotated[ProviderService, Depends(get_providers)]
 EngineDep = Annotated[RunEngine, Depends(get_engine)]
 EventBusDep = Annotated[EventBus, Depends(get_event_bus)]
 ObserveDep = Annotated[ObserveService, Depends(get_observe)]
+
+
+#: The header ``Idempotency-Key`` of a request that creates an artifact (ADR-111).
+IdempotencyKey = Annotated[
+    str | None,
+    Header(
+        alias="Idempotency-Key",
+        description="Makes a repeated create harmless: the same key with the same body answers with the artifact made the first time.",
+    ),
+]
+
+
+def api_key(way_in: str, key: str | None) -> str | None:
+    """The stored form of a caller's idempotency key: where it came from in front, so two ways in never meet (422 for a bad key)."""
+    return None if key is None else f"{way_in}:{check_key(key)}"

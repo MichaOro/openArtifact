@@ -141,6 +141,23 @@ async def set_labels(
     return added, removed
 
 
+async def changed_set(
+    session: AsyncSession, task: Task, add: Iterable[str], remove: Iterable[str]
+) -> list[CardLabel]:
+    """The whole set of labels the card carries after putting ``add`` on and taking ``remove`` off (names or ids, ADR-111). An unknown name is
+    a :class:`LabelError` (422); a label named in both lists is one too, because the change would contradict itself. A label to take off that
+    the card does not carry is no error."""
+    adding = await resolve_labels(session, add)
+    removing = await resolve_labels(session, remove)
+    both = sorted({r.name for r in adding} & {r.name for r in removing})
+    if both:
+        raise LabelError(422, f"Label {', '.join(both)} is both added and removed")
+    gone = {r.id for r in removing}
+    have = set((await label_ids_by_task(session, [task.id])).get(task.id, []))
+    wanted = (have | {r.id for r in adding}) - gone
+    return [r for r in await _rows(session) if r.id in wanted]
+
+
 async def add_labels(session: AsyncSession, task: Task, label_ids: Iterable[str]) -> list[str]:
     """Put the labels with these ids on the card, keeping the ones it has (a label that is not defined any more is skipped). Returns the names added
     (empty when the card carried them all): what a lane's *Put labels on the card* rule does (ADR-109), never taking a label off."""
