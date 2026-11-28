@@ -50,8 +50,8 @@ No data is invented: an entry shows what it has.
 
 **The pages.** The bulk bar of the Executions page has *Rerun* (the icon `rerun`: a line from the left, a tight corner, a straight line down, a tight
 corner and a line back to the left that ends in an arrow) left of *Clear selection*: it starts every selected execution that has finished, one after
-the other; it is off for a selection of running ones and for *Select all N* (what is not loaded is never started blind). Real runs among them ask first
-(the dialog names the number of real and of dry runs); dry runs alone start at once. Items that are refused do not stop the others; the result says
+the other; it is off for a selection of running ones and for *Select all N* (what is not loaded is never started blind). It asks first **only when the
+published version is another one than an execution ran with** (see the addendum 1); otherwise it starts at once. Items that are refused do not stop the others; the result says
 *N started, M refused* with the reasons (the first three, then *and N more*), and the refused ones stay selected. A row of the History tab of a card
 has an icon-only Rerun next to the bin (greyed for a running execution, absent on an archived card), and the opened execution has a *Rerun* button; both
 use the same confirmation and result. The list refreshes live.
@@ -61,7 +61,7 @@ use the same confirmation and result. The list refreshes live.
 - The origin reads the same everywhere and survives a second user: `user` is a channel.
 - A failed run is rerun against what is published now, so a fix that was published is tried at once; a run that is meant to be rerun as it was
   needs the old version, which is the rollback, not the rerun.
-- A rerun of a real run does what the run did before once more (comments, pull requests): hence the question.
+- A rerun of a real run does what the run did before once more (comments, pull requests); the question before it is not about that (the owner knows what he starts) but about the version, see the addendum 1.
 - The MCP tool is a write tool (*Allow writes* of the tool node covers it), and the board tools list names it.
 
 ## 4. Alternatives
@@ -69,3 +69,25 @@ use the same confirmation and result. The list refreshes live.
 - **Rerun with the frozen copy:** reproduces the failure; the point of a rerun is to try again with the fix.
 - **A batch endpoint:** one call per execution gives each its own answer (started or refused and why) and needs no new response shape.
 - **Rename the stored value `user` to `browser`:** a migration and a change of the API for a label; the stored value is the channel's key.
+
+## Addendum 1 (2026-11-28): the question depends on the version, and an execution remembers its version
+
+**The rule, the same on the Executions page and in the History tab.** A rerun runs the published version. It asks **only when an execution ran with another
+version than the one that is published now**; the same version starts at once, for real and dry runs alike (the earlier question *N real and M dry runs
+again?* is gone: it asked something the owner knows). The dialog is the shared `ConfirmDialog`, shown once for the whole batch before anything starts:
+*Run again with the published version?* with one line naming the difference: for one execution *This execution ran with version 2. It will run with version 5.*
+(*… ran with the draft …* for a run of the draft); for several *3 of 5 ran with another version than the published one (e.g. #98 run 4: version 2, now 5; …).*
+with at most three examples. The decision is `versionChange` / `rerunPlan` / `rerunQuestion` in `tasks/rerun-model.js` (pure, tested), used by the one
+function `rerunExecutions` in `tasks/rerun.js`, which both pages call, so they cannot diverge.
+
+**What is recorded.** `executions.pipeline_version` (migration 0073, nullable integer) is the published version number of the **root** graph the run read (the
+pipeline, or the action run by itself; the graphs it calls do not count): **n** for version n, **0** when the draft ran (a dry run reads the draft unless
+`version: "published"` is asked for, ADR-086; a graph that was never published runs its draft), and **NULL** for every execution made before the column.
+The encoding needs no second marker: 0 is the draft because a version number starts at 1; NULL is *not known*.
+The read models of the lists (the artifact's, the global one, `/api/v1`), the detail and the events carry `pipeline_version` and `pipeline_current_version`
+(the published number of that graph **now**; NULL when it was never published or is gone), one join or one grouped query, never one query per row.
+
+**What counts as a difference.** `pipeline_version` and `pipeline_current_version` both known and not equal. An execution of before the column (NULL, not known)
+asks nothing: we cannot tell, and the rerun still runs the published version. A graph that was never published asks nothing either: the rerun is refused with
+its own reason (`never_published`). `pipeline_current_version` of a row is as old as the row: a page that stays open while a version is published elsewhere
+asks by the numbers it loaded (the events refresh a row when its execution changes).

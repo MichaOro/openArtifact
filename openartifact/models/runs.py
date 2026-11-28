@@ -74,6 +74,7 @@ class Execution(Base):
         status: ``running``, ``done``, ``failed`` or ``stopped`` (``RunStatus``).
         note: Why it stopped or failed.
         started_by: ``user``, ``api``, ``mcp`` or ``system``.
+        pipeline_version: The version of the root graph the run read: n, ``0`` for the draft, ``None`` when unknown (migration 0073).
         step_count: Number of steps recorded in ``run_node_results``.
         snapshot: The frozen pipeline (JSON), so the execution can be shown as a graph later; deferred.
         context: The run context (JSON: variables and the results of the nodes that ran), written with
@@ -108,6 +109,9 @@ class Execution(Base):
     dry_run: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     #: The run was started under the observe mode of its pipeline (ADR-088, migration 0067): it is a dry run that nobody asked for by hand.
     observed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    #: The version the run read of its root graph (migration 0073): the published number n, ``0`` when the draft ran, ``None`` when it is not
+    #: known (every execution of before the column). A rerun asks only when this differs from what is published now (ADR-099).
+    pipeline_version: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     step_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     snapshot: Mapped[str] = mapped_column(Text, default="{}", server_default="{}", deferred=True)
     context: Mapped[str] = mapped_column(Text, default="{}", server_default="{}", deferred=True)

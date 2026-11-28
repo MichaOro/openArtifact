@@ -13,9 +13,52 @@ test("only finished executions can be rerun, a running one is skipped", () => {
   assert.equal(m.canRerun(run("x", "stopped")), true);
 });
 
-test("a manual dry run counts as dry, a real run and an observed run count as real (those ask first)", () => {
-  const plan = m.rerunPlan([run("a", "done", { dry_run: true }), run("b", "done"), run("c", "done", { dry_run: true, observed: true })]);
-  assert.deepEqual([plan.dry, plan.real], [1, 2], "an observed run is a start nobody asked to be a dry run: the observe mode decides again");
+const ran = (id, from, to, extra = {}) => run(id, "done", { pipeline_version: from, pipeline_current_version: to, ...extra });
+
+test("the same version needs no question, another one does, the draft counts as another one", () => {
+  assert.equal(m.versionChange(ran("a", 3, 3)), null, "the version that is published now: no question");
+  assert.deepEqual(m.versionChange(ran("a", 2, 5)), { from: 2, to: 5 });
+  assert.deepEqual(m.versionChange(ran("a", 0, 5)), { from: 0, to: 5 }, "0 is the draft: a manual dry run uses the draft by default");
+});
+
+test("an execution whose version is not known, or a graph that is not published, asks nothing", () => {
+  assert.equal(m.versionChange(ran("a", null, 5)), null, "made before the version was recorded: we cannot tell");
+  assert.equal(m.versionChange(run("b", "done")), null, "no version fields at all");
+  assert.equal(m.versionChange(ran("c", 2, null)), null, "nothing is published: the rerun is refused with its own reason");
+  assert.equal(m.versionChange(ran("d", 0, null)), null);
+});
+
+test("real and dry runs are treated alike: only the version decides", () => {
+  const plan = m.rerunPlan([ran("a", 4, 4, { dry_run: true }), ran("b", 4, 4), ran("c", 4, 4, { dry_run: true, observed: true })]);
+  assert.deepEqual(plan.changes, []);
+  assert.equal(m.rerunQuestion(plan, (id) => id), null, "no question, whatever kind of runs these are");
+});
+
+test("the question names the change: one execution with its two versions, the draft in words", () => {
+  const one = m.rerunPlan([ran("a", 2, 5)]);
+  assert.deepEqual(m.rerunQuestion(one, (id) => id), {
+    message: "Run again with the published version?",
+    note: "This execution ran with version 2. It will run with version 5.",
+  });
+  const draft = m.rerunPlan([ran("a", 0, 5)]);
+  assert.equal(m.rerunQuestion(draft, (id) => id).note, "This execution ran with the draft. It will run with version 5.");
+});
+
+test("several executions give one line with at most three examples", () => {
+  const rows = [ran("a", 1, 5), ran("b", 5, 5), ran("c", 2, 5), ran("d", 0, 5), ran("e", 3, 5)];
+  const plan = m.rerunPlan(rows);
+  assert.equal(plan.changes.length, 4);
+  const q = m.rerunQuestion(plan, (id) => `#${id}`);
+  assert.equal(
+    q.note,
+    "4 of 5 ran with another version than the published one (e.g. #a: version 1, now 5; #c: version 2, now 5; #d: the draft, now version 5).",
+  );
+});
+
+test("a running execution is not part of the question", () => {
+  const plan = m.rerunPlan([run("a", "running", { pipeline_version: 1, pipeline_current_version: 2 }), ran("b", 2, 2)]);
+  assert.deepEqual(plan.ids, ["b"]);
+  assert.deepEqual(plan.changes, []);
 });
 
 test("the bulk button is off with the reason when nothing finished is selected or when everything is selected", () => {

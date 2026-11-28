@@ -1,6 +1,6 @@
 /* The pure parts of rerunning executions (ADR-099), shared by the Executions page and the History tab of an artifact: which of the
- * executions can be rerun, how many of them are real runs (those ask first: they write again), whether the bulk button is on, and the
- * result of a batch in words. No document access: tests/js/rerun-model.test.mjs. */
+ * executions can be rerun, whether the question is asked (only when the published version is another one than the execution ran with),
+ * whether the bulk button is on, and the result of a batch in words. No document access: tests/js/rerun-model.test.mjs. */
 import { t } from "../i18n.js";
 
 /** The states a rerun is offered for: an execution that is still running cannot be started again. */
@@ -10,27 +10,67 @@ const FINISHED = new Set(["done", "failed", "stopped"]);
 export const canRerun = (execution) => FINISHED.has(execution.status);
 
 /**
- * What a rerun of these executions would do.
+ * The change of version a rerun would bring for one execution, or ``null`` when there is nothing to say.
  *
- * A manual dry run reruns as a dry run and writes nothing. Everything else counts as real: a real run, and an observed run, which
- * is a start that nobody asked to be a dry run (the observe mode of its pipeline decides again when it starts, and that may be
- * "not observed any more").
+ * A rerun runs the PUBLISHED version. It asks only when the execution ran with another one: ``from`` is the version it ran with (``0``: the
+ * draft ran, a manual dry run uses the draft by default), ``to`` the published one now. Nothing is said when it is the same version, when
+ * it is not known with which one the execution ran (``pipeline_version`` is ``null``: it was made before the version was recorded), and
+ * when nothing is published (the rerun is refused with its own reason).
  *
- * @param {{id: string, status: string, dry_run?: boolean, observed?: boolean}[]} executions
- * @returns {{ids: string[], real: number, dry: number, running: number}}
+ * @param {{pipeline_version?: number|null, pipeline_current_version?: number|null}} execution
+ * @returns {{from: number, to: number}|null}
+ */
+export function versionChange(execution) {
+  const from = execution.pipeline_version;
+  const to = execution.pipeline_current_version;
+  if (from === null || from === undefined || to === null || to === undefined) return null;
+  return from === to ? null : { from, to };
+}
+
+/**
+ * What a rerun of these executions would do: which ones are started and for which of them the published version is another one than they
+ * ran with.
+ *
+ * @param {{id: string, status: string, pipeline_version?: number|null, pipeline_current_version?: number|null}[]} executions
+ * @returns {{ids: string[], running: number, changes: {id: string, from: number, to: number}[]}}
  */
 export function rerunPlan(executions) {
-  const plan = { ids: [], real: 0, dry: 0, running: 0 };
+  const plan = { ids: [], running: 0, changes: [] };
   for (const execution of executions) {
     if (!canRerun(execution)) {
       plan.running += 1;
       continue;
     }
     plan.ids.push(execution.id);
-    if (execution.dry_run && !execution.observed) plan.dry += 1;
-    else plan.real += 1;
+    const change = versionChange(execution);
+    if (change) plan.changes.push({ id: execution.id, ...change });
   }
   return plan;
+}
+
+/** The most examples named in the question of a batch. */
+export const MOST_EXAMPLES = 3;
+
+/**
+ * The question before a rerun, or ``null`` when there is none (every execution ran with the published version, or it is not known).
+ *
+ * @param {ReturnType<typeof rerunPlan>} plan
+ * @param {(id: string) => string} labelOf how an execution is named in an example ("#98 run 4")
+ * @returns {{message: string, note: string}|null}
+ */
+export function rerunQuestion(plan, labelOf) {
+  if (plan.changes.length === 0) return null;
+  const message = t("tasks.rerun.message");
+  if (plan.ids.length === 1) {
+    const [change] = plan.changes;
+    const note = change.from === 0 ? t("tasks.rerun.change_one_draft", { to: change.to }) : t("tasks.rerun.change_one", { from: change.from, to: change.to });
+    return { message, note };
+  }
+  const examples = plan.changes
+    .slice(0, MOST_EXAMPLES)
+    .map((c) => (c.from === 0 ? t("tasks.rerun.example_draft", { label: labelOf(c.id), to: c.to }) : t("tasks.rerun.example", { label: labelOf(c.id), from: c.from, to: c.to })))
+    .join("; ");
+  return { message, note: t("tasks.rerun.change_many", { n: plan.changes.length, total: plan.ids.length, examples }) };
 }
 
 /**

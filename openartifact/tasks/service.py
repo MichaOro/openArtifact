@@ -60,7 +60,7 @@ from openartifact.engine.schemas import (
 from openartifact.engine.targets import TargetError, resolve_target
 from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
-from openartifact.graph.publishing import graph_for_run
+from openartifact.graph.publishing import graph_for_run, published_numbers
 from openartifact.graph.repository import GraphRepository
 from openartifact.graph.versions import current_version
 from openartifact.models import (
@@ -604,8 +604,9 @@ class ArtifactService:
             total = await session.scalar(
                 select(func.count()).select_from(Execution).where(Execution.task_id == task.id)
             )
+            numbers = await published_numbers(session, [r.pipeline_id for r in rows])
             return ExecutionList(
-                items=[ExecutionRead.of(r) for r in rows],
+                items=[ExecutionRead.of(r, current=numbers.get(r.pipeline_id or "")) for r in rows],
                 total=total or 0,
             )
 
@@ -663,8 +664,9 @@ class ArtifactService:
                 session, task.id, execution_id, with_snapshot=True, with_context=True
             )
             steps, _ = await self._engine.node_results(session, row.id)
+            numbers = await published_numbers(session, [row.pipeline_id])
             return ExecutionDetail(
-                **ExecutionRead.of(row).model_dump(),
+                **ExecutionRead.of(row, current=numbers.get(row.pipeline_id or "")).model_dump(),
                 steps=self._named(steps, row.snapshot),
                 context=RunContextRead.of(row.context),
             )
