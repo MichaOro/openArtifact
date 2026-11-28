@@ -34,6 +34,8 @@ export class LaneControls {
     board.element.addEventListener("click", (event) => {
       const button = event.target.closest("[data-lane-menu]");
       if (button) this.#openMenu(button);
+      const sort = event.target.closest("[data-lane-sort]");
+      if (sort) this.#openSettings(sort.closest("[data-lane]").dataset.status, "sorting"); // the mark of a sorted lane: its sorting, directly (ADR-107)
     });
     board.element.addEventListener("keydown", (event) => {
       const button = event.target.closest?.("[data-lane-menu]");
@@ -66,8 +68,8 @@ export class LaneControls {
     );
   }
 
-  #openSettings(status) {
-    this.settings.open({ kind: "lane", status, title: this.board.laneTitle(status), hue: this.board.laneHue(status) }, this.board.laneChoices());
+  #openSettings(status, tab = "rules") {
+    this.settings.open({ kind: "lane", status, title: this.board.laneTitle(status), hue: this.board.laneHue(status) }, this.board.laneChoices(), { tab });
   }
 
   #openAdd() {

@@ -9,7 +9,7 @@
     <header class="lane__header">
         <h2 class="lane__title" id="lane-{{ key }}-title"><span class="lane__name" data-lane-name title="{{ title }}">{{ title }}</span></h2>
         <span class="lane__count" aria-label="{{ plural('count.artifact', count) }}">{{ count }}</span>
-        <span class="lane__sort" data-lane-sort hidden>{{ icon("sort") }}</span>
+        <button type="button" class="icon-button icon-button--xs lane__sort" data-lane-sort hidden aria-haspopup="dialog">{{ icon("sort") }}</button>
         <button type="button" class="icon-button icon-button--sm lane__add" data-create-task
                 data-status="{{ status }}" data-lane-title="{{ title }}"
                 aria-haspopup="dialog" aria-label="{{ t('tasks.board.add_artifact_title', title=title) }}" title="{{ t('lane.add_artifact') }}">

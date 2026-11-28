@@ -99,8 +99,9 @@ export class CardRulesDialog extends ActionDialog {
   /**
    * @param {{kind: "lane", status: string, title: string, hue: string} | {kind: "board"}} scope
    * @param {{status: string, title: string}[]} lanes the board's lanes (the choices of the board's field "Lane")
+   * @param {{tab?: "rules"|"states"|"labels"|"sorting"}} [options] the area shown first (the mark of a sorted lane opens "sorting")
    */
-  async open(scope, lanes) {
+  async open(scope, lanes, { tab = "rules" } = {}) {
     this.scope = scope;
     this.confirmed = false;
     this.counts.clear();
@@ -120,8 +121,8 @@ export class CardRulesDialog extends ActionDialog {
     this.root.querySelector("[data-lane-sorting]").hidden = !lane;
     this.laneSort.show(lane ? scope.title : null);
     this.tabStrip.hidden = false;
-    this.tabs.select("rules", { notify: false });
-    this.#area("rules");
+    this.tabs.select(tab, { notify: false });
+    this.#area(this.tabs.selected);
     this.setError("");
     this.warning.hidden = true;
     this.index = -1;
