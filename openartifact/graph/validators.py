@@ -171,10 +171,17 @@ def _github_account(value: str) -> None:
         raise SettingError("An organization or user is a GitHub name such as octo-org")
 
 
+def _github_id(value: str) -> None:
+    _not_secret(value)
+    text = value.strip()
+    if text and "${" not in text and not re.fullmatch(r"[0-9]{1,19}", text):
+        raise SettingError("An ID is a whole number such as 42")
+
+
 def _github_release(value: str) -> None:
     _not_secret(value)
     text = value.strip()
-    if text and "${" not in text and text != "latest" and not re.fullmatch(r"[0-9]{1,9}", text):
+    if text and "${" not in text and text != "latest" and not re.fullmatch(r"[0-9]{1,19}", text):
         raise SettingError(
             "A release ID is a whole number such as 42 (Get release also takes latest)"
         )
@@ -239,6 +246,7 @@ VALIDATORS: dict[str, Callable[[str], None]] = {
     "repository": _repository,
     "github_number": _github_number,
     "github_account": _github_account,
+    "github_id": _github_id,
     "github_release": _github_release,
     "file_path": _file_path,
     "sql_query": _sql_query,

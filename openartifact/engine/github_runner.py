@@ -55,6 +55,8 @@ CUT_MARK = "…[cut]"
 _REPOSITORY = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 _ACCOUNT = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 _NUMBER = re.compile(r"[0-9]{1,9}")
+#: The ID of a review, a comment or a release: GitHub's IDs are 64-bit and already longer than 9 digits.
+_ID = re.compile(r"[0-9]{1,19}")
 #: A branch, a tag or another git name sent in the body of a request: no space, no control character (``:`` stays for
 #: the head of a fork, ``owner:branch``).
 _GIT_NAME = re.compile(r"[^\s\x00-\x1f\x7f~^?*\[\\]+")
@@ -306,7 +308,7 @@ def _whole(config: Mapping[str, Any], key: str, what: str, view: RunView) -> str
     text = _setting(config, key, view)
     if not text:
         raise GithubError(f"The {what} is not set")
-    if not _NUMBER.fullmatch(text):
+    if not _ID.fullmatch(text):
         raise GithubError(f"{what[0].upper()}{what[1:]}: a whole number such as 42")
     return text
 
@@ -534,6 +536,9 @@ def _invite_request(
     if operation != "Invite user":
         return None
     invitee = _account(config, view)
+    owner = base.rsplit("/", 2)[-2]
+    if invitee.lower() == owner.lower():
+        raise GithubError(f"{invitee} owns the repository and cannot be invited to it")
     permission = str(config.get("permission") or "pull")
     if permission not in _PERMISSIONS:
         raise GithubError(f"The permission is one of: {', '.join(_PERMISSIONS)}")
