@@ -52,9 +52,9 @@ An *artifact* is addressed by `{ref}`: its number (`12`) or its id.
 | GET | `/api/v1/artifact-fields` | The artifact fields every artifact has, each with `artifact_count` (see [Artifact fields](#artifact-fields)) | |
 | PUT | `/api/v1/artifact-fields` | Replace the whole list `{"fields": [...]}`; a removed field takes its values, a change stored values no longer fit is `409` | 409, 422 |
 | GET | `/api/v1/artifacts` | All artifacts in board order, each with `marks` (card rules: `{done, labels: [{text, tone}], colour: {tone, mode}}` or `null`); archived cards as for `/api/tasks` (`archived`, `sort`, `order`, `limit`, `offset`) | 422 |
-| POST | `/api/v1/artifacts` | Create an artifact (`title`, `body`, `status`, `parent_id`, `pipeline_id`, `stage_id`, `action_id`, `fields`); not started; `201` | 422 |
+| POST | `/api/v1/artifacts` | Create an artifact (`title`, `body`, `status`, `state`, `parent_id`, `pipeline_id`, `stage_id`, `action_id`, `fields`); not started; `201` | 422 |
 | GET | `/api/v1/artifacts/{ref}` | One artifact: `body` as written, `fields`, and `body_resolved` (the body with `${card.title}`, `${card.number}`, `${card.id}` and `${card.<field>}` filled in; `null` when it has none). A create or change also answers `warnings` (a reference that names nothing; saved anyway). The list has `preview` (first words, filled in) instead of `body_resolved` | 404 |
-| PATCH | `/api/v1/artifacts/{ref}` | Change it (partial); `fields` are merged into the stored ones (`null` clears one); lane, order, parent, pipeline, type and parameters are locked while it is processed | 404, 409, 422 |
+| PATCH | `/api/v1/artifacts/{ref}` | Change it (partial; `state`: a state by name or id, [ADR-097](../architecture/adr/097-card-state.md)); `fields` are merged into the stored ones (`null` clears one); lane, order, parent, pipeline, type and parameters are locked while it is processed | 404, 409, 422 |
 | DELETE | `/api/v1/artifacts/{ref}` | Delete it (not while it is processed); `204` | 404, 409 |
 | GET | `/api/v1/artifacts/{ref}/run` | State of the run: status, where it is, status of every stage | 404 (never processed) |
 | POST | `/api/v1/graphs/{ref}/dry-run` | As `/api/graphs/{ref}/dry-run`, started as `api`; the **published** version runs unless `version` is `draft` (ADR-089) | 404, 409, 422, 429 |
@@ -238,6 +238,13 @@ match the integration API where the names match.
 | POST | `/api/lanes/order` | Put the lanes in a new order: body `{"lanes": [...]}`, every lane exactly once, each by title, id or `status` key; `position` becomes 0 to n-1, the answer is the lanes, publishes `board.lanes`; the first lane is where a card goes when none is named | 422 |
 | PUT | `/api/lanes/{status}` | Change: body `{"title"?: string, "style"?: "normal"\|"finished"}` (at least one); answers the lanes; publishes `board.lanes` | 404, 422 |
 | DELETE | `/api/lanes/{status}` | Delete an empty lane (not the last); answers the lanes; publishes `board.lanes` | 404, 409 |
+| GET | `/api/board/states` | The card state ([ADR-097](../architecture/adr/097-card-state.md)): `{title, states}`; `title` is what the board calls the field (`Status` unless renamed), each state has `id`, `name`, `tone`, `position`, `is_default`, `artifact_count`, `rule_count`, `deletable` |  |
+| POST | `/api/board/states` | Add a state (`{name, tone?}`); `201`; publishes `board.states` and `board.resync` | 422 |
+| PUT | `/api/board/states/{state}` | Change a state by name or id: `{name?, tone?, default?: true}` (at least one) | 404, 422 |
+| DELETE | `/api/board/states/{state}` | Delete a state no card and no rule uses; never the default or the last one | 404, 409 |
+| POST | `/api/board/states/order` | Put the states in a new order: `{"states": [...]}`, every state once, by name or id | 422 |
+| PUT | `/api/board/states/title` | Rename the field: `{"title": string}` (1 to 24 characters) | 422 |
+| GET, POST, PUT, DELETE | `/api/v1/states` (and `/order`, `/title`, `/{state}`) | The same for integrations | as above |
 | POST | `/api/tasks/{id}/archive`, `/api/tasks/{id}/unarchive` (also `/api/v1/artifacts/{ref}/...`) | Archive by hand (the card remembers its lane; read-only, every change is 409 `archived`; 409 while processed) / back to the top of its lane (the first lane if that is gone) | 404, 409 |
 | GET / PUT | `/api/lanes/{status}/rules` | The card rules of a lane (`{"rules": [{when, action, name, enabled, params}]}`; actions `set_done`, `archive`, `label`, `colour`; at most 20); PUT replaces them, archives at once; publishes `cards.rules.changed`, `board.lanes`, `board.resync` ([ADR-071](../architecture/adr/071-card-rules.md)) | 404, 422 |
 | POST | `/api/lanes/{status}/rules/preview` | Body `{"rule": {...}}`: how many cards of the lane the rule hits now (`count`, ten in `cards`); changes nothing | 404, 422 |
@@ -451,6 +458,7 @@ execution.
 |------|-----------|---------|
 | `list_pipelines` | | Pipelines with stages and actions |
 | `list_lanes` | | The current lanes: `name` (what `lane` takes), `id` (a uuid: stable, says nothing, survives a rename; `lane` takes it too), `style`, `artifact_count`, `position`, `deletable`; read only. A card says `lane` (the name) and `lane_id`; an unknown lane is an error that lists the names ([ADR-090](../architecture/adr/090-lane-ids-and-names.md)) |
+| `list_states` | | The values of the card state ([ADR-097](../architecture/adr/097-card-state.md)): `title` (what the board calls the field) and `states`, each with `name` (what `state` takes), `id`, `tone`, `position`, `is_default`, `artifact_count`, `rule_count`, `deletable`; read only. A card says `state` (the name) and `state_id`; `create_artifact` and `update_artifact` take `state` |
 | `list_artifacts` | `lane?`, `parent?`, `include_archived?`, `archived?` (`exclude` default, `include`, `only`), `brief?`, `limit?` (1 to 500), `offset?` | Artifacts in board order; `lane`: the name or id of a lane from `list_lanes`; `parent`: a number, only its children. Without paging arguments it answers the whole list as before. With `brief` each card is a short record (`number`, `title`, `lane`, `parent` (a number), `archived`, `archived_at`, `created_at`, `updated_at`, `processing`): the full cards carry the text and are too large for a long list. *Tidy up* |
 | `count_artifacts` | `lane?`, `archived?` | `{total, lane, archived}`: how many cards there are (how far to page). *Tidy up* |
 | `search_artifacts` | `query`, `lane?`, `archived?`, `limit?` (1 to 200, default 50) | Cards whose title or text contains `query` (ignoring case) or whose number it is: short records plus `match` (`number`, `title`, `body`) and, for a text match, a `snippet`. Titles first. *Tidy up* |
@@ -510,6 +518,7 @@ while a client is disconnected are not replayed: a client that (re)connects relo
 | `task.moved` | the task | lane or position changes |
 | `task.deleted` | `{"id"}` | an artifact is deleted |
 | `board.lanes` | `{"lanes": [...]}` (as `GET /api/lanes`) | a lane was added, renamed, restyled or deleted |
+| `board.states` | `{"title": string, "states": [...]}` (as `GET /api/board/states`) | a state was added, renamed, toned, ordered, made the default or deleted, or the field was renamed |
 | `cards.rules.changed` | `{}` | card rules were saved |
 | `board.updated` | `{"archived": n, "deleted": n}` | a sweep archived or deleted cards (followed by `board.resync`) |
 | `artifact_fields.changed` | `{"fields": [...]}` (as `GET /api/artifact-fields`) | the list of artifact fields was replaced |

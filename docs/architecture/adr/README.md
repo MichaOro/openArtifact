@@ -106,6 +106,7 @@ relevant, nothing replaces it). **Relations** are written on both sides.
 | [094](094-one-process-per-data-directory-lock.md) | One process per data directory: an exclusive `flock` on `openartifact.lock`, taken before recovery and held for the app's life; a second process is refused at start, a file system without locks only warns | Accepted | 2026-11-27 | amends ADR-020 |
 | [095](095-grouped-board-view.md) | The board has a Grouped view (personal setting *Board view*): a card with a parent and no children of its own is a row in the accordion of its parent, every card keeps its lane, the classic view puts all back | Accepted | 2026-11-28 | amends ADR-011, ADR-091 |
 | [096](096-expand-a-long-text-in-the-reader.md) | A text that scrolls can be opened whole in the reader window, next to the copy button: the artifact dialog's shape up to the screen edge, a copy button and no expand control inside | Accepted | 2026-11-28 | adds to the copy button; one more dialog size (ADR-059) |
+| [097](097-card-state.md) | A card has one **state** (shown as *Status*, stored and spoken as `state` because `status` is the lane): values and the field's title are the user's, the preset is *Open* (the default), a rule can ask *State is …* by id, the card shows a chip only for a non-default value; the board settings get a second area for it |
 
 ## Notes
 

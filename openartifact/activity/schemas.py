@@ -15,6 +15,7 @@ from openartifact.schemas_common import UtcDateTime
 KINDS = (
     "created",
     "lane",
+    "state",
     "title",
     "description",
     "parent",

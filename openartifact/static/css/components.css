@@ -542,7 +542,8 @@ body.is-dragging * { cursor: grabbing !important; }
 .task-card--done .task-card__body { color: var(--color-text-secondary); }
 .task-card__labels, .task-view__labels { display: flex; flex-wrap: wrap; gap: 0.25rem; list-style: none; margin: 0.25rem 0 0; padding: 0; }
 .task-card__labels[hidden], .task-view__labels[hidden] { display: none; }
-.card-label {
+.card-label,
+.task-card__state {
   font-size: 0.6875rem; font-weight: 600; line-height: 1.3; padding: 0 0.4rem; border-radius: var(--radius-pill);
   color: var(--card-tone, var(--color-text-secondary));
   border: 1px solid color-mix(in srgb, var(--card-tone, var(--color-text-secondary)) 60%, transparent);
@@ -1209,3 +1210,18 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .ge-mapping__required, .ge-mapping__default { font-weight: 400; color: var(--color-text-muted); }
 .ge-mapping__input { min-width: 0; width: 100%; box-sizing: border-box; }
 .ge-mapping .field__control { min-width: 0; }
+
+/* The card state (ADR-097): the chip of a card whose state is not the default, the field in the dialog's rail and the settings area. */
+.task-card__state { width: fit-content; margin: 0.25rem 0 0; }
+.task-card__state[hidden] { display: none; }
+.card-nav__field[data-tone]:not([data-tone=""]) .card-nav__value { color: var(--card-tone, inherit); }
+.st-title { display: flex; align-items: baseline; gap: var(--space-3); margin-top: var(--space-3); }
+.st-title__name { font-weight: 600; }
+.st-rows { list-style: none; margin: var(--space-3) 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.st-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: var(--glass-bg); }
+.st-row__dot { flex: none; width: 0.625rem; height: 0.625rem; border-radius: var(--radius-pill); background: var(--card-tone, var(--color-text-muted)); }
+.st-row__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-row select.st-row__tone { flex: none; width: 8.5rem; min-width: 0; }
+.st-row__default { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); font-size: 0.8125rem; color: var(--color-text-secondary); cursor: pointer; }
+.st-add { display: flex; align-items: center; gap: var(--space-3); }
+.st-add__name { flex: 1; min-width: 0; }

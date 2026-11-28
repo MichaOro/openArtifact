@@ -71,10 +71,12 @@ def card_record(card: TaskRead) -> dict[str, Any]:
     """A card as an agent reads it: ``lane`` is the **name** of the lane (what the user sees) and ``lane_id`` its id (ADR-090). The
     storage key of the lane (``status``) says nothing after a rename and is not shown; ``archived_from_lane`` is a name too."""
     data = card.model_dump(mode="json")
-    for key in ("status", "archived_from_status", "lane_name", "lane_id"):
+    for key in ("status", "archived_from_status", "lane_name", "lane_id", "state_name", "state_id"):
         data.pop(key, None)
     data["lane"] = card.lane_name
     data["lane_id"] = card.lane_id
+    data["state"] = card.state_name
+    data["state_id"] = card.state_id
     return data
 
 
@@ -166,6 +168,30 @@ class BoardTools:
             for lane in await self._service.lanes()
         ]
 
+    async def list_states(self) -> dict[str, Any]:
+        """The values of the card state in order (ADR-097): ``title`` is what the board calls the field (``Status`` unless renamed) and
+        ``states`` the values, each with ``name`` (what the other tools take as ``state``), ``id`` (a uuid: stable, survives a rename; ``state``
+        takes it too), ``tone``, ``position``, ``is_default`` (what a new card gets), ``artifact_count``, ``rule_count`` and ``deletable``. The
+        values are the user's own and mean nothing to the board; a card has exactly one. Read only: the values are managed in the browser or
+        through the REST API."""
+        states = await self._service.states()
+        return {
+            "title": states.title,
+            "states": [
+                {
+                    "name": s.name,
+                    "id": s.id,
+                    "tone": s.tone,
+                    "position": s.position,
+                    "is_default": s.is_default,
+                    "artifact_count": s.artifact_count,
+                    "rule_count": s.rule_count,
+                    "deletable": s.deletable,
+                }
+                for s in states.states
+            ],
+        }
+
     async def _lane_key(self, lane: str | None) -> str | None:
         """The storage key of the lane a tool call names (its name or id), or ``None`` for no filter; an unknown one is an error that
         lists the lanes by name."""
@@ -187,6 +213,7 @@ class BoardTools:
                 "title": a.title,
                 "lane": a.lane_name,
                 "lane_id": a.lane_id,
+                "state": a.state_name,
                 "parent": numbers.get(a.parent_id) if a.parent_id else None,
                 "archived": a.archived_at is not None,
                 "archived_at": a.archived_at.isoformat() if a.archived_at else None,
@@ -474,8 +501,10 @@ class BoardTools:
         stage: str | None = None,
         action: str | None = None,
         fields: dict[str, Any] | None = None,
+        state: str | None = None,
     ) -> dict[str, Any]:
-        """Create an artifact (card). ``lane`` is the name of a lane or its id, see list_lanes (default: the first lane); ``parent`` is the number of
+        """Create an artifact (card). ``lane`` is the name of a lane or its id, see list_lanes (default: the first lane); ``state`` is the name
+        of a state or its id, see list_states (default: the default state); ``parent`` is the number of
         another artifact; ``pipeline`` (by name) is where it starts, with the first stage and its first
         action unless ``stage`` and ``action`` (by name) say otherwise. ``fields`` ({name: value}, see
         ``list_artifact_fields``) are checked now and the error names the field; defaults fill the rest.
@@ -486,6 +515,7 @@ class BoardTools:
             title=title,
             body=body,
             status=lane,
+            state=state,
             parent_id=parent_id,
             pipeline_id=pipeline_id,
             stage_id=stage_id,
@@ -504,8 +534,9 @@ class BoardTools:
         body: str | None = None,
         lane: str | None = None,
         fields: dict[str, Any] | None = None,
+        state: str | None = None,
     ) -> dict[str, Any]:
-        """Change the title, body, lane or field values of an artifact (not while it is being processed).
+        """Change the title, body, lane, state (its name or id, see list_states) or field values of an artifact (not while it is being processed).
         ``fields`` are merged into the stored ones (``null`` clears one: it then reads as the default)."""
         changes: dict[str, Any] = {}
         if title is not None:
@@ -514,10 +545,12 @@ class BoardTools:
             changes["body"] = body
         if lane is not None:
             changes["status"] = lane
+        if state is not None:
+            changes["state"] = state
         if fields is not None:
             changes["fields"] = fields
         if not changes:
-            raise McpError("Give a title, a body, a lane or fields to change")
+            raise McpError("Give a title, a body, a lane, a state or fields to change")
         changed = await guarded(
             self._service.update(artifact, TaskUpdate(**changes), actor=self._actor())
         )

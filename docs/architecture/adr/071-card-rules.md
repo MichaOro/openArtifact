@@ -22,7 +22,7 @@ or how long nothing happened to it.
   (`ACTIONS`): `set_done` (lane only), `archive` (lane, board), `delete` (board only), `label` (`text` 1 to 24 characters, `tone`) and `colour`
   (`tone`, `mode` `fill` or `border`). Tones are the semantic ones green, red, yellow, blue, neutral, never a free colour. A new condition or
   action is one entry in the catalog and one in the registry.
-- **Conditions:** lane, time in the lane, time since the last activity, age of the card, time since archived, title, text, has a parent,
+- **Conditions:** lane, state (a list of the ids of values of the card state, [ADR-097](097-card-state.md)), time in the lane, time since the last activity, age of the card, time since archived, title, text, has a parent,
   artifact fields (`field.<name>`). Durations are seconds in the API.
 - **Time in the lane** comes from the history (`task_activity`): the newest entry of kind `lane` or `created` of the card. No new column and
   no backfill: the history is already there for every card. A card whose entries were pruned (more than 500 per card) falls back to its creation.
@@ -135,7 +135,7 @@ yet* looked unfinished). No data change, no migration.
   `showArchived`). The panel keeps its own *Remove from archive* button.
 - **Read only is a mode of that window, not a copy** (`openView(…, { readOnly: true })`, off for every other opening). It hides what writes:
   Edit, Run, the comment box with its Send and the menus of the comments (`[data-readonly]` in `task-dialog.css`), and switches off the rail's
-  Lane, Parent, Pipeline, Stage and Action and the artifact fields; the lane chip under the title is switched off too. Tabs, the references in
+  Lane, Parent, Status ([ADR-097](097-card-state.md)), Pipeline, Stage and Action and the artifact fields; the lane chip under the title is switched off too. Tabs, the references in
   the text and the history stay as they are. The server's 409 `archived` stays the rule behind it.
 - **The rail:** Archive and Delete are gone; *Remove from archive* (`nav.unarchive`, registered in `web/navigation.py` after Delete) takes
   the place of Delete, the last entry. Archive keeps its row as an invisible gap, so no other entry moves. It calls the same

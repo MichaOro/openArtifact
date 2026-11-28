@@ -45,6 +45,8 @@ class TaskCreate(BaseModel):
     body: Body = None
     #: Lane key (the service checks it against the lanes); ``null`` or left out: the first lane.
     status: str | None = None
+    #: The card's state (ADR-097) by name or id (``null`` or left out: the default state).
+    state: str | None = None
     #: Parent artifact (the new one becomes its child).
     parent_id: str | None = None
     #: Pipeline to start with; the stage and action default to the first ones of the pipeline.
@@ -68,6 +70,8 @@ class TaskUpdate(BaseModel):
     title: Title | None = None
     body: Body = None
     status: str | None = None
+    #: The card's state (ADR-097) by name or id; cannot be null (there is always one).
+    state: str | None = None
     #: Position inside the (target) lane: put the task before this task. ``null`` = at the end.
     before_id: str | None = None
     #: Parent artifact. ``null`` removes the parent.
@@ -84,7 +88,7 @@ class TaskUpdate(BaseModel):
         sent = self.model_fields_set
         if not sent:
             raise ValueError("At least one field to change is required")
-        for name in ("title", "status", "fields"):
+        for name in ("title", "status", "state", "fields"):
             if name in sent and getattr(self, name) is None:
                 raise ValueError(f"{name} must not be null")
         return self
@@ -190,6 +194,9 @@ class TaskRead(BaseModel):
     #: The lane the card is in, by name and by id (ADR-090): ``status`` stays the storage key the web page uses; after a rename it says nothing.
     lane_name: str | None = None
     lane_id: str | None = None
+    #: The card's state by id and by name (ADR-097); the name is what the user gave the value and changes with a rename, the id does not.
+    state_id: str | None = None
+    state_name: str | None = None
     #: How many archived cards have this card as their parent (direct children only; an archived card keeps its parent link, ADR-071).
     #: Derived when the card is read; the board lists only cards that are not archived, so this is how it knows there are some (ADR-095 add.1).
     archived_children: int = 0
@@ -262,3 +269,63 @@ class LaneUpdate(BaseModel):
 
     title: str | None = None
     style: str | None = None
+
+
+class StateRead(BaseModel):
+    """A value of the card state (ADR-097)."""
+
+    #: The id (a uuid): never changes, says nothing, survives a rename; rules and cards point at it.
+    id: str
+    name: str
+    #: One of the semantic tones (green, red, yellow, blue, neutral).
+    tone: str
+    position: int
+    #: The value a new card gets; exactly one.
+    is_default: bool
+    #: How many cards have it, and how many rules ask for it (by a *State is ...* condition).
+    artifact_count: int
+    rule_count: int
+    #: Whether it could be deleted now: not the default and used by no card and no rule.
+    deletable: bool
+
+
+class StatesRead(BaseModel):
+    """The title of the field (``Status`` unless renamed) and its values in order."""
+
+    title: str
+    states: list[StateRead]
+
+
+class StateWrite(BaseModel):
+    """Payload for adding a value."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    tone: str | None = None
+
+
+class StateUpdate(BaseModel):
+    """Payload for changing a value: ``name``, ``tone``, ``default`` (true: it becomes the default), or a combination (at least one)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+    tone: str | None = None
+    default: bool | None = None
+
+
+class StateOrder(BaseModel):
+    """Payload for putting the values in a new order: every value exactly once, by name or id."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    states: list[str] = Field(min_length=1)
+
+
+class StateTitle(BaseModel):
+    """Payload for renaming the field."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str

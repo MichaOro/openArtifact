@@ -34,6 +34,7 @@ from openartifact.api.lanes import (
 from openartifact.api.observe import build_observe_router
 from openartifact.api.schemas import PipelineChainRead
 from openartifact.api.secrets import StoreDep
+from openartifact.api.states import build_states_router
 from openartifact.artifact_fields.schemas import ArtifactFieldsRead, ArtifactFieldsWrite
 from openartifact.comments.service import author_of
 from openartifact.credentials.store import SecretRead, SecretWrite
@@ -75,6 +76,7 @@ router.include_router(build_activity_router("/artifacts", ["integration API"]))
 router.include_router(build_guards_router("", ["integration API"], editor=False))
 router.include_router(build_heartbeat_router("", ["integration API"]))
 router.include_router(build_observe_router("", ["integration API"], "api"))
+router.include_router(build_states_router("/states", ["integration API"]))
 
 
 @router.get(

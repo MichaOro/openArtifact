@@ -8,6 +8,7 @@ import { ActionDialog } from "../components/action-dialog.js";
 import { RuleEditor } from "../components/rule-editor.js";
 import { RuleList } from "../components/rule-list.js";
 import { InlineName } from "../components/inline-name.js";
+import { Tabs } from "../components/tabs.js";
 import { icon } from "../components/icons.js";
 import * as listModel from "../components/rule-list-model.js";
 import * as model from "../components/rule-model.js";
@@ -15,6 +16,9 @@ import { request } from "../http.js";
 import { buildSchema } from "./card-rules-schema.js";
 import { marksOfRule } from "./card-marks.js";
 import { sampleCard } from "./card-sample.js";
+import { StatesPane } from "./states-pane.js";
+import { listStates } from "./state-api.js";
+import { titleOf } from "./state-model.js";
 import { t, tn } from "../i18n.js";
 
 const PREVIEW_MS = 350;
@@ -44,6 +48,13 @@ export class CardRulesDialog extends ActionDialog {
     this.counts = new Map(); // a rule as JSON -> how many cards it touches (asked once)
     this.confirmed = false; // the rules that delete were confirmed with the number they delete
     this.#buildHeader();
+    // the board's settings have two areas, the rules and the state (ADR-097); the state is changed on the spot, so Save belongs to the rules only
+    this.states = null;
+    this.stateTab = this.root.querySelector("[data-cr-tab-states]");
+    this.tabStrip = this.root.querySelector("[data-cr-tabs]");
+    this.cancelText = this.cancelButton.textContent;
+    this.tabs = new Tabs(this.tabStrip, (name) => this.#area(name));
+    this.statesPane = new StatesPane(this.root.querySelector("[data-states]"), { onChanged: (states) => this.#statesChanged(states) });
     this.list = null;
     this.editor = null;
     this.root.querySelector("[data-done]").addEventListener("click", () => this.#showList());
@@ -86,20 +97,43 @@ export class CardRulesDialog extends ActionDialog {
     }
     this.intro.textContent = lane ? t("cards_rules.intro_lane") : t("cards_rules.intro_board");
     this.sweep.hidden = lane;
+    this.tabStrip.hidden = lane;
+    this.tabs.select("rules", { notify: false });
+    this.#area("rules");
     this.setError("");
     this.warning.hidden = true;
     this.index = -1;
     this.#showList(false);
     this.modal.open();
     try {
-      const [server, stored] = await Promise.all([request(urls(scope).schema), request(urls(scope).rules)]);
-      this.schema = buildSchema(server, { lanes, scope: scope.kind });
+      const [server, stored, states] = await Promise.all([request(urls(scope).schema), request(urls(scope).rules), listStates()]);
+      this.schema = buildSchema(server, { lanes, scope: scope.kind, states });
+      this.#statesChanged(states, { fromServer: true });
       this.#mount();
       this.list.load(stored.rules);
       this.#changed();
       if (!lane) this.#loadLog();
     } catch {
       this.setError(t("cards_rules.could_not_load"));
+    }
+  }
+
+  /** The area shown: "rules" (with Save) or "states" (changed on the spot: the button says Close and Save is gone). */
+  #area(name) {
+    const states = name === "states";
+    this.submitButton.hidden = states;
+    this.cancelButton.textContent = states ? t("common.close") : this.cancelText;
+  }
+
+  /** The state's values or title changed (here, or in the answer of the first load): the tab and the choices of the rule builder follow. */
+  #statesChanged(states, { fromServer = false } = {}) {
+    this.states = states;
+    this.stateTab.textContent = titleOf(states, t("nav.state.label"));
+    if (fromServer) this.statesPane.load(states);
+    const field = this.schema?.fields.find((f) => f.key === "state");
+    if (field) {
+      field.label = this.stateTab.textContent;
+      field.options = states.states.map((s) => ({ value: s.id, label: s.name }));
     }
   }
 
