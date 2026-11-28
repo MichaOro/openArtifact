@@ -48,17 +48,17 @@
             <p class="task-card__body"></p>
             <ul class="task-card__tags" hidden></ul>
             <ul class="task-card__labels" hidden></ul>
-            <div class="task-card__progress" data-progress hidden>
-                <progress class="progress" data-progress-bar max="1" value="0"></progress>
-                <span class="task-card__progress-text" data-progress-text></span>
-                <button type="button" class="icon-button icon-button--quiet icon-button--xs task-card__done" data-done-task hidden>{{ icon("check") }}</button>
-            </div>
             <p class="task-card__meta" hidden></p>
         </div>
         <button type="button" class="icon-button icon-button--quiet icon-button--xs task-card__pin" data-pin-task hidden
                 title="{{ t('tasks.board.unpin') }}">{{ icon("pin") }}</button>
         <button type="button" class="icon-button icon-button--sm is-danger task-card__delete" data-delete-task
                 aria-label="{{ t('index.delete_artifact') }}" title="{{ t('index.delete_artifact') }}">{{ icon("trash") }}</button>
+        <div class="task-card__progress" data-progress hidden>
+            <progress class="progress" data-progress-bar max="1" value="0"></progress>
+            <span class="task-card__progress-text" data-progress-text></span>
+            <button type="button" class="icon-button icon-button--quiet icon-button--xs task-card__done" data-done-task hidden>{{ icon("check") }}</button>
+        </div>
         <div class="task-card__group" data-group hidden>
             <div class="task-card__group-head">
                 <button type="button" class="task-card__group-toggle" data-group-toggle aria-expanded="false">{{ icon("chevron-down") }}<span data-group-count></span></button>

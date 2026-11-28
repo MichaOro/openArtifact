@@ -496,7 +496,8 @@ body.is-dragging * { cursor: grabbing !important; }
 .task-card__meta { font-size: 0.6875rem; color: var(--color-text-muted); overflow-wrap: anywhere; }
 .task-card__meta[hidden] { display: none; }
 /* The progress of a parent card (ADR-109): the bar, "3 of 5" and, once every child is done, the check mark that moves the parent into a done lane. */
-.task-card__progress { display: flex; align-items: center; gap: var(--space-2); margin-top: 0.25rem; min-width: 0; }
+/* A grid item of the card, across both columns like the accordion of the children (the delete button's column does not narrow it): the bar yields, the number and the check mark stand flush right. */
+.task-card__progress { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .task-card__progress[hidden] { display: none; }
 .task-card__progress-text { flex: none; font-size: 0.6875rem; color: var(--color-text-muted); white-space: nowrap; }
 .task-card__done { flex: none; }
