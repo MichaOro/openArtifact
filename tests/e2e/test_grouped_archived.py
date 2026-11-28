@@ -181,8 +181,13 @@ def test_the_accordion_setting_is_greyed_in_the_classic_view_and_decides_the_def
     )
 
 
-def _box(locator):  # the box of an element on the page, waiting until it is drawn
+def _box(
+    locator,
+):  # the box of an element on the page, waiting until it is drawn and the opening animation of its window is over
     expect(locator).to_be_visible()
+    locator.page.evaluate(
+        "Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})))"
+    )
     box = locator.bounding_box()
     assert box is not None
     return box
