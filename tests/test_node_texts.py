@@ -29,6 +29,9 @@ ALLOWED: dict[tuple[str, str], str] = {
         "The owner's wording ('If the node fails', 'If the action fails'): a question that its three answers complete; "
         "n8n words it the same way"
     ),
+    ("artifact", "setting operation option Ask yes or no"): (
+        "The stored name of the operation (ADR-105): renaming it would break the pipelines that already use it; the owner chose the words"
+    ),
 }
 
 

@@ -4,7 +4,7 @@
 **Date:** 2026-11-28  
 **Supersedes:** —  
 **Superseded by:** —  
-**Amends:** [ADR-041](041-github-and-postgres-nodes.md) (the node no longer reads only and comments; *Allow comments* becomes one switch of six)  
+**Amends:** [ADR-041](041-github-and-postgres-nodes.md) (the node no longer reads only and comments; *Allow comments* becomes one switch of seven)  
 **Implemented in:** `engine/github_runner.py` (`WRITE_SWITCHES`, `check_switch`, the `_*_request` functions, `_sha_request`), `graph/nodes/github.yaml`, `graph/validators.py` (`github_account`, `github_release`), `engine/dry_run.py` (`would_have`), `i18n/locales/de.json`, tests `test_github_node_writes.py`, `test_github_postgres_graph.py`, `github_support.py`  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md#github-node), [security](../../guides/security.md)
 

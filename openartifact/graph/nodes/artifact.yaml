@@ -49,11 +49,7 @@ settings:
   - Add comment
   - Ask the user
   - Ask yes or no
-  help: 'Get comments reads the newest comments of this run''s artifact (output: a transcript; data.comments: the list). Add
-    comment writes one under this node''s name; Ask the user writes a question the same way, which stays open on the card
-    until someone answers it (the run does not wait, it goes on as wired); Ask yes or no writes a question that is answered with Approve or Reject: the
-    run ENDS at this node, and the answer starts a new run of the same pipeline that goes on after it, with the node''s output true or false (data.approved,
-    data.text) and the earlier results that later nodes refer to; no other artifact is ever touched.'
+  help: 'Get comments reads the newest comments. The other three write one: Ask the user leaves a question open; Ask yes or no ends the run, and the answer starts a new one after this node.'
   stored_in: config
 - key: limit
   label: Newest comments
