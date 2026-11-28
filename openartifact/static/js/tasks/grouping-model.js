@@ -123,3 +123,25 @@ export function writeOpen(choices) {
 export function rowLabel(task) {
   return `#${task.number} ${task.title}`;
 }
+
+/**
+ * The two blocks of the window with all the children of a card (ADR-095 add.4): the children on the board in the order of the numbers, and the
+ * archived ones, the newest archived first. A block that is empty is left out (`null`), so the window shows what there is.
+ * @param {object[]} active the children on the board @param {object[]} archived the archived children (`archived_at` as an ISO string)
+ * @returns {{active: object[]|null, archived: object[]|null}}
+ */
+export function overlayBlocks(active, archived) {
+  const live = [...(active ?? [])].sort((a, b) => a.number - b.number);
+  const old = [...(archived ?? [])].sort((a, b) => String(b.archived_at ?? "").localeCompare(String(a.archived_at ?? "")) || b.number - a.number);
+  return { active: live.length ? live : null, archived: old.length ? old : null };
+}
+
+/** The expand control of an accordion is shown while the accordion is open and its list scrolls (the same rule as the text expand, ADR-096). */
+export function showGroupExpand({ open, scrolls }) {
+  return Boolean(open && scrolls);
+}
+
+/** The height of an accordion's list: `rows` rows and the gaps between them, from what one row measures (so "scrolls from the 4th row on" holds at any font size). */
+export function listHeight(rowHeight, gap, rows = 3) {
+  return rowHeight * rows + gap * (rows - 1);
+}

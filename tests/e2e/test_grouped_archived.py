@@ -54,7 +54,7 @@ def test_the_last_row_counts_the_archived_children_and_leads_to_the_archived_car
     )  # the header counts the visible children only
 
     archived_row.click()
-    modal = epic.page.locator("#archived-children-modal")
+    modal = epic.page.locator("#children-overlay-modal")
     expect(modal).to_be_visible()
     listed = modal.locator("[data-archived-id]")
     expect(listed).to_have_count(2)
@@ -84,7 +84,7 @@ def test_the_last_row_counts_the_archived_children_and_leads_to_the_archived_car
     expect(modal).to_be_hidden()  # the list stays closed: back leads to the board
 
     epic.card("Epic").locator("[data-archived-row]").click()
-    epic.page.locator("#archived-children-modal [data-archived-id]").nth(1).click()
+    epic.page.locator("#children-overlay-modal [data-archived-id]").nth(1).click()
     expect(card.locator("[data-view-title]")).to_have_text("Old one")
     epic.page.keyboard.press(
         "Escape"
@@ -140,7 +140,7 @@ def test_the_classic_view_names_the_archived_children_next_to_the_visible_ones_a
     meta = epic.card("Epic").locator(".task-card__meta")
     expect(meta).to_have_text("1 sub-artifact · 2 archived")  # not counted in the 1
     epic.card("Epic").locator("[data-archived-link]").click()
-    expect(epic.page.locator("#archived-children-modal [data-archived-id]")).to_have_count(2)
+    expect(epic.page.locator("#children-overlay-modal [data-archived-id]")).to_have_count(2)
 
 
 def test_the_accordion_setting_is_greyed_in_the_classic_view_and_decides_the_default_and_a_change_forgets_the_hand_made_choices(
@@ -200,7 +200,7 @@ def test_the_header_of_the_archived_card_is_a_flexible_icon_list_number_then_bac
     card = epic.page.locator("#create-task-modal")
     tools = card.locator(".modal__tools")
     epic.card("Epic").locator("[data-archived-row]").click()
-    epic.page.locator("#archived-children-modal [data-archived-id]").nth(0).click()
+    epic.page.locator("#children-overlay-modal [data-archived-id]").nth(0).click()
     expect(card.locator("[data-view-title]")).to_have_text("Old two")
 
     number = _box(tools.locator("[data-modal-number]"))
@@ -240,8 +240,9 @@ def test_the_list_of_archived_children_draws_the_long_rows_and_a_row_menu_takes_
 ) -> None:
     _open_epic(epic)
     epic.card("Epic").locator("[data-archived-row]").click()
-    modal = epic.page.locator("#archived-children-modal")
-    rows = modal.locator(".long-row")  # the long row of the archive page, not a row of its own
+    modal = epic.page.locator("#children-overlay-modal")
+    # the long row of the archive page, in the block of the archived cards (the window has the card on the board in its first block since add.4)
+    rows = modal.locator('[data-children-list="archived"] .long-row')
     expect(rows).to_have_count(2)
     first = rows.nth(0)
     expect(first.locator(".mg-card__name")).to_have_text("Old two")
@@ -332,7 +333,7 @@ def test_the_rows_of_an_accordion_and_of_the_list_window_have_a_quiet_outline_an
     assert archived.evaluate(style)[0] == "dashed", "the archive row keeps its dashed outline"
 
     card.locator("[data-archived-row]").click()
-    modal = epic.page.locator("#archived-children-modal")
+    modal = epic.page.locator("#children-overlay-modal")
     in_list = modal.locator(".long-row").first.evaluate(style)
     assert in_list[0] == "solid" and in_list[1] not in ("rgba(0, 0, 0, 0)", "transparent"), (
         f"a row of the list window has an outline: {in_list}"

@@ -12,10 +12,19 @@ import { InlineName } from "../components/inline-name.js";
 import { longRow } from "../components/long-row.js";
 import { matches } from "./board-search-model.js";
 import { KEYS, readStorage, writeStorage } from "../storage.js";
-import { accordionRows, archivedCount, hasAccordion, isOpen, laneGrouped, plan as groupPlan, readOpen, rowLabel, writeOpen } from "./grouping-model.js";
+import { accordionRows, archivedCount, hasAccordion, isOpen, laneGrouped, listHeight, plan as groupPlan, readOpen, rowLabel, showGroupExpand, writeOpen } from "./grouping-model.js";
+import { isScrollable } from "../components/copy-model.js";
+import { IconList } from "../components/icon-list.js";
+import { defineVariant } from "../components/icon-list-model.js";
+import { icon } from "../components/icons.js";
 import { t, tn } from "../i18n.js";
 
 const LANE_NAME_MAX_LENGTH = 40;
+
+/** What stands at the right of the head row of an accordion: a flexible icon list (icon-list.js) whose only entry so far is the expand control. */
+const GROUP_TOOLS = defineVariant({ name: "accordion head", allow: ["expand"], order: { expand: 10 }, attrs: { key: "groupTool" } });
+/** The accordion's list shows this many rows before it scrolls (and the expand control appears). */
+const GROUP_ROWS = 3;
 
 export class Board {
   /**
@@ -45,8 +54,15 @@ export class Board {
     this.openGroups = readOpen(readStorage(KEYS.boardGroups));
     /** The personal setting *Accordions*: whether an accordion without a choice of the user is open. */
     this.groupsOpen = false;
-    /** Called with the task of a card whose archived children were asked for (its "+N archived" row or the link in the classic view). */
-    this.onOpenArchived = null;
+    /** Called with the task of a card whose children were asked for, and which block to look at: `"active"` (the expand control of its
+     * accordion) or `"archived"` (its "+N archived" row or the link in the classic view). */
+    this.onOpenChildren = null;
+    /** The icon list in the head row of each accordion, by card id, and what watches the size of the lists (the expand control follows it). */
+    this.groupTools = new Map();
+    this.listWatch = typeof ResizeObserver === "function" ? new ResizeObserver((entries) => entries.forEach((entry) => {
+      this.#fitList(entry.target); // a font or a width that changes a row's height changes the three rows too
+      this.#syncExpand(entry.target);
+    })) : null;
     /** Called with the task of a row of an accordion that was clicked (the card is opened as if its own card had been). */
     this.onOpenRow = null;
     /** True while a load adds many cards: the board is arranged once at the end, not after each card. */
@@ -526,8 +542,10 @@ export class Board {
     toggle.title = label;
     group.querySelector("[data-group-count]").textContent = this.filter ? `${rows.length}/${children.length}` : String(children.length);
     list.hidden = !open;
+    this.#groupTools(group, id);
     if (!open) {
       list.replaceChildren();
+      this.groupTools.get(id)?.set("expand", false); // closed: the accordion itself is the way to the children
       return;
     }
     const focused = document.activeElement?.closest?.("[data-group-row]")?.dataset.groupRow; // a row that is drawn again keeps the focus
@@ -535,6 +553,59 @@ export class Board {
       ...accordionRows(task, rows, Boolean(this.filter)).map((row) => (row.kind === "child" ? this.#groupRow(row.task) : this.#archivedRow(task, row.count))),
     );
     if (focused) list.querySelector(`[data-group-row="${CSS.escape(focused)}"]`)?.focus();
+    this.#fitList(list);
+    this.listWatch?.observe(list);
+    this.#syncExpand(list);
+  }
+
+  /** The head row of an accordion has its icon list (made once): the expand control that opens the window with all the children. */
+  #groupTools(group, id) {
+    if (this.groupTools.get(id)?.row?.isConnected) return;
+    const row = group.querySelector("[data-group-tools]");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "icon-button icon-button--quiet icon-button--xs task-card__group-expand";
+    button.dataset.groupExpand = "";
+    button.append(icon("expand"));
+    button.addEventListener("pointerdown", (event) => event.stopPropagation()); // not the start of a drag of the card
+    const list = new IconList(row, GROUP_TOOLS);
+    list.add({ key: "expand", element: button, label: t("tasks.board.group_expand") });
+    this.groupTools.set(id, list);
+  }
+
+  /** The list is as high as three of its rows (and the gaps), not as a number of pixels: it scrolls from the fourth row on at any font size. */
+  #fitList(list) {
+    const first = list.firstElementChild;
+    const height = first?.getBoundingClientRect().height ?? 0;
+    if (!height) return; // not laid out now (the card is hidden by the search): the last measure, or the CSS fallback, stands
+    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+    list.style.setProperty("--group-list-max", `${listHeight(height, gap, GROUP_ROWS)}px`);
+  }
+
+  /** Show the expand control while the accordion is open and its list has a scrollbar (the "+N archived" row is a row of the list). */
+  #syncExpand(list) {
+    const card = list.closest(".task-card");
+    const tools = card && this.groupTools.get(card.dataset.taskId);
+    if (!tools) return;
+    const open = !list.hidden;
+    tools.set("expand", showGroupExpand({ open, scrolls: open && isScrollable(list.scrollHeight, list.clientHeight) }));
+  }
+
+  /** What a row of the board says about the run of its card: its state (a span for a row), or null when it has none. */
+  runNote(task) {
+    const run = this.runs.get(task.id);
+    if (!run) return null;
+    const note = document.createElement("span");
+    note.className = "long-row__run";
+    note.dataset.status = run.status;
+    note.textContent = run.status;
+    note.title = `${run.stage_name ?? run.pipeline_name} · ${run.status}`;
+    return note;
+  }
+
+  /** The children of a card that are on the board now. */
+  childrenOf(parentId) {
+    return [...this.tasks.values()].filter((task) => task.parent_id === parentId);
   }
 
   /** The last row of an accordion: "+N archived", which opens the list of the archived children of the card (a long row, quiet and dashed). */
@@ -550,21 +621,12 @@ export class Board {
 
   /** One row of an accordion, the long row of the lists (components/long-row.js): the title, the number, the lane of the card and the state of its run. */
   #groupRow(task) {
-    const run = this.runs.get(task.id);
-    let note = null;
-    if (run) {
-      note = document.createElement("span");
-      note.className = "long-row__run";
-      note.dataset.status = run.status;
-      note.textContent = run.status;
-      note.title = `${run.stage_name ?? run.pipeline_name} \u00b7 ${run.status}`;
-    }
     return longRow({
       title: task.title,
       number: task.number,
       lane: this.laneTitle(task.status),
       laneHue: this.laneHue(task.status),
-      note,
+      note: this.runNote(task),
       bordered: true,
       data: { groupRow: task.id },
     });
@@ -575,11 +637,12 @@ export class Board {
     const toggle = event.target.closest("[data-group-toggle]");
     const row = event.target.closest("[data-group-row]");
     const archived = event.target.closest("[data-archived-row], [data-archived-link]");
-    if (!toggle && !row && !archived) return;
+    const expand = event.target.closest("[data-group-expand]");
+    if (!toggle && !row && !archived && !expand) return;
     event.stopImmediatePropagation(); // the card around it would open as well
-    if (archived) {
-      const task = this.tasks.get(archived.closest(".task-card")?.dataset.taskId);
-      if (task) this.onOpenArchived?.(task);
+    if (archived || expand) {
+      const task = this.tasks.get((archived ?? expand).closest(".task-card")?.dataset.taskId);
+      if (task) this.onOpenChildren?.(task, { focus: archived ? "archived" : "active" });
       return;
     }
     if (row) {
