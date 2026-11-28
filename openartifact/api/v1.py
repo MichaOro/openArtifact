@@ -191,9 +191,19 @@ async def list_artifacts(
             description="Only the cards that carry this label (a name or an id); repeat it to ask for cards that carry all of them."
         ),
     ] = None,
+    open_questions: Annotated[
+        bool,
+        Query(
+            description="Only the cards that have a question to the user without an answer (ADR-103)."
+        ),
+    ] = False,
 ) -> list[TaskRead]:
-    response.headers["X-Total-Count"] = str(await service.count_cards(archived, parent, label))
-    return await service.list_all(archived, sort, order, limit, offset, parent, label)
+    response.headers["X-Total-Count"] = str(
+        await service.count_cards(archived, parent, label, open_questions)
+    )
+    return await service.list_all(
+        archived, sort, order, limit, offset, parent, label, open_questions
+    )
 
 
 @router.post(

@@ -214,6 +214,8 @@ class TaskRead(BaseModel):
     #: How many archived cards have this card as their parent (direct children only; an archived card keeps its parent link, ADR-071).
     #: Derived when the card is read; the board lists only cards that are not archived, so this is how it knows there are some (ADR-095 add.1).
     archived_children: int = 0
+    #: How many questions to the user (comments of the kind ``question``, ADR-103) have no answer yet; derived when the card is read.
+    open_questions: int = 0
     #: What the card rules say about the card right now (derived when it is read, never stored): ``{"done": bool, "labels":
     #: [{"text", "tone"}], "colour": {"tone", "mode"} | null}``; ``null`` when no rule says anything.
     marks: CardMarks | None = None

@@ -9,7 +9,16 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.activity.recorder import SYSTEM, record
-from openartifact.comments.schemas import AUTHOR_MAX_LENGTH, Author, CommentRead
+from openartifact.comments.questions import answers_of, open_counts
+from openartifact.comments.schemas import (
+    ANSWER,
+    AUTHOR_MAX_LENGTH,
+    COMMENT,
+    COMMENT_KINDS,
+    QUESTION,
+    Author,
+    CommentRead,
+)
 from openartifact.database import SessionOpener
 from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
@@ -37,7 +46,8 @@ def author_of(channel: str, requested: str | None = None) -> Author:
 
 
 class CommentService:
-    """Comments of artifacts; publishes ``comment.created``, ``comment.updated`` and ``comment.deleted``."""
+    """Comments of artifacts; publishes ``comment.created``, ``comment.updated`` and ``comment.deleted``, and ``task.questions`` when the
+    number of open questions of a card changes (a question or an answer was added or deleted, ADR-103)."""
 
     def __init__(self, session: SessionOpener, bus: EventBus) -> None:
         self._session = session
@@ -61,10 +71,31 @@ class CommentService:
                 rows = list(
                     await session.scalars(query.order_by(TaskComment.created_at, TaskComment.id))
                 )
-            return [CommentRead.model_validate(r) for r in rows]
+            return await self._reads(session, rows)
 
-    async def add(self, ref: str, body: str, author: Author) -> CommentRead:
-        """Add a comment to the artifact."""
+    @staticmethod
+    async def _reads(session: AsyncSession, rows: list[TaskComment]) -> list[CommentRead]:
+        """The comments as the API shows them: a question says whether (and by which comment) it was answered (one query for all)."""
+        answers = await answers_of(session, [r.id for r in rows if r.kind == QUESTION])
+        reads = [CommentRead.model_validate(r) for r in rows]
+        for read in reads:
+            if read.kind == QUESTION:
+                read.answer_id = answers.get(read.id)
+                read.answered = read.answer_id is not None
+        return reads
+
+    async def add(
+        self,
+        ref: str,
+        body: str,
+        author: Author,
+        kind: str = COMMENT,
+        answers_id: str | None = None,
+    ) -> CommentRead:
+        """Add a comment to the artifact. ``kind`` is ``comment`` or ``question`` (the Artifact node's *Ask the user*); an ``answer`` only
+        comes through :meth:`answer`, which says which question it answers (ADR-103)."""
+        if kind not in COMMENT_KINDS or (kind == ANSWER and not answers_id):
+            raise ArtifactError(422, "kind is comment, question or answer (with its question)")
         async with self._session() as session:
             task = await ArtifactService._task(session, ref)
             ArtifactService.forbid_archived(task)
@@ -76,19 +107,67 @@ class CommentService:
                 author_kind=author.kind,
                 author=author.name[:AUTHOR_MAX_LENGTH],
                 execution_id=author.execution_id,
+                kind=kind,
+                answers_id=answers_id if kind == ANSWER else None,
                 created_at=now,
                 updated_at=now,
             )
+            if kind == ANSWER and (await answers_of(session, [str(answers_id)])):
+                raise ArtifactError(409, "The question is already answered", "answered")
             session.add(row)
             await session.flush()
             entry = await record(
                 session, task.id, "comment", author, {"comment_id": row.id}, at=now
             )
             await session.commit()
-            read = CommentRead.model_validate(row)
+            read = (await self._reads(session, [row]))[0]
+            opened = await self._open_event(session, task.id) if kind != COMMENT else None
         self._bus.publish("comment.created", read.model_dump(mode="json"))
         self._bus.publish("activity.created", entry.model_dump(mode="json"))
+        if opened is not None:
+            self._bus.publish("task.questions", opened)
         return read
+
+    @staticmethod
+    async def _open_event(session: AsyncSession, task_id: str) -> dict[str, object]:
+        """The data of ``task.questions``: the card and how many questions of it are open now."""
+        return {
+            "task_id": task_id,
+            "open_questions": (await open_counts(session, [task_id])).get(task_id, 0),
+        }
+
+    async def discard(self, ref: str, comment_id: str) -> None:
+        """Take a comment away without a trace in the activity (the answer to a question whose run could not start, ADR-103): the comment
+        and its ``comment`` entry go, no ``comment_deleted`` entry is left."""
+        async with self._session() as session:
+            row = await session.get(TaskComment, comment_id)
+            if row is None:
+                return
+            task_id, counted = row.task_id, row.kind != COMMENT
+            await session.delete(row)
+            await session.execute(
+                delete(TaskActivity).where(
+                    TaskActivity.task_id == task_id,
+                    TaskActivity.kind == "comment",
+                    func.json_extract(TaskActivity.data, "$.comment_id") == comment_id,
+                )
+            )
+            await session.commit()
+            opened = await self._open_event(session, task_id) if counted else None
+        self._bus.publish("comment.deleted", {"id": comment_id, "task_id": task_id})
+        if opened is not None:
+            self._bus.publish("task.questions", opened)
+
+    async def question(self, ref: str, comment_id: str) -> CommentRead:
+        """The question of this id on this card (404 for another comment, 422 for a comment that is not a question)."""
+        async with self._session() as session:
+            task = await ArtifactService._task(session, ref)
+            row = await session.get(TaskComment, comment_id)
+            if row is None or row.task_id != task.id:
+                raise ArtifactError(404, NOT_FOUND)
+            if row.kind != QUESTION:
+                raise ArtifactError(422, "That comment is not a question")
+            return (await self._reads(session, [row]))[0]
 
     async def update(self, ref: str, comment_id: str, body: str) -> CommentRead:
         """Change the text of a comment (the owner may change any); ``updated_at`` marks it as edited."""
@@ -97,7 +176,7 @@ class CommentService:
             row.body = body
             row.updated_at = datetime.now(UTC)
             await session.commit()
-            read = CommentRead.model_validate(row)
+            read = (await self._reads(session, [row]))[0]
         self._bus.publish("comment.updated", read.model_dump(mode="json"))
         return read
 
@@ -107,6 +186,9 @@ class CommentService:
         async with self._session() as session:
             row = await self._row(session, ref, comment_id)
             task_id = row.task_id
+            counted = (
+                row.kind != COMMENT
+            )  # a question or an answer changes the number of open questions
             await session.delete(row)
             await session.execute(
                 delete(TaskActivity).where(
@@ -117,8 +199,11 @@ class CommentService:
             )
             entry = await record(session, task_id, "comment_deleted", actor)
             await session.commit()
+            opened = await self._open_event(session, task_id) if counted else None
         self._bus.publish("comment.deleted", {"id": comment_id, "task_id": task_id})
         self._bus.publish("activity.created", entry.model_dump(mode="json"))
+        if opened is not None:
+            self._bus.publish("task.questions", opened)
 
     @staticmethod
     async def _row(session: AsyncSession, ref: str, comment_id: str) -> TaskComment:

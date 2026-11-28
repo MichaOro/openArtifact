@@ -13,6 +13,9 @@ from openartifact.schemas_common import UtcDateTime
 BODY_MAX_LENGTH = 64 * 1024
 AUTHOR_MAX_LENGTH = 64
 AUTHOR_KINDS = ("user", "api", "mcp", "run", "system")
+#: What a comment is (ADR-103): a normal one, a question to the user, or the answer to a question.
+COMMENT, QUESTION, ANSWER = "comment", "question", "answer"
+COMMENT_KINDS = (COMMENT, QUESTION, ANSWER)
 
 AuthorName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=AUTHOR_MAX_LENGTH)
@@ -60,6 +63,24 @@ class CommentUpdate(BaseModel):
     _check_body = field_validator("body")(_body)
 
 
+class QuestionWrite(BaseModel):
+    """Payload for answering a question (ADR-103): the answer and where the run that carries on starts.
+
+    ``pipeline``, ``stage`` and ``action`` are all required and name what runs next (an id or a name, like the other starts); there is no
+    default: the person who answers decides every time.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(max_length=BODY_MAX_LENGTH)
+    pipeline: str = Field(min_length=1, max_length=200)
+    stage: str = Field(min_length=1, max_length=200)
+    action: str = Field(min_length=1, max_length=200)
+    author: AuthorName | None = None
+
+    _check_text = field_validator("text")(_body)
+
+
 class CommentRead(BaseModel):
     """A comment as the API shows it."""
 
@@ -71,5 +92,12 @@ class CommentRead(BaseModel):
     author_kind: str
     author: str
     execution_id: str | None
+    #: ``comment``, ``question`` or ``answer`` (ADR-103).
+    kind: str = COMMENT
+    #: For an ``answer``: the id of its question.
+    answers_id: str | None = None
+    #: For a ``question``: whether an answer exists (it is open until then) and the id of that answer; derived when it is read.
+    answered: bool = False
+    answer_id: str | None = None
     created_at: UtcDateTime
     updated_at: UtcDateTime

@@ -161,6 +161,7 @@ def test_the_forms_endpoint_serves_the_manifest_in_english_and_404s_for_an_unkno
     assert [f["name"] for f in listed] == [
         "action",
         "agent",
+        "answer",
         "credential",
         "guard",
         "personal",

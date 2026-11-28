@@ -128,7 +128,7 @@ def test_get_comments_gives_a_transcript_and_a_list_within_the_limits(client: Te
     step = _flow(client, task, operation="Get comments", limit=2, max_chars=40, max_total=1000)
     assert [c["body"][:6] for c in step["data"]["comments"]] == ["second", "third"]
     assert step["data"]["comments"][0]["body"].endswith("…[cut]")
-    assert set(step["data"]["comments"][0]) == {"author", "kind", "body", "at"}
+    assert set(step["data"]["comments"][0]) == {"author", "kind", "type", "body", "at"}
     assert step["data"]["comments"][1]["author"] == "You"
     assert "first" not in step["output"] and "third" in step["output"]
     assert len(step["output"].encode()) < NODE_OUTPUT_LIMIT_BYTES

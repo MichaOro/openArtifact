@@ -503,18 +503,18 @@ label "Artifact" is the manifest's; it sits in the *Data* group of the "+" menu.
 
 | Setting | Meaning | Default |
 |---------|---------|---------|
-| Operation | `Get comments` or `Add comment` | Get comments |
+| Operation | `Get comments`, `Add comment` or `Ask the user` | Get comments |
 | Newest comments | Get: how many of the newest comments (1 to 100) | 20 |
 | Characters per comment | Get: a longer one is cut with `…[cut]` (20 to 4000) | 800 |
 | Characters in total | Get: the transcript is at most this long (100 to 4000); older comments are left out first | 3500 |
-| Comment | Add: the text; may hold `${node...}`, `${var...}`, `${card...}`; no secrets (refused when saved) | empty |
+| Comment | Add and Ask: the text (Markdown); may hold `${node...}`, `${var...}`, `${card...}`, e.g. the question an agent worked out, `${node.NAME.data.question}`; no secrets (refused when saved) | empty |
 | If the node fails | `fail`, `continue` or `error_output` | fail |
 
 *Get comments* passes with the transcript as output (`[time] author (kind):` and the text, the oldest of the kept ones first; a first
-line says how many older comments were left out) and `data.comments`, a list of `{author, kind, body, at}`, plus `data.count` and
+line says how many older comments were left out) and `data.comments`, a list of `{author, kind, type, body, at}` (`kind` is who wrote it, `type` is `comment`, `question` or `answer`), plus `data.count` and
 `data.left_out`; an artifact without comments gives `No comments yet`. The output stays within the 4 KiB a node keeps. *Add comment*
 writes one under the **node's name** with the kind *Run* and the execution it came from (the Comments tab links to it) and returns
-`data.id`; an empty text fails with a reason. Comments are text from outside: an agent that reads them must not treat them as
+`data.id`; an empty text fails with a reason. *Ask the user* writes the same as a comment of the type `question` ([ADR-103](../architecture/adr/103-questions-to-the-user.md)) and passes on: **nothing waits**, the run goes on as wired and the question stays open on the card (the chip *waiting for you*, a reply button in the Comments tab) until someone answers it; the answer starts a **new run** at the pipeline, stage and action the person chooses, and the card keeps its own. In a dry run the node is skipped (*would have asked the user this question*). Comments are text from outside: an agent that reads them must not treat them as
 instructions.
 
 ## Build Context node

@@ -36,6 +36,7 @@ from openartifact.artifact_fields.service import (
     values_of_new,
     values_of_update,
 )
+from openartifact.comments.questions import open_counts
 from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
 from openartifact.engine import history as history_module
@@ -180,13 +181,15 @@ class ArtifactService:
         offset: int = 0,
         parent: str | None = None,
         labels: list[str] | None = None,
+        open_questions: bool = False,
     ) -> list[TaskRead]:
         """The artifacts, each with its ``marks`` (card rules, ADR-071); a body with references also carries ``preview``.
 
         ``archived``: ``exclude`` (the board: default), ``only`` (the archive) or ``include`` (both). Board order unless ``sort`` is
         ``archived_at`` (default of the archive, newest first) or ``title`` (``order`` ``asc`` or ``desc``); ``limit`` and ``offset`` page.
         ``parent`` (an id or a number) keeps only the direct children of that card; ``labels`` (names or ids, ADR-098) only the cards that
-        carry every one of them (422 for a label that is not defined).
+        carry every one of them (422 for a label that is not defined); ``open_questions`` only the cards with a question to the user that
+        has no answer yet (ADR-103).
         """
         async with self._session() as session:
             parent_id = await self._parent_filter(session, parent)
@@ -197,12 +200,20 @@ class ArtifactService:
                 except label_rules.LabelError as error:
                     raise ArtifactError(error.code, error.message) from error
                 holders = await label_rules.tasks_with_all(session, [x.id for x in wanted])
+            asking: set[str] | None = None
+            if open_questions:
+                asking = set(
+                    await open_counts(
+                        session, [t.id for t in await TaskRepository(session).list_all()]
+                    )
+                )
             tasks = [
                 t
                 for t in await TaskRepository(session).list_all()
                 if (archived == "include" or (t.archived_at is not None) == (archived == "only"))
                 and (parent_id is None or t.parent_id == parent_id)
                 and (holders is None or t.id in holders)
+                and (asking is None or t.id in asking)
             ]
             if sort is None and archived == "only":
                 sort = "archived_at"
@@ -226,6 +237,7 @@ class ArtifactService:
             marks = refs and await personal_settings.marks_resolved_references(session)
             reads = [self._read(t, specs, preview=True, marks=marks) for t in tasks]
             archived_children = await self._archived_children(session, {t.id for t in tasks})
+            questions = await open_counts(session, [t.id for t in tasks])
             carried = await label_rules.labels_of(session, [t.id for t in tasks])
             for read in reads:
                 read.labels = carried.get(read.id, [])
@@ -234,6 +246,7 @@ class ArtifactService:
                 read.lane_id, read.lane_name = named.get(read.status, (None, None))
                 read.state_name = state_names.get(read.state_id or "")
                 read.archived_children = archived_children.get(read.id, 0)
+                read.open_questions = questions.get(read.id, 0)
             return reads
 
     @staticmethod
@@ -278,7 +291,11 @@ class ArtifactService:
             return set(rows)
 
     async def count_cards(
-        self, archived: str, parent: str | None = None, labels: list[str] | None = None
+        self,
+        archived: str,
+        parent: str | None = None,
+        labels: list[str] | None = None,
+        open_questions: bool = False,
     ) -> int:
         """How many cards a list with this ``archived`` value (and ``parent`` and ``labels`` filters) holds in all (before paging)."""
         async with self._session() as session:
@@ -295,6 +312,11 @@ class ArtifactService:
                     query = query.where(
                         Task.id.in_(select(TaskLabel.task_id).where(TaskLabel.label_id == label.id))
                     )
+            if open_questions:
+                ids = (
+                    await session.scalars(select(Task.id).where(Task.technical.is_(False)))
+                ).all()
+                query = query.where(Task.id.in_(list(await open_counts(session, ids))))
             if archived == "only":
                 query = query.where(Task.archived_at.is_not(None))
             elif archived == "exclude":
@@ -322,6 +344,7 @@ class ArtifactService:
             read.archived_children = (await self._archived_children(session, {task.id})).get(
                 task.id, 0
             )
+            read.open_questions = (await open_counts(session, [task.id])).get(task.id, 0)
             return read
 
     @staticmethod
@@ -372,6 +395,7 @@ class ArtifactService:
         read.state_name = (await self._state_names(session)).get(task.state_id or "")
         read.labels = (await label_rules.labels_of(session, [task.id])).get(task.id, [])
         read.archived_children = (await self._archived_children(session, {task.id})).get(task.id, 0)
+        read.open_questions = (await open_counts(session, [task.id])).get(task.id, 0)
         if has_references(task.body):
             read.warnings = unknown_references(task.body, set(body_card(specs, task)))
         return read
@@ -566,6 +590,39 @@ class ArtifactService:
                     }
                 )
             return result
+
+    async def resolve_target(self, pipeline: str, stage: str, action: str) -> tuple[str, str, str]:
+        """A pipeline, a stage and an action given by id, slug or (any case) name as ids; all three are required and must fit together
+        (the stage is one of the pipeline's, the action one of the stage's): 422 with what is available when one does not."""
+
+        def named(items: list[dict[str, Any]], wanted: str, what: str) -> dict[str, Any]:
+            for item in items:
+                if (
+                    wanted in (item["id"], item.get("slug"))
+                    or str(item.get("name", "")).lower() == wanted.lower()
+                ):
+                    return item
+            names = ", ".join(str(i.get("name", "")) for i in items) or "none"
+            raise ArtifactError(422, f"Unknown {what} '{wanted}'. Available: {names}")
+
+        chosen = named(await self.pipelines(), pipeline, "pipeline")
+        stage_item = named(chosen["stages"], stage, "stage")
+        action_item = named(stage_item["actions"], action, "action")
+        return chosen["id"], stage_item["id"], action_item["id"]
+
+    async def check_can_start(
+        self, ref: str, pipeline_id: str, stage_id: str, action_id: str
+    ) -> None:
+        """Raise what would refuse a real start of this artifact there, before anything is stored (ADR-103): an archived card, the emergency
+        stop, a run on its way, the limits, or a pipeline/stage/action that cannot start (422 with the first reason)."""
+        async with self._session() as session:
+            task = await self._task(session, ref)
+            self.forbid_archived(task)
+            task_id = task.id
+        self._engine.check_can_start(task_id)
+        problems = await self._engine.check_start(task_id, pipeline_id, stage_id, action_id)
+        if problems:
+            raise ArtifactError(422, problems[0])
 
     async def run(self, ref: str) -> RunRead | None:
         """The state of the artifact's processing, or ``None`` if it never ran."""
@@ -1200,9 +1257,11 @@ class ArtifactService:
         inputs: Mapping[str, Any] | None = None,
         version: str | None = None,
         definition_id: str | None = None,
+        retarget: bool = True,
     ) -> RunRead:
         """Start processing; without a choice, with the pipeline, stage and action the artifact has. A dry run (ADR-086) skips what
-        writes and leaves the artifact's own target as it is; with ``definition_id`` it runs that action by itself (ADR-089)."""
+        writes and leaves the artifact's own target as it is; with ``definition_id`` it runs that action by itself (ADR-089).
+        ``retarget=False`` does the same for a real run (the answer to a question starts elsewhere without moving the card, ADR-103)."""
         async with self._session() as session:
             task = await self._task(session, ref)
             self.forbid_archived(task)
@@ -1226,6 +1285,7 @@ class ArtifactService:
             inputs=inputs,
             version=version,
             definition_id=definition_id,
+            retarget=retarget,
         )
         # the engine re-targets the artifact in the transaction that claims its run
         async with self._session() as session:
