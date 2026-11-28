@@ -1,21 +1,29 @@
-/* The archived children of a card (ADR-095 add.1): a window with a row for each archived card that has the card as its parent, the newest
- * archived first: "#number title" on one line (cut with "…"), the lane it was archived from and the day it was archived. A click on a row
- * hands the card to the page, which shows the archive and opens the card there. The window keeps itself current while it is open (a card
- * archived or taken out of the archive changes the list). */
+/* The archived children of a card (ADR-095 add.1, add.2): a window with a long row (components/long-row.js, the row of the archive page) for each
+ * archived card that has the card as its parent, the newest archived first: the title (cut with "…"), the number at the right, the lane it was
+ * archived from and the day it was archived. A click on a row hands the card to the page, which shows the archive and opens the card there. The
+ * menu of a row offers what can really be done with an archived card: open it, or take it out of the archive (it goes back where it came from).
+ * The window keeps itself current while it is open (a card archived or taken out of the archive changes the list). */
+import { longRow } from "../components/long-row.js";
 import { t } from "../i18n.js";
 import { formatDay } from "./history-format.js";
 import { rowLabel } from "./grouping-model.js";
-import { listArchivedChildren } from "./api.js";
+import { listArchivedChildren, unarchiveTask } from "./api.js";
 
 export class ArchivedChildren {
   /**
    * @param {object} options
    * @param {import("../components/modal.js").Modal} options.modal
    * @param {(task: object, parent: object) => void} options.onPick a row was clicked: the archived card and the card that was asked about
+   * @param {(status: string|null) => string|null} [options.laneHue] the hue of the dot of a lane, by the key the card was archived from
+   * @param {(task: object) => void} [options.onRestored] a card was taken out of the archive from here (the board takes it in)
+   * @param {(message: string) => void} [options.onError]
    */
-  constructor({ modal, onPick }) {
+  constructor({ modal, onPick, laneHue = () => null, onRestored = () => {}, onError = () => {} }) {
     this.modal = modal;
     this.onPick = onPick;
+    this.laneHue = laneHue;
+    this.onRestored = onRestored;
+    this.onError = onError;
     this.parent = null;
     this.refresh = 0;
     this.token = 0;
@@ -24,16 +32,10 @@ export class ArchivedChildren {
     this.list = root.querySelector("[data-archived-list]");
     this.empty = root.querySelector("[data-archived-empty]");
     this.error = root.querySelector("[data-archived-error]");
-    this.list.addEventListener("click", (event) => {
-      const row = event.target.closest("[data-archived-id]");
-      const task = row && this.tasks.get(row.dataset.archivedId);
-      if (task && this.parent) this.onPick(task, this.parent);
-    });
     root.addEventListener("close", () => {
       this.parent = null;
       clearTimeout(this.refresh);
     });
-    /** @type {Map<string, object>} */ this.tasks = new Map();
   }
 
   /** Open the window for the archived children of a card. */
@@ -62,7 +64,6 @@ export class ArchivedChildren {
     try {
       const tasks = await listArchivedChildren(parent.id);
       if (token !== this.token || this.parent?.id !== parent.id) return; // a newer answer or another card
-      this.tasks = new Map(tasks.map((task) => [task.id, task]));
       this.error.hidden = true;
       this.list.replaceChildren(...tasks.map((task) => this.#row(task)));
       this.empty.hidden = tasks.length > 0;
@@ -79,23 +80,32 @@ export class ArchivedChildren {
   }
 
   #row(task) {
-    const item = document.createElement("li");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "group-row archived-children__row";
-    button.dataset.archivedId = task.id;
-    const title = document.createElement("span");
-    title.className = "group-row__title";
-    title.textContent = rowLabel(task);
-    title.title = rowLabel(task);
-    const lane = document.createElement("span");
-    lane.className = "group-row__lane";
-    lane.textContent = task.archived_from_lane ?? t("archived_children.lane_unknown");
-    const when = document.createElement("span");
-    when.className = "group-row__run archived-children__day";
-    when.textContent = task.archived_at ? formatDay(task.archived_at) : "";
-    button.append(title, lane, when);
-    item.append(button);
-    return item;
+    const pick = () => this.parent && this.onPick(task, this.parent);
+    const lane = task.archived_from_lane ?? t("archived_children.lane_unknown");
+    return longRow({
+      title: task.title,
+      number: task.number,
+      lane,
+      laneHue: this.laneHue(task.archived_from_status),
+      laneTitle: t("archived_children.lane_title", { lane }),
+      note: task.archived_at ? formatDay(task.archived_at) : null,
+      data: { archivedId: task.id },
+      onOpen: pick,
+      menuLabel: t("archived_children.row_menu", { label: rowLabel(task) }),
+      actions: [
+        { label: t("archived_children.open"), icon: "card", onSelect: pick },
+        { label: t("archived_children.restore"), icon: "undo", onSelect: () => this.#restore(task) },
+      ],
+    });
+  }
+
+  /** Take a card out of the archive from the list: it goes back on top of the lane it came from; the board and the list follow. */
+  async #restore(task) {
+    try {
+      this.onRestored(await unarchiveTask(task.id));
+      await this.load();
+    } catch {
+      this.onError(t("archived_children.restore_failed"));
+    }
   }
 }

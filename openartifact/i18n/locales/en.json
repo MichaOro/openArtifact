@@ -1845,5 +1845,10 @@
  "archived_children.empty": "This card has no archived cards.",
  "archived_children.failed": "The archived cards could not be loaded.",
  "archived_children.lane_unknown": "–",
+ "archived_children.lane_title": "Archived from {lane}",
+ "archived_children.row_menu": "Actions of {label}",
+ "archived_children.open": "Open in the archive",
+ "archived_children.restore": "Remove from archive",
+ "archived_children.restore_failed": "The card could not be taken out of the archive.",
  "archived_children.back_to_board": "Back to board"
 }
