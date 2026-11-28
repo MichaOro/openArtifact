@@ -46,3 +46,13 @@ order was changed with arrow buttons; a choice held one value. The owner asked f
 
 - A field's reference cannot be renamed in the editor; a new field with the old values moved would be a future feature.
 - The card shows a multi select as boxes; long option lists would want a compact picker later.
+
+## 4. Addendum 1 (2026-11-28): the rail got taller, and the test of the growing dialog follows
+
+`test_the_dialog_grows_with_its_navigation_and_shrinks_again` was written when the rail held Lane, Parent, Pipeline, Stage, Action and the
+fields. The owner's decisions since then added rows: the card state (ADR-097, `d0c12f1`), the labels (ADR-098, `fca9b34`, the commit from which
+the test was red, measured: green at `e7ba3cf` and `d0c12f1`, red at `fca9b34`) and *Pin card* (ADR-108). Measured at HEAD: with four fields open the rail needs 970 px plus
+97 px of header and footer = 1067 px; the rule above (at most 90 % of the window) gives 990 px at 1100 px, so the rail scrolls there, as the rule says
+("only beyond that the rail scrolls"; `test_beyond_the_window_the_dialog_stops_growing_and_the_rail_scrolls` pins that). The rule and the code are
+unchanged and right; the premise "1100 px are enough for four fields" was outdated, so the test now uses 1300 px (1067 / 0.9 = 1186 px is the smallest
+window without scrolling rail). No code changed.
