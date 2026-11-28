@@ -1,10 +1,12 @@
 /* The "Labels" area of the board's settings (ADR-098): the labels a card can carry. Every change is sent at once (like the lanes and the status) and
  * the answer, the whole list, is drawn again; the dialog's Save belongs to the rules and is not needed here.
  *
- * A row: the tone as a dot, the name (click to rename), the tone, up and down, and the bin. The bin is greyed with the reason while a rule asks for
+ * A row: the grip (drag the row, or ArrowUp / ArrowDown on the grip: `sortable.js`), the tone as a dot, the name (click to rename), the tone, "Show on card" (whether the board draws the label on the cards that carry it), and the bin. The bin is greyed with the reason while a rule asks for
  * the label; while cards carry it, a click asks first in the pane itself, naming the number of cards ("Take it off 3 cards and delete it?"). The
  * last row adds a label. */
+import { Checkbox } from "../components/checkbox.js";
 import { InlineName } from "../components/inline-name.js";
+import { Sortable } from "../components/sortable.js";
 import { icon } from "../components/icons.js";
 import { TONES } from "./card-marks.js";
 import { deleteKind, movedOrder, whyNotDeletable } from "./label-model.js";
@@ -44,14 +46,14 @@ export class LabelsPane {
     this.labels = labels;
     if (this.asking && !labels.labels.some((l) => l.id === this.asking)) this.asking = null;
     const rows = make("ul", "lb-rows");
-    const last = labels.labels.length - 1;
-    labels.labels.forEach((label, index) => rows.append(this.#row(label, index, last)));
+    labels.labels.forEach((label) => rows.append(this.#row(label)));
+    new Sortable(rows, { handle: ".lb-grip", onMove: (from, to) => this.#moved(from, to) });
     if (!labels.labels.length) rows.append(make("li", "field__help lb-empty", t("labels.none")));
     this.error.hidden = true;
     this.root.replaceChildren(make("p", "field__help", t("labels.intro")), rows, this.#adder(), this.error);
   }
 
-  #row(label, index, last) {
+  #row(label) {
     const row = make("li", "lb-row");
     row.dataset.labelId = label.id;
     row.dataset.tone = label.tone;
@@ -65,11 +67,21 @@ export class LabelsPane {
     for (const value of TONES) tone.append(Object.assign(make("option", "", t(`cards_rules.tone.${value}`)), { value, selected: value === label.tone }));
     tone.addEventListener("change", () => this.#send(() => updateLabel(label.id, { tone: tone.value })));
 
+    const show = new Checkbox({
+      label: t("labels.show_on_card"),
+      ariaLabel: t("labels.show_on_card_label", { name: label.name }),
+      checked: label.show_on_card,
+      className: "lb-row__show",
+      inputClass: "lb-row__show-input",
+      onChange: (on) => this.#send(() => updateLabel(label.id, { show_on_card: on })),
+    });
+
     const count = make("span", "lb-row__count", tn("states.cards", label.artifact_count));
-    const up = iconButton("arrow-up", t("labels.move_up", { name: label.name }), () => this.#send(() => orderLabels(movedOrder(this.labels.labels, index, -1))));
-    const down = iconButton("arrow-down", t("labels.move_down", { name: label.name }), () => this.#send(() => orderLabels(movedOrder(this.labels.labels, index, 1))));
-    up.disabled = index === 0;
-    down.disabled = index === last;
+    const grip = make("button", "icon-button icon-button--sm lb-grip");
+    grip.type = "button";
+    grip.setAttribute("aria-label", t("labels.grip_label", { name: label.name }));
+    grip.title = t("labels.grip_label", { name: label.name });
+    grip.append(icon("grip"));
 
     const why = whyNotDeletable(label, { used: (rules) => t("labels.cannot_delete_used", { rules: tn("states.rules", rules) }) });
     const bin = iconButton("trash", why ?? t("labels.delete", { name: label.name }), () => this.#delete(label));
@@ -77,7 +89,7 @@ export class LabelsPane {
     bin.disabled = why !== null;
     bin.dataset.deleteLabel = "";
 
-    row.append(dot, name, tone, count, up, down, bin);
+    row.append(grip, dot, name, tone, show.element, count, bin);
     if (this.asking === label.id) {
       const wrap = make("div", "lb-confirm");
       wrap.dataset.labelConfirm = label.id;
@@ -106,6 +118,19 @@ export class LabelsPane {
       return;
     }
     this.#send(() => deleteLabel(label.id));
+  }
+
+  /** A row was dropped (or moved with the keys) from `from` to `to`: save the new order at once, draw the answer, and keep the focus on the grip. */
+  async #moved(from, to) {
+    const saved = await this.#send(() => orderLabels(movedOrder(this.labels.labels, from, to - from)));
+    if (!saved) {
+      const message = this.error.textContent;
+      this.load(this.labels); // the drop moved the row in the document: show the order the server still has
+      this.error.textContent = message;
+      this.error.hidden = false;
+      return;
+    }
+    this.root.querySelectorAll(".lb-grip")[to]?.focus();
   }
 
   #adder() {

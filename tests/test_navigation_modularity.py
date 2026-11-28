@@ -84,8 +84,8 @@ def test_the_shipped_sidebar_and_rail() -> None:
     assert [i.key for i in rail["fields"]] == [
         "lane",
         "state",
-        "parent",
         "labels",
+        "parent",
         "div-fields",
         "pipeline",
         "stage",

@@ -1,16 +1,16 @@
 /* The card state (ADR-097) without the page: which value a card has, which one the board draws a chip for, how the rule builder offers
  * the values, and what the settings may do with a row. `states` is what `GET /api/board/states` answers:
- * `{title, states: [{id, name, tone, position, is_default, artifact_count, rule_count, deletable}]}`. */
+ * `{title, states: [{id, name, tone, position, is_default, show_on_card, artifact_count, rule_count, deletable}]}`. */
 
 /** The value a card has, or null (a card of an older answer, a value that is gone). */
 export function stateOf(states, task) {
   return states?.states.find((s) => s.id === task?.state_id) ?? null;
 }
 
-/** The value the board draws a chip for: only one that is not the default (every card has one, the default says nothing). */
+/** The value the board draws a chip for: only one whose "Show on card" is on (every card has a value; the owner chooses which ones say something). */
 export function chipState(states, task) {
   const state = stateOf(states, task);
-  return state && !state.is_default ? state : null;
+  return state?.show_on_card ? state : null;
 }
 
 /** The default value (what a new card gets), or null before the list is known. */

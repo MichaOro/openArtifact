@@ -7,7 +7,7 @@ const send = (url, method, body) => request(url, { method, body: body === undefi
 export const listStates = () => request("/api/board/states");
 /** Add a value ({name, tone?}). */
 export const addState = (name, tone) => send("/api/board/states", "POST", { name, ...(tone ? { tone } : {}) });
-/** Change a value: {name?, tone?, default?: true}. */
+/** Change a value: {name?, tone?, default?: true, show_on_card?: boolean}. */
 export const updateState = (id, changes) => send(path(id), "PUT", changes);
 export const deleteState = (id) => send(path(id), "DELETE");
 /** Put the values in this order (ids, every value once). */

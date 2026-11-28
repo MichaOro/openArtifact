@@ -151,9 +151,10 @@ def _reset_states(client: httpx.Client) -> None:
     for state in listed["states"]:
         if state["id"] != default["id"]:
             client.delete(f"/api/board/states/{state['id']}").raise_for_status()
-    if default["name"] != "Open" or default["tone"] != "neutral":
+    if default["name"] != "Open" or default["tone"] != "neutral" or default["show_on_card"]:
         client.put(
-            f"/api/board/states/{default['id']}", json={"name": "Open", "tone": "neutral"}
+            f"/api/board/states/{default['id']}",
+            json={"name": "Open", "tone": "neutral", "show_on_card": False},
         ).raise_for_status()
     if listed["title"] != "Status":
         client.put("/api/board/states/title", json={"title": "Status"}).raise_for_status()

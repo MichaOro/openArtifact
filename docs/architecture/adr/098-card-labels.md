@@ -33,10 +33,10 @@ the facts of the moment. Two kinds of chips with one name would mean two things 
   (the order of the lanes' resolver: the exact name, the id, the name ignoring case); an update **replaces the whole set** (`[]` takes them all off, `null` is
   refused), a name that is not defined is **refused (422) naming it** and none is ever made by naming it. An archived card is read only (ADR-071): its labels
   stay and a change is `409 archived`.
-- **On the board.** A card draws its labels as chips between the state chip and the marks: a tinted fill and the tone's border (the marks stay outlined), the
+- **On the board.** A card draws the labels whose *Show on card* is on (addition below) as chips of **one collection together with the status chip** (sorted alphabetically by text, then cut: [ADR-097](097-card-state.md) addition 4), before the marks: a tinted fill and the tone's border (the marks stay outlined), the
   first three, then a dashed `+k`. The Grouped view's rows and the overlay do not show them.
 - **The settings.** The board's *Settings* window has a third area, *Labels*, next to *Rules* and the state: the labels with their tone, how many cards carry
-  each, up and down, a bin, and the last row adds one; names are renamed in place; every change is sent at once. **Deleting:** while a **rule** asks for the label
+  each, *Show on card*, a grip to reorder them (the arrow buttons are kept as `components/move-buttons.js`, see [ADR-097](097-card-state.md) addition 3), a bin, and the last row adds one; names are renamed in place; every change is sent at once. **Deleting:** while a **rule** asks for the label
   the bin is greyed with the reason and the API says `409` with the number of rules; while **cards** carry it the first click asks, in the row, naming the number
   of cards (*Idea is on 1 card. Delete it and take it off those cards?*), and only the confirmation deletes and takes it off (`DELETE ... ?confirm=true`; without
   it the API says `409` with the number of cards). The label that is taken off by this is not written into those cards' histories.
@@ -56,3 +56,17 @@ the facts of the moment. Two kinds of chips with one name would mean two things 
 - Deleting a label that cards carry loses that information without a trace in the cards' histories; the confirmation names the number of cards.
 - Open: a label cannot yet be put on many cards at once (a bulk change by the API or MCP); the labels are not searched by the board search (title and number only);
   there is no merge of two labels.
+
+## 4. Additions
+
+### Addition 1 (2026-11-28): *Show on card* per label and the grip
+
+Every label has a flag `show_on_card` (migration 0072, `card_labels.show_on_card`, **off** for every label made from then on; the migration sets it **on for every label that existed**, as the board drew all of
+them before). The board's card draws **only the labels whose flag is on**: the first three of those, then a dashed `+k` that counts only those (its hover text names them). A card whose labels all have the flag off shows no
+label chips; the card window's rail and picker always show all of them. The settings tab has a checkbox *Show on card* in each row after the tone; a change is saved at once and published as `board.labels`. The flag is
+`show_on_card` in `GET /api/board/labels` and `/api/v1/labels`, in `POST` (default false), in `PUT` (alone or with the rest) and in the MCP tool `list_labels`.
+
+The rows are ordered by a **grip** (`components/sortable.js`: drag, or ArrowUp / ArrowDown on the focused grip), not by arrow buttons any more; the arrow buttons are **kept on purpose** as the unused component
+`components/move-buttons.js`, with the reason and the rule for audits in [ADR-097](097-card-state.md) addition 3.
+The rail reads *Lane, Status, Labels, Parent* (the parent last of the group, [ADR-097](097-card-state.md) addition 1). The status chip and the label chips are one alphabetically sorted collection on the card
+(ADR-097 addition 4); the `+k` counts only the chips of that collection.

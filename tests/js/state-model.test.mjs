@@ -7,9 +7,9 @@ const model = await import("../../openartifact/static/js/tasks/state-model.js");
 const { buildSchema } = await import("../../openartifact/static/js/tasks/card-rules-schema.js");
 const { sentenceOf } = await import("../../openartifact/static/js/tasks/activity-model.js");
 
-const OPEN = { id: "s-open", name: "Open", tone: "neutral", position: 0, is_default: true, artifact_count: 3, rule_count: 0, deletable: false };
-const MVP = { id: "s-mvp", name: "MVP", tone: "blue", position: 1, is_default: false, artifact_count: 0, rule_count: 0, deletable: true };
-const USED = { id: "s-used", name: "Used", tone: "green", position: 2, is_default: false, artifact_count: 2, rule_count: 1, deletable: false };
+const OPEN = { id: "s-open", name: "Open", tone: "neutral", position: 0, is_default: true, show_on_card: false, artifact_count: 3, rule_count: 0, deletable: false };
+const MVP = { id: "s-mvp", name: "MVP", tone: "blue", position: 1, is_default: false, show_on_card: true, artifact_count: 0, rule_count: 0, deletable: true };
+const USED = { id: "s-used", name: "Used", tone: "green", position: 2, is_default: false, show_on_card: false, artifact_count: 2, rule_count: 1, deletable: false };
 const STATES = { title: "Status", states: [OPEN, MVP, USED] };
 
 test("a card has the value its state_id names, and none when that value is gone", () => {
@@ -18,10 +18,14 @@ test("a card has the value its state_id names, and none when that value is gone"
   assert.equal(model.stateOf(null, { state_id: "s-mvp" }), null, "before the list is known");
 });
 
-test("only a state that is not the default gets a chip: every card has one, the default says nothing", () => {
-  assert.equal(model.chipState(STATES, { state_id: "s-open" }), null);
+test("only a state whose \"Show on card\" is on gets a chip, whether or not it is the default", () => {
+  assert.equal(model.chipState(STATES, { state_id: "s-open" }), null, "the default with the box off says nothing");
   assert.equal(model.chipState(STATES, { state_id: "s-mvp" }).name, "MVP");
+  assert.equal(model.chipState(STATES, { state_id: "s-used" }), null, "a value that is not the default but has the box off says nothing either");
   assert.equal(model.chipState(STATES, { state_id: "gone" }), null);
+  const everything = { states: STATES.states.map((s) => ({ ...s, show_on_card: true })) };
+  assert.equal(model.chipState(everything, { state_id: "s-open" }).name, "Open", "the default with the box on gets a chip");
+  assert.equal(model.chipState(null, { state_id: "s-mvp" }), null, "before the list is known");
 });
 
 test("the default is found, and the pickers get id, name, tone and the one selected", () => {
@@ -59,6 +63,7 @@ test("moving a row up or down gives the new order of ids, and the same order at 
   assert.deepEqual(model.movedOrder(STATES.states, 1, 1), ["s-open", "s-used", "s-mvp"]);
   assert.deepEqual(model.movedOrder(STATES.states, 0, -1), ["s-open", "s-mvp", "s-used"]);
   assert.deepEqual(model.movedOrder(STATES.states, 2, 1), ["s-open", "s-mvp", "s-used"]);
+  assert.deepEqual(model.movedOrder(STATES.states, 0, 2), ["s-mvp", "s-used", "s-open"], "a drop moves a row by more than one place (to - from)");
 });
 
 test("the history says what the state became", () => {
