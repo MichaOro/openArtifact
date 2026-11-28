@@ -12,7 +12,8 @@ The **Agent node** (asks a language model for a centrally managed agent, with to
 a guide of its own:
 [Agents and LLM providers](agents.md). It is an execution node like the ones here: *On Pass* / *On Fail*,
 *If the node fails*, a result in the run context (`${node.NAME.output}`, `${node.NAME.data.model}`,
-`${node.NAME.data.usage.total_tokens}`).
+`${node.NAME.data.usage.total_tokens}`). Where the tokens of a run went (per request: fixed prompt, tools, history, results; cached tokens when the
+provider reports them) is in the *Trace* of the step: [what a request consists of](agents.md#4-tools).
 
 An output longer than a step keeps (256 Ki characters) is cut visibly for every kind: the text ends with
 `[output truncated]`, the data has `output_truncated: true` and the reason says so.

@@ -101,6 +101,8 @@ class Completion:
     status: int
     #: The tools the model wants called before it answers (only when tools were offered).
     tool_calls: tuple[ToolCall, ...] = ()
+    #: How many prompt tokens the provider read from its cache, when it says (``None``: it did not say; never 0 by invention).
+    cached_tokens: int | None = None
 
     def usage(self) -> dict[str, int | None]:
         return {
@@ -296,6 +298,22 @@ def _tool_calls(message: Any) -> tuple[ToolCall, ...]:
     return tuple(found)
 
 
+def _cached(usage: Any) -> int | None:
+    """The cached prompt tokens as OpenAI-compatible endpoints report them (``prompt_tokens_details.cached_tokens``), as DeepSeek
+    does (``prompt_cache_hit_tokens``) and as an Anthropic-style pass-through does (``cache_read_input_tokens``)."""
+    if not isinstance(usage, dict):
+        return None
+    details = usage.get("prompt_tokens_details")
+    for source, key in (
+        (details, "cached_tokens"),
+        (usage, "prompt_cache_hit_tokens"),
+        (usage, "cache_read_input_tokens"),
+    ):
+        if (found := _count(source, key)) is not None:
+            return found
+    return None
+
+
 def _count(usage: Any, key: str) -> int | None:
     value = usage.get(key) if isinstance(usage, dict) else None
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
@@ -347,4 +365,5 @@ async def complete(
         total_tokens=_count(usage, "total_tokens"),
         status=status,
         tool_calls=_tool_calls(choice.get("message")) if tools else (),
+        cached_tokens=_cached(usage),
     )

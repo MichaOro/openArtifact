@@ -250,6 +250,17 @@ agent takes any number of tools; a tool belongs to one agent.
   newest round first, the latest three, *Show more*, the first round last: each request with the start of its answer, the tokens and
   the calls it made, working, done or failed; a final answer after a limit is marked). The events behind it (`agent.turn`, `agent.tool_call` with the round) carry names, counts and
   states only. A page opened in the middle of a run shows the rounds from then on; the finished step has the whole story.
+- **What a request consists of.** A model has no memory between requests: every request of a run sends the **whole conversation again**, the
+  prompts (the same in every round), the descriptions of the tools and everything said and returned since. The *Trace* shows this per round so
+  you can see where the tokens go: the line of the model request has the tokens the **provider reported** and, **only when the provider
+  reports it**, how many of them it read from its own **cache** (*cached*); under it an **estimate** of the prompt by part (every number
+  marked `~`; about four characters make a token): *fixed* (the system prompt and the first user message), *tools* (the tool descriptions),
+  *history* (the answers and the loop's notes since) and *results* (what the tools returned, as the model reads it, with how many results were
+  *cut* for it). The header of the Trace adds the cached tokens over the run and their share of the prompt (counted over the rounds in which
+  the provider said it). Caching is the **provider's**: OpenArtifact does not switch it on and sends nothing different for it; it only shows
+  what the provider says (`prompt_tokens_details.cached_tokens`, `prompt_cache_hit_tokens` or `cache_read_input_tokens`). A provider that
+  says nothing shows no cached number, never a 0. The numbers are in the step too (`detail.turns[]`: `prompt_tokens`,
+  `completion_tokens`, `cached_tokens` when told, `split` with `chars` and `tokens` per part and `cut` for the results), numbers only, no text.
 - **A failing tool does not fail the node.** An unknown tool, arguments that are not a JSON object, an HTTP error or a
   failing script go back to the model as a text starting with `Error:`, and the model may try something else. A tool
   that cannot be used at all (the MCP server refuses the token or cannot be reached, an Execute Command Tool while Execute Command nodes are

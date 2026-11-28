@@ -143,3 +143,27 @@ rounds says "No rounds were recorded." (2) **One column of events, left-aligned*
 detail lines under it (model and tokens; the tool's node; "Result returned to the agent" or the error in red). A duration shows only from 0.1 s (a "0 s" is left out). The
 round header keeps the numbers on its line (the tool chips give way with an ellipsis, not the numbers). (3) **The button says "Show more rounds"**, with no number, and the
 "N rounds hidden" text is gone: the highest round number tells how many there are.
+
+
+## Addendum 3: What a request consists of (2026-11-28, card #173)
+
+**Why.** Every request of a run sends the whole conversation again (a chat completion has no memory): the prompts, the tool descriptions, what the model said and what the
+tools returned. Whether a limit *per request* is worth having can only be decided from real runs, so the trace now shows what the requests consist of. **Nothing that is sent
+changes**, nothing is cut or limited by this, and **no provider caching is switched on**: the owner decided to observe first.
+
+**What is recorded** (a turn of the step's `detail`, numbers only; no text of the conversation, so [ADR-102](102-secrets-only-through-credentials.md) is untouched):
+- `prompt_tokens`, `completion_tokens` as the provider reported them, and `cached_tokens` **only when the provider reported them**: `prompt_tokens_details.cached_tokens`
+  (OpenAI and compatible endpoints), `prompt_cache_hit_tokens` (DeepSeek) or `cache_read_input_tokens` (an Anthropic-style pass-through). Absent means unknown; a 0 that was
+  never reported is never written. `Completion.usage()` and the run's `usage` keep their three numbers, the cached tokens are separate.
+- `split`: an **estimate** of the prompt by part, from the messages of that request (`agents/context_window.py` `request_split`; the same estimator everywhere:
+  characters divided by 4, rounded up): `fixed` (the system prompt and the first user message), `tools` (the tool descriptions as sent), `history` (the answers with
+  their tool calls, and the notes of the loop), `results` (what the tools returned, as the model reads them, with `cut`: how many were cut or shortened for it). Each part is
+  `{chars, tokens}`. It is computed for a failed request too (what it consisted of).
+- The `turn` event carries the same numbers, so the Trace shows them live.
+
+**Where it is shown.** The line of the model request in the Trace: the provider's tokens, `cached N` when told, and under it "Prompt, estimated: fixed ~… · tools ~… · history ~…
+· results ~… (n cut)" (every estimate marked `~`); the header adds the cached tokens over the run and their share of the prompt, counted over the rounds in which the provider
+said it. A step recorded before this has no split and shows none.
+
+**Not decided here** (card #173): a limit per request, and using the providers' caching actively. The first needs real runs observed in this Trace; the second depends on
+what the endpoints in use report.

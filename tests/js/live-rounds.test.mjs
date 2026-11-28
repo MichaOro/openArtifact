@@ -13,6 +13,16 @@ test("nothing heard, nothing drawn", () => {
   assert.equal(liveRounds(undefined, null), null);
 });
 
+test("a round that ended keeps what the request consisted of and the cached tokens, when the event told them", () => {
+  const live = new Map();
+  const split = { fixed: { chars: 40, tokens: 10 }, tools: { chars: 0, tokens: 0 }, history: { chars: 8, tokens: 2 }, results: { chars: 400, tokens: 100, cut: 1 } };
+  noteAgentTurn(live, { agent_node_id: "a", turn: 1, state: "finished", tokens: 120, prompt_tokens: 110, completion_tokens: 10, cached_tokens: 64, split });
+  noteAgentTurn(live, { agent_node_id: "a", turn: 2, state: "finished", tokens: 50, prompt_tokens: 45, completion_tokens: 5, split });
+  const [one, two] = live.get("a").rounds;
+  assert.deepEqual([one.promptTokens, one.cachedTokens, one.split.results.cut], [110, 64, 1]);
+  assert.equal(two.cachedTokens, null, "the provider said nothing in round 2: null, not 0");
+});
+
 test("each round shows its words, its tokens and its calls with their state", () => {
   const live = new Map();
   noteAgentTurn(live, { agent_node_id: "a", turn: 1, state: "finished", text: "Looking at the README.", tokens: 90, total_tokens: 90 });

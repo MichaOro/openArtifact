@@ -359,3 +359,70 @@ def test_the_round_header_keeps_its_numbers_on_the_line_of_the_round_in_a_narrow
         y
     )  # the numbers sit on the line of the round name, not below it
     assert y["right"] <= 0 and y["right"] > -24, y  # at the right edge of the header
+
+
+def _three_rounds(
+    api: httpx.Client, llm: FakeLlm, cached: tuple[int | None, ...]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """An agent that calls `ping` twice and answers in the third round; ``cached[i]`` is what the stand-in provider says it read from
+    its cache in round i + 1 (``None``: it says nothing)."""
+    pipeline = _flow(api, llm, [("code_tool", "Pinger", PING)])
+    _limit_iterations(api, 12)
+    bodies = [
+        _asks_tokens("c1", "ping", 100),
+        _asks_tokens("c2", "ping", 200),
+        completion("All done."),
+    ]
+    for body, told in zip(bodies, cached, strict=True):
+        body["usage"] = {"prompt_tokens": 90, "completion_tokens": 10, "total_tokens": 100}
+        if told is not None:
+            body["usage"]["prompt_tokens_details"] = {"cached_tokens": told}
+    llm.script = [(200, body) for body in bodies]
+    task = _start(api, pipeline)
+    return task, _run(api, task, ("done", "failed"))
+
+
+def test_the_trace_shows_what_each_request_consisted_of_and_the_cached_share_when_the_provider_says_it(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
+) -> None:
+    task, run = _three_rounds(api, llm, (0, 45, 80))
+    assert run["status"] == "done", run
+    page = signed_in
+    _open_agent(page, agents_url, task, run)
+    page.get_by_role("tab", name="Trace").click()
+    trace = page.locator("[data-trace]")
+    # over the run: 125 of the 270 prompt tokens came from the cache of the provider
+    expect(trace.locator(".trace__facts")).to_contain_text("cached 125 (46%)")
+    rounds = trace.locator(".live-rounds__round")
+    rounds.nth(1).locator(
+        "summary"
+    ).click()  # round 2: it asked again with the first result in its history
+    request = rounds.nth(1).locator(".trace__event[data-kind=model]")
+    expect(request).to_contain_text("100 tokens · cached 45")
+    split = request.locator("[data-trace-split]")
+    expect(split).to_contain_text("Prompt, estimated:")
+    text = split.inner_text()
+    for part in ("fixed ~", "tools ~", "history ~", "results ~"):
+        assert part in text, text  # every part is there, each marked as an estimate
+    # round 1 has no results yet (nothing was asked of a tool), round 2 has one
+    rounds.nth(2).locator("summary").click()
+    first = rounds.nth(2).locator("[data-trace-split]").inner_text()
+    assert "results ~0" in first and "history ~0" in first, first
+    assert "results ~0" not in text, text
+
+
+def test_the_trace_shows_no_cached_number_when_the_provider_does_not_report_one(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
+) -> None:
+    task, run = _three_rounds(api, llm, (None, None, None))
+    assert run["status"] == "done", run
+    page = signed_in
+    _open_agent(page, agents_url, task, run)
+    page.get_by_role("tab", name="Trace").click()
+    trace = page.locator("[data-trace]")
+    expect(trace.locator(".trace__facts")).to_contain_text("3 rounds")
+    expect(trace).not_to_contain_text("cached")  # not reported is not drawn as "cached 0"
+    trace.locator(".live-rounds__round").nth(0).locator("summary").click()
+    expect(trace.locator("[data-trace-split]").first).to_contain_text(
+        "fixed ~"
+    )  # the estimate is there all the same
