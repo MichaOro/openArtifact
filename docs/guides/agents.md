@@ -85,7 +85,7 @@ of the draft; *Quick test* is not saved and is off whenever the page opens.
 - **Model and limits** (ADR-046). Every setting is optional and is added with *Add setting* in its card: *Model
   configuration* (provider, model, temperature 0 to 2, max tokens 1 to 8192) and *Execution limits* (request timeout 1 to
   300 s, node time limit 1 to 1800 s, retries 0 to 4, max iterations 1 to 500, counting only with tools, token budget,
-  tool result limit; see section 4). The bin removes a setting: it is then **not set**, and at the node its override, else
+  tool result limit, *On limit*; see section 4). The bin removes a setting: it is then **not set**, and at the node its override, else
   the default applies (default provider and its default model; 60 s, 900 s, 3 retries, 100 iterations, no token budget,
   12000 characters of a tool result for the model). An agent without provider and model can be
   published; whether one can be resolved is checked at the node.
@@ -348,7 +348,11 @@ turns. In the API this is `detail` of one step
   where reading is enough.
 - **There is a budget only when you set one.** A node sends up to `retries + 1` requests per iteration and up to *Max
   iterations* iterations, each bounded by max tokens; the *token budget* bounds all of them together (the agent then
-  answers from what it has).
+  answers from what it has, unless *On limit* is *Fail*).
+- **What a limit does** ([ADR-112](../architecture/adr/112-error-kind-of-a-node-result.md)). The setting *On limit* of an agent (and of its node) is *Wrap up* (the default: the agent
+  answers from what it found and the step passes with a note) or *Fail*: the step fails at the limit with the error kind `budget_tokens`, `budget_time`,
+  `iterations_limit` or `stalled`, and no further request is made. A pipeline reads the kind with an If or a Switch on `${(Agent).error_kind}`; what to do next (a counter,
+  a guard that allows it three times) is your own pipeline.
 - Changing or deleting the key takes effect at once, also for running executions.
 
 ## 9. API and MCP

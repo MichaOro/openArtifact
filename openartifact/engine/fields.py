@@ -68,21 +68,21 @@ def run_set(config: dict[str, Any], view: RunView) -> NodeResult:
     try:
         templates = parse_fields(str(config.get("fields") or ""))
     except FieldsError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
     if not templates:
-        return failed("No field is set")
+        return failed("No field is set", kind="invalid_input")
     detect = config.get("value_types") == "detect"
     values: dict[str, Any] = {}
     for name, template in templates.items():
         try:
             text = view.render(template)
         except ContextError as error:
-            return failed(f"Field '{name}': {error}")
+            return failed(f"Field '{name}': {error}", kind="invalid_input")
         values[name] = _typed(text) if detect else text
     try:
         check_vars(values)
     except ContextError as error:
-        return failed(f"Invalid fields: {error}")
+        return failed(f"Invalid fields: {error}", kind="invalid_input")
     return NodeResult(
         "pass",
         output=json.dumps(values, ensure_ascii=False, separators=(",", ":")),

@@ -55,6 +55,7 @@ OVERRIDABLE = (
     "max_iterations",
     "token_budget",
     "tool_result_chars",
+    "on_limit",
     "answer_format",
 )
 
@@ -167,6 +168,9 @@ class AgentConfig(_Strict):
     token_budget: int | None = Field(default=None, ge=TOKEN_BUDGET_MIN, le=TOKEN_BUDGET_MAX)
     #: How many characters of one tool result the model reads (not set: the default); the step keeps the result up to 16 KiB.
     tool_result_chars: int | None = Field(default=None, ge=TOOL_RESULT_MIN, le=TOOL_RESULT_MAX)
+    #: What happens when a limit ends the loop (ADR-112): ``wrap_up`` (not set: today's behaviour) writes the answer from what the agent has; ``fail``
+    #: fails the step with the error kind of the limit (``budget_tokens``, ``budget_time``, ``iterations_limit``, ``stalled``).
+    on_limit: Literal["wrap_up", "fail"] | None = None
     #: The shape of the agent's final answer (ADR-085): a flat list of fields (``graph/field_schema.py``); empty: the answer is free text.
     #: The model reports it through a tool with these fields and the server checks it; the checked fields become the node's ``data``.
     answer_format: list[dict[str, Any]] = Field(
@@ -266,6 +270,7 @@ LIMIT_KEYS = (
     "max_iterations",
     "token_budget",
     "tool_result_chars",
+    "on_limit",
 )
 _DEFAULT_CONFIG = AgentConfig()
 

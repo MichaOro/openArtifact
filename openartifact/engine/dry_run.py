@@ -27,6 +27,7 @@ from openartifact.engine.artifact_runner import (
 )
 from openartifact.engine.chain import pipeline_chain
 from openartifact.engine.context import ContextError, RunView, check_url_placement
+from openartifact.engine.error_kinds import is_kind
 from openartifact.engine.results import NodeResult, failed
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import artifact_changes
@@ -175,8 +176,15 @@ async def mocked(node: dict[str, Any], limits: Any, view: RunView | None = None)
     reason = str(mock.get("reason") or "")
     if outcome == "fail" and not reason:
         reason = "Mock data: the stored result is a failure"
+    kind = str(mock.get("error_kind") or "")
     return NodeResult(
-        outcome, output=str(mock.get("output") or ""), reason=reason or None, data=data
+        outcome,
+        output=str(mock.get("output") or ""),
+        reason=reason or None,
+        data=data,
+        error_kind=kind
+        if outcome == "fail" and is_kind(kind)
+        else "",  # "": a failure says ``unknown``
     )
 
 
@@ -185,7 +193,7 @@ async def skipped(node: dict[str, Any], limits: Any, view: RunView | None = None
     try:
         what = would_have(node, view or RunView())
     except ContextError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
     return NodeResult(
         "pass",
         reason=f"Dry run: would have {what}",

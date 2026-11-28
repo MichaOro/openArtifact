@@ -275,6 +275,8 @@ class LastResult(BaseModel):
     outcome: Literal["pass", "fail"] = "pass"
     output: str = ""
     reason: str = ""
+    #: Why the node failed in that run (ADR-112); empty for a pass.
+    error_kind: str = ""
     data: dict[str, Any] = Field(default_factory=dict)
 
 

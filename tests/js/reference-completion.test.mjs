@@ -38,7 +38,7 @@ test("a reference is open after ${ until it is closed or broken", () => {
 test("candidates list the nodes with results, the declared variables once, and secrets only when allowed", () => {
   const all = candidatesFor(NODES, { kinds, exceptId: "d", secrets: ["API_KEY"] });
   const found = all.map(shown);
-  assert.deepEqual(found.filter((i) => i.startsWith("(Fetch user)")), ["(Fetch user).output", "(Fetch user).exit_code", "(Fetch user).outcome", "(Fetch user).success", "(Fetch user).reason", "(Fetch user).attempts", "(Fetch user).duration_ms", "(Fetch user).data."]);
+  assert.deepEqual(found.filter((i) => i.startsWith("(Fetch user)")), ["(Fetch user).output", "(Fetch user).exit_code", "(Fetch user).outcome", "(Fetch user).success", "(Fetch user).reason", "(Fetch user).error_kind", "(Fetch user).attempts", "(Fetch user).duration_ms", "(Fetch user).data."]);
   assert.ok(found.includes("(Ping).output"));
   assert.ok(!found.some((i) => i.startsWith("(Trigger)") || i.startsWith("(Decide)")), "no trigger, not the node itself");
   assert.deepEqual(found.filter((i) => i.startsWith("var.")), ["var.priority", "var.score"]);
@@ -73,7 +73,7 @@ test("the declared inputs of the graph are offered as input.NAME and a placement
   const all = candidatesFor(nodes, { kinds, contracts });
   assert.deepEqual(all.filter((c) => c.head === "input.").map((c) => c.insert), ["input.who"]);
   const placement = all.filter((c) => c.head === "node:Greet #1.");
-  assert.deepEqual(placement.map(shown), ["(Greet #1).outcome", "(Greet #1).success", "(Greet #1).reason", "(Greet #1).attempts", "(Greet #1).duration_ms", "(Greet #1).data.", "(Greet #1).data.greeting", "(Greet #1).data.count"]);
+  assert.deepEqual(placement.map(shown), ["(Greet #1).outcome", "(Greet #1).success", "(Greet #1).reason", "(Greet #1).error_kind", "(Greet #1).attempts", "(Greet #1).duration_ms", "(Greet #1).data.", "(Greet #1).data.greeting", "(Greet #1).data.count"]);
   assert.ok(!all.some((c) => c.head === "node:Nothing."), "an action without a contract leaves no result to read");
 });
 
@@ -85,7 +85,8 @@ test("two nodes with one name are both offered, told apart by (1) and (2), never
 
 test("filtering is case-insensitive, prefix matches first, and bounded", () => {
   const all = candidatesFor(NODES, { kinds });
-  assert.equal(filterCandidates(all, "").length, all.length);
+  // everything with an empty text, up to the bound of 40 that the last line of this test asserts: the list grew by the field error_kind of every node (ADR-112)
+  assert.equal(filterCandidates(all, "").length, Math.min(all.length, 40));
   const hits = filterCandidates(all, "(ping").map(shown);
   assert.deepEqual(hits.slice(0, 2), ["(Ping).output", "(Ping).exit_code"]);
   assert.deepEqual(filterCandidates(all, "node:Ping.").slice(0, 2).map(shown), ["(Ping).output", "(Ping).exit_code"], "the form with the node: head finds it too");
@@ -143,7 +144,7 @@ test("suggestions lead in steps: groups and nodes first, then what is behind the
   assert.ok(suggestionsFor(all, "").every((c) => c.complete === false), "choosing one goes on to the next step");
   assert.deepEqual(suggestionsFor(all, "card.").map((c) => c.insert), ["card.title", "card.body", "card.text", "card.number", "card.repo", "card.date"]);
   assert.deepEqual(suggestionsFor(all, "card.d").map((c) => c.insert), ["card.date"]);
-  assert.deepEqual(suggestionsFor(all, "(Fetch user).").map(shown), ["(Fetch user).output", "(Fetch user).exit_code", "(Fetch user).outcome", "(Fetch user).success", "(Fetch user).reason", "(Fetch user).attempts", "(Fetch user).duration_ms", "(Fetch user).data."]);
+  assert.deepEqual(suggestionsFor(all, "(Fetch user).").map(shown), ["(Fetch user).output", "(Fetch user).exit_code", "(Fetch user).outcome", "(Fetch user).success", "(Fetch user).reason", "(Fetch user).error_kind", "(Fetch user).attempts", "(Fetch user).duration_ms", "(Fetch user).data."]);
   assert.deepEqual(suggestionsFor(all, "(Fetch user).ou").map(shown), ["(Fetch user).output", "(Fetch user).outcome"]);
   assert.deepEqual(suggestionsFor(all, "node:Fetch user.ou").map(shown), ["(Fetch user).output", "(Fetch user).outcome"], "once the node: head is inserted the same list follows");
   assert.deepEqual(suggestionsFor(all, "var.").map((c) => c.insert), ["var.priority", "var.score"]);

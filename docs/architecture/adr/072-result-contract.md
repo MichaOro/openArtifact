@@ -42,3 +42,10 @@ wants a canonical schema that every node maps to, so that `success` can be asked
   guide lists per kind.
 - The contract is about the *result of a node*, not the state of a run, a stage or an action (an action's failure is data of the action,
   ADR-061).
+
+## Addendum 1: the keyword of a failure (2026-11-28, card #188)
+
+The core has a seventh field, `error_kind` ([ADR-112](112-error-kind-of-a-node-result.md)): a keyword of one small list that says why a node failed, empty on a success and never
+empty on a failure (`unknown` when a failure names none). It is in the step, in the run context and in the API, and `${(Node).error_kind}` reads it as text, so a condition
+tells one failure from another without searching the free text of `reason`. A context stored before it gives the empty text. The contract test
+(`tests/test_result_contract.py`) is joined by `tests/test_error_kinds.py`, which fails when a failure site names no keyword.

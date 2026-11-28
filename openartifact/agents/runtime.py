@@ -48,6 +48,7 @@ from openartifact.agents.schemas import (
 from openartifact.agents.tools import Toolbox, ToolboxError
 from openartifact.engine.artifact_runner import CommentsGateway
 from openartifact.engine.context import RunView
+from openartifact.engine.error_kinds import ErrorKind
 from openartifact.engine.results import NodeResult, failed
 from openartifact.models import ProviderKind
 
@@ -77,6 +78,7 @@ def _settings(frozen: Mapping[str, Any]) -> dict[str, Any]:
         "max_iterations": settings.get("max_iterations") or ITERATIONS_DEFAULT,
         "token_budget": settings.get("token_budget"),
         "tool_result_chars": settings.get("tool_result_chars"),
+        "on_limit": settings.get("on_limit") or "wrap_up",
         "answer_format": settings.get("answer_format") or [],
     }
 
@@ -106,13 +108,13 @@ async def run_node(
     while the node runs (see :data:`AgentSignal`)."""
     frozen = node.get("agent")
     if not isinstance(frozen, dict):
-        return failed(NO_AGENT)
+        return failed(NO_AGENT, kind="invalid_input")
     identity = {
         "agent_id": frozen.get("agent_id"),
         "agent_version": frozen.get("version"),
     }
     if frozen.get("error"):
-        return failed(str(frozen["error"]), data=identity)
+        return failed(str(frozen["error"]), kind="invalid_input", data=identity)
     provider, model = frozen["provider"], str(frozen["model"])
     settings = _settings(frozen)
     merged = frozen.get("settings") or {}
@@ -137,8 +139,8 @@ async def run_node(
         "attempts": 0,
     }
 
-    def refuse(reason: str) -> NodeResult:
-        return failed(reason, data=data, detail=detail)
+    def refuse(reason: str, kind: ErrorKind = "invalid_input") -> NodeResult:
+        return failed(reason, kind=kind, data=data, detail=detail)
 
     try:
         mapping = parse_mapping(str((node.get("config") or {}).get("inputs") or ""))
@@ -174,7 +176,7 @@ async def run_node(
         and str(provider.get("base_url") or "").startswith("http://")
         and not provider.get("allow_http")
     ):
-        return refuse(UNENCRYPTED_REFUSED)
+        return refuse(UNENCRYPTED_REFUSED, "refused")
     try:
         answer_fields = fields_of(settings["answer_format"])
     except ValueError as error:
@@ -190,9 +192,11 @@ async def run_node(
                 async with asyncio.timeout(limit):
                     box = await stack.enter_async_context(open_tools())
             except ToolboxError as error:
-                return refuse(str(error))
+                return refuse(str(error), "unavailable")
             except TimeoutError:
-                return refuse(f"The tools could not be opened within the time limit of {limit:g} s")
+                return refuse(
+                    f"The tools could not be opened within the time limit of {limit:g} s", "timeout"
+                )
         answer: AnswerRun | None = None
         if answer_fields:
             # the model reports its final answer through this tool (ADR-085): added to whatever tools the agent has

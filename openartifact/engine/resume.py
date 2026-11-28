@@ -45,6 +45,7 @@ ENTRY_KEYS = (
     "data",
     "attempts",
     "duration_ms",
+    "error_kind",
     "at",
     "truncated",
 )
@@ -304,6 +305,7 @@ def seed(
         "data": {"approved": approved, "text": text},
         "attempts": 1,
         "duration_ms": 0,
+        "error_kind": "",
         "at": now,
     }
     _put(context, answer)

@@ -43,6 +43,7 @@ from openartifact.agents.context_window import (
 from openartifact.agents.schemas import TOOL_RESULT_DEFAULT
 from openartifact.agents.tools import Toolbox, args_key
 from openartifact.engine.context import NODE_OUTPUT_LIMIT_BYTES
+from openartifact.engine.error_kinds import ErrorKind
 from openartifact.engine.results import NodeResult, failed
 
 #: What the loop tells while it runs: ``signal(event, data)``; the engine hands it on to the event bus.
@@ -125,15 +126,20 @@ class Budget:
     def left(self) -> float:
         return self.total_seconds - (time.monotonic() - self.started)
 
-    def reason(self, turns: int, tokens_used: int) -> str | None:
-        """The limit that is reached after ``turns`` requests and ``tokens_used`` tokens, or ``None``."""
+    def limit(self, turns: int, tokens_used: int) -> tuple[str, ErrorKind] | None:
+        """The limit that is reached after ``turns`` requests and ``tokens_used`` tokens, in words and as an error kind (ADR-112), or ``None``."""
         if turns >= self.iterations:
-            return f"the limit of {self.iterations} iterations"
+            return f"the limit of {self.iterations} iterations", "iterations_limit"
         if self.left() <= 0:
-            return f"the time limit of {self.total_seconds:g} s"
+            return f"the time limit of {self.total_seconds:g} s", "budget_time"
         if self.tokens is not None and tokens_used >= self.tokens:
-            return f"the token budget of {self.tokens} tokens"
+            return f"the token budget of {self.tokens} tokens", "budget_tokens"
         return None
+
+    def reason(self, turns: int, tokens_used: int) -> str | None:
+        """The limit that is reached after ``turns`` requests and ``tokens_used`` tokens, in words, or ``None``."""
+        found = self.limit(turns, tokens_used)
+        return found[0] if found else None
 
 
 def _clip(text: str | None, size: int = EVENT_TEXT_CHARS) -> str:
@@ -181,6 +187,7 @@ async def run_turns(
         "same_result": 0,
         "last_result": None,
         "reminded": False,
+        "request_kind": "unavailable",  # the error kind of the last request that failed (ADR-112)
     }
 
     def tell(event: str, payload: dict[str, Any]) -> None:
@@ -206,8 +213,8 @@ async def run_turns(
         result.duration = time.monotonic() - started
         return result
 
-    def fail(reason: str) -> NodeResult:
-        return finish(failed(reason, data=data, detail=detail))
+    def fail(reason: str, kind: ErrorKind) -> NodeResult:
+        return finish(failed(reason, kind=kind, data=data, detail=detail))
 
     def used_tokens() -> int:
         return int((data["usage"] or {}).get("total_tokens") or 0)
@@ -255,6 +262,7 @@ async def run_turns(
         if outcome.completion is None:
             data["status"] = outcome.http_status
             turn["error"] = outcome.error or "The request failed"
+            state["request_kind"] = outcome.kind or "unavailable"
             tell("turn", {"state": "finished", "turn": number, "error": _clip(turn["error"], 200)})
             return None
         done = outcome.completion
@@ -284,6 +292,14 @@ async def run_turns(
             },
         )
         return done
+
+    async def limit_reached(reason: str, kind: ErrorKind) -> NodeResult:
+        """A limit ended the loop. With the setting *On limit: Fail* (ADR-112) the step fails with the kind of the limit and no further request is
+        made (no more tokens); otherwise (today's behaviour) the agent answers from what it has found."""
+        if settings.get("on_limit") == "fail":
+            said = f"{reason[:1].upper()}{reason[1:]}"
+            return fail(said if kind == "stalled" else f"{said} was reached", kind)
+        return await wrap_up(reason)
 
     async def wrap_up(reason: str, failure: str | None = None) -> NodeResult:
         """The final request without tools, from a shortened conversation: the agent answers from what it has found. ``reason`` is
@@ -324,26 +340,30 @@ async def run_turns(
         )
         if done is None:
             last = detail["turns"][-1].get("error") or "the request failed"
-            return fail(f"{cause}, and the final answer could not be written: {last}")
+            return fail(
+                f"{cause}, and the final answer could not be written: {last}", state["request_kind"]
+            )
         if answer is not None:
             # the final request offered the report tool only: its call is the answer (one try, no repair here)
             reported = next((c for c in done.tool_calls if c.name == answer.tool), None)
             if reported is None:
                 return fail(
-                    f"{cause}, and the agent did not report a result with the tool {answer.tool}"
+                    f"{cause}, and the agent did not report a result with the tool {answer.tool}",
+                    "result_missing",
                 )
             await report(done, reported)
             if answer.sink.document is None:
                 return fail(
                     f"{cause}, and the answer did not fit the answer format: "
-                    + "; ".join((answer.sink.refused or [["it was not accepted"]])[-1])
+                    + "; ".join((answer.sink.refused or [["it was not accepted"]])[-1]),
+                    "result_invalid",
                 )
             notes.append(
                 f"{cause[:1].lower()}{cause[1:]}: this answer was reported from what the agent had found by then and may be incomplete"
             )
             return conclude_answer()
         if not done.text.strip():
-            return fail(f"{cause}, and the model wrote no final answer")
+            return fail(f"{cause}, and the model wrote no final answer", "result_missing")
         notes.append(
             f"{cause[:1].lower()}{cause[1:]}: this answer was written without tools from what the agent had found by then and may be incomplete"
         )
@@ -385,7 +405,8 @@ async def run_turns(
         if not done.text.strip():
             return fail(
                 "The model returned no text"
-                + (f" (finish reason: {done.finish_reason})" if done.finish_reason else "")
+                + (f" (finish reason: {done.finish_reason})" if done.finish_reason else ""),
+                "result_missing",
             )
         if done.finish_reason == "length":
             notes.append("the model stopped at its token limit, the answer may be incomplete")
@@ -433,14 +454,15 @@ async def run_turns(
             if any(t["tool_calls"] for t in detail["turns"][:-1]):
                 # tools have run: do not lose what they found, write the answer from a shorter conversation
                 return await wrap_up("a request that failed", failure=error)
-            return fail(error)
+            return fail(error, state["request_kind"])
         if not done.tool_calls:
             if answer is None:
                 return conclude(done)
             # the answer format asks for the tool: a text answer gets one reminder, then the step fails
             if state["reminded"]:
                 return fail(
-                    f"The agent did not report a result: it answered in text although its answer format asks for the tool {answer.tool}"
+                    f"The agent did not report a result: it answered in text although its answer format asks for the tool {answer.tool}",
+                    "result_missing",
                 )
             state["reminded"] = True
             messages.append({"role": "assistant", "content": done.text.strip() or "(no answer)"})
@@ -448,9 +470,8 @@ async def run_turns(
             continue
         reporting = answer is not None and any(c.name == answer.tool for c in done.tool_calls)
         if len(detail["turns"]) >= budget.iterations and not reporting:
-            return await wrap_up(
-                budget.reason(len(detail["turns"]), used_tokens()) or "the iteration limit"
-            )
+            found = budget.limit(len(detail["turns"]), used_tokens())
+            return await limit_reached(*(found or ("the iteration limit", "iterations_limit")))
         messages.append(
             {
                 "role": "assistant",
@@ -508,9 +529,11 @@ async def run_turns(
                 if len(answer.sink.refused) >= 2:
                     return fail(
                         "The answer did not fit the answer format, also after one correction: "
-                        + "; ".join(answer.sink.refused[-1])
+                        + "; ".join(answer.sink.refused[-1]),
+                        "result_invalid",
                     )
             stalled = watch(call.id, call.name, call.arguments, record.result) or stalled
-        reason = stalled or budget.reason(len(detail["turns"]), used_tokens())
-        if reason:
-            return await wrap_up(reason)
+        if stalled:
+            return await limit_reached(stalled, "stalled")
+        if found := budget.limit(len(detail["turns"]), used_tokens()):
+            return await limit_reached(*found)

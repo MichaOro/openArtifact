@@ -693,11 +693,12 @@ def test_model_and_limit_settings_are_added_removed_and_saved_as_not_set(
         "Max iterations",
         "Token budget",
         "Tool result limit",
+        "On limit",
     ):
         _add_setting(editor, "limits", label)
     expect(
         limits.locator("[data-settings-add]")
-    ).to_be_disabled()  # all six are added (the two of the engine too, card #104)
+    ).to_be_disabled()  # all seven are added (the two of the engine too, card #104; *On limit* is the seventh, ADR-112)
     limits.get_by_role("button", name="Remove Max iterations").click()
     expect(limits.locator("[data-settings-add]")).to_be_enabled()
     limits.get_by_role("button", name="Remove Request timeout").click()

@@ -46,6 +46,7 @@ from openartifact.engine.context import (
     check_card,
     depends_on_skipped,
 )
+from openartifact.engine.error_kinds import kind_for_application_status
 from openartifact.engine.executors import EXECUTORS, Limits
 from openartifact.engine.history import Changes, ExecutionHistory, utcnow
 from openartifact.engine.limits import RunLimits, load_limits
@@ -226,6 +227,9 @@ class _Walk:
     action_graph: dict[str, Any] | None = None
     last_done: dict[str, Any] | None = None
     begin: tuple[str | None, str | None] = (None, None)
+    #: The error kind (ADR-112) of the node that failed last in this walk: the kind an action takes when it ends as failed, and a failed step
+    #: that has no result of its own (an Output reached by its fail input).
+    last_error_kind: str = ""
 
     def step(self) -> None:
         """Count a step; actions and the nodes of their definitions count against the same limit, so a
@@ -1630,6 +1634,7 @@ class RunEngine:
         except ContextError as error:
             if walk.observed and depends_on_skipped(str(error)):
                 raise _not_observable(node["name"]) from error
+            walk.last_error_kind = "invalid_input"
             await self._place_result(walk, node, False, str(error), None)
             return False, str(error)
         earlier, walk.context.inputs, walk.outputs = walk.context.inputs, bound, None
@@ -1654,7 +1659,10 @@ class RunEngine:
         """Store the result of an action node that runs a definition with a contract (ADR-083): its outputs are the ``data``, read by the
         node's id (``${node:ID.data.name}``); the context is written at once, a later step may be far away."""
         result = NodeResult(
-            "pass" if passed else "fail", reason=None if passed else (reason or None), data=outputs
+            "pass" if passed else "fail",
+            reason=None if passed else (reason or None),
+            data=outputs,
+            error_kind="" if passed else walk.last_error_kind,
         )
         walk.context.record(node, result, Ports.PASS if passed else Ports.FAIL)
         if walk.execution_id is not None:
@@ -1675,7 +1683,16 @@ class RunEngine:
             raise _RunFailedError(_failed_message(node, reason))
         port = Ports.PASS if mode == FailureMode.CONTINUE else Ports.ERROR
         error = {"message": reason or "The action failed", "mode": mode, "node": node["name"]}
-        walk.context.record(node, NodeResult("fail", reason=reason, data={"error": error}), port)
+        walk.context.record(
+            node,
+            NodeResult(
+                "fail",
+                reason=reason,
+                data={"error": error},
+                error_kind=walk.last_error_kind,
+            ),
+            port,
+        )
         return port
 
     async def _run_definition(
@@ -1789,6 +1806,7 @@ class RunEngine:
                         if walk.observed and depends_on_skipped(str(error)):
                             raise _not_observable(current["name"]) from error
                         passed, reason = False, str(error)
+                        walk.last_error_kind = "invalid_input"
                 outcome = "pass" if passed else "fail"
                 if record:
                     await self._record(walk, definition_id, current, outcome, None, None, started)
@@ -1870,7 +1888,12 @@ class RunEngine:
                 try:
                     run_view.context.set_vars(result.variables)
                 except ContextError as error:
-                    result = replace(result, outcome="fail", reason=f"Invalid vars: {error}")
+                    result = replace(
+                        result,
+                        outcome="fail",
+                        reason=f"Invalid vars: {error}",
+                        error_kind="invalid_input",
+                    )
             port = result.port or (
                 (Ports.PASS if result.outcome == "pass" else Ports.FAIL)
                 if executor.by_outcome
@@ -1879,6 +1902,7 @@ class RunEngine:
             if port == Ports.FAIL:
                 result, port = _node_failed(current, result)
             reason = result.reason or (result.output or "").strip()[-200:]
+            walk.last_error_kind = result.error_kind
             if record:
                 await self._record(
                     walk, definition_id, current, result.outcome, port, result, started
@@ -1913,11 +1937,12 @@ class RunEngine:
         text = str((result.data or {})["approval_text"])
         if walk.depth != 0 or walk.stage_id is None or walk.action_id is None:
             return failed(
-                "Ask yes or no works in the pipeline that was started, not in a pipeline it calls"
+                "Ask yes or no works in the pipeline that was started, not in a pipeline it calls",
+                kind="invalid_input",
             )
         gateway = self._limits.comments
         if gateway is None:
-            return failed("Comments are not available here")
+            return failed("Comments are not available here", kind="unavailable")
         try:
             block = resume_block.build(
                 walk.context,
@@ -1936,9 +1961,9 @@ class RunEngine:
                 resume=block,
             )
         except resume_block.ResumeError as error:
-            return failed(str(error))
+            return failed(str(error), kind="invalid_input")
         except ArtifactError as error:
-            return failed(error.message)
+            return failed(error.message, kind=kind_for_application_status(error.status))
         walk.waiting = True
         return NodeResult(
             "pass",
@@ -1988,11 +2013,12 @@ class RunEngine:
         """Write a yes/no question of ``node`` with its resume block (ADR-105, ADR-111 for ``rerun``): the comment's id, or the failed result."""
         if walk.depth != 0 or walk.stage_id is None or walk.action_id is None:
             return failed(
-                "A yes or no question works in the pipeline that was started, not in a pipeline it calls"
+                "A yes or no question works in the pipeline that was started, not in a pipeline it calls",
+                kind="invalid_input",
             )
         gateway = self._limits.comments
         if gateway is None:
-            return failed("Comments are not available here")
+            return failed("Comments are not available here", kind="unavailable")
         try:
             block = resume_block.build(
                 walk.context,
@@ -2012,9 +2038,9 @@ class RunEngine:
                 resume=block,
             )
         except resume_block.ResumeError as error:
-            return failed(str(error))
+            return failed(str(error), kind="invalid_input")
         except ArtifactError as error:
-            return failed(error.message)
+            return failed(error.message, kind=kind_for_application_status(error.status))
         return made.id
 
     async def _record(
@@ -2084,6 +2110,9 @@ class RunEngine:
                     data=result.data if result else None,
                     detail=result.detail if result else None,
                     attempts=result.attempts if result else 1,
+                    error_kind=(result.error_kind if result else walk.last_error_kind)
+                    if outcome == "fail"
+                    else "",
                     started_at=started,
                     finished_at=datetime.now(UTC),
                 )

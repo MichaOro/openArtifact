@@ -1967,6 +1967,24 @@
     "inherits": "agent"
    },
    {
+    "key": "on_limit",
+    "label": "On limit",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "options": [
+     "wrap_up",
+     "fail"
+    ],
+    "help": "What a reached limit does. Wrap up writes the answer from what the agent found; Fail ends the step with the error kind budget_tokens, budget_time, iterations_limit or stalled.",
+    "group": "Execution limits",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
     "key": "tool_result_chars",
     "label": "Tool result limit",
     "type": "integer",

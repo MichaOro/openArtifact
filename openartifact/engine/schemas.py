@@ -56,6 +56,8 @@ class NodeResultRead(BaseModel):
     detail: dict[str, Any] | None = None
     #: How many tries the node took (*Retry on fail*, ADR-073): 1 for a node that ran once.
     attempts: int = 1
+    #: Why a failed step failed (ADR-112): a keyword of ``engine/error_kinds.py``; empty for a step that passed.
+    error_kind: str = ""
     started_at: UtcDateTime
     finished_at: UtcDateTime
 
@@ -91,6 +93,7 @@ class NodeResultRead(BaseModel):
             data=row.data,
             detail=detail,
             attempts=row.attempts,
+            error_kind=row.error_kind,
             started_at=row.started_at,
             finished_at=row.finished_at,
         )
@@ -234,6 +237,8 @@ class ContextNodeRead(BaseModel):
     data: dict[str, Any] | None
     attempts: int = 1
     duration_ms: int | None = None
+    #: Why the node failed (ADR-112): a keyword of ``engine/error_kinds.py``; empty on a success and in a context stored before it.
+    error_kind: str = ""
     at: UtcDateTime
     truncated: bool = False
 

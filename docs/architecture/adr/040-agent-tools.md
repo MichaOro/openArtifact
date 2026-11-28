@@ -167,3 +167,10 @@ said it. A step recorded before this has no split and shows none.
 
 **Not decided here** (card #173): a limit per request, and using the providers' caching actively. The first needs real runs observed in this Trace; the second depends on
 what the endpoints in use report.
+
+## Addendum 4: *On limit* and the error kinds of the loop (2026-11-28, card #188)
+
+A new setting of the agent and of its node, `on_limit` (`wrap_up`, the default, or `fail`; [ADR-112](112-error-kind-of-a-node-result.md) §2.1), says what a limit that ends the loop does. `wrap_up` is the
+behaviour of this ADR (the final request without tools, the step passes with a note). With `fail` the step fails at the limit with the keyword `iterations_limit`,
+`budget_time`, `budget_tokens` or `stalled` and **no final request is made**, so no further tokens are spent. A request that fails after tools have run is not a limit and keeps
+its behaviour; its failure has the keyword of the request (`unavailable`, `timeout`, `permission_denied` ...).

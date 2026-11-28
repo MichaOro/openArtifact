@@ -31,6 +31,26 @@ export function numberSetting(key, label, { min, max, step = 1, hint = "", fallb
   };
 }
 
+/** A setting with a fixed choice of values (`choices`: `[value, text]`), a select; read gives the chosen value. With `unset`, the first choice is the empty
+ * one with that text ("Default (Wrap up)"): a setting that is added and not chosen yet is not set, like an empty number. */
+export function choiceSetting(key, label, choices, { hint = "", fallback = "", unset = "" } = {}) {
+  return {
+    key,
+    label,
+    hint,
+    fallback,
+    create() {
+      const select = document.createElement("select");
+      select.className = "field__control";
+      if (unset) select.append(new Option(unset, ""));
+      for (const [value, text] of choices) select.append(new Option(text, value));
+      return select;
+    },
+    read: (select) => select.value || null,
+    write: (select, value) => (select.value = value ?? (unset ? "" : choices[0][0])),
+  };
+}
+
 export class SettingsGroup {
   /**
    * @param {HTMLElement} root

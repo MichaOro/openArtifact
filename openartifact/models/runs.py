@@ -198,5 +198,7 @@ class RunNodeResult(Base):
     )
     #: How many tries the node took (*Retry on fail*, ADR-073, migration 0059); the failed tries before the last are in ``detail["tries"]``.
     attempts: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    #: Why a failed step failed: a keyword of ``engine/error_kinds.py`` (ADR-112, migration 0080); empty for a step that passed.
+    error_kind: Mapped[str] = mapped_column(String(24), default="", server_default="")
     started_at: Mapped[datetime] = mapped_column()
     finished_at: Mapped[datetime] = mapped_column()

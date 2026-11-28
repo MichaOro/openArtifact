@@ -195,12 +195,12 @@ async def _with_secrets(
     try:
         values = await _resolve(names, limits)
     except SecretResolveError as error:
-        return failed(str(error))
+        return failed(str(error), kind="credentials_missing")
     with masked_in_logs(values.values()):
         try:
             result = await run(values)
         except Exception as error:  # the text of an exception may hold a URL or an echoed value
-            result = failed(f"The node failed ({type(error).__name__})")
+            result = failed(f"The node failed ({type(error).__name__})", kind="unknown")
         return _masked(result, values)
 
 
@@ -215,14 +215,14 @@ def node_output_limit(config: dict[str, Any], instance_limit: int) -> int:
 
 async def _code(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:
     if not limits.code_nodes_enabled:
-        return failed(CODE_DISABLED_REASON)
+        return failed(CODE_DISABLED_REASON, kind="permission_denied")
     if limits.code_blocked_in_open_mode:
-        return failed(OPEN_MODE_CODE_REASON)
+        return failed(OPEN_MODE_CODE_REASON, kind="permission_denied")
     config = node["config"]
     try:
         names = parse_name_lines(str(config.get("secrets") or ""))
     except SecretReferenceError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
 
     async def run(values: dict[str, str]) -> NodeResult:
         return await run_code(
@@ -261,7 +261,7 @@ async def _http(node: dict[str, Any], limits: Limits, view: RunView | None = Non
     try:
         names = names_in(*(str(config.get(k) or "") for k in ("url", "headers", "body")))
     except SecretReferenceError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
 
     async def run(values: dict[str, str]) -> NodeResult:
         return await run_http(
@@ -284,11 +284,11 @@ async def _postgres(
     config = node["config"]
     secret = str(config.get("secret") or "").strip()
     if not secret:
-        return failed("No secret with the connection URL is set")
+        return failed("No secret with the connection URL is set", kind="credentials_missing")
     try:
         names = parse_name_lines(secret)
     except SecretReferenceError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
 
     async def run(values: dict[str, str]) -> NodeResult:
         return await run_postgres(
@@ -315,7 +315,7 @@ async def _github(node: dict[str, Any], limits: Limits, view: RunView | None = N
     try:
         names = parse_name_lines(secret) if secret else []
     except SecretReferenceError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
 
     # the address of the GitHub server is kept with the credential, not in the node (a value stored in an older node is not used)
     base = (
@@ -419,7 +419,7 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
     try:
         names = ([name] if name else []) + agent_tools.secret_names(tools)
     except SecretReferenceError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
     run_view = view or RunView()
 
     async def run(values: dict[str, str]) -> NodeResult:

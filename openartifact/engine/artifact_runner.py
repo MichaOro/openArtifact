@@ -20,6 +20,7 @@ from typing import Any, Protocol
 
 from openartifact.comments.schemas import BODY_MAX_LENGTH, CommentRead
 from openartifact.engine.context import NODE_OUTPUT_LIMIT_BYTES, ContextError, RunView
+from openartifact.engine.error_kinds import kind_for_application_status
 from openartifact.engine.results import NodeResult, failed
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import artifact_changes
@@ -151,18 +152,21 @@ async def run_artifact(
             operation, config, node_name, node_id, view, artifacts, author_factory
         )
     if gateway is None or not view.task_id:
-        return failed("Comments are not available here")
+        return failed("Comments are not available here", kind="unavailable")
     if artifacts is not None and artifacts.is_deleted(view.task_id):
-        return failed(DELETED)
+        return failed(DELETED, kind="not_found")
     try:
         if operation in (ADD, ASK, ASK_YES_NO):
             asking = operation in (ASK, ASK_YES_NO)
             what = "question" if asking else "comment"
             text = view.render(str(config.get("text") or "")).strip("\r\n")
             if not text.strip():
-                return failed(f"The {what} is empty")
+                return failed(f"The {what} is empty", kind="invalid_input")
             if len(text) > BODY_MAX_LENGTH:
-                return failed(f"The {what} is too long (at most {BODY_MAX_LENGTH} characters)")
+                return failed(
+                    f"The {what} is too long (at most {BODY_MAX_LENGTH} characters)",
+                    kind="invalid_input",
+                )
             if (
                 operation == ASK_YES_NO
             ):  # the engine writes it (with the block that lets the answer carry on) and ends the run here
@@ -182,13 +186,13 @@ async def run_artifact(
                 data={"id": made.id},
             )
         if operation != GET:
-            return failed(f"Unknown operation: {operation[:60]}")
+            return failed(f"Unknown operation: {operation[:60]}", kind="invalid_input")
         limit = int(config.get("limit") or 20)
         found = await gateway.comments(view.task_id, limit)
     except ContextError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
     except ArtifactError as error:
-        return failed(error.message)
+        return failed(error.message, kind=kind_for_application_status(error.status))
     text, data, left_out = transcript(
         found, int(config.get("max_chars") or 800), int(config.get("max_total") or 3500)
     )
@@ -252,13 +256,13 @@ async def _artifact_operation(
 ) -> NodeResult:
     """Create, update, archive or delete an artifact (ADR-111); a refusal fails the node with its reason and changes nothing."""
     if artifacts is None or not view.task_id:
-        return failed("Artifacts are not available here")
+        return failed("Artifacts are not available here", kind="unavailable")
     author = author_factory("run", node_name, view.execution_id)
     try:
         if operation == CREATE:
             changes = rendered_changes(config, view)
             if problem := artifact_changes.run_problem(changes, creating=True):
-                return failed(problem)
+                return failed(problem, kind="invalid_input")
             # a retry of this node in this run makes no second card; a later visit of the node, or a new run, makes a new one
             earlier = view.context.nodes.get(node_id, {}).get("data") or {}
             visit = int(earlier.get("visit", 0)) + 1
@@ -271,27 +275,28 @@ async def _artifact_operation(
         own_deleted = artifacts.is_deleted(view.task_id)
         if operation == DELETE:
             if own_deleted:
-                return failed(DELETED)
+                return failed(DELETED, kind="not_found")
             if not config.get("allow_delete"):
                 return failed(
-                    "Deleting is off: switch on Allow deleting to delete the card of this run"
+                    "Deleting is off: switch on Allow deleting to delete the card of this run",
+                    kind="permission_denied",
                 )
             gone = await artifacts.delete(view.task_id, author, view.execution_id or "")
             return _card_result("Deleted when the run ends:", gone)
         ref = target_of(config, view)
         if ref is None and own_deleted:
-            return failed(DELETED)
+            return failed(DELETED, kind="not_found")
         if operation == ARCHIVE:
             archived = await artifacts.archive(ref or view.task_id, author, view.execution_id)
             return _card_result("Archived", archived, archived.get("warnings"))
         changes = rendered_changes(config, view)
         if problem := artifact_changes.run_problem(changes, creating=False):
-            return failed(problem)
+            return failed(problem, kind="invalid_input")
         changed = await artifacts.update(ref or view.task_id, changes, author, view.execution_id)
         return _card_result("Updated", changed, changed.get("warnings"))
     except ContextError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
     except ValueError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
     except ArtifactError as error:
-        return failed(error.message)
+        return failed(error.message, kind=kind_for_application_status(error.status))

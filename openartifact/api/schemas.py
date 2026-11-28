@@ -88,6 +88,14 @@ class SettingRead(BaseModel):
     inherits: str | None = None
 
 
+class ErrorKindRead(BaseModel):
+    """``GET /api/error-kinds``: one keyword a failed node names its failure by (ADR-112)."""
+
+    kind: str
+    #: What the keyword means, in English (the editors show the translated label of the language files for ``kind``).
+    description: str
+
+
 class NodeTypeRead(BaseModel):
     """``GET /api/node-types``: one kind of node."""
 
