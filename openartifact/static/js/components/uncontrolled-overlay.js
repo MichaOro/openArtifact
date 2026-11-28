@@ -3,7 +3,8 @@
  * at a load and live (the event `executions.uncontrolled`), and lists them as long rows (components/long-row.js, bordered): "#artifact/#execution", the
  * title of the card, a chip for the kind of run, the pipeline, the reason and the times. A click on a row opens the execution's flow page; the menu of a row
  * offers Open, Rerun (the shared flow tasks/rerun.js with its confirmation when the version differs) and Acknowledge; the footer has Acknowledge all and
- * "Show in the overview" (the Executions page with the filter). An acknowledged one is stored on the server and never comes back, in any browser. Escape
+ * "Show in the overview" (the Executions page with the filter). Open and "Show in the overview" count as seen: they acknowledge first (the user has to be
+ * able to reach the page, the window would come back on it otherwise). An acknowledged one is stored on the server and never comes back, in any browser. Escape
  * closes the window without acknowledging: it shows again at the next load. The window closes by itself when nothing unseen is left.
  * One per page (a module-level guard). The decisions are in uncontrolled-model.js. */
 import { rerunExecutions } from "../tasks/rerun.js";
@@ -35,9 +36,7 @@ export class UncontrolledOverlay {
     this.ackAll = root.querySelector("[data-uncontrolled-ack-all]");
     this.overview = root.querySelector("[data-uncontrolled-overview]");
     this.ackAll.addEventListener("click", () => this.#acknowledge(null));
-    this.overview.addEventListener("click", () => {
-      window.location.assign(overviewUrl());
-    });
+    this.overview.addEventListener("click", () => this.#go(overviewUrl(), null));
   }
 
   /** Read the list from the server and open or close the window by what is unseen. */
@@ -89,14 +88,25 @@ export class UncontrolledOverlay {
       label: t("uncontrolled.row_label", { name: row.name, title: row.title }),
       bordered: true,
       data: { uncontrolled: execution.id, cause: row.cause },
-      onOpen: () => window.location.assign(flowUrl(execution)),
+      onOpen: () => this.#go(flowUrl(execution), [execution.id]),
       actions: [
-        { label: t("uncontrolled.open"), icon: "list", onSelect: () => window.location.assign(flowUrl(execution)) },
+        { label: t("uncontrolled.open"), icon: "list", onSelect: () => this.#go(flowUrl(execution), [execution.id]) },
         { label: t("uncontrolled.rerun"), icon: "rerun", onSelect: () => this.#rerun(execution) },
         { label: t("uncontrolled.acknowledge"), icon: "check", onSelect: () => this.#acknowledge([execution.id]) },
       ],
       menuLabel: t("uncontrolled.actions_of", { name: row.name }),
     });
+  }
+
+  /** Going to an execution or to the overview counts as seen: acknowledge these (or all), then go (a failed acknowledgement never blocks the way,
+   * otherwise the overlay would come back on the page the user wanted to reach). */
+  async #go(url, ids) {
+    try {
+      await request("/api/executions/acknowledge", { method: "POST", body: JSON.stringify(ids ? { ids } : { all: true }) });
+    } catch {
+      // the window shows again on the next page; the way is open anyway
+    }
+    window.location.assign(url);
   }
 
   /** Acknowledge these (or all) on the server; the list follows the event, and at once for the caller. */

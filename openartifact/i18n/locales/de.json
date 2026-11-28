@@ -2778,7 +2778,7 @@
  "nodes.github.settings.allow_invitations.label": "Einladungen erlauben",
  "nodes.github.settings.allow_invitations.help": "Benutzer einladen gibt einer Person Zugriff auf das Repository; es läuft nur, wenn dies an ist.",
  "uncontrolled.title": "Vom System beendete Ausführungen ({count})",
- "uncontrolled.intro": "Diese Ausführungen hat das System beendet, nicht du, die API oder MCP: Die Anwendung wurde neu gestartet, während sie liefen, oder ein interner Fehler hat sie beendet. Öffne eine, starte sie erneut oder quittiere sie. Eine quittierte erscheint nicht mehr.",
+ "uncontrolled.intro": "Diese Ausführungen hat das System beendet, nicht du, die API oder MCP: Die Anwendung wurde neu gestartet, während sie liefen, oder ein interner Fehler hat sie beendet. Öffne eine, starte sie erneut oder quittiere sie. Eine quittierte erscheint nicht mehr; Öffnen und der Weg zur Übersicht zählen als gesehen.",
  "uncontrolled.kind_real": "Echter Lauf",
  "uncontrolled.kind_dry": "Probelauf",
  "uncontrolled.kind_observed": "Beobachtet",

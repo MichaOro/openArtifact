@@ -57,8 +57,8 @@ export const shouldBeOpen = (executions) => unseenOf(executions).length > 0;
  */
 export const flowUrl = (execution) => `/artifacts/${execution.task?.number}/executions/${encodeURIComponent(execution.id)}?from=executions`;
 
-/** The Executions page with the filter that shows exactly these (the ones not acknowledged yet). */
-export const overviewUrl = () => "/executions?ended=system&unseen=1";
+/** The Executions page with the filter that shows the ones the system ended (they count as seen when the user goes there, so not only the unseen). */
+export const overviewUrl = () => "/executions?ended=system";
 
 /** Which page may show the overlay: not the sign-in page (the browser API answers 401 there anyway). */
 export const mayShow = (pathname) => !pathname.startsWith("/login");

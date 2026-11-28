@@ -48,3 +48,7 @@ its own reason is the pipeline's result. What the **system** ended without eithe
 - `crash` makes an *Internal error* visible too; it was only a failed execution in the list before.
 - The owner's own stops and policy stops stay quiet; classifying a new ending is one decision in the table above.
 - An execution that is acknowledged stays in the history unchanged; only the flag is set.
+
+## Addendum (2026-11-28): going to an execution or to the overview counts as seen
+
+The first version kept the window until the user pressed *Acknowledge* or *Acknowledge all*. The owner found that *Open*, the row's menu *Open* and *Show in the overview* then led nowhere: the window opened again on the page they led to. Now **Open** acknowledges that execution and **Show in the overview** acknowledges all listed ones before they go (a failed acknowledgement never blocks the way). **Rerun** acknowledges only when it started a run (a refused rerun, for example for a pipeline that was never published, keeps the entry). The overview link is `/executions?ended=system` without `unseen=1`, so the acknowledged ones stay listed there.

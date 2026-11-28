@@ -92,19 +92,32 @@ def test_the_overlay_shows_on_any_page_and_escape_closes_it_without_acknowledgin
     expect(page.locator("#uncontrolled-modal")).to_be_hidden()
 
 
-def test_open_leads_to_the_flow_of_the_execution_and_show_in_the_overview_to_the_filter(
+def test_open_and_show_in_the_overview_count_as_seen_and_the_window_does_not_come_back_there(
     page: Page, base_url: str, api: httpx.Client, database: Path
 ) -> None:
+    """Going to the execution or to the overview acknowledges first (the owner could not reach either page otherwise: the window came back)."""
     task = _one_ended(api, database)
     page.goto(f"{base_url}/")
     page.locator("#uncontrolled-modal .long-row .long-row__open").click()
     expect(page).to_have_url(
         re.compile(rf"/artifacts/{task['number']}/executions/[0-9a-f-]+\?from=executions")
     )
+    expect(
+        page.locator("#uncontrolled-modal")
+    ).to_be_hidden()  # not shown again on the page the user wanted
+    assert (
+        api.get("/api/executions", params={"end_cause": "any", "acknowledged": "false"}).json()[
+            "items"
+        ]
+        == []
+    )
+    # the same for "Show in the overview" with a second one
+    task = _one_ended(api, database)
     page.goto(f"{base_url}/")
     page.get_by_role("button", name="Show in the overview").click()
-    expect(page).to_have_url(re.compile(r"/executions\?ended=system&unseen=1"))
-    expect(page.locator(".ex-row")).to_have_count(1)
+    expect(page).to_have_url(re.compile(r"/executions\?ended=system$"))
+    expect(page.locator("#uncontrolled-modal")).to_be_hidden()
+    expect(page.locator(".ex-row")).not_to_have_count(0)  # the acknowledged ones are listed too
 
 
 def test_rerun_from_the_overlay_starts_the_execution_again_and_counts_as_seen(

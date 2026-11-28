@@ -1956,7 +1956,7 @@
  "tasks.comments_tab.tag_approved": "Approved",
  "tasks.comments_tab.tag_rejected": "Rejected",
  "uncontrolled.title": "Executions the system ended ({count})",
- "uncontrolled.intro": "The system ended these executions, not you, the API or MCP: the application was restarted while they ran, or an internal error ended them. Open one, run it again, or acknowledge it. An acknowledged one is not shown again.",
+ "uncontrolled.intro": "The system ended these executions, not you, the API or MCP: the application was restarted while they ran, or an internal error ended them. Open one, run it again, or acknowledge it. An acknowledged one is not shown again; opening one or going to the overview counts as seen.",
  "uncontrolled.kind_real": "Real run",
  "uncontrolled.kind_dry": "Dry run",
  "uncontrolled.kind_observed": "Observed",

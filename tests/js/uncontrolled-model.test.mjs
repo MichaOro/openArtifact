@@ -54,7 +54,7 @@ test("what an event added is what the list gained", () => {
 
 test("Open goes to the flow page with the from convention; the overview link carries the filter; the sign-in page shows nothing", () => {
   assert.equal(m.flowUrl(execution()), "/artifacts/98/executions/e1?from=executions");
-  assert.equal(m.overviewUrl(), "/executions?ended=system&unseen=1");
+  assert.equal(m.overviewUrl(), "/executions?ended=system");
   assert.equal(m.mayShow("/login"), false);
   assert.equal(m.mayShow("/"), true);
   assert.equal(m.mayShow("/executions"), true);
