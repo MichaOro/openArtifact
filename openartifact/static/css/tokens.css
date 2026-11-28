@@ -274,9 +274,6 @@
   --glass-fill: var(--glass-sheen), var(--glass-bg);
   --glass-fill-hover: var(--glass-sheen), var(--glass-bg-hover);
   --surface-glass: color-mix(in srgb, var(--color-surface) 62%, transparent);
-  /* A bar that sticks over scrolling content (the pager): the glass of the header and the sidebar, never the flat page colour: the page is a
-     gradient, so a fill of --color-background shows as a dark or light strip wherever the gradient is lighter or darker (ADR-069 addendum). */
-  --surface-bar: var(--surface-glass);
   --glass-border: color-mix(in srgb, var(--color-border) var(--glass-border-opacity), transparent);
   --glass-border-hover: color-mix(in srgb, var(--color-accent) 42%, var(--color-border));
 
