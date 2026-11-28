@@ -68,6 +68,15 @@ sections:
           - {value: pause, label: Pause the run}
           - {value: abort, label: Abort the run}
           - {value: continue, label: Continue (only record it)}
+      - key: fire
+        widget: select
+        label: Firing
+        help: >-
+          Every time: whenever its condition holds and the escalation steps allow it. First time only: once in a run (a
+          run that goes on after an answer is a new run).
+        options:
+          - {value: every, label: Every time}
+          - {value: once, label: First time only}
   - key: condition
     title: Condition
     column: full

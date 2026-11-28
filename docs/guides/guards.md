@@ -172,6 +172,7 @@ options**. A typical guard needs 850 × 746 px (it was 1024 × 1216). The help o
 | Trigger | **On an event**: entered, an action passed, an action erred, left, the run fails. The flow **waits** for the guard and goes on as it decides. **Every few seconds**: check every N seconds while the scope runs (at least the minimum interval), fire once the condition has held for *held for* seconds, then stay quiet for *quiet after firing* seconds; the running action keeps running meanwhile and is stopped if the guard pauses or aborts |
 | Condition | The rule builder (the same one as the retention rules) over the facts below; an empty condition never fires |
 | Escalation steps | "From firing k on, every N rounds (or N seconds)": counted from the guard's last firing. Without steps it fires whenever the condition holds |
+| Firing | *Every time* (the default): whenever the condition holds and the escalation steps allow it. *First time only*: once in a run (a run that goes on after an answer is a new run). In the section *Then* of the form |
 | Then | The consequence; *notify* is shown disabled until notifications (card #93) exist. *Ask the user* pauses the run and writes a yes/no question on the card (no action of its own, ADR-110): *Approve* starts a new run that goes on after the last completed node (a time-based guard that stopped a running node runs that node again), *Reject* starts nothing; the guard asks again by its own settings. For *Run the guard's action*: what follows when its action fails |
 | Preview | How many running scopes the condition holds for right now, over the places it is attached to (no trigger, escalation or cap applied) |
 
@@ -299,7 +300,7 @@ their names and the guards that fired in this run.
 | Method and path | What |
 |-----------------|------|
 | `GET /api/v1/guards?pipeline_id=` | The library: each definition with `used_by` and its `attachments` (with `pipeline_id`: only the guards attached to that pipeline) |
-| `POST /api/v1/guards` | Create a definition (`name`, `description?`, `scope_types?`, `trigger`, `when`, `consequence`, `fallback`, `escalation`, `action_id`) |
+| `POST /api/v1/guards` | Create a definition (`name`, `description?`, `scope_types?`, `trigger`, `when`, `consequence`, `fallback`, `escalation`, `fire`, `action_id`) |
 | `GET`, `PATCH`, `DELETE /api/v1/guards/{id}` | Read, change (acts on every place it is attached to), delete (`409` while attached; its action stays) |
 | `GET /api/v1/guard-attachments?pipeline_id=` | Where guards are attached: `pipeline_id` is any graph that holds scopes (a pipeline or an action definition); `inner=true` adds the attachments inside the action definitions a pipeline uses. Each row has `graph_id`, `holder_kind`, `holder_name`, `scope_type`, `scope_id`, `scope_name` |
 | `POST /api/v1/guard-attachments` | Attach: `guard_id`, `graph_id` (the pipeline or action definition that holds the scope; `pipeline_id` is the old name), `scope_type` (`pipeline`, `stage`, `action` of a pipeline; `definition`, `node` of an action definition), `scope_id` (left out for `pipeline` and `definition`), `enabled?`; `422` for a scope the guard may not watch or that is not part of the pipeline, `409` when it is attached there already |

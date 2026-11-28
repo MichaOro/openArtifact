@@ -32,11 +32,15 @@ The owner's decisions (card #187, 2026-11-28):
 
 - The consequence `handover` (shown as **Ask the user**; the stored key stays `handover`) is available. It **pauses** the run as `pause` does (the run ends *stopped*, no
   new status) and writes a **yes/no question** on the card (kind `question`, author = the guard by its name, author kind `run`) with a generic text from what made the
-  guard fire: `Guard "Max rounds" stopped the run at Review: round 10. Go on?` The question carries the block of ADR-105 (`kind: "after"`, see 2.2).
+  guard fire, with the condition that held and its limit (the owner's decision of 2026-11-28: "ein generischer Text, der sich ergibt aus der Bedingung, welche für
+  diesen Zustand geführt hat"): `Guard "Max rounds" stopped the run at Review: Rounds of the scope is 10 (limit: at least 10). Now: round 10. Go on?` The
+  condition is read generically from the tree (`guards/condition_text.py`: the labels of the `guard` schema, at most three conditions that hold, then "and N more");
+  the text is English like every other note of a run. The question carries the block of ADR-105 (`kind: "after"`, see 2.2).
 - It runs **no action** and keeps **no counter of its own**. The guard remains a watcher over the whole run: when it asks again is decided by its own settings (the
   trigger, the condition, the escalation steps, the cap of firings). The new run after an approval is a new run with new counters, so the guard asks again after its rule
   holds again from there (for example "round 10" counts from the approved place).
-- Only one question of a guard stays open: a second stop of the same guard while its question is unanswered pauses the run without writing another one.
+- Only one question of a guard stays open: a second stop of the same guard while its question is unanswered pauses the run without writing another one. "The
+  same guard" is the guard's own id (the attachment's, kept in the block of the question), not its name: two guards called alike each ask their own question.
 - A **dry run** asks nothing: the run pauses and its note and the guard's firing say it *would have asked the user*.
 - Where nothing follows (a guard on the pipeline's `leave` after the last stage) there is nothing to go on with: the guard does not ask and the run ends. Inside a **called
   pipeline** a run cannot be taken up again (a start can only name the top pipeline, as in ADR-105): the guard then only pauses, and says so.
@@ -75,3 +79,13 @@ that may run anything. Whoever gives an agent a Code Tool and a token gives it t
 - Existing yes/no questions (a block without `kind`) work as before; the block of a handover is new.
 - Tests: `tests/test_guard_handover.py`, `tests/e2e/test_guard_handover.py`; the tests that expected an MCP answer (`test_questions.py`, `test_approval.py`) changed with this decision.
 - Not built: the notification consequence (card #93).
+
+## 4. Addendum 1 (2026-11-28): the setting *Firing*
+
+The owner approved "only the first time" as a setting of the guard (the verification of card #187 found it missing). A guard has `fire`: `every` (the default and what every
+guard did before: it fires whenever its condition holds and the escalation steps allow it) or `once` (it fires the first time in a run and never again in that run). The
+column `guard_definitions.fire` (migration 0081, `ADD COLUMN`, default `every`) is part of the draft and of a published version; a version made while the guard fired every time
+does not carry the key, so no published guard looks changed by it (`guards/versions.py`). The monitor keeps the guards that fired in the run (`_fired_once`, by attachment).
+**The rule is per run.** The new run that an approval starts is a new run with a new monitor, so a guard that fires once may fire once more there; that follows from "a new
+run with new counters" (2.1). If the owner wants a guard to fire once across the run that goes on after an answer, the monitor's memory would have to be carried in the
+question's block: not built, open for the owner's decision. The guard form shows it as the select *Firing* in the section *Then*.

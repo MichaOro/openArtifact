@@ -69,3 +69,17 @@ The owner's decisions (card #185, 2026-11-28):
 ## 4. Addendum 1: the progress row
 
 The progress row of a parent card is a grid item of the card across both columns, like the accordion of the children, so the column of the delete button does not narrow it: its left and right ends are the accordion's, the bar takes the width the number leaves, and the check mark is added at the right end (the bar yields). `tests/e2e/test_lane_meaning.py` measures the edges.
+
+## 5. Addendum 2 (2026-11-28): the phase as a condition, where the children stand, the setting *Parent progress*
+
+The owner released three things the verification found missing:
+
+- **The phase is a field of the rule conditions** (`rules/catalog.py` `CARD_FIELDS`: `phase`, a choice of `backlog`, `in_progress`, `done`, operators `is` and `is_not`, label *Phase of the lane*). Its fact is
+  the **meaning of the card's lane** (`lane_meaning`), not the phase mark of the card: a rule that names a phase must not depend on itself. A card in a lane that means nothing has no such fact, so a condition on it
+  never holds. The facts are read from the rules only while a rule tests the field (`card_rules.load_facts(phase=...)`, like the labels).
+- **Where the children stand:** a parent carries `children_by_lane`, a list of `{lane_id, lane, count, archived}` in the order of the lanes, only for lanes that hold at least one child, the archived children as a
+  last entry of their own (`archived: true`, no lane id). It comes from the same grouped pass as the progress (`card_rules.progress` now answers a `Progress` with `done`, `total`, `lanes`, `archived`). The progress
+  bar's tooltip tells it ("1 of 3 child cards are done. Where they stand: 1 in Backlog, 1 in Done, 1 archived") and so does its `aria-label`, so the narrow card does not grow and a screen reader reads it. The short
+  records of the MCP tools carry it too.
+- **The setting *Parent progress*** (a personal setting like *Board view* and *Accordions*, in the same section of the Settings page: `board_progress`): `both` (the bar and the number, the default as it was), `bar` (the
+  number stays in the page for a screen reader, visually hidden) or `number`. The check mark stays in every variant and the row keeps its width. A change reaches the other windows through `settings.changed`.

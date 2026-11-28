@@ -12,6 +12,20 @@ export function progressOf(task) {
   return { done, total, ratio: done / total };
 }
 
+/** The ways the progress of a parent can be shown (the setting *Parent progress*): the bar and the number, only the bar, only the number. */
+export const PROGRESS_MODES = ["both", "bar", "number"];
+
+/** The mode a stored value stands for (an unknown or missing one: the default, bar and number). */
+export const progressMode = (value) => (PROGRESS_MODES.includes(value) ? value : "both");
+
+/** What the row shows in a mode: the bar, the number (the check mark is not part of it: it stays in every mode). */
+export const shownIn = (mode) => ({ bar: progressMode(mode) !== "number", number: progressMode(mode) !== "bar" });
+
+/** Where the children stand, in words ("1 in Backlog, 2 in Done, 1 archived"): one entry per lane that holds children, as the server lists them. */
+export function placesText(task, { inLane, archived }) {
+  return (task?.children_by_lane ?? []).map((entry) => (entry.archived ? archived(entry.count) : inLane(entry.count, entry.lane))).join(", ");
+}
+
 /** The lanes that mean done, in board order. */
 export const doneLanes = (lanes) => lanes.filter((lane) => lane.meaning === "done");
 

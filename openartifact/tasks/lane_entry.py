@@ -38,7 +38,11 @@ async def apply(
         return [], set()
     facts = (
         await card_rules.load_facts(
-            session, [task], datetime.now(UTC), labels=card_rules.uses_field(rules, "label")
+            session,
+            [task],
+            datetime.now(UTC),
+            labels=card_rules.uses_field(rules, "label"),
+            phase=card_rules.uses_field(rules, "phase"),
         )
     )[task.id]
     holding = [r for r in mine if card_rules.holds(r, facts)]

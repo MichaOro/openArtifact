@@ -9,7 +9,7 @@
 import { ActionMenu } from "../components/action-menu.js";
 import { Sortable } from "../components/sortable.js";
 import { icon } from "../components/icons.js";
-import { available, added, describe, flipped, fullOrder, isCustom, moved, removed, saveBody, withOrder } from "./sort-model.js";
+import { available, added, describe, flipped, fullOrder, isCustom, moved, PHASES, removed, saveBody, withOrder } from "./sort-model.js";
 import { saveSort } from "./sort-api.js";
 import { applyTone } from "./card-marks.js";
 import { t } from "../i18n.js";
@@ -182,7 +182,12 @@ export class SortEditor {
 
   /** The custom order of a criterion: the values first to last, each row with the grip; the ones the user has not placed follow in the order of the settings. */
   #order(selected, criterion, rule) {
-    const definitions = criterion.key === "state" ? this.definitions.states : this.definitions.labels;
+    const definitions =
+      criterion.key === "state"
+        ? this.definitions.states
+        : criterion.key === "phase"
+          ? PHASES.map((id) => ({ id, name: t(`cards_rules.phase.${id}`), tone: "neutral" })) // what a lane can mean: three fixed values
+          : this.definitions.labels;
     const ids = fullOrder(criterion, definitions);
     const names = new Map(definitions.map((d) => [d.id, d]));
     const wrap = make("div", "so-order");

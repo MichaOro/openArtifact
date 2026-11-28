@@ -33,6 +33,15 @@ sections:
           - {value: open, label: Open}
         enabled_when: {field: board_view, equals: grouped}
         disabled_help: Only the Grouped board view has accordions.
+      - key: board_progress
+        widget: select
+        label: Parent progress
+        help: How a parent card shows how far its children are. The check mark that closes a parent stays in every variant.
+        default: both
+        options:
+          - {value: both, label: Bar and number}
+          - {value: bar, label: Bar only}
+          - {value: number, label: Number only}
   - key: stop
     title: Execution
     tab: general

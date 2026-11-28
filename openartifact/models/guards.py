@@ -40,6 +40,7 @@ class GuardDefinition(Base):
             not available yet).
         fallback: What follows when the guard's own action fails: ``pause``, ``abort`` or ``continue``.
         escalation: JSON list of steps ``{"from_firing", "every_runs" | "every_seconds"}``.
+        fire: ``every`` (every time the condition holds and the escalation allows) or ``once`` (only the first time in a run).
         action_id: The guard's own action (an action definition), run by ``run_action``.
         published_number: The version executions use (``None``: never published, the guard watches nothing yet).
     """
@@ -57,6 +58,7 @@ class GuardDefinition(Base):
     consequence: Mapped[str] = mapped_column(String(16), default="pause", server_default="pause")
     fallback: Mapped[str] = mapped_column(String(16), default="pause", server_default="pause")
     escalation: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
+    fire: Mapped[str] = mapped_column(String(8), default="every", server_default="every")
     action_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("graphs.id", ondelete="SET NULL"), nullable=True, default=None
     )

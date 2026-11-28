@@ -23,8 +23,8 @@ READ_DESCRIPTION = (
     "The board's default rule (``default``: ``mode`` ``manual`` or ``rule``) and the rule of every lane (``lanes``, in the order of the lanes, each with "
     "its ``id`` (a uuid), its ``name`` (the title), its ``mode`` and its ``criteria``). A lane's ``mode`` is ``default`` (it takes the board's "
     "default, the state of a lane without a rule of its own), ``manual`` (no sorting: the positions) or ``rule``. A rule is a list of "
-    f"criteria in order ({', '.join(CRITERIA)}), each with a ``direction`` (``asc`` or ``desc``); ``state`` and ``labels`` carry an ``order`` (the ids "
-    "of the values first to last). The criteria are kept in every mode; ids of values that were deleted are left out."
+    f"criteria in order ({', '.join(CRITERIA)}), each with a ``direction`` (``asc`` or ``desc``); ``state``, ``labels`` and ``phase`` carry an ``order`` (the ids "
+    "of the values first to last; for ``phase`` the words ``backlog``, ``in_progress``, ``done``). The criteria are kept in every mode; ids of values that were deleted are left out."
 )
 WRITE_DESCRIPTION = (
     "Replace the whole set (the answer is what a read gives): ``default`` and ``lanes`` (each lane by ``lane``: its id, its title or its key; a "

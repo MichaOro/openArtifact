@@ -163,25 +163,36 @@ def test_the_list_pages_filters_and_can_be_brief(api: TestClient) -> None:
     brief = _content(_tool(api, "list_artifacts", brief=True))
     assert sorted(c["number"] for c in brief) == [1, 2, 3]
     brief = sorted(brief, key=lambda c: c["number"])
-    assert set(brief[1]) == {
-        "number",
-        "title",
-        "lane",
-        "lane_id",
-        "state",
-        "labels",
-        "pinned",  # ADR-108
-        "phase",  # ADR-109 (card #185): what the card's lane means and the progress of a parent
-        "children_total",
-        "children_done",
-        "all_children_done",
-        "parent",
-        "archived",
-        "archived_at",
-        "created_at",
-        "updated_at",
-        "processing",
-    }
+    assert (
+        set(brief[1])
+        == {
+            "number",
+            "title",
+            "lane",
+            "lane_id",
+            "state",
+            "labels",
+            "pinned",  # ADR-108
+            "phase",  # ADR-109 (card #185): what the card's lane means and the progress of a parent
+            "children_total",
+            "children_done",
+            "all_children_done",
+            "children_by_lane",  # ADR-109 addendum 2 (the owner's release of 2026-11-28): where the children of a parent stand
+            "parent",
+            "archived",
+            "archived_at",
+            "created_at",
+            "updated_at",
+            "processing",
+        }
+    )
+    assert brief[0][
+        "children_by_lane"
+    ] == [  # three children, one of them archived above: two in the lane, one in the archive
+        {"lane_id": brief[1]["lane_id"], "lane": "In Progress", "count": 2, "archived": False},
+        {"lane": "Archived", "count": 1, "archived": True},
+    ]
+    assert brief[1]["children_by_lane"] == []
     assert (brief[1]["lane"], brief[1]["parent"], brief[0]["parent"]) == ("In Progress", 1, None)
     children = _content(_tool(api, "list_artifacts", parent="#1", brief=True))
     assert sorted(c["number"] for c in children) == [2, 3]

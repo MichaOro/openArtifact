@@ -7,8 +7,11 @@
  *
  * Pinned cards (ADR-108) are not sorted: they stand first, in the order the server gives (the position), and the rule orders the others. */
 
-export const CRITERIA = ["title", "number", "state", "labels", "updated", "created", "in_lane", "waiting", "running", "last_activity"];
-const CUSTOM = new Set(["state", "labels"]);
+export const CRITERIA = ["title", "number", "state", "labels", "updated", "created", "in_lane", "waiting", "running", "last_activity", "phase"];
+const CUSTOM = new Set(["state", "labels", "phase"]);
+/** What a lane can mean (ADR-109), in the order the criterion Phase ranks them by default: the values of its custom order. */
+export const PHASES = ["backlog", "in_progress", "done"];
+const PHASE_DEFINITIONS = PHASES.map((id) => ({ id }));
 export const isCustom = (key) => CUSTOM.has(key);
 
 /** The criteria that apply to a lane: its own rule, the board's default (while the lane takes it), or none (the positions).
@@ -60,6 +63,8 @@ function valueOf(key, card, ranks, live) {
       return live(card) ? 0 : 1;
     case "last_activity":
       return time(card.last_activity);
+    case "phase": // what the card's lane means (null: no phase, last in both directions)
+      return card.phase ? (ranks.phase.get(card.phase) ?? ranks.phase.size) : null;
     default:
       return null;
   }
@@ -77,6 +82,7 @@ export function comparator(criteria, definitions = {}, locale = undefined) {
     const ranks = {
       state: rank(rankedIds(criterion.key === "state" ? criterion.order : [], definitions.states ?? [])),
       labels: rank(rankedIds(criterion.key === "labels" ? criterion.order : [], definitions.labels ?? [])),
+      phase: rank(rankedIds(criterion.key === "phase" ? criterion.order : [], PHASE_DEFINITIONS)),
     };
     return { key: criterion.key, sign: criterion.direction === "desc" ? -1 : 1, ranks };
   });

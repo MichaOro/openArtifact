@@ -172,3 +172,5 @@ yet* looked unfinished). No data change, no migration.
   `phase` is derived like the other marks (`marks.phase`, `phase` on the card, `meaning` on the lane); `set_state` and `add_labels` are **stored changes made when a card enters the lane**,
   with a history entry of the actor *Lane rule*. `params` are ids of states and labels; a state or label that a lane rule names cannot be deleted and the rule is refused (422) when
   it names one that does not exist. `marks.done` (*Set card as done*, drawn struck through) keeps its meaning and is not the phase.
+
+**Addendum 7 (2026-11-28): the field *Phase of the lane*.** A condition of a lane or board rule can test `phase` (`backlog`, `in_progress`, `done`): the meaning of the card's lane (ADR-109 addendum 2).

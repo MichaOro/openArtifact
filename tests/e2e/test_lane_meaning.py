@@ -131,7 +131,11 @@ def test_a_parent_shows_how_many_of_its_children_are_done(board: Board) -> None:
     expect(progress).to_be_visible()
     expect(progress.locator("[data-progress-text]")).to_have_text("3 of 5")
     bar = progress.locator("progress")
-    expect(bar).to_have_attribute("aria-label", "3 of 5 child cards are done")
+    # the label now also says where the children stand (ADR-109 add. 2, the owner's release of 2026-11-28); it began with these words before
+    expect(bar).to_have_attribute(
+        "aria-label",
+        "3 of 5 child cards are done. Where they stand: 2 in Backlog, 3 in Done",
+    )
     assert bar.evaluate("e => [e.value, e.max]") == [3, 5]
     expect(
         board.card("Child 1").locator("[data-progress]")
@@ -277,3 +281,62 @@ def test_with_the_check_mark_the_bar_yields_and_the_row_keeps_its_width(board: B
         assert with_mark["bar"] >= with_mark["rowWidth"] * 0.4, with_mark
     finally:
         board.api.put(PERSONAL, json={"board_view": "classic"})
+
+
+# ── where the children stand and the setting Parent progress (ADR-109 addendum 2: the owner's release of 2026-11-28) ──
+
+
+def test_the_tooltip_of_the_bar_says_where_the_children_stand_and_a_screen_reader_reads_it(
+    board: Board,
+) -> None:
+    _done_lane(board)
+    parent = board.create("Epic", "backlog")
+    board.create("One", "backlog", parent_id=parent["id"])
+    board.create("Two", "done", parent_id=parent["id"])
+    three = board.create("Three", "done", parent_id=parent["id"])
+    board.api.post(f"/api/tasks/{three['id']}/archive").raise_for_status()
+    board.open()
+    bar = board.card("Epic").locator("[data-progress-bar]")
+    expected = "1 of 3 child cards are done. Where they stand: 1 in Backlog, 1 in Done, 1 archived"
+    expect(bar).to_have_attribute("title", expected)
+    expect(bar).to_have_attribute("aria-label", expected)
+    # the narrow card does not grow for it: the row is the one line it was
+    row = board.card("Epic").locator("[data-progress]")
+    assert row.evaluate("e => e.getBoundingClientRect().height") < 32
+
+
+def test_the_setting_parent_progress_changes_the_row_at_once_and_survives_a_reload(
+    board: Board,
+) -> None:
+    """Bar and number (the default), only the bar (the number stays for a screen reader), only the number; the check mark stays in every variant."""
+    _done_lane(board)
+    _family(board, done=5)  # every child done: the check mark is there
+    try:
+        board.open()
+        row = board.card("Epic").locator("[data-progress]")
+        bar, number, check = (
+            row.locator("progress"),
+            row.locator("[data-progress-text]"),
+            _check(board),
+        )
+        expect(bar).to_be_visible()
+        expect(number).to_be_visible()
+        board.api.put(PERSONAL, json={"board_progress": "bar"}).raise_for_status()
+        expect(number).to_have_class(
+            "task-card__progress-text visually-hidden"
+        )  # followed without a reload
+        expect(bar).to_be_visible()
+        expect(check).to_be_visible()
+        board.api.put(PERSONAL, json={"board_progress": "number"}).raise_for_status()
+        expect(bar).to_be_hidden()
+        expect(number).to_have_class("task-card__progress-text")
+        expect(check).to_be_visible()
+        board.open()  # a reload: the server kept the setting
+        expect(board.card("Epic").locator("[data-progress] progress")).to_be_hidden()
+        row_box = board.card("Epic").locator("[data-progress]").bounding_box()
+        card_box = board.card("Epic").bounding_box()
+        assert row_box and card_box and row_box["width"] > card_box["width"] * 0.8, (
+            "the row keeps its width"
+        )
+    finally:
+        board.api.put(PERSONAL, json={"board_progress": "both"})

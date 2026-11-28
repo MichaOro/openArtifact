@@ -102,6 +102,30 @@ def test_add_criterion_opens_its_menu_inside_the_settings_dialog_and_adds_the_ro
         expect(dialog.locator('.so-row[data-criterion="created"]')).to_be_visible()
 
 
+def test_phase_is_a_criterion_with_a_custom_order_of_its_three_values(board: Board) -> None:
+    """The criterion Phase (the owner's release of 2026-11-28, ADR-107 addendum 3) is offered like the status, and its order lists backlog, in
+    progress and done to arrange."""
+    board.create("Only", "backlog")
+    board.open()
+    dialog = _sorting(board.page)
+    dialog.locator('[data-sort-item="board"]').click()
+    dialog.locator("[data-sort-mode]").select_option("rule")
+    dialog.locator("[data-sort-add]").click()
+    dialog.locator(".menu:not([hidden])").get_by_role("menuitem", name="Phase").click()
+    row = dialog.locator('.so-row[data-criterion="phase"]')
+    expect(row).to_be_visible()
+    row.get_by_role("button", name="Order").click()
+    values = dialog.locator('[data-sort-order="phase"] [data-value-id]')
+    expect(values).to_have_count(3)
+    assert [v.get_attribute("data-value-id") for v in values.all()] == [
+        "backlog",
+        "in_progress",
+        "done",
+    ]
+    stored = board.api.get("/api/board/sort").json()["default"]["criteria"]
+    assert any(c["key"] == "phase" for c in stored)
+
+
 def _sort_every_lane_by_title(board: Board) -> None:
     board.api.put(
         "/api/board/sort",

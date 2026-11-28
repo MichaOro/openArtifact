@@ -108,6 +108,50 @@ def test_a_rule_that_names_a_state_or_a_label_that_does_not_exist_is_refused(
     assert unknown_label.json()["detail"] == "A rule asks for a label that does not exist."
 
 
+def test_the_phase_of_the_lane_is_a_field_of_the_conditions_with_the_three_phases_as_choices(
+    client: TestClient,
+) -> None:
+    """Owner's release of 2026-11-28 (verification of card #185): the lane's phase can be tested by the rules of a lane and of the board."""
+    for purpose in ("lane", "board"):
+        schema = next(s for s in client.get("/api/rules/schemas").json() if s["purpose"] == purpose)
+        field = next(f for f in schema["fields"] if f["key"] == "phase")
+        assert (field["kind"], field["options"], field["operators"]) == (
+            "choice",
+            ["backlog", "in_progress", "done"],
+            ["is", "is_not"],
+        )
+
+
+def test_a_rule_on_the_phase_of_the_lane_marks_the_cards_of_a_lane_that_means_it(
+    client: TestClient,
+) -> None:
+    assert put_rules(client, "done", meaning("done")).status_code == 200
+    condition = {
+        "type": "group",
+        "mode": "all",
+        "items": [{"type": "condition", "field": "phase", "op": "is", "value": ["done"]}],
+    }
+    reply = client.put(
+        "/api/board/rules",
+        json={
+            "rules": [
+                {
+                    "action": "label",
+                    "when": condition,
+                    "params": {"text": "Shipped out", "tone": "green"},
+                }
+            ]
+        },
+    )
+    assert reply.status_code == 200, reply.text
+    inside, outside = card(client, "inside", "done"), card(client, "outside", "backlog")
+    marks_inside = read(client, inside)["marks"]
+    assert [x["text"] for x in marks_inside["labels"]] == ["Shipped out"]
+    assert not (read(client, outside)["marks"] or {}).get("labels"), (
+        "a lane that means nothing has no phase"
+    )
+
+
 def test_the_board_does_not_offer_what_only_a_lane_can_say(client: TestClient) -> None:
     for action, params in (
         ("phase", {"phase": "done"}),
@@ -247,6 +291,42 @@ def test_the_mcp_tool_that_moves_cards_gets_the_same_result(client: TestClient) 
     assert not moved.get("isError"), moved
     now = given(client, mine)
     assert now["state"] == "Closed" and now["labels"] == ["Shipped"]
+
+
+def test_the_mcp_tool_that_updates_a_card_gets_the_same_result_when_it_changes_the_lane(
+    client: TestClient,
+) -> None:
+    set_up_done_lane(client)
+    mine = card(client, "mine")
+    updated = _tool(client, "update_artifact", artifact=str(mine["number"]), lane="Done")
+    assert not updated.get("isError"), updated
+    now = given(client, mine)
+    assert now["state"] == "Closed" and now["labels"] == ["Shipped"]
+    assert ("state", "lane rule", {"from": "Open", "to": "Closed"}) in now["entries"]
+
+
+def test_a_card_moved_by_the_artifact_node_gets_the_state_and_labels_of_the_lane(
+    client: TestClient,
+) -> None:
+    """A pipeline moves its card with the Artifact node (ADR-111, an *Update artifact* with a lane change): the node goes through the same service as the
+    drag and the API, so the lane rules *Set state* and *Add labels* are applied and the history names the lane rule as the actor of those two changes
+    (the verification of card #185 found no test that said so)."""
+    from tests.test_artifact_node_writes import _one
+
+    set_up_done_lane(client)
+    mine = card(client, "mine")
+    step = _one(
+        client,
+        mine,
+        operation="Update artifact",
+        changes=[{"change": "lane", "value": "done"}],
+    )
+    assert step["outcome"] == "pass", step
+    now = given(client, mine)
+    assert now["state"] == "Closed" and now["labels"] == ["Shipped"]
+    assert ("state", "lane rule", {"from": "Open", "to": "Closed"}) in now["entries"]
+    assert ("labels", "lane rule", {"added": ["Shipped"], "removed": []}) in now["entries"]
+    assert any(kind == "lane" and actor == step["node_name"] for kind, actor, _ in now["entries"])
 
 
 def test_a_card_created_in_the_lane_gets_them_too(client: TestClient) -> None:
@@ -401,6 +481,29 @@ def test_an_archived_child_is_never_done_so_the_parent_is_never_complete(
     assert client.post(f"/api/tasks/{archived['id']}/archive").status_code == 200
     now = read(client, parent)
     assert (now["children_done"], now["children_total"], now["all_children_done"]) == (1, 2, False)
+
+
+def test_a_parent_says_where_its_children_stand_in_the_order_of_the_lanes_with_the_archived_last(
+    client: TestClient,
+) -> None:
+    """ADR-109 addendum 2 (the owner's release of 2026-11-28): ``children_by_lane`` lists only the lanes that hold children, in the order of the
+    lanes, and the archived children as an entry of their own; a card without children has none."""
+    parent = card(client, "epic")
+    card(client, "later", "done", parent_id=parent["id"])
+    card(client, "first", "backlog", parent_id=parent["id"])
+    card(client, "also later", "done", parent_id=parent["id"])
+    gone = card(client, "gone", "in_progress", parent_id=parent["id"])
+    assert client.post(f"/api/tasks/{gone['id']}/archive").status_code == 200
+    stands = read(client, parent)["children_by_lane"]
+    assert [(e["lane"], e["count"], e["archived"]) for e in stands] == [
+        ("Backlog", 1, False),
+        ("Done", 2, False),
+        ("Archived", 1, True),
+    ]
+    assert all(e["lane_id"] for e in stands[:2]) and stands[2]["lane_id"] is None
+    assert read(client, card(client, "single"))["children_by_lane"] == []
+    listed = next(t for t in client.get("/api/tasks").json() if t["id"] == parent["id"])
+    assert listed["children_by_lane"] == stands, "the list says the same as the single card"
 
 
 def test_the_progress_is_in_the_list_and_in_the_short_records_of_the_mcp_tools(

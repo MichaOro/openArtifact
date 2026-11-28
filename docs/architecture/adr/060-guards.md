@@ -301,3 +301,6 @@ changed by the user and shipped fixed content; a guard is made blank.**
 
 **Addendum (2026-11-28): the consequence `handover` is built (card #187).** *Ask the user* pauses the run like `pause` and writes a yes/no question on the card; an approval
 starts a new run that goes on after the last completed node, a rejection starts nothing. See [ADR-110](110-guard-handover-and-questions-are-not-answered-by-tools.md).
+
+**Addendum (2026-11-28): the setting `fire`.** A guard fires every time (`every`, the default) or only the first time in a run (`once`): the column `guard_definitions.fire`
+(migration 0081), part of the draft and of a published version, in the form as *Firing*. The rule is per run. See ADR-110 addendum 1.

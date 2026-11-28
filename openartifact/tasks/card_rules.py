@@ -27,6 +27,7 @@ import json
 import logging
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Annotated, Any, ClassVar, Literal
 
@@ -533,9 +534,19 @@ def uses_field(rules: CardRules | Rule, key: str) -> bool:
 
 
 async def load_facts(
-    session: AsyncSession, tasks: Sequence[Task], now: datetime, *, labels: bool = False
+    session: AsyncSession,
+    tasks: Sequence[Task],
+    now: datetime,
+    *,
+    labels: bool = False,
+    phase: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """The facts every condition reads, per task id; three grouped queries however many cards there are.
+
+    ``phase`` adds the fact ``phase`` (what the card's lane means, ADR-109: ``backlog``, ``in_progress`` or ``done``; a card in a lane that means
+    nothing has no such fact, so a condition on it never holds) from the rules, which are one setting read once; callers ask for it only while a
+    rule tests it (:func:`uses_field`). It is the meaning of the LANE and not the phase mark of the card: a rule that names the phase of some cards
+    must not depend on itself.
 
     ``labels`` adds the fact ``label`` (the ids of the labels a card carries, ADR-098) with one more grouped query; callers ask for it only while a
     rule tests labels (:func:`uses_field`), so nothing is queried for it otherwise.
@@ -578,6 +589,7 @@ async def load_facts(
         )  # imported here: labels.py reads the rules from this module
 
         carried = await card_labels.label_ids_by_task(session, ids)
+    meanings = await lane_meanings(session) if phase else {}
     facts: dict[str, dict[str, Any]] = {}
     for task in tasks:
         created = _aware(task.created_at)
@@ -595,6 +607,8 @@ async def load_facts(
         }
         if labels:
             found["label"] = carried.get(task.id, [])
+        if (meaning := meanings.get(task.status)) is not None:
+            found["phase"] = meaning
         if task.archived_at is not None:
             found["archived_for"] = max((now - _aware(task.archived_at)).total_seconds(), 0.0)
         try:
@@ -658,7 +672,11 @@ async def marks_for(
     if not rules.any_on():
         return {}
     facts = await load_facts(
-        session, tasks, now or datetime.now(UTC), labels=uses_field(rules, "label")
+        session,
+        tasks,
+        now or datetime.now(UTC),
+        labels=uses_field(rules, "label"),
+        phase=uses_field(rules, "phase"),
     )
     found: dict[str, CardMarks] = {}
     for task in tasks:
@@ -668,11 +686,23 @@ async def marks_for(
     return found
 
 
-async def progress(session: AsyncSession, parent_ids: Sequence[str]) -> dict[str, tuple[int, int]]:
-    """Per parent that has children: ``(done, total)`` over its direct children (ADR-109). A child is done while its own marks say its phase is
+@dataclass
+class Progress:
+    """What a parent knows of its direct children (ADR-109): how many are ``done`` of ``total``, and where they stand: ``lanes`` (lane key ->
+    children there) and ``archived`` (the archived ones, in no lane of the board)."""
+
+    done: int = 0
+    total: int = 0
+    lanes: dict[str, int] = field(default_factory=dict)
+    archived: int = 0
+
+
+async def progress(session: AsyncSession, parent_ids: Sequence[str]) -> dict[str, Progress]:
+    """Per parent that has children: its :class:`Progress` over its direct children (ADR-109). A child is done while its own marks say its phase is
     ``done`` (it stands in a lane that means done); an archived child is never done (archiving says "not worked on any more", not "finished"), but
-    it counts in the total, so a parent with an archived child is never complete. Two queries per chunk and one grouped pass over the children."""
-    found: dict[str, tuple[int, int]] = {}
+    it counts in the total, so a parent with an archived child is never complete. The count per lane comes from the same pass. Two queries per
+    chunk and one grouped pass over the children."""
+    found: dict[str, Progress] = {}
     for chunk in _chunks(list(parent_ids)):
         children = list(
             await session.scalars(
@@ -682,18 +712,15 @@ async def progress(session: AsyncSession, parent_ids: Sequence[str]) -> dict[str
         if not children:
             continue
         marks = await marks_for(session, [c for c in children if c.archived_at is None])
-        totals: dict[str, int] = {}
-        done: dict[str, int] = {}
         for child in children:
-            parent = child.parent_id or ""
-            totals[parent] = totals.get(parent, 0) + 1
-            if (
-                child.archived_at is None
-                and (mark := marks.get(child.id)) is not None
-                and mark.phase == "done"
-            ):
-                done[parent] = done.get(parent, 0) + 1
-        found.update({parent: (done.get(parent, 0), total) for parent, total in totals.items()})
+            known = found.setdefault(child.parent_id or "", Progress())
+            known.total += 1
+            if child.archived_at is not None:
+                known.archived += 1
+                continue
+            known.lanes[child.status] = known.lanes.get(child.status, 0) + 1
+            if (mark := marks.get(child.id)) is not None and mark.phase == "done":
+                known.done += 1
     return found
 
 

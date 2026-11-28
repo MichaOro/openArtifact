@@ -51,3 +51,10 @@ Sorting costs nothing in the data and is reversible. Rules reference ids in a JS
 
 - The small sort icon in the header of a sorted lane is a button (the shared `icon-button`, keyboard reachable). It opens the *Lane settings* of that lane on the *Sorting* area (`CardRulesDialog.open(scope, lanes, { tab: "sorting" })`); its tooltip names the rule and says that it opens the sorting. So the sorting of a lane is reached from the lane's menu (*Settings*), from the board's settings and from this mark. A lane without a rule shows no mark (unchanged).
 - It is the same button as the "+" beside it (owner, 2026-11-28): the same size (`icon-button--sm`) and the one subtle look of the lane header (`.lane__sort, .lane__add, .lane__menu`), not a smaller, bordered icon of its own. A browser test compares the two in the idle, hover and focus states.
+
+## Addendum 3 (2026-11-28): the criterion *Phase*
+
+The verification of card #185 found that the phase of a lane (ADR-109) could not be sorted by; the owner released it. `phase` is a criterion like the status: its value is the card's `phase`
+(`backlog`, `in_progress`, `done`; a card in a lane that means nothing has none and is last in both directions) and it has a **custom order** of the three fixed words (the ids are the words
+themselves: `order: ["done", "backlog"]`; what is not named follows in the default order backlog, in progress, done; a word that is not one of the three is a 422, `tasks/sorting.py` `CUSTOM`,
+`PHASES`). The Sorting tab offers it through *Add criterion* and lists the three values with the grip like the values of the status (`static/js/tasks/sort-model.js`, `sort-editor.js`).

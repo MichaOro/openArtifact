@@ -326,3 +326,62 @@ def test_0065_makes_every_guard_published_version_1_with_its_content_and_goes_do
     assert "published_number" not in columns and "guard_versions" not in tables
     assert kept == ["g1", "g2"]  # the definitions stay: what was the draft is what they hold
     command.upgrade(alembic_config(), "head")
+
+
+# ── the setting ``fire``: every time or only the first time in a run (ADR-110 addendum, migration 0081) ──
+
+
+def test_a_guard_fires_every_time_unless_it_says_once_and_a_version_carries_it(
+    client: TestClient,
+) -> None:
+    guard = post(client, GUARDS, **_aborting())
+    assert guard["fire"] == "every"
+    first = _publish(client, guard["id"])
+    # a guard that fires every time keeps the content (and so the fingerprint) it always had: no published version looks changed
+    assert "fire" not in client.get(f"{GUARDS}/{guard['id']}/versions/1").text
+    assert first["guard"]["draft_changed"] is False
+
+    changed = client.patch(f"{GUARDS}/{guard['id']}", json={"fire": "once"}).json()
+    assert (changed["fire"], changed["draft_changed"]) == ("once", True)
+    assert client.patch(f"{GUARDS}/{guard['id']}", json={"fire": "never"}).status_code == 422
+    _publish(client, guard["id"])
+    assert client.get(f"{GUARDS}/{guard['id']}/versions/2").json()["guard"]["fire"] == "once"
+
+    # version 1 was made before the setting: it shows as every time (a content without the key means the default)
+    assert "fire" not in client.get(f"{GUARDS}/{guard['id']}/versions/1").json()["guard"]
+    again = client.post(f"{GUARDS}/{guard['id']}/versions/1/republish").json()
+    assert again["version"]["number"] == 3
+    assert "fire" not in client.get(f"{GUARDS}/{guard['id']}/versions/3").json()["guard"]
+
+
+def test_the_setting_reaches_the_guard_the_engine_carries_and_defaults_to_every_time() -> None:
+    from types import SimpleNamespace
+
+    from openartifact.engine.snapshot import guard_data
+
+    place = SimpleNamespace(id="a1", graph_id="g", scope_type="stage", scope_id="s", enabled=True)
+    once = guard_data("d1", {"name": "N", "fire": "once"}, place, 1)  # type: ignore[arg-type]
+    old = guard_data("d1", {"name": "N"}, place, 1)  # type: ignore[arg-type]
+    assert (once["fire"], old["fire"]) == ("once", "every")
+
+
+def test_the_migration_0081_adds_the_column_with_the_views_installed_and_goes_down(
+    at_revision: Callable[[str], Path],
+) -> None:
+    path = at_revision("0080")
+    with sqlite3.connect(path) as conn:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute(
+            "INSERT INTO guard_definitions (id, name, created_at, updated_at) VALUES ('g1', 'Old', '2026-01-01', '2026-01-01')"
+        )
+        conn.execute("CREATE VIEW v_guard_runs AS SELECT id FROM guard_definitions")
+    command.upgrade(alembic_config(), "0081")
+    with sqlite3.connect(path) as conn:
+        columns = {r[1]: r for r in conn.execute("PRAGMA table_info(guard_definitions)")}
+        assert "fire" in columns and columns["fire"][3] == 1, "NOT NULL"
+        assert conn.execute("SELECT fire FROM guard_definitions").fetchall() == [("every",)]
+    command.downgrade(alembic_config(), "0080")
+    with sqlite3.connect(path) as conn:
+        assert "fire" not in {r[1] for r in conn.execute("PRAGMA table_info(guard_definitions)")}
+        assert conn.execute("SELECT id FROM guard_definitions").fetchall() == [("g1",)]
+    command.upgrade(alembic_config(), "0081")
