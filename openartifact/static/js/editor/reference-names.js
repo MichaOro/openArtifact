@@ -61,3 +61,18 @@ export class ReferenceNames {
     });
   }
 }
+
+/** Stored text -> the text the user reads, for a graph's nodes given as a list or a Map (the canvas holds a Map): the one conversion every short
+ * text uses (the line under a card's name, the inspector's subtitle), so no id is ever read (ADR-082 addendum 3). */
+export function displayText(text, nodes) {
+  const list = nodes instanceof Map ? [...nodes.values()] : (nodes ?? []);
+  return new ReferenceNames(() => list).display(text);
+}
+
+/** A node's config with every text shown by names (ids replaced), for the short texts that read the config. */
+export function displayConfig(config, nodes) {
+  if (!config) return config;
+  const shown = {};
+  for (const [key, value] of Object.entries(config)) shown[key] = typeof value === "string" ? displayText(value, nodes) : value;
+  return shown;
+}

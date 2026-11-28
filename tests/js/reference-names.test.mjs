@@ -74,3 +74,41 @@ test("the longest name wins when one name begins with another, and a character t
   assert.equal(converter.stored("${node:A.output}"), `\${node:${A}.output}`);
   assert.equal(converter.display(`\${node:${C}.output}`), "${node:Odd name.output}");
 });
+
+// ── the short texts (ADR-082 addendum 3) ────────────────────────────
+
+const { displayText, displayConfig } = await import("../../openartifact/static/js/editor/reference-names.js");
+
+test("displayText takes a list or a Map of nodes, keeps the path after the name and leaves a text without references alone", () => {
+  assert.equal(displayText(`\${node:${A}.data.x} is empty`, nodes), "${node:Fetch user.data.x} is empty");
+  assert.equal(displayText(`\${node:${A}.output}`, new Map(nodes.map((n) => [n.id, n]))), "${node:Fetch user.output}");
+  assert.equal(displayText("plain text", nodes), "plain text");
+  assert.equal(displayText(null, nodes), "");
+});
+
+test("a node that does not exist any more is shown as (deleted node), never as its id", () => {
+  const shown = displayText(`\${node:${C}.output}`, nodes);
+  assert.match(shown, /\(deleted node\)/);
+  assert.doesNotMatch(shown, UUID);
+});
+
+test("displayConfig changes the texts of a config and nothing else", () => {
+  const config = { left_1: `\${node:${A}.output}`, operator_1: "is empty", n: 3, flag: true, nested: { a: `\${node:${A}.x}` } };
+  const shown = displayConfig(config, nodes);
+  assert.equal(shown.left_1, "${node:Fetch user.output}");
+  assert.equal(shown.operator_1, "is empty");
+  assert.equal(shown.n, 3);
+  assert.equal(shown.flag, true);
+  assert.deepEqual(shown.nested, config.nested); // only the texts of the first level are the caption's input
+  assert.equal(displayConfig(undefined, nodes), undefined);
+});
+
+test("the line under an If node names the node, not its id (the caption is made from the shown config)", async () => {
+  const { FUNCTIONS } = await import("../../openartifact/static/js/editor/view-functions.js");
+  const node = { id: "if", name: "If", config: { left_1: `\${node:${A}.output}`, operator_1: "is not empty" } };
+  const line = FUNCTIONS.caption.if_summary({ ...node, config: displayConfig(node.config, nodes) }, {});
+  assert.equal(line, "${node:Fetch user.output} is not empty");
+  assert.doesNotMatch(line, UUID);
+  const raw = FUNCTIONS.caption.if_summary(node, {});
+  assert.match(raw, /11111111-1111/); // without the conversion the id is what the old line showed (cut at 40 characters)
+});
