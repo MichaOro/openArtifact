@@ -193,3 +193,15 @@ The page size now comes from the room of the list (`components/management-page.j
   ("(lane no longer exists)") instead of showing nothing.
 - **Row height stays constant** so the page size, which measures the first row (§12), stays right: the title is one line (the whole title in its tooltip); on a
   screen narrower than 40 rem it may take two lines and every row has room for two.
+
+## 14. Addendum (2026-11-28): the pager is a glass bar, not a tint of the page colour
+
+- **The error.** The pager (`.mg__pager`) sticks to the lower edge of the area and was filled with `--color-background` at 92 %. The page is not that
+  colour: it is an atmospheric gradient on `body::before`, and `--color-background` is only its darkest (dark theme) or flattest (light theme) point. Measured
+  at the right end of the strip in the dark theme: the page behind it is rgb(37, 25, 71), the strip rgb(9, 6, 28), a dark band; in the light theme the
+  difference is one level, so it shows only where the gradient glows.
+- **The rule.** A bar that sticks over scrolling content takes the glass of the header and the sidebar: the token `--surface-bar` (= `--surface-glass`) with
+  `blur(var(--blur-glass))` and a hairline `--glass-border` at its edge, so it reads as a bar on purpose. The flat page colour is never a fill of a sticky bar.
+  Insets (fields, code blocks, tracks) may darken a surface with `color-mix(--color-background ...)` because they have their own border and sit on a card, not on
+  the page.
+- `tests/e2e/test_management_pager.py` guards it: the strip's background has the same colour as the glass of the header, in both themes.
