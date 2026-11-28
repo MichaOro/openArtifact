@@ -38,8 +38,11 @@ CRITERIA = (
     "waiting",
     "running",
     "last_activity",
+    "phase",
 )
-CUSTOM = ("state", "labels")
+CUSTOM = ("state", "labels", "phase")
+#: The values of the criterion ``phase`` (what a lane can mean, ADR-109); its custom order names some of them.
+PHASES = ("backlog", "in_progress", "done")
 DIRECTIONS = ("asc", "desc")
 LANE_MODES = ("manual", "rule", "default")
 BOARD_MODES = ("manual", "rule")
@@ -86,7 +89,13 @@ def _without_stale(rule: SortRule, states: set[str], labels: set[str]) -> SortRu
     kept: list[SortCriterion] = []
     for criterion in rule.criteria:
         if criterion.order is not None:
-            known = states if criterion.key == "state" else labels
+            known = (
+                set(PHASES)
+                if criterion.key == "phase"
+                else states
+                if criterion.key == "state"
+                else labels
+            )
             criterion = criterion.model_copy(
                 update={"order": [i for i in criterion.order if i in known]}
             )
@@ -140,8 +149,14 @@ def _check_rule(
             raise SortError(422, f"{where}: the direction of '{criterion.key}' is asc or desc.")
         if criterion.order is not None:
             if criterion.key not in CUSTOM:
-                raise SortError(422, f"{where}: only state and labels have a custom order.")
-            known = states if criterion.key == "state" else labels
+                raise SortError(422, f"{where}: only state, labels and phase have a custom order.")
+            known = (
+                set(PHASES)
+                if criterion.key == "phase"
+                else states
+                if criterion.key == "state"
+                else labels
+            )
             unknown = [i for i in criterion.order if i not in known]
             if unknown:
                 raise SortError(

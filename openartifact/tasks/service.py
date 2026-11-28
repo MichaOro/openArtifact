@@ -92,6 +92,7 @@ from openartifact.tasks import lanes as lane_rules
 from openartifact.tasks.card_rules import Rule
 from openartifact.tasks.repository import ParentError, PlacementError, TaskRepository
 from openartifact.tasks.schemas import (
+    ChildLane,
     LabelsRead,
     LaneRead,
     SortRead,
@@ -261,7 +262,7 @@ class ArtifactService:
                 read.lane_since, read.last_activity = when[read.id]
                 read.labels = carried.get(read.id, [])
                 self._set_marks(read, card_marks.get(read.id))
-                self._set_progress(read, kids)
+                self._set_progress(read, kids, named)
                 read.archived_from_lane = titles.get(read.archived_from_status or "")
                 read.lane_id, read.lane_name = named.get(read.status, (None, None))
                 read.state_name = state_names.get(read.state_id or "")
@@ -353,7 +354,11 @@ class ArtifactService:
             )
             read = self._read(task, specs, resolved=True, marks=marks)
             self._set_marks(read, (await card_rules.marks_for(session, [task])).get(task.id))
-            self._set_progress(read, await card_rules.progress(session, [task.id]))
+            self._set_progress(
+                read,
+                await card_rules.progress(session, [task.id]),
+                await self._lane_names(session),
+            )
             read.archived_from_lane = (await self._lane_titles(session)).get(
                 task.archived_from_status or ""
             )
@@ -408,11 +413,28 @@ class ArtifactService:
         read.phase = marks.phase if marks is not None else None
 
     @staticmethod
-    def _set_progress(read: TaskRead, found: dict[str, tuple[int, int]]) -> None:
-        """The progress of a parent: how many of its children are done (``found`` by parent id, ADR-109)."""
-        done, total = found.get(read.id, (0, 0))
-        read.children_done, read.children_total = done, total
-        read.all_children_done = total > 0 and done == total
+    def _set_progress(
+        read: TaskRead, found: dict[str, card_rules.Progress], lanes: dict[str, tuple[str, str]]
+    ) -> None:
+        """The progress of a parent: how many of its children are done and where they stand (``found`` by parent id, ADR-109; ``lanes``: key ->
+        (id, title) in the order of the lanes)."""
+        mine = found.get(read.id)
+        if mine is None:
+            read.children_done = read.children_total = 0
+            read.all_children_done = False
+            read.children_by_lane = []
+            return
+        read.children_done, read.children_total = mine.done, mine.total
+        read.all_children_done = mine.total > 0 and mine.done == mine.total
+        read.children_by_lane = [
+            ChildLane(lane_id=lanes[key][0], lane=lanes[key][1], count=mine.lanes[key])
+            for key in lanes
+            if mine.lanes.get(key)
+        ]
+        if mine.archived:
+            read.children_by_lane.append(
+                ChildLane(lane="Archived", count=mine.archived, archived=True)
+            )
 
     async def _read_after_save(self, session: AsyncSession, task: Task) -> TaskRead:
         """The artifact after a create or an update: resolved body and preview for the open dialog and the board
@@ -423,7 +445,11 @@ class ArtifactService:
         )
         read = self._read(task, specs, resolved=True, preview=True, marks=marks)
         self._set_marks(read, (await card_rules.marks_for(session, [task])).get(task.id))
-        self._set_progress(read, await card_rules.progress(session, [task.id]))
+        self._set_progress(
+            read,
+            await card_rules.progress(session, [task.id]),
+            await self._lane_names(session),
+        )
         read.archived_from_lane = (await self._lane_titles(session)).get(
             task.archived_from_status or ""
         )

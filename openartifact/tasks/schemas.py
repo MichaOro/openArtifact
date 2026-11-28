@@ -206,6 +206,15 @@ class CardLabelRef(BaseModel):
     hex: str | None = None
 
 
+class ChildLane(BaseModel):
+    """The children of a parent in one lane (ADR-109, addendum 2); the archived ones are an entry of their own (``archived``, no lane id)."""
+
+    lane_id: str | None = None
+    lane: str
+    count: int
+    archived: bool = False
+
+
 class TaskRead(BaseModel):
     """A task as returned by the API."""
 
@@ -265,6 +274,9 @@ class TaskRead(BaseModel):
     children_total: int = 0
     children_done: int = 0
     all_children_done: bool = False
+    #: Where the children of a parent stand (ADR-109, addendum 2): the lanes that hold at least one of them, in the order of the lanes, with their
+    #: count; the archived children as an own last entry (``archived`` true, no lane). Empty for a card without children. The same grouped pass as the progress.
+    children_by_lane: list[ChildLane] = Field(default_factory=list)
     #: The body with its ``${card.x}`` references filled in (title, number, id and the field values); ``null`` when
     #: the body holds nothing to fill in. A convenience: ``body`` stays the original and ``fields`` the values, so a
     #: consumer may fill in itself. Set on a single artifact and in the events of a change, not in the list.
@@ -461,8 +473,8 @@ class LabelOrder(BaseModel):
 
 
 class SortCriterion(BaseModel):
-    """One criterion of a sort rule (ADR-107): ``key`` (title, number, state, labels, updated, created, in_lane, waiting, running, last_activity), ``direction`` (asc or desc) and,
-    for ``state`` and ``labels`` only, ``order``: the ids of the values first to last (what ascending means for them)."""
+    """One criterion of a sort rule (ADR-107): ``key`` (title, number, state, labels, updated, created, in_lane, waiting, running, last_activity, phase), ``direction`` (asc or desc) and,
+    for ``state``, ``labels`` and ``phase`` only, ``order``: the ids of the values first to last (what ascending means for them)."""
 
     model_config = ConfigDict(extra="forbid")
 

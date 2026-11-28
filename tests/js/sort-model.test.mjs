@@ -122,6 +122,19 @@ test("Last activity orders by the newest activity; a card without a moment is la
   assert.deepEqual(numbers(cards, [{ key: "last_activity", direction: "desc" }]), [1, 3, 2]);
 });
 
+test("Phase orders backlog, in progress, done by default and a custom order changes it; a card without a phase is last in both directions", () => {
+  const cards = [card(1, { phase: "done" }), card(2), card(3, { phase: "backlog" }), card(4, { phase: "in_progress" })];
+  assert.deepEqual(numbers(cards, [{ key: "phase" }]), [3, 4, 1, 2]);
+  assert.deepEqual(numbers(cards, [{ key: "phase", direction: "desc" }]), [1, 4, 3, 2], "no phase stays last, whichever the direction");
+  assert.deepEqual(numbers(cards, [{ key: "phase", order: ["done", "in_progress"] }]), [1, 4, 3, 2], "the custom order first, the rest after it in the default order");
+});
+
+test("Phase is a criterion with a custom order like the status, and is offered to a rule", () => {
+  assert.ok(m.CRITERIA.includes("phase") && m.isCustom("phase"));
+  assert.deepEqual(m.added([], "phase"), [{ key: "phase", direction: "asc", order: [] }]);
+  assert.deepEqual(m.PHASES, ["backlog", "in_progress", "done"]);
+});
+
 test("the three new criteria can be added to a rule", () => {
   for (const key of ["waiting", "running", "last_activity"]) assert.ok(m.available([]).includes(key));
 });

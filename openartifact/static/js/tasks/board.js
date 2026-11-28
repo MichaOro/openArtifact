@@ -19,7 +19,7 @@ import { accordionRows, archivedCount, hasAccordion, isOpen, laneGrouped, listHe
 import { isScrollable } from "../components/copy-model.js";
 import { IconList } from "../components/icon-list.js";
 import { landingPosition, positionBetween as pinBetween } from "./pin-model.js";
-import { closeCheck, progressOf } from "./progress-model.js";
+import { closeCheck, placesText, progressMode, progressOf, shownIn } from "./progress-model.js";
 import { setProgress } from "../components/progress.js";
 import { defineVariant } from "../components/icon-list-model.js";
 import { icon } from "../components/icons.js";
@@ -62,6 +62,7 @@ export class Board {
     this.sortCompares = new Map();
     /** The board view (ADR-095): "classic" or "grouped". Grouped draws a card with a parent as a row in the accordion of its parent. */
     this.view = "classic";
+    this.progressMode = "both"; // the setting *Parent progress*: how a parent card shows its children (the bar and the number, the bar, the number)
     /** What the Grouped view makes of the cards now (grouping-model.js `plan`), or null in the classic view. */
     this.grouping = null;
     /** What the user chose per accordion, `Map<cardId, open>` (kept in the browser); a card without a choice follows `groupsOpen`. */
@@ -241,6 +242,15 @@ export class Board {
     task.open_questions = count;
     const card = this.cards.get(id);
     if (card) this.#renderChips(card, task);
+  }
+
+  /** The setting *Parent progress* ("both", "bar" or "number"): how the progress row of a parent card shows its children; the check mark stays in every
+   * mode, and the row keeps its width. */
+  setProgressMode(value) {
+    const next = progressMode(value);
+    if (next === this.progressMode) return;
+    this.progressMode = next;
+    for (const [id, card] of this.cards) this.#renderProgress(card, this.tasks.get(id));
   }
 
   /** The board view: "classic" (every card in its lane) or "grouped" (a card with a parent is a row under its parent; ADR-095). */
@@ -635,9 +645,22 @@ export class Board {
     const progress = progressOf(task);
     row.hidden = !progress;
     if (!progress) return;
-    const label = t("tasks.board.progress_label", { done: progress.done, total: progress.total });
-    setProgress(row.querySelector("[data-progress-bar]"), progress.done, progress.total, label);
-    row.querySelector("[data-progress-text]").textContent = t("tasks.board.progress", { done: progress.done, total: progress.total });
+    const places = placesText(task, {
+      inLane: (count, lane) => t("tasks.board.children_in_lane", { count, lane }),
+      archived: (count) => t("tasks.board.children_archived", { count }),
+    });
+    const sentence = t("tasks.board.progress_label", { done: progress.done, total: progress.total });
+    const label = places ? t("tasks.board.progress_places", { progress: sentence, places }) : sentence; // read out too, so the tooltip is not the only way to know
+    const bar = row.querySelector("[data-progress-bar]");
+    setProgress(bar, progress.done, progress.total, label);
+    bar.title = label; // the tooltip of the bar: where the children stand
+    const text = row.querySelector("[data-progress-text]");
+    text.textContent = t("tasks.board.progress", { done: progress.done, total: progress.total });
+    const shown = shownIn(this.progressMode);
+    row.dataset.mode = progressMode(this.progressMode);
+    bar.hidden = !shown.bar;
+    text.classList.toggle("visually-hidden", !shown.number); // bar only: the number stays for a screen reader (the bar's label says it too)
+    if (!shown.bar) text.title = label;
     const check = closeCheck(task, this.laneMeanings(), { locked: this.locked.has(task.id) });
     const button = row.querySelector("[data-done-task]");
     button.hidden = !check.visible;

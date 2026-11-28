@@ -390,6 +390,10 @@ CARD_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("title", "text", _TEXT, "Title"),
     FieldSpec("body", "text", ("contains",), "Text"),
     FieldSpec("has_parent", "choice", ("is", "is_not"), "Has a parent", ("yes", "no")),
+    #: What the card's lane means (ADR-109): the lane's phase, not the phase mark of the card (a rule that names a phase must not depend on itself)
+    FieldSpec(
+        "phase", "choice", ("is", "is_not"), "Phase of the lane", ("backlog", "in_progress", "done")
+    ),
     FieldSpec("field.", "text", _TEXT, "Artifact field", prefix="field."),
 )
 CARD_TONES = ("green", "red", "yellow", "blue", "neutral")

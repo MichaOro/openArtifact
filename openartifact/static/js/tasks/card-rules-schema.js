@@ -127,7 +127,9 @@ export function buildSchema(server, { lanes = [], scope = null, states = null, l
               ? (states?.states ?? []).map((s) => ({ value: s.id, label: s.name }))
               : f.key === "label"
                 ? (labels?.labels ?? []).map((l) => ({ value: l.id, label: l.name }))
-                : f.options.map((o) => ({ value: o, label: t(`cards_rules.option.${o}`) })),
+                : f.key === "phase"
+                  ? f.options.map((o) => ({ value: o, label: t(`cards_rules.phase.${o}`) }))
+                  : f.options.map((o) => ({ value: o, label: t(`cards_rules.option.${o}`) })),
         operators: f.operators.map((o) => ({ key: o, label: t(`cards_rules.operator.${o}`) })),
       };
       if (field.prefix) field.placeholder = t("cards_rules.field_name");

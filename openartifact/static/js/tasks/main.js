@@ -687,6 +687,7 @@ connectEvents({
       if (data.personal) {
         board.setView(data.personal.board_view); // classic or grouped: the cards are drawn again, nothing is reloaded for it
         board.setGroupsDefault(data.personal.board_groups_open); // a change forgets the accordions opened or closed by hand
+        board.setProgressMode(data.personal.board_progress); // the progress row of the parents follows at once, in this window and the others
         board.load(); // marked or not: the server sends the cards the other way now
         const open = artifactDialog.editing;
         if (open && artifactDialog.mode === "view") loadFullBody(open.id);
@@ -709,6 +710,7 @@ async function applyBoardView() {
   try {
     const personal = await getPersonalSettings();
     board.setGroupsDefault(personal.board_groups_open, { first: true });
+    board.setProgressMode(personal.board_progress);
     board.setView(personal.board_view);
   } catch {
     // the classic view

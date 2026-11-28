@@ -143,3 +143,25 @@ test("a row of the list says what the rule sets, and a missing state or label as
   assert.equal(gone.state, "incomplete", "shown as unfinished in the list");
   assert.match(gone.text, /not defined any more/);
 });
+
+// ── where the children stand and how the progress is shown (ADR-109 addendum 2: the owner's release of 2026-11-28) ──
+
+test("where the children stand is told lane by lane in the order the server gives, the archived ones in words of their own", () => {
+  const words = { inLane: (count, lane) => `${count} in ${lane}`, archived: (count) => `${count} archived` };
+  const parent = { children_by_lane: [{ lane: "Backlog", count: 1 }, { lane: "Done", count: 2 }, { lane: "Archived", count: 1, archived: true }] };
+  assert.equal(P.placesText(parent, words), "1 in Backlog, 2 in Done, 1 archived");
+  assert.equal(P.placesText({}, words), "", "a card without children says nothing");
+  assert.equal(P.placesText(null, words), "");
+});
+
+test("the setting Parent progress shows the bar and the number by default, only the bar or only the number; the check mark is not part of it", () => {
+  assert.deepEqual(P.PROGRESS_MODES, ["both", "bar", "number"]);
+  assert.equal(P.progressMode(undefined), "both");
+  assert.equal(P.progressMode("sideways"), "both", "an unknown value is the default");
+  assert.deepEqual(P.shownIn("both"), { bar: true, number: true });
+  assert.deepEqual(P.shownIn("bar"), { bar: true, number: false });
+  assert.deepEqual(P.shownIn("number"), { bar: false, number: true });
+  const parent = { status: "a", all_children_done: true, children_total: 2 };
+  const lanes = [{ status: "a", title: "A" }, { status: "d", title: "D", meaning: "done" }];
+  assert.equal(P.closeCheck(parent, lanes).visible, true, "the check mark does not depend on the mode");
+});

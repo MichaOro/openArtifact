@@ -499,6 +499,7 @@ body.is-dragging * { cursor: grabbing !important; }
 /* A grid item of the card, across both columns like the accordion of the children (the delete button's column does not narrow it): the bar yields, the number and the check mark stand flush right. */
 .task-card__progress { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .task-card__progress[hidden] { display: none; }
+.task-card__progress[data-mode="number"] .task-card__progress-text { margin-right: auto; } /* the number alone stands at the left, the check mark at the right end */
 .task-card__progress-text { flex: none; font-size: 0.6875rem; color: var(--color-text-muted); white-space: nowrap; }
 .task-card__done { flex: none; }
 .task-card__done[hidden] { display: none; }

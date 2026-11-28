@@ -42,7 +42,11 @@ async def plan(session: AsyncSession, rules: CardRules, now: datetime) -> Plan:
         return result
     tasks = list((await session.scalars(select(Task).where(Task.technical.is_(False)))).all())
     facts = await card_rules.load_facts(
-        session, tasks, now, labels=card_rules.uses_field(rules, "label")
+        session,
+        tasks,
+        now,
+        labels=card_rules.uses_field(rules, "label"),
+        phase=card_rules.uses_field(rules, "phase"),
     )
     for task in tasks:
         if task.archived_at is None:
@@ -119,7 +123,11 @@ async def preview(
         and ((t.archived_at is not None) == (rule.action == "delete"))
     ]
     facts = await card_rules.load_facts(
-        session, tasks, now, labels=card_rules.uses_field(rule, "label")
+        session,
+        tasks,
+        now,
+        labels=card_rules.uses_field(rule, "label"),
+        phase=card_rules.uses_field(rule, "phase"),
     )
     hit = [
         t for t in tasks if card_rules.holds(rule.model_copy(update={"enabled": True}), facts[t.id])

@@ -88,6 +88,21 @@ def test_a_rule_is_stored_whole_and_read_back_per_lane(client: TestClient) -> No
     assert again.status_code == 200
 
 
+def test_the_criterion_phase_is_stored_with_a_custom_order_of_the_three_phases(
+    client: TestClient,
+) -> None:
+    """The criterion Phase (the owner's release of 2026-11-28, ADR-107 addendum 3) is stored like the state, its custom order names phases."""
+    body = {
+        "default": {
+            "mode": "rule",
+            "criteria": [{"key": "phase", "direction": "asc", "order": ["done", "backlog"]}],
+        }
+    }
+    assert put(client, body).status_code == 200
+    stored = sort_rules(client)["default"]["criteria"]
+    assert stored == [{"key": "phase", "direction": "asc", "order": ["done", "backlog"]}]
+
+
 def test_the_criteria_stay_when_the_mode_goes_back_to_manual(client: TestClient) -> None:
     target = lanes(client)[0]
     criteria = [{"key": "created", "direction": "desc"}]
@@ -151,7 +166,12 @@ def test_a_value_deleted_since_is_left_out_of_the_read(client: TestClient) -> No
         ),
         (
             {"default": {"mode": "rule", "criteria": [{"key": "title", "order": ["x"]}]}},
-            "only state and labels have a custom order",
+            # the criterion Phase (owner's release of 2026-11-28, ADR-107 addendum 3) has a custom order too: the reason names the three
+            "only state, labels and phase have a custom order",
+        ),
+        (
+            {"default": {"mode": "rule", "criteria": [{"key": "phase", "order": ["sideways"]}]}},
+            "unknown value",
         ),
         (
             {"default": {"mode": "rule", "criteria": [{"key": "state", "order": ["no-such-id"]}]}},

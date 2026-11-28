@@ -27,6 +27,7 @@ OFF = {
     "show_stop_switch": False,
     "board_view": "classic",
     "board_groups_open": "closed",
+    "board_progress": "both",
     "max_parallel_executions": None,
     **STORAGE,
 }  # every setting at its default
@@ -46,10 +47,11 @@ def test_the_models_and_the_manifest_declare_the_same_settings() -> None:
             "show_stop_switch": False,
             "board_view": "classic",
             "board_groups_open": "closed",
+            "board_progress": "both",
             "max_parallel_executions": None,
             **STORAGE,
         }
-    )  # ADR-076 added the second, ADR-095 the board view, ADR-100 the limit, ADR-084 the seven of Data storage
+    )  # ADR-076 added the second, ADR-095 the board view, ADR-100 the limit, ADR-084 the seven of Data storage, ADR-109 add. 2 the parent progress
     field = FORMS["personal"].sections[0].fields[0]
     assert (field.key, field.widget) == ("mark_resolved_references", "switch")
 
@@ -190,6 +192,21 @@ def test_the_board_view_is_classic_until_set_and_takes_only_the_two_views(
         assert answer.status_code == 422, refused
     assert client.get(URL).json()["board_view"] == "grouped"  # a refused value changed nothing
     assert client.put(URL, json={"board_view": "classic"}).json()["board_view"] == "classic"
+
+
+def test_the_parent_progress_is_bar_and_number_until_set_and_takes_only_both_bar_or_number(
+    client: TestClient,
+) -> None:
+    """The setting *Parent progress* (ADR-109 addendum 2, the owner's release of 2026-11-28)."""
+    assert client.get(URL).json()["board_progress"] == "both"
+    assert client.put(URL, json={"board_progress": "bar"}).json()["board_progress"] == "bar"
+    assert client.get(URL).json()["board_progress"] == "bar"  # stored
+    assert (
+        client.put(URL, json={"board_view": "grouped"}).json()["board_progress"] == "bar"
+    )  # left out: kept
+    for refused in ("none", "", None, 1, True):
+        assert client.put(URL, json={"board_progress": refused}).status_code == 422, refused
+    assert client.get(URL).json()["board_progress"] == "bar"  # a refused value changed nothing
 
 
 def test_the_accordion_default_is_closed_until_set_and_takes_only_closed_or_open(

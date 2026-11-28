@@ -1,4 +1,4 @@
-"""The error kind of a failed step (ADR-111).
+"""The error kind of a failed step (ADR-112).
 
 Revision ID: 0080
 Revises: 0079
