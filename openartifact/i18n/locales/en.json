@@ -1863,7 +1863,7 @@
  "tasks.activity.state_changed": "changed the status from {from} to {to}",
  "tasks.activity.state_set": "set the status to {to}",
  "states.intro": "The values a card can have. A status means nothing to the board: it is your own word (Open, Closed, MVP, a project). Every card has exactly one; the default is what a new card gets. Rules can ask for it.",
- "states.title_label": "Name of this field",
+ "states.title_label": "What this is called",
  "states.title_hint": "Shown on the card, in the rules and here, as you type it, in every language.",
  "states.name_label": "Name of the status",
  "states.tone_label": "Colour of {name}",

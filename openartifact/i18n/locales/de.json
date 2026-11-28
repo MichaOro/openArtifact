@@ -2613,7 +2613,7 @@
  "tasks.activity.state_changed": "hat den Status von {from} auf {to} geändert",
  "tasks.activity.state_set": "hat den Status auf {to} gesetzt",
  "states.intro": "Die Werte, die eine Karte haben kann. Ein Status hat für das Board keine Bedeutung: Es ist dein eigenes Wort (Open, Closed, MVP, ein Projekt). Jede Karte hat genau einen; der Standard gilt für neue Karten. Regeln können danach fragen.",
- "states.title_label": "Name dieses Feldes",
+ "states.title_label": "So heißt dieses Feld",
  "states.title_hint": "Steht auf der Karte, in den Regeln und hier, so wie du ihn schreibst, in jeder Sprache.",
  "states.name_label": "Name des Status",
  "states.tone_label": "Farbe von {name}",

@@ -143,6 +143,22 @@ def _reset_lanes(client: httpx.Client) -> None:
         ).raise_for_status()
 
 
+def _reset_states(client: httpx.Client) -> None:
+    """The card state (ADR-097) back to what a board starts with: one value, ``Open``, and the title ``Status`` (the cards and the rules
+    that used the other values are gone by now)."""
+    listed = client.get("/api/board/states").json()
+    default = next(state for state in listed["states"] if state["is_default"])
+    for state in listed["states"]:
+        if state["id"] != default["id"]:
+            client.delete(f"/api/board/states/{state['id']}").raise_for_status()
+    if default["name"] != "Open" or default["tone"] != "neutral":
+        client.put(
+            f"/api/board/states/{default['id']}", json={"name": "Open", "tone": "neutral"}
+        ).raise_for_status()
+    if listed["title"] != "Status":
+        client.put("/api/board/states/title", json={"title": "Status"}).raise_for_status()
+
+
 @pytest.fixture
 def api(base_url: str) -> Iterator[httpx.Client]:
     """REST client; the server is emptied before each test: runs stopped, artifacts, pipelines and
@@ -164,6 +180,7 @@ def api(base_url: str) -> Iterator[httpx.Client]:
             "/api/settings/personal", json={"board_view": "classic", "board_groups_open": "closed"}
         ).raise_for_status()  # a test may have switched the view (ADR-095)
         _reset_lanes(client)
+        _reset_states(client)
         for path in ("/api/pipelines", "/api/actions"):
             for graph in client.get(path).json():
                 assert client.delete(f"{path}/{graph['id']}").status_code == 204
