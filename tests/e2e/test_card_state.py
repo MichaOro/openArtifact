@@ -32,8 +32,8 @@ def test_the_status_area_adds_a_value_renames_the_field_and_says_why_one_cannot_
     board.create("Card", "backlog", state=used["id"])
     board.open()
     dialog = _settings(board.page)
-    assert dialog.get_by_role("tab").all_inner_texts() == ["Rules", "Status"], (
-        "a second area next to the rules"
+    assert dialog.get_by_role("tab").all_inner_texts() == ["Rules", "Status", "Labels"], (
+        "a second and a third area next to the rules"
     )
     dialog.get_by_role("tab", name="Status").click()
     expect(dialog.locator(".st-row")).to_have_count(2)  # Open (the preset) and Used

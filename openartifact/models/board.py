@@ -1,4 +1,4 @@
-"""The board: artifacts (``Task``), their lanes, the values of the card state, the number counter and the artifact fields every artifact has."""
+"""The board: artifacts (``Task``), their lanes, the values of the card state, the card labels, the number counter and the artifact fields every artifact has."""
 
 from __future__ import annotations
 
@@ -143,6 +143,36 @@ class CardState(Base):
     is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
+class CardLabel(Base):
+    """A label the user defined (migration 0071, ADR-098): a short word a card can carry, any number of them. It means nothing to the application.
+
+    ``name`` is unique ignoring case (1 to 24 characters, like a mark of a rule). ``tone`` is one of the semantic tones of the card rules. The id never
+    changes and survives a rename; the cards and the rules point at it.
+    """
+
+    __tablename__ = "card_labels"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    name: Mapped[str] = mapped_column(String(24, collation="NOCASE"))
+    tone: Mapped[str] = mapped_column(String(16), default="neutral", server_default="neutral")
+    position: Mapped[int] = mapped_column(Integer)
+
+
+class TaskLabel(Base):
+    """A card carries a label (migration 0071): one row per pair; both sides cascade (a deleted card or label takes its rows with it)."""
+
+    __tablename__ = "task_labels"
+    __table_args__ = (Index("ix_task_labels_label_id", "label_id"),)
+
+    task_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True
+    )
+    label_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("card_labels.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+Index("ux_card_labels_name", CardLabel.name, unique=True)
 Index("ux_card_states_name", CardState.name, unique=True)
 Index("ux_lanes_title", Lane.title, unique=True)
 Index("ux_lanes_uuid", Lane.uuid, unique=True)

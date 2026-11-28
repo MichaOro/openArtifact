@@ -74,12 +74,15 @@ from openartifact.models import (
     RunStatus,
     StartedBy,
     Task,
+    TaskLabel,
 )
 from openartifact.tasks import card_rules, card_sweeper, states, technical
+from openartifact.tasks import labels as label_rules
 from openartifact.tasks import lanes as lane_rules
 from openartifact.tasks.card_rules import Rule
 from openartifact.tasks.repository import ParentError, PlacementError, TaskRepository
 from openartifact.tasks.schemas import (
+    LabelsRead,
     LaneRead,
     StatesRead,
     TaskCreate,
@@ -160,20 +163,30 @@ class ArtifactService:
         limit: int | None = None,
         offset: int = 0,
         parent: str | None = None,
+        labels: list[str] | None = None,
     ) -> list[TaskRead]:
         """The artifacts, each with its ``marks`` (card rules, ADR-071); a body with references also carries ``preview``.
 
         ``archived``: ``exclude`` (the board: default), ``only`` (the archive) or ``include`` (both). Board order unless ``sort`` is
         ``archived_at`` (default of the archive, newest first) or ``title`` (``order`` ``asc`` or ``desc``); ``limit`` and ``offset`` page.
-        ``parent`` (an id or a number) keeps only the direct children of that card.
+        ``parent`` (an id or a number) keeps only the direct children of that card; ``labels`` (names or ids, ADR-098) only the cards that
+        carry every one of them (422 for a label that is not defined).
         """
         async with self._session() as session:
             parent_id = await self._parent_filter(session, parent)
+            holders: set[str] | None = None
+            if labels:
+                try:
+                    wanted = await label_rules.resolve_labels(session, labels)
+                except label_rules.LabelError as error:
+                    raise ArtifactError(error.code, error.message) from error
+                holders = await label_rules.tasks_with_all(session, [x.id for x in wanted])
             tasks = [
                 t
                 for t in await TaskRepository(session).list_all()
                 if (archived == "include" or (t.archived_at is not None) == (archived == "only"))
                 and (parent_id is None or t.parent_id == parent_id)
+                and (holders is None or t.id in holders)
             ]
             if sort is None and archived == "only":
                 sort = "archived_at"
@@ -197,7 +210,9 @@ class ArtifactService:
             marks = refs and await personal_settings.marks_resolved_references(session)
             reads = [self._read(t, specs, preview=True, marks=marks) for t in tasks]
             archived_children = await self._archived_children(session, {t.id for t in tasks})
+            carried = await label_rules.labels_of(session, [t.id for t in tasks])
             for read in reads:
+                read.labels = carried.get(read.id, [])
                 read.marks = card_marks.get(read.id)
                 read.archived_from_lane = titles.get(read.archived_from_status or "")
                 read.lane_id, read.lane_name = named.get(read.status, (None, None))
@@ -246,13 +261,24 @@ class ArtifactService:
             )
             return set(rows)
 
-    async def count_cards(self, archived: str, parent: str | None = None) -> int:
-        """How many cards a list with this ``archived`` value (and ``parent`` filter) holds in all (before paging)."""
+    async def count_cards(
+        self, archived: str, parent: str | None = None, labels: list[str] | None = None
+    ) -> int:
+        """How many cards a list with this ``archived`` value (and ``parent`` and ``labels`` filters) holds in all (before paging)."""
         async with self._session() as session:
             query = select(func.count()).select_from(Task).where(Task.technical.is_(False))
             parent_id = await self._parent_filter(session, parent)
             if parent_id is not None:
                 query = query.where(Task.parent_id == parent_id)
+            if labels:
+                try:
+                    wanted = await label_rules.resolve_labels(session, labels)
+                except label_rules.LabelError as error:
+                    raise ArtifactError(error.code, error.message) from error
+                for label in wanted:
+                    query = query.where(
+                        Task.id.in_(select(TaskLabel.task_id).where(TaskLabel.label_id == label.id))
+                    )
             if archived == "only":
                 query = query.where(Task.archived_at.is_not(None))
             elif archived == "exclude":
@@ -276,6 +302,7 @@ class ArtifactService:
                 task.status, (None, None)
             )
             read.state_name = (await self._state_names(session)).get(task.state_id or "")
+            read.labels = (await label_rules.labels_of(session, [task.id])).get(task.id, [])
             read.archived_children = (await self._archived_children(session, {task.id})).get(
                 task.id, 0
             )
@@ -327,6 +354,7 @@ class ArtifactService:
             task.status, (None, None)
         )
         read.state_name = (await self._state_names(session)).get(task.state_id or "")
+        read.labels = (await label_rules.labels_of(session, [task.id])).get(task.id, [])
         read.archived_children = (await self._archived_children(session, {task.id})).get(task.id, 0)
         if has_references(task.body):
             read.warnings = unknown_references(task.body, set(body_card(specs, task)))
@@ -437,6 +465,49 @@ class ArtifactService:
             except states.StateError as error:
                 raise ArtifactError(error.code, error.message) from error
         self._bus.publish("board.states", result.model_dump(mode="json"))
+        self._bus.publish("board.resync", {})  # the names on the cards changed
+        return result
+
+    async def labels(self) -> LabelsRead:
+        """The labels in order, each with how many cards carry it and how many rules ask for it (ADR-098)."""
+        async with self._session() as session:
+            return await label_rules.effective_labels(session)
+
+    async def create_label(self, name: str, tone: str | None = None) -> LabelsRead:
+        """Add a label; publishes ``board.labels``."""
+        return await self._change_labels(
+            lambda session: label_rules.create_label(session, name, tone)
+        )
+
+    async def update_label(
+        self, ref: str, name: str | None = None, tone: str | None = None
+    ) -> LabelsRead:
+        """Change a label's name and/or tone; publishes ``board.labels``."""
+        return await self._change_labels(
+            lambda session: label_rules.update_label(session, ref, name, tone)
+        )
+
+    async def reorder_labels(self, values: list[str]) -> LabelsRead:
+        """Put the labels in a new order (each named once); publishes ``board.labels``."""
+        return await self._change_labels(
+            lambda session: label_rules.reorder_labels(session, values)
+        )
+
+    async def delete_label(self, ref: str, confirm: bool = False) -> LabelsRead:
+        """Delete a label no rule asks for (the cards that carry it lose it, with ``confirm``); publishes ``board.labels``."""
+        return await self._change_labels(
+            lambda session: label_rules.delete_label(session, ref, confirm=confirm)
+        )
+
+    async def _change_labels(
+        self, change: Callable[[AsyncSession], Awaitable[LabelsRead]]
+    ) -> LabelsRead:
+        async with self._session() as session:
+            try:
+                result = await change(session)
+            except label_rules.LabelError as error:
+                raise ArtifactError(error.code, error.message) from error
+        self._bus.publish("board.labels", result.model_dump(mode="json"))
         self._bus.publish("board.resync", {})  # the names on the cards changed
         return result
 
@@ -735,14 +806,22 @@ class ArtifactService:
                     data, status=status, state_id=state_id, created_by=created_by, target=target
                 )
                 task.field_values = await values_of_new(session, data.fields)
+                wanted = await label_rules.resolve_labels(session, data.labels or [])
                 lanes = await self._lane_titles(session)
                 recorded.append(
                     await record(
                         session, task.id, "created", actor, {"lane": lanes.get(task.status)}
                     )
                 )
+                added, _ = await label_rules.set_labels(session, task, wanted)
+                if added:
+                    recorded.append(
+                        await record(
+                            session, task.id, "labels", actor, {"added": added, "removed": []}
+                        )
+                    )
                 await session.commit()
-            except (lane_rules.LaneError, states.StateError) as error:
+            except (lane_rules.LaneError, states.StateError, label_rules.LabelError) as error:
                 raise ArtifactError(error.code, error.message) from error
             except (TargetError, ParentError) as error:
                 raise ArtifactError(422, str(error)) from error
@@ -776,6 +855,12 @@ class ArtifactService:
                     new_state_id = (await states.resolve_state(session, payload.state)).id
                 except states.StateError as error:
                     raise ArtifactError(error.code, error.message) from error
+            wanted_labels = None
+            if payload.labels is not None:
+                try:
+                    wanted_labels = await label_rules.resolve_labels(session, payload.labels)
+                except label_rules.LabelError as error:
+                    raise ArtifactError(error.code, error.message) from error
             start_at = None
             if payload.model_fields_set & TARGET_FIELDS:
                 try:
@@ -791,9 +876,16 @@ class ArtifactService:
                 if values is not None and values != task.field_values:
                     task.field_values = values
                     result.changed.add("fields")
+                label_change: tuple[list[str], list[str]] = ([], [])
+                if wanted_labels is not None:
+                    label_change = await label_rules.set_labels(session, task, wanted_labels)
+                    if label_change[0] or label_change[1]:
+                        result.changed.add("labels")
                 if not result.changed and not result.renumbered:
                     return await self._read_after_save(session, task)
-                recorded = await self._record_changes(session, task, before, actor)
+                recorded = await self._record_changes(
+                    session, task, before, actor, labels=label_change
+                )
                 await session.commit()
             except (PlacementError, ParentError) as error:
                 raise ArtifactError(422, str(error)) from error
@@ -899,12 +991,13 @@ class ArtifactService:
             try:
                 lane = await lane_rules.require_lane(session, lane)
                 await states.check_rules(session, rules)
+                await label_rules.check_rules(session, rules)
                 stored = await card_rules.save_lane_rules(session, lane, rules)
             except lane_rules.LaneError as error:
                 raise ArtifactError(
                     404 if error.code == 422 else error.code, error.message
                 ) from error
-            except states.StateError as error:
+            except (states.StateError, label_rules.LabelError) as error:
                 raise ArtifactError(error.code, error.message) from error
             except ValueError as error:
                 raise ArtifactError(422, str(error)) from error
@@ -919,8 +1012,9 @@ class ArtifactService:
         async with self._session() as session:
             try:
                 await states.check_rules(session, rules)
+                await label_rules.check_rules(session, rules)
                 stored = await card_rules.save_board_rules(session, rules)
-            except states.StateError as error:
+            except (states.StateError, label_rules.LabelError) as error:
                 raise ArtifactError(error.code, error.message) from error
             except ValueError as error:
                 raise ArtifactError(422, str(error)) from error
@@ -1200,7 +1294,12 @@ class ArtifactService:
         return graph["name"] or None, [labels.get(i) if i else None for i in node_ids]
 
     async def _record_changes(
-        self, session: AsyncSession, task: Task, before: dict[str, Any], actor: Author
+        self,
+        session: AsyncSession,
+        task: Task,
+        before: dict[str, Any],
+        actor: Author,
+        labels: tuple[list[str], list[str]] = ([], []),
     ) -> list[ActivityRead]:
         """One activity entry per real change between ``before`` and the task now (in the caller's transaction)."""
         entries: list[ActivityRead] = []
@@ -1220,6 +1319,8 @@ class ArtifactService:
                 "state",
                 {"from": names.get(before["state_id"] or ""), "to": names.get(task.state_id or "")},
             )
+        if labels[0] or labels[1]:
+            await add("labels", {"added": labels[0], "removed": labels[1]})
         if task.title != before["title"]:
             await add("title", {"from": short(before["title"]), "to": short(task.title)})
         if task.body != before["body"]:

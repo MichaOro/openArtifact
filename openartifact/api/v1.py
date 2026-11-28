@@ -24,6 +24,7 @@ from openartifact.api.contract import (
 from openartifact.api.deps import FieldsDep, ServiceDep
 from openartifact.api.executions import LIST_DESCRIPTION
 from openartifact.api.guards import build_guards_router, build_heartbeat_router
+from openartifact.api.labels import build_labels_router
 from openartifact.api.lanes import (
     CREATE_DESCRIPTION,
     DELETE_DESCRIPTION,
@@ -77,6 +78,7 @@ router.include_router(build_guards_router("", ["integration API"], editor=False)
 router.include_router(build_heartbeat_router("", ["integration API"]))
 router.include_router(build_observe_router("", ["integration API"], "api"))
 router.include_router(build_states_router("/states", ["integration API"]))
+router.include_router(build_labels_router("/labels", ["integration API"]))
 
 
 @router.get(
@@ -183,9 +185,15 @@ async def list_artifacts(
     parent: Annotated[
         str | None, Query(description="Only the direct children of this card (an id or a number).")
     ] = None,
+    label: Annotated[
+        list[str] | None,
+        Query(
+            description="Only the cards that carry this label (a name or an id); repeat it to ask for cards that carry all of them."
+        ),
+    ] = None,
 ) -> list[TaskRead]:
-    response.headers["X-Total-Count"] = str(await service.count_cards(archived, parent))
-    return await service.list_all(archived, sort, order, limit, offset, parent)
+    response.headers["X-Total-Count"] = str(await service.count_cards(archived, parent, label))
+    return await service.list_all(archived, sort, order, limit, offset, parent, label)
 
 
 @router.post(

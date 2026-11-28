@@ -49,7 +49,7 @@ def test_a_rule_is_built_in_the_dialog_with_its_settings_and_a_preview_card(boar
     dialog = board.page.locator("#card-rules-modal")
     dialog.get_by_role("button", name="Add rule").click()
     dialog.get_by_label("Then").select_option("label")
-    dialog.get_by_label("Label text").fill("Check")
+    dialog.get_by_label("Mark text").fill("Check")  # the rule action is a mark (ADR-098)
     dialog.get_by_label("Tone").select_option("yellow")
     expect(dialog.locator("[data-rule-sample] .card-label")).to_have_text(["Check"])
     dialog.get_by_role("button", name="Done", exact=True).click()

@@ -34,9 +34,13 @@ export class ArtifactDialog extends FormDialog {
    * @param {import("./history-tab.js").HistoryTab} options.history the History tab; follows the artifact shown
    * @param {import("./comments-tab.js").CommentsTab} options.comments the Comments tab; follows the artifact shown
    * @param {() => object|null} [options.states] the card state as the board knows it (`{title, states}`, ADR-097), for the rail's field
+   * @param {() => object|null} [options.labels] the labels as the board knows them (`{labels}`, ADR-098), for the rail's field
    */
-  constructor({ modal, createTask, updateTask, onSaved, onGone, findByNumber, onReference, onBack, history, comments, states = () => null }) {
+  constructor({ modal, createTask, updateTask, onSaved, onGone, findByNumber, onReference, onBack, history, comments, states = () => null, labels = () => null }) {
     super(modal);
+    this.labels = labels;
+    /** The labels chosen for a card that is being created (ids). */
+    this.labelChoice = [];
     this.states = states;
     /** The state chosen for a card that is being created (an id); null: the default. */
     this.stateChoice = null;
@@ -68,6 +72,8 @@ export class ArtifactDialog extends FormDialog {
     this.parentValue = root.querySelector("[data-parent-value]");
     this.stateField = root.querySelector('[data-card-field="state"]');
     this.stateValue = root.querySelector("[data-state-value]");
+    this.labelsField = root.querySelector('[data-card-field="labels"]');
+    this.labelsValue = root.querySelector("[data-labels-value]");
     this.panel = root.querySelector(".modal__panel");
     /** Height of the saved artifact's content without any limit; measured when it is opened. */
     this.fittedHeight = 0;
@@ -138,12 +144,14 @@ export class ArtifactDialog extends FormDialog {
     this.#applyReadOnly();
     this.status = status;
     this.stateChoice = null;
+    this.labelChoice = [];
     this.mode = "create";
     this.#present(t("dialog.create_artifact"));
     this.#unfit();
     this.#showNumber(null);
     this.setLane(status, laneTitle, hue);
     this.showState();
+    this.showLabels();
     this.modal.open();
   }
 
@@ -159,6 +167,7 @@ export class ArtifactDialog extends FormDialog {
     this.setLane(task.status, laneTitle, hue);
     this.setParent(parentTitle);
     this.showState();
+    this.showLabels();
     this.#showNumber(task.number);
     this.#showView();
     if (!this.modal.isOpen) this.modal.open();
@@ -196,6 +205,7 @@ export class ArtifactDialog extends FormDialog {
     if (this.mode !== "view" || this.editing?.id !== task.id) return;
     this.editing = task;
     this.#showView();
+    this.showLabels();
   }
 
   /** Switch from the read-only view to the form. */
@@ -256,7 +266,7 @@ export class ArtifactDialog extends FormDialog {
   }
 
   async #create({ title, body }) {
-    this.onSaved(await this.createTask({ title, body, status: this.status, ...(this.stateChoice ? { state: this.stateChoice } : {}) })); // the fields' defaults fill the rest
+    this.onSaved(await this.createTask({ title, body, status: this.status, ...(this.stateChoice ? { state: this.stateChoice } : {}), ...(this.labelChoice.length ? { labels: this.labelChoice } : {}) })); // the fields' defaults fill the rest
   }
 
   async #save(values) {
@@ -388,6 +398,30 @@ export class ArtifactDialog extends FormDialog {
     if (this.editing) this.editing = { ...this.editing, state_id: stateId };
     else this.stateChoice = stateId;
     this.showState();
+  }
+
+  /** The ids of the labels the card shown carries: the card's own, or the choice made for a card that is being created. */
+  currentLabelIds() {
+    return this.editing ? (this.editing.labels ?? []).map((l) => l.id) : this.labelChoice;
+  }
+
+  /** Show the labels in the rail's field: the names of the ones the card carries (the names come from the board's list, so a rename shows at once). */
+  showLabels() {
+    const defined = this.labels();
+    if (!this.labelsField || !defined) return;
+    const ids = new Set(this.currentLabelIds());
+    const names = defined.labels.filter((l) => ids.has(l.id)).map((l) => l.name);
+    const text = names.length ? names.join(", ") : t("tasks.artifact_dialog.none");
+    if (this.labelsValue) this.labelsValue.textContent = text;
+    this.labelsField.setAttribute("aria-label", t("tasks.artifact_dialog.labels_change", { labels: names.length ? names.join(", ") : t("common.none") }));
+  }
+
+  /** Remember the labels chosen for a card that is being created, or the new labels of the card being edited (the caller saved them). */
+  setLabelIds(ids) {
+    const defined = this.labels()?.labels ?? [];
+    if (this.editing) this.editing = { ...this.editing, labels: defined.filter((l) => ids.includes(l.id)).map(({ id, name, tone }) => ({ id, name, tone })) };
+    else this.labelChoice = ids;
+    this.showLabels();
   }
 
   /** Lane of the task being edited, or the target lane of a new task. */

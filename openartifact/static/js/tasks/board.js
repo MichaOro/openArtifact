@@ -6,6 +6,7 @@
  * Content is always set via textContent (never innerHTML). */
 import { applyMarks } from "./card-marks.js";
 import { chipState } from "./state-model.js";
+import { chips as labelChips } from "./label-model.js";
 import { cardPreview, previewSegments } from "./body-model.js";
 import { renderBody } from "./references.js";
 import { AlertBar } from "../components/alert-bar.js";
@@ -49,6 +50,8 @@ export class Board {
     this.filter = null;
     /** The card state (ADR-097): `{title, states}` from `GET /api/board/states`, or null until it is known. */
     this.states = null;
+    /** The card labels (ADR-098): `{labels}` from `GET /api/board/labels`, or null until it is known (the chips come with the cards). */
+    this.labels = null;
     /** The board view (ADR-095): "classic" or "grouped". Grouped draws a card with a parent as a row in the accordion of its parent. */
     this.view = "classic";
     /** What the Grouped view makes of the cards now (grouping-model.js `plan`), or null in the classic view. */
@@ -94,6 +97,37 @@ export class Board {
   setStates(states) {
     this.states = states;
     for (const [id, card] of this.cards) this.#renderState(card, this.tasks.get(id));
+  }
+
+  /** The labels the card carries (ADR-098), as chips between the state and the marks of the rules: the first few, then "+k". */
+  #renderLabels(card, task) {
+    const list = card.querySelector(".task-card__tags");
+    if (!list) return;
+    const { shown, more } = labelChips(task);
+    list.replaceChildren(
+      ...shown.map((label) => {
+        const chip = document.createElement("li");
+        chip.className = "card-label card-tag";
+        chip.dataset.tone = label.tone;
+        chip.dataset.labelId = label.id;
+        chip.textContent = label.name;
+        chip.title = label.name;
+        return chip;
+      }),
+    );
+    if (more) {
+      const rest = document.createElement("li");
+      rest.className = "card-label card-tag card-tag--more";
+      rest.textContent = `+${more}`;
+      rest.title = (task.labels ?? []).slice(-more).map((l) => l.name).join(", ");
+      list.append(rest);
+    }
+    list.hidden = shown.length === 0;
+  }
+
+  /** The labels the user defined (ADR-098): the dialog's field and picker read them from here. */
+  setLabels(labels) {
+    this.labels = labels;
   }
 
   #renderState(card, task) {
@@ -475,6 +509,7 @@ export class Board {
     this.#renderRun(card, task.id);
     card.querySelector(".task-card__title").textContent = task.title;
     this.#renderState(card, task);
+    this.#renderLabels(card, task);
     applyMarks(card, task.marks);
     const body = card.querySelector(".task-card__body");
 

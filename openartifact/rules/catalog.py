@@ -381,6 +381,7 @@ _TEXT = ("is", "is_not", "contains")
 CARD_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("lane", "text", ("is", "is_not"), "Lane"),
     FieldSpec("state", "choice", ("is", "is_not"), "State", dynamic=True),
+    FieldSpec("label", "choice", ("has", "has_not"), "Label", dynamic=True),
     FieldSpec("in_lane", "duration", _AT, "Time in the lane", **_CARD_SPAN),
     FieldSpec("idle", "duration", _AT, "Time since the last activity", **_CARD_SPAN),
     FieldSpec("age", "duration", _AT, "Age of the card", **_CARD_SPAN),

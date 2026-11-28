@@ -318,6 +318,8 @@ def build_registry() -> NavigationRegistry:
         ("fields", NavFieldEntry("parent", "parent", dot=False, order=20)),
         # the state of the card (ADR-097); its label is the title the board gives the field, set by static/js/tasks/state-field.js
         ("fields", NavFieldEntry("state", "flag", dot=False, order=25)),
+        # the labels of the card (ADR-098): any number of them, picked in a list that stays open (static/js/tasks/label-picker.js)
+        ("fields", NavFieldEntry("labels", "tags", dot=False, order=27)),
         ("fields", NavDividerEntry("div-fields", order=30)),
         ("fields", NavFieldEntry("pipeline", "pipeline", order=40)),
         ("fields", NavFieldEntry("stage", "layers", order=50)),

@@ -42,7 +42,8 @@ LIST_DESCRIPTION = (
     "The tasks, each with its ``marks`` (card rules, ADR-071). ``archived``: ``exclude`` (default: the board), ``only`` (the archive) or "
     "``include`` (both). Board order; with ``sort`` ``archived_at`` (the default of ``archived=only``, newest first) or ``title`` and "
     "``order`` ``asc`` / ``desc``. ``limit`` (1 to 500) and ``offset`` page the answer; the header ``X-Total-Count`` has the number of cards "
-    "before paging. One card by id or number is always readable, archived or not."
+    "before paging. ``parent`` keeps the direct children of a card; ``label`` (a name or an id, repeatable) the cards that carry every one "
+    "of the labels (422 for one that is not defined, ADR-098). One card by id or number is always readable, archived or not."
 )
 
 
@@ -64,9 +65,15 @@ async def list_tasks(
     parent: Annotated[
         str | None, Query(description="Only the direct children of this card (an id or a number).")
     ] = None,
+    label: Annotated[
+        list[str] | None,
+        Query(
+            description="Only the cards that carry this label (a name or an id); repeat it to ask for cards that carry all of them."
+        ),
+    ] = None,
 ) -> list[TaskRead]:
-    response.headers["X-Total-Count"] = str(await service.count_cards(archived, parent))
-    return await service.list_all(archived, sort, order, limit, offset, parent)
+    response.headers["X-Total-Count"] = str(await service.count_cards(archived, parent, label))
+    return await service.list_all(archived, sort, order, limit, offset, parent, label)
 
 
 @router.post(
