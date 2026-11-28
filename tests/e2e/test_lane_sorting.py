@@ -162,3 +162,44 @@ def test_the_mark_opens_the_sorting_by_the_keyboard_and_does_not_open_the_lane_m
     expect(mark).to_be_focused()
     board.page.keyboard.press("Space")
     _is_on_the_sorting_of(dialog, "Backlog")
+
+
+_LOOK = [
+    "width", "height", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth",
+    "borderTopColor", "borderRadius", "backgroundColor", "boxShadow", "color", "flexShrink",
+    "outlineStyle", "outlineWidth", "outlineOffset", "outlineColor",
+]  # fmt: skip
+_READ = "(el, props) => { const s = getComputedStyle(el); return Object.fromEntries(props.map((p) => [p, s[p]])); }"
+
+
+def _look_in(board: Board, button: Locator, state: str) -> dict[str, str]:
+    """The computed look of a button while it is idle, hovered or focused by the keyboard."""
+    board.page.mouse.move(0, 0)
+    button.blur()
+    if state == "hover":
+        button.hover()
+    if (
+        state == "focus"
+    ):  # Tab brings it in by the keyboard, so the focus ring of :focus-visible shows
+        button.focus()
+        board.page.keyboard.press("Shift+Tab")
+        board.page.keyboard.press("Tab")
+    return button.evaluate(_READ, _LOOK)  # type: ignore[no-any-return]
+
+
+def test_the_mark_of_a_sorted_lane_is_the_same_button_as_the_add_button(board: Board) -> None:
+    """The owner asked for one button: the mark that opens the sorting has the size, padding, radius, colours and focus ring of
+    the '+' of the same header, idle, hovered and focused. (It was a bordered, filled icon button of 24 px against 32 px.)"""
+    board.create("Alpha", "backlog")
+    _sort_every_lane_by_title(board)
+    board.open()
+    board.page.add_style_tag(
+        content="*, *::before, *::after { transition: none !important; }"
+    )  # a measure, not a motion
+    lane = board.lane("backlog")
+    mark, add = lane.locator("[data-lane-sort]"), lane.locator("[data-create-task]")
+    expect(mark).to_be_visible()
+    for state in ("idle", "hover", "focus"):
+        assert _look_in(board, mark, state) == _look_in(board, add, state), (
+            f"{state}: the mark differs from the add button"
+        )

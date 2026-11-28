@@ -358,7 +358,8 @@
   white-space: nowrap;
 }
 
-/* Subtle buttons at the right end of the lane header (add artifact, options) */
+/* Subtle buttons at the right end of the lane header (sorting, add artifact, options): one look */
+.lane__sort,
 .lane__add,
 .lane__menu {
   background: transparent;
@@ -1298,7 +1299,6 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .uncontrolled__facts { min-width: 0; max-width: 15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Sorting of the lanes (ADR-107): the area in the board's settings and the mark in the lane header. */
-.lane__sort { flex: none; }
 .lane__sort[hidden] { display: none; }
 .so-layout { display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr); gap: var(--space-4); margin-top: var(--space-3); }
 [data-lane-sorting] { display: flex; flex-direction: column; gap: var(--space-3); } /* the sorting of one lane: the same editor, under its intro (lane-sort.js) */
