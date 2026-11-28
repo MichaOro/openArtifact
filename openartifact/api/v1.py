@@ -390,6 +390,20 @@ async def list_all_executions(
     )
 
 
+@router.post(
+    "/executions/{execution_id}/rerun",
+    status_code=status.HTTP_201_CREATED,
+    response_model=RunRead,
+    summary="Rerun a finished execution",
+    responses=errors(404, 409, 422, 429, write=True),
+)
+async def rerun_execution(execution_id: str, service: ServiceDep) -> RunRead:
+    """A new execution of the same artifact, started where the old one started, with the PUBLISHED version of the pipeline (ADR-099); a
+    dry run stays a dry run, the old execution is not changed. 409 ``running``, ``pipeline_gone`` or ``never_published``, and the usual
+    refusals of a start (the artifact runs already, is archived, the emergency stop is on)."""
+    return await service.rerun_execution(execution_id, StartedBy.API)
+
+
 @router.get(
     "/artifacts/{ref}/executions",
     response_model=ExecutionList,

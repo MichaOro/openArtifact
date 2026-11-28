@@ -21,3 +21,6 @@ export const deleteExecution = (taskId, executionId) =>
 /** Deletes every execution that is not running; resolves to {deleted}. */
 export const clearExecutions = (taskId) => request(`${base(taskId)}/executions`, { method: "DELETE" });
 
+/** Rerun a finished execution (ADR-099): a new execution of the same artifact, started with the published version; resolves to the run. */
+export const rerunExecution = (executionId) => request(`/api/executions/${encodeURIComponent(executionId)}/rerun`, { method: "POST" });
+

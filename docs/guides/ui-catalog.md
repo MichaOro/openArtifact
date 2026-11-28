@@ -187,7 +187,9 @@ Use these instead of building a new one. They live in `static/js/components/` un
 | The marker of a timeline entry | `tasks/history-marker.js` |
 | A chip with a status | `.history-chip` in `history.css` |
 | A quiet label that is not a control ("Soon") | `.tag` in `components.css` (`--accent-soft` fill, primary text); in a menu: the `tag` option of `action-menu.js` |
-| A bar for selected rows | `selection.js` and `bulk-bar.js` |
+| A bar for selected rows | `selection.js` and `bulk-bar.js`; a page that offers a rerun puts a `[data-bulk-rerun]` button left of *Clear selection* and passes `onRerun` and the `rerun` state of `render()` ([ADR-099](../architecture/adr/099-origin-names-and-rerun.md)) |
+| The name of an origin (Browser, API, MCP, System, Run) and the line *Published by …* of a version | `components/origin.js` (`originLabel`, `publishedBy`, `channelName`): the one table, used by the executions, the history rows, the versions lists and a card's history; the person's label (*You*) stays in `comment-format.js` |
+| Rerun a finished execution: the bulk button, the icon of a History row and the button of an opened execution | `tasks/rerun.js` (asks first for real runs, one request per execution, hands back what started and what was refused), `tasks/rerun-model.js` (the plan, the state of the button, the result line); the icon `rerun` (a U-turn with tight corners) in `templates/components/icons.html` |
 | A guard against leaving unsaved changes | `leave-guard.js` |
 | A collapsible rail or a navigation group | `collapsible-nav.js`, `nav-group.js` |
 | A list that is reordered by hand | `sortable.js` (a handle per entry; used by the field editor, the inputs of an agent and the sources of a Build Context node) |

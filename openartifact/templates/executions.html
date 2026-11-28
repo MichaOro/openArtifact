@@ -46,7 +46,7 @@
                 <fieldset class="ex-group">
                     <legend class="ex-group__legend">{{ t('executions.started_by') }}</legend>
                     <div class="ex-group__items">
-                        {% for value, label in [("user", t('common.user')), ("api", t('common.api')), ("mcp", t('common.mcp')), ("system", t('common.system'))] %}
+                        {% for value, label in [("user", t('common.origin_browser')), ("api", t('common.api')), ("mcp", t('common.mcp')), ("system", t('common.system'))] %}
                         <label class="ex-toggle history-chip"><input type="checkbox" class="ex-toggle__input" name="started_by" value="{{ value }}"><span class="ex-toggle__tick" aria-hidden="true">{{ icon("check") }}</span><span>{{ label }}</span></label>
                         {% endfor %}
                     </div>
@@ -90,6 +90,7 @@
         <span class="bulk-bar__count" data-bulk-count role="status" aria-live="polite"></span>
         <button type="button" class="button button--ghost button--sm" data-bulk-all hidden></button>
         <span class="bulk-bar__spacer"></span>
+        <button type="button" class="button button--ghost button--sm" data-bulk-rerun>{{ icon("rerun") }}<span>{{ t('executions.rerun') }}</span></button>
         <button type="button" class="button button--ghost button--sm" data-bulk-clear>{{ t('executions.clear_selection') }}</button>
         <button type="button" class="button button--danger button--sm" data-bulk-delete>{{ icon("trash") }}<span>{{ t('executions.delete_selected') }}</span></button>
     </div>

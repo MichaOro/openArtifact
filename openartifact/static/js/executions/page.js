@@ -12,6 +12,8 @@ import { connectEvents } from "../tasks/events.js";
 import { deleteExecution } from "../tasks/history-api.js";
 import { stopRun } from "../tasks/api.js";
 import { plural } from "../tasks/history-format.js";
+import { rerunState, resultMessage } from "../tasks/rerun-model.js";
+import { rerunExecutions } from "../tasks/rerun.js";
 import { deleteExecutions, listAllExecutions } from "./api.js";
 import { FilterBar } from "./filter-bar.js";
 import { RetentionDialog } from "./retention-dialog.js";
@@ -58,6 +60,7 @@ class ExecutionsPage {
       onClear: () => this.#clearSelection(),
       onAll: () => this.#selectEverything(),
       onDelete: () => this.#confirmBulkDelete(),
+      onRerun: () => this.#rerun(),
     });
     this.selectAll.addEventListener("change", () => {
       this.everything = false;
@@ -314,7 +317,45 @@ class ExecutionsPage {
     this.selectAll.indeterminate = state.indeterminate;
     this.table.markSelected(this.selection);
     const offerAll = state.checked && this.total > this.table.size;
-    this.bulk.render(this.selection.size, { total: this.total, offerAll, everything: this.everything, busy: this.busy });
+    const rerun = rerunState(this.#selected(), this.everything);
+    const reasons = { everything: t("executions.rerun_title_everything"), running: t("executions.rerun_title_running") };
+    this.bulk.render(this.selection.size, {
+      total: this.total,
+      offerAll,
+      everything: this.everything,
+      busy: this.busy,
+      rerun: { enabled: rerun.enabled, title: rerun.enabled ? t("executions.rerun_title") : reasons[rerun.reason] },
+    });
+  }
+
+  /** The executions of the selected rows that are loaded. */
+  #selected() {
+    return [...this.selection.ids].map((id) => this.table.get(id)).filter(Boolean);
+  }
+
+  // ── rerunning (ADR-099) ─────────────────────────────────────────────
+
+  /** Start the selected finished executions again with the published version, one after the other; real runs ask first. The ones that
+   * were refused stay selected, with their reasons in the alert. */
+  #rerun() {
+    rerunExecutions(this.#selected(), {
+      confirm: this.confirm,
+      labelOf: (execution) => t("executions.page.execution_number_number2", { number: execution.number, number2: execution.task.number }),
+      onBusy: (busy) => {
+        this.busy = busy;
+        this.#renderBulk();
+      },
+      onResult: (result) => this.#rerunDone(result),
+      onClose: () => this.table.focus(this.table.size ? [...this.table.entries.keys()][0] : null),
+    }).catch((error) => this.alert.show(error.message));
+  }
+
+  async #rerunDone(result) {
+    const message = resultMessage(result);
+    await this.load(); // the new executions are the first rows; a load clears the selection and the alert
+    this.selection.set(result.refused.map((r) => r.id).filter((id) => this.table.get(id)));
+    this.#announce(message.refused || message.started);
+    if (message.refused) this.alert.show(message.refused);
   }
 
   /** The ids of everything the filters match (finished ones), page after page. */

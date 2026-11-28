@@ -109,7 +109,7 @@ def test_every_execution_of_every_artifact_newest_first(
     expect(rows).to_have_count(4)
     assert _titles(rows) == [f"#{b}/#2", f"#{b}/#1", f"#{a}/#2", f"#{a}/#1"]
     expect(rows.locator(".history-chip")).to_have_text(["Stopped", "Done", "Failed", "Done"])
-    expect(rows.locator("[data-origin]")).to_have_text(["User", "API", "User", "User"])
+    expect(rows.locator("[data-origin]")).to_have_text(["Browser", "API", "Browser", "Browser"])
     expect(rows.locator("[data-origin]").nth(1)).to_have_attribute("data-origin", "api")
     expect(rows.locator("[data-pipeline-link]").first).to_have_text("Flow")
     expect(page.locator("[data-count]")).to_have_text("4 executions")
@@ -258,7 +258,7 @@ def test_each_filter_narrows_the_list_and_lives_in_the_url(
 
     # combined
     page.locator(".ex-toggle", has_text="Done").click()
-    page.locator(".ex-toggle", has_text="User").click()
+    page.locator(".ex-toggle", has_text="Browser").click()
     page.fill("#ex-q", "alpha")
     expect(page).to_have_url(re.compile(r"q=alpha"))
     expect(rows).to_have_count(1)

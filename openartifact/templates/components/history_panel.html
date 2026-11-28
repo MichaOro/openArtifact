@@ -25,6 +25,7 @@
         <div class="history-detail__bar">
             <button type="button" class="button button--ghost button--sm" data-detail-back>{{ t('common.back') }}</button>
             <a class="button button--ghost button--sm" href="#" data-detail-flow>{{ t('common.open_flow') }}</a>
+            <button type="button" class="button button--ghost button--sm history-detail__rerun" data-detail-rerun hidden>{{ icon("rerun") }}<span>{{ t('tasks.rerun.button') }}</span></button>
             <button type="button" class="button button--ghost button--sm is-danger history-detail__delete" data-detail-delete>{{ t('history.delete_execution') }}</button>
         </div>
         <h3 class="history-detail__heading" id="history-detail-heading" tabindex="-1" data-detail-heading></h3>

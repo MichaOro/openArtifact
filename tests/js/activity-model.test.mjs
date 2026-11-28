@@ -199,3 +199,12 @@ test("a guard entry says what the guard did and the facts it fired on, belongs t
   assert.equal(A.markerOf(A.mergeTimeline([], [failed])[0]).tone, "bad");
   assert.equal(A.factsOf({ runs: 3, idle: 45, elapsed: 130, errors: 2 }), "round 3, 45 s without progress, 2 min in the scope, 2 errors");
 });
+
+test("an entry made through a channel without a named person reads as that channel, a person or a token keeps its name (ADR-099)", () => {
+  const by = (kind, name) => entry("comment", {}, { actor_kind: kind, actor_name: name });
+  assert.equal(actorName(by("user", "user")), "Browser");
+  assert.equal(actorName(by("api", "api")), "API");
+  assert.equal(actorName(by("mcp", "mcp")), "MCP");
+  assert.equal(actorName(by("user", "You")), "You");
+  assert.equal(actorName(by("api", "opencode")), "opencode");
+});

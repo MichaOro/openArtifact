@@ -35,6 +35,7 @@ WRITE_TOOLS = (
     "update_artifact",
     "start_processing",
     "dry_run_graph",
+    "rerun_execution",
     "stop_processing",
     "add_comment",
     "archive_artifact",

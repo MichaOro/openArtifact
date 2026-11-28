@@ -2,7 +2,7 @@
  * created, change status or are deleted. Rows are built from <template id="history-row-template">
  * with textContent only. What a click does is up to the caller (onOpen, onDelete). */
 import { originLabel, plural, setChip } from "./history-format.js";
-import { fillDeleteButton, fillDuration, fillOrigin, fillTime, placeByTime, RunningClock } from "./history-row.js";
+import { fillDeleteButton, fillDuration, fillOrigin, fillRerunButton, fillTime, placeByTime, RunningClock } from "./history-row.js";
 import { markerOf } from "./activity-model.js";
 import { drawRunFlag } from "../components/run-flag.js";
 import { setMarker } from "./history-marker.js";
@@ -13,13 +13,17 @@ export class HistoryList {
    * @param {HTMLElement} options.root the <ul>
    * @param {(execution: object) => void} options.onOpen a row was activated
    * @param {(execution: object) => void} options.onDelete the delete button of a row was pressed
+   * @param {(execution: object) => void} [options.onRerun] the rerun button of a row was pressed; without it a row has none (ADR-099)
+   * @param {() => boolean} [options.canRerun] whether the artifact can be rerun now (false for an archived, read-only one)
    */
-  constructor({ root, onOpen, onDelete }) {
+  constructor({ root, onOpen, onDelete, onRerun = null, canRerun = () => true }) {
     this.root = root;
     this.root.tabIndex = -1; // focus goes here when no row is left
     this.template = document.getElementById("history-row-template");
     this.onOpen = onOpen;
     this.onDelete = onDelete;
+    this.onRerun = onRerun;
+    this.canRerun = canRerun;
     /** @type {Map<string, {execution: object, row: HTMLElement}>} */
     this.entries = new Map();
     this.clock = new RunningClock(() => {
@@ -29,7 +33,9 @@ export class HistoryList {
       const row = event.target.closest(".history-row");
       const entry = row && [...this.entries.values()].find((e) => e.row === row);
       if (!entry) return;
-      if (event.target.closest("[data-row-delete]")) {
+      if (event.target.closest("[data-row-rerun]")) {
+        if (event.target.closest("[data-row-rerun]").getAttribute("aria-disabled") !== "true") this.onRerun?.(entry.execution);
+      } else if (event.target.closest("[data-row-delete]")) {
         if (event.target.closest("[data-row-delete]").getAttribute("aria-disabled") !== "true") this.onDelete(entry.execution);
       } else if (event.target.closest(".history-row__open")) this.onOpen(entry.execution);
     });
@@ -111,6 +117,7 @@ export class HistoryList {
     note.textContent = e.note ?? "";
     note.hidden = !e.note;
     fillDeleteButton(row.querySelector("[data-row-delete]"), e, `execution #${e.number}`);
+    fillRerunButton(row.querySelector("[data-row-rerun]"), e, `execution #${e.number}`, this.onRerun !== null && this.canRerun());
   }
 
   #duration(row, execution) {

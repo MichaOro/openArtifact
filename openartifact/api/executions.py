@@ -16,7 +16,8 @@ from openartifact.api.deps import ServiceDep
 from openartifact.api.schemas import ExecutionsDelete, ExecutionsDeleted
 from openartifact.comments.service import author_of
 from openartifact.engine.history_query import DEFAULT_LIMIT, MAX_LIMIT
-from openartifact.engine.schemas import ExecutionsPage
+from openartifact.engine.schemas import ExecutionsPage, RunRead
+from openartifact.models import StartedBy
 
 router = APIRouter(prefix="/api/executions", tags=["executions"], responses=GATED)
 
@@ -81,3 +82,18 @@ async def delete_executions(payload: ExecutionsDelete, service: ServiceDep) -> E
     execution is not deleted and counted in ``skipped_running``; an id that does not exist is already gone."""
     deleted, skipped = await service.delete_executions(payload.ids, author_of("user"))
     return ExecutionsDeleted(deleted=deleted, skipped_running=skipped)
+
+
+@router.post(
+    "/{execution_id}/rerun",
+    response_model=RunRead,
+    status_code=201,
+    summary="Rerun a finished execution",
+    responses=errors(404, 409, 422, 429, write=True),
+)
+async def rerun_execution(execution_id: str, service: ServiceDep) -> RunRead:
+    """A rerun (ADR-099) is a new execution of the same artifact, started where the old one started, with the PUBLISHED version of the
+    pipeline (never the frozen copy of the old run); a dry run stays a dry run. The old execution is not changed. 409 when the execution
+    is still running (``running``), its pipeline was deleted (``pipeline_gone``) or never published (``never_published``), and with the
+    usual refusals of a start (the artifact runs already, is archived, the emergency stop is on)."""
+    return await service.rerun_execution(execution_id, StartedBy.USER)
