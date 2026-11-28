@@ -165,3 +165,10 @@ yet* looked unfinished). No data change, no migration.
   `GET /api/rules/schemas`), but never offers it for a new rule.
 - **Out of scope.** Colouring a part of the text (inline Markdown colour) is not part of this; it could come later as a Markdown extension.
 - **The settings of *Format* are built from the dialog's own parts (2026-11-28, UI cleaned).** Each part is a section of the form view (`.fv-section` with its legend) and the two sections *Title* and *Body* stand one under the other (the part is called *Body* in the UI; the stored key was `body` already). The colour of a part is the same choice row as the tone of *Colour the card* (`#choiceRow` of `rule-editor.js`: the label above the select, `.rs-rule__param`, the same width), the custom colour is the shared `ColourField` (its label takes the label class of the window it sits in: `labelClass`), the four effects are the shared `Checkbox` (size `md`) in a row of the dialog's settings. The first version had its own boxes, its own grid and an own label look; that CSS is gone.
+
+## Addendum 6 (2026-11-28): three actions of a lane (card #185, [ADR-109](109-lane-meaning-and-progress-of-a-parent.md))
+
+- A lane's rules also offer `phase` *Lane meaning* (Backlog, In Progress, Done), `set_state` *Set the state* and `add_labels` *Put labels on the card* (not the board's rules).
+  `phase` is derived like the other marks (`marks.phase`, `phase` on the card, `meaning` on the lane); `set_state` and `add_labels` are **stored changes made when a card enters the lane**,
+  with a history entry of the actor *Lane rule*. `params` are ids of states and labels; a state or label that a lane rule names cannot be deleted and the rule is refused (422) when
+  it names one that does not exist. `marks.done` (*Set card as done*, drawn struck through) keeps its meaning and is not the phase.

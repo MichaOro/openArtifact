@@ -135,7 +135,17 @@ def test_the_schemas_endpoint_describes_lane_and_board_rules(client: TestClient)
     schemas = {s["purpose"]: s for s in client.get("/api/rules/schemas").json()}
     lane = {c["key"] for c in schemas["lane"]["consequences"]}
     board = {c["key"] for c in schemas["board"]["consequences"]}
-    assert lane == {"set_done", "archive", "label", "colour", "format"}
+    # a lane also says what it means and what it gives a card that comes in (ADR-109, card #185): three actions only a lane has
+    assert lane == {
+        "set_done",
+        "archive",
+        "label",
+        "colour",
+        "format",
+        "phase",
+        "set_state",
+        "add_labels",
+    }
     assert board == {"archive", "delete", "label", "colour", "format"}  # set_done only on a lane
     legacy = {c["key"] for c in schemas["lane"]["consequences"] if c["legacy"]}
     assert legacy == {"set_done"}, (
@@ -308,25 +318,37 @@ def test_a_rule_that_is_off_says_nothing(client: TestClient) -> None:
 
 
 def test_the_marks_of_many_cards_take_a_few_grouped_queries(client: TestClient) -> None:
+    """The number of queries does not grow with the number of cards. It used to be checked against a fixed bound (15), a stand-in for that
+    claim: the bound was reached by features that came later (pinned cards, the meaning of a lane, the progress of a parent: a few grouped
+    queries each), and it failed at the base before card #185 without anything having become per-card. The claim itself is tested: the same
+    read of the board with six times the cards takes exactly as many queries."""
     from sqlalchemy import event
 
     from openartifact import database
 
-    for n in range(60):
-        card(client, f"C{n}")
     put_board(client, rule("label", when("idle", "at_least", 3600), text="Old", tone="red"))
-    statements: list[str] = []
     sync = database._engine.sync_engine  # type: ignore[union-attr]
 
-    def count(conn: Any, cursor: Any, statement: str, *rest: Any) -> None:
-        statements.append(statement)
+    def queries_for_reading_the_board(expected_cards: int) -> int:
+        statements: list[str] = []
 
-    event.listen(sync, "before_cursor_execute", count)
-    try:
-        assert len(visible(client)) == 60
-    finally:
-        event.remove(sync, "before_cursor_execute", count)
-    assert len(statements) < 15, "not one set of queries per card"
+        def count(conn: Any, cursor: Any, statement: str, *rest: Any) -> None:
+            statements.append(statement)
+
+        event.listen(sync, "before_cursor_execute", count)
+        try:
+            assert len(visible(client)) == expected_cards
+        finally:
+            event.remove(sync, "before_cursor_execute", count)
+        return len(statements)
+
+    for n in range(10):
+        card(client, f"C{n}")
+    few = queries_for_reading_the_board(10)
+    for n in range(10, 60):
+        card(client, f"C{n}")
+    many = queries_for_reading_the_board(60)
+    assert many == few, f"{few} queries for 10 cards, {many} for 60: a set of queries per card"
 
 
 # ── archive ───────────────────────────────────────────────────────────

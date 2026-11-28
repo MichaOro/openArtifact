@@ -21,8 +21,33 @@ const formatPart = (key) => ({
   effects: EFFECTS.map((effect) => ({ key: effect, label: t(`cards_rules.format.${effect}`) })),
 });
 
-/** The settings each action takes, with their defaults (what a new rule of that action starts with). */
+/** What a lane can mean (ADR-109): the usual columns of a board. */
+export const PHASES = ["backlog", "in_progress", "done"];
+
+/** The settings each action takes, with their defaults (what a new rule of that action starts with). `defaults` and `params` may be functions of the
+ * board's `{states, labels}` (the choices of a rule that sets a state or labels are the board's own values). */
 const PARAMS = {
+  phase: {
+    defaults: { phase: "done" },
+    params: () => [{ key: "phase", kind: "choice", label: t("cards_rules.param.phase"), options: PHASES.map((p) => ({ value: p, label: t(`cards_rules.phase.${p}`) })) }],
+    detail: (params) => (PHASES.includes(params?.phase) ? t(`cards_rules.phase.${params.phase}`) : ""),
+  },
+  set_state: {
+    defaults: ({ states }) => ({ state: states?.states?.find((s) => s.is_default)?.id ?? states?.states?.[0]?.id ?? "" }),
+    params: ({ states }) => [{ key: "state", kind: "choice", label: states?.title || t("cards_rules.field.state"), options: (states?.states ?? []).map((s) => ({ value: s.id, label: s.name })) }],
+    detail: (params, { states }) => states?.states?.find((s) => s.id === params?.state)?.name ?? "",
+    problem: (params, { states }) => (states && !states.states.some((s) => s.id === params?.state) ? t("cards_rules.state_missing") : null),
+  },
+  add_labels: {
+    defaults: { labels: [] },
+    params: ({ labels }) => [{ key: "labels", kind: "choices", label: t("cards_rules.param.labels"), empty: t("cards_rules.no_labels_defined"), options: (labels?.labels ?? []).map((l) => ({ value: l.id, label: l.name })) }],
+    detail: (params, { labels }) => (params?.labels ?? []).map((id) => labels?.labels?.find((l) => l.id === id)?.name).filter(Boolean).join(", "),
+    problem: (params, { labels }) => {
+      const known = new Set((labels?.labels ?? []).map((l) => l.id));
+      if (!(params?.labels ?? []).length) return t("cards_rules.pick_labels");
+      return labels && params.labels.some((id) => !known.has(id)) ? t("cards_rules.labels_missing") : null;
+    },
+  },
   label: {
     defaults: { text: "", tone: "blue" },
     params: () => [
@@ -67,6 +92,8 @@ const PARAMS = {
  *   same way
  */
 export function buildSchema(server, { lanes = [], scope = null, states = null, labels = null } = {}) {
+  const board = { states, labels };
+  const of = (value) => (typeof value === "function" ? value(board) : value);
   return {
     ...(scope ? { always: { label: t(`cards_rules.always_${scope}`) } } : {}),
     actions: server.consequences
@@ -79,8 +106,10 @@ export function buildSchema(server, { lanes = [], scope = null, states = null, l
         legacy: Boolean(c.legacy), // offered only on the rule that already has it (Set card as done, replaced by Format)
         startsOff: c.key === "delete", // a rule that deletes starts switched off (ADR-071)
         needsCondition: c.key === "delete", // ... and names what it deletes: it is never "always"
-        defaults: PARAMS[c.key]?.defaults,
-        params: PARAMS[c.key]?.params(),
+        defaults: of(PARAMS[c.key]?.defaults),
+        params: PARAMS[c.key]?.params(board),
+        detail: PARAMS[c.key]?.detail ? (params) => PARAMS[c.key].detail(params, board) : undefined, // "Always: Lane meaning: Done"
+        problem: PARAMS[c.key]?.problem ? (params) => PARAMS[c.key].problem(params, board) : undefined, // a state or label that is not there any more
       })),
     fields: server.fields.map((f) => {
       const field = {
@@ -105,4 +134,22 @@ export function buildSchema(server, { lanes = [], scope = null, states = null, l
       return field;
     }),
   };
+}
+
+/** The board's states or labels changed (the dialog's panes edit them on the spot): the choices of the actions that name them follow, in place. */
+export function setChoices(schema, { states, labels }) {
+  const board = { states, labels };
+  for (const action of schema.actions) {
+    const spec = PARAMS[action.key];
+    if (!spec || !(action.key === "set_state" || action.key === "add_labels")) continue;
+    action.params = spec.params(board);
+    action.detail = (params) => spec.detail(params, board);
+    action.problem = (params) => spec.problem(params, board);
+    action.defaults = typeof spec.defaults === "function" ? spec.defaults(board) : spec.defaults;
+  }
+}
+
+/** Why a rule cannot be saved yet because of its settings (the text), or null: the state it sets or a label it puts on is not there, or it names no label. */
+export function problemOf(schema, rule) {
+  return schema.actions.find((a) => a.key === rule.action)?.problem?.(rule.params ?? {}) ?? null;
 }

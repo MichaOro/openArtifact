@@ -232,6 +232,14 @@ class TaskRead(BaseModel):
     #: What the card rules say about the card right now (derived when it is read, never stored): ``{"done": bool, "labels":
     #: [{"text", "tone"}], "colour": {"tone", "mode"} | null}``; ``null`` when no rule says anything.
     marks: CardMarks | None = None
+    #: What the card's lane means for it (ADR-109): ``backlog``, ``in_progress`` or ``done``; ``null`` when no lane rule says. ``done`` is the
+    #: finished card (the parent's progress counts it); it is not ``marks.done``, which only draws a card struck through. Derived when the card is read.
+    phase: str | None = None
+    #: The progress of a parent (ADR-109): its direct children, how many of them are done (stand in a lane that means done; an archived child
+    #: never is) and whether all of them are (at least one child). ``0`` and ``false`` for a card without children.
+    children_total: int = 0
+    children_done: int = 0
+    all_children_done: bool = False
     #: The body with its ``${card.x}`` references filled in (title, number, id and the field values); ``null`` when
     #: the body holds nothing to fill in. A convenience: ``body`` stays the original and ``fields`` the values, so a
     #: consumer may fill in itself. Set on a single artifact and in the events of a change, not in the list.
@@ -273,6 +281,9 @@ class LaneRead(BaseModel):
     artifact_count: int
     #: Whether the lane could be deleted now: it holds no artifacts and is not the last lane.
     deletable: bool
+    #: What the lane means (ADR-109): ``backlog``, ``in_progress`` or ``done`` (a lane rule *Lane meaning* without a condition); ``null`` when it
+    #: means nothing. A card in a ``done`` lane is finished.
+    meaning: str | None = None
 
 
 class LaneWrite(BaseModel):

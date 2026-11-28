@@ -155,6 +155,7 @@ class BoardTools:
     async def list_lanes(self) -> list[dict[str, Any]]:
         """The current board lanes in order: ``name`` (what the user calls the lane: the other tools take it as ``lane``), ``id``
         (a uuid: stable, says nothing, survives a rename; ``lane`` takes it too), ``style`` (``normal`` or ``finished``),
+        ``meaning`` (``backlog``, ``in_progress`` or ``done`` when a lane rule gives the lane that meaning, else ``null``; a card in a ``done`` lane is finished),
         ``artifact_count``, ``position`` and ``deletable``. Lanes are named and renamed freely by the user, so the name is the
         meaning, not its position or an old key. Read only: lanes are managed in the browser or through the REST API."""
         return [
@@ -162,6 +163,7 @@ class BoardTools:
                 "name": lane.title,
                 "id": lane.id,
                 "style": lane.style,
+                "meaning": lane.meaning,
                 "artifact_count": lane.artifact_count,
                 "position": lane.position,
                 "deletable": lane.deletable,
@@ -247,6 +249,10 @@ class BoardTools:
                 "state": a.state_name,
                 "labels": [label.name for label in a.labels],
                 "pinned": a.pinned,
+                "phase": a.phase,
+                "children_total": a.children_total,
+                "children_done": a.children_done,
+                "all_children_done": a.all_children_done,
                 "parent": numbers.get(a.parent_id) if a.parent_id else None,
                 "archived": a.archived_at is not None,
                 "archived_at": a.archived_at.isoformat() if a.archived_at else None,
@@ -272,7 +278,7 @@ class BoardTools:
         a card: only its children) and ``labels`` (names or ids from list_labels: only the cards that carry all of them) filter. An unknown lane is an error that lists the lanes. Cards that were archived are left out unless ``include_archived`` or ``archived``: ``exclude`` (the board,
         default), ``include`` (both) or ``only`` (the archive; the newest archived first). ``limit`` (1 to 500) and ``offset`` page
         the answer (``count_artifacts`` says how many there are in all). With ``brief`` each card is a short record (``number``,
-        ``title``, ``lane``, ``parent`` (a number), ``archived``, ``archived_at``, ``created_at``, ``updated_at``, ``processing``):
+        ``title``, ``lane``, ``phase`` (what the lane means: ``backlog``, ``in_progress``, ``done`` or ``null``), ``children_total``, ``children_done``, ``all_children_done`` (the progress of a parent: an archived child is never done), ``parent`` (a number), ``archived``, ``archived_at``, ``created_at``, ``updated_at``, ``processing``):
         the full cards carry the text and can be too large for a long list, so list briefly and read cards with ``get_artifact`` or
         ``get_artifacts``."""
         mode = archived or ("include" if include_archived else "exclude")

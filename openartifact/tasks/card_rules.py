@@ -63,7 +63,23 @@ ENTERED_LANE = ("lane", "created", "unarchived")
 #: Activity that is no sign of life of the card (the sweeper's own entry).
 NOT_ACTIVITY = ("archived",)
 SCHEMAS: dict[str, RuleSchema] = {"lane": LANE, "board": BOARD}
-ACTIONS = ("set_done", "archive", "delete", "label", "colour", "format")
+ACTIONS = (
+    "set_done",
+    "archive",
+    "delete",
+    "label",
+    "colour",
+    "format",
+    "phase",
+    "set_state",
+    "add_labels",
+)
+#: What a lane can mean (the ``phase`` action, ADR-109): the usual columns of a board. A card in a lane that means ``done`` is finished.
+PHASES = ("backlog", "in_progress", "done")
+#: The most labels one ``add_labels`` rule names.
+MAX_RULE_LABELS = 10
+#: The actions that change a card for good when it enters the lane (ADR-109); the others only say how a card is drawn or hidden.
+ON_ENTRY = ("set_state", "add_labels")
 #: The tone of a ``colour`` rule that is a colour of the owner's own: ``params.hex`` carries it (ADR-071, addendum).
 CUSTOM = "custom"
 _HEX = re.compile(r"#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
@@ -239,6 +255,27 @@ class Rule(BaseModel):
         elif action == "format":
             extra = set()
             self.params = _format_params(params)
+        elif action == "phase":
+            if params.get("phase") not in PHASES:
+                raise ValueError(f"phase: the lane means one of {', '.join(PHASES)}")
+            extra = set(params) - {"phase"}
+            self.params = {"phase": params["phase"]}
+        elif action == "set_state":
+            state = params.get("state")
+            if not isinstance(state, str) or not state.strip():
+                raise ValueError("set_state: name the state (its id)")
+            extra = set(params) - {"state"}
+            self.params = {"state": state.strip()}
+        elif action == "add_labels":
+            given = params.get("labels")
+            if (
+                not isinstance(given, list)
+                or not 1 <= len(given) <= MAX_RULE_LABELS
+                or not all(isinstance(x, str) and x.strip() for x in given)
+            ):
+                raise ValueError(f"add_labels: name 1 to {MAX_RULE_LABELS} labels (their ids)")
+            extra = set(params) - {"labels"}
+            self.params = {"labels": list(dict.fromkeys(x.strip() for x in given))}
         else:
             extra = set(params)
             self.params = {}
@@ -319,6 +356,9 @@ class CardMarks(BaseModel):
     """What the rules say about a card right now (derived when it is read, not stored)."""
 
     done: bool = False
+    #: What the card's lane means for it (ADR-109): ``backlog``, ``in_progress`` or ``done``; ``null`` when no ``phase`` rule holds. It is not
+    #: ``done``: that mark only draws a card struck through and stays what it was.
+    phase: str | None = None
     labels: list[LabelMark] = Field(default_factory=list)
     colour: ColourMark | None = None
     format: FormatMark | None = None
@@ -395,6 +435,22 @@ async def set_lane_finished(session: AsyncSession, lane: str, finished: bool) ->
     else:
         stored.lanes.pop(lane, None)
     await _store(session, stored)
+
+
+def lane_meaning(rules: Sequence[Rule]) -> str | None:
+    """What a lane means (ADR-109): the phase of its first rule that is on and has no condition (the whole lane), or ``None``.
+    A ``phase`` rule with a condition names the phase of some cards only; it never makes a lane a done lane."""
+    for rule in rules:
+        if rule.action == "phase" and rule.enabled and tree.group_is_empty(rule.when):
+            return str(rule.params["phase"])
+    return None
+
+
+async def lane_meanings(session: AsyncSession) -> dict[str, str]:
+    """The meaning of every lane that has one, by lane key (see :func:`lane_meaning`)."""
+    stored = await load_rules(session)
+    found = {lane: lane_meaning(rules) for lane, rules in stored.lanes.items()}
+    return {lane: meaning for lane, meaning in found.items() if meaning is not None}
 
 
 async def finished_lanes(session: AsyncSession) -> set[str]:
@@ -568,9 +624,14 @@ def marks_of(
     marks = CardMarks()
     seen: set[tuple[str, str]] = set()
     for rule in rules.for_card(lane):
-        if rule.action not in ("set_done", "label", "colour", "format") or not holds(rule, facts):
+        if rule.action not in ("set_done", "label", "colour", "format", "phase") or not holds(
+            rule, facts
+        ):
             continue
-        if rule.action == "set_done":
+        if rule.action == "phase":
+            if marks.phase is None:  # the first rule that holds names it
+                marks.phase = rule.params["phase"]
+        elif rule.action == "set_done":
             marks.done = True
         elif rule.action == "label":
             key = (rule.params["text"], rule.params["tone"])
@@ -582,7 +643,7 @@ def marks_of(
                 marks.colour = ColourMark(**rule.params)
         elif marks.format is None:  # the first rule that formats wins, like the first colour
             marks.format = FormatMark(**rule.params)
-    if not (marks.done or marks.labels or marks.colour or marks.format):
+    if not (marks.done or marks.phase or marks.labels or marks.colour or marks.format):
         return None
     return marks
 
@@ -604,6 +665,35 @@ async def marks_for(
         marks = marks_of(task.status, rules, facts[task.id], archived=task.archived_at is not None)
         if marks is not None:
             found[task.id] = marks
+    return found
+
+
+async def progress(session: AsyncSession, parent_ids: Sequence[str]) -> dict[str, tuple[int, int]]:
+    """Per parent that has children: ``(done, total)`` over its direct children (ADR-109). A child is done while its own marks say its phase is
+    ``done`` (it stands in a lane that means done); an archived child is never done (archiving says "not worked on any more", not "finished"), but
+    it counts in the total, so a parent with an archived child is never complete. Two queries per chunk and one grouped pass over the children."""
+    found: dict[str, tuple[int, int]] = {}
+    for chunk in _chunks(list(parent_ids)):
+        children = list(
+            await session.scalars(
+                select(Task).where(Task.parent_id.in_(chunk), Task.technical.is_(False))
+            )
+        )
+        if not children:
+            continue
+        marks = await marks_for(session, [c for c in children if c.archived_at is None])
+        totals: dict[str, int] = {}
+        done: dict[str, int] = {}
+        for child in children:
+            parent = child.parent_id or ""
+            totals[parent] = totals.get(parent, 0) + 1
+            if (
+                child.archived_at is None
+                and (mark := marks.get(child.id)) is not None
+                and mark.phase == "done"
+            ):
+                done[parent] = done.get(parent, 0) + 1
+        found.update({parent: (done.get(parent, 0), total) for parent, total in totals.items()})
     return found
 
 

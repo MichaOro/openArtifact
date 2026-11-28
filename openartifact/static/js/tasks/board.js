@@ -19,6 +19,8 @@ import { accordionRows, archivedCount, hasAccordion, isOpen, laneGrouped, listHe
 import { isScrollable } from "../components/copy-model.js";
 import { IconList } from "../components/icon-list.js";
 import { landingPosition, positionBetween as pinBetween } from "./pin-model.js";
+import { closeCheck, progressOf } from "./progress-model.js";
+import { setProgress } from "../components/progress.js";
 import { defineVariant } from "../components/icon-list-model.js";
 import { icon } from "../components/icons.js";
 import { language, plural, t, tn } from "../i18n.js";
@@ -352,6 +354,7 @@ export class Board {
     this.lanes = shown;
     this.#arrangeLanes();
     this.#sortChanged(); // a lane that was renamed or added is looked up by its name again
+    for (const [id, card] of this.cards) this.#renderProgress(card, this.tasks.get(id)); // the check mark follows what the lanes mean (ADR-109)
     this.#refresh(); // the rows name the lane of their card
   }
 
@@ -384,6 +387,7 @@ export class Board {
       title: nameEl.textContent.trim(),
       hue: section.dataset.laneHue,
       style: section.classList.contains("lane--finished") ? "finished" : "normal",
+      meaning: null, // what the lane means (ADR-109): the lanes of the server say it
     };
     lane.name = new InlineName(nameEl, {
       label: t("dialog.lane_name"),
@@ -394,9 +398,9 @@ export class Board {
     return lane;
   }
 
-  #applyLane(lane, { status, key, title, hue, style }) {
+  #applyLane(lane, { status, key, title, hue, style, meaning = null }) {
     const { section } = lane;
-    Object.assign(lane, { title, hue: String(hue), style });
+    Object.assign(lane, { title, hue: String(hue), style, meaning });
     section.classList.toggle("lane--finished", style === "finished");
     Object.assign(section.dataset, { lane: key, status, laneHue: String(hue) });
     section.setAttribute("aria-labelledby", `lane-${key}-title`);
@@ -410,6 +414,11 @@ export class Board {
     section.querySelector("[data-lane-grip]")?.setAttribute("aria-label", t("lane.move_title", { title }));
     section.querySelector("[data-lane-menu]").setAttribute("aria-label", t("tasks.board.options_lane_title", { title }));
     lane.list.setAttribute("aria-label", t("tasks.board.lane_artifacts", { title }));
+  }
+
+  /** The lanes with what each means (`meaning`: backlog, in_progress, done or null, ADR-109): `{status, title, meaning}` in board order. */
+  laneMeanings() {
+    return this.statuses.map((status) => ({ status, title: this.laneTitle(status), meaning: this.lanes.get(status)?.meaning ?? null }));
   }
 
   /** The lanes as choices for a rule: `{status, title}` in board order. */
@@ -616,10 +625,30 @@ export class Board {
     const locked = this.locked.has(taskId);
     card.classList.toggle("task-card--locked", locked);
     card.querySelector("[data-delete-task]").disabled = locked;
+    this.#renderProgress(card, this.tasks.get(taskId)); // the check mark cannot be used while a run works on the card
+  }
+
+  /** The progress of a parent (a bar and "3 of 5") and the check mark that moves it into a done lane (ADR-109); hidden for a card without children. */
+  #renderProgress(card, task) {
+    const row = card.querySelector("[data-progress]");
+    if (!row || !task) return;
+    const progress = progressOf(task);
+    row.hidden = !progress;
+    if (!progress) return;
+    const label = t("tasks.board.progress_label", { done: progress.done, total: progress.total });
+    setProgress(row.querySelector("[data-progress-bar]"), progress.done, progress.total, label);
+    row.querySelector("[data-progress-text]").textContent = t("tasks.board.progress", { done: progress.done, total: progress.total });
+    const check = closeCheck(task, this.laneMeanings(), { locked: this.locked.has(task.id) });
+    const button = row.querySelector("[data-done-task]");
+    button.hidden = !check.visible;
+    button.disabled = check.blocked !== null;
+    button.setAttribute("aria-label", t("tasks.board.mark_done_title", { title: task.title }));
+    button.title = check.blocked ? t("tasks.board.mark_done_blocked") : t("tasks.board.mark_done");
   }
 
   #renderContent(card, task) {
     this.#renderRun(card, task.id);
+    this.#renderProgress(card, task);
     card.querySelector(".task-card__title").textContent = task.title;
     this.#renderChips(card, task);
     applyMarks(card, task.marks);

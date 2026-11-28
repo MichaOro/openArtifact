@@ -48,6 +48,11 @@
             <p class="task-card__body"></p>
             <ul class="task-card__tags" hidden></ul>
             <ul class="task-card__labels" hidden></ul>
+            <div class="task-card__progress" data-progress hidden>
+                <progress class="progress" data-progress-bar max="1" value="0"></progress>
+                <span class="task-card__progress-text" data-progress-text></span>
+                <button type="button" class="icon-button icon-button--quiet icon-button--xs task-card__done" data-done-task hidden>{{ icon("check") }}</button>
+            </div>
             <p class="task-card__meta" hidden></p>
         </div>
         <button type="button" class="icon-button icon-button--quiet icon-button--xs task-card__pin" data-pin-task hidden

@@ -10,6 +10,7 @@ import { archiveTask, createTask, deleteTask, getPersonalSettings, getTask, list
 import { needsFullBody } from "./body-model.js";
 import { Board } from "./board.js";
 import { positionBetween as pinBetween } from "./pin-model.js";
+import { closeCheck } from "./progress-model.js";
 import { ArtifactDialog } from "./artifact-dialog.js";
 import { CardDragController } from "./dnd.js";
 import { ProcessingPanel } from "./processing.js";
@@ -552,11 +553,31 @@ board.element.addEventListener("click", (event) => {
   const task = board.taskOf(card);
   if (!task) return;
   if (event.target.closest("[data-pin-task]")) setPinned(task, false); // the small pin of a pinned card unpins it
+  else if (event.target.closest("[data-done-task]")) markDone(task, event.target.closest("[data-done-task]")); // the check mark of a parent whose children are all done (ADR-109)
   else if (event.target.closest("[data-delete-task]")) {
     if (!board.locked.has(task.id)) confirmDelete(task);
   }
   else showTask(task); // click anywhere else on the card opens it
 });
+
+/** The menu of the check mark when the board has several done lanes: which one the parent goes to. */
+const doneMenu = new ActionMenu();
+
+/** The check mark of a parent whose children are all done (ADR-109): one click moves it into the done lane (a small menu to choose when there are several).
+ * Nothing makes a parent done by itself; this is the user's click, and it is a move like any other (the rules of the lane apply). */
+function markDone(task, trigger) {
+  const check = closeCheck(task, board.laneMeanings(), { locked: board.locked.has(task.id) });
+  if (!check.visible || check.blocked) return;
+  const go = (status) => moveTaskTo(task, { status });
+  if (check.targets.length === 1) go(check.targets[0].status);
+  else doneMenu.toggle(trigger, check.targets.map((lane) => ({ label: lane.title, onSelect: () => go(lane.status) })), t("tasks.board.mark_done_menu"));
+}
+
+/** The progress of a parent follows its children: a child that arrived, moved or went is a reason to read its parent again (ADR-109). */
+function refreshParent(id) {
+  if (!id || !board.tasks.has(id)) return;
+  getTask(id).then((task) => board.upsert(task)).catch(() => {});
+}
 
 /** Keyboard reorder inside the lane: -1 = one place up, +1 = one place down. A card the board search hides is not a place: the card passes the next
  * VISIBLE one, and its position is taken between the neighbours in the whole lane so the order stays right for the hidden ones. */
@@ -642,7 +663,9 @@ connectEvents({
     } else if (type === "task.deleted") {
       if (artifactDialog.readOnly && artifactDialog.editing?.id === data.id) artifactDialog.modal.close();
       if (!board.tasks.has(data.id)) board.load(); // an archived card is gone: the count of archived cards of its parent changes
+      const parent = board.tasks.get(data.id)?.parent_id;
       board.remove(data.id);
+      refreshParent(parent);
       processing.remove(data.id);
     }
     else if (type === "board.lanes") showLanes(data.lanes);
@@ -672,6 +695,7 @@ connectEvents({
     else {
       if (artifactDialog.readOnly && artifactDialog.editing?.id === data.id) artifactDialog.modal.close(); // it left the archive (here or elsewhere)
       board.upsert(data); // task.created / task.updated / task.moved
+      refreshParent(data.parent_id);
       artifactDialog.refreshView(data);
       if (artifactDialog.mode === "view" && artifactDialog.editing?.id === data.id) fieldRail.show(data);
     }

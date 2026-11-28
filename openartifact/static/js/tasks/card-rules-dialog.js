@@ -14,7 +14,7 @@ import { addBackButton } from "../components/header-tools.js";
 import * as listModel from "../components/rule-list-model.js";
 import * as model from "../components/rule-model.js";
 import { request } from "../http.js";
-import { buildSchema } from "./card-rules-schema.js";
+import { buildSchema, problemOf, setChoices } from "./card-rules-schema.js";
 import { hasBadColour, marksOfRule } from "./card-marks.js";
 import { sampleCard } from "./card-sample.js";
 import { StatesPane } from "./states-pane.js";
@@ -162,6 +162,7 @@ export class CardRulesDialog extends ActionDialog {
     if (fromServer) this.labelsPane.load(labels);
     const field = this.schema?.fields.find((f) => f.key === "label");
     if (field) field.options = labelOptions(labels);
+    if (this.schema) setChoices(this.schema, { states: this.states, labels }); // the labels a lane rule puts on a card
   }
 
   /** The state's values or title changed (here, or in the answer of the first load): the tab and the choices of the rule builder follow. */
@@ -175,6 +176,7 @@ export class CardRulesDialog extends ActionDialog {
       field.label = this.stateTab.textContent;
       field.options = states.states.map((s) => ({ value: s.id, label: s.name }));
     }
+    if (this.schema) setChoices(this.schema, { states, labels: this.labels }); // the state a lane rule gives a card
   }
 
   #mount() {
@@ -349,11 +351,13 @@ export class CardRulesDialog extends ActionDialog {
     const unnamed = this.list.rules.some((r) => !r.removed && r.conditional && !r.when.items.length);
     // a colour of one's own that is no colour: the field says how it is written, Save waits for it
     const badColour = rules.some((r) => r.enabled && hasBadColour(r));
-    this.submitButton.disabled = !complete || open || unnamed || badColour;
+    // a rule that sets a state or puts labels on cards names ones that are there (the server refuses the others)
+    const problem = rules.map((r) => problemOf(this.schema, r)).find(Boolean) ?? null;
+    this.submitButton.disabled = !complete || open || unnamed || badColour || Boolean(problem);
     this.confirmed = false;
     this.warning.hidden = true;
     this.label.textContent = t("common.save");
-    this.setError(!complete ? t("cards_rules.complete_every_condition") : open ? t("cards_rules.delete_needs_condition") : unnamed ? t("cards_rules.only_when_needs_condition") : badColour ? t("cards_rules.hex_invalid") : "");
+    this.setError(!complete ? t("cards_rules.complete_every_condition") : open ? t("cards_rules.delete_needs_condition") : unnamed ? t("cards_rules.only_when_needs_condition") : badColour ? t("cards_rules.hex_invalid") : (problem ?? ""));
   }
 
   async #save() {
