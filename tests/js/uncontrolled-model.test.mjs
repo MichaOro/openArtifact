@@ -59,3 +59,11 @@ test("Open goes to the flow page with the from convention; the overview link car
   assert.equal(m.mayShow("/"), true);
   assert.equal(m.mayShow("/executions"), true);
 });
+
+test("the window is ready for a deliberate action only some moments after it appeared (a click or key meant for the page behind it is ignored)", () => {
+  assert.equal(m.isArmed(null, 1000), false, "closed: never ready");
+  assert.equal(m.isArmed(1000, 1000), false, "the moment it appears");
+  assert.equal(m.isArmed(1000, 1000 + m.ARM_MS - 1), false);
+  assert.equal(m.isArmed(1000, 1000 + m.ARM_MS), true);
+  assert.equal(m.isArmed(1000, 1500, 400), true, "the delay can be given");
+});

@@ -62,3 +62,10 @@ export const overviewUrl = () => "/executions?ended=system";
 
 /** Which page may show the overlay: not the sign-in page (the browser API answers 401 there anyway). */
 export const mayShow = (pathname) => !pathname.startsWith("/login");
+
+/** How long after the window appeared a click or a key on a row or on the footer buttons is ignored (ms): the window can pop up under the pointer
+ * or while the owner is typing, and such a click or key was not meant for it (ADR-106 addendum 2). */
+export const ARM_MS = 600;
+
+/** Whether the window is ready for a deliberate action: it was shown at least `delay` ms ago (`shownAt`: a timestamp in ms, or null while closed). */
+export const isArmed = (shownAt, now, delay = ARM_MS) => shownAt !== null && shownAt !== undefined && now - shownAt >= delay;

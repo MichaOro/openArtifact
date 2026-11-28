@@ -4,8 +4,13 @@
  * title of the card, a chip for the kind of run, the pipeline, the reason and the times. A click on a row opens the execution's flow page; the menu of a row
  * offers Open, Rerun (the shared flow tasks/rerun.js with its confirmation when the version differs) and Acknowledge; the footer has Acknowledge all and
  * "Show in the overview" (the Executions page with the filter). Open and "Show in the overview" count as seen: they acknowledge first (the user has to be
- * able to reach the page, the window would come back on it otherwise). An acknowledged one is stored on the server and never comes back, in any browser. Escape
- * closes the window without acknowledging: it shows again at the next load. The window closes by itself when nothing unseen is left.
+ * able to reach the page, the window would come back on it otherwise). An acknowledged one is stored on the server and never comes back, in any browser.
+ * The window closes by itself when nothing unseen is left (that is not an acknowledgement).
+ * Acknowledging means "the owner saw it" and happens only through the window's defined controls (ADR-106 addendum 2): "Acknowledge all", "Show in the
+ * overview", a click (or Enter/Space on the focused row) on ONE row, the entries of a row's menu, and the close button (X) or Escape, which acknowledge all
+ * that are listed. A click on the title, the texts, the empty footer, the backdrop (it does nothing: the window stays), the menu trigger, a reload do not. The
+ * focus lands on the heading (not on a row), and for the first moments after it appears the window ignores a click or key on a row and on the footer
+ * buttons: it can pop up under the pointer or while the owner types.
  * One per page (a module-level guard). The decisions are in uncontrolled-model.js. */
 import { rerunExecutions } from "../tasks/rerun.js";
 import { resultMessage } from "../tasks/rerun-model.js";
@@ -17,7 +22,7 @@ import { ConfirmDialog } from "./confirm-dialog.js";
 import { longRow } from "./long-row.js";
 import { chip, make } from "./management-page.js";
 import { Modal } from "./modal.js";
-import { flowUrl, mayShow, overviewUrl, rowOf, shouldBeOpen, unseenOf, without } from "./uncontrolled-model.js";
+import { ARM_MS, flowUrl, isArmed, mayShow, overviewUrl, rowOf, shouldBeOpen, unseenOf, without } from "./uncontrolled-model.js";
 
 const LIST = "/api/executions?end_cause=any&acknowledged=false&limit=200";
 let made = false;
@@ -29,14 +34,67 @@ export class UncontrolledOverlay {
     this.confirm = confirm;
     this.executions = [];
     this.busy = false;
+    this.shownAt = null;
+    this.timer = null;
     const root = modal.dialog;
     this.title = root.querySelector(".modal__title");
+    // the focus lands on the heading, never on something that acknowledges when it is activated (the shared Modal focuses [data-autofocus])
+    this.title.tabIndex = -1;
+    this.title.setAttribute("data-autofocus", "");
+    root.addEventListener("close", () => this.#disarm());
+    // The close button and Escape mean "I do not want to see this any more": they acknowledge all that are listed. The backdrop is not a close control:
+    // a click on it does nothing (the capture listener keeps the shared Modal from closing). Escape inside an open row menu only closes that menu.
+    this.source = null;
+    const mark = () => {
+      this.source = "close";
+      window.setTimeout(() => (this.source = null), 0);
+    };
+    document.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key === "Escape" && this.modal.isOpen && !event.target.closest?.(".menu")) mark();
+      },
+      true,
+    );
+    for (const button of root.querySelectorAll("[data-modal-close]")) button.addEventListener("click", mark, true);
+    root.addEventListener(
+      "click",
+      (event) => {
+        if (event.target === root) event.stopImmediatePropagation();
+      },
+      true,
+    );
+    modal.canClose = () => {
+      if (this.source === "close") this.#acknowledge(null);
+      return true;
+    };
     this.list = root.querySelector("[data-uncontrolled-list]");
     this.error = root.querySelector("[data-uncontrolled-error]");
     this.ackAll = root.querySelector("[data-uncontrolled-ack-all]");
     this.overview = root.querySelector("[data-uncontrolled-overview]");
-    this.ackAll.addEventListener("click", () => this.#acknowledge(null));
-    this.overview.addEventListener("click", () => this.#go(overviewUrl(), null));
+    this.ackAll.addEventListener("click", () => this.#ready() && this.#acknowledge(null));
+    this.overview.addEventListener("click", () => this.#ready() && this.#go(overviewUrl(), null));
+  }
+
+  /** Ready for a deliberate action: shown long enough ago (see ARM_MS). */
+  #ready() {
+    return isArmed(this.shownAt, performance.now());
+  }
+
+  #arm() {
+    this.shownAt = performance.now();
+    const dialog = this.modal.dialog;
+    delete dialog.dataset.armed;
+    window.clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => {
+      if (this.modal.isOpen) dialog.dataset.armed = "true";
+    }, ARM_MS);
+  }
+
+  #disarm() {
+    this.shownAt = null;
+    window.clearTimeout(this.timer);
+    delete this.modal.dialog.dataset.armed;
   }
 
   /** Read the list from the server and open or close the window by what is unseen. */
@@ -68,7 +126,10 @@ export class UncontrolledOverlay {
     this.title.textContent = t("uncontrolled.title", { count: this.executions.length });
     this.list.replaceChildren(...this.executions.map((execution) => this.#row(execution)));
     this.ackAll.disabled = this.busy;
-    if (!this.modal.isOpen) this.modal.open();
+    if (!this.modal.isOpen) {
+      this.#arm();
+      this.modal.open();
+    }
   }
 
   #row(execution) {
@@ -88,7 +149,7 @@ export class UncontrolledOverlay {
       label: t("uncontrolled.row_label", { name: row.name, title: row.title }),
       bordered: true,
       data: { uncontrolled: execution.id, cause: row.cause },
-      onOpen: () => this.#go(flowUrl(execution), [execution.id]),
+      onOpen: () => this.#ready() && this.#go(flowUrl(execution), [execution.id]),
       actions: [
         { label: t("uncontrolled.open"), icon: "list", onSelect: () => this.#go(flowUrl(execution), [execution.id]) },
         { label: t("uncontrolled.rerun"), icon: "rerun", onSelect: () => this.#rerun(execution) },
