@@ -152,13 +152,18 @@ def test_a_secret_reference_in_the_text_is_refused_when_the_node_is_saved(
     assert "secret" in refused.text.lower()
 
 
-def test_the_node_is_described_for_the_editor_without_a_target_artifact_setting(
+def test_the_node_is_described_for_the_editor_and_only_update_and_archive_name_another_card(
     client: TestClient,
 ) -> None:
+    # Owner's decision on card #183 (ADR-110): Update and Archive may reach another card; comments stay those of the run's own card
+    # (before ADR-110 the node had no target setting at all).
     described = {t["kind"]: t for t in client.get("/api/node-types").json()}["artifact"]
     assert described["label"] == "Artifact"
-    keys = [s["key"] for s in described["settings"]]
-    assert keys[:2] == ["operation", "limit"] and not {"artifact", "task", "task_id"} & set(keys)
+    settings = {s["key"]: s for s in described["settings"]}
+    assert list(settings)[:2] == ["resource", "operation"]
+    assert not {"artifact", "task", "task_id"} & set(settings)
+    assert settings["target"]["shown_when"]["values"] == ["Update artifact", "Archive artifact"]
+    assert settings["limit"]["shown_when"]["values"] == ["Get comments"]
 
 
 def test_a_later_node_reads_the_output_and_the_data_of_an_artifact_node_in_a_real_run(

@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from openartifact.graph import context_sources, field_schema
+from openartifact.graph import artifact_changes, context_sources, field_schema
 from openartifact.graph.manifest import (
     NODES_DIR,
     PortSpec,
@@ -265,6 +265,8 @@ class Setting:
             }
         if self.type == "sources":
             data.update(context_sources.describe())
+        if self.type == "changes":
+            data.update(artifact_changes.describe())
         if self.type == "fields":
             data.update(field_schema.describe(self.field_extra))
         if self.type == "mapping":
@@ -342,6 +344,13 @@ class Setting:
                 return context_sources.normalise(value)
             except ValueError as error:
                 raise SettingError(str(error)) from error
+        if self.type == "changes":
+            try:
+                changes = artifact_changes.normalise(value)
+            except ValueError as error:
+                raise SettingError(str(error)) from error
+            refuse_token(self.label, *artifact_changes.texts_of(changes))
+            return changes
         if self.type == "fields":
             try:
                 fields = field_schema.normalise(

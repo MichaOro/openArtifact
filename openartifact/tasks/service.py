@@ -1761,6 +1761,10 @@ class ArtifactService:
             return True
         raise ArtifactError(409, "The artifact is being processed")
 
+    def deferred_end(self, task_id: str) -> str | None:
+        """``"archive"`` or ``"delete"`` when the run that works on the card asked for it at its end (ADR-110), else ``None``."""
+        return self._engine.deferred(task_id)
+
     def _forbid_deleted(self, task: Task) -> None:
         """409 when the run of the card asked to delete it at its end (ADR-110)."""
         if self._engine.deferred(task.id) == "delete":

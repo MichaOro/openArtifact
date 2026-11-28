@@ -71,6 +71,7 @@ from openartifact.guards.service import GuardService
 from openartifact.logging_config import configure_logging
 from openartifact.oidc import Oidc
 from openartifact.security import AccessGate, TokenProtected, require_api_token
+from openartifact.tasks.node_gateway import NodeArtifacts
 from openartifact.tasks.service import ArtifactService
 from openartifact.version import __version__
 from openartifact.web.navigation import build_registry
@@ -229,6 +230,10 @@ def _create_app(settings: Settings) -> FastAPI:
                 channel="run",
                 run=run,
                 agent=agent,
+            ),
+            # what the Artifact node does to artifacts (ADR-110), through the same service as the API and MCP
+            artifacts=lambda: NodeArtifacts(
+                app.state.artifacts, app.state.artifact_fields, settings.public_url
             ),
         ),
         history_default_keep=settings.execution_history_default_keep,

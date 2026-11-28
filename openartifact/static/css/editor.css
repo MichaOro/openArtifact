@@ -577,6 +577,11 @@
 .ge-source__names { flex: 1 1 auto; min-height: 0; height: 4.5rem; resize: vertical; }
 .ge-source__bin { flex: 0 0 auto; order: 2; }
 .ge-sources__add { align-self: flex-start; width: auto; min-width: 12rem; }
+/* The changes of the Artifact node (ChangesControl, ADR-110): the same rows; the value (and the field name of Set field) takes the width */
+.ge-change__suggested { display: flex; flex: 1 1 auto; min-width: 0; }
+.ge-change__suggested > .field__control, .ge-change__value > .ge-change__input { flex: 1 1 auto; width: auto; min-width: 0; }
+.ge-change__value > .ge-change__suggested:first-child:not(:last-child) { flex: 0 1 9rem; }
+.ge-change__body { flex: 1 1 auto; min-height: 0; height: 4.5rem; resize: vertical; }
 
 /* The Dry run tab of the Trigger window (editor/dry-run-panel.js, ADR-086) */
 .ge-dry-tabs { padding: 0; margin-bottom: var(--space-3); }
