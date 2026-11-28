@@ -2007,7 +2007,7 @@
  "cards_rules.param.hex": "Colour (hex)",
  "cards_rules.param.hex_hint": "Write it as #RGB or #RRGGBB, for example #2E7D32.",
  "cards_rules.format.title": "Title",
- "cards_rules.format.body": "Text",
+ "cards_rules.format.body": "Body",
  "cards_rules.format.colour": "Text colour",
  "cards_rules.format.unchanged": "Unchanged",
  "cards_rules.format.bold": "Bold",

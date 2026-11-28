@@ -2829,7 +2829,7 @@
  "cards_rules.param.hex": "Farbe (Hex)",
  "cards_rules.param.hex_hint": "Als #RGB oder #RRGGBB schreiben, zum Beispiel #2E7D32.",
  "cards_rules.format.title": "Titel",
- "cards_rules.format.body": "Text",
+ "cards_rules.format.body": "Body",
  "cards_rules.format.colour": "Textfarbe",
  "cards_rules.format.unchanged": "Unverändert",
  "cards_rules.format.bold": "Fett",

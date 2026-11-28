@@ -129,34 +129,48 @@ export class RuleEditor {
           wrap.append(field.element);
           return wrap;
         }
-        const label = make("label", "rs-rule__label", def.label);
-        label.htmlFor = id;
-        let control;
         if (def.kind === "text") {
-          control = Object.assign(make("input", "field__control rb-text"), { type: "text", maxLength: def.max ?? 24, value: current[def.key] ?? "", autocomplete: "off" });
+          const label = make("label", "rs-rule__label", def.label);
+          label.htmlFor = id;
+          const control = Object.assign(make("input", "field__control rb-text"), { type: "text", maxLength: def.max ?? 24, value: current[def.key] ?? "", autocomplete: "off" });
           control.addEventListener("input", () => say(def.key, control.value));
-        } else {
-          control = make("select", "field__control rb-select");
-          for (const option of def.options) control.append(new Option(option.label, option.value));
-          control.value = current[def.key] ?? def.options[0].value;
-          control.addEventListener("change", () => {
-            if (def.startColour) {
-              // choosing the custom tone starts with a colour to change; leaving it drops the colour
-              const custom = control.value === def.startColour.when;
-              const hex = custom ? current[def.startColour.key] || def.startColour.value : undefined;
-              current = { ...current };
-              if (hex) current[def.startColour.key] = hex;
-              else delete current[def.startColour.key];
-              fields.get(def.startColour.key)?.setValue(hex ?? "");
-            }
-            say(def.key, control.value);
-          });
+          control.id = id;
+          wrap.append(label, control);
+          return wrap;
         }
-        control.id = id;
-        wrap.append(label, control);
-        return wrap;
+        const row = this.#choiceRow(def.label, def.options, current[def.key] ?? def.options[0].value);
+        row.control.addEventListener("change", () => {
+          if (def.startColour) {
+            // choosing the custom tone starts with a colour to change; leaving it drops the colour
+            const custom = row.control.value === def.startColour.when;
+            const hex = custom ? current[def.startColour.key] || def.startColour.value : undefined;
+            current = { ...current };
+            if (hex) current[def.startColour.key] = hex;
+            else delete current[def.startColour.key];
+            fields.get(def.startColour.key)?.setValue(hex ?? "");
+          }
+          say(def.key, row.control.value);
+        });
+        wraps.set(def.key, row.wrap);
+        row.wrap.hidden = !this.#shows(def, current);
+        return row.wrap;
       }),
     );
+  }
+
+  /** A setting that is a choice: the label above the select, in the one row of the dialog's settings (`.rs-rule__param`: the same spacing and
+   * width for every choice of every action, the colouring's tone and mode as well as the colour of a piece of text in the Format action). */
+  #choiceRow(labelText, options, value) {
+    const id = `rs-param-${Math.random().toString(36).slice(2, 7)}`;
+    const wrap = make("div", "rs-rule__param");
+    const label = make("label", "rs-rule__label", labelText);
+    label.htmlFor = id;
+    const control = make("select", "field__control rb-select");
+    control.id = id;
+    for (const option of options) control.append(new Option(option.label, option.value));
+    control.value = value;
+    wrap.append(label, control);
+    return { wrap, control };
   }
 
   #shows(def, current) {
@@ -168,29 +182,31 @@ export class RuleEditor {
     return new ColourField({
       value,
       label: def.label,
+      labelClass: "rs-rule__label", // the label look of this dialog's settings
       hint: def.hint ?? "",
       onChange,
       against: def.checkContrast ? () => surfaceColour(this.root) : null,
     });
   }
 
-  /** The format of the title or the body: a colour (unchanged, a tone or one's own) and the effects, as `{tone?, hex?, bold?, …}` (what is off is left out). */
+  /** The format of the title or the body: a section of the form view (`.fv-section` with its legend; the two sections stand one under the other) with
+   * the colour (unchanged, a tone or one's own: the same choice row and the same colour field as the colouring action) and the four effects (the
+   * shared Checkbox in a row of the dialog's settings), as `{tone?, hex?, bold?, …}` (what is off is left out). */
   #formatPart(def, value, onPart) {
     let part = { ...value };
     const send = () => onPart({ ...part });
-    const group = make("fieldset", "fmt__part");
+    const group = make("fieldset", "fv-section");
     group.dataset.formatPart = def.key;
-    group.append(make("legend", "fmt__title", def.label));
-    const label = make("label", "rs-rule__label", def.colourLabel);
-    const select = make("select", "field__control rb-select");
-    for (const option of def.colours) select.append(new Option(option.label, option.value));
-    select.value = part.tone ?? "";
-    label.append(select);
+    group.append(make("legend", "fv-section__title", def.label));
+    const row = this.#choiceRow(def.colourLabel, def.colours, part.tone ?? "");
+    const select = row.control;
     const own = this.#colourField({ label: def.hexLabel, hint: def.hint, checkContrast: true }, part.hex ?? "", (text) => {
       part = { ...part, hex: text };
       send();
     });
-    own.element.hidden = part.tone !== "custom";
+    const ownRow = make("div", "rs-rule__param");
+    ownRow.append(own.element);
+    ownRow.hidden = part.tone !== "custom";
     select.addEventListener("change", () => {
       const { tone, hex, ...rest } = part;
       part = select.value ? { ...rest, tone: select.value } : rest;
@@ -198,10 +214,10 @@ export class RuleEditor {
         part.hex = hex || "#2E7D32";
         own.setValue(part.hex);
       }
-      own.element.hidden = select.value !== "custom";
+      ownRow.hidden = select.value !== "custom";
       send();
     });
-    const effects = make("div", "fmt__effects");
+    const effects = make("div", "rs-rule__params rs-rule__params--group");
     for (const effect of def.effects) {
       const box = new Checkbox({
         label: effect.label,
@@ -216,7 +232,7 @@ export class RuleEditor {
       box.input.dataset.effect = effect.key;
       effects.append(box.element);
     }
-    group.append(label, own.element, effects);
+    group.append(row.wrap, ownRow, effects);
     return group;
   }
 }
