@@ -85,6 +85,7 @@ def test_the_shipped_sidebar_and_rail() -> None:
         "lane",
         "state",
         "parent",
+        "labels",
         "div-fields",
         "pipeline",
         "stage",
