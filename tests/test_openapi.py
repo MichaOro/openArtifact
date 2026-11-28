@@ -75,6 +75,7 @@ GET /api/artifact-fields -> ArtifactFieldsRead
 GET /api/board/labels -> LabelsRead
 GET /api/board/rules -> RulesAnswer
 GET /api/board/rules/deletions -> DeletionRead[]
+GET /api/board/sort -> SortRead
 GET /api/board/states -> StatesRead
 GET /api/credentials -> CredentialRead[]
 GET /api/credentials/types -> inline {'items': {'additionalProperties': True, 'type': 'object'}, 'type': 'array', 'title': 'Response Credential Types Api Credentials Types Get'}
@@ -171,6 +172,7 @@ GET /api/v1/settings/retention -> RulesRead
 GET /api/v1/settings/run-limits -> RunLimitsRead
 GET /api/v1/settings/stop -> StopState
 GET /api/v1/settings/storage -> StorageStatusRead
+GET /api/v1/sort -> SortRead
 GET /api/v1/states -> StatesRead
 GET /api/v1/ui-layouts/{kind}/{name} -> LayoutRead
 GET /api/v1/ui-layouts/{kind}/{name}/export -> -
@@ -299,6 +301,7 @@ PUT /api/agents/{ref}/draft -> AgentDetail
 PUT /api/artifact-fields -> ArtifactFieldsRead
 PUT /api/board/labels/{label} -> LabelsRead
 PUT /api/board/rules -> RulesAnswer
+PUT /api/board/sort -> SortRead
 PUT /api/board/states/title -> StatesRead
 PUT /api/board/states/{state} -> StatesRead
 PUT /api/credentials/{ref}/enabled -> CredentialRead
@@ -323,6 +326,7 @@ PUT /api/v1/settings/personal -> PersonalSettingsRead
 PUT /api/v1/settings/retention -> RulesSaved
 PUT /api/v1/settings/run-limits -> RunLimitsRead
 PUT /api/v1/settings/stop -> StopState
+PUT /api/v1/sort -> SortRead
 PUT /api/v1/states/title -> StatesRead
 PUT /api/v1/states/{state} -> StatesRead
 PUT /api/v1/ui-layouts/{kind}/{name} -> LayoutRead

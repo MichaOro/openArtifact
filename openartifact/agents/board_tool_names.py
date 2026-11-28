@@ -11,6 +11,7 @@ READ_TOOLS = (
     "list_pipelines",
     "list_lanes",
     "list_states",
+    "get_sort_rules",
     "list_labels",
     "list_artifact_fields",
     "list_artifacts",

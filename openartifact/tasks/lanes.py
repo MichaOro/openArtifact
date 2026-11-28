@@ -70,6 +70,11 @@ async def _rows(session: AsyncSession) -> list[Lane]:
     return list((await session.scalars(select(Lane).order_by(Lane.position, Lane.key))).all())
 
 
+async def lane_rows(session: AsyncSession) -> list[Lane]:
+    """The lane rows in board order (the sort rules key on a lane's uuid, ADR-107)."""
+    return await _rows(session)
+
+
 async def effective_lanes(session: AsyncSession) -> list[LaneRead]:
     """The lanes in board order with their artifact counts."""
     rows = await _rows(session)

@@ -286,6 +286,22 @@ def _chunks(ids: Sequence[str]) -> Iterable[Sequence[str]]:
         yield ids[start : start + _CHUNK]
 
 
+async def lane_since(session: AsyncSession, tasks: Sequence[Task]) -> dict[str, datetime]:
+    """When each card entered its lane (its last move, or its creation, or the moment it was taken out of the archive): the value of *Time in the
+    lane* as a moment, which the sort criterion of that name reads (ADR-107). One grouped query per chunk, however many cards there are."""
+    ids = [t.id for t in tasks]
+    entered: dict[str, datetime] = {}
+    for chunk in _chunks(ids):
+        rows = await session.execute(
+            select(TaskActivity.task_id, func.max(TaskActivity.created_at))
+            .where(TaskActivity.task_id.in_(chunk), TaskActivity.kind.in_(ENTERED_LANE))
+            .group_by(TaskActivity.task_id)
+        )
+        for task_id, moment in rows:
+            entered[task_id] = _aware(moment)
+    return {t.id: max(entered.get(t.id, _aware(t.created_at)), _aware(t.created_at)) for t in tasks}
+
+
 def _as_text(value: Any) -> str | None:
     if value is None:
         return None
