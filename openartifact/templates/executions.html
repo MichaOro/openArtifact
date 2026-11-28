@@ -62,6 +62,13 @@
                     </div>
                 </fieldset>
                     <fieldset class="ex-group">
+                    <legend class="ex-group__legend">{{ t('executions.ended') }}</legend>
+                    <div class="ex-group__items">
+                        <label class="ex-toggle history-chip"><input type="checkbox" class="ex-toggle__input" name="ended" value="system"><span class="ex-toggle__tick" aria-hidden="true">{{ icon("check") }}</span><span>{{ t('executions.ended_by_the_system') }}</span></label>
+                        <label class="ex-toggle history-chip"><input type="checkbox" class="ex-toggle__input" name="unseen" value="1"><span class="ex-toggle__tick" aria-hidden="true">{{ icon("check") }}</span><span>{{ t('executions.not_acknowledged') }}</span></label>
+                    </div>
+                </fieldset>
+                <fieldset class="ex-group">
                     <legend class="ex-group__legend">{{ t('executions.started') }}</legend>
                     <div class="ex-group__items">
                         {% for value, label in [("1h", t('executions.last_hour')), ("24h", t('executions.24_hours')), ("7d", t('executions.7_days')), ("all", t('common.all'))] %}

@@ -33,7 +33,11 @@ from openartifact.api.lanes import (
     UPDATE_DESCRIPTION,
 )
 from openartifact.api.observe import build_observe_router
-from openartifact.api.schemas import PipelineChainRead
+from openartifact.api.schemas import (
+    ExecutionsAcknowledge,
+    ExecutionsAcknowledged,
+    PipelineChainRead,
+)
 from openartifact.api.secrets import StoreDep
 from openartifact.api.states import build_states_router
 from openartifact.artifact_fields.schemas import ArtifactFieldsRead, ArtifactFieldsWrite
@@ -383,6 +387,8 @@ async def list_all_executions(
     until: str | None = None,
     dry_run: str | None = None,
     observed: str | None = None,
+    end_cause: str | None = None,
+    acknowledged: str | None = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     cursor: str | None = None,
 ) -> ExecutionsPage:
@@ -395,8 +401,39 @@ async def list_all_executions(
         until=until,
         dry_run=dry_run,
         observed=observed,
+        end_cause=end_cause,
+        acknowledged=acknowledged,
         limit=limit,
         cursor=cursor,
+    )
+
+
+@router.post(
+    "/executions/acknowledge",
+    response_model=ExecutionsAcknowledged,
+    summary="Acknowledge executions the system ended without a stop by the owner",
+    responses=errors(422, write=True, body=True),
+)
+async def acknowledge_executions(
+    payload: ExecutionsAcknowledge, service: ServiceDep
+) -> ExecutionsAcknowledged:
+    """Mark executions that the SYSTEM ended without a stop by a user, the API or MCP (``end_cause``, ADR-105) as seen: the ones in
+    ``ids``, or ``all`` that were not acknowledged yet. Asking twice is harmless."""
+    return ExecutionsAcknowledged(
+        acknowledged=await service.acknowledge_executions(payload.ids, "api")
+    )
+
+
+@router.post(
+    "/executions/{execution_id}/acknowledge",
+    response_model=ExecutionsAcknowledged,
+    summary="Acknowledge one execution the system ended",
+    responses=errors(404, 409, 422, write=True),
+)
+async def acknowledge_execution(execution_id: str, service: ServiceDep) -> ExecutionsAcknowledged:
+    """Acknowledge one execution (ADR-105). 404 when it does not exist, 409 ``not_uncontrolled`` when the system did not end it."""
+    return ExecutionsAcknowledged(
+        acknowledged=await service.acknowledge_execution(execution_id, "api")
     )
 
 

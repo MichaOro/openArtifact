@@ -1948,5 +1948,20 @@
  "tasks.answer.submit": "Answer and continue",
  "tasks.answer.choose_target": "Choose a pipeline, a stage and an action first.",
  "tasks.answer.pipelines_could_not_be_loaded": "The pipelines could not be loaded.",
- "dialog.answer_question": "Answer a question"
+ "dialog.answer_question": "Answer a question",
+ "uncontrolled.title": "Executions the system ended ({count})",
+ "uncontrolled.intro": "The system ended these executions, not you, the API or MCP: the application was restarted while they ran, or an internal error ended them. Open one, run it again, or acknowledge it. An acknowledged one is not shown again.",
+ "uncontrolled.kind_real": "Real run",
+ "uncontrolled.kind_dry": "Dry run",
+ "uncontrolled.kind_observed": "Observed",
+ "uncontrolled.row_label": "Execution {name} of {title}",
+ "uncontrolled.open": "Open",
+ "uncontrolled.rerun": "Rerun",
+ "uncontrolled.acknowledge": "Acknowledge",
+ "uncontrolled.actions_of": "Actions of execution {name}",
+ "uncontrolled.show_in_overview": "Show in the overview",
+ "uncontrolled.acknowledge_all": "Acknowledge all",
+ "executions.ended": "Ended",
+ "executions.ended_by_the_system": "Ended by the system",
+ "executions.not_acknowledged": "Not acknowledged"
 }

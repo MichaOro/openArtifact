@@ -2,6 +2,7 @@
  * their ARIA in sync. */
 import { ActionMenu } from "./components/action-menu.js";
 import "./components/stop-banner.js"; // the banner while STOP is on (ADR-076), on every page
+import "./components/uncontrolled-overlay.js"; // the overlay for executions the system ended (ADR-105), on every page
 import { chooseLanguage, language, languages, t } from "./i18n.js";
 import { KEYS, readJson } from "./storage.js";
 

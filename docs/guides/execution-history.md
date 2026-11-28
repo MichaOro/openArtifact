@@ -87,6 +87,16 @@ button or Escape return to the list. The bin takes a rule out until you save (*U
 "name": "Old ones" | null, "enabled": true}`; `name` is at most 80 characters, and a rule without `name` and `enabled`
 (one stored by an earlier version) is unnamed and on.
 
+## Executions the system ended
+
+An execution that a stop by a user, the API or MCP did not end and that did not end with the pipeline's own result is **ended by the system**: the application
+was restarted while it ran (`end_cause` `restart`), no run pointed to it any more (`lost`) or an unexpected internal error ended it (`crash`). The history keeps the
+note (*Interrupted by restart*) and says it in `end_cause`; see [ADR-105](../architecture/adr/105-uncontrolled-endings.md) for the table of what counts and what does not.
+
+On every page an **overlay** lists the ones nobody has acknowledged yet, at a load and live: *Open* (the flow page), *Rerun* (the shared rerun, which asks only when the version
+differs; a started rerun counts as seen), *Acknowledge*, *Acknowledge all* and *Show in the overview*. An acknowledged one is stored on the server and never comes back, in any browser;
+Escape closes the overlay without acknowledging. The Executions page filters them with *Ended by the system* and *Not acknowledged* (`?ended=system&unseen=1`).
+
 ## Live updates
 
 Changes arrive through the page's one event stream (`GET /api/events`) as
@@ -95,6 +105,8 @@ Changes arrive through the page's one event stream (`GET /api/events`) as
 |-------|---------|
 | `execution.updated` | `{task_id, execution}`: the execution's summary after it was opened, advanced or closed |
 | `execution.deleted` | `{task_id, id}`: after retention, a delete or a clear |
+| `executions.uncontrolled` | `{ids}`: the system ended executions nobody stopped |
+| `executions.acknowledged` | `{ids}`: executions were acknowledged |
 
 They are published after the database commit. The stream does not replay: a browser that was disconnected
 loads the current state again when it reconnects. The step list of a running execution follows the run's

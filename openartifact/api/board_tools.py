@@ -494,6 +494,31 @@ class BoardTools:
         )
         return (await guarded(page)).model_dump(mode="json")
 
+    async def list_uncontrolled_executions(self, limit: int = DEFAULT_LIMIT) -> dict[str, Any]:
+        """The executions the SYSTEM ended without a stop by a user, the API or MCP and that nobody has acknowledged yet (ADR-105): the
+        application was restarted while they ran (``end_cause`` ``restart``), no run pointed to them any more (``lost``) or an unexpected
+        internal error ended them (``crash``). Newest first; each has its artifact number and title, the pipeline, ``note`` (the reason),
+        ``dry_run`` and ``observed``. Look at them with ``get_execution``, start one again with ``rerun_execution`` and mark them seen with
+        ``acknowledge_executions``. ``limit`` is 1 to 200 (default 50)."""
+        if not 1 <= limit <= MAX_LIMIT:
+            raise McpError(f"limit must be between 1 and {MAX_LIMIT}")
+        page = self._service.all_executions(end_cause="any", acknowledged="false", limit=limit)
+        return (await guarded(page)).model_dump(mode="json")
+
+    async def acknowledge_executions(
+        self, executions: list[str] | None = None, all: bool = False
+    ) -> dict[str, Any]:
+        """Mark executions the system ended without a stop by the owner (see ``list_uncontrolled_executions``) as seen: name them by id in
+        ``executions`` (1 to 500), or pass ``all`` as true for every one not acknowledged yet. The overlay of the web interface does not
+        show an acknowledged one again. Asking twice is harmless; an execution that is not such an end is not counted. Answers how many
+        were marked."""
+        if (executions is None) == (not all):
+            raise McpError("Give either executions (their ids) or all as true")
+        if executions is not None and not 1 <= len(executions) <= 500:
+            raise McpError("executions must hold 1 to 500 ids")
+        done = await guarded(self._service.acknowledge_executions(executions, "mcp"))
+        return {"acknowledged": done}
+
     async def get_execution(self, artifact: str, execution: str) -> dict[str, Any]:
         """One execution of the artifact (by the id ``list_executions`` gives) with all its steps in order
         and its run context (``context``: variables and the latest result of each node).

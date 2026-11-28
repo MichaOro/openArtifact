@@ -14,6 +14,8 @@ that follow (an offset would). The filters, all optional and combined with AND:
 * ``since`` / ``until``: ISO 8601 times on ``started_at``, both inclusive; a time without an offset is UTC.
 * ``dry_run``: ``only`` (the dry runs, ADR-086), ``exclude`` (the real runs) or left out (both).
 * ``observed``: ``only`` (the runs of an observed pipeline, ADR-088; they are dry runs too), ``exclude`` (leave them out) or left out (both).
+* ``end_cause``: ``any`` (every execution the system ended without a stop by the owner: ``restart``, ``lost``, ``crash``, ADR-105) or one cause;
+  ``acknowledged``: with it ``false`` (not acknowledged yet) or ``true``.
 """
 
 from __future__ import annotations
@@ -97,6 +99,10 @@ class ExecutionFilter:
     dry_run: bool | None = None
     #: ``True``: only the runs of an observed pipeline (ADR-088; they are dry runs too), ``False``: leave them out, ``None``: both.
     observed: bool | None = None
+    #: ``any``: every execution the system ended without a stop by the owner, or one cause (``restart``, ``lost``, ``crash``); ``None``: all (ADR-105).
+    end_cause: str | None = None
+    #: With ``end_cause``: ``True`` only the acknowledged, ``False`` only the ones not acknowledged yet, ``None`` both.
+    acknowledged: bool | None = None
 
     @classmethod
     def parse(
@@ -110,6 +116,8 @@ class ExecutionFilter:
         until: str | None = None,
         dry_run: str | None = None,
         observed: str | None = None,
+        end_cause: str | None = None,
+        acknowledged: str | None = None,
     ) -> ExecutionFilter:
         """The filter from the raw query values; a value that makes no sense is a 422."""
         wanted = (dry_run or "").strip().lower()
@@ -118,6 +126,12 @@ class ExecutionFilter:
         seen = (observed or "").strip().lower()
         if seen not in ("", "only", "exclude"):
             raise ArtifactError(422, "observed: use only or exclude")
+        cause = (end_cause or "").strip().lower()
+        if cause not in ("", "any", "restart", "lost", "crash"):
+            raise ArtifactError(422, "end_cause: use any, restart, lost or crash")
+        ack = (acknowledged or "").strip().lower()
+        if ack not in ("", "true", "false"):
+            raise ArtifactError(422, "acknowledged: use true or false")
         return cls(
             statuses=_choice(status, RunStatus, "status"),
             started_by=_choice(started_by, StartedBy, "started_by"),
@@ -127,6 +141,8 @@ class ExecutionFilter:
             until=_time(until, "until"),
             dry_run={"only": True, "exclude": False}.get(wanted),
             observed={"only": True, "exclude": False}.get(seen),
+            end_cause=cause or None,
+            acknowledged={"true": True, "false": False}.get(ack),
         )
 
     def conditions(self) -> list[ColumnElement[bool]]:
@@ -156,6 +172,16 @@ class ExecutionFilter:
             found.append(Execution.dry_run.is_(self.dry_run))
         if self.observed is not None:
             found.append(Execution.observed.is_(self.observed))
+        if self.end_cause == "any":
+            found.append(Execution.end_cause.is_not(None))
+        elif self.end_cause is not None:
+            found.append(Execution.end_cause == self.end_cause)
+        if self.acknowledged is not None:
+            found.append(
+                Execution.acknowledged_at.is_not(None)
+                if self.acknowledged
+                else Execution.acknowledged_at.is_(None)
+            )
         if self.since is not None:
             found.append(Execution.started_at >= self.since.astimezone(UTC).replace(tzinfo=None))
         if self.until is not None:

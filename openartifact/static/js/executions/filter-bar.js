@@ -50,6 +50,10 @@ export class FilterBar {
     this.filters = filters;
     for (const box of this.form.querySelectorAll("input[name=status]")) box.checked = filters.status.includes(box.value);
     for (const box of this.form.querySelectorAll("input[name=started_by]")) box.checked = filters.startedBy.includes(box.value);
+    const ended = this.form.querySelector("input[name=ended]");
+    if (ended) ended.checked = filters.ended;
+    const unseen = this.form.querySelector("input[name=unseen]");
+    if (unseen) unseen.checked = filters.unseen;
     for (const radio of this.form.querySelectorAll("input[name=dry_run]")) radio.checked = radio.value === "all" ? filters.dryRun === "" : radio.value === filters.dryRun;
     if (document.activeElement !== this.pipeline) this.pipeline.value = filters.pipeline;
     if (document.activeElement !== this.q) this.q.value = filters.q;
@@ -74,7 +78,10 @@ export class FilterBar {
     const range = picked === "all" ? "" : (picked ?? "");
     const dryRunPicked = this.form.querySelector("input[name=dry_run]:checked")?.value ?? "all";
     const keepsCustom = this.filters.custom && picked === undefined;
+    const unseen = Boolean(this.form.querySelector("input[name=unseen]:checked"));
     return this.filters.with({
+      ended: Boolean(this.form.querySelector("input[name=ended]:checked")) || unseen,
+      unseen,
       status: checked("status"),
       startedBy: checked("started_by"),
       dryRun: dryRunPicked === "all" ? "" : dryRunPicked,

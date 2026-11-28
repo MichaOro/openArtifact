@@ -1,0 +1,16 @@
+{% from "components/modal.html" import modal %}
+{% from "components/confirm_modal.html" import confirm_modal %}
+{# The executions the system ended without a stop by the owner (ADR-105; behaviour in static/js/components/uncontrolled-overlay.js): on every page, opened
+   by the script when something is unseen. Rows are long rows; the footer acknowledges all or leads to the Executions page. #}
+{% call modal("uncontrolled-modal", t('uncontrolled.title', count=0)) %}
+<div class="modal__body">
+    <p class="uncontrolled__intro">{{ t('uncontrolled.intro') }}</p>
+    <ul class="uncontrolled__list" data-uncontrolled-list></ul>
+    <p class="form-error" role="alert" hidden data-uncontrolled-error></p>
+</div>
+<footer class="modal__footer">
+    <button type="button" class="button button--ghost" data-uncontrolled-overview>{{ t('uncontrolled.show_in_overview') }}</button>
+    <button type="button" class="button button--primary" data-uncontrolled-ack-all>{{ t('uncontrolled.acknowledge_all') }}</button>
+</footer>
+{% endcall %}
+{{ confirm_modal("uncontrolled-confirm-modal", t('tasks.rerun.title'), note="data-rerun-note") }}

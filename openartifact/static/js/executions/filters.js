@@ -5,6 +5,9 @@
  * (1h, 24h, 7d) is a relative since that is worked out when the list is fetched, so a reloaded link means
  * "the last 24 hours" again. `page_size` (tests) passes through untouched.
  *
+ * `ended=system` shows only the executions the system ended without a stop by the owner (`end_cause=any`, ADR-105) and `unseen=1` of them only the
+ * ones that were not acknowledged yet (`acknowledged=false`; it implies `ended`).
+ *
  * The kind (`dryRun`): "exclude" (the real runs), "only" (the dry runs started by hand), "observed" (the runs of an observed pipeline, ADR-088). An observed
  * run is a dry run for the server, so "only" also asks it to leave the observed ones out (`observed=exclude`): the two kinds are apart in the list. */
 
@@ -17,7 +20,7 @@ const csv = (value, allowed) => [...new Set((value ?? "").split(",").map((v) => 
 const ordered = (values, allowed) => allowed.filter((v) => values.includes(v));
 
 export class Filters {
-  constructor({ status = [], startedBy = [], pipeline = "", q = "", range = "", since = "", until = "", pageSize = "", dryRun = "" } = {}) {
+  constructor({ status = [], startedBy = [], pipeline = "", q = "", range = "", since = "", until = "", pageSize = "", dryRun = "", ended = false, unseen = false } = {}) {
     this.status = ordered(status, STATUSES);
     this.startedBy = ordered(startedBy, ORIGINS);
     this.pipeline = pipeline.trim();
@@ -27,6 +30,8 @@ export class Filters {
     this.until = until;
     this.pageSize = pageSize;
     this.dryRun = DRY_RUN.includes(dryRun) ? dryRun : "";
+    this.unseen = Boolean(unseen);
+    this.ended = Boolean(ended) || this.unseen; // not acknowledged yet is a kind of ended by the system
   }
 
   static fromSearch(search) {
@@ -41,6 +46,8 @@ export class Filters {
       until: p.get("until") ?? "",
       pageSize: p.get("page_size") ?? "",
       dryRun: p.get("observed") === "only" ? "observed" : (p.get("dry_run") ?? ""),
+      ended: p.get("ended") === "system",
+      unseen: p.get("unseen") === "1",
     });
   }
 
@@ -55,7 +62,7 @@ export class Filters {
 
   /** How many kinds of filter are set; shown on the disclosure of the phone layout. */
   get activeCount() {
-    return [this.status.length, this.startedBy.length, this.pipeline, this.q, this.dryRun, this.range || this.since || this.until].filter(Boolean).length;
+    return [this.status.length, this.startedBy.length, this.pipeline, this.q, this.dryRun, this.ended, this.range || this.since || this.until].filter(Boolean).length;
   }
 
   /** since/until given by hand (a link or the API's names) rather than by a preset. */
@@ -72,6 +79,8 @@ export class Filters {
     if (this.q) p.set("q", this.q);
     if (this.dryRun === "observed") p.set("observed", "only");
     else if (this.dryRun) p.set("dry_run", this.dryRun);
+    if (this.ended) p.set("ended", "system");
+    if (this.unseen) p.set("unseen", "1");
     if (this.range) p.set("range", this.range);
     else {
       if (this.since) p.set("since", this.since);
@@ -92,6 +101,8 @@ export class Filters {
     if (this.dryRun === "observed") p.set("observed", "only");
     else if (this.dryRun) p.set("dry_run", this.dryRun);
     if (this.dryRun === "only") p.set("observed", "exclude");
+    if (this.ended) p.set("end_cause", "any");
+    if (this.unseen) p.set("acknowledged", "false");
     const since = this.range ? new Date(now - RANGES[this.range] * 1000).toISOString() : this.since;
     if (since) p.set("since", since);
     if (!this.range && this.until) p.set("until", this.until);
@@ -108,6 +119,8 @@ export class Filters {
     if (this.dryRun === "exclude" && execution.dry_run) return false;
     if (this.dryRun === "only" && (!execution.dry_run || execution.observed)) return false;
     if (this.dryRun === "observed" && !execution.observed) return false;
+    if (this.ended && !execution.end_cause) return false;
+    if (this.unseen && execution.acknowledged) return false;
     if (this.pipeline) {
       const name = (execution.pipeline_name ?? "").toLowerCase();
       if (execution.pipeline_id !== this.pipeline && !name.includes(this.pipeline.toLowerCase())) return false;
