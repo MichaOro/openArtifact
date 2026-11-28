@@ -543,6 +543,7 @@ export class Board {
       title: t("tasks.board.group_archived", { count }),
       label: t("tasks.board.group_archived_label", { count }),
       muted: true,
+      bordered: true,
       data: { archivedRow: task.id },
     });
   }
@@ -564,6 +565,7 @@ export class Board {
       lane: this.laneTitle(task.status),
       laneHue: this.laneHue(task.status),
       note,
+      bordered: true,
       data: { groupRow: task.id },
     });
   }

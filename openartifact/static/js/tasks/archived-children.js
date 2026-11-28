@@ -89,6 +89,7 @@ export class ArchivedChildren {
       laneHue: this.laneHue(task.archived_from_status),
       laneTitle: t("archived_children.lane_title", { lane }),
       note: task.archived_at ? formatDay(task.archived_at) : null,
+      bordered: true,
       data: { archivedId: task.id },
       onOpen: pick,
       menuLabel: t("archived_children.row_menu", { label: rowLabel(task) }),

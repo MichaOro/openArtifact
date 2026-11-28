@@ -493,7 +493,8 @@ body.is-dragging * { cursor: grabbing !important; }
 
 /* The grouped board view (ADR-095): a card with children has an accordion; its rows are the direct children, one line each, cut with "…".
    The list has a fixed height and scrolls itself (the one scrollbar of base.css is inherited). */
-.task-card__group { --group-list-max: 12rem; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.task-card__group { --group-list-max: 12rem; grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.task-card__run { grid-column: 1 / -1; }
 .task-card__group[hidden], .task-card__group-list[hidden] { display: none; }
 .task-card__group-toggle {
   display: inline-flex;
@@ -517,6 +518,13 @@ body.is-dragging * { cursor: grabbing !important; }
 .task-card__group-toggle .icon { width: 0.875rem; height: 0.875rem; transition: transform var(--transition-fast); }
 .task-card__group-toggle[aria-expanded="true"] .icon { transform: rotate(180deg); }
 .task-card__group-list { display: flex; flex-direction: column; gap: var(--space-1); max-height: var(--group-list-max); overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+/* The accordion is the container of its rows (ADR-095 add.3): it and the run line below it span the whole card (not the column left of the delete button), so the
+   gap to the card's edge is the card's padding on both sides and the scrollbar sits flush at the right edge of the list. */
+
+/* The rows of an accordion and of the list window have a permanent quiet outline, so that one row is told from the next (the long row of the
+   archive page and of the management lists stays as it is). */
+.long-row--bordered:not(.long-row--muted) { border-color: var(--glass-border); }
+.long-row--bordered:not(.long-row--muted):hover, .long-row--bordered:not(.long-row--muted):focus-within { border-color: var(--glass-border-hover); }
 
 /* The archived children of a card (ADR-095 add.1): the last row of an accordion, a link in the meta line of the classic view, the list window */
 .task-card__archived-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
