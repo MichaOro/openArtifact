@@ -47,7 +47,7 @@ def build_comments_router(prefix: str, channel: str, tags: list[str | Enum]) -> 
         responses=errors(404, 422),
     )
     async def list_comments(ref: str, service: CommentsDep) -> list[CommentRead]:
-        return await service.comments(ref)
+        return await service.comments(ref, caller=author_of(channel))
 
     @router.post(
         "/{ref}/comments",
@@ -97,9 +97,10 @@ def build_comments_router(prefix: str, channel: str, tags: list[str | Enum]) -> 
     async def update_comment(
         ref: str, comment_id: str, payload: CommentUpdate, service: CommentsDep
     ) -> CommentRead:
-        """Replace the text; ``updated_at`` then differs from ``created_at`` (the UI says "edited"). Any comment may be
-        changed. Publishes ``comment.updated``."""
-        return await service.update(ref, comment_id, payload.body)
+        """Replace the text; ``updated_at`` then differs from ``created_at`` (the UI says "edited"). Only the writer of a comment may
+        change it (the same author kind and name); an answer and a question never: 403 ``not_editable`` with the reason. Publishes
+        ``comment.updated``."""
+        return await service.update(ref, comment_id, payload.body, author_of(channel))
 
     @router.delete(
         "/{ref}/comments/{comment_id}",

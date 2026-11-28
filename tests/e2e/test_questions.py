@@ -206,3 +206,36 @@ def test_the_rail_of_the_answer_window_collapses_and_opens_again_and_changing_th
             DASH
         )  # a new pipeline clears the levels below
     expect(window.locator("[data-submit]")).to_be_disabled()
+
+
+def _foot_geometry(rail: Any) -> dict[str, float]:
+    """Where the toggle of a rail sits: its bottom edge against the bottom edge of the rail, and the gap to the last entry above it."""
+    return rail.evaluate(
+        """rail => {
+            const toggle = rail.querySelector('[data-card-nav-toggle]').getBoundingClientRect();
+            const box = rail.getBoundingClientRect();
+            const entries = [...rail.querySelectorAll('.card-nav__fields [data-card-field], .card-nav__fields .nav-link')]
+                .filter(el => el.getBoundingClientRect().height > 0);
+            const last = Math.max(...entries.map(el => el.getBoundingClientRect().bottom));
+            return {toRailBottom: box.bottom - toggle.bottom, gapToLastEntry: toggle.top - last, railHeight: box.height};
+        }"""
+    )
+
+
+def test_the_toggle_of_the_rail_sits_at_the_bottom_of_the_rail_in_the_answer_window_as_in_the_artifact_dialog(
+    board: Board, api: httpx.Client
+) -> None:
+    task = board.create("Item")
+    ask = _ask_flow(api)
+    start(api, task, ask)
+    wait_executions(api, task, ["done"])
+    _, window = _open_reply(board.open())
+    answer = _foot_geometry(window.locator(".card-nav"))
+    # the toggle is at the foot of the rail, with a clear gap under the Action entry (it is not stacked right below it)
+    assert answer["toRailBottom"] < 24, answer
+    assert answer["gapToLastEntry"] > 40, answer
+    window.locator("[data-cancel]").click()
+    expect(window).to_be_hidden()
+    card = _foot_geometry(board.page.locator("#create-task-modal .card-nav"))
+    assert card["toRailBottom"] < 24, card  # the artifact dialog has the same relation
+    assert abs(answer["toRailBottom"] - card["toRailBottom"]) < 12, (answer, card)

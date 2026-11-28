@@ -21,6 +21,12 @@ export function isEdited(comment) {
   return new Date(comment.updated_at).getTime() > new Date(comment.created_at).getTime();
 }
 
+/** Whether the Edit entry is offered: the server says so (`editable`: the caller wrote the comment; an answer and a question never) and a
+ * read-only window (an archived card) offers none. The client never guesses who wrote it. */
+export function canEdit(comment, { readOnly = false } = {}) {
+  return comment?.editable === true && !readOnly;
+}
+
 /** The page of the execution a run comment came from, or null (any other comment, or an execution of no artifact). */
 export function runLink(comment, number) {
   if (comment.author_kind !== "run" || !comment.execution_id || number == null) return null;

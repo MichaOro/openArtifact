@@ -26,6 +26,9 @@
    the right of it while the card grows rightwards. The toggle sits in the icon column
    (nav-link padding + half an icon = 1.375rem; button centre 1rem). */
 .card-nav__foot { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+/* a rail without an actions group (a manifest window with the rail, templates/components/manifest_modal.html) still has its toggle at the bottom:
+   with actions they carry the push (margin-top: auto above), without them the foot does */
+.card-nav:not(:has(.card-nav__actions)) .card-nav__foot { margin-top: auto; }
 .card-nav__toggle { flex: none; margin-left: calc(var(--space-3) + 0.625rem - 1rem); }
 .card-nav__toggle .icon { transition: transform var(--transition-base); }
 .card-nav[data-state="expanded"] .card-nav__toggle .icon { transform: rotate(180deg); }

@@ -56,3 +56,13 @@ agent to another need exactly such a place.
 ## Update (2026-11-26): Markdown in the long texts
 
 A comment is Markdown by convention from now on: bold, italic, strikethrough and bullet lists are drawn, the rest stays literal, and the comment box has the Markdown bar. The stored text is unchanged ([ADR-077](077-markdown-in-long-texts.md)).
+
+## Addendum (2026-11-28): only the writer edits a comment
+
+The owner decided that **only your own contributions may be changed**, and an answer never. The rule lives in one place (`comments/schemas.py` `edit_refusal`) and is enforced on the server for every way in:
+
+- A comment of the kind `answer` is never edited (it was acknowledged; changing it would violate the history, ADR-103). A comment of the kind `question` is never edited either (a node wrote it, not a person).
+- A `comment` is edited only by its own writer: the caller has the same author kind **and** the same name as the comment (the browser is `user` / "You", a managed token is `api` or `mcp` under its own name, the administrative token is `api`; two tokens with different names are different writers). A comment written by a run, the system or another channel is not the browser user's to edit.
+- A refused edit is `403` with the code `not_editable` and the plain message *You can only edit your own comments*, *An answer cannot be edited* or *A question cannot be edited*; the comment stays as it is.
+- Every read says it: a comment has `editable` (bool), computed for the caller of that request (`/api/tasks`: the browser, `/api/v1`: the token). The events `comment.created` and `comment.updated` go to the browser and carry `editable` for the browser. The Comments tab shows the *Edit* entry of the menu only when `editable` is true and never in the read-only window of an archived card: the client does not guess who wrote a comment.
+- **Deleting is unchanged** (any comment of a card that is not archived; the owner has not decided yet). MCP has no tool to edit a comment, so nothing changes there; `list_comments` shows `editable: false` because the MCP token cannot edit.

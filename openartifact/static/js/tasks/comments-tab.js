@@ -10,7 +10,7 @@ import { icon } from "../components/icons.js";
 import { MarkdownBar } from "../components/markdown-bar.js";
 import { renderMarkdown } from "../components/markdown.js";
 import { addComment, deleteComment, listComments, updateComment } from "./comments-api.js";
-import { canSend, countText, inOrder, isEdited, kindOf, runLink, withComment } from "./comment-format.js";
+import { canEdit, canSend, countText, inOrder, isEdited, kindOf, runLink, withComment } from "./comment-format.js";
 import { canReply, tagOf, withAnswered } from "./question-model.js";
 import { collapseComments, isHiddenComment, COLLAPSED } from "./activity-model.js";
 import { formatTime } from "./history-format.js";
@@ -348,21 +348,20 @@ export class CommentsTab {
 
   #openMenu(trigger, comment) {
     if (!comment) return;
-    this.menu.toggle(
-      trigger,
-      [
-        {
-          label: t("common.edit"),
-          icon: "pencil",
-          onSelect: () => {
-            this.editingId = comment.id;
-            this.#render();
-          },
+    const items = [];
+    // only the writer's own comments are edited (an answer, a question, a run's or another channel's comment never): the server says `editable`
+    if (canEdit(comment, { readOnly: this.readOnly })) {
+      items.push({
+        label: t("common.edit"),
+        icon: "pencil",
+        onSelect: () => {
+          this.editingId = comment.id;
+          this.#render();
         },
-        { label: t("common.delete"), icon: "trash", danger: true, onSelect: () => this.#confirmDelete(comment) },
-      ],
-      t("tasks.comments_tab.comment_actions"),
-    );
+      });
+    }
+    items.push({ label: t("common.delete"), icon: "trash", danger: true, onSelect: () => this.#confirmDelete(comment) });
+    this.menu.toggle(trigger, items, t("tasks.comments_tab.comment_actions"));
   }
 
   #confirmDelete(comment) {
