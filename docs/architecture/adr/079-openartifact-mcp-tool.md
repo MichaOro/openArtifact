@@ -82,6 +82,12 @@ JavaScript, the graph, engine and API layers) names a tool kind, and lists the f
 Over Tool's document). One leak was found and removed: `engine/context.py` kept its own list of the tool kinds that have no result of their own (and the Hand Over Tool was not on it by accident of the list); the set is now
 read from the manifests (`produces_result: false`), the same answer, no kind named.
 
+**A second leak, found and removed (2026-11-28):** the publication check (`graph/preflight.py`, ADR-101) kept its own set of kinds whose texts configure a call or a script
+(`{"http", "code", "http_tool", "code_tool"}`), where a bearer line or a `password=` assignment is looked for too. It was added after this addendum and made
+`test_no_generic_file_names_a_tool_kind` red without anyone noticing; the test's own advice applies (the kinds differ by their manifest only), so the set is now the manifest
+property `config_texts: true` (on those four kinds), read through `NodeType.config_texts`. It is like `reference_keys`: a property the server reads, not part of the description
+the API gives, so the node-types fixture and the OpenAPI contract do not change. The findings are the same as before (`tests/test_plaintext_secret_check.py` pins the four kinds).
+
 **The line from a tool to its agent** was drawn for one position only: from the top of the tool up to the bottom of the agent. A tool placed above its agent, or beside it with its top higher than the agent's bottom,
 made the curve run down through the agent's card. `attachmentPath` (`editor/geometry.js`, reached through `edgePath` with `attachment`) now chooses by position, for every tool kind and every line style: a tool that hangs
 **below** its agent (its top at least 24 px under the agent's bottom) keeps the short curve up; otherwise the line leaves the tool's port upwards, runs **above both cards**, out to the nearer side past both, down below both
