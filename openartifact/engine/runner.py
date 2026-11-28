@@ -60,6 +60,7 @@ from openartifact.exceptions import ArtifactError
 from openartifact.graph import observe_state, preflight
 from openartifact.graph.effects import writes
 from openartifact.graph.node_types import FailureMode, Ports
+from openartifact.graph.publishing import published_numbers, version_for_run
 from openartifact.guards.monitor import GuardSettings, Monitor, Verdict
 from openartifact.models import (
     Execution,
@@ -416,6 +417,11 @@ class RunEngine:
                 )
 
     @staticmethod
+    async def _published_now(session: AsyncSession, graph_id: str | None) -> int | None:
+        """The published version number of the graph now (what a rerun would use; ADR-099)."""
+        return (await published_numbers(session, [graph_id])).get(graph_id or "")
+
+    @staticmethod
     async def _run_of(session: AsyncSession, task_id: str) -> PipelineRun | None:
         return await session.scalar(select(PipelineRun).where(PipelineRun.task_id == task_id))
 
@@ -581,6 +587,7 @@ class RunEngine:
                     entry["id"],
                     at_action,
                 )
+            root_version = await version_for_run(session, pipeline_id, draft=version == "draft")
             run.dry_run = dry_run
             run.observed = observed
             run.pipeline_id = pipeline_id
@@ -606,9 +613,12 @@ class RunEngine:
                 else RunContext.initial(card),
                 dry_run=dry_run,
                 observed=observed,
+                pipeline_version=root_version,
             )
             run.execution_id = execution.id
-            changes.updated.append(ExecutionRead.of(execution))
+            changes.updated.append(
+                ExecutionRead.of(execution, current=await self._published_now(session, pipeline_id))
+            )
             for i, stage in enumerate(chain):
                 if i >= index:
                     state = StageStatus.PENDING

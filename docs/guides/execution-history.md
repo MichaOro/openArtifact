@@ -20,6 +20,9 @@ flow) is in [Concepts](concepts.md).
   The global list filters them with `dry_run=only` or `dry_run=exclude`; the counters *failed* and *done in 24 hours* count real runs only,
   *running* and *total* count all. A skipped step shows the *fast forward* icon (two arrows) with what it would have done as its tooltip, in the step and (drawn like a node that ran,
   not dimmed) on its card in the flow; a node that handed over a mock has no such icon.
+- **The version an execution ran with:** every execution carries `pipeline_version` (n for the published version n, `0` when the draft ran, `null` when it is not known:
+  runs made before migration 0073) and `pipeline_current_version` (the published version of that graph now), in the artifact's list, the global list, `/api/v1`, the
+  detail and the events. A rerun asks only when the two are known and differ (ADR-099 addendum 1).
 - **Observed runs** (ADR-088) are the runs of a pipeline in the observe mode: dry runs that nobody started by hand. They carry `observed: true` beside `dry_run: true`, are counted like dry
   runs and show the flag *Observed* (*Beobachtet*) **instead of** *Dry run*. The global list filters them with `observed=only` or `observed=exclude` (both are dry runs for `dry_run`);
   the *Kind* filter of the executions page offers *Any*, *Real runs*, *Dry runs* (started by hand: the page asks for `dry_run=only&observed=exclude`) and *Observed*. A step an observed
@@ -166,7 +169,7 @@ any artifacts); a running execution is never deleted and is reported as `skipped
 
 A **rerun** ([ADR-099](../architecture/adr/099-origin-names-and-rerun.md)) is a new execution of the same artifact: it runs the published version of the
 pipeline (never the frozen copy of the old run), starts where the old one started and keeps its kind (a dry run stays a dry run); the old execution is
-not changed. It is offered by the *Rerun* button of the bulk bar of the Executions page (several at once; real runs ask first), by the icon next to the
+not changed. It is offered by the *Rerun* button of the bulk bar of the Executions page (several at once), by the icon next to the
 bin of a row of the History tab and by the button of an opened execution. The origin (`started_by`) is shown as *User*, *API*, *MCP* or *System*.
 
 The execution detail carries the `context`; the lists do not (a run read has only `context_size`). The context is text

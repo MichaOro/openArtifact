@@ -179,9 +179,15 @@ def decode_cursor(cursor: str) -> tuple[datetime, str]:
         raise ArtifactError(422, "cursor is not valid") from error
 
 
-def _base() -> Select[Execution, int, str, bool]:
+def _base() -> Select[Execution, int, str, bool, int | None]:
     pipeline_exists = exists().where(Graph.id == Execution.pipeline_id).correlate(Execution)
-    return select(Execution, Task.number, Task.title, pipeline_exists).join(
+    published = (
+        select(Graph.published_number)
+        .where(Graph.id == Execution.pipeline_id)
+        .correlate(Execution)
+        .scalar_subquery()
+    )
+    return select(Execution, Task.number, Task.title, pipeline_exists, published).join(
         Task, Task.id == Execution.task_id
     )
 
@@ -244,11 +250,11 @@ async def list_executions(
     )
     items = [
         ExecutionOverview(
-            **ExecutionRead.of(row).model_dump(),
+            **ExecutionRead.of(row, current=current).model_dump(),
             task=ExecutionTaskRef(id=row.task_id, number=number, title=title),
             pipeline_exists=bool(exists_),
         )
-        for row, number, title, exists_ in rows
+        for row, number, title, exists_, current in rows
     ]
     last = rows[-1][0] if more else None
     return ExecutionsPage(

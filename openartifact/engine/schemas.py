@@ -158,13 +158,18 @@ class ExecutionRead(BaseModel):
     dry_run: bool = False
     #: Started by the observe mode of the pipeline (ADR-088): also a dry run, shown as *Observed*.
     observed: bool = False
+    #: The version of its root graph the run read: n, ``0`` for the draft, ``None`` when not known (runs of before migration 0073).
+    pipeline_version: int | None = None
+    #: The published version of that graph now (``None``: never published or the graph is gone): what a rerun would use. Filled by the lists,
+    #: the detail and the events; a rerun asks only when it differs from ``pipeline_version`` (ADR-099).
+    pipeline_current_version: int | None = None
     started_at: UtcDateTime
     finished_at: UtcDateTime | None
     duration_seconds: float | None
     step_count: int
 
     @classmethod
-    def of(cls, row: Execution) -> ExecutionRead:
+    def of(cls, row: Execution, current: int | None = None) -> ExecutionRead:
         finished = row.finished_at
         return cls(
             id=row.id,
@@ -183,6 +188,8 @@ class ExecutionRead(BaseModel):
             started_by=StartedBy(row.started_by),
             dry_run=bool(row.dry_run),
             observed=bool(row.observed),
+            pipeline_version=row.pipeline_version,
+            pipeline_current_version=current,
             started_at=row.started_at,
             finished_at=finished,
             duration_seconds=(

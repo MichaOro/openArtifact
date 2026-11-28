@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Iterable
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.exceptions import ArtifactError
@@ -32,6 +34,25 @@ async def graph_for_run(
     content: dict[str, Any] = json.loads(version.content)
     content["name"], content["kind"] = graph.name, graph.kind
     return content
+
+
+async def version_for_run(session: AsyncSession, graph_id: str, *, draft: bool = False) -> int:
+    """The version number ``graph_for_run`` reads for this graph: n for the published version n, ``0`` for the draft (asked for, or nothing is
+    published), the number an execution records as ``pipeline_version`` (ADR-099)."""
+    graph = await session.get(Graph, graph_id)
+    version = await current_version(session, graph) if graph and not draft else None
+    return 0 if version is None else version.number
+
+
+async def published_numbers(
+    session: AsyncSession, graph_ids: Iterable[str | None]
+) -> dict[str, int | None]:
+    """The published version number of each graph now (``None``: never published); a graph that is gone is not in the answer. One query."""
+    ids = {g for g in graph_ids if g}
+    if not ids:
+        return {}
+    rows = await session.execute(select(Graph.id, Graph.published_number).where(Graph.id.in_(ids)))
+    return {graph_id: number for graph_id, number in rows.all()}
 
 
 async def draft_changed(session: AsyncSession, graph: Graph) -> bool:

@@ -32,6 +32,7 @@ from openartifact.engine import retention
 from openartifact.engine.context import RunContext
 from openartifact.engine.schemas import ExecutionRead
 from openartifact.events import EventBus
+from openartifact.graph.publishing import published_numbers
 from openartifact.models import Execution, PipelineRun, RunNodeResult, RunStatus, Task
 
 #: Rows per ``IN`` list when deleting (SQLite limits the number of variables of a statement).
@@ -110,6 +111,7 @@ class ExecutionHistory:
         context: RunContext,
         dry_run: bool = False,
         observed: bool = False,
+        pipeline_version: int | None = None,
     ) -> Execution:
         """Add a running execution with the next number of the artifact and its first context (not committed)."""
         labels = labels_of(snapshot)
@@ -131,6 +133,7 @@ class ExecutionHistory:
             started_by=started_by,
             dry_run=dry_run,
             observed=observed,
+            pipeline_version=pipeline_version,
             snapshot=json.dumps(snapshot),
             context=context.dumps(),
             created_at=now,
@@ -177,7 +180,10 @@ class ExecutionHistory:
             )
             or 0
         )
-        changes.updated.append(ExecutionRead.of(execution))
+        numbers = await published_numbers(session, [execution.pipeline_id])
+        changes.updated.append(
+            ExecutionRead.of(execution, current=numbers.get(execution.pipeline_id or ""))
+        )
 
     # ── retention and deleting ────────────────────────────────────────
 

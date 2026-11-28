@@ -319,6 +319,8 @@ values together are at most 4 KiB. The refusal for a typo:
 
 ### Executions and history
 
+An execution (list, detail, `/api/v1/executions`, the events) carries `pipeline_version` (the version of its root graph it ran with: n, `0` for the draft, `null` when not known: runs of before migration 0073) and `pipeline_current_version` (the published version of that graph now, `null` when never published). A rerun asks only when both are known and differ ([ADR-099](../architecture/adr/099-origin-names-and-rerun.md), addendum 1).
+
 | Method | Path | Purpose | Errors |
 |--------|------|---------|--------|
 | GET | `/api/executions` | All artifacts' executions, filters and keyset paging (as `/api/v1/executions`) | 422 |

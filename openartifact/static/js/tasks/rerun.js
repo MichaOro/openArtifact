@@ -1,9 +1,9 @@
-/* Rerun finished executions (ADR-099) for the Executions page and the History tab of an artifact: ask first when a REAL run is among
- * them (it writes again: comments, pull requests ...), start them one after the other through the one endpoint, and hand back what
- * was started and what was refused and why. A refused item (the artifact runs already, is archived, the pipeline was never
+/* Rerun finished executions (ADR-099) for the Executions page and the History tab of an artifact: ask first ONLY when the published version
+ * is another one than an execution ran with (the same version needs no question), start them one after the other through the one
+ * endpoint, and hand back what was started and what was refused and why. A refused item (the artifact runs already, is archived, the pipeline was never
  * published ...) never stops the others. Behaviour only; the texts are `tasks.rerun.*`. */
 import { rerunExecution } from "./history-api.js";
-import { rerunPlan, summarize } from "./rerun-model.js";
+import { rerunPlan, rerunQuestion, summarize } from "./rerun-model.js";
 import { t } from "../i18n.js";
 
 /**
@@ -36,12 +36,12 @@ export async function rerunExecutions(executions, { confirm, labelOf, onResult, 
       onBusy(false);
     }
   };
-  if (plan.real === 0) return run();
+  const question = rerunQuestion(plan, (id) => labelOf(byId.get(id)));
+  if (question === null) return run();
   confirm.open({
     title: t("tasks.rerun.title"),
-    message: t("tasks.rerun.message"),
-    subject: t("tasks.rerun.subject", { real: plan.real, dry: plan.dry }),
-    note: t("tasks.rerun.note"),
+    message: question.message,
+    note: question.note,
     confirmLabel: t("tasks.rerun.confirm"),
     tone: "primary",
     onConfirm: run,
