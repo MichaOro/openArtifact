@@ -1,4 +1,4 @@
-"""The copy button of long texts (components/copy-button.js): the whole output of a step, the text of a field and the body and title of a card go to the clipboard with
+"""The copy button of long texts (components/copy-button.js): the whole output of a step, the text of a field and the body of a card go to the clipboard with
 one click, however far the block has scrolled; the button says what happened, short single lines have none, and where the clipboard is not allowed it says so."""
 
 from __future__ import annotations
@@ -130,9 +130,7 @@ def test_a_field_copies_what_is_typed_in_it_now(
     assert _clipboard(page) == "changed"
 
 
-def test_the_body_and_the_title_of_a_card_are_copied_as_written(
-    board: Board, page: Page, base_url: str
-) -> None:
+def test_the_body_of_a_card_is_copied_as_written(board: Board, page: Page, base_url: str) -> None:
     _allow_clipboard(page, base_url)
     body = f"# Heading\n\n{LONG}"
     title = "A long title " + "x" * 90
@@ -142,26 +140,33 @@ def test_the_body_and_the_title_of_a_card_are_copied_as_written(
     view = dialog.root.locator("[data-view-body]").locator("xpath=..")
     view.get_by_role("button", name="Copy").click()
     assert _clipboard(page) == body  # the Markdown as written, not the drawn heading
-    head = dialog.root.locator("[data-view-title]").locator("xpath=..")
-    head.get_by_role("button", name="Copy").click()
-    assert _clipboard(page) == title
-    # a short title has none
     dialog.root.locator("[data-view-edit]").click()
     expect(
         dialog.root.locator("[name=body]").locator("xpath=..").get_by_role("button", name="Copy")
     ).to_be_visible()
 
 
-def test_a_short_title_has_no_copy_button(board: Board) -> None:
-    board.create("Short", body="x")
+def test_the_title_of_a_card_has_no_copy_button_in_either_state(board: Board) -> None:
+    """The owner removed the copy button from the title (ADR-096): neither the read view nor the field has one, the body keeps its own."""
+    title = "A long title " + "x" * 90
+    board.create(title, body=f"# Heading\n\n{LONG}")
     board.open()
-    dialog = board.open_card("Short")
+    dialog = board.open_card(title)
+    # the title is not wrapped by a copy host any more (the body is)
+    expect(dialog.root.locator(".copy-host:has([data-view-title])")).to_have_count(0)
+    expect(dialog.root.locator(".copy-host:has([data-view-body])")).to_have_count(1)
     expect(
-        dialog.root.locator("[data-view-title]").locator("xpath=..").locator(".copy-button")
-    ).to_be_hidden()
+        dialog.root.locator("[data-view-body]")
+        .locator("xpath=..")
+        .get_by_role("button", name="Copy")
+    ).to_be_visible()
+    dialog.root.locator("[data-view-edit]").click()
+    expect(dialog.root.locator("[name=title]")).to_be_visible()
+    expect(dialog.root.locator(".copy-host:has([name=title])")).to_have_count(0)
+    expect(dialog.root.locator(".copy-host:has([name=body])")).to_have_count(1)
     expect(
-        dialog.root.locator("[data-view-body]").locator("xpath=..").locator(".copy-button")
-    ).to_be_hidden()
+        dialog.root.locator("[name=body]").locator("xpath=..").get_by_role("button", name="Copy")
+    ).to_be_visible()
 
 
 def test_the_glyph_of_the_copy_button_is_centred_in_its_square(
