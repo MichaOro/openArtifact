@@ -15,7 +15,7 @@ from openartifact.engine.context import NodeIndex, RunContext, RunView
 from openartifact.engine.dry_run import would_have
 from openartifact.engine.github_runner import WRITE_SWITCHES, run_github
 from openartifact.engine.results import NodeResult
-from openartifact.graph.node_types import NODE_TYPES
+from openartifact.graph.node_types import NODE_TYPES, SettingError
 from openartifact.models.enums import NodeKind
 from tests.github_support import LICENSE_TEXT, README, TOKEN, FakeGithub, github
 
@@ -60,6 +60,16 @@ def _sent(github: FakeGithub) -> list[tuple[str, str, Any]]:
 
 
 # ── stage 1: the further reads ───────────────────────────────────────
+
+
+async def test_an_id_as_long_as_githubs_real_ones_is_taken(github: FakeGithub) -> None:
+    """A real review ID has 10 digits (6098590816, the first live run on 2026-11-28 refused it); IDs are 64-bit."""
+    await _run(github, "Get review", number="9", review_id="6098590816")
+    await _run(github, "Get release", release_id="9223372036854775807")
+    assert [h.route for h in github.hits] == [
+        "/repos/acme/tool/pulls/9/reviews/6098590816",
+        "/repos/acme/tool/releases/9223372036854775807",
+    ]
 
 
 async def test_the_license_is_its_text_with_its_facts(github: FakeGithub) -> None:
@@ -202,6 +212,7 @@ async def test_reviews_are_listed_and_read(github: FakeGithub) -> None:
         ("Get release", {"release_id": ""}, "The release ID is not set"),
         ("Get release", {"release_id": "5/../../x"}, "whole number"),
         ("Get review", {"number": "9", "review_id": "77?x"}, "whole number"),
+        ("Get review", {"number": "9", "review_id": "1" * 20}, "whole number"),
         ("List reviews", {"number": ""}, "The number is not set"),
     ],
 )
@@ -672,6 +683,8 @@ async def test_someone_who_already_has_access_is_not_invited_again(github: FakeG
         ({"account": "newbie/../../x"}, "GitHub name"),
         ({"account": ""}, "The organization or user is not set"),
         ({"account": "newbie", "repository": ""}, "The repository is not set"),
+        # GitHub answers 422 without a reason for this one; the node says what is wrong instead
+        ({"account": "ACME"}, "ACME owns the repository and cannot be invited to it"),
     ],
 )
 async def test_an_invitation_with_unusable_values_is_not_sent(
@@ -697,3 +710,11 @@ def test_the_dry_run_says_what_a_write_would_have_sent() -> None:
     assert would_have(node, _view()) == (
         "run the GitHub operation 'Create pull request' on acme/tool: Fix \"login\""
     )
+
+
+def test_a_long_id_is_also_taken_when_the_setting_is_saved() -> None:
+    settings = {s.key: s for s in NODE_TYPES[NodeKind.GITHUB].settings}
+    assert settings["review_id"].validate("6098590816") == "6098590816"
+    assert settings["release_id"].validate("9223372036854775807") == "9223372036854775807"
+    with pytest.raises(SettingError, match="whole number"):
+        settings["review_id"].validate("1" * 20)

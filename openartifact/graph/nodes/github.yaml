@@ -299,7 +299,7 @@ settings:
   max_length: 40
   help: The ID of the review (List reviews shows it).
   stored_in: config
-  check: github_number
+  check: github_id
   references: context
   shown_when:
     setting: operation
