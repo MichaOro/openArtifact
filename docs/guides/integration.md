@@ -228,7 +228,7 @@ Tools (39; all go through the same service as the browser and the REST API; argu
 | `list_comments(artifact, limit?)` | The artifact's comments, oldest first |
 | `add_comment(artifact, text, author?)` | Add a comment; written under the name of your token |
 | `list_open_questions()` | The questions to the user that nobody has answered, across the board |
-| `answer_question(artifact, question_id, text, pipeline, stage, action)` | Answer a question and start a new run at the chosen pipeline, stage and action |
+| `answer_question(artifact, question_id, text, pipeline, stage, action, decision)` | Answer a question and start a new run: at the chosen pipeline, stage and action, or for a yes/no question (`approval` in `list_open_questions`) with `decision` `approve` or `reject` after the node that asked |
 | `list_executions(artifact, limit?)` | The artifact's executions without steps |
 | `list_all_executions(status?, started_by?, pipeline?, query?, since?, until?, limit?, cursor?)` | All executions with the filters and keyset paging above |
 | `get_execution(artifact, execution)` | One execution with all steps |

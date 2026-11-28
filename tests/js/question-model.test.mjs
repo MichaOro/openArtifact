@@ -43,3 +43,27 @@ test("an answer that arrives marks its question as answered, any other comment c
   assert.equal(m.withAnswered(comments, { id: "x", kind: "comment" }), comments, "a normal comment leaves the list as it is");
   assert.equal(m.withAnswered(comments, { id: "a2", kind: "answer", answers_id: "gone" }).length, 3, "an answer to a question that is not shown changes nothing");
 });
+
+test("a yes/no question is told by the server's approval flag and keeps its reply button until it is answered", () => {
+  assert.equal(m.isApproval({ kind: "question", approval: true }), true);
+  assert.equal(m.isApproval({ kind: "question", approval: false }), false);
+  assert.equal(m.isApproval({ kind: "question" }), false, "a free-text question has no flag");
+  assert.equal(m.isApproval({ kind: "comment", approval: true }), false, "only a question can be a yes/no question");
+  assert.equal(m.canReply({ kind: "question", approval: true, answered: false }), true);
+  assert.equal(m.canReply({ kind: "question", approval: true, answered: true }), false);
+});
+
+test("the answer to a yes/no question carries the tag of the decision, any other answer the plain one", () => {
+  assert.equal(m.tagOf({ kind: "answer", decision: "approved" }), "approved");
+  assert.equal(m.tagOf({ kind: "answer", decision: "rejected" }), "rejected");
+  assert.equal(m.tagOf({ kind: "answer", decision: null }), "answer");
+  assert.equal(m.tagOf({ kind: "answer", decision: "maybe" }), "answer", "an unknown word is no decision");
+});
+
+test("the approval window sends the decision of the button and the note only when there is one", () => {
+  assert.deepEqual(m.approvalRequest("primary", ""), { decision: "approve" }, "Approve without a note");
+  assert.deepEqual(m.approvalRequest("secondary", "  \n"), { decision: "reject" }, "white space is no note");
+  assert.deepEqual(m.approvalRequest("secondary", "not now"), { decision: "reject", text: "not now" });
+  assert.deepEqual(m.approvalRequest("primary", "ship it"), { decision: "approve", text: "ship it" });
+  assert.equal("pipeline" in m.approvalRequest("primary", "x"), false, "no pipeline, stage or action: the run goes on in the pipeline that asked");
+});

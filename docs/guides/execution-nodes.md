@@ -503,11 +503,11 @@ label "Artifact" is the manifest's; it sits in the *Data* group of the "+" menu.
 
 | Setting | Meaning | Default |
 |---------|---------|---------|
-| Operation | `Get comments`, `Add comment` or `Ask the user` | Get comments |
+| Operation | `Get comments`, `Add comment`, `Ask the user` or `Ask yes or no` | Get comments |
 | Newest comments | Get: how many of the newest comments (1 to 100) | 20 |
 | Characters per comment | Get: a longer one is cut with `…[cut]` (20 to 4000) | 800 |
 | Characters in total | Get: the transcript is at most this long (100 to 4000); older comments are left out first | 3500 |
-| Comment | Add and Ask: the text (Markdown); may hold `${node...}`, `${var...}`, `${card...}`, e.g. the question an agent worked out, `${node.NAME.data.question}`; no secrets (refused when saved) | empty |
+| Comment | Add, Ask the user and Ask yes or no: the text (Markdown); may hold `${node...}`, `${var...}`, `${card...}`, e.g. the question an agent worked out, `${node.NAME.data.question}`; no secrets (refused when saved) | empty |
 | If the node fails | `fail`, `continue` or `error_output` | fail |
 
 *Get comments* passes with the transcript as output (`[time] author (kind):` and the text, the oldest of the kept ones first; a first
@@ -517,6 +517,22 @@ writes one under the **node's name** with the kind *Run* and the execution it ca
 `data.id`; an empty text fails with a reason. *Ask the user* writes the same as a comment of the type `question` ([ADR-103](../architecture/adr/103-questions-to-the-user.md)) and passes on: **nothing waits**, the run goes on as wired and the question stays open on the card (the chip *waiting for you*, a reply button in the Comments tab) until someone answers it; the answer starts a **new run** at the pipeline, stage and action the person chooses, and the card keeps its own. In a dry run the node is skipped (*would have asked the user this question*). Comments are text from outside: an agent that reads them must not treat them as
 instructions.
 
+
+### Ask yes or no ([ADR-105](../architecture/adr/105-yes-no-question-resumes-the-pipeline.md))
+
+The operation *Ask yes or no* writes a question that is answered with **Approve** or **Reject**, and the pipeline that asked goes on **after the node**, in a new run:
+
+- **The run ends at the node.** The question is a comment of the kind `question` (with `approval: true`); the run ends as an ordinary finished run right after that step (note *Waiting for the
+  answer to the question asked by "…"*). Nothing after the node runs in it. No run is suspended and no slot is held.
+- **The answer** (the reply button, `POST …/questions/{id}/answer` with `{decision: approve | reject, text?}`, MCP `answer_question`) starts a **new run** of the same pipeline at the action that
+  asked, in the **published** version, and goes on from the node's **On Pass** connection. The node's output is `true` or `false`; `data.approved` is a boolean and `data.text` the note. A following
+  *If* decides what a rejection means, e.g. `${node.ASK.output}` equals `true`. There is no second connection.
+- **The earlier nodes are not run again.** What later nodes refer to (`${node.NAME…}`, `${(Name)…}`, `${node:ID…}`, `${var.name}`) is kept in the question and put back into the new run's context, marked
+  `restored` (the first step of the new run names them in `data.restored`). Only references that are written out are found: what an agent reads as context, a name built at run time and the state of a script
+  are not carried; results are the stored, masked ones; one result is at most 20 000 characters and the whole block 100 KiB (else the node fails and nothing is asked).
+- **Where it works:** in the pipeline that was started, not in one it calls (the node fails with that message). A pipeline whose published version no longer has the node refuses the answer (`409 resume_gone`)
+  and the question stays open. The card keeps its placement, lane and position.
+- **Dry run:** skipped like every write (*would have asked the user this yes or no question*); a node that needs its answer asks for mock data, which can supply `approved`.
 ## Build Context node
 
 Builds **one package of text** for an agent from the card and what is around it, so the agent gets a small, fitting amount instead of

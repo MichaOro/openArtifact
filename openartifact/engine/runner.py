@@ -33,6 +33,7 @@ from openartifact.artifact_fields.service import card_of
 from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
 from openartifact.engine import code_registry, dry_run, stop_switch
+from openartifact.engine import resume as resume_block
 from openartifact.engine.chain import edge_from, locate, pipeline_chain
 from openartifact.engine.context import (
     ContextError,
@@ -48,7 +49,7 @@ from openartifact.engine.context import (
 from openartifact.engine.executors import EXECUTORS, Limits
 from openartifact.engine.history import Changes, ExecutionHistory, utcnow
 from openartifact.engine.limits import RunLimits, load_limits
-from openartifact.engine.results import NodeResult
+from openartifact.engine.results import NodeResult, failed
 from openartifact.engine.retry import retry_of, tried
 from openartifact.engine.schemas import ExecutionRead, NodeResultRead, RunRead, RunStageRead
 from openartifact.engine.snapshot import NestingError, build_action_snapshot, build_snapshot
@@ -167,6 +168,11 @@ class _RunPausedError(Exception):
     """A guard paused the run: it ends ``stopped`` with the reason as its note and can be started again."""
 
 
+class _RunWaitingError(Exception):
+    """The run asked a yes/no question (the Artifact node's *Ask yes or no*, ADR-105) and ends here as an ordinary finished run: the answer starts a NEW
+    run that goes on after the node. Nothing is suspended and no slot is held; the text is the note of the finished run."""
+
+
 @dataclass
 class _Walk:
     """What one execution of a run carries along: its snapshot, the steps taken and where it is."""
@@ -204,6 +210,10 @@ class _Walk:
     observed: bool = False
     #: The values given at the start for the inputs of the entry action (``{"action_id", "values"}``, already checked), used once.
     entry_inputs: dict[str, Any] | None = None
+    #: The run is the answer to a yes/no question (ADR-105): ``{"node_id", "action_id", "definition_id", "approved", "text"}``; the action walks on after the node.
+    resume: dict[str, Any] | None = None
+    #: The asking node of this run has written its question: the run ends right after the step is recorded.
+    waiting: bool = False
 
     def step(self) -> None:
         """Count a step; actions and the nodes of their definitions count against the same limit, so a
@@ -440,6 +450,7 @@ class RunEngine:
         version: str | None = None,
         definition_id: str | None = None,
         retarget: bool = True,
+        resume: Mapping[str, Any] | None = None,
     ) -> RunRead:
         """Start (or restart) the artifact in a pipeline, at a stage and action (default: the first).
 
@@ -454,7 +465,8 @@ class RunEngine:
         ``None`` is the published one. ``inputs`` are values for the declared inputs of the entry: the action's when ``action_id`` is
         given, else the pipeline's own (dry runs only). A real start keeps the pipeline, stage and action it was started with on the artifact
         (``retarget``, the default); ``retarget=False`` leaves the artifact's own target as it is, as a dry run does: the answer to a question
-        (ADR-103) starts a run elsewhere without moving the card.
+        (ADR-103) starts a run elsewhere without moving the card. ``resume`` (ADR-105, ``{"block", "approved", "text"}``): the answer to a yes/no question;
+        the run starts at the action that asked, puts the carried results into its context and goes on after the asking node.
         """
         if not dry_run and (inputs is not None or version is not None):
             raise ArtifactError(422, "inputs and version are for a dry run")
@@ -478,6 +490,7 @@ class RunEngine:
                 version,
                 definition_id,
                 retarget,
+                resume,
             )
         finally:
             self._starting.discard(task_id)
@@ -536,6 +549,7 @@ class RunEngine:
         version: str | None = None,
         definition_id: str | None = None,
         retarget: bool = True,
+        resume: Mapping[str, Any] | None = None,
     ) -> RunRead:
         async with self._session() as session:
             task = await session.get(Task, task_id)
@@ -568,6 +582,20 @@ class RunEngine:
                 index, entry, first_action = pick_start(chain, stage_id, action_id)
             except (TargetError, NestingError) as error:
                 raise ArtifactError(422, str(error)) from error
+            if (
+                resume is not None
+            ):  # the answer to a yes/no question: the published pipeline must still have the node that asked (ADR-105)
+                try:
+                    resume_block.check(snapshot, resume["block"])
+                except resume_block.ResumeError as error:
+                    raise ArtifactError(409, str(error), "resume_gone") from error
+                snapshot["resume"] = {
+                    "node_id": resume["block"]["node_id"],
+                    "action_id": resume["block"]["action_id"],
+                    "definition_id": resume["block"]["definition_id"],
+                    "approved": bool(resume["approved"]),
+                    "text": str(resume.get("text") or ""),
+                }
             start_inputs: dict[str, Any] | None = None
             if inputs is not None:
                 start_inputs = self._entry_inputs(snapshot, inputs, action_id)
@@ -586,6 +614,24 @@ class RunEngine:
                 check_card(card)  # a card too large for a run is refused here, not cut
             except ContextError as error:
                 raise ArtifactError(422, str(error)) from error
+            start_context = (
+                RunContext({"card": dict(card), "inputs": start_inputs})
+                if start_inputs and action_id is None
+                else RunContext.initial(card)
+            )
+            if (
+                resume is not None
+            ):  # what the carried results and the answer make of the context of the new run
+                try:
+                    resume_block.seed(
+                        start_context,
+                        resume["block"],
+                        approved=bool(resume["approved"]),
+                        text=str(resume.get("text") or ""),
+                        now=datetime.now(UTC).isoformat(),
+                    )
+                except ContextError as error:
+                    raise ArtifactError(422, str(error)) from error
 
             run, previous = await self._claim(session, task_id, run, pipeline_id, started_by)
             if run.dry_run:
@@ -619,9 +665,7 @@ class RunEngine:
                 stage_id=entry["id"],
                 action_id=at_action,
                 started_by=started_by,
-                context=RunContext({"card": dict(card), "inputs": start_inputs})
-                if start_inputs and action_id is None
-                else RunContext.initial(card),
+                context=start_context,
                 dry_run=dry_run,
                 observed=observed,
                 pipeline_version=root_version,
@@ -670,6 +714,7 @@ class RunEngine:
         inputs: Mapping[str, Any] | None = None,
         version: str | None = None,
         definition_id: str | None = None,
+        resume: Mapping[str, Any] | None = None,
     ) -> list[str]:
         """What would refuse a dry run started like this, in plain words (empty: nothing found). Reads only and starts nothing: the same
         build of the snapshot, the same choice of the start, the same check of the inputs as :meth:`start`, and for the draft the check
@@ -697,6 +742,13 @@ class RunEngine:
             except (TargetError, NestingError) as error:
                 return [str(error)]
             found: list[str] = []
+            if (
+                resume is not None
+            ):  # the answer to a yes/no question needs the node that asked (ADR-105)
+                try:
+                    resume_block.check(snapshot, resume)
+                except resume_block.ResumeError as error:
+                    return [str(error)]
             if inputs is not None:
                 try:
                     self._entry_inputs(snapshot, inputs, action_id)
@@ -1111,6 +1163,7 @@ class RunEngine:
                 walk.dry_run = bool(run.dry_run)
                 walk.observed = bool(run.observed)
                 walk.entry_inputs = walk.snapshot.get("entry_inputs")
+                walk.resume = walk.snapshot.get("resume")
                 stage_id, action_id, run_pipeline = run.stage_id, run.action_id, run.pipeline_id
                 walk.context = RunContext.loads(
                     await session.scalar(
@@ -1155,6 +1208,8 @@ class RunEngine:
             _ObservationEndedError
         ) as end:  # not a failure: what could be observed was observed (ADR-088)
             await self._save(task_id, status=RunStatus.DONE, note=str(end))
+        except _RunWaitingError as waiting:
+            await self._save(task_id, status=RunStatus.DONE, note=str(waiting))
         except _RunPausedError as paused:
             await self._pause(task_id, str(paused))
         except _RunFailedError as failure:
@@ -1444,9 +1499,38 @@ class RunEngine:
         nodes = {n["id"]: n for n in definition["nodes"]}
         current = next(n for n in definition["nodes"] if n["kind"] == NodeKind.TRIGGER)
         now = datetime.now(UTC)
-        if record:
-            await self._record(walk, definition_id, current, "pass", Ports.OUT, None, now)
         port = Ports.OUT
+        resume = walk.resume
+        if (
+            record
+            and resume is not None
+            and walk.depth == 0
+            and definition_id == resume["definition_id"]
+            and walk.action_id == resume["action_id"]
+        ):
+            # the answer to a yes/no question (ADR-105): everything up to the asking node counts as run; the walk goes on from its On Pass connection
+            walk.resume = None  # used once: a loop back to this action runs it from its trigger
+            current = nodes[resume["node_id"]]
+            answered = NodeResult(
+                "pass",
+                output="true" if resume["approved"] else "false",
+                data={
+                    "approved": resume["approved"],
+                    "text": resume["text"],
+                    "answer_to_question": True,
+                    "restored": sorted(
+                        str(entry.get("name"))
+                        for entry in walk.context.nodes.values()
+                        if entry.get("restored")
+                    ),
+                },
+                attempts=1,
+                duration_ms=0,
+            )
+            await self._record(walk, definition_id, current, "pass", Ports.PASS, answered, now)
+            port = Ports.PASS
+        elif record:
+            await self._record(walk, definition_id, current, "pass", Ports.OUT, None, now)
         reason = ""
         own_steps = 0
         while True:
@@ -1518,6 +1602,13 @@ class RunEngine:
             )  # the result contract (ADR-072)
             if (
                 record
+                and result.outcome == "pass"
+                and result.data
+                and "approval_text" in result.data
+            ):  # *Ask yes or no* (ADR-105): the engine writes the question with what the answer needs and ends the run after this step
+                result = await self._ask_yes_or_no(walk, definition_id, current, result)
+            if (
+                record
                 and walk.observed
                 and result.outcome == "fail"
                 and depends_on_skipped(result.reason)
@@ -1554,8 +1645,56 @@ class RunEngine:
                     monitor.node_ended(current["id"], inside, result.outcome == "pass")
                 )
                 await self._guarded(monitor.leave("node", current["id"], inside))
+            if walk.waiting:
+                raise _RunWaitingError(
+                    f'Waiting for the answer to the question asked by "{current["name"]}"'
+                )
             if run_view.context is not walk.context:
                 run_view.context.record(current, result, port)
+
+    async def _ask_yes_or_no(
+        self, walk: _Walk, definition_id: str, node: dict[str, Any], result: NodeResult
+    ) -> NodeResult:
+        """The question of an *Ask yes or no* node (ADR-105): written as a comment of the kind ``question`` that carries where it was asked and the earlier
+        results that later nodes refer to (``engine/resume.py``). It is a node of the pipeline that was started, not of one it calls. The run ends right after
+        the step (``walk.waiting``), as an ordinary finished run."""
+        text = str((result.data or {})["approval_text"])
+        if walk.depth != 0 or walk.stage_id is None or walk.action_id is None:
+            return failed(
+                "Ask yes or no works in the pipeline that was started, not in a pipeline it calls"
+            )
+        gateway = self._limits.comments
+        if gateway is None:
+            return failed("Comments are not available here")
+        try:
+            block = resume_block.build(
+                walk.context,
+                walk.snapshot,
+                pipeline_id=str(walk.snapshot["id"]),
+                stage_id=walk.stage_id,
+                action_id=walk.action_id,
+                definition_id=definition_id,
+                node=node,
+            )
+            made = await gateway.add(
+                walk.task_id,
+                text,
+                Author("run", str(node["name"]), walk.execution_id),
+                kind="question",
+                resume=block,
+            )
+        except resume_block.ResumeError as error:
+            return failed(str(error))
+        except ArtifactError as error:
+            return failed(error.message)
+        walk.waiting = True
+        return NodeResult(
+            "pass",
+            output=f"Question asked as {node['name']}: the run ends here until it is answered",
+            data={"id": made.id, "waiting": True},
+            attempts=result.attempts,
+            duration_ms=result.duration_ms,
+        )
 
     async def _record(
         self,

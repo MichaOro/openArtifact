@@ -1,0 +1,22 @@
+# The form of the window that decides a yes/no question (ADR-105, ADR-065): the question read only and an optional note. There is no Pipeline, Stage and
+# Action here: the run goes on in the pipeline that asked, after the node. The two buttons of the window (Reject, Approve) are the decision.
+schema: 1
+name: approval
+columns: 1
+width: 34
+sections:
+  - key: question
+    title: Question
+    fields:
+      - key: question
+        widget: markdown-view
+        label: Question
+        hide_label: true
+  - key: note
+    title: Your note (optional)
+    fields:
+      - key: text
+        widget: markdown-editor
+        label: Your note
+        hide_label: true
+        help: The note is saved as a comment of the card. The run goes on after the question, in the same pipeline, with your decision.

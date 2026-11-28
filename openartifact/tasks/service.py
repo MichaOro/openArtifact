@@ -611,7 +611,12 @@ class ArtifactService:
         return chosen["id"], stage_item["id"], action_item["id"]
 
     async def check_can_start(
-        self, ref: str, pipeline_id: str, stage_id: str, action_id: str
+        self,
+        ref: str,
+        pipeline_id: str,
+        stage_id: str,
+        action_id: str,
+        resume: Mapping[str, Any] | None = None,
     ) -> None:
         """Raise what would refuse a real start of this artifact there, before anything is stored (ADR-103): an archived card, the emergency
         stop, a run on its way, the limits, or a pipeline/stage/action that cannot start (422 with the first reason)."""
@@ -620,9 +625,15 @@ class ArtifactService:
             self.forbid_archived(task)
             task_id = task.id
         self._engine.check_can_start(task_id)
-        problems = await self._engine.check_start(task_id, pipeline_id, stage_id, action_id)
+        problems = await self._engine.check_start(
+            task_id, pipeline_id, stage_id, action_id, resume=resume
+        )
         if problems:
-            raise ArtifactError(422, problems[0])
+            raise ArtifactError(
+                422 if resume is None else 409,
+                problems[0],
+                None if resume is None else "resume_gone",
+            )
 
     async def run(self, ref: str) -> RunRead | None:
         """The state of the artifact's processing, or ``None`` if it never ran."""
@@ -1258,10 +1269,12 @@ class ArtifactService:
         version: str | None = None,
         definition_id: str | None = None,
         retarget: bool = True,
+        resume: Mapping[str, Any] | None = None,
     ) -> RunRead:
         """Start processing; without a choice, with the pipeline, stage and action the artifact has. A dry run (ADR-086) skips what
         writes and leaves the artifact's own target as it is; with ``definition_id`` it runs that action by itself (ADR-089).
-        ``retarget=False`` does the same for a real run (the answer to a question starts elsewhere without moving the card, ADR-103)."""
+        ``retarget=False`` does the same for a real run (the answer to a question starts elsewhere without moving the card, ADR-103). ``resume`` is the
+        answer to a yes/no question (ADR-105, see ``RunEngine.start``)."""
         async with self._session() as session:
             task = await self._task(session, ref)
             self.forbid_archived(task)
@@ -1286,6 +1299,7 @@ class ArtifactService:
             version=version,
             definition_id=definition_id,
             retarget=retarget,
+            resume=resume,
         )
         # the engine re-targets the artifact in the transaction that claims its run
         async with self._session() as session:
