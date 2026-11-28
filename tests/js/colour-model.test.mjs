@@ -27,6 +27,16 @@ test("the contrast follows WCAG: black on white is 21, a colour with itself 1, t
   assert.equal(m.contrast("x", "#FFFFFF"), null);
 });
 
+test("a chip's text colour is the ink that reads on its soft fill, on the page it lies on", () => {
+  assert.equal(m.blend("#000000", "#FFFFFF", 0.5), "#808080");
+  assert.equal(m.blend("#2E7D32", "#FFFFFF", 0), "#FFFFFF");
+  assert.equal(m.blend("nope", "#FFFFFF", 0.5), null);
+  assert.equal(m.chipInk("#2E7D32", "#FFFFFF"), "#000000", "a dark colour at 32% on white is a light fill: black reads");
+  assert.equal(m.chipInk("#2E7D32", "#101018"), "#FFFFFF", "on a dark page the same fill is dark: white reads");
+  assert.ok(m.contrast(m.blend("#C0392B", "#FFFFFF", 0.32), m.chipInk("#C0392B", "#FFFFFF")) >= m.READABLE);
+  assert.equal(m.chipInk("x"), null);
+});
+
 test("the readable ink on a colour", () => {
   assert.equal(m.inkOn("#FFEB3B"), "#000000");
   assert.equal(m.inkOn("#1A237E"), "#FFFFFF");

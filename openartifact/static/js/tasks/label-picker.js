@@ -4,6 +4,7 @@
  *
  * Both live inside the open <dialog>: only elements inside it are above it (top layer). */
 import { placePopover } from "../components/popover.js";
+import { applyTone } from "./card-marks.js";
 import { t } from "../i18n.js";
 
 export class LabelPicker {
@@ -97,7 +98,7 @@ export class LabelPicker {
       option.dataset.checked = String(item.checked);
       const dot = document.createElement("span");
       dot.className = "label-picker__dot";
-      dot.dataset.tone = item.tone;
+      applyTone(dot, item);
       dot.setAttribute("aria-hidden", "true");
       const name = document.createElement("span");
       name.className = "label-picker__name";

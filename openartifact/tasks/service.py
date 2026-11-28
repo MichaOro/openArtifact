@@ -490,11 +490,15 @@ class ArtifactService:
             return await states.effective_states(session)
 
     async def create_state(
-        self, name: str, tone: str | None = None, show_on_card: bool = False
+        self,
+        name: str,
+        tone: str | None = None,
+        show_on_card: bool = False,
+        hex_value: str | None = None,
     ) -> StatesRead:
         """Add a value; publishes ``board.states``."""
         return await self._change_states(
-            lambda session: states.create_state(session, name, tone, show_on_card)
+            lambda session: states.create_state(session, name, tone, show_on_card, hex_value)
         )
 
     async def update_state(
@@ -504,11 +508,12 @@ class ArtifactService:
         tone: str | None = None,
         make_default: bool | None = None,
         show_on_card: bool | None = None,
+        hex_value: str | None = None,
     ) -> StatesRead:
         """Change a value's name, tone, default and/or whether it shows on a card; publishes ``board.states``."""
         return await self._change_states(
             lambda session: states.update_state(
-                session, ref, name, tone, make_default, show_on_card
+                session, ref, name, tone, make_default, show_on_card, hex_value
             )
         )
 
@@ -542,11 +547,15 @@ class ArtifactService:
             return await label_rules.effective_labels(session)
 
     async def create_label(
-        self, name: str, tone: str | None = None, show_on_card: bool = False
+        self,
+        name: str,
+        tone: str | None = None,
+        show_on_card: bool = False,
+        hex_value: str | None = None,
     ) -> LabelsRead:
         """Add a label; publishes ``board.labels``."""
         return await self._change_labels(
-            lambda session: label_rules.create_label(session, name, tone, show_on_card)
+            lambda session: label_rules.create_label(session, name, tone, show_on_card, hex_value)
         )
 
     async def update_label(
@@ -555,10 +564,13 @@ class ArtifactService:
         name: str | None = None,
         tone: str | None = None,
         show_on_card: bool | None = None,
+        hex_value: str | None = None,
     ) -> LabelsRead:
         """Change a label's name, tone and/or whether it shows on a card; publishes ``board.labels``."""
         return await self._change_labels(
-            lambda session: label_rules.update_label(session, ref, name, tone, show_on_card)
+            lambda session: label_rules.update_label(
+                session, ref, name, tone, show_on_card, hex_value
+            )
         )
 
     async def reorder_labels(self, values: list[str]) -> LabelsRead:

@@ -8,7 +8,8 @@ import { Checkbox } from "../components/checkbox.js";
 import { InlineName } from "../components/inline-name.js";
 import { Sortable } from "../components/sortable.js";
 import { icon } from "../components/icons.js";
-import { TONES } from "./card-marks.js";
+import { applyTone } from "./card-marks.js";
+import { toneChoice } from "./tone-choice.js";
 import { deleteKind, movedOrder, whyNotDeletable } from "./label-model.js";
 import { addLabel, deleteLabel, orderLabels, updateLabel } from "./label-api.js";
 import { t, tn } from "../i18n.js";
@@ -56,16 +57,21 @@ export class LabelsPane {
   #row(label) {
     const row = make("li", "lb-row");
     row.dataset.labelId = label.id;
-    row.dataset.tone = label.tone;
     const dot = make("span", "lb-row__dot");
+    applyTone(row, label);
+    applyTone(dot, label);
     dot.setAttribute("aria-hidden", "true");
     const name = make("span", "lb-row__name", label.name);
     new InlineName(name, { label: t("labels.name_label"), maxLength: 24, keepOpenOnError: true, onCommit: (value) => this.#typed(() => updateLabel(label.id, { name: value })) });
 
-    const tone = make("select", "field__control lb-row__tone");
-    tone.setAttribute("aria-label", t("labels.tone_label", { name: label.name }));
-    for (const value of TONES) tone.append(Object.assign(make("option", "", t(`cards_rules.tone.${value}`)), { value, selected: value === label.tone }));
-    tone.addEventListener("change", () => this.#send(() => updateLabel(label.id, { tone: tone.value })));
+    const { select: tone, colour } = toneChoice({
+      tone: label.tone,
+      hex: label.hex,
+      selectClass: "lb-row__tone",
+      selectLabel: t("labels.tone_label", { name: label.name }),
+      colourLabel: t("labels.colour_label", { name: label.name }),
+      save: (changes) => this.#send(() => updateLabel(label.id, changes)),
+    });
 
     const show = new Checkbox({
       label: t("labels.show_on_card"),
@@ -91,6 +97,10 @@ export class LabelsPane {
     bin.dataset.deleteLabel = "";
 
     row.append(grip, dot, name, tone, show.element, count, bin);
+    if (colour) {
+      colour.classList.add("lb-row__colour");
+      row.append(colour);
+    }
     if (this.asking === label.id) {
       const wrap = make("div", "lb-confirm");
       wrap.dataset.labelConfirm = label.id;

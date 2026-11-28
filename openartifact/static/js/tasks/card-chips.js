@@ -13,8 +13,8 @@ export const MAX_CHIPS = 3;
 export function collect(task, states, labels) {
   const found = [];
   const state = chipState(states, task);
-  if (state) found.push({ kind: "state", id: state.id, text: state.name, tone: state.tone });
-  for (const label of visibleLabels(task, labels)) found.push({ kind: "label", id: label.id, text: label.name, tone: label.tone });
+  if (state) found.push({ kind: "state", id: state.id, text: state.name, tone: state.tone, ...(state.hex ? { hex: state.hex } : {}) });
+  for (const label of visibleLabels(task, labels)) found.push({ kind: "label", id: label.id, text: label.name, tone: label.tone, ...(label.hex ? { hex: label.hex } : {}) });
   return found;
 }
 

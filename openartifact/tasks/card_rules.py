@@ -84,6 +84,32 @@ def normalise_hex(value: Any) -> str:
     return f"#{digits}"
 
 
+def tone_and_colour(
+    tone: str | None,
+    hex_value: str | None,
+    *,
+    tones: Sequence[str],
+    current: tuple[str, str | None] = ("neutral", None),
+) -> tuple[str, str | None]:
+    """The tone and the colour of a status value or a label (ADR-097 / ADR-098 addenda): one of ``tones``, or ``custom`` with a hex colour.
+
+    ``current`` is what the row has now (a new row: neutral). A hex colour only goes with the tone ``custom``; ``custom`` needs one (the row's own
+    colour when it has it). ``ValueError`` with the plain reason otherwise.
+    """
+    chosen = current[0] if tone is None else tone
+    if chosen == CUSTOM:
+        if hex_value is None and current[0] == CUSTOM:
+            return CUSTOM, current[1]
+        if hex_value is None:
+            raise ValueError("the tone 'custom' needs a hex colour (for example #2E7D32)")
+        return CUSTOM, normalise_hex(hex_value)
+    if chosen not in tones:
+        raise ValueError(f"The tone is one of {', '.join((*tones, CUSTOM))}.")
+    if hex_value is not None:
+        raise ValueError("a hex colour needs the tone 'custom'")
+    return chosen, None
+
+
 def _colour_choice(params: Mapping[str, Any], where: str, *, optional: bool) -> dict[str, str]:
     """``{tone}`` or ``{tone: custom, hex}`` of a ``colour`` rule or of one part of a ``format`` rule (nothing when it is left as it is)."""
     tone = params.get("tone")

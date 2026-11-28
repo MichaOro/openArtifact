@@ -48,5 +48,20 @@ export function contrast(a, b) {
 /** Below this ratio large text is hard to read (WCAG: 3 for large text, 4.5 for normal text; the card's text is small, so 4.5). */
 export const READABLE = 4.5;
 
+/** `colour` laid over `surface` with the share `alpha` (0 to 1), as `#RRGGBB`; null when one of them is no colour. */
+export function blend(colour, surface, alpha) {
+  const top = rgbOf(colour);
+  const under = rgbOf(surface);
+  if (!top || !under) return null;
+  const mixed = top.map((v, at) => Math.round(v * alpha + under[at] * (1 - alpha)));
+  return `#${mixed.map((n) => n.toString(16).padStart(2, "0")).join("")}`.toUpperCase();
+}
+
 /** The text colour that reads best on a colour: black or white. */
 export const inkOn = (hex) => ((contrast(hex, "#000000") ?? 0) >= (contrast(hex, "#FFFFFF") ?? 0) ? "#000000" : "#FFFFFF");
+
+/** The text colour for a chip filled with `colour` at the share `alpha` over `surface`: black or white, whichever reads better on that fill (null: no colour). */
+export const chipInk = (colour, surface = "#FFFFFF", alpha = 0.32) => {
+  const fill = blend(colour, surface, alpha);
+  return fill ? inkOn(fill) : null;
+};

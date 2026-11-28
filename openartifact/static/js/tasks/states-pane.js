@@ -7,7 +7,8 @@ import { Checkbox } from "../components/checkbox.js";
 import { InlineName } from "../components/inline-name.js";
 import { Sortable } from "../components/sortable.js";
 import { icon } from "../components/icons.js";
-import { TONES } from "./card-marks.js";
+import { applyTone } from "./card-marks.js";
+import { toneChoice } from "./tone-choice.js";
 import { movedOrder, whyNotDeletable } from "./state-model.js";
 import { addState, deleteState, orderStates, renameStateField, updateState } from "./state-api.js";
 import { t, tn } from "../i18n.js";
@@ -60,16 +61,21 @@ export class StatesPane {
   #row(state) {
     const row = make("li", "st-row");
     row.dataset.stateId = state.id;
-    row.dataset.tone = state.tone;
     const dot = make("span", "st-row__dot");
+    applyTone(row, state);
+    applyTone(dot, state);
     dot.setAttribute("aria-hidden", "true");
     const name = make("span", "st-row__name", state.name);
     new InlineName(name, { label: t("states.name_label"), maxLength: 40, keepOpenOnError: true, onCommit: (value) => this.#typed(() => updateState(state.id, { name: value })) });
 
-    const tone = make("select", "field__control st-row__tone");
-    tone.setAttribute("aria-label", t("states.tone_label", { name: state.name }));
-    for (const value of TONES) tone.append(Object.assign(make("option", "", t(`cards_rules.tone.${value}`)), { value, selected: value === state.tone }));
-    tone.addEventListener("change", () => this.#send(() => updateState(state.id, { tone: tone.value })));
+    const { select: tone, colour } = toneChoice({
+      tone: state.tone,
+      hex: state.hex,
+      selectClass: "st-row__tone",
+      selectLabel: t("states.tone_label", { name: state.name }),
+      colourLabel: t("states.colour_label", { name: state.name }),
+      save: (changes) => this.#send(() => updateState(state.id, changes)),
+    });
 
     const show = new Checkbox({
       label: t("states.show_on_card"),
@@ -103,6 +109,10 @@ export class StatesPane {
     bin.dataset.deleteState = "";
 
     row.append(grip, dot, name, tone, show.element, radio, bin);
+    if (colour) {
+      colour.classList.add("st-row__colour");
+      row.append(colour);
+    }
     return row;
   }
 

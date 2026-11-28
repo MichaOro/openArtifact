@@ -58,3 +58,11 @@ test("the tone of a chip is the tone of its value or label", () => {
   const task = { state_id: "s-mvp", labels: [ref(LABELS.labels[0])] };
   assert.deepEqual(cardChips(task, STATES, LABELS).shown.map((c) => [c.text, c.tone]), [["Bug", "red"], ["MVP", "blue"]]);
 });
+
+test("a chip of a custom colour carries its hex, a chip of a tone none", () => {
+  const own = { ...label("l-own", "Own", true, "custom"), hex: "#2E7D32" };
+  const task = { state_id: null, labels: [{ id: "l-own", name: "Own", tone: "custom", hex: "#2E7D32" }, ref(LABELS.labels[0])] };
+  const chips = collect(task, STATES, { labels: [own, LABELS.labels[0]] });
+  assert.deepEqual(chips.find((c) => c.id === "l-own"), { kind: "label", id: "l-own", text: "Own", tone: "custom", hex: "#2E7D32" });
+  assert.deepEqual(chips.find((c) => c.id === "l-bug"), { kind: "label", id: "l-bug", text: "Bug", tone: "red" });
+});

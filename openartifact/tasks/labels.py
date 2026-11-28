@@ -49,10 +49,14 @@ def _clean(value: str) -> str:
     return text
 
 
-def _tone(value: str) -> str:
-    if value not in CARD_TONES:
-        raise LabelError(422, f"The tone is one of {', '.join(CARD_TONES)}.")
-    return value
+def _tone(
+    tone: str | None, hex_value: str | None, current: tuple[str, str | None] = ("neutral", None)
+) -> tuple[str, str | None]:
+    """The tone and the colour of one's own to store (``custom`` needs ``hex``), or a :class:`LabelError` (422) with the plain reason."""
+    try:
+        return card_rules.tone_and_colour(tone, hex_value, tones=CARD_TONES, current=current)
+    except ValueError as error:
+        raise LabelError(422, str(error)[:1].upper() + str(error)[1:]) from None
 
 
 async def _rows(session: AsyncSession) -> list[CardLabel]:
@@ -98,13 +102,17 @@ async def labels_of(
     found: dict[str, list[CardLabelRef]] = {}
     for start in range(0, len(ids), 500):
         rows = await session.execute(
-            select(TaskLabel.task_id, CardLabel.id, CardLabel.name, CardLabel.tone)
+            select(
+                TaskLabel.task_id, CardLabel.id, CardLabel.name, CardLabel.tone, CardLabel.colour
+            )
             .join(CardLabel, CardLabel.id == TaskLabel.label_id)
             .where(TaskLabel.task_id.in_(ids[start : start + 500]))
             .order_by(CardLabel.position, CardLabel.name)
         )
-        for task_id, label_id, name, tone in rows:
-            found.setdefault(task_id, []).append(CardLabelRef(id=label_id, name=name, tone=tone))
+        for task_id, label_id, name, tone, colour in rows:
+            found.setdefault(task_id, []).append(
+                CardLabelRef(id=label_id, name=name, tone=tone, hex=colour)
+            )
     return found
 
 
@@ -209,6 +217,7 @@ async def effective_labels(session: AsyncSession) -> LabelsRead:
                 id=row.id,
                 name=row.name,
                 tone=row.tone,
+                hex=row.colour,
                 position=row.position,
                 show_on_card=row.show_on_card,
                 artifact_count=counts.get(row.id, 0),
@@ -227,7 +236,11 @@ def _check_unique(rows: list[CardLabel], name: str, *, ignoring: str | None = No
 
 
 async def create_label(
-    session: AsyncSession, name: str, tone: str | None, show_on_card: bool = False
+    session: AsyncSession,
+    name: str,
+    tone: str | None,
+    show_on_card: bool = False,
+    hex_value: str | None = None,
 ) -> LabelsRead:
     """Append a label (at most :data:`MAX_LABELS`). :class:`LabelError` (422) for a bad name, a duplicate or the limit."""
     chosen = _clean(name)
@@ -235,11 +248,13 @@ async def create_label(
     if len(rows) >= MAX_LABELS:
         raise LabelError(422, f"There are at most {MAX_LABELS} labels.")
     _check_unique(rows, chosen)
+    chosen_tone, colour = _tone(tone or "neutral", hex_value)
     session.add(
         CardLabel(
             id=str(uuid4()),
             name=chosen,
-            tone=_tone(tone or "neutral"),
+            tone=chosen_tone,
+            colour=colour,
             position=max((r.position for r in rows), default=-1) + 1,
             show_on_card=show_on_card,
         )
@@ -258,6 +273,7 @@ async def update_label(
     name: str | None,
     tone: str | None,
     show_on_card: bool | None = None,
+    hex_value: str | None = None,
 ) -> LabelsRead:
     """Change a label's name, tone and/or whether the board draws it on a card (the id stays; cards and rules follow a rename).
 
@@ -267,15 +283,15 @@ async def update_label(
     label = pick_label(rows, ref)
     if label is None:
         raise LabelError(404, f"Unknown label '{ref[:40]}'")
-    if name is None and tone is None and show_on_card is None:
+    if name is None and tone is None and hex_value is None and show_on_card is None:
         raise LabelError(422, "Give a name, a tone, show_on_card, or a combination.")
     chosen = label.name
     if name is not None:
         chosen = _clean(name)
         _check_unique(rows, chosen, ignoring=label.id)
         label.name = chosen
-    if tone is not None:
-        label.tone = _tone(tone)
+    if tone is not None or hex_value is not None:
+        label.tone, label.colour = _tone(tone, hex_value, (label.tone, label.colour))
     if show_on_card is not None:
         label.show_on_card = show_on_card
     try:

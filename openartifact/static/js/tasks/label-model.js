@@ -22,7 +22,7 @@ export function visible(task, labels) {
 /** The labels as the choices of the picker: `{value: id, label: name, tone, checked}`. */
 export function pickerItems(labels, ids) {
   const have = new Set(ids);
-  return (labels?.labels ?? []).map((l) => ({ value: l.id, label: l.name, tone: l.tone, checked: have.has(l.id) }));
+  return (labels?.labels ?? []).map((l) => ({ value: l.id, label: l.name, tone: l.tone, hex: l.hex, checked: have.has(l.id) }));
 }
 
 /** The ids after switching one label on or off (the order of the label list is the server's: the set is what counts). */
