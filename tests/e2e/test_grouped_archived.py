@@ -305,3 +305,95 @@ def test_the_rows_of_an_accordion_are_long_rows_and_stay_inside_a_card_with_a_lo
     expect(card.locator("[data-archived-row]").locator("xpath=ancestor::li[1]")).to_have_class(
         re.compile("long-row--muted")
     )
+
+
+def _gaps(card, list_box, row_box) -> tuple[float, float]:
+    """(the gap at the left, the gap at the right) between the card's edge and a box inside it."""
+    return (
+        list_box["x"] - card["x"],
+        (card["x"] + card["width"]) - (list_box["x"] + list_box["width"]),
+    )
+
+
+def test_the_rows_of_an_accordion_and_of_the_list_window_have_a_quiet_outline_and_a_plain_long_row_has_none(
+    epic: Board,
+) -> None:
+    _open_epic(epic)
+    card = epic.card("Epic")
+    style = (
+        "(el) => { const s = getComputedStyle(el); return [s.borderTopStyle, s.borderTopColor]; }"
+    )
+    live = card.locator("[data-group-row]").locator("xpath=ancestor::li[1]").first
+    style_live = live.evaluate(style)
+    assert style_live[0] == "solid" and style_live[1] not in ("rgba(0, 0, 0, 0)", "transparent"), (
+        f"a row of the accordion has an outline: {style_live}"
+    )
+    archived = card.locator("[data-archived-row]").locator("xpath=ancestor::li[1]")
+    assert archived.evaluate(style)[0] == "dashed", "the archive row keeps its dashed outline"
+
+    card.locator("[data-archived-row]").click()
+    modal = epic.page.locator("#archived-children-modal")
+    in_list = modal.locator(".long-row").first.evaluate(style)
+    assert in_list[0] == "solid" and in_list[1] not in ("rgba(0, 0, 0, 0)", "transparent"), (
+        f"a row of the list window has an outline: {in_list}"
+    )
+    plain = epic.page.evaluate(
+        """async () => {
+            const { longRow } = await import("/static/js/components/long-row.js");
+            const row = longRow({ title: "Plain" });
+            document.body.append(row);
+            const s = getComputedStyle(row);
+            const out = [s.borderTopStyle, s.borderTopColor];
+            row.remove();
+            return out;
+        }"""
+    )
+    assert plain[1] in ("rgba(0, 0, 0, 0)", "transparent"), (
+        f"the long row of other lists stays without an outline: {plain}"
+    )
+
+
+def test_the_accordion_is_a_container_with_the_same_gap_on_both_sides_and_its_scrollbar_flush_at_its_right_edge(
+    epic: Board,
+) -> None:
+    parent = epic.stored()["Epic"]
+    _open_epic(epic)
+    card = epic.card("Epic")
+    list_ = card.locator("[data-group-list]")
+    measure = "(el) => [el.offsetWidth - el.clientWidth, el.scrollHeight > el.clientHeight + 1]"
+
+    card_box = _box(card)
+    list_box = _box(list_)
+    left, right = _gaps(card_box, list_box, None)
+    assert left > 0 and abs(left - right) <= 1, (
+        f"the gap to the card's edge is the same on both sides (left {left}, right {right})"
+    )
+    bar, scrolls = list_.evaluate(measure)
+    assert not scrolls and bar == 0, "two rows need no scrollbar and reserve no room for one"
+    for index in range(2):
+        row = _box(card.locator("[data-group-list] .long-row").nth(index))
+        assert abs(row["width"] - list_box["width"]) <= 1, (
+            "without a scrollbar a row has the whole width of the container"
+        )
+
+    for number in range(6):
+        epic.create(f"More {number}", "backlog", parent_id=parent["id"])
+    expect(card.locator("[data-group-list] .long-row")).to_have_count(
+        8
+    )  # Live, six more and the archive row
+    bar, scrolls = list_.evaluate(measure)
+    assert scrolls, (
+        "more rows than fit the height: the list scrolls"
+    )  # `bar` is 0 where scrollbars are overlays (headless Chromium), the geometry below holds for both
+    list_box = _box(list_)
+    left, right = _gaps(_box(card), list_box, None)
+    assert abs(left - right) <= 1, (
+        f"the container keeps the same gap on both sides with a scrollbar (left {left}, right {right})"
+    )
+    row = _box(card.locator("[data-group-list] .long-row").first)
+    assert row["x"] + row["width"] <= list_box["x"] + list_box["width"] - bar + 1, (
+        "a row ends where the scrollbar begins: the scrollbar is at the right edge of the container, not in front of the rows"
+    )
+    assert row["width"] >= list_box["width"] - bar - 1, (
+        "the rows use the whole width left by the scrollbar"
+    )

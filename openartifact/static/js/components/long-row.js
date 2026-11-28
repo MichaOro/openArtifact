@@ -23,6 +23,7 @@ const menu = new ActionMenu();
  * @param {string|null} [options.laneTitle] the tooltip of the lane ("Archived from …")
  * @param {HTMLElement|string|null} [options.note] what stands at the right of the second line
  * @param {string|null} [options.label] the accessible name of the row (default: "#number title")
+ * @param {boolean} [options.bordered] a permanent quiet outline (the accordion of a board card and the list window of the archived children)
  * @param {boolean} [options.muted] a row that is not a card but a way to more (the "+N archived" row of an accordion): quiet, dashed
  * @param {Record<string, string>} [options.data] data attributes of the button, for the page and the tests
  * @param {() => void} [options.onOpen]
@@ -30,8 +31,8 @@ const menu = new ActionMenu();
  * @param {string} [options.menuLabel] the name of the menu button
  * @returns {HTMLLIElement}
  */
-export function longRow({ title, number = null, lane = null, laneHue = null, laneTitle = null, note = null, label = null, muted = false, data = {}, onOpen = null, actions = [], menuLabel = "" }) {
-  const item = make("li", `long-row glass${muted ? " long-row--muted" : ""}`);
+export function longRow({ title, number = null, lane = null, laneHue = null, laneTitle = null, note = null, label = null, muted = false, bordered = false, data = {}, onOpen = null, actions = [], menuLabel = "" }) {
+  const item = make("li", `long-row glass${muted ? " long-row--muted" : ""}${bordered ? " long-row--bordered" : ""}`);
   // not a <button>: the parts of a card (heading, paragraphs, the foot) are not phrasing content, which a button may hold
   const open = make("div", "long-row__open");
   open.setAttribute("role", "button");
