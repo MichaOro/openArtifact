@@ -84,25 +84,16 @@ def test_an_execution_the_system_ended_is_listed_at_a_load_and_acknowledged_for_
     )
 
 
-def test_the_overlay_shows_on_any_page_and_escape_closes_it_without_acknowledging(
+def test_the_overlay_shows_on_any_page_and_again_after_a_reload_until_it_is_acknowledged(
     page: Page, base_url: str, api: httpx.Client, database: Path
 ) -> None:
     _one_ended(api, database)
     page.goto(f"{base_url}/executions")
     overlay = page.locator("#uncontrolled-modal")
     expect(overlay).to_be_visible()
-    page.keyboard.press("Escape")
-    expect(overlay).to_be_hidden()
-    assert (
-        len(
-            api.get("/api/executions", params={"end_cause": "any", "acknowledged": "false"}).json()[
-                "items"
-            ]
-        )
-        == 1
-    )
+    assert len(_unseen(api)) == 1
     page.reload()
-    _armed(page)  # it shows again at the next load
+    _armed(page)  # a reload does not acknowledge: it shows again
     page.get_by_role("button", name="Acknowledge all").click()
     expect(page.locator("#uncontrolled-modal")).to_be_hidden()
 
@@ -221,10 +212,10 @@ def test_a_click_that_was_not_meant_for_the_window_is_ignored_while_it_pops_up(
     assert _unseen(api) == []
 
 
-def test_nothing_but_the_explicit_actions_acknowledge(
+def test_nothing_else_acknowledges(
     page: Page, base_url: str, api: httpx.Client, database: Path
 ) -> None:
-    """Title, intro text, the empty footer, the backdrop, the menu trigger, the close button, Escape and a reload leave the execution unseen."""
+    """Title, intro and hint text, the free footer, the backdrop (the window stays), the menu trigger and a reload (soft and hard) leave it unseen."""
     _one_ended(api, database)
     page.goto(f"{base_url}/")
     overlay = _armed(page)
@@ -237,26 +228,53 @@ def test_nothing_but_the_explicit_actions_acknowledge(
         part.click(position={"x": 4, "y": 4})
         expect(overlay).to_be_visible()
         assert len(_unseen(api)) == 1
+    page.mouse.click(4, 4)  # the backdrop is not a close control: it does nothing
+    expect(overlay).to_be_visible()
+    assert len(_unseen(api)) == 1
     overlay.get_by_role("button", name=re.compile("Actions of execution")).click()
     expect(
         page.get_by_role("menuitem", name="Acknowledge")
     ).to_be_visible()  # the trigger only opens the menu
     expect(page).to_have_url(f"{base_url}/")
     assert len(_unseen(api)) == 1
-    page.keyboard.press("Escape")  # closes the menu
-    for how in ("close button", "escape", "backdrop"):
-        page.reload()
-        overlay = _armed(page)  # it shows again at every load: closing means "later"
-        if how == "close button":
-            overlay.locator("[data-modal-close]").click()
-        elif how == "escape":
-            page.keyboard.press("Escape")
-        else:
-            page.mouse.click(4, 4)
-        expect(overlay).to_be_hidden()
-        assert len(_unseen(api)) == 1, how
-    page.reload()
+    page.keyboard.press("Escape")  # inside the open menu it only closes the menu
+    expect(page.get_by_role("menuitem", name="Acknowledge")).to_be_hidden()
+    expect(overlay).to_be_visible()
+    assert len(_unseen(api)) == 1
+    page.reload()  # a soft reload: we do not know whether it was seen
     _armed(page)
+    page.goto(f"{base_url}/executions")  # another way to the next page
+    _armed(page)
+    assert len(_unseen(api)) == 1
+
+
+def test_the_close_button_acknowledges_all_that_are_listed_for_good(
+    page: Page, base_url: str, api: httpx.Client, database: Path
+) -> None:
+    """Closing means 'I do not want to see this any more' (the owner's rule): all listed ones are acknowledged."""
+    _one_ended(api, database, "First")
+    _one_ended(api, database, "Second")
+    page.goto(f"{base_url}/")
+    overlay = _armed(page)
+    overlay.locator("[data-modal-close]").click()
+    expect(overlay).to_be_hidden()
+    Board._eventually(lambda: len(_unseen(api)), 0, 10)
+    page.reload()
+    expect(page.locator("#uncontrolled-modal")).to_be_hidden()  # it does not come back
+
+
+def test_escape_is_the_keyboard_way_of_the_close_button_and_acknowledges_all_too(
+    page: Page, base_url: str, api: httpx.Client, database: Path
+) -> None:
+    _one_ended(api, database, "First")
+    _one_ended(api, database, "Second")
+    page.goto(f"{base_url}/")
+    overlay = _armed(page)
+    page.keyboard.press("Escape")
+    expect(overlay).to_be_hidden()
+    Board._eventually(lambda: len(_unseen(api)), 0, 10)
+    page.reload()
+    expect(page.locator("#uncontrolled-modal")).to_be_hidden()
 
 
 def test_a_click_on_a_row_acknowledges_only_that_one_when_two_are_listed(

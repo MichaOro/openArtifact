@@ -95,8 +95,7 @@ note (*Interrupted by restart*) and says it in `end_cause`; see [ADR-106](../arc
 
 On every page an **overlay** lists the ones nobody has acknowledged yet, at a load and live: *Open* (the flow page), *Rerun* (the shared rerun, which asks only when the version
 differs; a started rerun counts as seen), *Acknowledge*, *Acknowledge all* and *Show in the overview*. An acknowledged one is stored on the server and never comes back, in any browser;
-Only explicit actions acknowledge: *Acknowledge all*, *Show in the overview*, a click (or Enter) on one row (that one) and the entries of a row's menu; Escape, the close
-button, the backdrop and any other click close or do nothing and leave it for the next load ([ADR-106](../architecture/adr/106-uncontrolled-endings.md) addendum 2). The Executions page filters them with *Ended by the system* and *Not acknowledged* (`?ended=system&unseen=1`).
+Acknowledging means "seen" and happens only through the window's controls: *Acknowledge all*, *Show in the overview*, a click (or Enter) on one row (that one), the entries of a row's menu, and the close button or Escape (they acknowledge all listed); a click on the backdrop or on any free spot and a reload do not ([ADR-106](../architecture/adr/106-uncontrolled-endings.md) addendum 2). The Executions page filters them with *Ended by the system* and *Not acknowledged* (`?ended=system&unseen=1`).
 
 ## Live updates
 
