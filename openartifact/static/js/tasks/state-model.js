@@ -20,7 +20,7 @@ export function defaultState(states) {
 
 /** The values as the choices of a picker: `{value: id, label: name, tone, selected}`. */
 export function stateChoices(states, currentId = null) {
-  return (states?.states ?? []).map((s) => ({ value: s.id, label: s.name, tone: s.tone, selected: s.id === currentId }));
+  return (states?.states ?? []).map((s) => ({ value: s.id, label: s.name, tone: s.tone, hex: s.hex, selected: s.id === currentId }));
 }
 
 /** The values as options of the rule builder's choice field (`{value: id, label: name}`: rules point at the id, so a rename changes nothing). */

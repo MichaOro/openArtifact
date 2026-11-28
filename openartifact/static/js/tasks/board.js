@@ -4,7 +4,7 @@
  * change came from (own API response, SSE event from any tab, optimistic drag & drop).
  * Both are idempotent, so the same change arriving twice is harmless.
  * Content is always set via textContent (never innerHTML). */
-import { applyMarks } from "./card-marks.js";
+import { applyMarks, applyTone } from "./card-marks.js";
 import { cardChips } from "./card-chips.js";
 import { waitingCount } from "./question-model.js";
 import { cardPreview, previewSegments } from "./body-model.js";
@@ -200,8 +200,8 @@ export class Board {
       ...shown.map((chip) => {
         const item = document.createElement("li");
         item.className = "card-label card-tag";
-        item.dataset.tone = chip.tone;
         item.dataset.chipKind = chip.kind;
+        applyTone(item, chip);
         item.dataset.chipId = chip.id;
         item.textContent = chip.text;
         item.title = chip.text;

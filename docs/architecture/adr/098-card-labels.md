@@ -70,3 +70,5 @@ The rows are ordered by a **grip** (`components/sortable.js`: drag, or ArrowUp /
 `components/move-buttons.js`, with the reason and the rule for audits in [ADR-097](097-card-state.md) addition 3.
 The rail reads *Lane, Status, Labels, Parent* (the parent last of the group, [ADR-097](097-card-state.md) addition 1). The status chip and the label chips are one alphabetically sorted collection on the card
 (ADR-097 addition 4); the `+k` counts only the chips of that collection.
+
+5. **A colour of one's own (2026-11-28).** Same as for the status values ([ADR-097](097-card-state.md) addition 5): *Custom colour* in the tone select, `tone = custom` with `hex` in `card_labels.colour` (migration 0077), `hex` on a label and on the labels a card carries (`labels[].hex`), the same validation in `/api/board/labels` and `/api/v1/labels`, the chip, the picker dot, the settings row and the sorting order draw it through `applyTone`.

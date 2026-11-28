@@ -7,7 +7,7 @@ import { attachCopy } from "../components/copy-button.js";
 import { FormDialog } from "../components/form-dialog.js";
 import { Tabs } from "../components/tabs.js";
 import { headerTools } from "../components/header-tools.js";
-import { applyColour, applyFormat, drawLabels } from "./card-marks.js";
+import { applyColour, applyFormat, applyTone, drawLabels } from "./card-marks.js";
 import { ResolvedLegend } from "../components/resolved-legend.js";
 import { bodySegments, bodyText, rememberWarnings, warningsFor } from "./body-model.js";
 import { MarkdownBar } from "../components/markdown-bar.js";
@@ -385,7 +385,7 @@ export class ArtifactDialog extends FormDialog {
     const key = this.stateField.querySelector(".card-nav__key");
     if (key) key.textContent = title;
     if (this.stateValue) this.stateValue.textContent = state?.name ?? t("tasks.artifact_dialog.none");
-    this.stateField.dataset.tone = state?.tone ?? "";
+    applyTone(this.stateField, { tone: state?.tone, hex: state?.hex });
     this.stateField.setAttribute("aria-label", t("tasks.artifact_dialog.state_change", { title, state: state?.name ?? t("common.none") }));
   }
 
@@ -415,7 +415,7 @@ export class ArtifactDialog extends FormDialog {
   /** Remember the labels chosen for a card that is being created, or the new labels of the card being edited (the caller saved them). */
   setLabelIds(ids) {
     const defined = this.labels()?.labels ?? [];
-    if (this.editing) this.editing = { ...this.editing, labels: defined.filter((l) => ids.includes(l.id)).map(({ id, name, tone }) => ({ id, name, tone })) };
+    if (this.editing) this.editing = { ...this.editing, labels: defined.filter((l) => ids.includes(l.id)).map(({ id, name, tone, hex }) => ({ id, name, tone, hex })) };
     else this.labelChoice = ids;
     this.showLabels();
   }

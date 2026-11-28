@@ -56,10 +56,14 @@ def _clean(value: str, what: str, limit: int) -> str:
     return text
 
 
-def _tone(value: str) -> str:
-    if value not in CARD_TONES:
-        raise StateError(422, f"The tone is one of {', '.join(CARD_TONES)}.")
-    return value
+def _tone(
+    tone: str | None, hex_value: str | None, current: tuple[str, str | None] = ("neutral", None)
+) -> tuple[str, str | None]:
+    """The tone and the colour of one's own to store (``custom`` needs ``hex``), or a :class:`StateError` (422) with the plain reason."""
+    try:
+        return card_rules.tone_and_colour(tone, hex_value, tones=CARD_TONES, current=current)
+    except ValueError as error:
+        raise StateError(422, str(error)[:1].upper() + str(error)[1:]) from None
 
 
 async def _rows(session: AsyncSession) -> list[CardState]:
@@ -181,6 +185,7 @@ async def effective_states(session: AsyncSession) -> StatesRead:
                 id=row.id,
                 name=row.name,
                 tone=row.tone,
+                hex=row.colour,
                 position=row.position,
                 is_default=row.is_default,
                 show_on_card=row.show_on_card,
@@ -202,7 +207,11 @@ def _check_unique(rows: list[CardState], name: str, *, ignoring: str | None = No
 
 
 async def create_state(
-    session: AsyncSession, name: str, tone: str | None, show_on_card: bool = False
+    session: AsyncSession,
+    name: str,
+    tone: str | None,
+    show_on_card: bool = False,
+    hex_value: str | None = None,
 ) -> StatesRead:
     """Append a value (at most :data:`MAX_STATES`). :class:`StateError` (422) for a bad name, a duplicate or the limit."""
     chosen = _clean(name, "state", NAME_MAX_LENGTH)
@@ -210,11 +219,13 @@ async def create_state(
     if len(rows) >= MAX_STATES:
         raise StateError(422, f"There are at most {MAX_STATES} states.")
     _check_unique(rows, chosen)
+    chosen_tone, colour = _tone(tone or "neutral", hex_value)
     session.add(
         CardState(
             id=str(uuid4()),
             name=chosen,
-            tone=_tone(tone or "neutral"),
+            tone=chosen_tone,
+            colour=colour,
             position=max((r.position for r in rows), default=-1) + 1,
             show_on_card=show_on_card,
         )
@@ -234,6 +245,7 @@ async def update_state(
     tone: str | None,
     make_default: bool | None,
     show_on_card: bool | None = None,
+    hex_value: str | None = None,
 ) -> StatesRead:
     """Change a value's name, tone, whether it is the default and/or whether the board draws it on a card (the id stays; the rules follow a rename).
 
@@ -243,15 +255,21 @@ async def update_state(
     state = pick_state(rows, ref)
     if state is None:
         raise StateError(404, f"Unknown state '{ref[:40]}'")
-    if name is None and tone is None and make_default is None and show_on_card is None:
+    if (
+        name is None
+        and tone is None
+        and hex_value is None
+        and make_default is None
+        and show_on_card is None
+    ):
         raise StateError(422, "Give a name, a tone, default or show_on_card, or a combination.")
     chosen = state.name
     if name is not None:
         chosen = _clean(name, "state", NAME_MAX_LENGTH)
         _check_unique(rows, chosen, ignoring=state.id)
         state.name = chosen
-    if tone is not None:
-        state.tone = _tone(tone)
+    if tone is not None or hex_value is not None:
+        state.tone, state.colour = _tone(tone, hex_value, (state.tone, state.colour))
     if show_on_card is not None:
         state.show_on_card = show_on_card
     if make_default is True:

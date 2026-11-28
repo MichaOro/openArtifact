@@ -5,7 +5,8 @@
  * A custom colour (`tone: "custom"`, `hex`) and the colour of a format are set as CSS custom properties (`style.setProperty`: the page has no inline style
  * attributes); the effects (bold, italic, strikethrough, underline) are the words of `data-fmt`, drawn by the stylesheet. */
 
-import { normaliseHex } from "../components/colour-model.js";
+import { chipInk, normaliseHex } from "../components/colour-model.js";
+import { surfaceColour } from "../components/colour-field.js";
 
 export const TONES = ["green", "red", "yellow", "blue", "neutral"];
 /** The tone of a colour of the owner's own: it comes with its hex. */
@@ -92,6 +93,22 @@ export function applyMarks(card, marks) {
   applyFormat(card.querySelector(".task-card__body"), m.format?.body);
   const list = card.querySelector(".task-card__labels");
   if (list) drawLabels(list, m.labels ?? []);
+}
+
+/** The tone of a status value or a label on an element (a chip, a dot, a rail field): its tone as `data-tone` and, for a colour of the owner's own, the
+ * properties `--card-tone` (the colour) and `--card-tone-ink` (the text colour that reads on the chip's soft fill); the other tones come from the
+ * stylesheet. `hex` is only taken while the tone is `custom`. */
+export function applyTone(element, { tone, hex } = {}) {
+  element.dataset.tone = tone ?? "";
+  const own = tone === CUSTOM ? normaliseHex(hex) : null;
+  if (!own) {
+    element.style.removeProperty("--card-tone");
+    element.style.removeProperty("--card-tone-ink");
+    return;
+  }
+  element.style.setProperty("--card-tone", own);
+  const surface = typeof getComputedStyle === "function" && document.body ? surfaceColour(document.body) : "#FFFFFF"; // the page the chip's soft fill lies on
+  element.style.setProperty("--card-tone-ink", chipInk(own, surface) ?? "");
 }
 
 /** The label chips of a card in `list` (hidden while there are none). */

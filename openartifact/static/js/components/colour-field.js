@@ -23,15 +23,22 @@ export function surfaceColour(element) {
 
 export class ColourField {
   /**
-   * @param {{value?: string, label?: string, onChange?: (text: string) => void, against?: (() => string | null) | null, hint?: string}} [options]
+   * @param {{value?: string, label?: string, onChange?: (text: string) => void, against?: (() => string | null) | null, hint?: string,
+   *   labelClass?: string, hideLabel?: boolean}} [options] `labelClass`: the label class of the place the field sits in (the one label look of that
+   *   window: `field__label` by default, `rs-rule__label` in the rule editor); `hideLabel`: the text stays for assistive technology only (a row that has
+   *   its own caption, like a status value's colour in the settings)
    */
-  constructor({ value = "", label = "", onChange = () => {}, against = null, hint = "" } = {}) {
+  constructor({ value = "", label = "", onChange = () => {}, against = null, hint = "", labelClass = "field__label", hideLabel = false } = {}) {
     this.onChange = onChange;
     this.against = against;
     const id = `cf-${(nextId += 1)}`;
     this.element = document.createElement("div");
     this.element.className = "cf";
-    this.label = Object.assign(document.createElement("label"), { className: "cf__label", htmlFor: `${id}-text`, textContent: label });
+    this.label = Object.assign(document.createElement("label"), {
+      className: [labelClass, hideLabel ? "visually-hidden" : ""].filter(Boolean).join(" "),
+      htmlFor: `${id}-text`,
+      textContent: label,
+    });
     this.picker = Object.assign(document.createElement("input"), { type: "color", className: "cf__picker" });
     this.picker.setAttribute("aria-label", t("components.colour_field.picker"));
     this.text = Object.assign(document.createElement("input"), { type: "text", id: `${id}-text`, className: "field__control cf__text", maxLength: 9, autocomplete: "off", spellcheck: false, placeholder: "#2E7D32" });

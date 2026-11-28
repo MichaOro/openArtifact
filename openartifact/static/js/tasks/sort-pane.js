@@ -8,6 +8,7 @@ import { Sortable } from "../components/sortable.js";
 import { icon } from "../components/icons.js";
 import { available, added, describe, flipped, fullOrder, isCustom, moved, removed, saveBody, withOrder } from "./sort-model.js";
 import { saveSort } from "./sort-api.js";
+import { applyTone } from "./card-marks.js";
 import { t } from "../i18n.js";
 
 const make = (tag, className = "", text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
@@ -205,9 +206,9 @@ export class SortPane {
       grip.title = t("sort.grip_label", { name: value.name });
       grip.append(icon("grip"));
       const dot = make("span", "st-row__dot");
-      dot.dataset.tone = value.tone;
+      applyTone(dot, value);
       dot.setAttribute("aria-hidden", "true");
-      item.dataset.tone = value.tone;
+      applyTone(item, value);
       item.append(grip, dot, make("span", "so-row__name", value.name));
       rows.append(item);
     }

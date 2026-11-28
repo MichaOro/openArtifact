@@ -174,6 +174,8 @@ class CardLabelRef(BaseModel):
     id: str
     name: str
     tone: str
+    #: ``#RRGGBB`` while the tone is ``custom`` (ADR-098 add.), else ``null``.
+    hex: str | None = None
 
 
 class TaskRead(BaseModel):
@@ -296,8 +298,9 @@ class StateRead(BaseModel):
     #: The id (a uuid): never changes, says nothing, survives a rename; rules and cards point at it.
     id: str
     name: str
-    #: One of the semantic tones (green, red, yellow, blue, neutral).
+    #: One of the semantic tones (green, red, yellow, blue, neutral) or ``custom`` (then ``hex`` is the colour).
     tone: str
+    hex: str | None = None
     position: int
     #: The value a new card gets; exactly one.
     is_default: bool
@@ -324,6 +327,8 @@ class StateWrite(BaseModel):
 
     name: str
     tone: str | None = None
+    #: The colour of one's own as ``#RGB`` / ``#RRGGBB``: only with the tone ``custom``, which needs it.
+    hex: str | None = None
     show_on_card: bool = False
 
 
@@ -334,6 +339,7 @@ class StateUpdate(BaseModel):
 
     name: str | None = None
     tone: str | None = None
+    hex: str | None = None
     default: bool | None = None
     show_on_card: bool | None = None
 
@@ -360,8 +366,9 @@ class LabelRead(BaseModel):
     #: The id (a uuid): never changes, says nothing, survives a rename; cards and rules point at it.
     id: str
     name: str
-    #: One of the semantic tones (green, red, yellow, blue, neutral).
+    #: One of the semantic tones (green, red, yellow, blue, neutral) or ``custom`` (then ``hex`` is the colour).
     tone: str
+    hex: str | None = None
     position: int
     #: Whether the board draws it as a chip on the cards that carry it (default off for a label that is made now).
     show_on_card: bool = False
@@ -385,6 +392,8 @@ class LabelWrite(BaseModel):
 
     name: str
     tone: str | None = None
+    #: The colour of one's own as ``#RGB`` / ``#RRGGBB``: only with the tone ``custom``, which needs it.
+    hex: str | None = None
     show_on_card: bool = False
 
 
@@ -395,6 +404,7 @@ class LabelUpdate(BaseModel):
 
     name: str | None = None
     tone: str | None = None
+    hex: str | None = None
     show_on_card: bool | None = None
 
 

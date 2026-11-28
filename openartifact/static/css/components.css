@@ -1251,10 +1251,11 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .st-title { display: flex; align-items: baseline; gap: var(--space-3); margin-top: var(--space-3); }
 .st-title__name { font-weight: 600; }
 .st-rows, .lb-rows { list-style: none; margin: var(--space-3) 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-.st-row, .lb-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: var(--glass-bg); }
+.st-row, .lb-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: var(--glass-bg); }
+.st-row__colour, .lb-row__colour { flex: 1 1 100%; }
 .st-row__dot, .lb-row__dot { flex: none; width: 0.625rem; height: 0.625rem; border-radius: var(--radius-pill); background: var(--card-tone, var(--color-text-muted)); }
 .st-row__name, .lb-row__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-row select.st-row__tone, .lb-row select.lb-row__tone { flex: none; width: 8.5rem; min-width: 0; }
+.st-row select.st-row__tone, .lb-row select.lb-row__tone { flex: none; width: 11rem; min-width: 0; }
 .st-grip, .lb-grip { flex: none; color: var(--color-text-muted); cursor: grab; touch-action: none; }
 .st-grip:active, .lb-grip:active, .is-dragging .st-grip, .is-dragging .lb-grip { cursor: grabbing; }
 .st-row.is-dragging, .lb-row.is-dragging { opacity: 0.75; box-shadow: var(--shadow-card-hover); background: var(--color-glass-card); }
@@ -1267,7 +1268,7 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
    rules), the picker of the rail's field and the settings area, which reuses the rows of the status area. */
 .task-card__tags { display: flex; flex-wrap: wrap; gap: 0.25rem; list-style: none; margin: 0.25rem 0 0; padding: 0; }
 .task-card__tags[hidden] { display: none; }
-.card-tag { color: var(--color-text-primary); border-color: var(--card-tone, var(--color-text-secondary)); background: color-mix(in srgb, var(--card-tone, transparent) 32%, transparent); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-tag { color: var(--card-tone-ink, var(--color-text-primary)); border-color: var(--card-tone, var(--color-text-secondary)); background: color-mix(in srgb, var(--card-tone, transparent) 32%, transparent); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-tag--more { color: var(--color-text-secondary); border: 1px dashed var(--color-text-muted); background: transparent; }
 .label-picker__option { display: flex; align-items: center; gap: var(--space-2); }
 .label-picker__dot { flex: none; width: 0.625rem; height: 0.625rem; border-radius: var(--radius-pill); background: var(--card-tone, var(--color-text-muted)); }
@@ -1320,16 +1321,8 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* The colour field (components/colour-field.js) */
 .cf { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.cf__label { font-size: 0.8125rem; color: var(--color-text-secondary); }
 .cf__row { display: flex; align-items: center; gap: var(--space-2); }
 .cf__picker { flex: none; width: 2.25rem; height: 2.25rem; padding: 0; border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: transparent; cursor: pointer; }
-.cf__text { flex: 1 1 auto; min-width: 0; max-width: 9rem; font-variant-numeric: tabular-nums; }
+.cf .cf__row .cf__text { flex: none; width: 9rem; min-width: 0; max-width: 100%; font-variant-numeric: tabular-nums; } /* its own size, whatever the window says about a text field */
 .cf__note { margin: 0; min-height: 1.1em; font-size: 0.75rem; color: var(--color-text-secondary); }
 .cf--invalid .cf__note { color: var(--color-danger, #c0392b); }
-
-/* The settings of the Format action (rule-editor): the title and the body side by side */
-.fmt { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); flex: 1 1 100%; }
-.fmt__part { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; padding: var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-md); }
-.fmt__title { margin: 0; font-size: 0.875rem; font-weight: 600; }
-.fmt__effects { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
-@media (max-width: 40rem) { .fmt { grid-template-columns: 1fr; } }

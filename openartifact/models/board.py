@@ -139,6 +139,8 @@ class CardState(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     name: Mapped[str] = mapped_column(String(40, collation="NOCASE"))
     tone: Mapped[str] = mapped_column(String(16), default="neutral", server_default="neutral")
+    #: The colour of one's own as ``#RRGGBB`` while ``tone`` is ``custom`` (migration 0077); ``None`` otherwise.
+    colour: Mapped[str | None] = mapped_column(String(7), nullable=True, default=None)
     position: Mapped[int] = mapped_column(Integer)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     #: Whether the board draws a chip for this value on a card (migration 0072); off for every value made from then on.
@@ -157,6 +159,8 @@ class CardLabel(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     name: Mapped[str] = mapped_column(String(24, collation="NOCASE"))
     tone: Mapped[str] = mapped_column(String(16), default="neutral", server_default="neutral")
+    #: The colour of one's own as ``#RRGGBB`` while ``tone`` is ``custom`` (migration 0077); ``None`` otherwise.
+    colour: Mapped[str | None] = mapped_column(String(7), nullable=True, default=None)
     position: Mapped[int] = mapped_column(Integer)
     #: Whether the board draws this label as a chip on the cards that carry it (migration 0072); off for every label made from then on.
     show_on_card: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())

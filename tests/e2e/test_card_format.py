@@ -1,5 +1,5 @@
 """The custom colour and the Format action of the card rules in the browser (ADR-071 addendum): Tone > Custom reveals the hex field and the preview
-shows it, Format draws the title and the text of a card apart, a bad hex is refused with its reason, and *Set card as done* is not offered any more."""
+shows it, Format draws the title and the body of a card apart, a bad hex is refused with its reason, and *Set card as done* is not offered any more."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def test_tone_custom_reveals_the_hex_field_and_the_preview_and_the_card_wear_it(
     eventually(lambda: _style(card, "--card-tone"), "#2E7D32")
 
 
-def test_format_draws_the_title_and_the_text_of_a_card_apart(board: Board) -> None:
+def test_format_draws_the_title_and_the_body_of_a_card_apart(board: Board) -> None:
     board.create("Marked", status="done", body="Some text")
     dialog = _new_rule(board)
     title = dialog.locator('[data-format-part="title"]')
@@ -108,3 +108,36 @@ def test_a_rule_that_sets_cards_as_done_keeps_working(board: Board) -> None:
     ).raise_for_status()
     board.open()
     expect(board.card("Finished")).to_have_class(re.compile("task-card--done"))
+
+
+def test_the_format_settings_are_built_from_the_rows_of_the_dialog(board: Board) -> None:
+    """The owner's rule: one component per control. The colour of a part is the same choice row as the tone of the colouring action (the label above
+    the select with the same gap, the same width), and the two parts stand one under the other."""
+    board.create("Marked", status="done")
+    dialog = _new_rule(board)
+    title = dialog.locator('[data-format-part="title"]')
+    body = dialog.locator('[data-format-part="body"]')
+
+    def row(scope: Locator, caption: str) -> tuple[float, float]:
+        label = scope.locator("label", has_text=caption).first.bounding_box()
+        select = scope.get_by_label(caption).first.bounding_box()
+        assert label and select
+        return select["y"] - (label["y"] + label["height"]), select["width"]
+
+    format_gap, format_width = row(body, "Text colour")
+    title_box, body_box = title.bounding_box(), body.bounding_box()
+    assert title_box and body_box
+    assert (
+        title_box["y"] + title_box["height"] <= body_box["y"] + 1
+    )  # Title above Body, not side by side
+    assert (
+        abs(title_box["x"] - body_box["x"]) < 2 and abs(title_box["width"] - body_box["width"]) < 2
+    )
+    expect(body.locator("legend")).to_have_text("Body")
+    dialog.get_by_label("Then").select_option("colour")
+    tone_gap, tone_width = row(dialog, "Tone")
+    assert abs(format_width - tone_width) < 1, (
+        format_width,
+        tone_width,
+    )  # the same select, the same width
+    assert format_gap >= tone_gap - 1 and format_gap > 2, (format_gap, tone_gap)
