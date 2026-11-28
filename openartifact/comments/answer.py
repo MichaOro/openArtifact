@@ -25,6 +25,7 @@ from openartifact.comments.schemas import (
     clean_body,
 )
 from openartifact.comments.service import CommentService
+from openartifact.engine.resume import AFTER
 from openartifact.engine.schemas import RunRead
 from openartifact.exceptions import ArtifactError
 from openartifact.models import StartedBy
@@ -32,10 +33,10 @@ from openartifact.tasks.service import ArtifactService
 
 
 class AnswerRead(BaseModel):
-    """What answering gives back: the answer as a comment and the run it started."""
+    """What answering gives back: the answer as a comment and the run it started (``None`` for a "no" to a guard's question, ADR-110: nothing starts)."""
 
     comment: CommentRead
-    run: RunRead
+    run: RunRead | None = None
 
 
 async def answer_question(
@@ -118,14 +119,18 @@ async def _answer_yes_or_no(
         raise ArtifactError(422, "That question cannot be answered with a decision")
     approved = decision == APPROVE
     note = clean_body(text).strip()
-    resume = {"block": block, "approved": approved, "text": note}
-    pipeline_id, stage_id, action_id = (
-        str(block["pipeline_id"]),
-        str(block["stage_id"]),
-        str(block["action_id"]),
-    )
-    await artifacts.check_can_start(ref, pipeline_id, stage_id, action_id, resume=block)
     body = note or ("Approved" if approved else "Rejected")
+    if block.get("kind") == AFTER and not approved:
+        # a guard asked whether to go on (ADR-110) and the answer is no: the run stays ended, nothing starts; the answer stands on the card
+        answer = await comments.add(
+            ref, body, author, kind=ANSWER, answers_id=question.id, decision=REJECTED
+        )
+        return AnswerRead(comment=answer, run=None)
+    resume = {"block": block, "approved": approved, "text": note}
+    pipeline_id = str(block["pipeline_id"])
+    stage_id = None if block.get("stage_id") is None else str(block["stage_id"])
+    action_id = None if block.get("action_id") is None else str(block["action_id"])
+    await artifacts.check_can_start(ref, pipeline_id, stage_id, action_id, resume=block)
     answer = await comments.add(
         ref,
         body,

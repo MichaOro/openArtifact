@@ -158,8 +158,9 @@ def test_the_schemas_list_the_fields_and_mark_what_is_not_built_yet(client: Test
     guard = by_purpose["guard"]
     assert {f["key"] for f in guard["fields"]} >= {"runs", "elapsed", "idle", "guard.runs", "var."}
     unavailable = {c["key"]: c["needs"] for c in guard["consequences"] if not c["available"]}
-    assert set(unavailable) == {"notify", "handover"}
-    assert "#93" in unavailable["notify"] and "#95" in unavailable["handover"]
+    # card #187 built the handover (ADR-110): only the notification is still declared and not built
+    assert set(unavailable) == {"notify"}
+    assert "#93" in unavailable["notify"]
     assert by_purpose["lane"]["planned"] is False  # built with the card rules (ADR-071)
     assert by_purpose["board"]["planned"] is False
     assert client.get("/api/rules/schemas/guard").json() == GUARD.to_data()

@@ -1,4 +1,4 @@
-# ADR-110: The Artifact node creates, changes, archives and deletes cards, and the run that works on a card may change it
+# ADR-111: The Artifact node creates, changes, archives and deletes cards, and the run that works on a card may change it
 
 **Status:** Accepted
 **Date:** 2026-11-28
@@ -88,5 +88,5 @@ run ends as usual. The answer starts a new run **at the agent node itself**, who
 - Not built: deleting another card (never), a bin for deleted cards, end actions that survive a restart, choosing the position inside a lane
   (a moved card goes to the top as before), stage and action suggestions beyond the pipeline the list names. The owner judges the first draft
   live and fine-tunes in a new iteration.
-- The migration number 0079 and the ADR number 110 were free when this was built on its own branch; a parallel branch may need to renumber
-  them at the merge.
+- ADR-110 went to a parallel branch (card #187) before this one was merged: this ADR is 111. The migration number 0079 was free; a parallel branch may need to renumber
+  it at the merge.

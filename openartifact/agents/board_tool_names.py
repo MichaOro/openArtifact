@@ -42,7 +42,6 @@ WRITE_TOOLS = (
     "acknowledge_executions",
     "stop_processing",
     "add_comment",
-    "answer_question",
     "archive_artifact",
     "unarchive_artifact",
     "move_artifacts",
@@ -53,5 +52,5 @@ WRITE_TOOLS = (
     "ask_yes_no",
 )
 BOARD_TOOLS = READ_TOOLS + WRITE_TOOLS
-#: The tools only an agent inside a run has (ADR-110): the MCP server of the application does not offer them, there is no run to end.
+#: The tools only an agent inside a run has (ADR-111): the MCP server of the application does not offer them, there is no run to end.
 RUN_ONLY_TOOLS = ("ask_yes_no",)

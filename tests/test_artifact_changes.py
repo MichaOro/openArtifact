@@ -1,4 +1,4 @@
-"""Changing a card in one go (ADR-110): labels put on and taken off, archiving in the same transaction, all or nothing, and the claim of a
+"""Changing a card in one go (ADR-111): labels put on and taken off, archiving in the same transaction, all or nothing, and the claim of a
 card by the run that works on it (that run may change it, nobody else; archiving and deleting its own card wait for the end of the run)."""
 
 from __future__ import annotations

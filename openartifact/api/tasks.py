@@ -137,7 +137,7 @@ async def create_task(
     gives it values of the artifact fields (checked now: 422 with one ``Field NAME: ...`` sentence per
     problem; the fields' defaults fill the rest). Publishes ``task.created``.
 
-    The header ``Idempotency-Key`` (1-160 characters) makes a repeated request harmless (ADR-110): the same key with the same body
+    The header ``Idempotency-Key`` (1-160 characters) makes a repeated request harmless (ADR-111): the same key with the same body
     answers with the artifact made the first time and makes none; with another body it is 422. A key is kept for 24 hours.
     """
     return await service.create(
@@ -166,7 +166,7 @@ async def update_task(task_id: str, payload: TaskUpdate, service: ServiceDep) ->
 
     ``labels_add`` and ``labels_remove`` put labels on and take them off (not together with ``labels``, the whole set; a label in both is
     422); ``archive: true`` archives the card after the other changes. Everything sent is checked first and done together, or not at all
-    (ADR-110).
+    (ADR-111).
     """
     return await service.update(task_id, payload, actor=author_of("user"))
 

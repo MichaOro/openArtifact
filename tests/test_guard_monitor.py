@@ -51,6 +51,9 @@ class Hooks:
         self.states: list[str] = []
         self.interrupted: list[Verdict] = []
         self.body = body
+        #: What ``ask_user`` answers (the engine's hook says what became of the question) and the texts it was given.
+        self.asked = "asked"
+        self.questions: list[str] = []
 
     async def run_body(
         self, guard: Mapping[str, Any], facts: Mapping[str, Any]
@@ -65,6 +68,10 @@ class Hooks:
 
     async def persist(self, state: str) -> None:
         self.states.append(state)
+
+    async def ask_user(self, guard: Mapping[str, Any], text: str) -> str:
+        self.questions.append(text)
+        return self.asked
 
 
 class Clock:
@@ -146,6 +153,40 @@ def test_pause_and_abort_are_verdicts_with_the_reason_and_continue_is_none() -> 
         assert verdict.kind == kind
         if kind != "continue":
             assert "Round guard fired at Stage: round 1" in verdict.note
+
+
+@pytest.mark.parametrize(
+    ("asked", "kind", "note", "detail"),
+    [
+        (
+            "asked",
+            "pause",
+            "Stopped by guard Round guard fired at Stage: round 1",
+            "asked the user",
+        ),
+        ("open", "pause", "Stopped by guard Round guard fired at Stage: round 1", "still open"),
+        ("dry_run", "pause", "would have asked the user", "would ask the user"),
+        (
+            "unsupported",
+            "pause",
+            "Paused by guard Round guard fired at Stage: round 1",
+            "called pipeline",
+        ),
+        ("nothing_follows", "continue", "", "nothing follows here"),
+    ],
+)
+def test_the_handover_pauses_and_asks_in_the_words_of_the_facts_and_says_what_became_of_it(
+    asked: str, kind: str, note: str, detail: str
+) -> None:
+    """ADR-110: the consequence pauses like ``pause`` and asks the user (the question is worded from the facts); where nothing follows
+    there is nothing to ask and the run goes on; the firing says which of these happened."""
+    hooks = Hooks()
+    hooks.asked, hooks.questions = asked, []
+    monitor = Monitor([_guard(events=["enter"], consequence="handover")], hooks)
+    verdict = asyncio.run(monitor.enter("stage", "S", "Stage"))
+    assert verdict.kind == kind and note in verdict.note
+    assert hooks.questions == ['Guard "Round guard" stopped the run at Stage: round 1. Go on?']
+    assert detail in monitor.firings[0]["detail"]
 
 
 def test_the_guards_action_continues_on_pass_and_does_the_fallback_on_error() -> None:

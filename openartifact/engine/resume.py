@@ -6,6 +6,10 @@ references of the nodes that can run after it. When the question is answered, a 
 already run (the references are put back into its context, marked ``restored``), puts the answer in as the node's own result and goes on from the node's
 *On Pass* connection.
 
+A **guard's handover** (ADR-110) uses the same block with ``kind: "after"``: the guard stopped the run and asked whether to go on; an approval starts a new run that
+goes on after the last *completed* node (or with the next action or stage, or from the trigger of the action when no node of it had completed), with the results that
+later nodes refer to put back; no node gets an answer as its result. A rejection starts nothing.
+
 Only references that are spelled out are found: ``${node.NAME...}``, ``${(Name)...}``, ``${node:ID...}`` and ``${var.name}`` in the configuration of a node
 (also the inputs a pipeline maps for its actions). What a node reads without saying so (the earlier results an agent is given as context), a name built at
 run time and the state of a script are not carried over. Pure: no database, no engine; tests/test_resume.py.
@@ -21,6 +25,8 @@ from openartifact.engine.context import NodeIndex, RunContext, node_key, referen
 
 #: The shape of the block (``v``).
 VERSION = 1
+#: The block of a guard's handover (``kind``); the block of a yes/no node has no ``kind``.
+AFTER = "after"
 #: One carried result is at most this many characters as JSON; a larger one loses its ``data`` and part of its ``output`` and says it is ``truncated``.
 ENTRY_MAX_CHARS = 20_000
 #: The whole block is at most this many bytes; a question that would need more is refused when it is asked, never cut.
@@ -137,7 +143,7 @@ def build(
 ) -> dict[str, Any]:
     """The block for a question asked by ``node`` now: where, and the results of the earlier nodes (and variables) that later nodes refer to.
 
-    ``rerun`` (an agent asked through its board tools, ADR-110): the answer runs the asking node itself again instead of going on after it, so
+    ``rerun`` (an agent asked through its board tools, ADR-111): the answer runs the asking node itself again instead of going on after it, so
     the references of the node itself are carried too.
 
     A node that did not run in this run has nothing to carry (a later node that needs it fails as in any run). :class:`ResumeError` when the block would be
@@ -183,6 +189,53 @@ def build(
     return resume
 
 
+def build_after(
+    context: RunContext,
+    snapshot: Mapping[str, Any],
+    *,
+    pipeline_id: str,
+    stage_id: str | None,
+    action_id: str | None,
+    definition_id: str | None = None,
+    node: Mapping[str, Any] | None = None,
+    port: str | None = None,
+) -> dict[str, Any]:
+    """The block of a guard's handover (ADR-110): where the run goes on after an approval and the results of the earlier nodes (and variables) that later nodes
+    refer to. With ``node`` (a completed node of the definition of the action) the new run goes on after it, leaving by ``port``; without it the run starts at
+    ``stage_id`` and ``action_id`` as an ordinary start does. The completed node's own result is carried too. :class:`ResumeError` when the block would be
+    larger than :data:`TOTAL_MAX_BYTES`."""
+    ids, names = references_needed(
+        snapshot, definition_id or "", str(node["id"]) if node is not None else ""
+    )
+    if node is not None:
+        ids.add(str(node["id"]))
+    references: dict[str, Any] = {}
+    for node_id in sorted(ids):
+        entry = context.entry_of(node_id)
+        if entry is not None:
+            references[node_id] = _trim(entry)
+    block: dict[str, Any] = {
+        "v": VERSION,
+        "kind": AFTER,
+        "pipeline_id": pipeline_id,
+        "stage_id": stage_id,
+        "action_id": action_id,
+        "definition_id": definition_id if node is not None else None,
+        "node_id": str(node["id"]) if node is not None else None,
+        "node_name": str(node["name"]) if node is not None else None,
+        "port": port if node is not None else None,
+        "references": references,
+        "vars": {name: context.vars[name] for name in sorted(names) if name in context.vars},
+    }
+    size = len(json.dumps(block, default=str).encode())
+    if size > TOTAL_MAX_BYTES:
+        raise ResumeError(
+            f"The run would have to keep {size // 1024} KiB of earlier results to go on (at most {TOTAL_MAX_BYTES // 1024} KiB): "
+            "let the later nodes read less of the earlier ones"
+        )
+    return block
+
+
 def check(snapshot: Mapping[str, Any], resume: Mapping[str, Any]) -> None:
     """Whether the block still fits the pipeline that would run now (the published one): the same pipeline, the action in the stage, the node in its
     definition. :class:`ResumeError` says what changed."""
@@ -192,6 +245,12 @@ def check(snapshot: Mapping[str, Any], resume: Mapping[str, Any]) -> None:
         )
     if resume.get("pipeline_id") != snapshot.get("id"):
         raise ResumeError("The pipeline of the question is not the pipeline that runs now")
+    if resume.get("kind") == AFTER and resume.get("node_id") is None:
+        # a guard's handover that starts at a stage or an action as an ordinary start (``engine/targets.pick_start`` checks the place)
+        action_id = resume.get("action_id")
+        if action_id and not any(n["id"] == action_id for n in snapshot["nodes"]):
+            raise ResumeError("The pipeline no longer has the action the run was stopped at")
+        return
     action = next((n for n in snapshot["nodes"] if n["id"] == resume.get("action_id")), None)
     if action is None or action.get("definition_id") != resume.get("definition_id"):
         raise ResumeError("The pipeline no longer has the action that asked the question")
@@ -203,6 +262,14 @@ def check(snapshot: Mapping[str, Any], resume: Mapping[str, Any]) -> None:
         raise ResumeError(
             f'The published version of the pipeline no longer has the node "{resume.get("node_name")}" that asked the question'
         )
+
+
+def seed_after(context: RunContext, resume: Mapping[str, Any]) -> None:
+    """Put the carried results and variables of a guard's handover into the context of the new run (marked ``restored``); no node gets an answer."""
+    for entry in resume.get("references", {}).values():
+        _put(context, {**entry, "restored": True})
+    if resume.get("vars"):
+        context.set_vars(resume["vars"])
 
 
 def _put(context: RunContext, entry: dict[str, Any]) -> None:

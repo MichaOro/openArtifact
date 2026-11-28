@@ -285,7 +285,7 @@ class TaskActivity(Base):
 
 
 class CreateRequest(Base):
-    """A request that created an artifact, by its idempotency key (ADR-110, migration 0079): the same key again gives the same artifact
+    """A request that created an artifact, by its idempotency key (ADR-111, migration 0079): the same key again gives the same artifact
     instead of a second one, for a time (:data:`openartifact.tasks.idempotency.WINDOW`).
 
     Attributes:

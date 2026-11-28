@@ -186,7 +186,7 @@ def test_node_types_are_described_in_the_language_of_the_request(client: TestCli
         german["artifact"]["menu"]["group_index"] == english["artifact"]["menu"]["group_index"]
     )  # the order is kept
     op = next(s for s in german["artifact"]["settings"] if s["key"] == "operation")
-    # the operations of the resource Artifact came with ADR-110; the stored values stay English
+    # the operations of the resource Artifact came with ADR-111; the stored values stay English
     assert op["label"] == "Vorgang" and op["options"] == [
         "Get comments",
         "Add comment",

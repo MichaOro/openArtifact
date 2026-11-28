@@ -221,7 +221,7 @@ def _create_app(settings: Settings) -> FastAPI:
             publish=publish,
             cards=SqlCardsGateway(database.new_session),
             # the board tools of an agent node (ADR-079): made when a run asks, the services come after the engine; the run and the
-            # agent are the engine's, never the caller's (ADR-110)
+            # agent are the engine's, never the caller's (ADR-111)
             board=lambda run=None, agent=None: BoardTools(
                 app.state.artifacts,
                 app.state.artifact_fields,
@@ -231,7 +231,7 @@ def _create_app(settings: Settings) -> FastAPI:
                 run=run,
                 agent=agent,
             ),
-            # what the Artifact node does to artifacts (ADR-110), through the same service as the API and MCP
+            # what the Artifact node does to artifacts (ADR-111), through the same service as the API and MCP
             artifacts=lambda: NodeArtifacts(
                 app.state.artifacts, app.state.artifact_fields, settings.public_url
             ),

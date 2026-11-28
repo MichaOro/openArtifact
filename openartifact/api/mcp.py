@@ -72,7 +72,7 @@ def build_mcp(
     # The board tools are one set shared with the agent tool node (``api/board_tools.py``): every one is registered here.
     board = BoardTools(service, artifact_fields, comments, activity, channel="mcp")
     for tool_name in BOARD_TOOLS:
-        if tool_name in RUN_ONLY_TOOLS:  # only an agent inside a run asks the user (ADR-110)
+        if tool_name in RUN_ONLY_TOOLS:  # only an agent inside a run asks the user (ADR-111)
             continue
         mcp.tool(name=tool_name)(getattr(board, tool_name))
 

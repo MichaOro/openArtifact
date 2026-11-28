@@ -1,4 +1,4 @@
-"""The Artifact node (ADR-055, ADR-110): works on the comments of the run's own artifact, or on artifacts themselves.
+"""The Artifact node (ADR-055, ADR-111): works on the comments of the run's own artifact, or on artifacts themselves.
 
 The resource *Comment*: "Get comments" turns the newest comments into a readable transcript (the node output, at most the node's own
 limits) and into ``data.comments`` (``author``, ``kind``, ``body``, ``at``); "Add comment" writes one under the node's name, marked as
@@ -7,7 +7,7 @@ the run goes on as wired, and the question stays open on the card until someone 
 (``data.approval_text``): the engine writes the question with what the answer needs to carry on in this pipeline and ends the run at the node (``engine/resume.py``).
 Comments are only ever of the run's own artifact.
 
-The resource *Artifact* (ADR-110): "Create artifact" makes a card from the list of changes; "Update artifact" applies the list to this card
+The resource *Artifact* (ADR-111): "Create artifact" makes a card from the list of changes; "Update artifact" applies the list to this card
 or another one, checked first and done together; "Archive artifact" archives this card (when the run ends) or another one; "Delete
 artifact" deletes this card when the run ends, only with *Allow deleting* on, and never another card. After that, every operation of the
 run on its card but creating is refused. The run of the card may change it although it is locked for everybody else.
@@ -250,7 +250,7 @@ async def _artifact_operation(
     artifacts: ArtifactsGateway | None,
     author_factory: Any,
 ) -> NodeResult:
-    """Create, update, archive or delete an artifact (ADR-110); a refusal fails the node with its reason and changes nothing."""
+    """Create, update, archive or delete an artifact (ADR-111); a refusal fails the node with its reason and changes nothing."""
     if artifacts is None or not view.task_id:
         return failed("Artifacts are not available here")
     author = author_factory("run", node_name, view.execution_id)

@@ -24,6 +24,7 @@ import httpx
 from openartifact.agents.handover import HANDOVER_KIND
 from openartifact.agents.tool_config import parse_parameters
 from openartifact.agents.tools import LOCAL_TOOLS, Tool, ToolContext
+from openartifact.comments.origin import mark_tool_origin
 from openartifact.credentials.refs import SecretReferenceError, names_in, parse_name_lines
 from openartifact.engine.code_runner import run_code
 from openartifact.engine.context import ContextError, RunView
@@ -149,6 +150,9 @@ def build_http_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
         for name, value in headers.items():
             if any((ord(c) < 32 and c != "\t") or ord(c) == 127 for c in value):
                 return f"Error: The header '{name}' has a control character"
+        headers = mark_tool_origin(
+            headers
+        )  # the server refuses to let a tool answer a question (ADR-110)
         try:
             async with asyncio.timeout(timeout):
                 got = await guarded_exchange(

@@ -144,7 +144,7 @@ async def set_labels(
 async def changed_set(
     session: AsyncSession, task: Task, add: Iterable[str], remove: Iterable[str]
 ) -> list[CardLabel]:
-    """The whole set of labels the card carries after putting ``add`` on and taking ``remove`` off (names or ids, ADR-110). An unknown name is
+    """The whole set of labels the card carries after putting ``add`` on and taking ``remove`` off (names or ids, ADR-111). An unknown name is
     a :class:`LabelError` (422); a label named in both lists is one too, because the change would contradict itself. A label to take off that
     the card does not carry is no error."""
     adding = await resolve_labels(session, add)

@@ -257,7 +257,7 @@ class ToolContext:
     handovers: Any = None
     #: The run is a dry run (ADR-086): the tools that change something are not run.
     dry_run: bool = False
-    #: The name of the agent node the tools belong to: the actor of what its board tools change (ADR-110).
+    #: The name of the agent node the tools belong to: the actor of what its board tools change (ADR-111).
     agent_name: str | None = None
 
 

@@ -91,7 +91,7 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
 
 
 def _artifact_would_have(operation: str, config: dict[str, Any], view: RunView) -> str:
-    """What an artifact operation of the Artifact node would have done (ADR-110), its values worked out; a list that could not be done
+    """What an artifact operation of the Artifact node would have done (ADR-111), its values worked out; a list that could not be done
     fails the step like the real run (the board itself is not asked: nothing is looked up or changed)."""
     if operation == DELETE:
         if not config.get("allow_delete"):

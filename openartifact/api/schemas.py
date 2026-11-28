@@ -64,7 +64,7 @@ class SettingRead(BaseModel):
     #: The sources a ``sources`` setting (the Build Context node, ADR-078) offers, each with its options, and how many a list holds.
     sources: list[dict[str, Any]] | None = None
     max_sources: int | None = None
-    #: The changes a ``changes`` setting (the Artifact node's Update and Create, ADR-110) offers, each with what it takes, and how many a
+    #: The changes a ``changes`` setting (the Artifact node's Update and Create, ADR-111) offers, each with what it takes, and how many a
     #: list holds.
     changes: list[dict[str, Any]] | None = None
     max_changes: int | None = None

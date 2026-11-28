@@ -87,7 +87,7 @@ EventBusDep = Annotated[EventBus, Depends(get_event_bus)]
 ObserveDep = Annotated[ObserveService, Depends(get_observe)]
 
 
-#: The header ``Idempotency-Key`` of a request that creates an artifact (ADR-110).
+#: The header ``Idempotency-Key`` of a request that creates an artifact (ADR-111).
 IdempotencyKey = Annotated[
     str | None,
     Header(

@@ -103,7 +103,7 @@ from openartifact.tasks.schemas import (
 )
 
 LANE_GONE = "The lane no longer exists."
-#: The run that works on the card asked to delete it at its end (ADR-110): nothing else may be done to it any more.
+#: The run that works on the card asked to delete it at its end (ADR-111): nothing else may be done to it any more.
 DELETED_AT_END = "The artifact is deleted: it goes when the run ends"
 LOCKED_FIELDS = {
     "status",
@@ -184,7 +184,7 @@ class ArtifactService:
         self._engine = engine
         engine.on_run_end = (
             self._end_of_run
-        )  # what a run asked to be done to its own card at its end (ADR-110)
+        )  # what a run asked to be done to its own card at its end (ADR-111)
 
     # ── reading ───────────────────────────────────────────────────────
 
@@ -680,8 +680,8 @@ class ArtifactService:
         self,
         ref: str,
         pipeline_id: str,
-        stage_id: str,
-        action_id: str,
+        stage_id: str | None,
+        action_id: str | None,
         resume: Mapping[str, Any] | None = None,
     ) -> None:
         """Raise what would refuse a real start of this artifact there, before anything is stored (ADR-103): an archived card, the emergency
@@ -994,7 +994,7 @@ class ArtifactService:
         """Create an artifact: lane, optional parent, optional pipeline with its first stage and action.
 
         ``actor`` is who asked (it goes into the activity, ADR-058). ``key`` is the request's idempotency key, with where it came from
-        in front (ADR-110): the same key with the same request gives the artifact it made before and makes none.
+        in front (ADR-111): the same key with the same request gives the artifact it made before and makes none.
         """
         recorded: list[ActivityRead] = []
         request_digest = idempotency.digest(data.model_dump(mode="json")) if key else ""
@@ -1068,7 +1068,7 @@ class ArtifactService:
         self, ref: str, payload: TaskUpdate, actor: Author = SYSTEM, run: str | None = None
     ) -> TaskRead:
         """Edit, move, reorder, re-target, label or archive an artifact: every change that is sent is checked first and then done in ONE
-        transaction (ADR-110), so a value that does not fit changes nothing.
+        transaction (ADR-111), so a value that does not fit changes nothing.
 
         Lane, order, parent, target and fields are locked while a run works on the card. ``run`` is the execution that asks (only the
         engine gives it, for the Artifact node and an agent's board tools): that run may change its own card. A new target is where the card
@@ -1171,7 +1171,7 @@ class ArtifactService:
         """Delete an artifact (not while it runs, not an archived one unless a board rule does it); its children become
         parentless. Returns its id.
 
-        ``run`` (only the engine gives it, ADR-110): the run that works on the card deletes it. That is done when the run ends, and until
+        ``run`` (only the engine gives it, ADR-111): the run that works on the card deletes it. That is done when the run ends, and until
         then nothing else may be done to the card. Whether a run may delete a card at all is the caller's rule (the node: only its own)."""
         async with self._session() as session:
             task = await self._task(session, ref)
@@ -1194,7 +1194,7 @@ class ArtifactService:
         """Archive a card by hand: it leaves the board, remembers its lane and can only be read until it is taken out again.
         409 ``archived`` when it already is, 409 while it is being processed. Its children stay on the board.
 
-        ``run`` (only the engine gives it, ADR-110): the run that works on the card archives it when it ends."""
+        ``run`` (only the engine gives it, ADR-111): the run that works on the card archives it when it ends."""
         if run is not None:
             return await self.update(ref, TaskUpdate(archive=True), actor=actor, run=run)
         async with self._session() as session:
@@ -1746,7 +1746,7 @@ class ArtifactService:
     async def _forbid_while_processing(
         session: AsyncSession, task_id: str, run: str | None = None
     ) -> bool:
-        """409 while a run works on the card, unless that run is ``run`` (the execution that asks, ADR-110). ``True`` when it is (the caller
+        """409 while a run works on the card, unless that run is ``run`` (the execution that asks, ADR-111). ``True`` when it is (the caller
         is the card's own run), ``False`` when no run works on the card."""
         running = (
             await session.execute(
@@ -1762,20 +1762,20 @@ class ArtifactService:
         raise ArtifactError(409, "The artifact is being processed")
 
     def agent_asks(self, execution_id: str, text: str, agent: str) -> str | None:
-        """An agent of the execution asks its one yes/no question (ADR-110); the refusal in words for the agent, or ``None``."""
+        """An agent of the execution asks its one yes/no question (ADR-111); the refusal in words for the agent, or ``None``."""
         return self._engine.agent_asks(execution_id, text, agent)
 
     def deferred_end(self, task_id: str) -> str | None:
-        """``"archive"`` or ``"delete"`` when the run that works on the card asked for it at its end (ADR-110), else ``None``."""
+        """``"archive"`` or ``"delete"`` when the run that works on the card asked for it at its end (ADR-111), else ``None``."""
         return self._engine.deferred(task_id)
 
     def _forbid_deleted(self, task: Task) -> None:
-        """409 when the run of the card asked to delete it at its end (ADR-110)."""
+        """409 when the run of the card asked to delete it at its end (ADR-111)."""
         if self._engine.deferred(task.id) == "delete":
             raise ArtifactError(409, DELETED_AT_END)
 
     async def _end_of_run(self, task_id: str, action: str, actor: Author | None) -> None:
-        """What a run asked to be done to its own card, now that it has ended (ADR-110): archive or delete it. A card that is gone or
+        """What a run asked to be done to its own card, now that it has ended (ADR-111): archive or delete it. A card that is gone or
         already archived is left as it is."""
         async with self._session() as session:
             task = await session.get(Task, task_id)

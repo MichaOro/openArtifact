@@ -91,7 +91,7 @@ class Limits:
     #: The board tools an agent's OpenArtifact MCP Tool node calls (``api/board_tools.py``, ADR-079): gives the tools when a run
     #: needs them (the services do not exist yet when the engine is made); ``None``: such a node fails before its first request.
     board: Callable[..., object] | None = None
-    #: The artifacts as the Artifact node changes them (``tasks/node_gateway.py``, ADR-110): gives the gateway when a node needs it
+    #: The artifacts as the Artifact node changes them (``tasks/node_gateway.py``, ADR-111): gives the gateway when a node needs it
     #: (the artifact service comes after the engine); ``None``: the node's artifact operations fail.
     artifacts: Callable[[], ArtifactsGateway] | None = None
 
@@ -340,7 +340,7 @@ async def _github(node: dict[str, Any], limits: Limits, view: RunView | None = N
 async def _artifact(
     node: dict[str, Any], limits: Limits, view: RunView | None = None
 ) -> NodeResult:
-    """Read or write the comments of the run's own artifact (ADR-055), or create, change, archive or delete an artifact (ADR-110)
+    """Read or write the comments of the run's own artifact (ADR-055), or create, change, archive or delete an artifact (ADR-111)
     (``engine/artifact_runner.py``); no secret."""
     return await run_artifact(
         node["config"],

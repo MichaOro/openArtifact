@@ -1,4 +1,4 @@
-"""Creating an artifact twice by the same request makes one artifact (ADR-110).
+"""Creating an artifact twice by the same request makes one artifact (ADR-111).
 
 A caller gives a key with its request to create (the API: the header ``Idempotency-Key``; the MCP tool: ``request_key``; the Artifact node
 derives one from the run, the node and how often it ran). The key is stored with a digest of the request and the artifact it made, in the

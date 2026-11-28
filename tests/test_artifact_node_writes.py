@@ -1,4 +1,4 @@
-"""The Artifact node's resource *Artifact* (ADR-110): Update changes a card in one go (this card or another one), Create makes a card the
+"""The Artifact node's resource *Artifact* (ADR-111): Update changes a card in one go (this card or another one), Create makes a card the
 next node can use, Archive and Delete wait for the end of the run, a dry run changes nothing, and a list that does not fit changes nothing."""
 
 from __future__ import annotations
@@ -257,7 +257,7 @@ def test_a_dry_run_changes_nothing_and_says_what_it_would_have_done(client: Test
 
 
 def test_an_old_node_without_a_resource_still_writes_its_comment(client: TestClient) -> None:
-    # a node saved before ADR-110 has an operation and no resource: it keeps working as a Comment node
+    # a node saved before ADR-111 has an operation and no resource: it keeps working as a Comment node
     task = make_task(client)
     pipeline = build_pipeline(client, stages=1)
     _use(

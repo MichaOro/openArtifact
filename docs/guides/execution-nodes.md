@@ -500,8 +500,8 @@ Then link an action of a pipeline to it (`PATCH /api/pipelines/$P/nodes/$ACTION`
 ## Artifact node
 
 Works on the artifacts of the board itself. **Resource** *Comment*: reads or writes the comments of **the artifact this run belongs to**
-(comments are never another card's). **Resource** *Artifact* ([ADR-110](../architecture/adr/110-artifact-node-changes-cards.md)): creates a card, updates or
-archives this card or another one, deletes this card; see [Changing cards](#changing-cards-adr-110) below. A node saved before ADR-110 has no
+(comments are never another card's). **Resource** *Artifact* ([ADR-111](../architecture/adr/111-artifact-node-changes-cards.md)): creates a card, updates or
+archives this card or another one, deletes this card; see [Changing cards](#changing-cards-adr-110) below. A node saved before ADR-111 has no
 resource and is a Comment node. The label "Artifact" is the manifest's; it sits in the *Data* group of the "+" menu.
 
 | Setting | Meaning | Default |
@@ -532,7 +532,7 @@ The operation *Ask yes or no* writes a question that is answered with **Approve*
 
 - **The run ends at the node.** The question is a comment of the kind `question` (with `approval: true`); the run ends as an ordinary finished run right after that step (note *Waiting for the
   answer to the question asked by "…"*). Nothing after the node runs in it. No run is suspended and no slot is held.
-- **The answer** (the reply button, `POST …/questions/{id}/answer` with `{decision: approve | reject, text?}`, MCP `answer_question`) starts a **new run** of the same pipeline at the action that
+- **The answer** (the reply button, `POST …/questions/{id}/answer` with `{decision: approve | reject, text?}`, no MCP tool: a question is answered by the person, a user's API call or an HTTP Request node, not by a tool of an agent, ADR-110) starts a **new run** of the same pipeline at the action that
   asked, in the **published** version, and goes on from the node's **On Pass** connection. The node's output is `true` or `false`; `data.approved` is a boolean and `data.text` the note. A following
   *If* decides what a rejection means, e.g. `${node.ASK.output}` equals `true`. There is no second connection.
 - **The earlier nodes are not run again.** What later nodes refer to (`${node.NAME…}`, `${(Name)…}`, `${node:ID…}`, `${var.name}`) is kept in the question and put back into the new run's context, marked
@@ -542,7 +542,7 @@ The operation *Ask yes or no* writes a question that is answered with **Approve*
   and the question stays open. The card keeps its placement, lane and position.
 - **Dry run:** skipped like every write (*would have asked the user this yes or no question*); a node that needs its answer asks for mock data, which can supply `approved`.
 
-### Changing cards ([ADR-110](../architecture/adr/110-artifact-node-changes-cards.md))
+### Changing cards ([ADR-111](../architecture/adr/111-artifact-node-changes-cards.md))
 
 - **Update** applies its **Changes** to the card in one go: *Set title*, *Set text*, *Move to lane*, *Set state*, *Add label*, *Remove
   label*, *Set parent*, *Remove parent*, *Set pipeline* / *Set stage* / *Set action* (where the card starts next time; the run goes on

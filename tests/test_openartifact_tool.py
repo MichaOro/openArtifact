@@ -157,7 +157,7 @@ def test_the_agent_may_change_the_card_its_own_run_is_on_and_archiving_it_waits_
     api: TestClient,
     llm: FakeLlm,
 ) -> None:
-    # Owner's decision on card #183 (2026-11-28, ADR-110): the card a run works on is claimed, and an agent with the board tools of THAT
+    # Owner's decision on card #183 (2026-11-28, ADR-111): the card a run works on is claimed, and an agent with the board tools of THAT
     # run may change it (before: it was refused like everybody else). Archiving it is done when the run ends.
     pipeline = _flow(api, llm, allow_write=True)
     task = make_task(api, "Itself")
@@ -193,7 +193,7 @@ def _user_prompt(llm: FakeLlm, index: int) -> str:
 def test_the_agent_asks_one_yes_no_question_and_the_answer_runs_it_again_with_the_addendum(
     api: TestClient, llm: FakeLlm
 ) -> None:
-    # card #183, part B (ADR-110): one yes/no question per run, named for the agent; the run ends; the answer starts a new run of the
+    # card #183, part B (ADR-111): one yes/no question per run, named for the agent; the run ends; the answer starts a new run of the
     # agent with its prompt and a fixed addendum that exists only then; the agent reads the decision over its board tools
     pipeline = _flow(api, llm, allow_write=True)
     task = make_task(api, "Decide")

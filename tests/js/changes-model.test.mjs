@@ -1,4 +1,4 @@
-/* The list of changes of the Artifact node (editor/changes-model.js, ADR-110): the rules of the list as pure functions, the same as the
+/* The list of changes of the Artifact node (editor/changes-model.js, ADR-111): the rules of the list as pure functions, the same as the
  * server's (graph/artifact_changes.py). */
 import assert from "node:assert/strict";
 import { test } from "node:test";

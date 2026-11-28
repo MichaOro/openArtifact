@@ -1,4 +1,4 @@
-"""A request that created an artifact is remembered by its idempotency key, so the same request again makes no second artifact (ADR-110).
+"""A request that created an artifact is remembered by its idempotency key, so the same request again makes no second artifact (ADR-111).
 
 Revision ID: 0079
 Revises: 0078

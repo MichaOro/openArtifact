@@ -1,4 +1,4 @@
-/* The list of changes of the Artifact node's Update and Create (ADR-110), as data: what can be added, and what is wrong with a list. The
+/* The list of changes of the Artifact node's Update and Create (ADR-111), as data: what can be added, and what is wrong with a list. The
  * rules are the server's (graph/artifact_changes.py `normalise`): a change that is not repeatable is there once, a label is not both added
  * and removed, Set parent and Remove parent (Pin and Unpin) are not both there, a field is set once. A row without its value yet is fine
  * here (the editor saves every row at once); the run says what is missing. */

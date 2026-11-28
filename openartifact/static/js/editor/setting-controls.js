@@ -824,7 +824,7 @@ function changeProblemText({ code, params }) {
   return t(`editor.changes.problem.${code}`, params);
 }
 
-/** Where the value of a change is suggested from: the names on the board (fetched once per page, ADR-110). */
+/** Where the value of a change is suggested from: the names on the board (fetched once per page, ADR-111). */
 const SUGGESTIONS = {
   lanes: async () => (await request("/api/lanes")).map((lane) => lane.title),
   states: async () => (await request("/api/board/states")).states.map((state) => state.name),
@@ -839,7 +839,7 @@ function suggestionsOf(kind) {
   return suggestionCache.get(kind);
 }
 
-/** The changes of the Artifact node's Update and Create (ADR-110): an ordered list ("Changes"), each row a change ("Set state", "Add
+/** The changes of the Artifact node's Update and Create (ADR-111): an ordered list ("Changes"), each row a change ("Set state", "Add
  * label", ...) and its value, with the add menu "Add change…" under it. A value may hold ${...} references and is suggested from the names
  * on the board; Set field has the name of the field before its value. The rows look and behave like the sources of the Build Context node:
  * a handle to reorder (drag or arrow keys), a bin, a choice saves at once and a typed value when its field is left. What the server would

@@ -249,7 +249,7 @@ async def create_artifact(
     action unless chosen), optionally ``fields`` ({name: value} of the artifact fields, checked now, 422
     names the field; defaults fill the rest). It is not started; call ``POST /artifacts/{ref}/run`` for that.
 
-    The header ``Idempotency-Key`` (1-160 characters) makes a repeated request harmless (ADR-110): the same key with the same body
+    The header ``Idempotency-Key`` (1-160 characters) makes a repeated request harmless (ADR-111): the same key with the same body
     answers with the artifact made the first time and makes none; with another body it is 422. A key is kept for 24 hours."""
     return await service.create(
         payload,
@@ -280,7 +280,7 @@ async def update_artifact(ref: str, payload: TaskUpdate, service: ServiceDep) ->
     """Change an artifact (lane, order, parent, pipeline and fields are locked with 409 while it is
     processed). ``fields`` are merged into the stored ones (``null`` clears one: it reads as the default). ``labels_add`` and
     ``labels_remove`` put labels on and take them off; ``archive: true`` archives it after the other changes. Everything sent is checked
-    first and done together, or not at all (ADR-110)."""
+    first and done together, or not at all (ADR-111)."""
     return await service.update(ref, payload, actor=author_of("api"))
 
 

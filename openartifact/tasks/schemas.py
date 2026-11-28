@@ -89,11 +89,11 @@ class TaskUpdate(BaseModel):
     action_id: str | None = None
     #: Field values to set; the others stay (``null`` as a value clears one: it reads as the default).
     fields: dict[str, Any] | None = None
-    #: Labels to put on the card (by name or id) on top of the ones it has (ADR-110); not together with ``labels``.
+    #: Labels to put on the card (by name or id) on top of the ones it has (ADR-111); not together with ``labels``.
     labels_add: list[str] | None = None
     #: Labels to take off the card (by name or id; one it does not carry is no error); not together with ``labels``, and no label may be in both lists.
     labels_remove: list[str] | None = None
-    #: ``true``: archive the card after the other changes, in the same transaction (ADR-110). A card a run works on is archived when that run
+    #: ``true``: archive the card after the other changes, in the same transaction (ADR-111). A card a run works on is archived when that run
     #: ends, if the run itself asks. ``false`` is no change: an archived card is taken out with ``unarchive``.
     archive: bool | None = None
 

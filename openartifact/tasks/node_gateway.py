@@ -1,4 +1,4 @@
-"""What the Artifact node does to artifacts, through the artifact service (ADR-110): the engine's :class:`ArtifactsGateway`.
+"""What the Artifact node does to artifacts, through the artifact service (ADR-111): the engine's :class:`ArtifactsGateway`.
 
 The node hands over its list of changes with the values rendered (``graph/artifact_changes.py``); this turns it into ONE update (or one
 create) of the service, which checks everything first and then does it in one transaction. Names are resolved the way the API and MCP

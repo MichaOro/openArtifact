@@ -1,4 +1,4 @@
-"""The changes of the Artifact node's *Update artifact* and *Create artifact* (ADR-110): what a card can be given in one go, as data.
+"""The changes of the Artifact node's *Update artifact* and *Create artifact* (ADR-111): what a card can be given in one go, as data.
 
 A node holds a list of changes, ``[{"change": "state", "value": "Ready"}, {"change": "add_label", "value": "bug"}, ...]``. This module
 is the one place that says which changes exist, which need a value (and a field name), and how a stored list is checked. The runner
