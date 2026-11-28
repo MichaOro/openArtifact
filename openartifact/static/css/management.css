@@ -94,7 +94,7 @@
 .mg__size .field__control { width: auto; min-width: 0; height: 2rem; padding-block: 0; }
 
 /* ── detail panel ─────────────────────────────────────────────────── */
-.mg__panel { display: grid; gap: var(--space-3); align-content: start; padding: var(--space-4); border-radius: var(--radius-md); border: 1px solid var(--glass-border); background: var(--color-glass-card); position: sticky; top: var(--space-4); max-height: calc(100vh - 2 * var(--space-4)); overflow: auto; min-width: 0; }
+.mg__panel { display: grid; gap: var(--space-3); align-content: start; padding: var(--space-4); border-radius: var(--radius-md); border: 1px solid var(--glass-border); background: var(--color-glass-card); position: sticky; top: var(--space-4); max-height: var(--mg-panel-max, calc(100vh - 2 * var(--space-4))); overflow: auto; min-width: 0; }
 .mg__panel[hidden] { display: none; }
 .mg__panel[data-empty="true"] { background: none; border-style: dashed; place-content: center; min-height: 10rem; }
 .mg-panel__placeholder { margin: 0; text-align: center; font-size: 0.875rem; color: var(--color-text-muted); }
@@ -118,6 +118,13 @@
 .mg-uses a { color: var(--color-accent); }
 .mg-uses__kind { color: var(--color-text-muted); font-size: 0.75rem; margin-right: var(--space-2); }
 .mg-prompt { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--glass-border); font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; }
+
+/* the archive's panel is a column that uses the available height: its details text (`mg-section--fill`) takes the rest and scrolls inside */
+.mg[data-page="archive"] .mg__panel:not([data-empty="true"]) { display: flex; flex-direction: column; align-content: normal; }
+.mg[data-page="archive"] .mg__panel > * { flex: none; }
+.mg[data-page="archive"] .mg-panel__body:not([hidden]) { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
+.mg[data-page="archive"] .mg-panel__body > * { flex: none; }
+.mg[data-page="archive"] .mg-section--fill { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
 
 /* on a narrow screen the panel is a sheet that rises from the bottom (the mobile web app) */
 @media (max-width: 52rem) {
@@ -153,6 +160,11 @@
 .ct__text[data-clamped="true"] { display: -webkit-box; -webkit-line-clamp: var(--ct-lines, 6); -webkit-box-orient: vertical; overflow: hidden; }
 /* a text with Markdown has blocks in it, which -webkit-line-clamp does not count reliably: it is cut by the height of its lines instead */
 .ct__text--md[data-clamped="true"] { display: block; -webkit-line-clamp: unset; max-height: calc(var(--ct-lines, 6) * 1.5em); }
+/* fill (ClampedText `fill`): in a column of limited height the text takes what is left and scrolls inside its frame */
+.ct--fill { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; }
+.ct--fill .ct__box { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; overflow: hidden; }
+.ct--fill .ct__text { flex: 0 1 auto; min-height: 0; }
+.ct--fill .ct__text[data-clamped="true"], .ct--fill .ct__text--md[data-clamped="true"] { display: block; -webkit-line-clamp: unset; max-height: none; overflow: auto; }
 .ct__bar { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .ct__empty { margin: 0; font-size: 0.8125rem; color: var(--color-text-muted); }
 .mg-prompt-switch { display: flex; gap: var(--space-1); }
