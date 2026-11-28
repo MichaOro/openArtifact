@@ -12,9 +12,12 @@ import {
   isOpen,
   laneGrouped,
   laneTotal,
+  listHeight,
+  overlayBlocks,
   plan,
   readOpen,
   rowLabel,
+  showGroupExpand,
   writeOpen,
 } from "../../openartifact/static/js/tasks/grouping-model.js";
 import { matches, parseQuery } from "../../openartifact/static/js/tasks/board-search-model.js";
@@ -148,4 +151,29 @@ test("a child with archived children of its own stays on the board: its accordio
   const tasks = [card(1, "Epic", "next"), withArchived(card(6, "WP", "progress", 1), 1), card(7, "Task", "backlog", 1)];
   assert.deepEqual(numbers(hiddenIds(tasks)), [7]); // #6 stays, #7 becomes a row
   assert.deepEqual(numbers(plan(tasks).shown), [1, 6]);
+});
+
+test("the window with all children: active ones by number, archived ones newest first, an empty block is left out", () => {
+  const live = [card(300, "c", "x", 1), card(100, "a", "x", 1), card(200, "b", "x", 1)];
+  const old = [
+    { ...card(40, "old", "x", 1), archived_at: "2026-11-20T10:00:00Z" },
+    { ...card(41, "newer", "x", 1), archived_at: "2026-11-26T10:00:00Z" },
+  ];
+  const blocks = overlayBlocks(live, old);
+  assert.deepEqual(blocks.active.map((t) => t.number), [100, 200, 300]);
+  assert.deepEqual(blocks.archived.map((t) => t.number), [41, 40]);
+  assert.equal(overlayBlocks([], old).active, null, "a parent with archived children only has no active block");
+  assert.equal(overlayBlocks(live, []).archived, null, "a parent without archived children has no archived block");
+  assert.deepEqual(overlayBlocks(undefined, undefined), { active: null, archived: null });
+});
+
+test("the expand control of an accordion needs an open accordion whose list scrolls", () => {
+  assert.equal(showGroupExpand({ open: true, scrolls: true }), true);
+  assert.equal(showGroupExpand({ open: true, scrolls: false }), false, "three rows fit: nothing to expand");
+  assert.equal(showGroupExpand({ open: false, scrolls: true }), false, "closed: the accordion would be pointless otherwise");
+});
+
+test("the list is as high as three rows and the two gaps between them", () => {
+  assert.equal(listHeight(60, 4), 188);
+  assert.equal(listHeight(60, 4, 4), 252);
 });

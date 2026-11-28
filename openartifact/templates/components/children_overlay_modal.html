@@ -1,0 +1,22 @@
+{% from "components/modal.html" import modal %}
+{# All the children of a card (ADR-095 add.4; behaviour in static/js/tasks/children-overlay.js): two blocks of long rows, the children on the
+   board and the archived ones. A click on a row opens that card (an archived one in the archive). #}
+{% call modal("children-overlay-modal", t('children_overlay.title', label='')) %}
+<div class="modal__body">
+    <div class="children-overlay" data-children-scroll>
+        <section class="children-overlay__block" data-children-block="active" hidden>
+            <h3 class="children-overlay__caption"><span>{{ t('children_overlay.block_active') }}</span> <span data-children-count="active"></span></h3>
+            <ul class="children-overlay__list" data-children-list="active"></ul>
+        </section>
+        <section class="children-overlay__block" data-children-block="archived" hidden>
+            <h3 class="children-overlay__caption"><span>{{ t('children_overlay.block_archived') }}</span> <span data-children-count="archived"></span></h3>
+            <ul class="children-overlay__list" data-children-list="archived"></ul>
+        </section>
+        <p class="children-overlay__empty" data-children-empty hidden>{{ t('children_overlay.empty') }}</p>
+    </div>
+    <p class="form-error" role="alert" hidden data-children-error>{{ t('children_overlay.failed') }}</p>
+</div>
+<footer class="modal__footer">
+    <button type="button" class="button button--ghost" data-modal-close>{{ t('common.close') }}</button>
+</footer>
+{% endcall %}

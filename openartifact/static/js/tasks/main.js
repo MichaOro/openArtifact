@@ -23,7 +23,7 @@ import { FieldsEditor } from "../artifact-fields/fields-editor.js";
 import { ActionMenu } from "../components/action-menu.js";
 import { FieldRail } from "./field-rail.js";
 import { ArchiveView } from "./archive-view.js";
-import { ArchivedChildren } from "./archived-children.js";
+import { ChildrenOverlay } from "./children-overlay.js";
 import { BoardSearch } from "./board-search.js";
 import { listStates } from "./state-api.js";
 import { stateChoices } from "./state-model.js";
@@ -230,18 +230,26 @@ const archive = new ArchiveView({
   onError: (message) => board.showError(message),
 });
 
-// The archived children of a card (ADR-095 add.1): the "+N archived" row of its accordion, or the link on its card in the classic view. A row
-// of the list shows the archive and opens that card; the card's window has "Back to board" until it is closed.
-const archivedChildren = new ArchivedChildren({
-  modal: new Modal(document.getElementById("archived-children-modal")),
+// All the children of a card (ADR-095 add.4): the expand control of its accordion, its "+N archived" row, or the link on its card in the classic
+// view. A row of a card on the board opens that card; a row of an archived one shows the archive and opens it there, and the card's window has
+// "Back to board" until it is closed.
+const childrenOverlay = new ChildrenOverlay({
+  modal: new Modal(document.getElementById("children-overlay-modal")),
+  activeChildren: (parent) => board.childrenOf(parent.id),
   laneHue: (status) => board.laneHue(status),
+  laneTitle: (status) => board.laneTitle(status),
+  runNote: (task) => board.runNote(task),
   onRestored: (task) => {
     board.upsert(task);
     board.announce(t("archive.restored", { title: task.title }));
   },
   onError: (message) => board.showError(message),
-  onPick: (task) => {
-    archivedChildren.close();
+  onPickActive: (task) => {
+    childrenOverlay.close();
+    showTask(task);
+  },
+  onPickArchived: (task) => {
+    childrenOverlay.close();
     showArchive(true);
     showArchived(task);
     artifactDialog.setOrigin(t("archived_children.back_to_board"), () => {
@@ -529,7 +537,7 @@ connectEvents({
   },
   onEvent: (type, data) => {
     archive.handleEvent(type);
-    archivedChildren.handleEvent(type);
+    childrenOverlay.handleEvent(type);
     if ((type === "task.updated" || type === "task.moved" || type === "task.created") && data.archived_at) {
       board.remove(data.id); // an archived card is not on the board
       if (artifactDialog.editing?.id === data.id && !artifactDialog.readOnly) artifactDialog.modal.close(); // the read-only window is where an archived card is looked at
@@ -584,7 +592,7 @@ async function applyBoardView() {
   }
 }
 board.onOpenRow = (task) => showTask(task); // a row of an accordion opens its card like the card itself
-board.onOpenArchived = (task) => archivedChildren.open(task); // "+N archived" of a card
+board.onOpenChildren = (task, options) => childrenOverlay.open(task, options); // the expand control, "+N archived" or the link of a card
 
 applyBoardView().then(() => listStates().then(showStates).catch(() => {})).then(() => board.load()).then(() => {
   // do not depend on the event stream for the first paint

@@ -530,8 +530,16 @@ body.is-dragging * { cursor: grabbing !important; }
 .task-card__archived-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .task-card__archived-link:hover { color: var(--color-text-primary); }
 .task-card__archived-link:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
-.archived-children { display: flex; flex-direction: column; gap: var(--space-1); max-height: 50vh; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
-.archived-children__empty { margin: 0; color: var(--color-text-muted); }
+/* All the children of a card (ADR-095 add.4): the expand control in the head row of an accordion, and the window with its two blocks */
+.task-card__group-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+.task-card__group-tools { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; }
+.task-card__group-expand[hidden] { display: none; }
+.children-overlay { display: flex; flex-direction: column; gap: var(--space-4); max-height: 60vh; overflow-y: auto; }
+.children-overlay__block { display: flex; flex-direction: column; gap: var(--space-2); }
+.children-overlay__block[hidden] { display: none; }
+.children-overlay__caption { margin: 0; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-text-muted); }
+.children-overlay__list { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.children-overlay__empty { margin: 0; color: var(--color-text-muted); }
 
 /* What the rules of a lane and of the board make of a card (ADR-071, marks): done = the title struck through and muted,
    the body stays readable (its colour is raised from muted to secondary against the dimming); labels = small chips; colour =
