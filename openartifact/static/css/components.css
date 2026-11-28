@@ -420,6 +420,15 @@
 .task-card__content { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 
 /* Delete: revealed on hover/focus, always visible where there is no hover (touch) */
+.task-card { position: relative; }
+/* The pin of a pinned card (ADR-108): quiet, in the card's corner left of the delete button; a click on it unpins */
+.task-card__pin {
+  position: absolute;
+  top: var(--space-2);
+  right: calc(var(--space-2) + 2rem);
+  color: var(--color-text-muted);
+}
+.task-card__pin[hidden] { display: none; }
 .task-card__delete {
   margin: calc(var(--space-1) * -1) calc(var(--space-1) * -1) 0 0;
   background: transparent;
@@ -1293,6 +1302,7 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .lane__sort[hidden] { display: none; }
 .lane__sort svg { width: 0.875rem; height: 0.875rem; }
 .so-layout { display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr); gap: var(--space-4); margin-top: var(--space-3); }
+[data-lane-sorting] { display: flex; flex-direction: column; gap: var(--space-3); } /* the sorting of one lane: the same editor, under its intro (lane-sort.js) */
 .so-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .so-item__button { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 0.125rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: var(--glass-bg); color: inherit; text-align: left; cursor: pointer; }
 .so-item__button[aria-pressed="true"] { border-color: var(--color-accent); }

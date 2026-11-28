@@ -136,6 +136,7 @@ def _snapshot_of(task: Task) -> dict[str, Any]:
         "body": task.body,
         "status": task.status,
         "state_id": task.state_id,
+        "pinned": task.pinned,
         "parent_id": task.parent_id,
         "target": _target_of(task),
         "fields": json.loads(task.field_values or "{}"),
@@ -241,9 +242,9 @@ class ArtifactService:
             archived_children = await self._archived_children(session, {t.id for t in tasks})
             questions = await open_counts(session, [t.id for t in tasks])
             carried = await label_rules.labels_of(session, [t.id for t in tasks])
-            entered = await card_rules.lane_since(session, tasks)
+            when = await card_rules.moments(session, tasks)
             for read in reads:
-                read.lane_since = entered.get(read.id)
+                read.lane_since, read.last_activity = when[read.id]
                 read.labels = carried.get(read.id, [])
                 read.marks = card_marks.get(read.id)
                 read.archived_from_lane = titles.get(read.archived_from_status or "")
@@ -349,7 +350,9 @@ class ArtifactService:
                 task.id, 0
             )
             read.open_questions = (await open_counts(session, [task.id])).get(task.id, 0)
-            read.lane_since = (await card_rules.lane_since(session, [task])).get(task.id)
+            read.lane_since, read.last_activity = (await card_rules.moments(session, [task]))[
+                task.id
+            ]
             return read
 
     @staticmethod
@@ -401,7 +404,7 @@ class ArtifactService:
         read.labels = (await label_rules.labels_of(session, [task.id])).get(task.id, [])
         read.archived_children = (await self._archived_children(session, {task.id})).get(task.id, 0)
         read.open_questions = (await open_counts(session, [task.id])).get(task.id, 0)
-        read.lane_since = (await card_rules.lane_since(session, [task])).get(task.id)
+        read.lane_since, read.last_activity = (await card_rules.moments(session, [task]))[task.id]
         if has_references(task.body):
             read.warnings = unknown_references(task.body, set(body_card(specs, task)))
         return read
@@ -1562,6 +1565,8 @@ class ArtifactService:
             )
         if labels[0] or labels[1]:
             await add("labels", {"added": labels[0], "removed": labels[1]})
+        if task.pinned != before["pinned"]:
+            await add("pinned" if task.pinned else "unpinned", {})
         if task.title != before["title"]:
             await add("title", {"from": short(before["title"]), "to": short(task.title)})
         if task.body != before["body"]:

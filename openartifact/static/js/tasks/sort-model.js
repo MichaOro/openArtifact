@@ -3,9 +3,11 @@
  * A rule is an ordered list of criteria, each ascending or descending; a tie falls to the next criterion and finally to the card's position (what the
  * user gave by dragging), then its number. The rules are a view: the server keeps `position`. State and labels are compared by a custom order (the ids of
  * the values first to last; a value that is not in the list follows in the order of the settings); a card with several labels counts with the one that
- * comes first in that order, and a card without a label is last in both directions. */
+ * comes first in that order, and a card without a label is last in both directions.
+ *
+ * Pinned cards (ADR-108) are not sorted: they stand first, in the order the server gives (the position), and the rule orders the others. */
 
-export const CRITERIA = ["title", "number", "state", "labels", "updated", "created", "in_lane"];
+export const CRITERIA = ["title", "number", "state", "labels", "updated", "created", "in_lane", "waiting", "running", "last_activity"];
 const CUSTOM = new Set(["state", "labels"]);
 export const isCustom = (key) => CUSTOM.has(key);
 
@@ -34,7 +36,7 @@ const time = (value) => {
 };
 
 /** A comparable value of a card for a criterion: a number, a string, or null (no value: last in both directions). */
-function valueOf(key, card, ranks) {
+function valueOf(key, card, ranks, live) {
   switch (key) {
     case "title":
       return card.title ?? "";
@@ -52,6 +54,12 @@ function valueOf(key, card, ranks) {
       return time(card.created_at);
     case "in_lane":
       return time(card.lane_since);
+    case "waiting": // an open question to the user: ascending puts these cards first
+      return (card.open_questions ?? 0) > 0 ? 0 : 1;
+    case "running": // a run in progress right now (live, known to the page only): ascending puts these cards first
+      return live(card) ? 0 : 1;
+    case "last_activity":
+      return time(card.last_activity);
     default:
       return null;
   }
@@ -59,7 +67,8 @@ function valueOf(key, card, ranks) {
 
 /** The comparison of two cards under these criteria.
  * @param {{key: string, direction?: string, order?: string[]}[]} criteria
- * @param {{states?: {id: string}[], labels?: {id: string}[]}} definitions the values in the order of the settings
+ * @param {{states?: {id: string}[], labels?: {id: string}[], isRunning?: (card: object) => boolean}} definitions the values in the order of the settings,
+ *   and whether a card has a run in progress now (that is live state of the page, not stored on the card)
  * @param {string} [locale] */
 export function comparator(criteria, definitions = {}, locale = undefined) {
   const collator = new Intl.Collator(locale, { sensitivity: "base", numeric: true });
@@ -71,19 +80,27 @@ export function comparator(criteria, definitions = {}, locale = undefined) {
     };
     return { key: criterion.key, sign: criterion.direction === "desc" ? -1 : 1, ranks };
   });
+  const live = definitions.isRunning ?? (() => false);
   return (a, b) => {
+    if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1; // pinned cards first, never sorted by the rule
+    if (a.pinned) return byPosition(a, b);
     for (const { key, sign, ranks } of chain) {
-      const x = valueOf(key, a, ranks);
-      const y = valueOf(key, b, ranks);
+      const x = valueOf(key, a, ranks, live);
+      const y = valueOf(key, b, ranks, live);
       if (x === null && y === null) continue;
       if (x === null) return 1; // no value is last, whichever the direction
       if (y === null) return -1;
       const result = typeof x === "string" ? collator.compare(x, y) : x - y;
       if (result !== 0) return result * sign;
     }
-    if (a.position !== b.position && a.position !== undefined && b.position !== undefined) return a.position < b.position ? -1 : 1;
-    return (a.number ?? 0) - (b.number ?? 0);
+    return byPosition(a, b);
   };
+}
+
+/** The position the user gave by dragging, then the number. */
+function byPosition(a, b) {
+  if (a.position !== b.position && a.position !== undefined && b.position !== undefined) return a.position < b.position ? -1 : 1;
+  return (a.number ?? 0) - (b.number ?? 0);
 }
 
 /** The cards in the order the criteria give (a copy; the sort is stable). */

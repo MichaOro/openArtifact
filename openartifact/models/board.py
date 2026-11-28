@@ -66,6 +66,9 @@ class Task(Base):
     )
     number: Mapped[int] = mapped_column(Integer, nullable=True)
     position: Mapped[float] = mapped_column(Float, default=0.0)
+    #: Pinned (migration 0078, ADR-108): the card stands in the first block of its lane, above every unpinned card, whatever the lane's order; the pinned
+    #: cards are ordered among themselves by ``position``.
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     parent_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True, default=None
     )

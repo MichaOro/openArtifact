@@ -131,6 +131,26 @@ export class ArtifactDialog extends FormDialog {
     if (entry("archive")) entry("archive").style.visibility = on ? "hidden" : "";
     if (entry("delete")) entry("delete").hidden = on;
     if (entry("unarchive")) entry("unarchive").hidden = !on;
+    const pin = this.cardNav?.querySelector('[data-card-action="pin"]');
+    if (pin) pin.disabled = on; // an archived card is read only: the server answers 409 `archived`
+  }
+
+  /** The rail's "Pin card" / "Unpin card" entry for the card shown (ADR-108): its words follow the card's pin; it is not there for a card that is being created. */
+  showPin() {
+    const pin = this.cardNav?.querySelector('[data-card-action="pin"]');
+    if (!pin) return;
+    const pinned = Boolean(this.editing?.pinned);
+    const key = pinned ? "nav.unpin" : "nav.pin";
+    pin.closest("li").hidden = !this.editing;
+    pin.dataset.pinned = String(pinned);
+    pin.title = t(`${key}.tooltip`);
+    pin.querySelector(".nav-link__label").textContent = t(`${key}.label`);
+  }
+
+  /** The card shown was pinned or unpinned (the caller saved it). */
+  setPinned(pinned) {
+    if (this.editing) this.editing = { ...this.editing, pinned };
+    this.showPin();
   }
 
   /** Open in create mode for a lane. The draft is kept if the user dismissed the dialog earlier. */
@@ -148,6 +168,7 @@ export class ArtifactDialog extends FormDialog {
     this.setLane(status, laneTitle, hue);
     this.showState();
     this.showLabels();
+    this.showPin();
     this.modal.open();
   }
 
@@ -164,6 +185,7 @@ export class ArtifactDialog extends FormDialog {
     this.setParent(parentTitle);
     this.showState();
     this.showLabels();
+    this.showPin();
     this.#showNumber(task.number);
     this.#showView();
     if (!this.modal.isOpen) this.modal.open();
@@ -202,6 +224,7 @@ export class ArtifactDialog extends FormDialog {
     this.editing = task;
     this.#showView();
     this.showLabels();
+    this.showPin();
   }
 
   /** Switch from the read-only view to the form. */

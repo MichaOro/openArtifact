@@ -327,6 +327,8 @@ def build_registry() -> NavigationRegistry:
         ("fields", NavFieldEntry("action", "action", order=60)),
         ("custom", NavDividerEntry("div-custom", order=10)),
         ("custom", NavGroupEntry("fields", "tag", order=20)),
+        # pin the card to the top of its lane (ADR-108); its words turn into "Unpin card" while it is pinned (static/js/tasks/artifact-dialog.js)
+        ("actions", NavActionEntry("pin", "pin", order=3)),
         ("actions", NavActionEntry("archive", "inbox", order=5)),
         ("actions", NavActionEntry("delete", "trash", danger=True, order=10)),
         # only drawn in the read-only window of an archived card, in the place of Delete (static/js/tasks/artifact-dialog.js)

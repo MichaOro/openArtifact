@@ -76,6 +76,9 @@ class TaskUpdate(BaseModel):
     state: str | None = None
     #: The whole set of labels the card carries (ADR-098), each by name or id: it replaces what the card had (``[]`` takes them all off); cannot be null.
     labels: list[str] | None = None
+    #: Pin the card (``true``: it joins the end of the pinned block of its lane) or unpin it (``false``: it goes to the top of the unpinned part); cannot be
+    #: null. A pinned card moved to another lane stays pinned, at the end of that lane's pinned block (ADR-108).
+    pinned: bool | None = None
     #: Position inside the (target) lane: put the task before this task. ``null`` = at the end.
     before_id: str | None = None
     #: Parent artifact. ``null`` removes the parent.
@@ -92,7 +95,7 @@ class TaskUpdate(BaseModel):
         sent = self.model_fields_set
         if not sent:
             raise ValueError("At least one field to change is required")
-        for name in ("title", "status", "state", "labels", "fields"):
+        for name in ("title", "status", "state", "labels", "fields", "pinned"):
             if name in sent and getattr(self, name) is None:
                 raise ValueError(f"{name} must not be null")
         return self
@@ -189,6 +192,8 @@ class TaskRead(BaseModel):
     body: str | None
     status: str
     position: float
+    #: Pinned (ADR-108): the card stands above the unpinned ones of its lane; ``position`` orders the pinned cards among themselves.
+    pinned: bool = False
     parent_id: str | None
     pipeline_id: str | None
     stage_id: str | None
@@ -221,6 +226,9 @@ class TaskRead(BaseModel):
     #: When the card entered its lane (its last move, or its creation; ADR-107): what the sort criterion *Time in the lane* reads. Derived when the
     #: card is read, with one grouped query for every card of a list.
     lane_since: UtcDateTime | None = None
+    #: The newest of the card's activity, comments and last change (ADR-108): what the sort criterion *Last activity* reads, the moment the card
+    #: rule fact "time since the last activity" counts from. Derived when the card is read, with the same grouped pass as ``lane_since``.
+    last_activity: UtcDateTime | None = None
     #: What the card rules say about the card right now (derived when it is read, never stored): ``{"done": bool, "labels":
     #: [{"text", "tone"}], "colour": {"tone", "mode"} | null}``; ``null`` when no rule says anything.
     marks: CardMarks | None = None
@@ -417,7 +425,7 @@ class LabelOrder(BaseModel):
 
 
 class SortCriterion(BaseModel):
-    """One criterion of a sort rule (ADR-107): ``key`` (title, number, state, labels, updated, created, in_lane), ``direction`` (asc or desc) and,
+    """One criterion of a sort rule (ADR-107): ``key`` (title, number, state, labels, updated, created, in_lane, waiting, running, last_activity), ``direction`` (asc or desc) and,
     for ``state`` and ``labels`` only, ``order``: the ids of the values first to last (what ascending means for them)."""
 
     model_config = ConfigDict(extra="forbid")

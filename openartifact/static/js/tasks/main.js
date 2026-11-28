@@ -9,6 +9,7 @@ import { KEYS } from "../storage.js";
 import { archiveTask, createTask, deleteTask, getPersonalSettings, getTask, listRuns, listTasks, placeTask, updateTask } from "./api.js";
 import { needsFullBody } from "./body-model.js";
 import { Board } from "./board.js";
+import { positionBetween as pinBetween } from "./pin-model.js";
 import { ArtifactDialog } from "./artifact-dialog.js";
 import { CardDragController } from "./dnd.js";
 import { ProcessingPanel } from "./processing.js";
@@ -56,7 +57,7 @@ async function moveTaskTo(task, { status = task.status, beforeId, position } = {
   const laneChanged = status !== task.status;
   if (!laneChanged && beforeId === undefined) return true;
   const previous = task;
-  board.upsert({ ...task, status, position: position ?? board.topPosition(status) });
+  board.upsert({ ...task, status, position: position ?? board.landingPosition(status, task) });
   board.announce(
     laneChanged
       ? t("tasks.main.title_moved_lanetitle", { title: task.title, laneTitle: board.laneTitle(status) })
@@ -76,11 +77,12 @@ async function moveTaskTo(task, { status = task.status, beforeId, position } = {
   }
 }
 
+const rulesDialog = new CardRulesDialog(new Modal(document.getElementById("card-rules-modal")), { onSaved: () => board.load() });
 const laneControls = new LaneControls({
   board,
   addDialog: new FormDialog(new Modal(document.getElementById("add-lane-modal"))),
   confirm: new ConfirmDialog(new Modal(document.getElementById("delete-lane-modal"))),
-  settings: new CardRulesDialog(new Modal(document.getElementById("card-rules-modal")), { onSaved: () => board.load() }),
+  settings: rulesDialog,
   onLanes: (lanes) => showLanes(lanes),
 });
 
@@ -507,6 +509,25 @@ cardNavRoot.querySelector('[data-card-action="archive"]').addEventListener("clic
     else board.showError(t("tasks.main.archive_failed", { title: task.title }));
   }
 });
+/** Pin a card (it joins the end of the pinned block of its lane) or unpin it (it goes to the top of the unpinned part), ADR-108. */
+async function setPinned(task, pinned) {
+  const current = board.tasks.get(task.id) ?? task;
+  if (Boolean(current.pinned) === pinned) return;
+  try {
+    const saved = await updateTask(current.id, { pinned });
+    board.upsert(saved);
+    if (artifactDialog.editing?.id === saved.id) artifactDialog.setPinned(saved.pinned);
+    board.announce(pinned ? t("tasks.main.pinned_title", { title: current.title }) : t("tasks.main.unpinned_title", { title: current.title }));
+  } catch (error) {
+    if (error.status === 404) board.remove(current.id);
+    else board.showError(t("tasks.main.pin_failed", { title: current.title }));
+  }
+}
+cardNavRoot.querySelector('[data-card-action="pin"]').addEventListener("click", () => {
+  const task = artifactDialog.editing;
+  if (!task || artifactDialog.readOnly || artifactDialog.busy) return;
+  setPinned(task, !(board.tasks.get(task.id) ?? task).pinned);
+});
 cardNavRoot.querySelector('[data-card-action="unarchive"]').addEventListener("click", async () => {
   const task = artifactDialog.editing;
   if (!task || !artifactDialog.readOnly || artifactDialog.busy) return;
@@ -530,7 +551,8 @@ board.element.addEventListener("click", (event) => {
   const card = event.target.closest(".task-card");
   const task = board.taskOf(card);
   if (!task) return;
-  if (event.target.closest("[data-delete-task]")) {
+  if (event.target.closest("[data-pin-task]")) setPinned(task, false); // the small pin of a pinned card unpins it
+  else if (event.target.closest("[data-delete-task]")) {
     if (!board.locked.has(task.id)) confirmDelete(task);
   }
   else showTask(task); // click anywhere else on the card opens it
@@ -544,18 +566,19 @@ function reorder(task, direction) {
   const i = siblings.indexOf(card);
   const taskAt = (n) => board.taskOf(siblings[n]);
   const visible = (n) => siblings[n] && !siblings[n].hidden;
+  const sameBlock = (n) => Boolean(taskAt(n)?.pinned) === Boolean(task.pinned); // a card does not leave its block (pinned / unpinned, ADR-108)
   if (direction < 0) {
     let up = i - 1;
     while (up >= 0 && !visible(up)) up -= 1;
-    if (up < 0) return Promise.resolve(true);
-    return moveTaskTo(task, { beforeId: siblings[up].dataset.taskId, position: Board.positionBetween(taskAt(up - 1), taskAt(up)) });
+    if (up < 0 || !sameBlock(up)) return Promise.resolve(true);
+    return moveTaskTo(task, { beforeId: siblings[up].dataset.taskId, position: pinBetween(taskAt(up - 1), taskAt(up), task.pinned) });
   }
   let down = i + 1;
   while (down < siblings.length && !visible(down)) down += 1;
-  if (down >= siblings.length) return Promise.resolve(true);
+  if (down >= siblings.length || !sameBlock(down)) return Promise.resolve(true);
   return moveTaskTo(task, {
     beforeId: siblings[down + 1]?.dataset.taskId ?? null,
-    position: Board.positionBetween(taskAt(down), taskAt(down + 1)),
+    position: pinBetween(taskAt(down), taskAt(down + 1), task.pinned),
   });
 }
 
@@ -626,7 +649,10 @@ connectEvents({
     else if (type === "task.questions") board.setOpenQuestions(data.task_id, data.open_questions); // the "waiting for you" chip follows (ADR-103)
     else if (type === "board.states") showStates(data);
     else if (type === "board.labels") showLabelList(data);
-    else if (type === "board.sort") board.setSort(data); // the lanes order their cards by the new rules at once (ADR-107)
+    else if (type === "board.sort") {
+      board.setSort(data);
+      rulesDialog.sortChanged(data); // the open settings (the board's or a lane's) show the same rules
+    } // the lanes order their cards by the new rules at once (ADR-107)
     else if (type === "artifact_fields.changed") {
       showFields(data);
       board.load(); // the first words of a card come from its fields

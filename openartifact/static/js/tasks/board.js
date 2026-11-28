@@ -18,6 +18,7 @@ import { KEYS, readStorage, writeStorage } from "../storage.js";
 import { accordionRows, archivedCount, hasAccordion, isOpen, laneGrouped, listHeight, plan as groupPlan, readOpen, rowLabel, showGroupExpand, writeOpen } from "./grouping-model.js";
 import { isScrollable } from "../components/copy-model.js";
 import { IconList } from "../components/icon-list.js";
+import { landingPosition, positionBetween as pinBetween } from "./pin-model.js";
 import { defineVariant } from "../components/icon-list-model.js";
 import { icon } from "../components/icons.js";
 import { language, plural, t, tn } from "../i18n.js";
@@ -137,7 +138,9 @@ export class Board {
     const criteria = this.sort ? effectiveCriteria(own, this.sort.default) : null;
     const made = criteria
       ? {
-          compare: comparator(criteria, { states: this.states?.states ?? [], labels: this.labels?.labels ?? [] }, language()),
+          // "Running now" is live state of this page: a card is running while it is being processed (`locked`)
+          compare: comparator(criteria, { states: this.states?.states ?? [], labels: this.labels?.labels ?? [], isRunning: (card) => this.locked.has(card.id) }, language()),
+          usesRunning: criteria.some((c) => c.key === "running"),
           summary: describeRule(criteria, {
             label: (key) => (key === "state" ? this.states?.title || t("nav.state.label") : t(`sort.criterion.${key}`)),
             descending: t("sort.descending"),
@@ -458,7 +461,7 @@ export class Board {
     }
     this.#renderContent(card, task);
 
-    const moved = isNew || previous.status !== task.status || previous.position !== task.position || this.isSorted(task.status);
+    const moved = isNew || previous.status !== task.status || previous.position !== task.position || Boolean(previous.pinned) !== Boolean(task.pinned) || this.isSorted(task.status);
     // A card that is being dragged is positioned by the drag, not by incoming data.
     if (moved && !card.classList.contains("task-card--placeholder")) {
       this.#place(card, task);
@@ -533,7 +536,15 @@ export class Board {
 
   /** Sort key for a card that sits at its desired spot in the DOM. */
   positionAround(card) {
-    return Board.positionBetween(this.taskOf(card.previousElementSibling), this.taskOf(card.nextElementSibling));
+    // a neighbour of the other block (pinned / unpinned) does not count: positions are only compared inside a block (ADR-108)
+    return pinBetween(this.taskOf(card.previousElementSibling), this.taskOf(card.nextElementSibling), Boolean(this.taskOf(card)?.pinned));
+  }
+
+  /** Sort key for a card moved into a lane without a place of its own: a pinned card at the end of the pinned block, an unpinned one at the top of
+   * the unpinned part (what the server does, ADR-108). */
+  landingPosition(status, task) {
+    const others = [...this.tasks.values()].filter((other) => other.status === status && other.id !== task.id);
+    return landingPosition(others, Boolean(task.pinned));
   }
 
   /** Sort key that puts a task at the top of a lane. */
@@ -591,6 +602,9 @@ export class Board {
     const card = this.cards.get(taskId);
     if (card) this.#renderRun(card, taskId);
     this.#renderGroupOf(taskId);
+    const status = this.tasks.get(taskId)?.status;
+    const rule = status ? this.#sortFor(status) : null;
+    if (rule?.usesRunning) this.#resort(this.lanes.get(status), rule.compare); // a lane sorted by "Running now" follows the runs live
   }
 
   #renderRun(card, taskId) {
@@ -616,6 +630,12 @@ export class Board {
     body.hidden = !body.textContent;
 
     card.querySelector("[data-delete-task]").setAttribute("aria-label", t("tasks.board.delete_artifact_title", { title: task.title }));
+    const pin = card.querySelector("[data-pin-task]"); // the small pin of a pinned card: a click on it unpins (main.js)
+    if (pin) {
+      pin.hidden = !task.pinned;
+      pin.setAttribute("aria-label", t("tasks.board.unpin_title", { title: task.title }));
+    }
+    card.classList.toggle("task-card--pinned", Boolean(task.pinned));
   }
 
   /** Insert into the lane keeping the server's order: position, then newest first, then id. */
@@ -630,6 +650,7 @@ export class Board {
   }
 
   #compare(a, b) {
+    if (a.status === b.status && Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1; // the pinned block comes first, whatever the order
     const rule = a.status === b.status ? this.#sortFor(a.status) : null;
     if (rule) return rule.compare(a, b);
     if (a.position !== b.position) return a.position < b.position ? -1 : 1;

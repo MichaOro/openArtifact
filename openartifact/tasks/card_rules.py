@@ -415,20 +415,49 @@ def _chunks(ids: Sequence[str]) -> Iterable[Sequence[str]]:
         yield ids[start : start + _CHUNK]
 
 
-async def lane_since(session: AsyncSession, tasks: Sequence[Task]) -> dict[str, datetime]:
-    """When each card entered its lane (its last move, or its creation, or the moment it was taken out of the archive): the value of *Time in the
-    lane* as a moment, which the sort criterion of that name reads (ADR-107). One grouped query per chunk, however many cards there are."""
+async def moments(
+    session: AsyncSession, tasks: Sequence[Task]
+) -> dict[str, tuple[datetime, datetime]]:
+    """Per card: when it entered its lane (its last move, or its creation, or the moment it was taken out of the archive) and the moment of its last
+    activity (the newest of its activity, comments and last change, as the fact *time since the last activity* counts it). The first is the value of
+    *Time in the lane*, the second of *Last activity*, which the sort criteria of those names read (ADR-107, ADR-108). Two grouped queries per chunk,
+    however many cards there are."""
     ids = [t.id for t in tasks]
     entered: dict[str, datetime] = {}
+    active: dict[str, datetime] = {}
     for chunk in _chunks(ids):
         rows = await session.execute(
-            select(TaskActivity.task_id, func.max(TaskActivity.created_at))
-            .where(TaskActivity.task_id.in_(chunk), TaskActivity.kind.in_(ENTERED_LANE))
-            .group_by(TaskActivity.task_id)
+            select(TaskActivity.task_id, TaskActivity.kind, func.max(TaskActivity.created_at))
+            .where(TaskActivity.task_id.in_(chunk))
+            .group_by(TaskActivity.task_id, TaskActivity.kind)
         )
-        for task_id, moment in rows:
-            entered[task_id] = _aware(moment)
-    return {t.id: max(entered.get(t.id, _aware(t.created_at)), _aware(t.created_at)) for t in tasks}
+        for task_id, kind, moment in rows:
+            moment = _aware(moment)
+            if kind in ENTERED_LANE:
+                entered[task_id] = max(entered.get(task_id, moment), moment)
+            if kind not in NOT_ACTIVITY:
+                active[task_id] = max(active.get(task_id, moment), moment)
+        comments = await session.execute(
+            select(TaskComment.task_id, func.max(TaskComment.created_at))
+            .where(TaskComment.task_id.in_(chunk))
+            .group_by(TaskComment.task_id)
+        )
+        for task_id, moment in comments:
+            moment = _aware(moment)
+            active[task_id] = max(active.get(task_id, moment), moment)
+    found: dict[str, tuple[datetime, datetime]] = {}
+    for task in tasks:
+        created = _aware(task.created_at)
+        found[task.id] = (
+            max(entered.get(task.id, created), created),
+            max(active.get(task.id, created), _aware(task.updated_at), created),
+        )
+    return found
+
+
+async def lane_since(session: AsyncSession, tasks: Sequence[Task]) -> dict[str, datetime]:
+    """When each card entered its lane (see :func:`moments`)."""
+    return {task_id: since for task_id, (since, _) in (await moments(session, tasks)).items()}
 
 
 def _as_text(value: Any) -> str | None:

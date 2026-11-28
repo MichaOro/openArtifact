@@ -50,6 +50,8 @@
             <ul class="task-card__labels" hidden></ul>
             <p class="task-card__meta" hidden></p>
         </div>
+        <button type="button" class="icon-button icon-button--quiet icon-button--xs task-card__pin" data-pin-task hidden
+                title="{{ t('tasks.board.unpin') }}">{{ icon("pin") }}</button>
         <button type="button" class="icon-button icon-button--sm is-danger task-card__delete" data-delete-task
                 aria-label="{{ t('index.delete_artifact') }}" title="{{ t('index.delete_artifact') }}">{{ icon("trash") }}</button>
         <div class="task-card__group" data-group hidden>

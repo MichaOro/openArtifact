@@ -19,6 +19,8 @@ import { sampleCard } from "./card-sample.js";
 import { StatesPane } from "./states-pane.js";
 import { LabelsPane } from "./labels-pane.js";
 import { SortPane } from "./sort-pane.js";
+import { SortEditor } from "./sort-editor.js";
+import { LaneSort } from "./lane-sort.js";
 import { listSort } from "./sort-api.js";
 import { listLabels } from "./label-api.js";
 import { ruleOptions as labelOptions } from "./label-model.js";
@@ -64,7 +66,10 @@ export class CardRulesDialog extends ActionDialog {
     this.labels = null;
     this.labelsPane = new LabelsPane(this.root.querySelector("[data-labels]"), { onChanged: (labels) => this.#labelsChanged(labels) });
     // the fourth area, the sorting of the lanes (ADR-107), is changed on the spot as well
-    this.sortPane = new SortPane(this.root.querySelector("[data-sorting]"));
+    // and so is the sorting of a single lane in a lane's settings: one editor (sort-editor.js), two places that draw it
+    this.sortEditor = new SortEditor();
+    this.sortPane = new SortPane(this.root.querySelector("[data-sorting]"), this.sortEditor);
+    this.laneSort = new LaneSort(this.root.querySelector("[data-lane-sorting]"), this.sortEditor);
     this.list = null;
     this.editor = null;
     this.root.querySelector("[data-done]").addEventListener("click", () => this.#showList());
@@ -107,7 +112,13 @@ export class CardRulesDialog extends ActionDialog {
     }
     this.intro.textContent = lane ? t("cards_rules.intro_lane") : t("cards_rules.intro_board");
     this.sweep.hidden = lane;
-    this.tabStrip.hidden = lane;
+    // a lane's settings have the rules and the order of that lane; the board's also the state and the labels
+    this.tabs.setVisible("states", !lane);
+    this.tabs.setVisible("labels", !lane);
+    this.root.querySelector("[data-sorting]").hidden = lane;
+    this.root.querySelector("[data-lane-sorting]").hidden = !lane;
+    this.laneSort.show(lane ? scope.title : null);
+    this.tabStrip.hidden = false;
     this.tabs.select("rules", { notify: false });
     this.#area("rules");
     this.setError("");
@@ -116,11 +127,11 @@ export class CardRulesDialog extends ActionDialog {
     this.#showList(false);
     this.modal.open();
     try {
-      const [server, stored, states, labels, sort] = await Promise.all([request(urls(scope).schema), request(urls(scope).rules), listStates(), listLabels(), lane ? null : listSort()]);
+      const [server, stored, states, labels, sort] = await Promise.all([request(urls(scope).schema), request(urls(scope).rules), listStates(), listLabels(), listSort()]);
       this.schema = buildSchema(server, { lanes, scope: scope.kind, states, labels });
       this.#statesChanged(states, { fromServer: true });
       this.#labelsChanged(labels, { fromServer: true });
-      if (sort) this.sortPane.load(sort);
+      this.sortEditor.load(sort);
       this.#mount();
       this.list.load(stored.rules);
       this.#changed();
@@ -128,6 +139,11 @@ export class CardRulesDialog extends ActionDialog {
     } catch {
       this.setError(t("cards_rules.could_not_load"));
     }
+  }
+
+  /** The rules were changed elsewhere (the `board.sort` event): an open dialog shows them, so both places that edit them stay the same. */
+  sortChanged(sort) {
+    if (this.modal.isOpen && this.sortEditor.sort) this.sortEditor.load(sort);
   }
 
   /** The area shown: "rules" (with Save) or "states", "labels" or "sorting" (changed on the spot: the button says Close and Save is gone). */
@@ -140,7 +156,7 @@ export class CardRulesDialog extends ActionDialog {
   /** The labels changed (here, or in the answer of the first load): the choices of the rule builder follow. */
   #labelsChanged(labels, { fromServer = false } = {}) {
     this.labels = labels;
-    this.sortPane.setDefinitions({ states: this.states, labels });
+    this.sortEditor.setDefinitions({ states: this.states, labels });
     if (fromServer) this.labelsPane.load(labels);
     const field = this.schema?.fields.find((f) => f.key === "label");
     if (field) field.options = labelOptions(labels);
@@ -149,7 +165,7 @@ export class CardRulesDialog extends ActionDialog {
   /** The state's values or title changed (here, or in the answer of the first load): the tab and the choices of the rule builder follow. */
   #statesChanged(states, { fromServer = false } = {}) {
     this.states = states;
-    this.sortPane.setDefinitions({ states, labels: this.labels });
+    this.sortEditor.setDefinitions({ states, labels: this.labels });
     this.stateTab.textContent = titleOf(states, t("nav.state.label"));
     if (fromServer) this.statesPane.load(states);
     const field = this.schema?.fields.find((f) => f.key === "state");

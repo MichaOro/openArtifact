@@ -77,3 +77,26 @@ def test_manual_order_gives_the_drag_back_and_a_lane_can_have_its_own_rule(board
     board.drag(board.card("One"), board.card("Three"), edge="top")
     eventually(lambda: board.titles("backlog"), ["One", "Three", "Two"])
     eventually(lambda: board.stored_titles("backlog"), ["One", "Three", "Two"])
+
+
+def test_add_criterion_opens_its_menu_inside_the_settings_dialog_and_adds_the_row(
+    board: Board,
+) -> None:
+    """The menu of "Add criterion" lives in the modal dialog; its entries have no icon, which once made the menu fail to open at all."""
+    board.create("Only", "backlog")
+    board.open()
+    dialog = _sorting(board.page)
+    for item in (
+        dialog.locator('[data-sort-item="board"]'),
+        dialog.locator("[data-sort-item]").filter(has_text="Backlog"),
+    ):
+        item.click()
+        dialog.locator("[data-sort-mode]").select_option("rule")
+        expect(dialog.locator(".so-row")).to_have_count(1)  # the title, started by the mode
+        dialog.locator("[data-sort-add]").click()
+        menu = dialog.locator(".menu:not([hidden])")
+        expect(menu).to_be_visible()
+        expect(menu.get_by_role("menuitem", name="Created")).to_be_visible()
+        menu.get_by_role("menuitem", name="Created").click()
+        expect(dialog.locator(".so-row")).to_have_count(2)
+        expect(dialog.locator('.so-row[data-criterion="created"]')).to_be_visible()

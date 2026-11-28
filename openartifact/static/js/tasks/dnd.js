@@ -12,11 +12,15 @@
  *  - Near the board's left/right edge the board auto-scrolls (horizontal snap layout).
  *  - A lane that is sorted by a rule (ADR-107) takes no reordering inside itself: a card dragged within it goes back and the user is told why; a
  *    card dragged into it stands where the rule puts it.
+ *  - Pinned cards (ADR-108) are the first block of a lane: a card that is not pinned never opens a place inside it (it lands below the last pin), a
+ *    pinned card is placed only inside the pinned block (over the unpinned part of its own lane the drop is refused; in another lane it joins that
+ *    lane's pinned block). The rules are `pin-model.js` `dropPlan`.
  *  - Escape or pointercancel aborts without side effects.
  *
  * The controller knows nothing about the API: it only reports the placement. */
 
 import { t } from "../i18n.js";
+import { dropPlan } from "./pin-model.js";
 
 const MOUSE_THRESHOLD = 6;
 const TOUCH_INTENT_DISTANCE = 8;
@@ -188,26 +192,35 @@ export class CardDragController {
   #reposition(lane, y) {
     const d = this.drag;
     if (!lane) {
+      d.refused = null;
       this.#restore();
       return;
     }
     const list = lane.querySelector(".lane__cards");
     const status = lane.dataset.status;
-    if (this.board.isSorted(status)) {
-      if (status === d.task.status) {
-        this.#restore(); // no reordering inside a sorted lane
-        return;
-      }
-      const placed = this.board.ruleReference(status, d.task) ?? null; // where the rule puts the card, whatever the pointer says
-      if (d.card.parentElement !== list || d.card.nextElementSibling !== placed) list.insertBefore(d.card, placed);
-      return;
-    }
     const others = [...list.children].filter((c) => c !== d.card);
     const reference = others.find((c) => {
       const r = c.getBoundingClientRect();
       return y < r.top + r.height / 2;
     });
-    const next = reference ?? null;
+    const plan = dropPlan({
+      items: others.map((c) => this.board.taskOf(c)),
+      dragged: d.task,
+      wanted: reference ? others.indexOf(reference) : others.length,
+      sameLane: status === d.task.status,
+      sorted: this.board.isSorted(status),
+    });
+    d.refused = plan.refuse ? plan.reason : null;
+    if (plan.refuse) {
+      this.#restore(); // no reordering inside a sorted lane, no way out of the pinned block
+      return;
+    }
+    if (plan.byRule) {
+      const placed = this.board.ruleReference(status, d.task) ?? null; // where the rule puts the card, whatever the pointer says
+      if (d.card.parentElement !== list || d.card.nextElementSibling !== placed) list.insertBefore(d.card, placed);
+      return;
+    }
+    const next = others[plan.index] ?? null; // never a place inside the pinned block for a card that is not pinned
     if (d.card.parentElement === list && d.card.nextElementSibling === next) return;
     list.insertBefore(d.card, next);
   }
@@ -277,13 +290,15 @@ export class CardDragController {
       return;
     }
     const status = lane.dataset.status;
-    if (this.board.isSorted(status)) {
-      if (status === d.task.status) {
-        this.#restore(d);
-        this.board.showError(t("sort.drag_refused", { rule: this.board.sortSummary(status) }));
-        return;
-      }
-      this.onDrop(d.task, { status, beforeId: undefined, position: this.board.topPosition(status) }); // the rule decides where it stands
+    if (d.refused) {
+      this.#restore(d);
+      this.board.showError(
+        d.refused === "pinned" ? t("pin.drag_refused") : t("sort.drag_refused", { rule: this.board.sortSummary(status) }),
+      );
+      return;
+    }
+    if (this.board.isSorted(status) && !d.task.pinned) {
+      this.onDrop(d.task, { status, beforeId: undefined, position: this.board.landingPosition(status, d.task) }); // the rule decides where it stands
       return;
     }
     const next = d.card.nextElementSibling;

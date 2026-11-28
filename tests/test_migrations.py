@@ -212,6 +212,7 @@ def test_migration_creates_tasks_table_and_enforces_status(migrated_settings: Se
             "execution_seq",
             "field_values",
             "technical",
+            "pinned",
             "state_id",
             "created_at",
             "updated_at",
