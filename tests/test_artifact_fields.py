@@ -326,7 +326,10 @@ def test_mcp_lists_the_fields_and_creates_and_updates_artifacts_with_values(
     )
     assert not error and changed["fields"]["score"] == 5
     error, text = mcp_call(secured, "update_artifact", artifact=str(made["number"]))
-    assert error and "Give a title, a body, a lane or fields to change" in text
+    assert (
+        error
+        and "Give a title, a body, a lane, a state, labels, pinned or fields to change" in text
+    )
 
 
 # ── the migrations ───────────────────────────────────────────────────
