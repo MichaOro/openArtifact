@@ -249,6 +249,42 @@ def test_the_mcp_tool_that_moves_cards_gets_the_same_result(client: TestClient) 
     assert now["state"] == "Closed" and now["labels"] == ["Shipped"]
 
 
+def test_the_mcp_tool_that_updates_a_card_gets_the_same_result_when_it_changes_the_lane(
+    client: TestClient,
+) -> None:
+    set_up_done_lane(client)
+    mine = card(client, "mine")
+    updated = _tool(client, "update_artifact", artifact=str(mine["number"]), lane="Done")
+    assert not updated.get("isError"), updated
+    now = given(client, mine)
+    assert now["state"] == "Closed" and now["labels"] == ["Shipped"]
+    assert ("state", "lane rule", {"from": "Open", "to": "Closed"}) in now["entries"]
+
+
+def test_a_card_moved_by_the_artifact_node_gets_the_state_and_labels_of_the_lane(
+    client: TestClient,
+) -> None:
+    """A pipeline moves its card with the Artifact node (ADR-111, an *Update artifact* with a lane change): the node goes through the same service as the
+    drag and the API, so the lane rules *Set state* and *Add labels* are applied and the history names the lane rule as the actor of those two changes
+    (the verification of card #185 found no test that said so)."""
+    from tests.test_artifact_node_writes import _one
+
+    set_up_done_lane(client)
+    mine = card(client, "mine")
+    step = _one(
+        client,
+        mine,
+        operation="Update artifact",
+        changes=[{"change": "lane", "value": "done"}],
+    )
+    assert step["outcome"] == "pass", step
+    now = given(client, mine)
+    assert now["state"] == "Closed" and now["labels"] == ["Shipped"]
+    assert ("state", "lane rule", {"from": "Open", "to": "Closed"}) in now["entries"]
+    assert ("labels", "lane rule", {"added": ["Shipped"], "removed": []}) in now["entries"]
+    assert any(kind == "lane" and actor == step["node_name"] for kind, actor, _ in now["entries"])
+
+
 def test_a_card_created_in_the_lane_gets_them_too(client: TestClient) -> None:
     set_up_done_lane(client)
     made = card(client, "born done", "done")

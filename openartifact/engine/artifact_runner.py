@@ -56,6 +56,8 @@ class CommentsGateway(Protocol):
         resume: dict[str, Any] | None = None,
     ) -> CommentRead: ...
 
+    async def resume_of(self, ref: str, comment_id: str) -> dict[str, Any] | None: ...
+
 
 class ArtifactsGateway(Protocol):
     """What the node needs of the artifact service (a protocol: the service imports the engine). A card is answered as ``{number, title,

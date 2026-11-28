@@ -150,6 +150,7 @@ export function blank(name) {
     consequence: "pause",
     fallback: "pause",
     escalation: [],
+    fire: "every",
     action_id: null,
   };
 }
@@ -168,6 +169,7 @@ export function body(state) {
     consequence: state.consequence,
     fallback: state.fallback ?? "pause",
     escalation: state.escalation,
+    fire: state.fire ?? "every",
     action_id: state.action_id ?? null,
   };
 }

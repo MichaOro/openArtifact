@@ -340,15 +340,24 @@ class _GuardHooks:
         if gateway is None:
             return "unsupported"
         author = Author("run", str(guard.get("name") or "Guard"), walk.execution_id)
-        if any(
-            c.kind == "question" and c.approval and not c.answered and c.author == author.name
-            for c in await gateway.comments(walk.task_id)
-        ):
-            return "open"  # the question of an earlier stop of this guard is still waiting: it is not asked twice
+        guard_id = str(guard.get("id") or "")
+        for earlier in await gateway.comments(walk.task_id):
+            if not (
+                earlier.kind == "question"
+                and earlier.approval
+                and not earlier.answered
+                and earlier.author == author.name
+            ):
+                continue
+            # the name only narrows it down: two guards may be called alike, the question is this guard's when its block says so
+            block_of = await gateway.resume_of(walk.task_id, earlier.id)
+            if block_of is not None and block_of.get("guard_id") == guard_id:
+                return "open"  # the question of an earlier stop of this guard is still waiting: it is not asked twice
         try:
             block = resume_block.build_after(
                 walk.context, walk.snapshot, pipeline_id=str(walk.snapshot["id"]), **position
             )
+            block["guard_id"] = guard_id
             await gateway.add(walk.task_id, text, author, kind="question", resume=block)
         except (resume_block.ResumeError, ArtifactError) as error:
             logger.warning("The handover of a guard could not ask: %s", error)

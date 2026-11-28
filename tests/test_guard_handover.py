@@ -286,6 +286,28 @@ def test_a_no_stores_the_answer_and_starts_nothing(api: TestClient) -> None:
     assert "Stage two ran" not in _bodies(api, task)
 
 
+def test_two_guards_with_the_same_name_each_ask_their_own_question(api: TestClient) -> None:
+    """The protection against a second question looked at the guard's NAME, so a guard called alike was taken for the one that had asked; it
+    looks at the guard itself (the attachment's id kept in the question's block)."""
+    pipeline = _pipeline(api)
+    stage_action = pipeline["stages"][0][1]["id"]
+    first = attach_guard(api, _handover_guard(api), pipeline, "action", stage_action)
+    task = make_task(api, "Release")
+    assert _start(api, task, pipeline).status_code == 201
+    wait_for_run(api, task, "stopped")
+    assert len(_questions(api, task)) == 1
+    api.delete(f"/api/guard-attachments/{first['id']}").raise_for_status()
+    attach_guard(
+        api, _handover_guard(api), pipeline, "action", stage_action
+    )  # another guard, the same name
+    earlier = _executions(api, task)[0]
+    assert _start(api, task, pipeline).status_code == 201
+    wait_for_run(api, task, "stopped", lambda r: r["execution_id"] != earlier["id"])
+    questions = _questions(api, task)
+    assert len(questions) == 2 and all(q["author"] == GUARD_NAME for q in questions)
+    assert _activity(api, task)[0]["data"]["detail"] == "asked the user"
+
+
 def test_a_second_stop_while_the_question_is_open_pauses_without_asking_again(
     api: TestClient,
 ) -> None:

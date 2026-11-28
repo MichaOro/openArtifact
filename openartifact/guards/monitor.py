@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+from openartifact.guards import condition_text
 from openartifact.guards.schemas import EscalationStep, GuardGroup
 from openartifact.rules import tree
 
@@ -208,7 +209,7 @@ def describe_facts(facts: Mapping[str, Any]) -> str:
     for key, words in (("idle", "without progress"), ("elapsed", "in the scope")):
         seconds = facts.get(key)
         if isinstance(seconds, int | float) and seconds >= 1:
-            amount = f"{round(seconds / 60)} min" if seconds >= 120 else f"{int(seconds)} s"
+            amount = condition_text.span(seconds)
             parts.append(f"{amount} {words}")
     if facts.get("errors"):
         parts.append(f"{facts['errors']} errors")
@@ -227,6 +228,11 @@ class _Guard:
     data: dict[str, Any]
     when: GuardGroup
     steps: list[EscalationStep]
+
+    @property
+    def once(self) -> bool:
+        """The guard fires only the first time in a run (its setting ``fire``)."""
+        return self.data.get("fire") == "once"
 
     @property
     def id(self) -> str:
@@ -272,6 +278,8 @@ class Monitor:
                 logger.warning("Guard %s is not valid and does not watch", data.get("id"))
         self.scopes: dict[str, Scope] = {}
         self.counts: dict[str, Count] = {}
+        #: The guards (by attachment) that have fired in this run; a guard that fires ``once`` does not fire again.
+        self._fired_once: set[str] = set()
         self.firings: list[dict[str, Any]] = []
         self.progress_at = now()
         self.heartbeat: dict[str, Any] | None = None
@@ -494,6 +502,8 @@ class Monitor:
                 return None
             if self.enabled is not None and not await self.enabled(guard.id):
                 return None
+            if guard.once and guard.id in self._fired_once:
+                return None
             if count.runs >= self.settings.max_firings:
                 if not count.capped:
                     count.capped = True
@@ -507,6 +517,7 @@ class Monitor:
             )
             return None
         count.runs += 1
+        self._fired_once.add(guard.id)
         count.last_fired_runs, count.last_fired_at = scope.runs, at
         facts["guard.runs"] = count.runs
         return facts
@@ -645,7 +656,15 @@ async def _handover(
     the facts that made the guard fire. No action, no logic: the guard only asks. Where the run cannot be taken up again after an approval
     (nothing follows, or it is inside a called pipeline) it does what the position allows and says so."""
     where = reason.partition(" fired at ")[2] or reason
-    text = f'Guard "{guard.name}" stopped the run at {where}. Go on?'
+    place, _, now_facts = where.rpartition(
+        ": "
+    )  # the label of the scope, then the facts (``describe_facts`` has no colon)
+    why = condition_text.describe(guard.when, facts)
+    text = (
+        f'Guard "{guard.name}" stopped the run at {place}: {why}. Now: {now_facts}. Go on?'
+        if why and place
+        else f'Guard "{guard.name}" stopped the run at {where}. Go on?'
+    )
     asked = await monitor.hooks.ask_user(guard.data, text)
     if asked == "nothing_follows":
         return CONTINUE, "nothing follows here: there is nothing to ask about"

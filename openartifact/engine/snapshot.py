@@ -202,6 +202,7 @@ def definition_data(row: GuardDefinition) -> dict[str, Any]:
         "consequence": row.consequence,
         "fallback": row.fallback,
         "escalation": json.loads(row.escalation or "[]"),
+        "fire": row.fire or "every",
         "action_id": row.action_id,
     }
 
@@ -226,6 +227,7 @@ def guard_data(
         "consequence": content.get("consequence", "pause"),
         "fallback": content.get("fallback", "pause"),
         "escalation": content.get("escalation", []),
+        "fire": content.get("fire", "every"),
         "definition_id": content.get("action_id"),
         "enabled": attachment.enabled,
     }

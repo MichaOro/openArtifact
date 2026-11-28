@@ -5,7 +5,7 @@
 **Supersedes:** —
 **Superseded by:** —
 **Amends:** [ADR-103](103-questions-to-the-user.md) (a second kind of question and its answer), [ADR-055](055-comments-on-artifacts.md) (comments carry a block and a decision)
-**Implemented in:** migration `0075` (`task_comments.resume`, `task_comments.decision`), `engine/resume.py` (the block), `engine/artifact_runner.py` (*Ask yes or no*), `engine/runner.py` (`_ask_yes_or_no`, `_RunWaitingError`, `start(resume=…)`, the start after the node in `_run_definition`), `comments/answer.py` (the decision), `comments/service.py`, `api/comments.py`, `api/board_tools.py` (`answer_question`, `list_open_questions`), `ui/forms/approval.yaml`, `static/js/tasks/approval-window.js`, `static/js/components/manifest-dialog.js` (a second button)
+**Implemented in:** migration `0075` (`task_comments.resume`, `task_comments.decision`), `engine/resume.py` (the block), `engine/artifact_runner.py` (*Ask yes or no*), `engine/runner.py` (`_ask_yes_or_no`, `_RunWaitingError`, `start(resume=…)`, the start after the node in `_run_definition`), `comments/answer.py` (the decision), `comments/service.py`, `api/comments.py`, `api/board_tools.py` (`list_open_questions`; `answer_question` was removed with ADR-110), `ui/forms/approval.yaml`, `static/js/tasks/approval-window.js`, `static/js/components/manifest-dialog.js` (a second button)
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [API reference](../../guides/api-reference.md), [integration](../../guides/integration.md), [UI catalog](../../guides/ui-catalog.md)
 
 ## 1. Context
@@ -30,7 +30,7 @@ the owner keeps for later. This decision gives the decision a smaller way that n
   state of a script are not carried. One result is at most 20 000 characters as JSON (a larger one loses its `data` and part of its output and says `truncated`); the whole block at most 100 KiB, else the
   question node fails with a message and nothing is asked. The results are the stored ones: masked (a secret is `***`) and as short as a node's output is kept (4 KiB). Counters of loops and retries, the state of the
   guards and parallel branches are **not** carried (the real resume of #176 would).
-- **Answering** (`POST …/questions/{comment_id}/answer`, `/api/v1`, MCP `answer_question`): for a yes/no question the body is `{decision: "approve" | "reject", text?}`; `pipeline`, `stage` and `action`
+- **Answering** (`POST …/questions/{comment_id}/answer`, `/api/v1`; not by an MCP tool, which never answers, ADR-110): for a yes/no question the body is `{decision: "approve" | "reject", text?}`; `pipeline`, `stage` and `action`
   must **not** be sent (422), and a free-text question takes no decision (422). The answer is a comment of the kind `answer` with `decision` (`approved` or `rejected`); without a note its text is *Approved* or
   *Rejected*. As in ADR-103 **nothing is stored when the run cannot start** (archived card, emergency stop, a run on its way, the parallel limit, 409) and the answer of a start that is refused after all
   is taken away without a trace. One more refusal: **`resume_gone`** (409) when the published version of the pipeline no longer has the pipeline's action or the node that asked.

@@ -37,7 +37,7 @@ engine (it is kept for the card of the *approval* with buttons, card #178, which
   The button *Answer and continue* is greyed until the answer and all three are filled in. There is no "are you sure", as for any comment. The pickers are the form renderer's `select` widget
   (the shared component of every window), fed with the same data as the rail's fields (`listGraphs`, `listStages`); the rail's popover pickers belong to the card's rail and change the card, which this
   window must not.
-- **Answering** (`POST /api/tasks/{ref}/questions/{comment_id}/answer` and the `/api/v1/artifacts` twin; MCP `answer_question`, and `list_open_questions` to find them; body
+- **Answering** (`POST /api/tasks/{ref}/questions/{comment_id}/answer` and the `/api/v1/artifacts` twin; the MCP only has `list_open_questions` to find them, a tool never answers: addendum 6 and ADR-110; body
   `{text, pipeline, stage, action}`, an id, a slug or a name; all three required). One flow for every way in:
   1. the question must exist, be a question and still be open (404, 422, 409 `answered`);
   2. the target is resolved and must fit together (422 `Unknown stage …`);

@@ -1315,6 +1315,8 @@
  "guards.panel.no_action": "None chosen yet",
  "guards.panel.fallback": "If the action fails",
  "guards.panel.escalation": "Escalation",
+ "guards.panel.fire": "Firing",
+ "guards.panel.fire_once": "First time only",
  "guards.panel.used": "Used",
  "guards.panel.off": "Off",
  "guards.panel.sort_used": "Most used",

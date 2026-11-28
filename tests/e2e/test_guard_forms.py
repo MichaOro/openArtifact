@@ -223,6 +223,24 @@ def test_the_advanced_fields_are_folded_until_asked_for_and_an_edit_of_one_is_sa
     window.get_by_role("button", name="Cancel").click()
 
 
+def test_the_setting_firing_is_every_time_until_it_is_set_to_the_first_time_only_and_is_saved(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """ADR-110 addendum: the guard form has a select *Firing* (a guard that was made before it fires every time, as it always did); setting it
+    to *First time only* is saved with the definition."""
+    guard = _guard(api, "Once guard", trigger=INTERVAL, when=IDLE)
+    window = _open_editor(page, base_url, guard)
+    firing = window.locator("[data-field-key=fire]")
+    expect(firing).to_have_value("every")
+    firing.select_option("once")
+    window.locator("[data-submit]").click()
+    expect(window).to_be_hidden()
+    assert api.get(f"/api/guards/{guard['id']}").json()["fire"] == "once"
+    window = _open_editor(page, base_url, guard)
+    expect(window.locator("[data-field-key=fire]")).to_have_value("once")
+    window.get_by_role("button", name="Cancel").click()
+
+
 def test_the_trigger_kind_decides_which_fields_are_there_and_a_missing_event_is_marked_at_its_field(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:

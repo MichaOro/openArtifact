@@ -63,9 +63,12 @@ def test_the_question_of_a_guard_stands_on_the_card_and_approving_goes_on_with_t
         "waiting for you"
     )
     window = _open_reply(board)
-    # the question is worded from what made the guard fire, and says who asks
+    # the question says who asks and names the condition that held with its limit (the owner's decision of 2026-11-28)
     expect(window.locator("[data-markdown-view]")).to_contain_text(
         f'Guard "{GUARD_NAME}" stopped the run'
+    )
+    expect(window.locator("[data-markdown-view]")).to_contain_text(
+        "Rounds of the scope is 1 (limit: at least 1)"
     )
     expect(window.locator(".card-nav")).to_have_count(
         0
