@@ -49,6 +49,24 @@ Setting `OPENARTIFACT_BIND=0.0.0.0` is the alternative; it requires a token and,
 network, TLS ([Reverse proxy](reverse-proxy.md)). Docker's published ports bypass host firewalls that
 filter in the `INPUT` chain; do not rely on such a firewall to protect a `0.0.0.0` binding.
 
+Inside the container the application listens on `0.0.0.0` (the image sets `OPENARTIFACT_HOST` itself, or the published port would not
+arrive); what reaches the outside is decided by `OPENARTIFACT_BIND`. A **native start** (`openartifact`) listens on `127.0.0.1` by default;
+if it must be reachable from the network, set `OPENARTIFACT_HOST` explicitly, set a token first and put a proxy with TLS in front.
+
+## Start messages
+
+The `openartifact` command checks two things before it starts the server and says what is wrong in a sentence, with exit code 2
+([ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md)):
+
+- **The port is taken:** *Port 2909 is already in use on 127.0.0.1. Another program (maybe another OpenArtifact) uses it. Stop it or set
+  `OPENARTIFACT_PORT` to a free port.*
+- **The database is not at the revision of the code:** *The database is not up to date (revision X, expected Y). Run: `alembic upgrade head`*, or,
+  when the file is newer than the code, *The database comes from a newer version of OpenArtifact …*
+
+A data directory without a database file is a new installation and passes. The Docker image migrates before it starts, so the check
+always passes there. The lock of the data directory ([One process, one volume](#one-process-one-volume)) is taken by the application itself
+after these checks; a second process for the same directory usually stops at the port first.
+
 ## Token rotation and key rotation
 
 The token and the secret key are different secrets with different consequences. See

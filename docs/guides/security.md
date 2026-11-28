@@ -126,6 +126,12 @@ when a node runs and masked in results and logs. Needs a token and a key. The ma
 catch a deliberate leak; a node that can read a secret can always exfiltrate it. See
 [Credentials](credentials.md).
 
+**A secret typed into a node.** The check before a publication (ADR-082) warns when a text of a node holds the value of a stored credential
+(it names the credential and the node, never the text) or looks like a token, a key or a password: GitHub, `sk-…`, AWS, Slack and Google
+keys, private keys, an `Authorization: Bearer …` line, `password=`-style assignments in HTTP and code nodes ([ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md)).
+It is a warning the owner confirms, never an error. References (`${secret:NAME}`, `${input.x}`) and obvious placeholders are not flagged, and
+the check compares the stored values on the server without returning or logging them.
+
 **Artifact fields** (`${card.NAME}`, ADR-044) are plain user data: stored as they are in
 `tasks.field_values`, copied into the context of every execution, never masked. Do not put credentials in them; a
 `${secret:NAME}` written into a parameter stays that text (a replaced value is never scanned again) and is not
@@ -180,7 +186,9 @@ The Docker image runs as a non-root user (uid 1000) with `/app` owned by root; t
 (`deploy/docker-compose.yml`) adds a read-only root file system with a tmpfs `/tmp` (Execute Command nodes need it),
 `cap_drop: ALL`, `no-new-privileges`, a process limit and a memory limit, and publishes the port on
 `127.0.0.1` only by default. The only writable persistent place is the `/data` volume. The CI smoke test starts
-the image in exactly this shape. A compromised Execute Command node is therefore confined to the container, not to the
+the image in exactly this shape. Inside the container the application listens on every address (the image sets
+`OPENARTIFACT_HOST=0.0.0.0` itself); a start by hand listens on `127.0.0.1` by default, so it is reachable from the local machine only
+until the operator sets `OPENARTIFACT_HOST` deliberately ([ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md)). A compromised Execute Command node is therefore confined to the container, not to the
 host, as far as the container runtime enforces it.
 
 ## What the owner of a deployment must do

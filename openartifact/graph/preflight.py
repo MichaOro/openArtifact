@@ -37,6 +37,7 @@ from openartifact.graph.contract import consumer_findings
 from openartifact.graph.observe import describe, of_content
 from openartifact.graph.observe_state import published_setting
 from openartifact.graph.publishing import graph_for_run
+from openartifact.graph.secret_scan import scan
 from openartifact.models import Graph, NodeKind, Secret
 
 Level = Literal["error", "warning"]
@@ -44,6 +45,8 @@ Level = Literal["error", "warning"]
 _SECRET = re.compile(r"\$\{secret:([^}\r\n]{1,80})\}")
 #: Kinds that can set variables in ways the check cannot read (a script, an agent).
 _UNREADABLE_SETTERS = {"code"}
+#: Kinds whose texts are configuration of a call or a script, where ``password=…`` / ``Authorization: Bearer …`` lines are looked for too (ADR-101)
+_CONFIG_KINDS = {"http", "code", "http_tool", "code_tool"}
 
 
 @dataclass(frozen=True)
@@ -129,6 +132,7 @@ class _Checker:
         card_fields: set[str],
         secrets: set[str],
         elsewhere_names: set[str],
+        secret_values: Mapping[str, str] | None = None,
     ) -> None:
         self.graph = graph
         self.nodes: list[Mapping[str, Any]] = list(graph["nodes"])
@@ -137,6 +141,7 @@ class _Checker:
         self.definitions = definitions
         self.card_fields = card_fields
         self.secrets = secrets
+        self.secret_values = secret_values or {}
         self.elsewhere_names = elsewhere_names
         self.inputs = {f["name"] for f in _declared(graph, NodeKind.TRIGGER, "inputs")}
         self.variables = _variables_set(self.nodes) if graph["kind"] == "action" else None
@@ -150,6 +155,29 @@ class _Checker:
         item = Finding(level, code, str(node["id"]), _label(node), message)
         if item not in self.findings:
             self.findings.append(item)
+
+    # ── a secret written in plain text (ADR-101) ─────────────────────
+
+    def check_plaintext(self, node: Mapping[str, Any]) -> None:
+        """A warning when a text of the node holds the value of a stored credential or looks like a token, a key or a password. The
+        messages name the credential or the kind, never the text found. Only the published content is looked at (a mock is no setting)."""
+        assignments = str(node["kind"]) in _CONFIG_KINDS
+        for text in _strings(node.get("config") or {}):
+            for name, value in self.secret_values.items():
+                if value in text:
+                    self.add(
+                        "warning",
+                        "secret_value_in_text",
+                        node,
+                        f"a text contains the value of the credential '{name}': use a reference (${{secret:{name}}}) instead",
+                    )
+            for kind in scan(text, assignments=assignments):
+                self.add(
+                    "warning",
+                    "secret_in_plaintext",
+                    node,
+                    f"a text looks like {kind} written in plain text: keep it in the credential store and refer to it with ${{secret:NAME}}",
+                )
 
     # ── what a node's settings refer to ──────────────────────────────
 
@@ -331,8 +359,13 @@ async def _observe_findings(
     return [Finding("warning", code, None, content["name"], text)]
 
 
-async def check(session: AsyncSession, graph_id: str) -> list[Finding]:
-    """The findings for the draft of the graph ``graph_id`` (an action or a pipeline), errors first. Reads only."""
+async def check(
+    session: AsyncSession, graph_id: str, secret_values: Mapping[str, str] | None = None
+) -> list[Finding]:
+    """The findings for the draft of the graph ``graph_id`` (an action or a pipeline), errors first. Reads only.
+
+    ``secret_values`` are the values of the stored credentials (``SecretStore.plain_values``), used only to find one typed into a node
+    (ADR-101); they are compared and never returned or logged. Without them the check still recognises the usual token shapes."""
     content = await graph_of(session, graph_id, mocks=True)
     definition_ids = {
         str(n["definition_id"])
@@ -353,9 +386,10 @@ async def check(session: AsyncSession, graph_id: str) -> list[Finding]:
         elsewhere |= {
             node_key(str(n["name"])) for n in other["nodes"] if n["kind"] not in NO_RESULT_KINDS
         }
-    checker = _Checker(content, definitions, fields, secrets, elsewhere)
+    checker = _Checker(content, definitions, fields, secrets, elsewhere, secret_values)
     for node in content["nodes"]:
         checker.check_node(node)
+        checker.check_plaintext(node)
         checker.check_mapping(node)
     found = sorted(checker.findings, key=lambda f: (f.level != "error", f.node_name, f.code))
     mocks = sum(1 for n in content["nodes"] if (n.get("mock") or {}).get("enabled"))

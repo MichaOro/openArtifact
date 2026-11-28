@@ -41,6 +41,10 @@ RUN mkdir -p /data && chown openartifact:openartifact /data
 
 ENV PYTHONDONTWRITEBYTECODE=1
 
+# Inside the container the application listens on every address, or the published port does not arrive. The compose file publishes it on
+# 127.0.0.1 only (OPENARTIFACT_BIND); a native start listens on 127.0.0.1 by default (ADR-101).
+ENV OPENARTIFACT_HOST=0.0.0.0
+
 EXPOSE 2909
 
 USER openartifact

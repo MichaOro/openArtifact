@@ -2,7 +2,9 @@
 
 For use beyond one machine, put a TLS-terminating proxy in front of the container and keep the
 container's port on the loopback or a private network (`OPENARTIFACT_BIND=127.0.0.1`, the default).
-The application checks several things that a proxy can break; this guide lists what it must do.
+The application checks several things that a proxy can break; this guide lists what it must do. To reach an instance from the network the operator
+either publishes the port deliberately (`OPENARTIFACT_BIND`) or, better, puts this proxy in front and secures it there. A native start listens on
+`127.0.0.1` by default; a proxy on the same machine reaches it, another machine needs `OPENARTIFACT_HOST` set explicitly.
 
 ## Requirements on the proxy
 

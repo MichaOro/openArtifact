@@ -8,7 +8,7 @@ SQLite database. Every command below runs from the repository root.
 
 ```bash
 uv sync --all-extras              # installs uv.lock, as CI does; or, not locked: pip install -e ".[dev]"
-printf 'OPENARTIFACT_DATA_DIR=./.data\nOPENARTIFACT_HOST=127.0.0.1\n' > .env   # /data is not writable on a workstation; the host defaults to 0.0.0.0
+printf 'OPENARTIFACT_DATA_DIR=./.data\n' > .env   # /data is not writable on a workstation; the host defaults to 127.0.0.1
 uv run alembic upgrade head       # create or migrate the database
 uv run openartifact               # http://localhost:2909
 ```
@@ -77,7 +77,7 @@ meaning, including the settings for Code and HTTP nodes and the execution histor
 |----------|---------|-------------|
 | `OPENARTIFACT_API_TOKEN` | *(empty)* | Access token, at least 32 characters. Needed for Execute Command nodes, credentials, `/api/v1` and `/mcp` |
 | `OPENARTIFACT_SECRET_KEY` | `change-me-in-production` | Signs the session cookie and encrypts credentials; at least 32 characters once a token is set or credentials are stored. Do not change it later |
-| `OPENARTIFACT_HOST` | `0.0.0.0` | Bind address; use `127.0.0.1` on a workstation |
+| `OPENARTIFACT_HOST` | `127.0.0.1` | Bind address; the image sets `0.0.0.0` (inside the container), a native start that must be reachable from the network sets it deliberately |
 | `OPENARTIFACT_CODE_NODES_ENABLED` | `true` | `false` forbids Execute Command nodes altogether |
 
 ## Database
