@@ -7,6 +7,9 @@
  * by the height of its lines (a heading is taller than a line of text), not by -webkit-line-clamp, which does not count lines of blocks; "Copy"
  * still puts the text as written on the clipboard. A prompt is shown as written (no `markdown`), as the model gets it.
  *
+ * `fill: true`: the block does not cut its text at a number of lines but takes the height its container gives it (a detail panel with a limited
+ * height: css `.ct--fill`): a short text is as tall as the text, a long one scrolls inside its frame, and "Show more" is there exactly while the text scrolls.
+ *
  * Without text the block says so (`empty`). The look is css/management.css `.ct`; its colours are tokens. */
 import { copyText } from "./copy-button.js";
 import { icon } from "./icons.js";
@@ -25,11 +28,12 @@ export class ClampedText {
    * @param {{text: string, lines?: number, label?: string, empty?: string}} options
    *   `lines`: how many lines show before "Show more" (the text may be shorter: then there is no button);
    *   `label`: what the text is, for the names of its buttons; `empty`: said when there is no text; `markdown`: draw its Markdown;
-   *   `onMore`: when given, "Show more" calls it instead of unfolding the text here (the page opens the text elsewhere)
+   *   `onMore`: when given, "Show more" calls it instead of unfolding the text here (the page opens the text elsewhere);
+   *   `fill`: take the height of the container and scroll (no cut by lines)
    */
-  constructor({ text, lines = 6, label = "", empty = "–", markdown = false, onMore = null }) {
+  constructor({ text, lines = 6, label = "", empty = "–", markdown = false, onMore = null, fill = false }) {
     this.text = text ?? "";
-    this.element = make("div", "ct");
+    this.element = make("div", fill ? "ct ct--fill" : "ct");
     this.element.style.setProperty("--ct-lines", String(lines));
     if (!this.text.trim()) {
       this.element.append(make("p", "ct__empty", empty));
