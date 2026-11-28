@@ -2823,7 +2823,7 @@
  "sort.criterion.updated": "Zuletzt geändert",
  "sort.criterion.created": "Erstellt",
  "sort.criterion.in_lane": "In der Lane seit",
- "sort.sorted_by": "Sortiert nach: {rule}",
+ "sort.sorted_by": "Sortiert nach: {rule} · Sortierung öffnen",
  "sort.drag_refused": "Diese Lane ist nach einer Regel sortiert ({rule}): ändere sie unter Einstellungen > Sortierung.",
  "sort.could_not_save": "Die Sortierung konnte nicht gespeichert werden.",
  "cards_rules.action.format": "Karte formatieren",

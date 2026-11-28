@@ -2001,7 +2001,7 @@
  "sort.criterion.updated": "Last changed",
  "sort.criterion.created": "Created",
  "sort.criterion.in_lane": "In the lane since",
- "sort.sorted_by": "Sorted by: {rule}",
+ "sort.sorted_by": "Sorted by: {rule} · Open sorting",
  "sort.drag_refused": "This lane is sorted by a rule ({rule}): change it in Settings > Sorting.",
  "sort.could_not_save": "The sorting could not be saved.",
  "cards_rules.action.format": "Format the card",

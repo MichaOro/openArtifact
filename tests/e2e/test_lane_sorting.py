@@ -37,7 +37,7 @@ def test_a_rule_orders_a_lane_live_and_a_drag_inside_it_is_refused(board: Board)
 
     eventually(lambda: board.titles("backlog"), ["Charlie", "Bravo", "Alpha"])
     expect(board.lane("backlog").locator("[data-lane-sort]")).to_have_attribute(
-        "title", "Sorted by: Title (descending)"
+        "title", "Sorted by: Title (descending) · Open sorting"
     )
 
     # live: a card made later takes its place by the rule, without a reload
@@ -100,3 +100,65 @@ def test_add_criterion_opens_its_menu_inside_the_settings_dialog_and_adds_the_ro
         menu.get_by_role("menuitem", name="Created").click()
         expect(dialog.locator(".so-row")).to_have_count(2)
         expect(dialog.locator('.so-row[data-criterion="created"]')).to_be_visible()
+
+
+def _sort_every_lane_by_title(board: Board) -> None:
+    board.api.put(
+        "/api/board/sort",
+        json={
+            "default": {"mode": "rule", "criteria": [{"key": "title", "direction": "asc"}]},
+            "lanes": [],
+        },
+    ).raise_for_status()
+
+
+def _is_on_the_sorting_of(dialog: Locator, lane: str) -> None:
+    expect(dialog).to_be_visible()
+    expect(dialog.locator("#card-rules-modal-title")).to_contain_text("Lane settings")
+    expect(dialog.locator("[data-modal-chip]")).to_have_text(lane)  # the lane's name chip
+    expect(dialog.get_by_role("tab", name="Sorting")).to_have_attribute("aria-selected", "true")
+    expect(dialog.get_by_role("tab", name="Rules")).to_have_attribute("aria-selected", "false")
+    expect(
+        dialog.locator("[data-lane-sorting]")
+    ).to_be_visible()  # that lane's editor, not the rules
+
+
+def test_the_mark_of_a_sorted_lane_opens_that_lanes_sorting_directly(board: Board) -> None:
+    board.create("Alpha", "backlog")
+    board.create("Beta", "in_progress")
+    _sort_every_lane_by_title(board)
+    board.open()
+    first = board.lane("backlog").locator("[data-lane-sort]")
+    second = board.lane("in_progress").locator("[data-lane-sort]")
+    expect(first).to_be_visible()
+    expect(first).to_have_attribute("aria-label", "Sorted by: Title · Open sorting")
+
+    first.click()
+    dialog = board.page.locator("#card-rules-modal")
+    _is_on_the_sorting_of(dialog, "Backlog")
+    board.page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(first).to_be_focused()  # the dialog gives the focus back to its opener
+
+    second.click()  # the mark of the other lane opens the other lane, not the first one
+    _is_on_the_sorting_of(dialog, "In Progress")
+    board.page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+
+
+def test_the_mark_opens_the_sorting_by_the_keyboard_and_does_not_open_the_lane_menu(
+    board: Board,
+) -> None:
+    board.create("Alpha", "backlog")
+    _sort_every_lane_by_title(board)
+    board.open()
+    mark = board.lane("backlog").locator("[data-lane-sort]")
+    mark.focus()
+    board.page.keyboard.press("Enter")
+    dialog = board.page.locator("#card-rules-modal")
+    _is_on_the_sorting_of(dialog, "Backlog")
+    expect(board.page.locator(".menu:not([hidden])")).to_have_count(0)
+    board.page.keyboard.press("Escape")
+    expect(mark).to_be_focused()
+    board.page.keyboard.press("Space")
+    _is_on_the_sorting_of(dialog, "Backlog")

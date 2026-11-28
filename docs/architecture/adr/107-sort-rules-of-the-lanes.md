@@ -46,3 +46,7 @@ Sorting costs nothing in the data and is reversible. Rules reference ids in a JS
   the lane's own settings (`lane-sort.js`: this lane, with the board's default shown as a hint). Both draw the same saved set and redraw on every change and on the
   `board.sort` event, so a change in one place shows in the other.
 - **Fix:** the menu of *Add criterion* did not open: the shared `ActionMenu` drew an icon for every entry and threw for an entry without one. An entry may now have no icon.
+
+## Addendum 2 (2026-11-28): the mark of a sorted lane is a third way in
+
+- The small sort icon in the header of a sorted lane is a button (the shared `icon-button`, keyboard reachable). It opens the *Lane settings* of that lane on the *Sorting* area (`CardRulesDialog.open(scope, lanes, { tab: "sorting" })`); its tooltip names the rule and says that it opens the sorting. So the sorting of a lane is reached from the lane's menu (*Settings*), from the board's settings and from this mark. A lane without a rule shows no mark (unchanged).
