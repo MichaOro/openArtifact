@@ -113,6 +113,7 @@ settings:
   help: 'The number of the other card, for example 42, or the number a node before made: ${node.NAME.data.number}.'
   stored_in: config
   references: context
+  names: card
   shown_when:
     setting: target
     values:

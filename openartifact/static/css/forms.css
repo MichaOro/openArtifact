@@ -250,6 +250,11 @@ textarea.field__control--lines { resize: vertical; }
 .combobox__option.is-active { background: var(--accent-soft); }
 .combobox__name { max-width: 100%; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .combobox__description { max-width: 100%; overflow: hidden; font-size: 0.75rem; color: var(--color-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+/* The line under a field that takes a card number (components/card-ref.js): the title as quiet help text, the error tone for a card that is not there */
+.card-ref { display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; font-size: 0.75rem; color: var(--color-text-muted); }
+.card-ref[hidden] { display: none; }
+.card-ref.is-error { color: var(--color-danger); }
+.card-ref__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .combobox__empty { padding: var(--space-2) var(--space-3); font-size: 0.875rem; color: var(--color-text-secondary); list-style: none; }
 
 /* ── Form renderer (components/form-view.js, ADR-062): the form of a configuration window from its manifest ─────── */

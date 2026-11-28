@@ -207,6 +207,8 @@ class Setting:
     #: What the editor may suggest while the user types ``${``: ``"context"`` (node results and
     #: variables) or ``"all"`` (and secret names). ``None``: the text takes no references.
     references: str | None = None
+    #: What a ``text`` names (``"card"``: the number of a card); the editor shows what it points at under the field. ``None``: plain text.
+    names: str | None = None
     #: Where the setting goes in the node's dialog (ADR-053): ``"definition"`` (what the node is, the left
     #: column) or ``"behaviour"`` (how it runs: timeouts, limits, failure handling; the right column).
     section: str = "definition"
@@ -281,6 +283,8 @@ class Setting:
             data["group"] = self.group
         if self.references is not None:
             data["references"] = self.references
+        if self.names is not None:
+            data["names"] = self.names
         data["section"] = self.section
         data["level"] = self.level
         data["inherits"] = self.inherits

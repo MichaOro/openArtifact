@@ -5023,6 +5023,7 @@
     "placeholder": "${node.Create.data.number}",
     "help": "The number of the other card, for example 42, or the number a node before made: ${node.NAME.data.number}.",
     "references": "context",
+    "names": "card",
     "section": "definition",
     "level": "core",
     "inherits": null

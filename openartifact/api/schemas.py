@@ -82,6 +82,8 @@ class SettingRead(BaseModel):
     help: str | None = None
     group: str | None = None
     references: str | None = None
+    #: What a ``text`` names: ``card`` is the number of a card, the editor shows its title under the field (ADR-111 add. 1).
+    names: str | None = None
     #: Where it goes in the node's dialog, how prominent it is and what it inherits from (ADR-053).
     section: str = "definition"
     level: str = "core"

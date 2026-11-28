@@ -501,7 +501,7 @@ Then link an action of a pipeline to it (`PATCH /api/pipelines/$P/nodes/$ACTION`
 
 Works on the artifacts of the board itself. **Resource** *Comment*: reads or writes the comments of **the artifact this run belongs to**
 (comments are never another card's). **Resource** *Artifact* ([ADR-111](../architecture/adr/111-artifact-node-changes-cards.md)): creates a card, updates or
-archives this card or another one, deletes this card; see [Changing cards](#changing-cards-adr-110) below. A node saved before ADR-111 has no
+archives this card or another one, deletes this card; see [Changing cards](#changing-cards-adr-111) below. A node saved before ADR-111 has no
 resource and is a Comment node. The label "Artifact" is the manifest's; it sits in the *Data* group of the "+" menu.
 
 | Setting | Meaning | Default |

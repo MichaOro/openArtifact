@@ -90,3 +90,25 @@ run ends as usual. The answer starts a new run **at the agent node itself**, who
   live and fine-tunes in a new iteration.
 - ADR-110 went to a parallel branch (card #187) before this one was merged: this ADR is 111. The migration number 0079 was free; a parallel branch may need to renumber
   it at the merge.
+
+## Addendum 1: the settings of the node follow the catalog (2026-11-28)
+
+The owner looked at the first draft and saw that the settings of the node deviated from the catalog: the pickers of a change (the field, a state,
+a label, a lane, a pipeline, a stage, an action) were a text field with a native `<datalist>`, whose dark popup is not the app's; "Add change" was a
+native `<select>`. Individual code stood where a catalog component exists ([ui-catalog](../../guides/ui-catalog.md), binding rule 1). What replaced it:
+
+- **The pickers are the shared `Combobox`** (`components/combobox.js`) with the new option `freeText`: the field also takes text that is no choice (a
+  ${...} reference, a name that is not there yet), the list narrows as the user types, a choice saves at once, typed text when the field is left or
+  confirmed (the persist policy, ADR-059 §7). Enter with nothing highlighted closes the list. The stages and actions are those of the pipeline the
+  list sets, read again when the field gets the focus. A combobox in a window takes the width of its box (`modal.css`), so two stand side by side;
+  on a narrow window the field name and the value wrap one under the other.
+- **"Add change" is the add button of the sorting editor** ("Add criterion"): the ghost button with the plus and the shared `ActionMenu`, which
+  offers what can still be added (a change that can be there once is not offered again, a repeatable one always, `changes-model.js`).
+- **The number of a card shows the card** (`components/card-ref.js`, one component for every place that takes a card number): under the field of
+  *Card number* (a `text` setting with `names: card`, delivered by `GET /api/node-types`) and under the value of *Set parent* the line reads
+  "#12 · Title of the card" (one line, cut with an ellipsis; an archived card carries the chip *Archived*), "No card with the number 12" in the error
+  tone, and for a text that is not a plain number (a ${node...} reference) "Resolved when the pipeline runs" without a lookup. The lookup is one read of the
+  card by its number (`GET /api/tasks/{number}`, archived or not: no new route), made after a pause in typing, an answer to an earlier text is dropped, and a
+  card found is remembered while the field lives. The rules are `card-ref-model.js`. It shows no id.
+- The tests (`tests/e2e/test_artifact_node_ui.py`) hold it: no `<datalist>` in the node window, the popup is the shared list, "Add change" is the ghost
+  button with the menu, the three states of the card line and the parent line.
