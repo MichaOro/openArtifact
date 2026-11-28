@@ -82,6 +82,7 @@ GET /api/credentials/types -> inline {'items': {'additionalProperties': True, 't
 GET /api/credentials/{ref} -> CredentialRead
 GET /api/credentials/{ref}/events -> CredentialEventRead[]
 GET /api/credentials/{ref}/uses -> CredentialUse[]
+GET /api/error-kinds -> ErrorKindRead[]
 GET /api/events -> -
 GET /api/executions -> ExecutionsPage
 GET /api/forms -> FormRead[]

@@ -40,6 +40,7 @@ from psycopg import errors as pg_errors
 
 from openartifact.credentials.refs import mask_text
 from openartifact.engine.context import ContextError, RunView
+from openartifact.engine.error_kinds import ErrorKind
 from openartifact.engine.http_runner import AddressRefusedError, vetted_addresses
 from openartifact.engine.results import NodeResult, failed
 
@@ -53,7 +54,12 @@ _IDENTIFIER = re.compile(r"[A-Za-z0-9_$\u0080-\U0010ffff]")
 
 
 class PostgresError(Exception):
-    """The statement could not be run; the message is safe to show (no URL, user, password or address)."""
+    """The statement could not be run; the message is safe to show (no URL, user, password or address). ``kind`` is the error kind of the
+    node's failure (ADR-111): a setting that cannot be used unless a raise says otherwise."""
+
+    def __init__(self, message: str, kind: ErrorKind = "invalid_input") -> None:
+        super().__init__(message)
+        self.kind: ErrorKind = kind
 
 
 @dataclass(frozen=True)
@@ -332,19 +338,33 @@ async def _connect(
         except psycopg.OperationalError as error:
             last = error
     raise PostgresError(
-        f"Could not connect to the database: {_why_not_connected(last or Exception())}"
+        f"Could not connect to the database: {_why_not_connected(last or Exception())}",
+        "unavailable",
     )
+
+
+def _kind_of_sqlstate(code: str) -> ErrorKind:
+    """The error kind of a PostgreSQL error by its SQLSTATE: a login that failed or a missing right is a refused permission (classes 28 and
+    42501, 25006 for a read-only transaction), an object that is not there is ``not_found`` (3D000, 42P01, 42703, 42883), a connection that
+    broke or a server that is shutting down is ``unavailable`` (class 08, 57P), everything else a refusal."""
+    if code.startswith("28") or code in ("42501", "25006"):
+        return "permission_denied"
+    if code in ("3D000", "42P01", "42703", "42883", "3F000"):
+        return "not_found"
+    if code.startswith(("08", "57P")):
+        return "unavailable"
+    return "refused"
 
 
 def _failed(error: psycopg.Error, *, timeout: float, write: bool) -> PostgresError:
     code = error.sqlstate or ""
     if isinstance(error, pg_errors.QueryCanceled):
-        return PostgresError(f"Timeout after {timeout:g} s: the statement was stopped")
+        return PostgresError(f"Timeout after {timeout:g} s: the statement was stopped", "timeout")
     message = (error.diag.message_primary or str(error)).strip().splitlines()[0][:400]
     text = f"{code}: {message}" if code else message
     if isinstance(error, pg_errors.ReadOnlySqlTransaction) or code == "25006":
         text += " (the node is read-only: turn on 'Allow changes' to write)"
-    return PostgresError(text)
+    return PostgresError(text, _kind_of_sqlstate(code))
 
 
 class _Rows:
@@ -497,11 +517,11 @@ async def run_query(
                     max_bytes=max_bytes,
                 )
         except AddressRefusedError as error:
-            raise PostgresError(str(error)) from None
+            raise PostgresError(str(error), "refused") from None
         except TimeoutError:
-            raise PostgresError(f"Timeout after {timeout:g} s") from None
+            raise PostgresError(f"Timeout after {timeout:g} s", "timeout") from None
     except PostgresError as error:
-        raise PostgresError(mask_text(str(error), [s for s in secrets if s])) from None
+        raise PostgresError(mask_text(str(error), [s for s in secrets if s]), error.kind) from None
 
 
 def parse_password(url: str) -> str:
@@ -527,7 +547,7 @@ async def run_postgres(
             for line in str(config.get("values") or "").splitlines()
         ]
     except ContextError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
     try:
         result = await run_query(
             url,
@@ -539,7 +559,7 @@ async def run_postgres(
             max_rows=int(config.get("max_rows") or 100),
         )
     except PostgresError as error:
-        return failed(str(error), duration=time.monotonic() - started)
+        return failed(str(error), kind=error.kind, duration=time.monotonic() - started)
     return NodeResult(
         "pass",
         output=json.dumps(result.rows, ensure_ascii=False),

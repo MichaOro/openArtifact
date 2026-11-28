@@ -34,6 +34,7 @@ from typing import Any
 from urllib.parse import quote
 
 from openartifact.engine.context import ContextError, RunView
+from openartifact.engine.error_kinds import ErrorKind
 from openartifact.engine.postgres_runner import QueryResult
 from openartifact.engine.results import NodeResult, failed
 
@@ -51,7 +52,15 @@ APP_SOURCE = "app"
 
 
 class SqliteError(Exception):
-    """The statement could not be run; the message is safe to show."""
+    """The statement could not be run; the message is safe to show. ``kind`` is the error kind of the node's failure (ADR-111)."""
+
+    def __init__(self, message: str, kind: ErrorKind = "refused") -> None:
+        super().__init__(message)
+        self.kind: ErrorKind = kind
+
+
+def _kind_of(error: SqliteError) -> ErrorKind:
+    return error.kind
 
 
 @dataclass(frozen=True)
@@ -82,7 +91,10 @@ def blocked_names(text: str) -> frozenset[str]:
             continue
         table, dot, column = entry.partition(".")
         if not _NAME.fullmatch(table) or (dot and not _NAME.fullmatch(column)):
-            raise SqliteError(f"Line {number} of the blocked list is not 'table' or 'table.column'")
+            raise SqliteError(
+                f"Line {number} of the blocked list is not 'table' or 'table.column'",
+                "invalid_input",
+            )
         names.add(entry.lower())
     return frozenset(names)
 
@@ -202,7 +214,7 @@ def query(
 ) -> QueryResult:
     """One read-only statement on ``source`` (blocking: run it in a thread). :class:`SqliteError` with a safe message otherwise."""
     if not sql.strip():
-        raise SqliteError("The query is empty")
+        raise SqliteError("The query is empty", "invalid_input")
     uri = f"file:{quote(str(source.path))}?mode=ro"
     refused: list[str] = []
     deadline = time.monotonic() + timeout
@@ -211,7 +223,9 @@ def query(
             uri, uri=True, timeout=min(timeout, 5.0), check_same_thread=False, isolation_level=None
         )
     except sqlite3.Error:
-        raise SqliteError(f"The data source '{source.name}' cannot be opened") from None
+        raise SqliteError(
+            f"The data source '{source.name}' cannot be opened", "unavailable"
+        ) from None
     try:
         conn.execute("PRAGMA query_only = ON")
         conn.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10_000)
@@ -238,17 +252,22 @@ def query(
             return result
         except sqlite3.ProgrammingError as error:
             if "one statement" in str(error):
-                raise SqliteError("One statement only") from None
-            raise SqliteError(f"The statement is not valid ({error})"[:200]) from None
+                raise SqliteError("One statement only", "invalid_input") from None
+            raise SqliteError(
+                f"The statement is not valid ({error})"[:200], "invalid_input"
+            ) from None
         except sqlite3.DatabaseError as error:
             text = str(error)
             if "not authorized" in text or refused:
                 shown = ", ".join(dict.fromkeys(refused)) or "that"
                 raise SqliteError(
-                    f"Not allowed here: {shown} cannot be read or done by this node (read-only, only the listed views)"
+                    f"Not allowed here: {shown} cannot be read or done by this node (read-only, only the listed views)",
+                    "permission_denied",
                 ) from None
             if "interrupted" in text:
-                raise SqliteError(f"The statement took longer than {timeout:g} s") from None
+                raise SqliteError(
+                    f"The statement took longer than {timeout:g} s", "timeout"
+                ) from None
             raise SqliteError(f"The statement failed ({text})"[:200]) from None
     finally:
         conn.close()
@@ -263,7 +282,7 @@ async def run_query(
         async with asyncio.timeout(timeout + 5):
             return await asyncio.to_thread(query, source, sql, values, **limits)
     except TimeoutError:
-        raise SqliteError(f"The statement took longer than {timeout:g} s") from None
+        raise SqliteError(f"The statement took longer than {timeout:g} s", "timeout") from None
 
 
 async def run_sqlite(
@@ -275,14 +294,14 @@ async def run_sqlite(
     name = str(config.get("source") or APP_SOURCE)
     source = sources.get(name)
     if source is None:
-        return failed(f"The data source '{name}' is not there")
+        return failed(f"The data source '{name}' is not there", kind="not_found")
     try:
         values = [
             (view or RunView()).render(line)
             for line in str(config.get("values") or "").splitlines()
         ]
     except ContextError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
     try:
         result = await run_query(
             source,
@@ -293,7 +312,7 @@ async def run_sqlite(
             max_rows=int(config.get("max_rows") or 100),
         )
     except SqliteError as error:
-        return failed(str(error), duration=time.monotonic() - started)
+        return failed(str(error), kind=_kind_of(error), duration=time.monotonic() - started)
     return NodeResult(
         "pass",
         output=json.dumps(result.rows, ensure_ascii=False, default=str),

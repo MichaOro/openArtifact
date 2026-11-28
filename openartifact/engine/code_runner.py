@@ -264,7 +264,7 @@ async def run_code(
     this task is cancelled.
     """
     if not code.strip():
-        return failed("The code is empty")
+        return failed("The code is empty", kind="invalid_input")
     started = time.monotonic()
     limits = limits or CodeLimits()
     protect_process_memory()  # before the first child exists: it must not read our /proc/<pid>/environ
@@ -298,7 +298,7 @@ async def run_code(
                 start_new_session=True,
             )
         except OSError:
-            return failed("The process could not be started")
+            return failed("The process could not be started", kind="unknown")
         assert process.stdout is not None and process.stderr is not None
         entry = code_registry.record(process.pid, node_id, marker, directory)
         stdout, stderr = _Stream(output_limit_bytes), _Stream(output_limit_bytes)
@@ -327,6 +327,7 @@ async def run_code(
                     exit_code=process.returncode,
                     output=output,
                     reason=f"Timeout after {timeout_seconds} s",
+                    error_kind="timeout",
                     duration=duration,
                 )
             )
@@ -338,7 +339,9 @@ async def run_code(
             and stderr.text().startswith(LIMIT_FAILED_MARK)
         ):
             detail = stderr.text().splitlines()[0][len(LIMIT_FAILED_MARK) :].strip()
-            return failed(f"The resource limits could not be applied ({detail[:200]})")
+            return failed(
+                f"The resource limits could not be applied ({detail[:200]})", kind="unknown"
+            )
         report = _protocol(stdout.tail)
         reason = report.get("reason") if report else None
         data = report.get("data") if report else None
@@ -349,11 +352,27 @@ async def run_code(
         if code_returned != 0:
             if reason is None:
                 reason = _exit_reason(code_returned, output, limits)
-            return _noted(NodeResult("fail", code_returned, output, reason, data, duration))
+            return _noted(
+                NodeResult(
+                    "fail",
+                    code_returned,
+                    output,
+                    reason,
+                    data,
+                    duration,
+                    error_kind="script_failed",
+                )
+            )
         if report is not None and report["ok"] is False:
             return _noted(
                 NodeResult(
-                    "fail", 0, output, reason or "The code reported ok: false", data, duration
+                    "fail",
+                    0,
+                    output,
+                    reason or "The code reported ok: false",
+                    data,
+                    duration,
+                    error_kind="script_failed",
                 )
             )
         variables = None
@@ -362,7 +381,15 @@ async def run_code(
                 variables = check_vars(report["vars"])
             except ContextError as error:
                 return _noted(
-                    NodeResult("fail", 0, output, f"Invalid vars: {error}", data, duration)
+                    NodeResult(
+                        "fail",
+                        0,
+                        output,
+                        f"Invalid vars: {error}",
+                        data,
+                        duration,
+                        error_kind="invalid_input",
+                    )
                 )
         result = NodeResult("pass", 0, output, None, data, duration)
         result.variables = variables

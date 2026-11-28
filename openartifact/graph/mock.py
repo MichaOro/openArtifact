@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from openartifact.engine.error_kinds import is_kind
+
 MOCK_KEY = "_mock"
 CASES_KEY = "_cases"
 
@@ -22,7 +24,7 @@ MAX_CASE_NAME = 60
 NO_MOCK_KINDS = frozenset(
     {"trigger", "output", "complete", "stage", "action", "pipeline", "if", "switch", "timer"}
 )
-_MOCK_KEYS = {"enabled", "outcome", "output", "data", "reason"}
+_MOCK_KEYS = {"enabled", "outcome", "output", "data", "reason", "error_kind"}
 
 
 class MockError(ValueError):
@@ -59,6 +61,9 @@ def clean_mock(kind: str, value: Any, secrets: set[str] | None = None) -> dict[s
         data = {}
     if not isinstance(data, dict):
         raise MockError("The data of a mock is a JSON object")
+    kind = value.get("error_kind", "")
+    if kind not in ("", None) and not is_kind(kind):
+        raise MockError("The error kind of a mock is one of the keywords of the error kinds")
     enabled = value.get("enabled", True)
     if not isinstance(enabled, bool):
         raise MockError("'enabled' is true or false")
@@ -75,6 +80,7 @@ def clean_mock(kind: str, value: Any, secrets: set[str] | None = None) -> dict[s
         "output": output,
         "data": data,
         "reason": reason,
+        **({"error_kind": kind} if outcome == "fail" and kind else {}),
     }
 
 

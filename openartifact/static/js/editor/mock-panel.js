@@ -6,6 +6,8 @@ import { Switch, createSwitch } from "../components/switch.js";
 import { icon } from "../components/icons.js";
 import { field } from "./field.js";
 import { formOf, mockOfResult, payloadOf } from "./mock-model.js";
+import { loadErrorKinds } from "./error-kind-suggest.js";
+import { kindOptions } from "./error-kinds-model.js";
 import { t } from "../i18n.js";
 
 let count = 0;
@@ -47,6 +49,17 @@ export function mockPanel(node, editor) {
   const outcome = make("select", "field__control");
   outcome.dataset.focusKey = "mock-outcome";
   outcome.append(new Option(t("editor.mock.outcome_pass"), "pass"), new Option(t("editor.mock.outcome_fail"), "fail"));
+  // the keyword of a simulated failure (ADR-111): what a condition on `${(Node).error_kind}` reads in the dry run; only for a failing mock
+  const kind = make("select", "field__control");
+  kind.dataset.focusKey = "mock-error-kind";
+  kind.append(new Option(t("editor.mock.error_kind_unknown"), ""));
+  loadErrorKinds().then((found) => {
+    for (const { value, label } of kindOptions(found, (key) => t(`error_kinds.${key}`))) kind.append(new Option(label, value));
+    kind.value = pendingKind;
+  });
+  let pendingKind = "";
+  const kindField = field(t("editor.mock.error_kind"), kind);
+  const showKind = () => (kindField.hidden = outcome.value !== "fail");
   const output = make("textarea", "field__control ge-mock__text");
   output.rows = 4;
   output.dataset.focusKey = "mock-output";
@@ -61,6 +74,9 @@ export function mockPanel(node, editor) {
   const copies = []; // the copy buttons of the output and the data: refreshed when a fill sets them without an input event
   const fill = (state) => {
     outcome.value = state.outcome;
+    pendingKind = state.error_kind ?? "";
+    kind.value = pendingKind;
+    showKind();
     output.value = state.output;
     data.value = state.data;
     reason.value = state.reason;
@@ -69,7 +85,7 @@ export function mockPanel(node, editor) {
   };
   const toggle = new Switch(button, { onChange: () => save() });
 
-  const read = () => ({ enabled: toggle.on, outcome: outcome.value, output: output.value, data: data.value, reason: reason.value });
+  const read = () => ({ enabled: toggle.on, outcome: outcome.value, output: output.value, data: data.value, reason: reason.value, error_kind: kind.value });
 
   const save = async () => {
     const body = payloadOf(read());
@@ -78,7 +94,8 @@ export function mockPanel(node, editor) {
     showError(refused);
     remove.disabled = !node.mock;
   };
-  for (const control of [outcome, output, data, reason]) control.addEventListener("change", save);
+  for (const control of [outcome, kind, output, data, reason]) control.addEventListener("change", save);
+  outcome.addEventListener("change", showKind);
 
   const useLast = make("button", "button button--ghost button--sm");
   useLast.type = "button";
@@ -117,6 +134,7 @@ export function mockPanel(node, editor) {
   wrap.append(
     switchRow,
     field(t("editor.mock.outcome"), outcome),
+    kindField,
     field(t("editor.mock.output"), output),
     field(t("editor.mock.data"), data, { help: t("editor.mock.data_help") }),
     field(t("editor.mock.reason"), reason),

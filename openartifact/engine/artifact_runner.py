@@ -15,6 +15,7 @@ from typing import Any, Protocol
 
 from openartifact.comments.schemas import BODY_MAX_LENGTH, CommentRead
 from openartifact.engine.context import NODE_OUTPUT_LIMIT_BYTES, ContextError, RunView
+from openartifact.engine.error_kinds import kind_for_application_status
 from openartifact.engine.results import NodeResult, failed
 from openartifact.exceptions import ArtifactError
 
@@ -111,7 +112,7 @@ async def run_artifact(
 ) -> NodeResult:
     """Do what the node's operation says on the comments of the run's own artifact."""
     if gateway is None or not view.task_id:
-        return failed("Comments are not available here")
+        return failed("Comments are not available here", kind="unavailable")
     operation = str(config.get("operation") or GET)
     try:
         if operation in (ADD, ASK, ASK_YES_NO):
@@ -119,9 +120,12 @@ async def run_artifact(
             what = "question" if asking else "comment"
             text = view.render(str(config.get("text") or "")).strip("\r\n")
             if not text.strip():
-                return failed(f"The {what} is empty")
+                return failed(f"The {what} is empty", kind="invalid_input")
             if len(text) > BODY_MAX_LENGTH:
-                return failed(f"The {what} is too long (at most {BODY_MAX_LENGTH} characters)")
+                return failed(
+                    f"The {what} is too long (at most {BODY_MAX_LENGTH} characters)",
+                    kind="invalid_input",
+                )
             if (
                 operation == ASK_YES_NO
             ):  # the engine writes it (with the block that lets the answer carry on) and ends the run here
@@ -141,13 +145,13 @@ async def run_artifact(
                 data={"id": made.id},
             )
         if operation != GET:
-            return failed(f"Unknown operation: {operation[:60]}")
+            return failed(f"Unknown operation: {operation[:60]}", kind="invalid_input")
         limit = int(config.get("limit") or 20)
         found = await gateway.comments(view.task_id, limit)
     except ContextError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
     except ArtifactError as error:
-        return failed(error.message)
+        return failed(error.message, kind=kind_for_application_status(error.status))
     text, data, left_out = transcript(
         found, int(config.get("max_chars") or 800), int(config.get("max_total") or 3500)
     )

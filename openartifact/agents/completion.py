@@ -30,6 +30,7 @@ from openartifact.agents.schemas import (
     TOTAL_TIMEOUT_DEFAULT,
 )
 from openartifact.agents.tools import Toolbox
+from openartifact.engine.error_kinds import ErrorKind, kind_for_http_status
 
 #: The wait before the first, second, third and fourth retry.
 BACKOFF_SECONDS = (3.0, 10.0, 30.0, 60.0)
@@ -75,6 +76,8 @@ class Outcome:
     completion: Completion | None = None
     error: str | None = None
     http_status: int | None = None
+    #: Why the request failed, as an error kind (ADR-111): ``None`` while it did not fail.
+    kind: ErrorKind | None = None
     attempts: list[Attempt] = field(default_factory=list)
     duration: float = 0.0
 
@@ -109,6 +112,7 @@ async def run_completion(
         left = deadline - time.monotonic()
         if left <= 0:
             outcome.error = f"{outcome.error or 'No answer'}; the time limit of {named:g} s is over"
+            outcome.kind = "timeout"
             break
         attempt = Attempt(number, _now())
         outcome.attempts.append(attempt)
@@ -130,8 +134,12 @@ async def run_completion(
         except TimeoutError:
             error = ProviderError(f"Timeout after {round(allowed, 1):g} s", transient=True)
             scale *= TIMEOUT_GROWTH
+            outcome.kind = "timeout"
         except ProviderError as raised:
             error = raised
+            outcome.kind = (
+                kind_for_http_status(raised.status) if raised.status is not None else "unavailable"
+            )
         else:
             attempt.duration_ms = round((time.monotonic() - began) * 1000)
             attempt.http_status = completion.status
@@ -140,6 +148,7 @@ async def run_completion(
                 None,
                 completion.status,
             )
+            outcome.kind = None
             break
         attempt.duration_ms = round((time.monotonic() - began) * 1000)
         attempt.http_status, attempt.error = error.status, error.message

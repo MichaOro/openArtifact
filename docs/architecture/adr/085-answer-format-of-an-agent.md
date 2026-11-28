@@ -65,3 +65,9 @@ the **final answer** of an agent: a shape you define, a deterministic check, one
 - The same module checks the Hand Over Tool and the answer format, and both editors are the same component: a rule of the schema changes in one place.
 - A dry run (card *dry run*) runs the model for real, so nothing special is needed here; a mocked agent node (card *mock data*) will return its stored result.
 - Not built: nested fields, an answer format for a step that is not an agent, a limit of repairs other than one.
+
+## Addendum 1: the failures of the answer format name their keyword (2026-11-28, card #188)
+
+The failures of this ADR have an error kind ([ADR-111](111-error-kind-of-a-node-result.md)): a text answer although the answer format asks for the report tool, also after the
+reminder, is `result_missing`; a report that does not fit after the one correction is `result_invalid`. A pipeline reads them as `${(Agent).error_kind}` in an If or a
+Switch; there is no extra output "result missing" on the node (the owner's decision).

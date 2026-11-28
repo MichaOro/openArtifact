@@ -32,6 +32,7 @@ from urllib.parse import quote, urlencode
 import httpx
 
 from openartifact.engine.context import ContextError, RunView
+from openartifact.engine.error_kinds import ErrorKind, kind_for_http_status
 from openartifact.engine.http_runner import (
     AddressRefusedError,
     ConnectFailedError,
@@ -106,7 +107,12 @@ _USER_AGENT = "OpenArtifact"
 
 
 class GithubError(Exception):
-    """The call cannot be made or did not work out (the message is the node's reason)."""
+    """The call cannot be made or did not work out (the message is the node's reason). ``kind`` is the error kind of the node's failure
+    (ADR-111): a value that cannot be used unless a raise says otherwise."""
+
+    def __init__(self, message: str, kind: ErrorKind = "invalid_input") -> None:
+        super().__init__(message)
+        self.kind: ErrorKind = kind
 
 
 # ── shaping ──────────────────────────────────────────────────────────
@@ -380,7 +386,9 @@ def check_switch(config: Mapping[str, Any], operation: str) -> None:
     if operation in WRITE_SWITCHES:
         key, label = WRITE_SWITCHES[operation]
         if not config.get(key):
-            raise GithubError(f"{operation} is off: turn on '{label}' on the node")
+            raise GithubError(
+                f"{operation} is off: turn on '{label}' on the node", "permission_denied"
+            )
 
 
 # ── the request ──────────────────────────────────────────────────────
@@ -538,7 +546,7 @@ def _invite_request(
     invitee = _account(config, view)
     owner = base.rsplit("/", 2)[-2]
     if invitee.lower() == owner.lower():
-        raise GithubError(f"{invitee} owns the repository and cannot be invited to it")
+        raise GithubError(f"{invitee} owns the repository and cannot be invited to it", "refused")
     permission = str(config.get("permission") or "pull")
     if permission not in _PERMISSIONS:
         raise GithubError(f"The permission is one of: {', '.join(_PERMISSIONS)}")
@@ -655,29 +663,36 @@ def _message(got: Exchange) -> str:
 def _refusal(got: Exchange, config: Mapping[str, Any], view: RunView) -> GithubError:
     status, message = got.status, _message(got)
     if status == 401:
-        return GithubError("GitHub refused the token (HTTP 401)")
+        return GithubError("GitHub refused the token (HTTP 401)", "permission_denied")
     if status in (403, 429) and got.headers.get("x-ratelimit-remaining") == "0":
         try:
             reset = datetime.fromtimestamp(int(got.headers.get("x-ratelimit-reset", "")), UTC)
             when = reset.isoformat(timespec="minutes").replace("+00:00", "Z")
         except (ValueError, OverflowError, OSError):
             when = "a later time"
-        return GithubError(f"GitHub rate limit reached; it resets at {when}")
+        return GithubError(f"GitHub rate limit reached; it resets at {when}", "unavailable")
     if status == 403:
-        return GithubError(f"GitHub refused the request (HTTP 403): {message or 'no reason given'}")
+        return GithubError(
+            f"GitHub refused the request (HTTP 403): {message or 'no reason given'}",
+            "permission_denied",
+        )
     if status == 404:
         key = "account" if str(config.get("operation")) in _ON_ACCOUNT else "repository"
         try:
             where = _setting(config, key, view) or f"the {key}"
         except ContextError:
             where = f"the {key}"
-        return GithubError(f"Not found, or the token has no access: {where}")
+        return GithubError(f"Not found, or the token has no access: {where}", "not_found")
     if 300 <= status < 400:
         return GithubError(
             f"GitHub redirected the request (HTTP {status}), for example for a repository that "
-            "was renamed: use its new name"
+            "was renamed: use its new name",
+            "refused",
         )
-    return GithubError(f"GitHub answered HTTP {status}: {message or 'no reason given'}")
+    return GithubError(
+        f"GitHub answered HTTP {status}: {message or 'no reason given'}",
+        kind_for_http_status(status),
+    )
 
 
 # ── the answer ───────────────────────────────────────────────────────
@@ -685,16 +700,18 @@ def _refusal(got: Exchange, config: Mapping[str, Any], view: RunView) -> GithubE
 
 def _json(got: Exchange, limit: int) -> Any:
     if got.truncated:
-        raise GithubError(f"The answer of GitHub is larger than the limit of {limit} bytes")
+        raise GithubError(
+            f"The answer of GitHub is larger than the limit of {limit} bytes", "refused"
+        )
     try:
         return json.loads(got.text)
     except ValueError:
-        raise GithubError("GitHub did not answer with JSON") from None
+        raise GithubError("GitHub did not answer with JSON", "unavailable") from None
 
 
 def _list(items: Any, shape: Callable[[Mapping[str, Any]], dict[str, Any]]) -> NodeResult:
     if not isinstance(items, list):
-        raise GithubError("GitHub did not answer with a list")
+        raise GithubError("GitHub did not answer with a list", "unavailable")
     kept, truncated = _fit_items([shape(i) for i in items if isinstance(i, dict)], DATA_LIMIT_BYTES)
     data = {"items": kept, "count": len(kept), "truncated": truncated}
     return NodeResult("pass", output=json.dumps(kept, ensure_ascii=False), data=data)
@@ -702,7 +719,7 @@ def _list(items: Any, shape: Callable[[Mapping[str, Any]], dict[str, Any]]) -> N
 
 def _object(item: Any, shape: Callable[[Mapping[str, Any]], dict[str, Any]]) -> NodeResult:
     if not isinstance(item, dict):
-        raise GithubError("GitHub did not answer with an object")
+        raise GithubError("GitHub did not answer with an object", "unavailable")
     data = shape(item)
     return NodeResult("pass", output=json.dumps(data, ensure_ascii=False), data=data)
 
@@ -710,11 +727,13 @@ def _object(item: Any, shape: Callable[[Mapping[str, Any]], dict[str, Any]]) -> 
 def _decoded(item: Mapping[str, Any]) -> tuple[str, str, bool]:
     """(the whole text, what ``data`` keeps of it, whether that was cut) of base64 content of the contents API."""
     if item.get("encoding") != "base64":
-        raise GithubError("GitHub does not return files over 1 MB through the contents API")
+        raise GithubError(
+            "GitHub does not return files over 1 MB through the contents API", "refused"
+        )
     try:
         text = base64.b64decode(str(item.get("content") or "")).decode("utf-8", errors="replace")
     except (binascii.Error, ValueError):
-        raise GithubError("The content of the file could not be read") from None
+        raise GithubError("The content of the file could not be read", "unavailable") from None
     kept = text.encode("utf-8")[:DATA_LIMIT_BYTES].decode("utf-8", errors="ignore")
     return text, kept, kept != text
 
@@ -723,7 +742,7 @@ def _file(item: Any) -> NodeResult:
     if isinstance(item, list):
         return _list(item, _shape_entry)
     if not isinstance(item, dict) or item.get("type") not in ("file", "symlink", "submodule"):
-        raise GithubError("GitHub did not answer with a file")
+        raise GithubError("GitHub did not answer with a file", "unavailable")
     text, kept, cut = _decoded(item)
     facts = {
         "name": item.get("name"),
@@ -740,7 +759,7 @@ def _file(item: Any) -> NodeResult:
 
 def _license(item: Any) -> NodeResult:
     if not isinstance(item, dict):
-        raise GithubError("GitHub did not answer with an object")
+        raise GithubError("GitHub did not answer with an object", "unavailable")
     text, kept, cut = _decoded(item)
     about = item.get("license") or {}
     facts = {
@@ -898,7 +917,9 @@ async def run_github(
             config, view, operation, sha="pending" if needs_sha else None
         )
     except (GithubError, ContextError) as error:
-        return failed(str(error))
+        return failed(
+            str(error), kind=error.kind if isinstance(error, GithubError) else "invalid_input"
+        )
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
@@ -938,16 +959,26 @@ async def run_github(
             got = await call((method, url, extra, body))
         result = _result(operation, got, response_limit_bytes, config, view)
     except GithubError as error:
-        return failed(str(error), duration=time.monotonic() - started)
-    except (AddressRefusedError, ConnectFailedError) as error:
-        return failed(str(error), duration=time.monotonic() - started)
+        return failed(str(error), kind=error.kind, duration=time.monotonic() - started)
+    except AddressRefusedError as error:
+        return failed(str(error), kind="refused", duration=time.monotonic() - started)
+    except ConnectFailedError as error:
+        return failed(str(error), kind="unavailable", duration=time.monotonic() - started)
     except TimeoutError:
-        return failed(f"Timeout after {timeout:g} s", duration=time.monotonic() - started)
+        return failed(
+            f"Timeout after {timeout:g} s", kind="timeout", duration=time.monotonic() - started
+        )
     except ValueError:
-        return failed("The API address is not valid", duration=time.monotonic() - started)
+        return failed(
+            "The API address is not valid",
+            kind="invalid_input",
+            duration=time.monotonic() - started,
+        )
     except httpx.HTTPError as error:
         return failed(
-            f"The request failed ({type(error).__name__})", duration=time.monotonic() - started
+            f"The request failed ({type(error).__name__})",
+            kind="unavailable",
+            duration=time.monotonic() - started,
         )
     result.duration = time.monotonic() - started
     return result

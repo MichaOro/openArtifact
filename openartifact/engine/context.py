@@ -5,12 +5,14 @@ node that ran, and a Code node may set variables with its result protocol (``"va
 read both through references in their settings::
 
     ${node.NAME.output}  ${node.NAME.exit_code}  ${node.NAME.outcome}  ${node.NAME.reason}
-    ${node.NAME.success} ${node.NAME.attempts}   ${node.NAME.duration_ms}
+    ${node.NAME.success} ${node.NAME.attempts}   ${node.NAME.duration_ms}   ${node.NAME.error_kind}
     ${node.NAME.data}    ${node.NAME.data.key.sub.0}    ${var.name}    ${card.name}
 
 ``success``, ``attempts`` and ``duration_ms`` are part of the result contract every node keeps (ADR-072, ``engine/results.py``): ``success`` is
 ``true`` or ``false`` (it reads as that text in a condition: ``is true``), ``attempts`` a whole number, ``duration_ms`` milliseconds.
-A context stored before the contract has none of them: ``success`` is then derived from ``outcome`` and ``attempts`` is 1.
+A context stored before the contract has none of them: ``success`` is then derived from ``outcome`` and ``attempts`` is 1. ``error_kind`` (ADR-111) is a keyword
+of ``engine/error_kinds.py`` that says why a node failed, as text a condition compares (``is``, a Switch case); it is the empty text on a success and in a
+context stored before it.
 
 ``${card.NAME}`` is an artifact field of the artifact the run belongs to (see ``artifact_fields``). The run gets a
 copy of the artifact's parameters when it starts, so changing the artifact later does not change a run
@@ -37,7 +39,7 @@ Shape of the context::
     {"vars": {"name": value},
      "card": {"name": value},
      "nodes": {"Key": {"name", "kind", "success", "outcome", "port", "exit_code", "output", "reason", "data",
-                       "attempts", "duration_ms", "at", "truncated"?}}}
+                       "attempts", "duration_ms", "error_kind", "at", "truncated"?}}}
 
 Limits: a node keeps at most ``NODE_OUTPUT_LIMIT_BYTES`` of output here (the whole output stays in the
 steps of the execution); the whole context at most ``CONTEXT_LIMIT_BYTES``, and the variables alone
@@ -109,18 +111,18 @@ PLACEMENT_KINDS = frozenset({"action", "pipeline"})
 
 VAR_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _NODE_REFERENCE = re.compile(
-    r"node\.(?P<key>[A-Za-z0-9_-]{1,255})\.(?P<field>output|exit_code|outcome|reason|data|success|attempts|duration_ms)"
+    r"node\.(?P<key>[A-Za-z0-9_-]{1,255})\.(?P<field>output|exit_code|outcome|reason|data|success|attempts|duration_ms|error_kind)"
     r"(?P<path>(?:\.[A-Za-z0-9_-]{1,64}){0,8})"
 )
 #: A node by its name as the editor shows it: ``(Code: hello).output``; the name is turned into the key like any other.
 _NAMED_NODE_REFERENCE = re.compile(
-    r"\((?P<name>[^()}\r\n]{1,255})\)\.(?P<field>output|exit_code|outcome|reason|data|success|attempts|duration_ms)"
+    r"\((?P<name>[^()}\r\n]{1,255})\)\.(?P<field>output|exit_code|outcome|reason|data|success|attempts|duration_ms|error_kind)"
     r"(?P<path>(?:\.[A-Za-z0-9_-]{1,64}){0,8})"
 )
 #: A node by its id (ADR-082): ``node:<uuid>.output``, ``node:<uuid>.data.key``.
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _ID_REFERENCE = re.compile(
-    rf"node:(?P<id>{_UUID})\.(?P<field>output|exit_code|outcome|reason|data|success|attempts|duration_ms)"
+    rf"node:(?P<id>{_UUID})\.(?P<field>output|exit_code|outcome|reason|data|success|attempts|duration_ms|error_kind)"
     r"(?P<path>(?:\.[A-Za-z0-9_-]{1,64}){0,8})"
 )
 _VAR_REFERENCE = re.compile(r"var\.(?P<name>[a-z][a-z0-9_]{0,63})")
@@ -133,10 +135,10 @@ CANDIDATE = re.compile(r"\$\{((?:(?:node|var|card|input)\.|node:|\()[^}\r\n]{0,4
 _ANY = re.compile(
     r"\$\{(?:secret:([^}\r\n]{0,80})|((?:(?:node|var|card|input)\.|node:|\()[^}\r\n]{0,400}))\}"
 )
-_FIELDS = "output, exit_code, outcome, reason, success, attempts, duration_ms, data"
+_FIELDS = "output, exit_code, outcome, reason, success, attempts, duration_ms, error_kind, data"
 SYNTAX_HINT = (
     "use ${(Node name).output}, ${node:ID.output}, ${node.NAME.output}, ${node.NAME.exit_code}, ${node.NAME.outcome}, ${node.NAME.reason}, "
-    "${node.NAME.success}, ${node.NAME.attempts}, ${node.NAME.duration_ms}, "
+    "${node.NAME.success}, ${node.NAME.attempts}, ${node.NAME.duration_ms}, ${node.NAME.error_kind}, "
     "${node.NAME.data.key}, ${input.name}, ${var.name} or ${card.name}"
 )
 
@@ -314,6 +316,7 @@ class RunContext:
             "data": result.data,
             "attempts": result.attempts,
             "duration_ms": result.duration_ms,
+            "error_kind": result.error_kind,
             "at": _now(),
         }
         if cut:
@@ -577,6 +580,10 @@ def resolve(ref: Reference, context: RunContext, index: NodeIndex) -> Any:
         return entry.get("outcome") == "pass"
     if value is None and ref.field == "attempts":
         return 1
+    if (
+        value is None and ref.field == "error_kind"
+    ):  # a success, and a context stored before ADR-111: the empty text
+        return ""
     if ref.field != "data":
         return value
     if ref.path and value is None:

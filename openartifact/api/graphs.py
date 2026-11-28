@@ -21,8 +21,9 @@ from openartifact.agents.service import artifact_inputs_mapped
 from openartifact.agents.service import node_hints as agent_node_hints
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import SessionDep
-from openartifact.api.schemas import ChainEntryRead, NodeTypeRead
+from openartifact.api.schemas import ChainEntryRead, ErrorKindRead, NodeTypeRead
 from openartifact.engine.chain import pipeline_chain
+from openartifact.engine.error_kinds import ERROR_KINDS
 from openartifact.engine.executors import CODE_DISABLED_REASON
 from openartifact.engine.neighbour_schemas import GraphNeighbours
 from openartifact.engine.neighbours import graph_neighbours
@@ -659,6 +660,7 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
             outcome="fail" if row.outcome == "fail" else "pass",
             output=row.output or "",
             reason=row.reason or "",
+            error_kind=row.error_kind or "",
             data=data,
         )
 
@@ -778,3 +780,14 @@ async def list_node_types(request: Request, session: SessionDep) -> list[dict[st
             if entry["kind"] in EXECUTE_COMMAND_KINDS:
                 entry["unavailable"] = CODE_DISABLED_REASON
     return localize(described, language_for(request))
+
+
+@node_types_router.get(
+    "/error-kinds",
+    response_model=list[ErrorKindRead],
+    summary="List error kinds",
+)
+async def list_error_kinds() -> list[dict[str, str]]:
+    """The keywords a failed node names its failure by (``error_kind`` of its result, ADR-111), in the order the editors offer them: the one
+    small, stable list a condition compares against (``${(Node).error_kind}``)."""
+    return [{"kind": kind, "description": text} for kind, text in ERROR_KINDS.items()]

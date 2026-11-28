@@ -18,7 +18,7 @@ test("the pin shows only while the mock is switched on", () => {
 });
 
 test("a node without a mock starts as a passing, empty result that is switched off", () => {
-  assert.deepEqual(formOf({ mock: null }), { enabled: false, outcome: "pass", output: "", data: "", reason: "" });
+  assert.deepEqual(formOf({ mock: null }), { enabled: false, outcome: "pass", output: "", data: "", reason: "", error_kind: "" });
 });
 
 test("the data text is a JSON object: empty is {}, anything else is told in a plain key", () => {
@@ -35,7 +35,17 @@ test("a form with bad data sends nothing; a good one becomes the body", () => {
 });
 
 test("the result of the last run and a kept step become a switched-on mock without the marks of a dry run", () => {
-  assert.deepEqual(mockOfResult({ outcome: "pass", output: "x", data: { id: 1 }, reason: "" }), { enabled: true, outcome: "pass", output: "x", data: { id: 1 }, reason: "" });
+  assert.deepEqual(mockOfResult({ outcome: "pass", output: "x", data: { id: 1 }, reason: "" }), { enabled: true, outcome: "pass", output: "x", data: { id: 1 }, reason: "", error_kind: "" });
   const step = { outcome: "fail", output: "boom", reason: "no", data: { code: 500, mock: true, dry_run: true } };
-  assert.deepEqual(mockOfStep(step), { enabled: true, outcome: "fail", output: "boom", data: { code: 500 }, reason: "no" });
+  assert.deepEqual(mockOfStep(step), { enabled: true, outcome: "fail", output: "boom", data: { code: 500 }, reason: "no", error_kind: "" });
+});
+
+test("the keyword of a failure (ADR-111) travels with a failing mock only, from the form, the last run and a kept step", () => {
+  const form = { enabled: true, outcome: "fail", output: "", data: "", reason: "r", error_kind: "timeout" };
+  assert.equal(payloadOf(form).mock.error_kind, "timeout");
+  assert.equal("error_kind" in payloadOf({ ...form, outcome: "pass" }).mock, false, "a pass has no failure to name");
+  assert.equal("error_kind" in payloadOf({ ...form, error_kind: "" }).mock, false, "unnamed: the server says unknown");
+  assert.equal(formOf({ mock: { outcome: "fail", error_kind: "not_found" } }).error_kind, "not_found");
+  assert.equal(mockOfResult({ outcome: "fail", error_kind: "timeout" }).error_kind, "timeout");
+  assert.equal(mockOfStep({ outcome: "fail", error_kind: "refused" }).error_kind, "refused");
 });

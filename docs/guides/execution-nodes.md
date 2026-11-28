@@ -59,11 +59,37 @@ execution) and, in the run context, one entry with the same **core**, whatever i
 | `data` | object or `null` | the extras of the kind (the table below) |
 | `attempts` | whole number | how many tries it took: 1, or more with *Retry on fail* ([below](#retry-on-fail)) |
 | `duration_ms` | whole number | wall time of the step in milliseconds, all tries and the waits between them |
+| `error_kind` | keyword or empty | why a failed node failed: one word of the [list below](#error-kinds); empty on a success |
 | `exit_code` | number or `null` | only where a kind has one (Code) |
 
 `success` reads as the text `true` or `false` in a reference, so a condition on it is `${(HTTP: ping).success}` *is true*; a
 context stored before the contract has no `success` or `attempts`: they are derived from `outcome` and 1. Nothing was taken
 away: `outcome`, `exit_code`, `reason`, `output` and `data.key` mean what they always meant.
+
+### Error kinds
+
+A node that fails says why twice: `reason` is a sentence for people and changes with its wording and language; `error_kind` is one word of a small, fixed list that a
+condition compares as text (ADR-111). There is no extra output for it: the node keeps its one **On Fail** output, and an If or a Switch behind it decides
+(*If* `${(Ask).error_kind}` *equals* `result_invalid`). The editor offers the words for the value of such a comparison, and `GET /api/error-kinds` lists them.
+
+| `error_kind` | A failure of this kind |
+|---|---|
+| `result_missing` | an agent did not report its result (it answered in text although its answer format asks for the report tool) |
+| `result_invalid` | the reported result does not fit the answer format, also after the one correction |
+| `script_failed` | a command or script ran and reported failure: a non-zero exit code, or `ok: false` |
+| `invalid_input` | a setting or value cannot be used: empty, malformed, out of range, a reference that does not resolve, a statement that is not valid |
+| `credentials_missing` | a secret or credential the node needs is not set |
+| `permission_denied` | not allowed: HTTP 401 or 403, a switched-off kind or switch, a read-only data source |
+| `not_found` | what the node was pointed at is not there: a data source, a card, HTTP 404 or 410 |
+| `refused` | the service or the application said no for another reason: another HTTP 4xx, a SQL error, an address the node may not reach |
+| `unavailable` | the service could not be reached or failed on its side: no connection, HTTP 5xx, 408 or 429 |
+| `timeout` | a time limit of the node or of its request was reached |
+| `budget_tokens`, `budget_time`, `iterations_limit`, `stalled` | an agent reached its token budget, the time of its node, its limit of rounds, or made no progress (with *On limit: Fail*) |
+| `unknown` | a failure that fits no other word |
+
+The word of a failed step is shown beside its name in the History and the flow, and a mock may name the word of the failure it simulates, so a dry run reads the same.
+In a guard action the SQLite node reads it as the column `error_kind` of `v_guard_steps`. Counting a used-up budget (for example *three times, then stop*) is the
+user's own pipeline or guard.
 
 What each kind puts in `output` and `data` (the rest of the core is the same for all):
 
@@ -109,6 +135,7 @@ server restart and is shown in the History tab ([Execution history](execution-hi
 | `${(Node name).success}` | `true` or `false`: did the node succeed (use it with *is true* / *is false*) |
 | `${(Node name).exit_code}`, `.outcome`, `.reason` | exit code, `pass` or `fail`, the reason (`null` text when there is none) |
 | `${(Node name).attempts}`, `.duration_ms` | the number of tries, the milliseconds it took |
+| `${(Node name).error_kind}` | the keyword of the failure (`timeout`, `not_found` ...), the empty text on a success: compare it in an If or a Switch ([Error kinds](#error-kinds)) |
 | `${(Node name).data}` | the node's data as compact JSON |
 | `${(Node name).data.key.sub.0}` | one value in the data; numbers index lists |
 | `${node:ID.output}`, `${node:ID.data.key}` ... | the same fields of a node named by its **id** (ADR-082): the editor inserts this form and shows the name; a rename changes nothing, and two nodes of one name are told apart |
@@ -749,7 +776,7 @@ API, MCP and the interface). Safe by construction (ADR-068):
 | View | One row per | Columns |
 |---|---|---|
 | `v_guard_runs` | execution | `id`, `task_id`, `number`, `pipeline_name`, `started_stage_name`, `started_action_name`, `final_stage_name`, `final_action_name`, `status`, `started_by`, `dry_run`, `step_count`, `created_at`, `started_at`, `finished_at` |
-| `v_guard_steps` | step (a node that ran) | `id`, `execution_id`, `seq`, `node_id`, `node_name`, `kind`, `outcome`, `success` (1 or 0), `attempts`, `port`, `exit_code`, `reason`, `started_at`, `finished_at` |
+| `v_guard_steps` | step (a node that ran) | `id`, `execution_id`, `seq`, `node_id`, `node_name`, `kind`, `outcome`, `success` (1 or 0), `attempts`, `port`, `exit_code`, `reason`, `error_kind`, `started_at`, `finished_at` |
 | `v_guard_tool_calls` | tool call of a *finished* Agent step | `execution_id`, `step_id`, `step_name`, `step_seq`, `turn`, `tool`, `tool_node`, `arguments` (first 200 characters), `is_error`, `duration_ms` |
 | `v_guard_artifacts` | artifact (card) | `id`, `number`, `title`, `lane`, `parent_id`, `pipeline_id`, `stage_id`, `action_id`, `created_by`, `created_at`, `updated_at` |
 | `v_guard_lanes` | lane | `key`, `title`, `position` |

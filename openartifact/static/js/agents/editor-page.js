@@ -15,7 +15,7 @@ import { MarkdownBar } from "../components/markdown-bar.js";
 import { fitColumn, fitSelect, refitWhenFontsLoad } from "../components/select-fit.js";
 import { Modal } from "../components/modal.js";
 import { OptionsPanel } from "../components/options-panel.js";
-import { SettingsGroup, numberSetting } from "../components/settings-group.js";
+import { SettingsGroup, choiceSetting, numberSetting } from "../components/settings-group.js";
 import { Sortable } from "../components/sortable.js";
 import { SchemaFields } from "../components/schema-fields.js";
 import { Switch } from "../components/switch.js";
@@ -135,6 +135,15 @@ const limitsGroup = new SettingsGroup(
     numberSetting("max_iterations", t("agents.editor_page.max_iterations"), { min: 1, max: 500, hint: t("agents.editor_page.1_50_how_many_requests"), fallback: 100, unit: t("agents.editor_page.only_with_tools") }),
     numberSetting("token_budget", t("agents.editor_page.token_budget"), { min: 1000, max: 10000000, hint: t("agents.editor_page.token_budget_hint"), fallback: t("agents.editor_page.no_budget") }),
     numberSetting("tool_result_chars", t("agents.editor_page.tool_result_limit"), { min: 500, max: 100000, hint: t("agents.editor_page.tool_result_limit_hint"), fallback: 12000, unit: t("agents.editor_page.only_with_tools") }),
+    choiceSetting(
+      "on_limit",
+      t("agents.editor_page.on_limit"),
+      [
+        ["wrap_up", t("agents.editor_page.on_limit_wrap_up")],
+        ["fail", t("agents.editor_page.on_limit_fail")],
+      ],
+      { hint: t("agents.editor_page.on_limit_hint"), fallback: t("agents.editor_page.on_limit_default"), unset: t("agents.editor_page.on_limit_use_default") },
+    ),
     numberSetting("retries", t("agents.editor_page.retries"), { min: 0, max: 4, hint: t("agents.editor_page.0_4_request_tried_again"), fallback: 3 }),
     numberSetting("request_timeout_seconds", t("agents.editor_page.request_timeout"), { min: 1, max: 300, hint: t("agents.editor_page.seconds_1_300_one_attempt"), fallback: 60, unit: " s" }),
   ],

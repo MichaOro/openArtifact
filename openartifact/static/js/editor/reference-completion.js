@@ -13,6 +13,7 @@ const NODE_FIELDS = [
   ["outcome", t("editor.reference_completion.pass_fail")],
   ["success", t("editor.reference_completion.true_or_false")],
   ["reason", t("editor.reference_completion.why_failed")],
+  ["error_kind", t("editor.reference_completion.error_kind")],
   ["attempts", t("editor.reference_completion.tries")],
   ["duration_ms", t("editor.reference_completion.milliseconds")],
   ["data.", t("editor.reference_completion.its_data_then_key")],

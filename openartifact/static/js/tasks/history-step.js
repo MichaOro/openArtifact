@@ -92,6 +92,14 @@ export function fillStep(template, step, open = new Set(), { loadDetail = null }
   item.querySelector("[data-step-name]").textContent = step.node_name ?? step.kind;
   item.querySelector("[data-step-kind]").textContent = step.kind;
   setChip(item.querySelector("[data-step-outcome]"), step.outcome);
+  // why a failed step failed (ADR-111): the keyword a condition compares, shown as its short label with the keyword as the tooltip
+  const kind = item.querySelector("[data-step-error-kind]");
+  kind.hidden = !step.error_kind;
+  if (step.error_kind) {
+    kind.textContent = t(`error_kinds.${step.error_kind}`);
+    kind.title = t("tasks.history_step.error_kind_title", { kind: step.error_kind });
+    kind.dataset.errorKind = step.error_kind;
+  }
 
   const where = [step.stage_name, step.action_name].filter(Boolean).join(" › ");
   const whereEl = item.querySelector("[data-step-where]");

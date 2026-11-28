@@ -216,7 +216,7 @@ the prompts as sent, the inputs, the overrides, every attempt and, per request (
 part, `fixed`, `tools`, `history`, `results`, each `{chars, tokens}`, the results also `cut`; numbers only, [ADR-040](../architecture/adr/040-agent-tools.md) addendum 3), the tool calls with their
 arguments and results (cut to 16 KiB). A step of a node that was tried again (*Retry on fail*, [ADR-073](../architecture/adr/073-retry-on-fail.md)) has `attempts` (the tries; 1 otherwise, in lists too) and, read alone, `detail.tries`: the failed tries before the last one as `{try, reason, duration_ms}`. Lists carry `detail: null`.
 
-Every step and every node in the run `context` has the result contract ([ADR-072](../architecture/adr/072-result-contract.md)): `success`, `outcome`, `reason`, `output`, `data`, `attempts` and, in the context, `duration_ms`.
+Every step and every node in the run `context` has the result contract ([ADR-072](../architecture/adr/072-result-contract.md)): `success`, `outcome`, `reason`, `output`, `data`, `attempts`, `error_kind` (the keyword of a failure, empty on a success: [ADR-111](../architecture/adr/111-error-kind-of-a-node-result.md)) and, in the context, `duration_ms`. `GET /api/error-kinds` lists the keywords with their meaning.
 
 An agent node's settings are keys of its `config` (`PATCH /api/actions/{id}/nodes/{node_id}`): `agent_id`, `inputs`
 (`name = value` per line) and the overrides `system_prompt_enabled`, `system_prompt`, `user_prompt`, `provider_id`,
