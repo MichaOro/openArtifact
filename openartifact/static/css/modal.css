@@ -180,8 +180,15 @@ html:has(.modal[open]) { overflow: hidden; }
 .modal__panel--fit .task-view,
 .modal__panel--fit .task-form { min-height: 0; }
 .modal__panel--fit .modal__body { flex: 1; min-height: 0; overflow-y: auto; }
-.modal__panel--fit .field:has(textarea) { flex: 1; min-height: 6.5rem; } /* label + the textarea's minimum: when more is needed the body scrolls */
-.modal__panel--fit textarea.field__control { flex: 1; min-height: 4.5rem; }
+/* A field that declares `fill` (templates/components/form_modal.html: the text of a card) takes all the height the window leaves, between the title and the
+   footer (ADR-059 add. 10). The chain is: the field (a column) > the copy host around the textarea (copy-button.js) > the textarea; the preview (markdown-bar.js)
+   takes the same room, with a scrollbar of its own; the Markdown bar and the hint stay right below. When the window is too small the body scrolls. */
+.modal__panel--fit .field--fill { flex: 1 1 auto; min-height: 12rem; } /* label + the field's minimum + the Markdown bar */
+.modal__panel--fit .field--fill > .copy-host { flex: 1 1 0; min-height: 4.5rem; display: flex; flex-direction: column; }
+.modal__panel--fit .field--fill > .copy-host:has(> textarea[hidden]) { flex: 0 0 auto; min-height: 0; margin-bottom: calc(-1 * var(--space-2)); } /* the preview is shown: it takes the room, and the field's gap with it (the text does not jump) */
+.modal__panel--fit textarea.field__control { flex: 1; min-height: 4.5rem; } /* the comment box keeps its small minimum height */
+.modal__panel--fit .field--fill textarea.field__control { flex: 1 1 0; min-height: 4.5rem; }
+.modal__panel--fit .field--fill > .md-preview:not([hidden]) { flex: 1 1 0; min-height: 4.5rem; overflow-y: auto; }
 .task-view__body { min-height: 9rem; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-text-primary); }
 .task-view__warning[hidden] { display: none; }
 .task-view__warning { margin: var(--space-2) 0 0; font-size: 0.8125rem; color: var(--color-text-muted); white-space: pre-line; overflow-wrap: anywhere; }

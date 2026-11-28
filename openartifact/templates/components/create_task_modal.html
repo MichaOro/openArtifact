@@ -2,7 +2,7 @@
 {% from "components/form_modal.html" import dialog_form %}
 {% set ARTIFACT_FIELDS = [
     {"name": "title", "label": t('artifact.title'), "kind": "text", "required": True, "maxlength": 255, "placeholder": t('artifact.title_placeholder')},
-    {"name": "body", "label": t('artifact.body'), "kind": "textarea", "maxlength": 10000, "rows": 5, "hint": t('common.optional'), "placeholder": t('artifact.body_placeholder')},
+    {"name": "body", "label": t('artifact.body'), "kind": "textarea", "fill": True, "maxlength": 10000, "rows": 5, "hint": t('common.optional'), "placeholder": t('artifact.body_placeholder')},
 ] %}
 {% from "components/icons.html" import icon %}
 {% from "components/nav.html" import nav_items %}

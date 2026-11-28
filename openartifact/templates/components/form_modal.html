@@ -1,13 +1,15 @@
 {% from "components/modal.html" import modal %}
 {# The dialog with input fields (behaviour in static/js/components/form-dialog.js).
-   fields: a list of {name, label, kind: "text"|"textarea", required, maxlength, rows, placeholder, hint}.
+   fields: a list of {name, label, kind: "text"|"textarea", required, maxlength, rows, placeholder, hint, fill}.
+   `fill: true` declares the field that IS the main content of a window sized by its height (the card's text): it takes all the height the
+   window leaves (modal.css `.field--fill`); every other field keeps its own height.
    `{% call dialog_form(...) %}` content goes after the fields (the artifact dialog's type and parameters).
    Hooks: field control #<id>-field-<name>, its error #<id>-field-<name>-error; [data-submit] and [data-cancel]. #}
 {% macro dialog_form(id, fields, submit=none) -%}
 <form class="task-form" id="{{ id }}-form" novalidate>
     <div class="modal__body">
         {% for field in fields %}
-        <div class="field" data-field>
+        <div class="field{% if field.fill %} field--fill{% endif %}" data-field>
             <label class="field__label" for="{{ id }}-field-{{ field.name }}">{{ field.label }}{% if field.required %} <span class="field__required" aria-hidden="true">*</span>{% elif field.hint %} <span class="field__hint">({{ field.hint }})</span>{% endif %}</label>
             {% if field.kind == "textarea" %}
             <textarea class="field__control" id="{{ id }}-field-{{ field.name }}" name="{{ field.name }}" rows="{{ field.rows or 6 }}"
