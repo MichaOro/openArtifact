@@ -3,8 +3,9 @@
 "Get comments" turns the newest comments into a readable transcript (the node output, at most the node's own limits) and
 into ``data.comments`` (``author``, ``kind``, ``body``, ``at``); "Add comment" writes one under the node's name, marked as
 written by a run, with the execution it came from. "Ask the user" writes the same, as a comment of the kind ``question`` (ADR-103): nothing waits,
-the run goes on as wired, and the question stays open on the card until someone answers it. The artifact is never a setting: a node cannot reach
-another card.
+the run goes on as wired, and the question stays open on the card until someone answers it. "Ask yes or no" (ADR-105) only hands the text back here
+(``data.approval_text``): the engine writes the question with what the answer needs to carry on in this pipeline and ends the run at the node (``engine/resume.py``).
+The artifact is never a setting: a node cannot reach another card.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from openartifact.exceptions import ArtifactError
 GET = "Get comments"
 ADD = "Add comment"
 ASK = "Ask the user"
+ASK_YES_NO = "Ask yes or no"
 CUT_MARK = "…[cut]"
 #: The transcript stays under the node's output limit (4 KiB) with room for the cut mark.
 TRANSCRIPT_BYTES = NODE_OUTPUT_LIMIT_BYTES - 96
@@ -30,7 +32,14 @@ class CommentsGateway(Protocol):
 
     async def comments(self, ref: str, newest: int | None = None) -> list[CommentRead]: ...
 
-    async def add(self, ref: str, body: str, author: Any, kind: str = "comment") -> CommentRead: ...
+    async def add(
+        self,
+        ref: str,
+        body: str,
+        author: Any,
+        kind: str = "comment",
+        resume: dict[str, Any] | None = None,
+    ) -> CommentRead: ...
 
 
 def _cut(text: str, limit: int) -> str:
@@ -105,14 +114,22 @@ async def run_artifact(
         return failed("Comments are not available here")
     operation = str(config.get("operation") or GET)
     try:
-        if operation in (ADD, ASK):
-            asking = operation == ASK
+        if operation in (ADD, ASK, ASK_YES_NO):
+            asking = operation in (ASK, ASK_YES_NO)
             what = "question" if asking else "comment"
             text = view.render(str(config.get("text") or "")).strip("\r\n")
             if not text.strip():
                 return failed(f"The {what} is empty")
             if len(text) > BODY_MAX_LENGTH:
                 return failed(f"The {what} is too long (at most {BODY_MAX_LENGTH} characters)")
+            if (
+                operation == ASK_YES_NO
+            ):  # the engine writes it (with the block that lets the answer carry on) and ends the run here
+                return NodeResult(
+                    "pass",
+                    output=f"Question asked as {node_name}: waiting for the answer",
+                    data={"approval_text": text},
+                )
             author = author_factory("run", node_name, view.execution_id)
             if asking:
                 made = await gateway.add(view.task_id, text, author, kind="question")

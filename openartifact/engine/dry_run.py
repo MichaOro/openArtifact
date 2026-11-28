@@ -39,6 +39,8 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
         text = view.render(str(config.get("text") or ""))
         if config.get("operation") == "Ask the user":
             return f"asked the user this question on the artifact: {_short(text)}"
+        if config.get("operation") == "Ask yes or no":
+            return f"asked the user this yes or no question on the artifact (and the run would have ended there): {_short(text)}"
         return f"added this comment to the artifact: {_short(text)}"
     if kind == NodeKind.HTTP:
         method = str(config.get("method") or "GET")

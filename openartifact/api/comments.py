@@ -30,7 +30,9 @@ ANSWER_DESCRIPTION = (
     "a name; all three are required, there is no default). The artifact keeps its own pipeline, stage, action, lane and position. Nothing is "
     "stored when the run cannot start: 409 for a run that is on its way (``already being processed``), ``stopped``, ``parallel_limit`` or "
     "``archived``, 422 for a target that does not fit, 409 ``answered`` for a question that has its answer. Publishes ``comment.created`` and "
-    "``task.questions``."
+    "``task.questions``. A question of the Artifact node's *Ask yes or no* (``approval: true``) is answered with ``decision`` (``approve`` or ``reject``) "
+    "and an optional ``text`` instead: ``pipeline``, ``stage`` and ``action`` must not be sent (422); the new run goes on in the pipeline that asked, after the "
+    "node, with its answer ``true`` or ``false``; 409 ``resume_gone`` when the published pipeline no longer has that node."
 )
 
 
@@ -86,6 +88,7 @@ def build_comments_router(prefix: str, channel: str, tags: list[str | Enum]) -> 
             payload.action,
             author_of(channel, payload.author),
             StartedBy.USER if channel == "user" else StartedBy.API,
+            payload.decision,
         )
 
     @router.patch(

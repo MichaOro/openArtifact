@@ -15,6 +15,7 @@ TEMPLATES = Path(__file__).resolve().parent.parent / "openartifact" / "templates
 #: node kind, ``graph/nodes/*.yaml``, ADR-053/054).
 MANIFEST_WINDOWS = {
     "answer-modal": "answer",  # the window that answers a question to the user (ADR-103)
+    "approval-modal": "approval",  # the window that decides a yes/no question (ADR-105)
     "agent-modal": "agent",  # the window of the agents list
     "credential-modal": "credential",
     "graph-modal": "action",  # the window of the pipeline list and of the action list (form: pipeline or action)

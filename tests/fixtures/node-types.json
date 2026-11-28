@@ -4927,9 +4927,10 @@
     "options": [
      "Get comments",
      "Add comment",
-     "Ask the user"
+     "Ask the user",
+     "Ask yes or no"
     ],
-    "help": "Get comments reads the newest comments of this run's artifact (output: a transcript; data.comments: the list). Add comment writes one under this node's name; Ask the user writes a question the same way, which stays open on the card until someone answers it (the run does not wait, it goes on as wired); no other artifact is ever touched.",
+    "help": "Get comments reads the newest comments of this run's artifact (output: a transcript; data.comments: the list). Add comment writes one under this node's name; Ask the user writes a question the same way, which stays open on the card until someone answers it (the run does not wait, it goes on as wired); Ask yes or no writes a question that is answered with Approve or Reject: the run ENDS at this node, and the answer starts a new run of the same pipeline that goes on after it, with the node's output true or false (data.approved, data.text) and the earlier results that later nodes refer to; no other artifact is ever touched.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -4982,7 +4983,7 @@
     "default": "",
     "stored_in": "config",
     "max_length": 20000,
-    "help": "Add comment and Ask the user: the text (Markdown, line breaks are kept). May hold ${node...}, ${var...} or ${card...}, for example the question an agent worked out: ${node.NAME.data.question}; no secrets.",
+    "help": "Add comment, Ask the user and Ask yes or no: the text (Markdown, line breaks are kept). May hold ${node...}, ${var...} or ${card...}, for example the question an agent worked out: ${node.NAME.data.question}; no secrets.",
     "references": "context",
     "section": "definition",
     "level": "core",

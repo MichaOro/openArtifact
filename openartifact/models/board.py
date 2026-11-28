@@ -226,6 +226,9 @@ class TaskComment(Base):
         execution_id: For ``run``: the execution that wrote it (no foreign key: the history may be pruned).
         kind: ``comment`` (the default), ``question`` (asks the user, ADR-103) or ``answer`` (migration 0074).
         answers_id: For an ``answer``: the id of the question it answers (no foreign key). A question is open while no answer points at it.
+        resume: For a question of the Artifact node's *Ask yes or no* (ADR-105, migration 0075): JSON text with where it was asked and the results of the
+            earlier nodes that later nodes refer to; ``None`` for every other comment. Never shown.
+        decision: For the answer to such a question: ``approved`` or ``rejected``; ``None`` otherwise.
     """
 
     __tablename__ = "task_comments"
@@ -242,6 +245,8 @@ class TaskComment(Base):
     execution_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
     kind: Mapped[str] = mapped_column(String(16), default="comment", server_default="comment")
     answers_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    resume: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    decision: Mapped[str | None] = mapped_column(String(16), nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 

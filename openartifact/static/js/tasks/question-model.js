@@ -20,11 +20,24 @@ export function canReply(comment, { readOnly = false } = {}) {
   return isOpen(comment) && !readOnly;
 }
 
-/** The word a comment of this kind carries as a small tag (null for a normal comment); the caller turns it into text. */
+/** A yes/no question (ADR-105): it is answered with Approve or Reject in a small window, not with a text and a target. */
+export function isApproval(comment) {
+  return isQuestion(comment) && comment.approval === true;
+}
+
+/** The word a comment of this kind carries as a small tag (null for a normal comment); the caller turns it into text. The answer to a yes/no question says
+ * what was decided ("approved", "rejected"). */
 export function tagOf(comment) {
   if (isQuestion(comment)) return comment.answered ? "answered" : "question";
-  if (comment?.kind === ANSWER) return "answer";
+  if (comment?.kind === ANSWER) return comment.decision === "approved" || comment.decision === "rejected" ? comment.decision : "answer";
   return null;
+}
+
+/** The request of the approval window: which button was pressed (`"primary"` is Approve, `"secondary"` is Reject) and the optional note (left out when blank). */
+export function approvalRequest(which, text = "") {
+  const request = { decision: which === "secondary" ? "reject" : "approve" };
+  if (String(text).trim()) request.text = text;
+  return request;
 }
 
 /** What the answer window still needs: the answer text and the pipeline, the stage and the action that go on (the rail's start target,

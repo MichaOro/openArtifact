@@ -25,10 +25,12 @@ export class ManifestDialog extends ActionDialog {
     this.body = this.root.querySelector("[data-manifest-body]");
     this.rail = this.root.querySelector("[data-card-nav]"); // the collapsible navigation of a window that has one (manifest_modal.html `rail=`), else null
     this.onSubmit = null;
+    this.secondary = this.root.querySelector("[data-submit-secondary]"); // a second decision next to the submit button, hidden unless `secondaryLabel` is given
     this.root.querySelector("form").addEventListener("submit", (event) => {
       event.preventDefault();
-      this.run(() => this.#submit());
+      this.run(() => this.#submit("primary"));
     });
+    this.secondary?.addEventListener("click", () => this.run(() => this.#submit("secondary")));
     this.cancelButton.addEventListener("click", () => this.modal.close());
     this.layout = new WindowLayout({
       panel: this.root.querySelector(".modal__panel"),
@@ -64,9 +66,11 @@ export class ManifestDialog extends ActionDialog {
    * @param {Record<string, object>} [options.overrides] what the window decides for a field by key (`{options: [...], help, ...}`)
    * @param {(values: object, key: string) => void} [options.normalize] keeps the values consistent after a change
    * @param {string} [options.submitLabel]
-   * @param {(values: object) => Promise<unknown>} options.onSubmit the request; a refusal is shown in the window
+   * @param {string} [options.secondaryLabel] a second button next to the submit button (a window that decides between two things, ADR-105)
+   * @param {(values: object, which: "primary" | "secondary") => Promise<unknown>} options.onSubmit the request; a refusal is shown in the window; `which` says
+   *   which of the two buttons was pressed
    */
-  async open({ title, values = {}, overrides = {}, normalize = null, submitLabel = null, onSubmit }) {
+  async open({ title, values = {}, overrides = {}, normalize = null, submitLabel = null, secondaryLabel = null, onSubmit }) {
     this.setError("");
     try {
       this.manifest = await this.#load();
@@ -80,6 +84,10 @@ export class ManifestDialog extends ActionDialog {
     this.onSubmit = onSubmit;
     this.titleEl.textContent = title;
     this.root.querySelector("[data-submit-label]").textContent = submitLabel ?? t("common.save");
+    if (this.secondary) {
+      this.secondary.hidden = !secondaryLabel;
+      this.secondary.textContent = secondaryLabel ?? "";
+    }
     this.layout.setWindow(`forms/${this.formName}`, { width: this.manifest.width ?? null });
     this.#draw();
     this.modal.open();
@@ -90,8 +98,8 @@ export class ManifestDialog extends ActionDialog {
     this.formView = new FormView(this.body, { manifest: this.manifest, values: this.values, overrides: this.overrides, normalize: this.normalize ?? undefined });
   }
 
-  async #submit() {
+  async #submit(which = "primary") {
     if (!this.formView.validate()) throw new Error(t("components.manifest_dialog.fix_marked"));
-    await this.onSubmit(this.values);
+    await this.onSubmit(this.values, which);
   }
 }

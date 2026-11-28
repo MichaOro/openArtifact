@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
@@ -31,11 +31,16 @@ class Author:
     execution_id: str | None = None
 
 
+def clean_body(value: str) -> str:
+    """The text as written (line breaks and indentation kept), without the line breaks at its ends."""
+    return value.strip("\r\n").replace("\r\n", "\n")
+
+
 def _body(value: str) -> str:
     """The text as written (line breaks and indentation kept); only an empty one is refused."""
     if not value.strip():
         raise ValueError("A comment cannot be empty")
-    return value.strip("\r\n").replace("\r\n", "\n")
+    return clean_body(value)
 
 
 class CommentWrite(BaseModel):
@@ -63,22 +68,28 @@ class CommentUpdate(BaseModel):
     _check_body = field_validator("body")(_body)
 
 
-class QuestionWrite(BaseModel):
-    """Payload for answering a question (ADR-103): the answer and where the run that carries on starts.
+#: The two decisions on a yes/no question (the request says them, the stored answer says ``approved`` or ``rejected``).
+APPROVE, REJECT = "approve", "reject"
+APPROVED, REJECTED = "approved", "rejected"
 
-    ``pipeline``, ``stage`` and ``action`` are all required and name what runs next (an id or a name, like the other starts); there is no
-    default: the person who answers decides every time.
+
+class QuestionWrite(BaseModel):
+    """Payload for answering a question (ADR-103, ADR-105).
+
+    A **free-text** question (*Ask the user*): the ``text`` and where the run that carries on starts: ``pipeline``, ``stage`` and ``action`` are all
+    required (an id or a name, like the other starts); there is no default, the person who answers decides every time. A **yes/no** question (*Ask
+    yes or no*): ``decision`` (``approve`` or ``reject``) and an optional ``text``; the run goes on in the pipeline that asked, so ``pipeline``, ``stage`` and
+    ``action`` must not be sent. Which of the two applies is told by the question; the service refuses the wrong mix with 422.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    text: str = Field(max_length=BODY_MAX_LENGTH)
-    pipeline: str = Field(min_length=1, max_length=200)
-    stage: str = Field(min_length=1, max_length=200)
-    action: str = Field(min_length=1, max_length=200)
+    text: str = Field(default="", max_length=BODY_MAX_LENGTH)
+    pipeline: str | None = Field(default=None, min_length=1, max_length=200)
+    stage: str | None = Field(default=None, min_length=1, max_length=200)
+    action: str | None = Field(default=None, min_length=1, max_length=200)
+    decision: Literal["approve", "reject"] | None = None
     author: AuthorName | None = None
-
-    _check_text = field_validator("text")(_body)
 
 
 class CommentRead(BaseModel):
@@ -99,5 +110,9 @@ class CommentRead(BaseModel):
     #: For a ``question``: whether an answer exists (it is open until then) and the id of that answer; derived when it is read.
     answered: bool = False
     answer_id: str | None = None
+    #: For a ``question``: it is a yes/no question (ADR-105, answered with a decision, not a text and a target); the block that carries on is never shown.
+    approval: bool = False
+    #: For the ``answer`` to such a question: ``approved`` or ``rejected``.
+    decision: str | None = None
     created_at: UtcDateTime
     updated_at: UtcDateTime

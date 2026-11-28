@@ -15,6 +15,8 @@ import { ProcessingPanel } from "./processing.js";
 import { connectEvents } from "./events.js";
 import { CommentsTab } from "./comments-tab.js";
 import { AnswerWindow } from "./answer-window.js";
+import { ApprovalWindow } from "./approval-window.js";
+import { isApproval } from "./question-model.js";
 import { HistoryTab } from "./history-tab.js";
 import { FormDialog } from "../components/form-dialog.js";
 import { LaneControls, listLanes, reorderLanes } from "./lanes.js";
@@ -108,7 +110,8 @@ const comments = new CommentsTab({
   onChange: () => history.refresh(), // the History tab shows the first words of a comment, read live
   onReply: (question) => {
     if (!question || !artifactDialog.editing) return;
-    answerWindow.open(artifactDialog.editing, question); // an open question: the answer window (ADR-103)
+    // an open question: the answer window (ADR-103), or for a yes/no question the small window with Reject and Approve (ADR-105)
+    (isApproval(question) ? approvalWindow : answerWindow).open(artifactDialog.editing, question);
   },
 });
 
@@ -116,6 +119,12 @@ const comments = new CommentsTab({
 const answerWindow = new AnswerWindow({
   modal: new Modal(document.getElementById("answer-modal")),
   confirm: (options) => deleteDialog.open(options), // the question before the window's layout is reset (the shared confirm dialog)
+});
+
+/** The window that decides a yes/no question (ADR-105): the decision shows up as a comment (the event), the new run as an execution. */
+const approvalWindow = new ApprovalWindow({
+  modal: new Modal(document.getElementById("approval-modal")),
+  confirm: (options) => deleteDialog.open(options),
 });
 
 /** The labels the user defined (ADR-098): kept on the board for the dialog, the rail's field and the open picker follow. */

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime
 
@@ -78,10 +79,13 @@ class CommentService:
         """The comments as the API shows them: a question says whether (and by which comment) it was answered (one query for all)."""
         answers = await answers_of(session, [r.id for r in rows if r.kind == QUESTION])
         reads = [CommentRead.model_validate(r) for r in rows]
-        for read in reads:
+        for read, row in zip(reads, rows, strict=True):
             if read.kind == QUESTION:
                 read.answer_id = answers.get(read.id)
                 read.answered = read.answer_id is not None
+                read.approval = (
+                    row.resume is not None
+                )  # a yes/no question (ADR-105); the block itself is never read out
         return reads
 
     async def add(
@@ -91,9 +95,12 @@ class CommentService:
         author: Author,
         kind: str = COMMENT,
         answers_id: str | None = None,
+        resume: dict[str, object] | None = None,
+        decision: str | None = None,
     ) -> CommentRead:
         """Add a comment to the artifact. ``kind`` is ``comment`` or ``question`` (the Artifact node's *Ask the user*); an ``answer`` only
-        comes through :meth:`answer`, which says which question it answers (ADR-103)."""
+        comes through :meth:`answer`, which says which question it answers (ADR-103). ``resume`` (a ``question`` only) is the block of a yes/no
+        question that lets the answer carry on in the same pipeline (ADR-105); ``decision`` (an ``answer`` only) is ``approved`` or ``rejected``."""
         if kind not in COMMENT_KINDS or (kind == ANSWER and not answers_id):
             raise ArtifactError(422, "kind is comment, question or answer (with its question)")
         async with self._session() as session:
@@ -109,6 +116,8 @@ class CommentService:
                 execution_id=author.execution_id,
                 kind=kind,
                 answers_id=answers_id if kind == ANSWER else None,
+                resume=json.dumps(resume) if resume is not None and kind == QUESTION else None,
+                decision=decision if kind == ANSWER else None,
                 created_at=now,
                 updated_at=now,
             )
@@ -157,6 +166,19 @@ class CommentService:
         self._bus.publish("comment.deleted", {"id": comment_id, "task_id": task_id})
         if opened is not None:
             self._bus.publish("task.questions", opened)
+
+    async def resume_of(self, ref: str, comment_id: str) -> dict[str, object] | None:
+        """The block of a yes/no question that lets the answer carry on (ADR-105); ``None`` for every other comment. Never given to a caller outside the
+        application."""
+        async with self._session() as session:
+            task = await ArtifactService._task(session, ref)
+            row = await session.get(TaskComment, comment_id)
+            if row is None or row.task_id != task.id:
+                raise ArtifactError(404, NOT_FOUND)
+            if row.resume is None:
+                return None
+            data = json.loads(row.resume)
+            return data if isinstance(data, dict) else None
 
     async def question(self, ref: str, comment_id: str) -> CommentRead:
         """The question of this id on this card (404 for another comment, 422 for a comment that is not a question)."""

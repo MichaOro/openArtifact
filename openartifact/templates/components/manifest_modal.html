@@ -5,7 +5,8 @@
    frame is the same for all of them (a body for the form, an error line, Cancel and a submit button).
    `rail`: the entries (web/navigation.py) of a collapsible navigation on the right, the same card navigation as the artifact dialog (nav.html,
    expanded at first, the toggle remembers its state); the window declares the size "rail" for it. Code binds the entries (static/js/components/
-   start-target-rail.js is the module for Pipeline / Stage / Action). #}
+   start-target-rail.js is the module for Pipeline / Stage / Action).
+   A window that decides between two things shows a second button next to the submit button (`secondaryLabel` of manifest-dialog.js). #}
 {% macro manifest_modal(id, title, rail=None) -%}
 {% call modal(id, title, size="rail" if rail else None, reason="a form column and the card navigation on the right, as the artifact dialog" if rail else None) %}
 {% if rail %}<div class="modal__layout modal__layout--rail">{% endif %}
@@ -14,6 +15,8 @@
     <p class="form-error" role="alert" hidden data-form-error></p>
     <footer class="modal__footer">
         <button type="button" class="button button--ghost" data-cancel>{{ t('common.cancel') }}</button>
+        {# a second decision next to the submit button (hidden unless the window asks for it, `secondaryLabel` of manifest-dialog.js) #}
+        <button type="button" class="button" data-submit-secondary hidden></button>
         <button type="submit" class="button button--primary" data-submit>
             <span class="spinner" aria-hidden="true"></span>
             <span data-submit-label>{{ t('common.save') }}</span>

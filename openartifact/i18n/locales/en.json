@@ -1948,5 +1948,11 @@
  "tasks.answer.submit": "Answer and continue",
  "tasks.answer.choose_target": "Choose a pipeline, a stage and an action first.",
  "tasks.answer.pipelines_could_not_be_loaded": "The pipelines could not be loaded.",
- "dialog.answer_question": "Answer a question"
+ "dialog.answer_question": "Answer a question",
+ "dialog.answer_approval": "Approve or reject",
+ "tasks.approval.title": "Decide the question of #{number}",
+ "tasks.approval.approve": "Approve",
+ "tasks.approval.reject": "Reject",
+ "tasks.comments_tab.tag_approved": "Approved",
+ "tasks.comments_tab.tag_rejected": "Rejected"
 }
