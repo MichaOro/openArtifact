@@ -186,8 +186,13 @@ def api(base_url: str) -> Iterator[httpx.Client]:
             assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
         client.put("/api/artifact-fields", json={"fields": []}).raise_for_status()
         client.put(
-            "/api/settings/personal", json={"board_view": "classic", "board_groups_open": "closed"}
-        ).raise_for_status()  # a test may have switched the view (ADR-095)
+            "/api/settings/personal",
+            json={
+                "board_view": "classic",
+                "board_groups_open": "closed",
+                "max_parallel_executions": None,
+            },
+        ).raise_for_status()  # a test may have switched the view (ADR-095) or set the limit (ADR-100)
         _reset_lanes(client)
         _reset_states(client)
         _reset_labels(client)

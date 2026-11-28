@@ -208,6 +208,7 @@ export class ProcessingPanel {
       }
     } catch (error) {
       if (error.code === "stopped") return this.onError(t("stop.start_refused"));
+      if (error.code === "parallel_limit") return this.onError(error.message); // the server's words: the limit, how many run (ADR-100)
       this.onError(error.status === 409 ? t("tasks.processing.artifact_already_being_processed") : error.message || t("tasks.processing.did_not_work"));
     }
   }

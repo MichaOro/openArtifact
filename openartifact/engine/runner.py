@@ -27,6 +27,7 @@ from sqlalchemy import CursorResult, delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact import personal_settings
 from openartifact.activity import recorder as activity
 from openartifact.artifact_fields.service import card_of
 from openartifact.comments.schemas import Author
@@ -91,6 +92,9 @@ SECONDS_PER_MINUTE = 60
 _UNSET: Any = object()
 #: How long ``set_stop`` waits for starts that are on their way (they take milliseconds).
 _START_WAIT_SECONDS = 10.0
+
+#: The ``code`` of the 409 a start gets while the user's limit of parallel executions is reached (ADR-100).
+PARALLEL_LIMIT_CODE = "parallel_limit"
 
 
 def _declared(graph: Mapping[str, Any], kind: NodeKind, key: str) -> list[dict[str, Any]]:
@@ -308,6 +312,8 @@ class RunEngine:
         self._jobs: dict[str, asyncio.Task[None]] = {}
         #: The emergency stop (ADR-076) as this process last saw it: no execution starts while it is on.
         self._stopped = False
+        #: The user's limit of executions at the same time (ADR-100), as this process last saw it; ``None``: no limit of the user.
+        self._parallel_limit: int | None = None
         self.guard_settings = guards or GuardSettings()
         #: The guard monitor of every execution that runs, by execution id (heartbeats, previews).
         self.monitors: dict[str, tuple[str, Monitor]] = {}
@@ -453,6 +459,7 @@ class RunEngine:
             raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
         if task_id in self._starting or task_id in self._jobs:
             raise ArtifactError(409, "The artifact is already being processed")
+        self._check_parallel_limit()
         if len(self._starting) + len(self._jobs) >= self._max_runs:
             raise ArtifactError(
                 429, f"{self._max_runs} runs are active, the limit; try again later"
@@ -472,6 +479,34 @@ class RunEngine:
             )
         finally:
             self._starting.discard(task_id)
+
+    def _check_parallel_limit(self) -> None:
+        """Refuse a start while as many executions run as the user's limit allows (ADR-100).
+
+        Called at the one place every start passes, before the first await, so two starts at limit - 1 cannot both get in: the
+        count is the executions of this process (the starts on their way and the running jobs; dry runs count, a pipeline
+        that calls others is one execution), and the start registers itself right after this check.
+        """
+        limit = self._parallel_limit
+        active = len(self._starting) + len(self._jobs)
+        if limit is not None and active >= limit:
+            raise ArtifactError(
+                409,
+                f"The limit of {limit} parallel executions is reached ({active} are running). "
+                "Try again when one has finished.",
+                PARALLEL_LIMIT_CODE,
+            )
+
+    def set_parallel_limit(self, limit: int | None) -> None:
+        """Remember the user's limit of executions at the same time (``None``: none); a start that is on its way is not touched."""
+        self._parallel_limit = limit
+
+    async def refresh_parallel_limit(self) -> int | None:
+        """Read the user's limit from the personal settings (at startup) and remember it."""
+        async with self._session() as session:
+            value = (await personal_settings.load(session))["max_parallel_executions"]
+        self._parallel_limit = value if isinstance(value, int) else None
+        return self._parallel_limit
 
     async def _start(
         self,

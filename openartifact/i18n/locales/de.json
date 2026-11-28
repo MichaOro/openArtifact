@@ -2592,6 +2592,8 @@
  "forms.personal.fields.board_groups_open.disabled_help": "Nur die gruppierte Board-Ansicht hat Akkordeons.",
  "forms.personal.fields.board_groups_open.options.closed": "Geschlossen",
  "forms.personal.fields.board_groups_open.options.open": "Offen",
+ "forms.personal.fields.max_parallel_executions.label": "Parallele Ausführungen begrenzen",
+ "forms.personal.fields.max_parallel_executions.help": "Einschalten, um höchstens so viele Ausführungen gleichzeitig zuzulassen, für jeden Weg, eine zu starten (Browser, API, MCP, erneutes Ausführen). Ein Start über dem Limit wird abgelehnt, bis eine fertig ist; Probeläufe zählen. Standard: aus.",
  "tasks.board.group_archived": "+{count} archiviert",
  "tasks.board.group_archived_label": "{count} archivierte Karten dieser Karte: Liste öffnen",
  "tasks.board.meta_archived": "{count} archiviert",
