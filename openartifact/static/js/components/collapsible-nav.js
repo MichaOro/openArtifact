@@ -11,13 +11,15 @@ export class CollapsibleNav {
    * @param {string} storageKey key (see storage.js) for persisting the state
    * @param {{expand: string, collapse: string}} labels aria-labels of the toggle
    * @param {(() => void)|null} onChange called after the user flipped the state (a window around the rail refits itself)
+   * @param {"collapsed"|"expanded"} [defaultState] the state while none is remembered (the task dialog: collapsed)
    */
-  constructor(root, toggle, storageKey, labels = { expand: t("components.collapsible_nav.expand"), collapse: t("components.collapsible_nav.collapse") }, onChange = null) {
+  constructor(root, toggle, storageKey, labels = { expand: t("components.collapsible_nav.expand"), collapse: t("components.collapsible_nav.collapse") }, onChange = null, defaultState = "collapsed") {
     this.root = root;
     this.toggle = toggle;
     this.key = storageKey;
     this.labels = labels;
-    this.set(readStorage(this.key) === "expanded" ? "expanded" : "collapsed", false);
+    const saved = readStorage(this.key);
+    this.set(saved === "expanded" || saved === "collapsed" ? saved : defaultState, false);
     toggle.addEventListener("click", () => {
       this.set(this.expanded ? "collapsed" : "expanded");
       onChange?.();

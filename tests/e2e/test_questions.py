@@ -1,9 +1,10 @@
 """Questions to the user in the browser (ADR-103): a pipeline's *Ask the user* node writes a question, the card shows a "waiting for you" chip live,
 the Comments tab shows the question with a reply button, and the answer window (a form manifest) starts EMPTY, sends only when the answer and the
-three pickers are filled, starts a new run there without moving the card, and stays open with the reason when the start is refused."""
+three entries of the rail are filled, starts a new run there without moving the card, and stays open with the reason when the start is refused."""
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import httpx
@@ -11,6 +12,8 @@ from playwright.sync_api import Page, expect
 
 from tests.e2e.helpers import Board, echo_pipeline, slow_flow, start, wait_executions
 from tests.helpers import build_definition, build_pipeline, connect, kind_of, link, node
+
+DASH = "\u2013"  # what an empty rail entry shows
 
 
 def _ask_flow(api: httpx.Client, text: str = "Apply the change?") -> dict[str, Any]:
@@ -43,6 +46,19 @@ def _chip(board: Board, title: str) -> Any:
 
 def _window(page: Page) -> Any:
     return page.locator("#answer-modal")
+
+
+def _rail(window: Any, key: str) -> Any:
+    """One of the three entries (Pipeline, Stage, Action) of the rail on the right of the answer window."""
+    return window.locator(f'[data-card-field="{key}"]')
+
+
+def _choose(window: Any, key: str, name: str) -> None:
+    """Open the entry's list and take the option with this name (the same popover list as the artifact dialog's rail)."""
+    _rail(window, key).click()
+    window.locator(".popover:not([hidden]) [role=option]").filter(
+        has_text=re.compile(f"^{re.escape(name)}$")
+    ).click()
 
 
 def _open_reply(board: Board) -> tuple[Any, Any]:
@@ -90,22 +106,28 @@ def test_the_answer_window_starts_empty_and_sends_only_when_everything_is_filled
     )  # it is there before the answer, so its going means something
     dialog, window = _open_reply(board)
     expect(window.locator("[data-markdown-view]")).to_contain_text("Apply the change?")
-    pickers = {
-        key: window.locator(f'select[data-field-key="{key}"]')
-        for key in ("pipeline", "stage", "action")
-    }
-    for picker in pickers.values():
-        expect(picker).to_have_value("")  # nothing is preselected, not even where the card stands
+    for key in ("pipeline", "stage", "action"):
+        expect(_rail(window, key).locator(f"[data-{key}-value]")).to_have_text(
+            DASH
+        )  # nothing is preselected, not even where the card stands
+    expect(window.locator(".card-nav")).to_have_attribute("data-state", "expanded")
+    expect(window.locator("select[data-field-key]")).to_have_count(
+        0
+    )  # no longer three selects in the form
     send = window.locator("[data-submit]")
     expect(send).to_be_disabled()
     expect(send).to_contain_text("Answer and continue")
     window.locator('textarea[data-field-key="text"]').fill("Yes, apply it.")
     expect(send).to_be_disabled()
-    pickers["pipeline"].select_option(label=carry["name"])
-    expect(pickers["stage"].locator("option")).to_have_count(2)  # "Choose …" and the stage
-    pickers["stage"].select_option(label="Echo stage")
+    _choose(window, "pipeline", carry["name"])
+    expect(_rail(window, "pipeline").locator("[data-pipeline-value]")).to_have_text(carry["name"])
+    expect(_rail(window, "stage").locator("[data-stage-value]")).to_have_text(
+        DASH
+    )  # the stage is the person's to choose
+    _choose(window, "stage", "Echo stage")
     expect(send).to_be_disabled()
-    pickers["action"].select_option(index=1)
+    _rail(window, "action").click()
+    window.locator(".popover:not([hidden]) [role=option]").first.click()
     expect(send).to_be_enabled()
     send.click()
     expect(window).to_be_hidden()
@@ -134,13 +156,17 @@ def test_a_refused_start_keeps_the_window_open_with_the_reason_and_stores_nothin
     start(api, task, ask)
     wait_executions(api, task, ["done"])
     _, window = _open_reply(board.open())
-    hold = slow_flow(api)
+    window.locator('textarea[data-field-key="text"]').fill("Yes, apply it.")
+    _choose(window, "pipeline", carry["name"])
+    _choose(window, "stage", "Echo stage")
+    _rail(window, "action").click()
+    window.locator(".popover:not([hidden]) [role=option]").first.click()
+    expect(window.locator("[data-submit]")).to_be_enabled()
+    hold = slow_flow(
+        api
+    )  # the window is filled in first: the run that holds the card must still be going when the answer is sent
     start(api, task, hold)  # the card is being processed now: a start there is refused
     wait_executions(api, task, ["running", "done"])
-    window.locator('textarea[data-field-key="text"]').fill("Yes, apply it.")
-    window.locator('select[data-field-key="pipeline"]').select_option(label=carry["name"])
-    window.locator('select[data-field-key="stage"]').select_option(label="Echo stage")
-    window.locator('select[data-field-key="action"]').select_option(index=1)
     window.locator("[data-submit]").click()
     expect(window.locator("[data-form-error]")).to_contain_text("already being processed")
     expect(window).to_be_visible()  # the window stays, with what was typed
@@ -148,3 +174,35 @@ def test_a_refused_start_keeps_the_window_open_with_the_reason_and_stores_nothin
     kinds = [c["kind"] for c in api.get(f"/api/tasks/{task['id']}/comments").json()]
     assert kinds == ["question"], "nothing was stored"
     assert _question(api, task)["answered"] is False
+
+
+def test_the_rail_of_the_answer_window_collapses_and_opens_again_and_changing_the_pipeline_clears_the_levels_below(
+    board: Board, api: httpx.Client
+) -> None:
+    task = board.create("Item")
+    ask = _ask_flow(api)
+    carry = echo_pipeline(api)
+    build_pipeline(api, stages=1, name="Other flow", stage_name="Other stage")
+    start(api, task, ask)
+    wait_executions(api, task, ["done"])
+    _, window = _open_reply(board.open())
+    rail = window.locator(".card-nav")
+    toggle = rail.locator("[data-card-nav-toggle]")
+    expect(rail).to_have_attribute("data-state", "expanded")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    toggle.click()
+    expect(rail).to_have_attribute("data-state", "collapsed")  # like the artifact dialog's rail
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    toggle.click()
+    expect(rail).to_have_attribute("data-state", "expanded")
+    _choose(window, "pipeline", carry["name"])
+    _choose(window, "stage", "Echo stage")
+    _rail(window, "action").click()
+    window.locator(".popover:not([hidden]) [role=option]").first.click()
+    expect(_rail(window, "action").locator("[data-action-value]")).not_to_have_text(DASH)
+    _choose(window, "pipeline", "Other flow")
+    for key in ("stage", "action"):
+        expect(_rail(window, key).locator(f"[data-{key}-value]")).to_have_text(
+            DASH
+        )  # a new pipeline clears the levels below
+    expect(window.locator("[data-submit]")).to_be_disabled()

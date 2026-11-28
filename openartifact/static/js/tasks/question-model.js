@@ -27,8 +27,8 @@ export function tagOf(comment) {
   return null;
 }
 
-/** What the answer window still needs: the answer text and the pipeline, the stage and the action that go on, none of which is ever filled
- * in for the person (no default, no suggestion). `missing` names them in the order of the window; `canSend` is true when nothing is missing. */
+/** What the answer window still needs: the answer text and the pipeline, the stage and the action that go on (the rail's start target,
+ * components/start-target-model.js), none of which is ever filled in for the person (no default, no suggestion). `missing` names them in the order of the window; `canSend` is true when nothing is missing. */
 export function answerPlan({ text = "", pipeline = "", stage = "", action = "" } = {}) {
   const missing = [];
   if (!String(text).trim()) missing.push("text");
@@ -36,25 +36,6 @@ export function answerPlan({ text = "", pipeline = "", stage = "", action = "" }
   if (!stage) missing.push("stage");
   if (!action) missing.push("action");
   return { missing, canSend: missing.length === 0 };
-}
-
-/** The choices of the three pickers for what is chosen so far: every pipeline; the stages of the chosen pipeline; the actions of the chosen
- * stage. A level whose parent is not chosen has no choices. `pipelines` are `{id, name}`, `chain` (the stages of the chosen pipeline) `{id, name, actions: [{id, name}]}`. */
-export function choices({ pipelines = [], chain = [], pipeline = "", stage = "" } = {}) {
-  const pick = (items) => items.map((item) => ({ value: item.id, label: item.name }));
-  return {
-    pipeline: pick(pipelines),
-    stage: pipeline ? pick(chain) : [],
-    action: stage ? pick(chain.find((s) => s.id === stage)?.actions ?? []) : [],
-  };
-}
-
-/** The values after one picker changed: a new pipeline clears the stage and the action, a new stage clears the action. */
-export function afterChange(values, key) {
-  const next = { ...values };
-  if (key === "pipeline") Object.assign(next, { stage: "", action: "" });
-  if (key === "stage") next.action = "";
-  return next;
 }
 
 /** The comments after `comment` arrived (a new one, or a changed one): when it is an answer, the question it answers is answered now (the event of the

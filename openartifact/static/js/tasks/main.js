@@ -223,7 +223,7 @@ function confirmDelete(task) {
 new CardDragController({ board, onDrop: (task, placement) => moveTaskTo(task, placement) });
 
 // Right-hand navigation of the task dialog (Lane, Parent, Delete): collapsed by default.
-const cardNavRoot = document.querySelector("[data-card-nav]");
+const cardNavRoot = document.getElementById("card-nav"); // not [data-card-nav]: the window that answers a question has a rail too
 const cardNav = new CollapsibleNav(cardNavRoot, cardNavRoot.querySelector("[data-card-nav-toggle]"), KEYS.cardNav, {
   expand: t("create_task.expand_artifact_details"),
   collapse: t("tasks.main.collapse_artifact_details"),
