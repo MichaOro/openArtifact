@@ -30,6 +30,7 @@ should use `/api/v1` and MCP. Open without a token: `/health`, `/login`, `/logou
 | `422` | a field or parameter is invalid (the answer names it) |
 | `404` / `409` | unknown object / the state forbids it (for example an artifact that is being processed) |
 | `429` | more active runs than `OPENARTIFACT_MAX_CONCURRENT_RUNS` (only starting a run) |
+| `409` with `code: parallel_limit` | as many executions run as the personal setting `max_parallel_executions` allows ([ADR-100](../architecture/adr/100-limit-of-parallel-executions.md)); every way of starting one, dry runs count |
 | `503` | more open event streams than `OPENARTIFACT_MAX_SSE_SUBSCRIBERS` (only `/api/events`) |
 
 Errors are JSON `{"detail": "..."}`. The columns "Errors" below list the statuses specific to a route in

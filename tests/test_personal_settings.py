@@ -27,6 +27,7 @@ OFF = {
     "show_stop_switch": False,
     "board_view": "classic",
     "board_groups_open": "closed",
+    "max_parallel_executions": None,
     **STORAGE,
 }  # every setting at its default
 
@@ -38,13 +39,17 @@ def test_the_models_and_the_manifest_declare_the_same_settings() -> None:
     # the one place that declares a default is the manifest: the model takes it from there
     for name, default in manifest.items():
         assert PersonalSettingsRead.model_fields[name].default == default, name
-    assert manifest == {
-        "mark_resolved_references": False,
-        "show_stop_switch": False,
-        "board_view": "classic",
-        "board_groups_open": "closed",
-        **STORAGE,
-    }  # ADR-076 added the second, ADR-095 the board view, ADR-084 the seven of Data storage
+    assert (
+        manifest
+        == {
+            "mark_resolved_references": False,
+            "show_stop_switch": False,
+            "board_view": "classic",
+            "board_groups_open": "closed",
+            "max_parallel_executions": None,
+            **STORAGE,
+        }
+    )  # ADR-076 added the second, ADR-095 the board view, ADR-100 the limit, ADR-084 the seven of Data storage
     field = FORMS["personal"].sections[0].fields[0]
     assert (field.key, field.widget) == ("mark_resolved_references", "switch")
 

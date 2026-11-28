@@ -116,6 +116,10 @@ it. It is a personal setting (*Settings > Personal > Show the emergency stop*, o
 needs the setting, switching it **off** never does. To stop in the middle of the night from outside: `curl -X PUT -H "Authorization: Bearer
 $TOKEN" -H "Content-Type: application/json" -d '{"active": true}' http://127.0.0.1:2909/api/v1/settings/stop`.
 
+## Limiting parallel executions
+
+Executions run side by side. Two limits apply: the operator's `OPENARTIFACT_MAX_CONCURRENT_RUNS` (default 8; a start above it answers `429`), and the **personal limit** (*Settings > Personal > General > Limit parallel executions*, off by default, 1 to 999; `PUT /api/v1/settings/personal` with `max_parallel_executions`, `null` switches it off). While as many executions run as the personal limit says, every start (browser, API, MCP, rerun) is refused with `409` and the code `parallel_limit` until one has finished; dry runs count, a pipeline that calls other pipelines is one execution, nothing is queued ([ADR-100](../architecture/adr/100-limit-of-parallel-executions.md)). The limit is for the whole instance and is read again when the container starts.
+
 ## Health, logs and log levels
 
 `GET /health` is open (no token, no `Host` check) and answers `200` while the process serves requests;

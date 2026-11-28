@@ -135,6 +135,9 @@ def _create_app(settings: Settings) -> FastAPI:
 
         try:
             await app.state.engine.recover()  # no run survives a restart as "running"
+            await (
+                app.state.engine.refresh_parallel_limit()
+            )  # the user's limit of parallel executions (ADR-100)
         except OperationalError:
             logger.warning("Run recovery skipped: the database is not migrated yet")
 
