@@ -289,3 +289,41 @@ def test_scroll_areas_have_a_transparent_track(board: Board) -> None:
     )
     assert colour.endswith("rgba(0, 0, 0, 0)")
     assert not colour.startswith("auto")
+
+
+def test_the_way_back_stands_directly_left_of_the_close_button(board: Board) -> None:
+    """The header of a dialog is one row at its right edge: the way back and the close button are a pair (components/header-tools.js)."""
+    board.open()
+    dialog = _open_settings(board)
+    dialog.get_by_role("button", name="Add rule").click()
+    back = dialog.locator("[data-modal-back]")
+    close = dialog.locator(".modal__header [data-modal-close]")
+    expect(back).to_be_visible()
+    b, c = back.bounding_box(), close.bounding_box()
+    assert b is not None and c is not None
+    assert abs((b["y"] + b["height"] / 2) - (c["y"] + c["height"] / 2)) < 4, "one row"
+    assert 0 <= c["x"] - (b["x"] + b["width"]) <= 16, "directly beside the close button"
+    panel = dialog.locator(".modal__panel").bounding_box()
+    assert panel is not None
+    assert c["x"] + c["width"] > panel["x"] + panel["width"] - 40, "the pair sits at the right end"
+
+
+def test_a_rule_opens_in_a_window_sized_by_its_sections_not_by_the_cap(board: Board) -> None:
+    """The Format sections stand one under the other, so the editor needs about one section's width, not the 64rem cap of
+    'wide' (a wrapping row asks for the sum of its items as its natural width): 1024 px before, about 500 px now."""
+    board.page.set_viewport_size({"width": 1500, "height": 1000})
+    board.open()
+    dialog = _open_settings(board)
+    dialog.get_by_role("button", name="Add rule").click()
+    _settle(board.page)
+    panel = dialog.locator(".modal__panel").bounding_box()
+    assert panel is not None
+    assert panel["width"] < 700, panel
+    assert board.page.evaluate(
+        "(() => { const m = document.querySelector('#card-rules-modal'); return m.scrollWidth <= m.clientWidth; })()"
+    )
+    dialog.get_by_role("button", name="Done", exact=True).click()
+    _settle(board.page)
+    listed = dialog.locator(".modal__panel").bounding_box()
+    assert listed is not None
+    assert listed["width"] < 700, "the intro of the list wraps at a readable measure, not the width"

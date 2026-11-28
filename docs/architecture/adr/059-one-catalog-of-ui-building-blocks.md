@@ -143,3 +143,11 @@ as `Checkbox` `size: "md"`, used by every form row), never a selector at the pla
 addendum: the *Required* box of a field was enlarged by a rule of the field rows while *Show on card* used the base size, so the same
 checkbox showed two sizes). A change that restyles a shared control at its place of use is sent back; the fix is a size or variant of the
 component.
+
+## 9. Addendum 2026-11-28: the header of a window is one row, and a wrapping row does not set the width of a window
+
+*The case:* in the rule editor of the lane settings the way back (*‹ Rules*) stood in the middle of the header, and the window took the whole `wide` cap (64 rem, 1024 px) for a form that is 417 px wide.
+
+- **One row at the right edge.** The header of every `modal` ends in one row (`modal__tools`): the number, the origin button, **a way back**, the close button. The macro always draws the row; code adds a way back only through `addBackButton` of `components/header-tools.js` (`back` has its place in `HEADER_ORDER`, directly left of the close button), never by inserting beside the close button. The lane settings and the retention rules use it.
+- **A wrapping row asks for the sum of its items.** A window is sized by its content, and the natural width of a `flex-wrap` row is the sum of its items even when they wrap one under the other. A part that stands in a column (the Format sections of a rule) is a column (`.rs-rule__params:has(> .rs-rule__param--format)`), and prose in a list (the introduction of the rules) wraps at a readable measure (34 rem). The rule editor is now about 490 px wide and the list about 590 px, both far below the cap.
+- **List and editor are two sizes.** The window follows each view, as it already follows each tab of the board settings; it does not hold one size across them (that would make the editor as wide as the list).
