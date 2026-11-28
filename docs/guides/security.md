@@ -119,8 +119,9 @@ model run a statement *you* wrote with the values *it* chooses: offer it only fo
 **What an Agent node sends.** Everything a node maps into an agent's input goes to the provider and is stored in
 the step ("Request"). The provider's key is masked in results and logs and is never in a snapshot; other sensitive
 text (a value in a variable, a card parameter, an earlier node's output) is **not** recognised. Secrets cannot be
-mapped into an input. An answer is text from outside, like every node output. There is no budget: a node sends up
-to five requests. See [Agents and LLM providers](agents.md).
+mapped into an input. An answer is text from outside, like every node output. A node's requests are bounded by its *Max rounds*
+(`max_iterations`, default 100, at most 500) and its total time limit (default 900 s, at most 1800 s); an optional token
+budget ends it earlier. There is no cost budget for the whole instance. See [Agents and LLM providers](agents.md).
 
 ### 4. Credential store
 

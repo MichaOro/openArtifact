@@ -36,9 +36,12 @@ services:
       - openartifact-data:/data
     env_file: .env
     restart: unless-stopped
+    # A small init as PID 1: it reaps every process that ends inside the container and hands SIGTERM on (SA-13).
+    init: true
     read_only: true
     tmpfs:
-      - /tmp
+      # sized: what is written to a tmpfs counts against mem_limit, and an unsized one may take half the host's memory
+      - /tmp:size=256m,mode=1777,noexec,nosuid,nodev
     cap_drop:
       - ALL
     security_opt:

@@ -109,8 +109,88 @@ def test_a_host_outside_the_allowed_list_is_refused_everywhere(
     assert client.get("/health", headers={"Host": "127.0.0.1"}).status_code == 200
 
 
-def test_without_an_allowed_hosts_list_every_host_is_accepted(client: TestClient) -> None:
-    assert client.get("/api/tasks", headers={"Host": "anything.example"}).status_code == 200
+def test_with_a_token_and_without_a_list_every_host_is_accepted(make_client: Any) -> None:
+    client = make_client(
+        allowed_hosts=""
+    )  # the token protects; the start warns that the list is empty
+    headers = {"Host": "anything.example", "Authorization": f"Bearer {TOKEN}"}
+    assert client.get("/api/tasks", headers=headers).status_code == 200
+
+
+# The attack SA-04 reproduced: a page of another site rebinds its own name to 127.0.0.1, so the browser sends that name as
+# Host and as Origin (both match, Sec-Fetch-Site is same-origin); without a token only the Host check can refuse it.
+REBOUND = {
+    "Host": "evil.test:2909",
+    "Origin": "http://evil.test:2909",
+    "Sec-Fetch-Site": "same-origin",
+}
+
+
+@pytest.fixture
+def open_client(migrated_settings: Any) -> Generator[TestClient, None, None]:
+    settings = migrated_settings.model_copy(update={"allowed_hosts": "", "api_token": ""})
+    with TestClient(_create_app(settings), base_url="http://localhost:2909") as client:
+        yield client
+
+
+def test_open_mode_refuses_a_rebound_page_for_reading_and_writing(open_client: TestClient) -> None:
+    for method, path, body in (
+        ("GET", "/api/tasks", None),
+        ("GET", "/api/secrets", None),
+        ("GET", "/api/settings/run-limits", None),
+        ("POST", "/api/tasks", {"title": "planted"}),
+        ("POST", "/api/actions", {"name": "planted"}),
+    ):
+        response = open_client.request(method, path, headers=REBOUND, json=body)
+        assert (response.status_code, response.text) == (400, "Invalid host header"), (method, path)
+    assert open_client.get("/api/tasks").json() == []  # nothing was planted
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "localhost",
+        "localhost:2909",
+        "LOCALHOST:80",
+        "localhost.",
+        "127.0.0.1",
+        "127.0.0.1:2909",
+        "[::1]",
+        "[::1]:2909",
+    ],
+)
+def test_open_mode_answers_to_the_loopback_names_with_any_port(
+    open_client: TestClient, host: str
+) -> None:
+    assert open_client.get("/api/tasks", headers={"Host": host}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "evil.test",
+        "localhost.evil.test",
+        "127.0.0.1.nip.io",
+        "127.1",
+        "0.0.0.0",
+        "[::ffff:127.0.0.1]",
+        "",
+        "testserver",
+    ],
+)
+def test_open_mode_refuses_every_other_host(open_client: TestClient, host: str) -> None:
+    assert open_client.get("/api/tasks", headers={"Host": host}).status_code == 400
+
+
+def test_open_mode_with_a_list_answers_to_the_list_only(migrated_settings: Any) -> None:
+    settings = migrated_settings.model_copy(update={"allowed_hosts": "board.lan", "api_token": ""})
+    with TestClient(_create_app(settings), base_url="http://board.lan") as client:
+        assert client.get("/api/tasks").status_code == 200
+        assert client.get("/api/tasks", headers={"Host": "localhost"}).status_code == 400
+
+
+def test_the_health_check_answers_under_any_host_in_open_mode(open_client: TestClient) -> None:
+    assert open_client.get("/health", headers={"Host": "evil.test"}).status_code == 200
 
 
 # ── security headers ──────────────────────────────────────────────────────────

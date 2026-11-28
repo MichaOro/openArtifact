@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
 
 from openartifact.app import _create_app
 from tests.helpers import bare_settings
@@ -394,10 +395,23 @@ def test_a_state_changing_operation_declares_the_guards_of_the_middlewares(
 def test_errors_have_the_shape_the_application_answers_with(schema: dict[str, Any]) -> None:
     for method, path, op in _operations(schema):
         for code, response in op["responses"].items():
-            if code in ("401", "403", "404", "409", "415", "422", "429", "503"):
+            if code in ("401", "403", "404", "409", "415", "429", "503"):
                 ref = response["content"]["application/json"]["schema"]["$ref"]
                 assert ref.endswith("/ErrorDetail"), (method, path, code)
+            if code == "422":  # a sentence from a service or the list of the schema check (SA-09)
+                ref = response["content"]["application/json"]["schema"]["$ref"]
+                assert ref.endswith("/ValidationErrorDetail"), (method, path, code)
     assert "HTTPValidationError" not in schema["components"]["schemas"]
+
+
+def test_both_shapes_of_a_422_match_the_declared_model(client: TestClient) -> None:
+    from openartifact.api.contract import ValidationErrorDetail
+
+    by_schema = client.post("/api/tasks", json={"bogus": 1})
+    by_service = client.get("/api/credentials", params={"category": "nope"})
+    assert (by_schema.status_code, by_service.status_code) == (422, 422)
+    assert isinstance(ValidationErrorDetail.model_validate(by_schema.json()).detail, list)
+    assert isinstance(ValidationErrorDetail.model_validate(by_service.json()).detail, str)
 
 
 def test_no_html_page_is_in_the_schema(schema: dict[str, Any]) -> None:

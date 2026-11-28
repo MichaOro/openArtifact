@@ -31,6 +31,7 @@ from openartifact.engine.context import ContextError, RunView
 from openartifact.engine.http_runner import (
     AddressRefusedError,
     ConnectFailedError,
+    dot_segments_added,
     guarded_exchange,
     parse_headers,
 )
@@ -135,6 +136,10 @@ def build_http_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
             url = _fill(
                 view.render(url_template, secrets=secrets, percent_encode=True), values, encode=True
             )
+            if dot_segments_added(
+                url_template, url
+            ):  # N-05: a value of the model may not climb out of the author's path
+                return "Error: a parameter in the path of the URL may not be '.' or '..'"
             headers = {
                 name: _fill(view.render(value, secrets=secrets), values)
                 for name, value in header_templates.items()

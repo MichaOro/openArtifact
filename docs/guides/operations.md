@@ -79,7 +79,9 @@ The token and the secret key are different secrets with different consequences. 
 3. Every browser session ends (the cookie signature covers the token) and must sign in again; update every
    script, agent and MCP client that sends the old token.
 
-There is one token and no per-session revocation: the old token stops working at step 2, immediately.
+The old environment token stops working at step 2, immediately. **Managed tokens are not touched by this:** a token made
+under *Credentials* (`oa_…`, ADR-051) is checked against its own stored hash and survives a new environment token and a new
+secret key. After a leak, also revoke the managed tokens under *Credentials* (or `POST /api/credentials/{name}/revoke`).
 
 **Do not rotate `OPENARTIFACT_SECRET_KEY` once credentials are stored.** The credential store encrypts
 with a key derived from it. A different secret key signs every browser out *and makes every stored

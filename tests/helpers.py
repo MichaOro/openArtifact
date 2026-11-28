@@ -28,7 +28,9 @@ def alembic_config() -> Config:
 
 
 def bare_settings(**changes: Any) -> Settings:
-    """Settings from the arguments alone: no ``.env`` file is read."""
+    """Settings from the arguments alone: no ``.env`` file is read. Open mode answers to loopback names only (SA-04); the
+    host name of Starlette's test client is allowed here unless the test names a list of its own."""
+    changes.setdefault("allowed_hosts", "testserver")
     return Settings(_env_file=None, **changes)  # type: ignore[call-arg]
 
 

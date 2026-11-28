@@ -85,6 +85,8 @@ def settings(tmp_path: Path) -> Settings:
         database_filename="test.db",
         code_nodes_enabled=True,  # off by default (ADR-075): the tests that run Execute Command nodes switch it on here
         code_nodes_without_token=True,  # open mode runs no Execute Command nodes otherwise
+        # the host name of Starlette's test client: open mode answers to loopback names only unless a list says more (SA-04)
+        allowed_hosts="testserver",
         _env_file=None,
     )
 

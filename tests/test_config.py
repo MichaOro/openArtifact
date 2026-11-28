@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from openartifact.config import Settings
 from tests.helpers import bare_settings
 
 
@@ -70,8 +71,10 @@ def test_settings_invalid_env_value() -> None:
 
 
 def test_the_security_and_limit_defaults_are_the_safe_ones() -> None:
-    s = bare_settings()
+    s = Settings(_env_file=None)  # type: ignore[call-arg]  # the real defaults, not the test helper's host
     assert s.api_token == "" and s.allowed_hosts == "" and s.cookie_secure == "auto"
+    # open mode without a list answers to the loopback names only (SA-04)
+    assert s.effective_host_list == ["localhost", "127.0.0.1", "[::1]"]
     assert s.csp_script_unsafe_inline is False  # inline scripts are an opt-out only
     assert (s.max_request_bytes, s.max_concurrent_runs, s.max_sse_subscribers) == (1048576, 8, 50)
 
@@ -90,7 +93,33 @@ def test_the_security_settings_come_from_the_environment(monkeypatch: pytest.Mon
 def test_the_allowed_hosts_are_trimmed_lower_case_patterns() -> None:
     s = bare_settings(allowed_hosts=" Example.COM, *.Example.org ,,")
     assert s.allowed_host_list == ["example.com", "*.example.org"]
-    assert bare_settings().allowed_host_list == []
+    assert s.effective_host_list == ["example.com", "*.example.org"]
+    assert bare_settings(allowed_hosts="").allowed_host_list == []
+
+
+def test_with_a_token_and_no_list_every_host_is_accepted_and_the_start_warns() -> None:
+    s = bare_settings(
+        allowed_hosts="", api_token="0123456789abcdef" * 2, secret_key="fedcba9876543210" * 2
+    )
+    assert s.effective_host_list == []
+    assert s.security_warnings() == [
+        "OPENARTIFACT_ALLOWED_HOSTS is empty: every Host header is accepted; name the host names the application is "
+        "reached by"
+    ]
+
+
+def test_a_token_or_key_of_few_different_characters_is_reported_as_weak() -> None:
+    weak = bare_settings(
+        allowed_hosts="x.example", api_token="ab" * 16, secret_key="0123456789abcdef" * 2
+    )
+    assert [w.split(" ")[0] for w in weak.security_warnings()] == ["OPENARTIFACT_API_TOKEN"]
+    weak_key = bare_settings(
+        allowed_hosts="x.example", api_token="0123456789abcdef" * 2, secret_key="k" * 40
+    )
+    assert [w.split(" ")[0] for w in weak_key.security_warnings()] == ["OPENARTIFACT_SECRET_KEY"]
+    assert (
+        bare_settings(allowed_hosts="x.example", secret_key="k" * 40).security_warnings() == []
+    )  # no token: no key in use
 
 
 @pytest.mark.parametrize(

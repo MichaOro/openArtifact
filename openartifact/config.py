@@ -16,6 +16,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 DEFAULT_SECRET_KEY = "change-me-in-production"
 MIN_TOKEN_LENGTH = 32
 MIN_SECRET_KEY_LENGTH = 32
+#: Distinct characters below which a token or secret key is reported as weak at start (``openssl rand -hex 32`` has 14 or more).
+MIN_DISTINCT_CHARACTERS = 8
+#: The host names open mode answers to when no ``allowed_hosts`` are set: a page of another site that rebinds its own name to
+#: this machine sends its own name as ``Host`` and is refused (DNS rebinding, SA-04).
+LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 
 
 class Settings(BaseSettings):
@@ -56,7 +61,8 @@ class Settings(BaseSettings):
     #: integration API (``/api/v1``) and the MCP server (``/mcp``) refuse everything (401).
     api_token: str = ""
     #: Host names the application answers to, comma separated (``example.com, *.example.org``); a
-    #: ``Host`` header outside the list is refused (protects against DNS rebinding). Empty: no check.
+    #: ``Host`` header outside the list is refused (protects against DNS rebinding). Empty: with a token every host is accepted
+    #: (the token protects); without a token (open mode) only ``localhost``, ``127.0.0.1`` and ``[::1]``.
     allowed_hosts: str = ""
     #: Whether the session cookie is ``Secure`` (and named ``__Host-oa_session``): ``auto`` follows the
     #: request scheme, ``true`` is right behind a TLS-terminating proxy.
@@ -164,6 +170,34 @@ class Settings(BaseSettings):
     def allowed_host_list(self) -> list[str]:
         """The ``allowed_hosts`` setting as a list of lower-case patterns."""
         return [h.strip().lower() for h in self.allowed_hosts.split(",") if h.strip()]
+
+    @property
+    def effective_host_list(self) -> list[str]:
+        """The host names the Host check accepts: the configured list; without one, every host while a token protects the
+        application, and only the loopback names in open mode (SA-04: nothing but the token or the Host check stops a page that
+        rebinds its own name to this machine)."""
+        if self.allowed_host_list:
+            return self.allowed_host_list
+        return [] if self.api_token else list(LOOPBACK_HOSTS)
+
+    def security_warnings(self) -> list[str]:
+        """What is allowed but weak: said at start, never refused (a refusal would end running deployments)."""
+        warnings: list[str] = []
+        for name, value in (
+            ("OPENARTIFACT_API_TOKEN", self.api_token),
+            ("OPENARTIFACT_SECRET_KEY", self.secret_key if self.api_token else ""),
+        ):
+            if value and len(set(value)) < MIN_DISTINCT_CHARACTERS:
+                warnings.append(
+                    f"{name} has fewer than {MIN_DISTINCT_CHARACTERS} different characters: make a random one "
+                    "(openssl rand -hex 32)"
+                )
+        if self.api_token and not self.allowed_host_list:
+            warnings.append(
+                "OPENARTIFACT_ALLOWED_HOSTS is empty: every Host header is accepted; name the host names the application "
+                "is reached by"
+            )
+        return warnings
 
     @property
     def oidc_enabled(self) -> bool:

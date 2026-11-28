@@ -32,7 +32,13 @@ from openartifact.api.executions import router as executions_router
 from openartifact.api.forms import router as forms_router
 from openartifact.api.graphs import actions_router, node_types_router, pipelines_router
 from openartifact.api.guards import build_guards_router
-from openartifact.api.hardening import BodyLimit, CrossSiteGuard, HostCheck, SecurityHeaders
+from openartifact.api.hardening import (
+    BodyLimit,
+    CrossSiteGuard,
+    HeaderPolicy,
+    HostCheck,
+    SecurityHeaders,
+)
 from openartifact.api.labels import build_labels_router
 from openartifact.api.lanes import router as lanes_router
 from openartifact.api.mcp import build_mcp
@@ -122,6 +128,8 @@ def _create_app(settings: Settings) -> FastAPI:
                     "can reach port %d can run code as the application's user",
                     settings.port,
                 )
+        for warning in settings.security_warnings():
+            logger.warning(warning)
 
         # ── Database initialization ──────────────────────────
         try:
@@ -270,7 +278,7 @@ def _create_app(settings: Settings) -> FastAPI:
     app.add_middleware(AccessGate, settings=settings)
     app.add_middleware(CrossSiteGuard)
     app.add_middleware(BodyLimit, limit=settings.max_request_bytes)
-    app.add_middleware(HostCheck, allowed=settings.allowed_host_list)
+    app.add_middleware(HostCheck, allowed=settings.effective_host_list)
     app.add_middleware(SecurityHeaders, settings=settings)
     # The MCP server (Streamable HTTP, stateless) answers at /mcp; it is open only with the API token.
     # host="0.0.0.0" switches the SDK's own DNS-rebinding check off: the bearer token (TokenProtected)
@@ -319,13 +327,20 @@ def _create_app(settings: Settings) -> FastAPI:
         logger.error("Configuration error: %s", exc)
         return JSONResponse(status_code=503, content={"detail": str(exc)})
 
+    headers_policy = HeaderPolicy(settings)
+
     @app.exception_handler(Exception)
     async def _handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
         # The server logs the traceback itself (the exception is raised on after this handler);
         # this line says which request it was, in the application's format.
         logger.error("Unexpected %s on %s %s", type(exc).__name__, request.method, request.url.path)
         message = f"Error: {exc}" if settings.debug else "Internal server error"
-        return JSONResponse(status_code=500, content={"detail": message})
+        # Starlette sends this answer from its outermost middleware, outside SecurityHeaders: the headers are set here (SA-08)
+        headers = {
+            k.decode(): v.decode()
+            for k, v in headers_policy.headers(request.url.path, request.url.scheme)
+        }
+        return JSONResponse(status_code=500, content={"detail": message}, headers=headers)
 
     # ── Register routes ────────────────────────────────────────────
     app.include_router(public_api_router)
