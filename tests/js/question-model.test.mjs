@@ -30,21 +30,6 @@ test("the answer window sends only when the answer and all three pickers are fil
   assert.equal(m.answerPlan({ text: "yes", pipeline: "p", stage: "s", action: "a" }).canSend, true);
 });
 
-test("the pickers offer what the chosen level has, and a new choice clears the levels below", () => {
-  const chain = [
-    { id: "s1", name: "Review", actions: [{ id: "a1", name: "Create" }] },
-    { id: "s2", name: "Apply", actions: [{ id: "a2", name: "Apply" }, { id: "a3", name: "Check" }] },
-  ];
-  const pipelines = [{ id: "p1", name: "Review pipeline" }];
-  assert.deepEqual(m.choices({ pipelines }), { pipeline: [{ value: "p1", label: "Review pipeline" }], stage: [], action: [] });
-  assert.equal(m.choices({ pipelines, chain, pipeline: "p1" }).stage.length, 2);
-  assert.deepEqual(m.choices({ pipelines, chain, pipeline: "p1" }).action, [], "no stage chosen: no actions");
-  assert.deepEqual(m.choices({ pipelines, chain, pipeline: "p1", stage: "s2" }).action.map((a) => a.value), ["a2", "a3"]);
-  assert.deepEqual(m.afterChange({ pipeline: "p2", stage: "s1", action: "a1" }, "pipeline"), { pipeline: "p2", stage: "", action: "" });
-  assert.deepEqual(m.afterChange({ pipeline: "p1", stage: "s2", action: "a2" }, "stage"), { pipeline: "p1", stage: "s2", action: "" });
-  assert.deepEqual(m.afterChange({ pipeline: "p1", stage: "s2", action: "a2" }, "action"), { pipeline: "p1", stage: "s2", action: "a2" });
-});
-
 test("a card waits for the user while it has an open question", () => {
   assert.equal(m.waitingCount({ open_questions: 0 }), null);
   assert.equal(m.waitingCount({}), null);

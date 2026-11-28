@@ -1,6 +1,7 @@
-# The form of the window that answers a question to the user (ADR-103, ADR-065): the question read only, the answer, and where the run that
-# carries on starts. The three pickers start EMPTY and are required: the person who answers knows the next step and chooses it every time; there
-# is no default and no suggestion. The choices of the pickers come from the window (the pipelines, and the stages and actions of the chosen one).
+# The form of the window that answers a question to the user (ADR-103, ADR-065): the question read only and the answer. Where the run that carries on
+# starts (Pipeline, Stage, Action) is not a field of the form: it is the rail on the right of the window, the shared start target (ADR-103 add., templates/
+# components/manifest_modal.html `rail=`, static/js/components/start-target-rail.js). The three start EMPTY and are required: the person who answers
+# knows the next step and chooses it every time; there is no default and no suggestion.
 schema: 1
 name: answer
 columns: 1
@@ -21,23 +22,4 @@ sections:
         label: Your answer
         hide_label: true
         required: true
-        help: The answer is saved as a comment of the card, for the next run to read.
-  - key: next
-    title: Carry on with
-    fields:
-      - key: pipeline
-        widget: select
-        label: Pipeline
-        required: true
-        config: {options_from_code: true}
-      - key: stage
-        widget: select
-        label: Stage
-        required: true
-        config: {options_from_code: true}
-      - key: action
-        widget: select
-        label: Action
-        required: true
-        config: {options_from_code: true}
-        help: A new run starts at this action. The card itself stays as it is.
+        help: The answer is saved as a comment of the card, for the next run to read. The new run starts where the rail on the right says (the card itself stays as it is).

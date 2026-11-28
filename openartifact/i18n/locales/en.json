@@ -310,6 +310,7 @@
  "components.action_dialog.did_not_work_please_try": "That did not work. Please try again.",
  "components.bulk_bar.all_selected": "All {what} selected",
  "components.bulk_bar.select_all": "Select all {what}",
+ "components.manifest_modal.rail": "Window navigation",
  "components.collapsible_nav.collapse": "Collapse",
  "components.collapsible_nav.expand": "Expand",
  "components.combobox.no_match": "No match",
@@ -1945,7 +1946,7 @@
  "tasks.comments_tab.reply_to_question_from": "Reply to the question of {author}",
  "tasks.answer.title": "Answer the question of #{number}",
  "tasks.answer.submit": "Answer and continue",
- "tasks.answer.choose": "Choose …",
+ "tasks.answer.choose_target": "Choose a pipeline, a stage and an action first.",
  "tasks.answer.pipelines_could_not_be_loaded": "The pipelines could not be loaded.",
  "dialog.answer_question": "Answer a question"
 }

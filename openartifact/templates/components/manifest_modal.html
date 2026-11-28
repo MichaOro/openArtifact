@@ -1,8 +1,14 @@
 {% from "components/modal.html" import modal %}
+{% from "components/icons.html" import icon %}
+{% from "components/nav.html" import nav_items %}
 {# A window whose fields are a form manifest (ui/forms/<name>.yaml, ADR-062/065), drawn by static/js/components/manifest-dialog.js: the
-   frame is the same for all of them (a body for the form, an error line, Cancel and a submit button). #}
-{% macro manifest_modal(id, title) -%}
-{% call modal(id, title) %}
+   frame is the same for all of them (a body for the form, an error line, Cancel and a submit button).
+   `rail`: the entries (web/navigation.py) of a collapsible navigation on the right, the same card navigation as the artifact dialog (nav.html,
+   expanded at first, the toggle remembers its state); the window declares the size "rail" for it. Code binds the entries (static/js/components/
+   start-target-rail.js is the module for Pipeline / Stage / Action). #}
+{% macro manifest_modal(id, title, rail=None) -%}
+{% call modal(id, title, size="rail" if rail else None, reason="a form column and the card navigation on the right, as the artifact dialog" if rail else None) %}
+{% if rail %}<div class="modal__layout modal__layout--rail">{% endif %}
 <form class="task-form" id="{{ id }}-form" novalidate>
     <div class="modal__body" data-manifest-body></div>
     <p class="form-error" role="alert" hidden data-form-error></p>
@@ -14,5 +20,19 @@
         </button>
     </footer>
 </form>
+{% if rail %}
+<aside class="card-nav" id="{{ id }}-rail" data-card-nav data-state="expanded" aria-label="{{ t('components.manifest_modal.rail') }}">
+    <ul class="nav-list card-nav__fields">
+        {{ nav_items(rail) }}
+    </ul>
+    <div class="card-nav__foot">
+        <button type="button" class="icon-button icon-button--sm card-nav__toggle" data-card-nav-toggle
+                aria-controls="{{ id }}-rail" aria-expanded="true" aria-label="{{ t('components.collapsible_nav.collapse') }}">
+            {{ icon("chevrons-right") }}
+        </button>
+    </div>
+</aside>
+</div>
+{% endif %}
 {% endcall %}
 {%- endmacro %}

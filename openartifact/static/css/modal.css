@@ -75,6 +75,17 @@ html:has(.modal[open]) { overflow: hidden; }
   translate: min(calc(var(--grow) / 2), max(calc((var(--free) - var(--grow)) / 2), 0rem)) 0;
   transition: --rail-w 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+/* rail = a manifest window with the card navigation on the right (templates/components/manifest_modal.html `rail=`): the same collapsible rail as
+   the artifact dialog (task-dialog.css .card-nav), the form column sized by its content. The rail opens wider and the panel grows with it. */
+:where(.modal[data-dialog-size="rail"]) .modal__panel {
+  --dialog-cap-w: 46rem;
+  --rail-w-collapsed: 3.75rem;
+  --rail-w-open: 11rem;
+  --rail-w: var(--rail-w-collapsed);
+  transition: --rail-w 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+:where(.modal[data-dialog-size="rail"]) .modal__panel:has([data-card-nav][data-state="expanded"]) { --rail-w: var(--rail-w-open); }
+.modal__layout--rail { grid-template-columns: minmax(0, 1fr) var(--rail-w); }
 /* reader = one long text (components/reader.js, ADR-096): the shape of the artifact dialog, stretched up to the screen edge; the width follows from the height as
    for a saved artifact. The body scrolls, header and footer stay. */
 .modal[data-dialog-size="reader"] .modal__panel {

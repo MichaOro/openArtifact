@@ -58,3 +58,23 @@ engine (it is kept for the card of the *approval* with buttons, card #178, which
 - The same service answers from the browser, the integration API and MCP; any of them may answer, and the origin is recorded on the answer and on the run.
 - Not here (follow-ups): notifications when a question arrives (card #93), fixed answers with buttons (card #178, which needs the suspended run), a deadline or a reminder, a board filter for the cards
   that wait for the user, and trigger inputs for a real start.
+
+## 4. Addendum 2026-11-28: the start target is a module, and the answer window has the card navigation on its right
+
+The owner looked at the first answer window (three `select` fields under the answer) and asked for the artifact dialog's look: the question and the answer on the left, and **on the right the same
+collapsible navigation** with Pipeline, Stage and Action, all empty at first. The three belong together ("the target a run is handed over to"), so they became **one module** that the artifact
+dialog uses too, and not a second implementation:
+
+- **`components/start-target-model.js`** (pure, `tests/js/start-target-model.test.mjs`): the cascade (a new pipeline clears stage and action, a new stage clears the action), the lists a level
+  offers, `settle` (a target made consistent with what exists; with `autofill` a card is started where it stands or at the first stage and action, without it nothing is ever filled in) and the
+  names the entries show. It replaces `choices` and `afterChange` of `question-model.js`.
+- **`components/start-target-rail.js`** (`StartTargetRail`): binds the three entries (`[data-card-field="pipeline|stage|action"]`, the markup of `nav.html` from the registry), opens the same popover
+  list as the other rail fields (`lane-picker.js`) and **reports** a change (`onChange(value, key, owner)`); it never writes. `tasks/processing.js` (the artifact dialog, `autofill`, saves the
+  card's draft) and `tasks/answer-window.js` (`autofill` off, `empty: ""`) both plug it in.
+- **A rail slot for manifest windows.** `components/manifest_modal.html` takes `rail=` (entries of the registry): a `modal__layout--rail` with the form and the same `card-nav` aside, expanded at
+  first, with the toggle (`CollapsibleNav` got a `defaultState`; the answer window remembers its state under `KEYS.answerRail`). The window declares the size **`rail`** (a form column and the rail,
+  46 rem at most; `tests/e2e/test_dialog_sizes.py` lists it), so the answer window stays a form manifest (ADR-065) and needs no exception in `test_window_rule.py`. The popover list is created in the
+  answer window (`LanePicker` with that window as its container: an element of the artifact dialog would be below it).
+- The three fields are no longer fields of the manifest (`ui/forms/answer.yaml` has the question and the answer); the window asks for all three before it sends (`question-model.js` `answerPlan`)
+  and never changes the card: the module only reports. The server flow, the API and MCP are unchanged.
+

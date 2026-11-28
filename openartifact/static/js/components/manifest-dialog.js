@@ -23,6 +23,7 @@ export class ManifestDialog extends ActionDialog {
     super(modal, t("agents.providers_page.could_not_save_please_try"));
     this.formName = form;
     this.body = this.root.querySelector("[data-manifest-body]");
+    this.rail = this.root.querySelector("[data-card-nav]"); // the collapsible navigation of a window that has one (manifest_modal.html `rail=`), else null
     this.onSubmit = null;
     this.root.querySelector("form").addEventListener("submit", (event) => {
       event.preventDefault();

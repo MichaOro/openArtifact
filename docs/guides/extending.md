@@ -363,6 +363,12 @@ component draws it, in two columns where there is room, with the help in tooltip
 frame around it (the title with the name renamed in place, "Used in N places", tabs, Save and Cancel) is yours. A question
 ("Delete it?") is not a form: use `confirm-dialog.js`.
 
+A manifest window can carry the **card navigation on its right** (the collapsible rail of the artifact dialog): pass the registry entries to
+the macro, `manifest_modal("my-modal", title, rail=rail.fields | selectattr("key", "in", [...]) | list)`; the window then has the size `rail`
+(listed in `tests/e2e/test_dialog_sizes.py`). If the rail should offer the **target of a run** (Pipeline, Stage, Action), plug in the shared
+module `components/start-target-rail.js` ([ADR-103](../architecture/adr/103-questions-to-the-user.md) add.): it binds the three entries, owns
+the cascade and reports a choice; it never writes, so the window decides what the choice means. Do not write a second picker.
+
 **1. Describe the form** in `openartifact/ui/forms/<name>.yaml` (the file name is the form's name; a bad file stops the
 start and names itself). The shipped example is `guard.yaml`:
 

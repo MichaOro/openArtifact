@@ -10,6 +10,7 @@
     theme: "openartifact-theme",
     sidebar: "openartifact-sidebar",
     cardNav: "openartifact-card-nav",
+    answerRail: "openartifact-answer-rail", // the rail of the window that answers a question (tasks/answer-window.js)
     nodeClipboard: "oa-node-clipboard", // what Ctrl+C copied in a graph editor (editor/clipboard.js)
     lastPipeline: "oa-last-pipeline", // the pipeline (and action) last worked on; read by main.js
     boardGroups: "oa-board-groups", // the open accordions of the grouped board view (tasks/board.js)
