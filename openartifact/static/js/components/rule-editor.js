@@ -100,7 +100,7 @@ export class RuleEditor {
   }
 
   /** The settings of the chosen action (`action.params`), each a control that says `{params}`: a text, a choice, a colour of one's own
-   * (`kind: "colour"`, shown while `showWhen` holds) or the format of a piece of text (`kind: "format"`). */
+   * (`kind: "colour"`, shown while `showWhen` holds), the format of a piece of text (`kind: "format"`) or several ticked things (`kind: "choices"`). */
   #drawParams(box, key, values) {
     const definitions = this.schema.actions.find((a) => a.key === key)?.params ?? [];
     let current = { ...values };
@@ -116,11 +116,15 @@ export class RuleEditor {
     box.replaceChildren(
       ...definitions.map((def) => {
         const id = `rs-param-${Math.random().toString(36).slice(2, 7)}`;
-        const wrap = make("div", def.kind === "format" ? "rs-rule__param rs-rule__param--format" : "rs-rule__param");
+        const wrap = make("div", def.kind === "format" || def.kind === "choices" ? "rs-rule__param rs-rule__param--format" : "rs-rule__param"); // a section (format, choices) takes the whole row
         wraps.set(def.key, wrap);
         wrap.hidden = !this.#shows(def, current);
         if (def.kind === "format") {
           wrap.append(this.#formatPart(def, current[def.key] ?? {}, (part) => say(def.key, Object.keys(part).length ? part : undefined)));
+          return wrap;
+        }
+        if (def.kind === "choices") {
+          wrap.append(this.#choices(def, current[def.key] ?? [], (list) => say(def.key, list)));
           return wrap;
         }
         if (def.kind === "colour") {
@@ -171,6 +175,33 @@ export class RuleEditor {
     control.value = value;
     wrap.append(label, control);
     return { wrap, control };
+  }
+
+  /** A setting that picks several of a few things (the labels a lane puts on a card): a section of the form view with one shared Checkbox for each,
+   * as a list of their values (`say` gets the values that are ticked, in the order of the choices). */
+  #choices(def, value, onList) {
+    const group = make("fieldset", "fv-section");
+    group.dataset.choices = def.key;
+    group.append(make("legend", "fv-section__title", def.label));
+    if (!def.options.length) {
+      group.append(make("p", "rb-empty", def.empty ?? ""));
+      return group;
+    }
+    let ticked = new Set(value);
+    for (const option of def.options) {
+      const box = new Checkbox({
+        label: option.label,
+        checked: ticked.has(option.value),
+        size: "md",
+        onChange: (on) => {
+          ticked = new Set(on ? [...ticked, option.value] : [...ticked].filter((v) => v !== option.value));
+          onList(def.options.map((o) => o.value).filter((v) => ticked.has(v)));
+        },
+      });
+      box.input.dataset.choice = option.value;
+      group.append(box.element);
+    }
+    return group;
   }
 
   #shows(def, current) {

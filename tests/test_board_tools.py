@@ -170,6 +170,11 @@ def test_the_list_pages_filters_and_can_be_brief(api: TestClient) -> None:
         "lane_id",
         "state",
         "labels",
+        "pinned",  # ADR-108
+        "phase",  # ADR-109 (card #185): what the card's lane means and the progress of a parent
+        "children_total",
+        "children_done",
+        "all_children_done",
         "parent",
         "archived",
         "archived_at",

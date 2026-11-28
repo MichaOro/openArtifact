@@ -61,38 +61,44 @@ def test_the_default_lanes(client: TestClient) -> None:
         lane.pop("id") for lane in lanes
     ]  # a uuid each, never shown in the web page (ADR-090); the rest is as it was
     assert len(set(ids)) == 3 and all(len(i) == 36 for i in ids)
-    assert lanes == [
-        {
-            "status": "backlog",
-            "key": "backlog",
-            "title": "Backlog",
-            "position": 0,
-            "hue": 1,
-            "style": "normal",
-            "artifact_count": 0,
-            "deletable": True,
-        },
-        {
-            "status": "in_progress",
-            "key": "in-progress",
-            "title": "In Progress",
-            "position": 1,
-            "hue": 2,
-            "style": "normal",
-            "artifact_count": 0,
-            "deletable": True,
-        },
-        {
-            "status": "done",
-            "key": "done",
-            "title": "Done",
-            "position": 2,
-            "hue": 3,
-            "style": "normal",
-            "artifact_count": 0,
-            "deletable": True,
-        },
-    ]
+    assert (
+        lanes
+        == [
+            {
+                "status": "backlog",
+                "key": "backlog",
+                "title": "Backlog",
+                "position": 0,
+                "hue": 1,
+                "style": "normal",
+                "artifact_count": 0,
+                "deletable": True,
+                "meaning": None,  # what the lane means (ADR-109, card #185): nothing until a lane rule says
+            },
+            {
+                "status": "in_progress",
+                "key": "in-progress",
+                "title": "In Progress",
+                "position": 1,
+                "hue": 2,
+                "style": "normal",
+                "artifact_count": 0,
+                "deletable": True,
+                "meaning": None,
+            },
+            {
+                "status": "done",
+                "key": "done",
+                "title": "Done",
+                "position": 2,
+                "hue": 3,
+                "style": "normal",
+                "artifact_count": 0,
+                "deletable": True,
+                "meaning": None,
+            },
+        ]
+    )
 
 
 def test_a_lane_is_added_at_the_end_with_a_key_from_its_title(client: TestClient) -> None:

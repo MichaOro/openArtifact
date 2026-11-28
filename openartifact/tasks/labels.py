@@ -141,6 +141,23 @@ async def set_labels(
     return added, removed
 
 
+async def add_labels(session: AsyncSession, task: Task, label_ids: Iterable[str]) -> list[str]:
+    """Put the labels with these ids on the card, keeping the ones it has (a label that is not defined any more is skipped). Returns the names added
+    (empty when the card carried them all): what a lane's *Put labels on the card* rule does (ADR-109), never taking a label off."""
+    rows = {row.id: row for row in await _rows(session)}
+    have = {ref.id for ref in (await labels_of(session, [task.id])).get(task.id, [])}
+    added: list[str] = []
+    for label_id in dict.fromkeys(label_ids):
+        row = rows.get(label_id)
+        if row is None or label_id in have:
+            continue
+        session.add(TaskLabel(task_id=task.id, label_id=label_id))
+        added.append(row.name)
+    if added:
+        await session.flush()
+    return added
+
+
 async def tasks_with_all(session: AsyncSession, label_ids: list[str]) -> set[str]:
     """The ids of the cards that carry every one of ``label_ids`` (an empty list: the empty set; the caller does not ask without a label)."""
     holders: set[str] | None = None
@@ -165,12 +182,16 @@ def _walk(group: Any) -> Iterable[Any]:
 
 
 def _named_in(rule: card_rules.Rule) -> set[str]:
-    return {
+    """The label ids a rule names: in a *Has label ...* condition, or as the labels a lane *Put labels on the card* rule gives (ADR-109)."""
+    named = {
         str(v)
         for condition in _walk(rule.when)
         if condition.field == "label"
         for v in (condition.value if isinstance(condition.value, list) else [condition.value])
     }
+    if rule.action == "add_labels":
+        named |= {str(x) for x in rule.params["labels"]}
+    return named
 
 
 def label_ids_in(rules: card_rules.CardRules) -> dict[str, int]:

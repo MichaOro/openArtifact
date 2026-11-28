@@ -35,11 +35,17 @@ export const kept = (rules) => rules.filter((r) => !r.removed).map((r) => ({ whe
 export function summaryOf(rule, schema) {
   const text = model.describeRule(rule, schema);
   const action = schema.actions.find((a) => a.key === rule.action);
+  // an action whose settings name something that is not there (a state, a label) says so, in the row of the list
+  const problem = action?.problem?.(rule.params ?? {});
+  if (problem) return { state: "incomplete", text: problem };
+  const detail = action?.detail?.(rule.params ?? {});
+  const named = detail ? `${action.label}: ${detail}` : (action?.label ?? rule.action);
   // card rules (schema.always): no condition and not "only when" is a rule that holds for every card
-  if (!text && schema.always && !rule.conditional && !action?.needsCondition) return { state: "ok", text: t("components.rule_list.always", { action: action?.label ?? rule.action }) };
+  if (!text && schema.always && !rule.conditional && !action?.needsCondition) return { state: "ok", text: t("components.rule_list.always", { action: named }) };
   if (!text) return { state: "empty", text: t("components.rule_list.no_conditions_yet") };
   if (!model.isComplete(rule.when, schema)) return { state: "incomplete", text: t("components.rule_list.unfinished") };
-  return { state: "ok", text };
+  // an action with settings names them in front of the conditions ("Lane meaning: Done, when Title contains x")
+  return { state: "ok", text: detail ? t("components.rule_list.detail_when", { action: named, conditions: model.describe(rule.when, schema) }) : text };
 }
 
 const live = (rules) => rules.map((rule, index) => ({ rule, index })).filter(({ rule }) => !rule.removed && rule.enabled);

@@ -78,7 +78,7 @@ from openartifact.models import (
     Task,
     TaskLabel,
 )
-from openartifact.tasks import card_rules, card_sweeper, sorting, states, technical
+from openartifact.tasks import card_rules, card_sweeper, lane_entry, sorting, states, technical
 from openartifact.tasks import labels as label_rules
 from openartifact.tasks import lanes as lane_rules
 from openartifact.tasks.card_rules import Rule
@@ -243,10 +243,12 @@ class ArtifactService:
             questions = await open_counts(session, [t.id for t in tasks])
             carried = await label_rules.labels_of(session, [t.id for t in tasks])
             when = await card_rules.moments(session, tasks)
+            kids = await card_rules.progress(session, [t.id for t in tasks])
             for read in reads:
                 read.lane_since, read.last_activity = when[read.id]
                 read.labels = carried.get(read.id, [])
-                read.marks = card_marks.get(read.id)
+                self._set_marks(read, card_marks.get(read.id))
+                self._set_progress(read, kids)
                 read.archived_from_lane = titles.get(read.archived_from_status or "")
                 read.lane_id, read.lane_name = named.get(read.status, (None, None))
                 read.state_name = state_names.get(read.state_id or "")
@@ -337,7 +339,8 @@ class ArtifactService:
                 session
             )
             read = self._read(task, specs, resolved=True, marks=marks)
-            read.marks = (await card_rules.marks_for(session, [task])).get(task.id)
+            self._set_marks(read, (await card_rules.marks_for(session, [task])).get(task.id))
+            self._set_progress(read, await card_rules.progress(session, [task.id]))
             read.archived_from_lane = (await self._lane_titles(session)).get(
                 task.archived_from_status or ""
             )
@@ -385,6 +388,19 @@ class ArtifactService:
                     read.preview_segments = marked_or_none(task.body, card, PREVIEW_WORDS)
         return read
 
+    @staticmethod
+    def _set_marks(read: TaskRead, marks: card_rules.CardMarks | None) -> None:
+        """The marks of a card and what they say about its lane's meaning (``phase``, ADR-109)."""
+        read.marks = marks
+        read.phase = marks.phase if marks is not None else None
+
+    @staticmethod
+    def _set_progress(read: TaskRead, found: dict[str, tuple[int, int]]) -> None:
+        """The progress of a parent: how many of its children are done (``found`` by parent id, ADR-109)."""
+        done, total = found.get(read.id, (0, 0))
+        read.children_done, read.children_total = done, total
+        read.all_children_done = total > 0 and done == total
+
     async def _read_after_save(self, session: AsyncSession, task: Task) -> TaskRead:
         """The artifact after a create or an update: resolved body and preview for the open dialog and the board
         (they travel in the event), and the calm note about a reference that names nothing (never a refusal)."""
@@ -393,7 +409,8 @@ class ArtifactService:
             session
         )
         read = self._read(task, specs, resolved=True, preview=True, marks=marks)
-        read.marks = (await card_rules.marks_for(session, [task])).get(task.id)
+        self._set_marks(read, (await card_rules.marks_for(session, [task])).get(task.id))
+        self._set_progress(read, await card_rules.progress(session, [task.id]))
         read.archived_from_lane = (await self._lane_titles(session)).get(
             task.archived_from_status or ""
         )
@@ -995,6 +1012,10 @@ class ArtifactService:
                             session, task.id, "labels", actor, {"added": added, "removed": []}
                         )
                     )
+                entered, _ = await lane_entry.apply(
+                    session, task, keep_state=data.state is not None
+                )
+                recorded.extend(entered)  # the rules of the lane the card is created in (ADR-109)
                 await session.commit()
             except (lane_rules.LaneError, states.StateError, label_rules.LabelError) as error:
                 raise ArtifactError(error.code, error.message) from error
@@ -1061,6 +1082,14 @@ class ArtifactService:
                 recorded = await self._record_changes(
                     session, task, before, actor, labels=label_change
                 )
+                if (
+                    "status" in result.changed
+                ):  # the card came into a lane: its rules set the state and labels (ADR-109)
+                    entered, by_rule = await lane_entry.apply(
+                        session, task, keep_state=new_state_id is not None
+                    )
+                    recorded.extend(entered)
+                    result.changed |= by_rule
                 await session.commit()
             except (PlacementError, ParentError) as error:
                 raise ArtifactError(422, str(error)) from error
@@ -1135,11 +1164,14 @@ class ArtifactService:
                 actor,
                 {"to": titles.get(lane)},
             )
+            entered, _ = await lane_entry.apply(
+                session, task
+            )  # a card back in a lane gets what the lane gives (ADR-109)
             await session.commit()
             await session.refresh(task)
             read = await self._read_after_save(session, task)
         self._bus.publish("task.updated", read.model_dump(mode="json", exclude={"warnings"}))
-        self._publish_activity([entry])
+        self._publish_activity([entry, *entered])
         self._bus.publish("board.updated", {"archived": 0, "deleted": 0, "restored": 1})
         self._bus.publish("board.resync", {})
         return read

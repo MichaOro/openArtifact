@@ -110,7 +110,15 @@ def test_the_tools_show_names_and_ids_and_nothing_of_the_old_keys(api: TestClien
     assert not failed
     assert [lane["name"] for lane in listed] == ["Optional", "Must have", "MVP", "DONE"]
     for lane in listed:
-        assert set(lane) == {"name", "id", "style", "artifact_count", "position", "deletable"}, lane
+        assert set(lane) == {
+            "name",
+            "id",
+            "style",
+            "meaning",  # ADR-109 (card #185)
+            "artifact_count",
+            "position",
+            "deletable",
+        }, lane
         assert lane["id"] == lanes[lane["name"]]["id"]
     failed, brief = _call(api, "list_artifacts", lane="Must have", brief=True)
     assert not failed
