@@ -365,9 +365,7 @@ GUARD = RuleSchema(
         ConsequenceSpec(
             "notify", "Notify", available=False, needs="needs notifications (MVP 25, card #93)"
         ),
-        ConsequenceSpec(
-            "handover", "Hand over", available=False, needs="needs handover (MVP 27, card #95)"
-        ),
+        ConsequenceSpec("handover", "Ask the user"),
     ),
     triggers=(
         "An event of the scope (enter, pass, error, leave, fail; blocking: the flow waits for the verdict) "

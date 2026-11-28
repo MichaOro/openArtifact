@@ -19,6 +19,8 @@ CALLS: list[tuple[str, dict[str, Any]]] = []
 REQUESTS: list[tuple[str, str]] = []
 #: The value of the ``X-MCP-Readonly`` header of every request that had one.
 READONLY_HEADERS: list[str] = []
+#: The value of the ``X-OpenArtifact-Origin`` header of every request that had one (ADR-110: the marker of an agent's tool).
+ORIGIN_HEADERS: list[str] = []
 
 
 def _server() -> Any:
@@ -55,6 +57,8 @@ def _server() -> Any:
             headers = dict(scope.get("headers") or [])
             if b"x-mcp-readonly" in headers:
                 READONLY_HEADERS.append(headers[b"x-mcp-readonly"].decode())
+            if b"x-openartifact-origin" in headers:
+                ORIGIN_HEADERS.append(headers[b"x-openartifact-origin"].decode())
             if headers.get(b"authorization") != f"Bearer {TOKEN}".encode():
                 await send(
                     {

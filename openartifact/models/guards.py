@@ -36,7 +36,7 @@ class GuardDefinition(Base):
         trigger: JSON: ``{"type": "event", "events": [...]}`` or ``{"type": "interval", "every_seconds",
             "for_seconds", "cooldown_seconds"}``.
         condition: JSON: the condition tree (``when``, the ``guard`` schema of ``rules/catalog.py``).
-        consequence: ``pause``, ``abort``, ``continue`` or ``run_action`` (``notify`` and ``handover`` are declared,
+        consequence: ``pause``, ``abort``, ``continue`` or ``run_action`` or ``handover`` (ADR-110; ``notify`` is declared,
             not available yet).
         fallback: What follows when the guard's own action fails: ``pause``, ``abort`` or ``continue``.
         escalation: JSON list of steps ``{"from_firing", "every_runs" | "every_seconds"}``.

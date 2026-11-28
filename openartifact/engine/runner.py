@@ -219,6 +219,13 @@ class _Walk:
     resume: dict[str, Any] | None = None
     #: The asking node of this run has written its question: the run ends right after the step is recorded.
     waiting: bool = False
+    #: Where the run stands, for the handover of a guard (ADR-110): ``"open"`` while the action runs, ``"passed"`` once it has passed; the graph of
+    #: the actions of the stage and the stage, to work out what follows; the last node of the action that completed (``definition_id``, ``node_id``,
+    #: ``port``); and where the run began (a guard may fire before the first stage).
+    action_state: str = "open"
+    action_graph: dict[str, Any] | None = None
+    last_done: dict[str, Any] | None = None
+    begin: tuple[str | None, str | None] = (None, None)
 
     def step(self) -> None:
         """Count a step; actions and the nodes of their definitions count against the same limit, so a
@@ -267,6 +274,82 @@ class _GuardHooks:
             walk.dry_run,
         )
         return await self._engine._run_definition(definition_id, definition, walk, view)
+
+    def _position(self) -> dict[str, Any] | None:
+        """Where the run goes on after an approval of a handover (ADR-110), as the arguments of ``resume.build_after`` (``stage_id``, ``action_id`` and, for
+        a node, ``definition_id``, ``node`` and ``port``); ``None`` when nothing follows. The rule: after the last node of the action that completed (a node
+        that was running when the guard fired has no result and runs again); when the action has passed, with the next action or stage; when no node of it
+        completed, from the trigger of the action."""
+        walk = self._walk
+        snapshot = walk.snapshot
+        chain = pipeline_chain(snapshot["nodes"], snapshot["edges"])
+        if walk.stage_id is None:  # before the first stage: the run began where it was started
+            stage_id, action_id = walk.begin
+            entry = next((e for e in chain if e["id"] == stage_id), chain[0] if chain else None)
+            if entry is None:
+                return None
+            return {
+                "stage_id": entry["id"],
+                "action_id": action_id or entry.get("first_action_id"),
+            }
+        if walk.action_state == "passed":
+            graph = walk.action_graph or snapshot
+            edge = edge_from(graph["edges"], str(walk.action_id), Ports.PASS)
+            if edge is None:
+                return None
+            nodes = {n["id"]: n for n in graph["nodes"]}
+            target = nodes.get(edge["target_id"])
+            if target is not None and target["kind"] == NodeKind.ACTION:
+                return {"stage_id": walk.stage_id, "action_id": target["id"]}
+            at = next((i for i, e in enumerate(chain) if e["id"] == walk.stage_id), -1)
+            if at < 0 or at + 1 >= len(chain):
+                return None
+            following = chain[at + 1]
+            return {"stage_id": following["id"], "action_id": following.get("first_action_id")}
+        done = walk.last_done
+        if done is not None and walk.action_id is not None:
+            definition = walk.snapshot["definitions"].get(str(done["definition_id"]))
+            node = next(
+                (n for n in (definition or {}).get("nodes", []) if n["id"] == done["node_id"]), None
+            )
+            if node is not None:
+                return {
+                    "stage_id": walk.stage_id,
+                    "action_id": walk.action_id,
+                    "definition_id": done["definition_id"],
+                    "node": node,
+                    "port": done["port"],
+                }
+        return {"stage_id": walk.stage_id, "action_id": walk.action_id}
+
+    async def ask_user(self, guard: Mapping[str, Any], text: str) -> str:
+        """The consequence ``handover`` (ADR-110): the yes/no question on the card with where an approval goes on (see ``Hooks.ask_user``)."""
+        walk = self._walk
+        if walk.dry_run:
+            return "dry_run"  # a dry run asks nothing
+        if walk.path or walk.depth != 0:
+            return "unsupported"  # a called pipeline cannot be started at; the run only pauses
+        position = self._position()
+        if position is None:
+            return "nothing_follows"
+        gateway = self._engine._limits.comments
+        if gateway is None:
+            return "unsupported"
+        author = Author("run", str(guard.get("name") or "Guard"), walk.execution_id)
+        if any(
+            c.kind == "question" and c.approval and not c.answered and c.author == author.name
+            for c in await gateway.comments(walk.task_id)
+        ):
+            return "open"  # the question of an earlier stop of this guard is still waiting: it is not asked twice
+        try:
+            block = resume_block.build_after(
+                walk.context, walk.snapshot, pipeline_id=str(walk.snapshot["id"]), **position
+            )
+            await gateway.add(walk.task_id, text, author, kind="question", resume=block)
+        except (resume_block.ResumeError, ArtifactError) as error:
+            logger.warning("The handover of a guard could not ask: %s", error)
+            return "unsupported"
+        return "asked"
 
     async def interrupt(self, verdict: Verdict) -> None:
         self._walk.interrupt = verdict
@@ -594,13 +677,16 @@ class RunEngine:
                     resume_block.check(snapshot, resume["block"])
                 except resume_block.ResumeError as error:
                     raise ArtifactError(409, str(error), "resume_gone") from error
-                snapshot["resume"] = {
-                    "node_id": resume["block"]["node_id"],
-                    "action_id": resume["block"]["action_id"],
-                    "definition_id": resume["block"]["definition_id"],
-                    "approved": bool(resume["approved"]),
-                    "text": str(resume.get("text") or ""),
-                }
+                if resume["block"].get("node_id") is not None:
+                    snapshot["resume"] = {
+                        "kind": resume["block"].get("kind"),
+                        "node_id": resume["block"]["node_id"],
+                        "action_id": resume["block"]["action_id"],
+                        "definition_id": resume["block"]["definition_id"],
+                        "port": resume["block"].get("port"),
+                        "approved": bool(resume["approved"]),
+                        "text": str(resume.get("text") or ""),
+                    }
             start_inputs: dict[str, Any] | None = None
             if inputs is not None:
                 start_inputs = self._entry_inputs(snapshot, inputs, action_id)
@@ -628,13 +714,18 @@ class RunEngine:
                 resume is not None
             ):  # what the carried results and the answer make of the context of the new run
                 try:
-                    resume_block.seed(
-                        start_context,
-                        resume["block"],
-                        approved=bool(resume["approved"]),
-                        text=str(resume.get("text") or ""),
-                        now=datetime.now(UTC).isoformat(),
-                    )
+                    if resume["block"].get("kind") == resume_block.AFTER:
+                        resume_block.seed_after(
+                            start_context, resume["block"]
+                        )  # a guard's handover (ADR-110): no node is answered
+                    else:
+                        resume_block.seed(
+                            start_context,
+                            resume["block"],
+                            approved=bool(resume["approved"]),
+                            text=str(resume.get("text") or ""),
+                            now=datetime.now(UTC).isoformat(),
+                        )
                 except ContextError as error:
                     raise ArtifactError(422, str(error)) from error
 
@@ -1203,6 +1294,7 @@ class RunEngine:
                 walk.entry_inputs = walk.snapshot.get("entry_inputs")
                 walk.resume = walk.snapshot.get("resume")
                 stage_id, action_id, run_pipeline = run.stage_id, run.action_id, run.pipeline_id
+                walk.begin = (stage_id, action_id)
                 walk.context = RunContext.loads(
                     await session.scalar(
                         select(Execution.context).where(Execution.id == execution_id)
@@ -1305,6 +1397,8 @@ class RunEngine:
                 first = action_id or entry["first_action_id"]
                 action_id = None
                 walk.stage_id, walk.pipeline_id, walk.depth = entry["id"], pipeline_id, depth
+                walk.action_id, walk.action_state, walk.last_done = first, "open", None
+                walk.action_graph = graph
                 await self._save(
                     walk.task_id, stage_id=entry["id"], action_id=first, stage_state=running
                 )
@@ -1388,7 +1482,8 @@ class RunEngine:
             if stage is not None and not first and action == stage.get("first_action_id"):
                 await self._guarded(monitor.enter("stage", stage["id"], stage["name"], walk.path))
             first = False
-            walk.action_id = action
+            walk.action_id, walk.action_state, walk.last_done = action, "open", None
+            walk.action_graph = graph
             await self._save(walk.task_id, action_id=action)
             await self._guarded(monitor.enter("action", action, node["label"], walk.path))
             # the guards of the action's definition watch it wherever it is used: their counters are keyed by the
@@ -1411,6 +1506,8 @@ class RunEngine:
                     if reason
                     else f"after {len(earlier) + 1} tries"
                 )
+            if passed:
+                walk.action_state = "passed"  # a guard that fires from here on is asked about what follows (ADR-110)
             await self._guarded(
                 monitor.ended(action, passed, str(definition_id) if watched else None)
             )
@@ -1546,13 +1643,25 @@ class RunEngine:
         now = datetime.now(UTC)
         port = Ports.OUT
         resume = walk.resume
-        if (
+        here = (
             record
             and resume is not None
             and walk.depth == 0
             and definition_id == resume["definition_id"]
             and walk.action_id == resume["action_id"]
-        ):
+        )
+        if here and resume is not None and resume.get("kind") == resume_block.AFTER:
+            # a guard's handover was approved (ADR-110): everything up to this completed node counts as run (its result is among the carried ones);
+            # the walk goes on from the port it left by
+            walk.resume = None  # used once: a loop back to this action runs it from its trigger
+            current = nodes[resume["node_id"]]
+            port = str(resume.get("port") or Ports.OUT)
+            walk.last_done = {
+                "definition_id": definition_id,
+                "node_id": current["id"],
+                "port": port,
+            }
+        elif here and resume is not None:
             # the answer to a yes/no question (ADR-105): everything up to the asking node counts as run; the walk goes on from its On Pass connection
             walk.resume = None  # used once: a loop back to this action runs it from its trigger
             current = nodes[resume["node_id"]]
@@ -1574,8 +1683,18 @@ class RunEngine:
             )
             await self._record(walk, definition_id, current, "pass", Ports.PASS, answered, now)
             port = Ports.PASS
+            walk.last_done = {
+                "definition_id": definition_id,
+                "node_id": current["id"],
+                "port": port,
+            }
         elif record:
             await self._record(walk, definition_id, current, "pass", Ports.OUT, None, now)
+            walk.last_done = {
+                "definition_id": definition_id,
+                "node_id": current["id"],
+                "port": port,
+            }
         reason = ""
         own_steps = 0
         while True:
@@ -1612,6 +1731,11 @@ class RunEngine:
                 port = Ports.OUT
                 if record:
                     await self._record(walk, definition_id, current, "pass", port, None, started)
+                    walk.last_done = {
+                        "definition_id": definition_id,
+                        "node_id": current["id"],
+                        "port": port,
+                    }
                 continue
             monitor = walk.monitor if record else None  # a guard's own action is not watched
             inside = f"{walk.path}>{walk.action_id}"
@@ -1684,6 +1808,14 @@ class RunEngine:
                 await self._record(
                     walk, definition_id, current, result.outcome, port, result, started
                 )
+                if (
+                    result.outcome == "pass"
+                ):  # a handover of a guard goes on after the last node that completed (ADR-110)
+                    walk.last_done = {
+                        "definition_id": definition_id,
+                        "node_id": current["id"],
+                        "port": port,
+                    }
             if node_watched:
                 assert monitor is not None
                 await self._guarded(

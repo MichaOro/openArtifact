@@ -42,7 +42,6 @@ WRITE_TOOLS = (
     "acknowledge_executions",
     "stop_processing",
     "add_comment",
-    "answer_question",
     "archive_artifact",
     "unarchive_artifact",
     "move_artifacts",

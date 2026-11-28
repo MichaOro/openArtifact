@@ -49,3 +49,7 @@ the owner keeps for later. This decision gives the decision a smaller way that n
 - It is **not** the real resume: it fits when what comes after the question needs only what the later nodes name. It breaks no existing run and changes nothing for a pipeline without the operation.
 - A pipeline edited between the question and the answer is read in its published version: if the node is gone the answer is refused and the question stays open; if something else changed the run follows the new version.
 - Follow-ups: buttons with more than two answers and their own ports, a deadline, a list of open questions on the board, notifications (card #93).
+
+**Addendum (2026-11-28): who answers, and the block of a guard (card #187).** The decision of a yes/no question is not made by MCP (the tool is gone) and not by a tool of an
+agent (403 `not_answerable_by_tool`); and a guard's *Ask the user* writes a question with the same block, `kind: "after"`, where an approval goes on after the last completed node and
+a rejection starts nothing. See [ADR-110](110-guard-handover-and-questions-are-not-answered-by-tools.md).

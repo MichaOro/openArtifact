@@ -373,7 +373,7 @@ def test_a_decision_whose_run_cannot_start_stores_no_answer(api: TestClient, why
 # ── the other ways in ──────────────────────────────────────────────────
 
 
-def test_the_integration_api_and_mcp_decide_as_their_own_channel(api: TestClient) -> None:
+def test_the_integration_api_decides_as_its_own_channel_and_mcp_cannot(api: TestClient) -> None:
     task, _, question = _asked(api)
     first = wait_for_run(api, task, "done")["execution_id"]
     via_v1 = api.post(
@@ -390,8 +390,9 @@ def test_the_integration_api_and_mcp_decide_as_their_own_channel(api: TestClient
     assert second["id"] in _text(listed) and '"approval": true' in _text(listed).replace(
         "true", "true"
     )
-    first_two = wait_for_run(api, second_task, "done")["execution_id"]
-    answered = _tool(
+    # ADR-110, owner's decision of 2026-11-28 ("Ein MCP kann dies nicht"): MCP reads the open questions but has no tool to decide one; this
+    # replaced the earlier expectation (ADR-105) that an MCP client decides as its own channel
+    decided = _tool(
         api,
         "answer_question",
         artifact=str(second_task["number"]),
@@ -399,26 +400,8 @@ def test_the_integration_api_and_mcp_decide_as_their_own_channel(api: TestClient
         decision="reject",
         text="not now",
     )
-    assert not answered.get("isError"), answered
-    _second_run(api, second_task, first_two)
-    answer = next(c for c in _comments(api, second_task) if c["kind"] == "answer")
-    assert (answer["author_kind"], answer["decision"], answer["body"]) == (
-        "mcp",
-        "rejected",
-        "not now",
-    )
-    assert (
-        api.get(f"/api/tasks/{second_task['id']}/executions").json()["items"][0]["started_by"]
-        == "mcp"
-    )
-    twice = _tool(
-        api,
-        "answer_question",
-        artifact=str(second_task["number"]),
-        question_id=second["id"],
-        decision="approve",
-    )
-    assert twice.get("isError") and "answered" in _text(twice)
+    assert decided.get("isError"), decided
+    assert [c for c in _comments(api, second_task) if c["kind"] == "answer"] == []
 
 
 # ── the block that carries on (pure) ───────────────────────────────────

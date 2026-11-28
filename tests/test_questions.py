@@ -317,7 +317,9 @@ def test_an_archived_card_cannot_get_a_question(api: TestClient) -> None:
 # ── the other ways in: the integration API and MCP ──────────────────────
 
 
-def test_the_integration_api_and_mcp_answer_as_their_own_channel(api: TestClient) -> None:
+def test_the_integration_api_answers_as_its_own_channel_and_mcp_cannot_answer(
+    api: TestClient,
+) -> None:
     task, question = _asked(api)
     carry = _carry_pipeline(api)
     via_v1 = api.post(
@@ -333,6 +335,8 @@ def test_the_integration_api_and_mcp_answer_as_their_own_channel(api: TestClient
     second_task, second = _asked(api, "And now?")
     listed = _tool(api, "list_open_questions")
     assert "And now?" in _text(listed) and str(second["id"]) in _text(listed)
+    # ADR-110, owner's decision of 2026-11-28 ("Ein MCP kann dies nicht"): MCP reads the open questions but has no tool to answer one; this
+    # replaced the earlier expectation (ADR-103) that an MCP client answers as its own channel
     answered = _tool(
         api,
         "answer_question",
@@ -343,20 +347,10 @@ def test_the_integration_api_and_mcp_answer_as_their_own_channel(api: TestClient
         stage="Stage 1",
         action=_target(carry)["action"],
     )
-    assert not answered.get("isError"), answered
-    wait_for_run(api, second_task, "done", lambda r: r["pipeline_id"] == carry["id"])
-    comments = _comments(api, second_task)
-    assert [(c["kind"], c["author_kind"]) for c in comments] == [
-        ("question", "run"),
-        ("answer", "mcp"),
+    assert answered.get("isError"), answered
+    assert [(c["kind"], c["answered"]) for c in _comments(api, second_task)] == [
+        ("question", False)
     ]
-    assert (
-        api.get(f"/api/tasks/{second_task['id']}/executions").json()["items"][0]["started_by"]
-        == "mcp"
-    )
-    again = _tool(api, "answer_question", artifact=str(second_task["number"]), question_id=second["id"],
-                  text="twice", pipeline="Carry on", stage="Stage 1", action=_target(carry)["action"])  # fmt: skip
-    assert again.get("isError") and "answered" in _text(again)
 
 
 # ── migration 0074 ───────────────────────────────────────────────────

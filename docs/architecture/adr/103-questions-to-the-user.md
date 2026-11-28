@@ -81,3 +81,8 @@ dialog uses too, and not a second implementation:
 
 
 **Addendum 5 (2026-11-28): the toggle of the rail sits at the foot.** In the answer window the collapse button of the rail stood right under the *Action* entry; in the artifact dialog it sits at the bottom of the rail because the actions group (`margin-top: auto`) pushes it down. One rule of the shared rail now covers both: `.card-nav:not(:has(.card-nav__actions)) .card-nav__foot { margin-top: auto }` (task-dialog.css), so a rail without an actions group keeps its toggle at the bottom. No rule for the one window. `tests/e2e/test_questions.py` compares the two (the toggle's bottom edge against the rail's, and a clear gap to the last entry).
+
+**Addendum 6 (2026-11-28): MCP no longer answers (owner's decision, card #187).** "Rückfragen an den User können nur durch den Benutzer selbst beantwortet werden. Ein MCP
+kann dies nicht." The MCP tool `answer_question` is removed (and with it the agent's board tool of that name); MCP keeps `list_open_questions`. A request that the engine
+makes for an agent's HTTP or MCP tool carries a marker and is refused with 403 `not_answerable_by_tool`; the user's own API call and an HTTP Request node may still answer. This
+reverses the statement above that MCP answers as its own channel. See [ADR-110](110-guard-handover-and-questions-are-not-answered-by-tools.md).

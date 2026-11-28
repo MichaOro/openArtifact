@@ -105,6 +105,12 @@ class Hooks(Protocol):
         """Store the guard state of the run (counters) with the execution."""
         ...
 
+    async def ask_user(self, guard: Mapping[str, Any], text: str) -> str:
+        """The consequence ``handover`` (ADR-110): write the yes/no question ``text`` on the card with where the run goes on after an approval.
+        Returns what became of it: ``asked``, ``dry_run`` (a dry run asks nothing), ``open`` (a question of this run is still unanswered),
+        ``nothing_follows`` (the guard fired where nothing is left to run) or ``unsupported`` (inside a called pipeline)."""
+        ...
+
 
 @dataclass
 class Scope:
@@ -512,7 +518,7 @@ class Monitor:
         consequence = str(guard.data["consequence"])
         reason = f"{guard.name} fired at {scope.label}: {describe_facts(facts)}"
         handler = CONSEQUENCES.get(consequence)
-        if handler is None:  # declared but not built (notify, handover): never stops the run
+        if handler is None:  # declared but not built (notify): never stops the run
             await self._record(guard, scope, event, facts, "unavailable", consequence)
             return CONTINUE
         try:
@@ -632,8 +638,32 @@ async def _run_action(
     return verdict, f"its action failed{': ' + detail if detail else ''}; {fallback}"
 
 
-#: What a consequence does. ``notify`` and ``handover`` are declared in ``rules/catalog.py`` (``available: False``)
-#: and get their entry here when they exist (cards #93 and #95).
+async def _handover(
+    monitor: Monitor, guard: _Guard, facts: Mapping[str, Any], reason: str
+) -> tuple[Verdict, str | None]:
+    """Ask the user whether to go on (ADR-110): the run is paused as ``pause`` does, and a yes/no question stands on the card, worded from
+    the facts that made the guard fire. No action, no logic: the guard only asks. Where the run cannot be taken up again after an approval
+    (nothing follows, or it is inside a called pipeline) it does what the position allows and says so."""
+    where = reason.partition(" fired at ")[2] or reason
+    text = f'Guard "{guard.name}" stopped the run at {where}. Go on?'
+    asked = await monitor.hooks.ask_user(guard.data, text)
+    if asked == "nothing_follows":
+        return CONTINUE, "nothing follows here: there is nothing to ask about"
+    if asked == "unsupported":
+        return (
+            Verdict("pause", f"Paused by guard {reason}"),
+            "inside a called pipeline the run cannot go on after an answer: paused without a question",
+        )
+    if asked == "dry_run":
+        return Verdict(
+            "pause", f"Paused by guard {reason} (dry run: would have asked the user)"
+        ), "would ask the user"
+    detail = "a question of this run is still open" if asked == "open" else "asked the user"
+    return Verdict("pause", f"Stopped by guard {reason}: waiting for your answer"), detail
+
+
+#: What a consequence does. ``notify`` is declared in ``rules/catalog.py`` (``available: False``) and gets its entry here when it
+#: exists (card #93).
 CONSEQUENCES: dict[
     str,
     Callable[[Monitor, _Guard, Mapping[str, Any], str], Awaitable[tuple[Verdict, str | None]]],
@@ -642,4 +672,5 @@ CONSEQUENCES: dict[
     "abort": _abort,
     "continue": _continue,
     "run_action": _run_action,
+    "handover": _handover,
 }
