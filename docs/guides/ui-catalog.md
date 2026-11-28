@@ -49,6 +49,8 @@ not suggestions, and a change that breaks one is sent back.
    `registry.register(NavLinkEntry(...))` (see [ADR-066](../architecture/adr/066-modular-navigation.md)).
    A test enforces this (`tests/test_navigation_modularity.py`).
 7. **Flexible icon lists have one rule:** fixed order, only the active entries are shown, never a gap, right-anchored and growing to the left, one hover (see *Flexible icon lists* below).
+8. **No flat page colour as the fill of a bar.** The page is a gradient; a sticky bar (the pager of the management pages) takes `--surface-bar` (the glass of
+   the header) with the blur, never `color-mix(--color-background ...)`, which shows as a dark or light strip ([ADR-069](../architecture/adr/069-management-pages.md) §14).
 
 ## Rules
 
