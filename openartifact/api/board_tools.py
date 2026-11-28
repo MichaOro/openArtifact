@@ -809,6 +809,27 @@ class BoardTools:
         written = await guarded(self._comments.add(artifact, body, self._actor(author)))
         return written.model_dump(mode="json")
 
+    async def ask_yes_no(self, question: str) -> dict[str, Any]:
+        """Ask the user ONE question about the card of this run that is answered with yes or no (approve or reject; the user may add a
+        text). Phrase it so: an open question cannot be asked. You may ask once per run; a second question is refused. The question is
+        written under your name when you have finished; the run then ends as usual. When the user has answered, a NEW run of you starts
+        with your usual prompt and a note that you asked; read the answer then with list_comments or list_open_questions. Write what you
+        found so far as a comment (add_comment) first if it helps the user decide."""
+        if self._run is None:
+            raise McpError("Only an agent inside a run can ask the user a question")
+        text = question.strip("\r\n").replace("\r\n", "\n")
+        if not text.strip():
+            raise McpError("The question cannot be empty")
+        if len(text) > BODY_MAX_LENGTH:
+            raise McpError(f"A question is at most {BODY_MAX_LENGTH} characters")
+        refusal = self._service.agent_asks(self._run, text, self._agent)
+        if refusal is not None:
+            raise McpError(refusal)
+        return {
+            "asked": True,
+            "note": "The question is written when you finish; end your work now with a short summary. The answer starts a new run.",
+        }
+
     async def answer_question(
         self,
         artifact: str,

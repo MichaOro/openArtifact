@@ -185,6 +185,69 @@ def test_the_agent_may_change_the_card_its_own_run_is_on_and_archiving_it_waits_
     assert (moved["actor_kind"], moved["execution_id"]) == ("run", execution["id"])
 
 
+def _user_prompt(llm: FakeLlm, index: int) -> str:
+    messages = llm.completions()[index]["json"]["messages"]
+    return str(next(m for m in messages if m["role"] == "user")["content"])
+
+
+def test_the_agent_asks_one_yes_no_question_and_the_answer_runs_it_again_with_the_addendum(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    # card #183, part B (ADR-110): one yes/no question per run, named for the agent; the run ends; the answer starts a new run of the
+    # agent with its prompt and a fixed addendum that exists only then; the agent reads the decision over its board tools
+    pipeline = _flow(api, llm, allow_write=True)
+    task = make_task(api, "Decide")
+    llm.script = [
+        (200, tool_answer(("c1", "ask_yes_no", {"question": "Ship it?"}))),
+        (200, tool_answer(("c2", "ask_yes_no", {"question": "Really?"}))),
+        (200, completion("asked")),
+    ]
+    step, read = _run(api, pipeline, task)
+    first, second = _calls(read)
+    assert first["error"] is False
+    assert second["error"] is True and "already asked your one question" in second["result"]
+    assert step["data"]["waiting"] is True and "Question asked" in step["output"]
+    (question,) = [
+        c for c in api.get(f"/api/tasks/{task['id']}/comments").json() if c["kind"] == "question"
+    ]
+    assert (question["body"], question["author_kind"]) == ("Ship it?", "run")
+    assert question["author"] == step["node_name"]  # it carries the agent's name
+    assert "In an earlier run you asked a question" not in _user_prompt(llm, 0)
+
+    asking_run = question["execution_id"]
+    llm.script = [
+        (200, tool_answer(("c3", "list_comments", {"artifact": str(task["number"])}))),
+        (200, completion("shipping")),
+    ]
+    answered = api.post(
+        f"/api/tasks/{task['id']}/questions/{question['id']}/answer",
+        json={"decision": "approve", "text": "go"},
+    )
+    assert answered.status_code in (200, 201), answered.text
+    run = wait_for_run(
+        api, task, "done", lambda r: r["execution_id"] not in (None, asking_run), timeout=30
+    )
+    again = next(r for r in run["node_results"] if r["kind"] == "agent")
+    assert again["outcome"] == "pass" and again["output"] == "shipping"
+    prompt = _user_prompt(llm, -2)
+    assert prompt.endswith(
+        "In an earlier run you asked a question, and the user has answered it. Read the answer (approved or rejected, and any text) "
+        "with list_comments or list_open_questions before you go on; do not ask again about the same thing."
+    )
+    url = f"/api/tasks/{task['id']}/executions/{run['execution_id']}/steps/{again['id']}"
+    (listed,) = _calls(api.get(url).json())
+    assert '"approved"' in listed["result"]  # the decision reaches the agent through its tools
+
+
+def test_only_an_agent_inside_a_run_can_ask_the_external_mcp_has_no_such_tool(
+    api: TestClient,
+) -> None:
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    tools = api.post("/mcp", headers=MCP_HEADERS, json=body).json()["result"]["tools"]
+    names = {t["name"] for t in tools}
+    assert "ask_yes_no" not in names and "update_artifact" in names
+
+
 def test_a_call_of_the_node_answers_what_the_mcp_server_answers(
     api: TestClient, llm: FakeLlm
 ) -> None:

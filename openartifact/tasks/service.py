@@ -1761,6 +1761,10 @@ class ArtifactService:
             return True
         raise ArtifactError(409, "The artifact is being processed")
 
+    def agent_asks(self, execution_id: str, text: str, agent: str) -> str | None:
+        """An agent of the execution asks its one yes/no question (ADR-110); the refusal in words for the agent, or ``None``."""
+        return self._engine.agent_asks(execution_id, text, agent)
+
     def deferred_end(self, task_id: str) -> str | None:
         """``"archive"`` or ``"delete"`` when the run that works on the card asked for it at its end (ADR-110), else ``None``."""
         return self._engine.deferred(task_id)

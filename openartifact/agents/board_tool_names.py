@@ -50,5 +50,8 @@ WRITE_TOOLS = (
     "set_parent",
     "set_fields",
     "add_comments",
+    "ask_yes_no",
 )
 BOARD_TOOLS = READ_TOOLS + WRITE_TOOLS
+#: The tools only an agent inside a run has (ADR-110): the MCP server of the application does not offer them, there is no run to end.
+RUN_ONLY_TOOLS = ("ask_yes_no",)

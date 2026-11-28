@@ -16,6 +16,7 @@ from typing import Any
 from mcp.server import MCPServer
 
 from openartifact.activity.service import ActivityService
+from openartifact.agents.board_tool_names import RUN_ONLY_TOOLS
 from openartifact.agents.providers import ProviderService
 from openartifact.agents.service import AgentService
 from openartifact.api.board_tools import BOARD_TOOLS, BoardTools, McpError, guarded, named
@@ -71,6 +72,8 @@ def build_mcp(
     # The board tools are one set shared with the agent tool node (``api/board_tools.py``): every one is registered here.
     board = BoardTools(service, artifact_fields, comments, activity, channel="mcp")
     for tool_name in BOARD_TOOLS:
+        if tool_name in RUN_ONLY_TOOLS:  # only an agent inside a run asks the user (ADR-110)
+            continue
         mcp.tool(name=tool_name)(getattr(board, tool_name))
 
     @mcp.tool()
