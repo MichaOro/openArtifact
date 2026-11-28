@@ -315,9 +315,9 @@ def build_registry() -> NavigationRegistry:
         registry.register(entry, parent=parent)
     rail: list[tuple[str, NavEntry]] = [
         ("fields", NavFieldEntry("lane", "columns", order=10)),
+        # the state of the card (ADR-097) sits between the lane and the parent; its label is the title the board gives the field, set by static/js/tasks/state-field.js
+        ("fields", NavFieldEntry("state", "flag", dot=False, order=15)),
         ("fields", NavFieldEntry("parent", "parent", dot=False, order=20)),
-        # the state of the card (ADR-097); its label is the title the board gives the field, set by static/js/tasks/state-field.js
-        ("fields", NavFieldEntry("state", "flag", dot=False, order=25)),
         ("fields", NavDividerEntry("div-fields", order=30)),
         ("fields", NavFieldEntry("pipeline", "pipeline", order=40)),
         ("fields", NavFieldEntry("stage", "layers", order=50)),

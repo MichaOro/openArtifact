@@ -83,6 +83,7 @@ def test_the_shipped_sidebar_and_rail() -> None:
     assert list(rail) == ["fields", "custom", "actions"]
     assert [i.key for i in rail["fields"]] == [
         "lane",
+        "state",
         "parent",
         "div-fields",
         "pipeline",

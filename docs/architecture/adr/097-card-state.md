@@ -30,7 +30,7 @@ in one object. And a *label* is a short word a rule draws on a card (ADR-071) or
   of the lanes' resolver (ADR-090): the exact name, the id, the name ignoring case.
 - **Deleting.** A value can be deleted only while no card has it and no rule asks for it, and never the default or the last one: `409` says how many cards and rules use it.
   The database foreign key is the net when a card takes it in the meantime. There is no merge yet.
-- **On the card.** The card window has a third field in its rail, after *Lane* and *Parent*; a click picks a value, and the change is saved like a lane change
+- **On the card.** The card window has a third field in its rail, between *Lane* and *Parent*; a click picks a value, and the change is saved like a lane change
   and written to the history (`state`, `{from, to}`: *changed the status from Open to MVP*). A card being created remembers the choice until it is saved. An archived card is read only (ADR-071).
   The board's card shows the value as a small chip **only when it is not the default**: every card has one, and the default says nothing.
 - **In the rules.** `state` is a condition of the board's rules and of a lane's (kind choice, `is` and `is_not`): the value is a **list of ids**, so a rename changes no rule. The catalog marks the field
