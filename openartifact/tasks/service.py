@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
@@ -691,6 +691,8 @@ class ArtifactService:
         cursor: str | None = None,
         dry_run: str | None = None,
         observed: str | None = None,
+        end_cause: str | None = None,
+        acknowledged: str | None = None,
     ) -> ExecutionsPage:
         """The executions of all artifacts, newest first, one page (see ``engine/history_query.py``)."""
         flt = history_query.ExecutionFilter.parse(
@@ -702,6 +704,8 @@ class ArtifactService:
             until=until,
             dry_run=dry_run,
             observed=observed,
+            end_cause=end_cause,
+            acknowledged=acknowledged,
         )
         async with self._session() as session:
             return await history_query.list_executions(
@@ -832,6 +836,42 @@ class ArtifactService:
             await self._engine.history.remove(session, task.id, [row.id], changes, actor)
             await session.commit()
         self._engine.history.publish(changes)
+
+    async def acknowledge_executions(self, ids: list[str] | None, channel: str) -> int:
+        """Mark executions the system ended without a stop by the owner (``end_cause``, ADR-106) as seen: the ones in ``ids``, or every one
+        not acknowledged yet when ``ids`` is ``None``. Returns how many were marked; an execution that is not such an end, is unknown or was
+        acknowledged before is not counted, so asking twice is harmless. ``channel`` is ``user``, ``api`` or ``mcp``."""
+        async with self._session() as session:
+            query = select(Execution.id).where(
+                Execution.end_cause.is_not(None), Execution.acknowledged_at.is_(None)
+            )
+            if ids is not None:
+                query = query.where(Execution.id.in_(list(dict.fromkeys(ids))))
+            found = list((await session.execute(query)).scalars())
+            for start in range(0, len(found), 500):
+                await session.execute(
+                    update(Execution)
+                    .where(Execution.id.in_(found[start : start + 500]))
+                    .values(acknowledged_at=history_module.utcnow(), acknowledged_by=channel)
+                )
+            await session.commit()
+        if found:
+            self._bus.publish("executions.acknowledged", {"ids": found})
+        return len(found)
+
+    async def acknowledge_execution(self, execution_id: str, channel: str) -> int:
+        """Acknowledge one execution: 404 when it does not exist, 409 ``not_uncontrolled`` when the system did not end it."""
+        async with self._session() as session:
+            row = await session.get(Execution, execution_id)
+            if row is None:
+                raise ArtifactError(404, "Execution not found")
+            if row.end_cause is None:
+                raise ArtifactError(
+                    409,
+                    "The system did not end this execution: there is nothing to acknowledge",
+                    "not_uncontrolled",
+                )
+        return await self.acknowledge_executions([execution_id], channel)
 
     async def delete_executions(self, ids: list[str], actor: Author = SYSTEM) -> tuple[int, int]:
         """Delete the finished ones among these executions, whatever artifact they belong to; returns

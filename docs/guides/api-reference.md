@@ -77,6 +77,8 @@ An *artifact* is addressed by `{ref}`: its number (`12`) or its id.
 | POST | `/api/v1/artifacts/{ref}/questions/{comment_id}/answer` | Answer a question to the user and carry on (`/api/tasks/{ref}/questions/{comment_id}/answer` is the browser's twin): for a free-text question `{text, pipeline, stage, action, author?}`, an id, a slug or a name, all three required; for a yes/no question (`approval: true`, [ADR-105](../architecture/adr/105-yes-no-question-resumes-the-pipeline.md)) `{decision: "approve" | "reject", text?, author?}` and no pipeline, stage or action (422): the new run goes on after the node that asked, `409 resume_gone` when the published pipeline no longer has it; stores the answer (a comment of the kind `answer`) and starts a NEW run there; the artifact keeps its own pipeline, stage, action, lane and position; nothing is stored when the run cannot start. `201` `{comment, run}`; publishes `comment.created`, `task.questions`, `run.updated` ([ADR-103](../architecture/adr/103-questions-to-the-user.md)) | 404, 409 (`answered`, `archived`, `already being processed`, `stopped`, `parallel_limit`), 422, 429 |
 | GET | `/api/v1/executions` | The executions of all artifacts: filters and keyset paging, see [integration](integration.md#executions-and-history) | 422 |
 | POST | `/api/v1/executions/{execution_id}/rerun` | Rerun a finished execution ([ADR-099](../architecture/adr/099-origin-names-and-rerun.md)): a new execution of the same artifact with the **published** version, started where the old one started; a dry run stays a dry run; `201` with the run, `started_by: api` | 404, 409 (`running`, `never_published`, `pipeline_gone`, the artifact runs already or is archived, the emergency stop), 422, 429 |
+| POST | `/api/v1/executions/acknowledge` | Mark executions the SYSTEM ended without a stop by a user, the API or MCP (`end_cause`) as seen: `{ids}` or `{all: true}`; `{acknowledged}` counts the ones marked, asking twice marks none ([ADR-106](../architecture/adr/106-uncontrolled-endings.md)); the channel is stored (`api`) | 422 |
+| POST | `/api/v1/executions/{execution_id}/acknowledge` | Acknowledge one such execution; `{acknowledged}` | 404, 409 (`not_uncontrolled`), 422 |
 | GET | `/api/v1/secrets` | Names and dates of the stored credentials, never values | |
 | PUT | `/api/v1/secrets/{name}` | Create (`201`) or replace (`200`) a credential; body `{"value": "..."}` (1 byte to 8 KiB) | 409 (no token or no own secret key), 422 |
 | DELETE | `/api/v1/secrets/{name}` | Delete a credential; `204`; nodes that still use it fail | |
@@ -320,11 +322,13 @@ values together are at most 4 KiB. The refusal for a typo:
 
 ### Executions and history
 
-An execution (list, detail, `/api/v1/executions`, the events) carries `pipeline_version` (the version of its root graph it ran with: n, `0` for the draft, `null` when not known: runs of before migration 0073) and `pipeline_current_version` (the published version of that graph now, `null` when never published). A rerun asks only when both are known and differ ([ADR-099](../architecture/adr/099-origin-names-and-rerun.md), addendum 1).
+An execution (list, detail, `/api/v1/executions`, the events) carries `end_cause` (`restart`, `lost`, `crash`: the SYSTEM ended it without a stop by a user, the API or MCP; `null` for every other end) and `acknowledged` ([ADR-106](../architecture/adr/106-uncontrolled-endings.md)); the lists take the filters `end_cause` (`any` or one cause) and `acknowledged` (`true`, `false`). It carries `pipeline_version` (the version of its root graph it ran with: n, `0` for the draft, `null` when not known: runs of before migration 0073) and `pipeline_current_version` (the published version of that graph now, `null` when never published). A rerun asks only when both are known and differ ([ADR-099](../architecture/adr/099-origin-names-and-rerun.md), addendum 1).
 
 | Method | Path | Purpose | Errors |
 |--------|------|---------|--------|
 | GET | `/api/executions` | All artifacts' executions, filters and keyset paging (as `/api/v1/executions`) | 422 |
+| POST | `/api/executions/acknowledge` | The browser's twin of `/api/v1/executions/acknowledge` (`{ids}` or `{all: true}`; the channel is `user`) | 422 |
+| POST | `/api/executions/{execution_id}/acknowledge` | The browser's twin: acknowledge one execution the system ended | 404, 409 (`not_uncontrolled`), 422 |
 | POST | `/api/executions/delete` | Delete the finished executions among `ids` (1 to 500, any artifacts); a running one is skipped: `{deleted, skipped_running}` | 422 |
 | GET | `/api/tasks/{task_id}/executions` | One artifact's executions (newest first, `total`) | 404 |
 | DELETE | `/api/tasks/{task_id}/executions` | Delete every finished execution (a running one stays); answers `{"deleted": n}` | 404 |
@@ -492,6 +496,8 @@ execution.
 | `update_artifact` | `artifact`, `title?`, `body?`, `lane?`, `type?`, `parameters?`, `reset_parameters?` | Change; not while processed; `parameters` are merged, `type: ""` removes the type |
 | `start_processing` | `artifact`, `pipeline?`, `stage?`, `action?` | Start; records `started_by: mcp` |
 | `stop_processing` | `artifact` | Stop |
+| `list_uncontrolled_executions` | `limit?` | The executions the system ended without a stop by the owner that nobody has acknowledged ([ADR-106](../architecture/adr/106-uncontrolled-endings.md)), newest first, with `end_cause`, the reason in `note` and the artifact |
+| `acknowledge_executions` | `executions?`, `all?` | Mark them as seen: their ids (1 to 500) or `all: true`; answers `{acknowledged}`; a write tool |
 | `rerun_execution` | `execution?`, `artifact?`, `number?` | Rerun a finished execution (its id, or the artifact's number and the execution's number): a new execution with the published version, from the same start, the same kind; records `started_by: mcp`; a write tool |
 | `get_stop_switch` | | The emergency stop: `active`, `since`, `available`, `running` |
 | `set_stop_switch` | `active` | Switch the emergency stop on (aborts every running execution, refuses every start) or off; on needs the personal setting *Show the emergency stop* (`stop_unavailable`); a refused start says `stopped: ...` |
@@ -555,3 +561,5 @@ while a client is disconnected are not replayed: a client that (re)connects relo
 | `task.questions` | `{"task_id", "open_questions"}` | the number of open questions of a card changed (a question or an answer was added or deleted) |
 | `execution.updated` | `{"task_id", "execution"}` (the summary) | an execution starts and at every status change |
 | `execution.deleted` | `{"task_id", "id"}` | deleted by hand, by retention rules or by the operator's guard |
+| `executions.uncontrolled` | `{"ids"}` | the system ended executions nobody stopped (the recovery after a restart, an internal error): an open page shows the overlay ([ADR-106](../architecture/adr/106-uncontrolled-endings.md)) |
+| `executions.acknowledged` | `{"ids"}` | executions were acknowledged (here, in another tab, by the API or MCP): an open overlay drops them |

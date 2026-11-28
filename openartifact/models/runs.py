@@ -75,6 +75,7 @@ class Execution(Base):
         note: Why it stopped or failed.
         started_by: ``user``, ``api``, ``mcp`` or ``system``.
         pipeline_version: The version of the root graph the run read: n, ``0`` for the draft, ``None`` when unknown (migration 0073).
+        end_cause, acknowledged_at, acknowledged_by: How the system ended it without a stop by the owner, and when it was acknowledged (migration 0076).
         step_count: Number of steps recorded in ``run_node_results``.
         snapshot: The frozen pipeline (JSON), so the execution can be shown as a graph later; deferred.
         context: The run context (JSON: variables and the results of the nodes that ran), written with
@@ -88,6 +89,8 @@ class Execution(Base):
         # The global execution list: newest first, with or without a status filter (migration 0025).
         Index("ix_executions_started_at", "started_at", "id"),
         Index("ix_executions_status_started_at", "status", "started_at", "id"),
+        # the overlay and the filter for the executions the system ended (migration 0076)
+        Index("ix_executions_end_cause", "end_cause", "acknowledged_at"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
@@ -112,6 +115,12 @@ class Execution(Base):
     #: The version the run read of its root graph (migration 0073): the published number n, ``0`` when the draft ran, ``None`` when it is not
     #: known (every execution of before the column). A rerun asks only when this differs from what is published now (ADR-099).
     pipeline_version: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    #: How the SYSTEM ended it, when it did so without a stop by a user, the API or MCP and without the pipeline's own result (ADR-106,
+    #: migration 0076): ``restart``, ``lost`` or ``crash``; ``None`` for every other end.
+    end_cause: Mapped[str | None] = mapped_column(String(16), nullable=True, default=None)
+    #: When the owner acknowledged such an end in the overlay, and through which channel (``user``, ``api``, ``mcp``); ``None``: not yet.
+    acknowledged_at: Mapped[datetime | None] = mapped_column(nullable=True, default=None)
+    acknowledged_by: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
     step_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     snapshot: Mapped[str] = mapped_column(Text, default="{}", server_default="{}", deferred=True)
     context: Mapped[str] = mapped_column(Text, default="{}", server_default="{}", deferred=True)

@@ -125,6 +125,14 @@ The pages (HTML) are sent with `Cache-Control: no-cache` and the static files re
 After the update check `oa ps` (healthy), `curl http://localhost:2909/health` (the answer carries the
 version) and the start of the log (below).
 
+## After a restart: executions the system ended
+
+A restart (an update, a crash, a killed container) ends every run that was still running as *stopped* with the note *Interrupted by restart*
+([execution history](execution-history.md#executions-the-system-ended)). Nobody stopped them, so the web interface tells you: the next page you open shows an
+overlay with the executions that were interrupted, and you accept them (*Acknowledge*) or run them again (*Rerun*, with the published version). The same list is
+`GET /api/v1/executions?end_cause=any&acknowledged=false` and the MCP tool `list_uncontrolled_executions`; `POST /api/v1/executions/acknowledge` marks them as seen.
+Executions that earlier restarts interrupted (before the overlay existed) are marked as seen by the migration, so they do not come up.
+
 ## Stopping all execution (STOP)
 
 When a run, an agent or a script goes wrong, the **emergency stop** ([execution history](execution-history.md#the-emergency-stop)) aborts every

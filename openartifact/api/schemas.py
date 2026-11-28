@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class HealthRead(BaseModel):
@@ -158,6 +158,28 @@ class ExecutionsDelete(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ids: list[str] = Field(min_length=1, max_length=500)
+
+
+class ExecutionsAcknowledge(BaseModel):
+    """``POST /api/executions/acknowledge``: the executions the system ended without a stop by the owner (ADR-106) that were seen: by id,
+    or ``all`` of the ones not acknowledged yet."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[str] | None = Field(default=None, min_length=1, max_length=500)
+    all: bool = False
+
+    @model_validator(mode="after")
+    def _one_of(self) -> ExecutionsAcknowledge:
+        if (self.ids is None) == (not self.all):
+            raise ValueError("send either ids or all: true")
+        return self
+
+
+class ExecutionsAcknowledged(BaseModel):
+    """How many executions an acknowledge marked (the ones that were not acknowledged before; asking again marks none)."""
+
+    acknowledged: int
 
 
 class ExecutionsDeleted(BaseModel):

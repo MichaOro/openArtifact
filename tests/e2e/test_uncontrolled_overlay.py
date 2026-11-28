@@ -1,0 +1,152 @@
+"""The overlay for executions the system ended without a stop by the owner (ADR-106): on every page, at a load, lists the ones not acknowledged yet as
+long rows; Acknowledge (one or all) is stored on the server and never comes back; Open leads to the flow page; Rerun starts the execution again and counts
+as seen; Escape closes it without acknowledging; and the Executions page has the filter "Ended by the system"."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+import httpx
+from playwright.sync_api import Page, expect
+
+from tests.e2e.helpers import Board, echo_pipeline, executions, run_started
+
+
+def _ended_by_the_system(
+    database: Path, execution_id: str, cause: str = "restart", note: str = "Interrupted by restart"
+) -> None:
+    """What a restart leaves behind in the database: the execution stopped, the cause set, nothing acknowledged."""
+    with sqlite3.connect(database, timeout=20) as conn:
+        conn.execute(
+            "UPDATE executions SET status = 'stopped', note = ?, end_cause = ?, acknowledged_at = NULL, "
+            "acknowledged_by = NULL WHERE id = ?",
+            (note, cause, execution_id),
+        )
+
+
+def _one_ended(api: httpx.Client, database: Path, title: str = "Item") -> dict[str, Any]:
+    pipeline = echo_pipeline(api)
+    api.post(
+        f"/api/pipelines/{pipeline['id']}/publish", json={"acknowledge": True}
+    ).raise_for_status()
+    task = api.post("/api/tasks", json={"title": title}).json()
+    run_started(api, task, pipeline)
+    _ended_by_the_system(database, executions(api, task)[0]["id"])
+    return task
+
+
+def test_an_execution_the_system_ended_is_listed_at_a_load_and_acknowledged_for_good(
+    page: Page, base_url: str, api: httpx.Client, database: Path
+) -> None:
+    task = _one_ended(api, database, "Lighthouse")
+    page.goto(f"{base_url}/")
+    overlay = page.locator("#uncontrolled-modal")
+    expect(overlay).to_be_visible()
+    expect(overlay.locator(".modal__title")).to_have_text("Executions the system ended (1)")
+    row = overlay.locator(".long-row")
+    expect(row).to_have_count(1)
+    expect(row).to_contain_text("Lighthouse")
+    expect(row).to_contain_text(f"#{task['number']}/#1")
+    expect(row).to_contain_text("Interrupted by restart")
+    expect(row.locator("[data-kind='real']")).to_be_visible()
+    row.get_by_role("button", name=re.compile("Actions of execution")).click()
+    page.get_by_role("menuitem", name="Acknowledge").click()
+    expect(overlay).to_be_hidden()  # nothing unseen is left: it closes by itself
+    page.reload()
+    expect(
+        page.locator("#uncontrolled-modal")
+    ).to_be_hidden()  # an acknowledged one never comes back
+    done = api.get("/api/executions", params={"end_cause": "any"}).json()["items"][0]
+    assert done["acknowledged"] is True
+    assert (
+        api.get("/api/executions", params={"end_cause": "any", "acknowledged": "false"}).json()[
+            "items"
+        ]
+        == []
+    )
+
+
+def test_the_overlay_shows_on_any_page_and_escape_closes_it_without_acknowledging(
+    page: Page, base_url: str, api: httpx.Client, database: Path
+) -> None:
+    _one_ended(api, database)
+    page.goto(f"{base_url}/executions")
+    overlay = page.locator("#uncontrolled-modal")
+    expect(overlay).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(overlay).to_be_hidden()
+    assert (
+        len(
+            api.get("/api/executions", params={"end_cause": "any", "acknowledged": "false"}).json()[
+                "items"
+            ]
+        )
+        == 1
+    )
+    page.reload()
+    expect(page.locator("#uncontrolled-modal")).to_be_visible()  # it shows again at the next load
+    page.get_by_role("button", name="Acknowledge all").click()
+    expect(page.locator("#uncontrolled-modal")).to_be_hidden()
+
+
+def test_open_leads_to_the_flow_of_the_execution_and_show_in_the_overview_to_the_filter(
+    page: Page, base_url: str, api: httpx.Client, database: Path
+) -> None:
+    task = _one_ended(api, database)
+    page.goto(f"{base_url}/")
+    page.locator("#uncontrolled-modal .long-row .long-row__open").click()
+    expect(page).to_have_url(
+        re.compile(rf"/artifacts/{task['number']}/executions/[0-9a-f-]+\?from=executions")
+    )
+    page.goto(f"{base_url}/")
+    page.get_by_role("button", name="Show in the overview").click()
+    expect(page).to_have_url(re.compile(r"/executions\?ended=system&unseen=1"))
+    expect(page.locator(".ex-row")).to_have_count(1)
+
+
+def test_rerun_from_the_overlay_starts_the_execution_again_and_counts_as_seen(
+    page: Page, base_url: str, api: httpx.Client, database: Path
+) -> None:
+    task = _one_ended(api, database)
+    page.goto(f"{base_url}/")
+    row = page.locator("#uncontrolled-modal .long-row")
+    row.get_by_role("button", name=re.compile("Actions of execution")).click()
+    page.get_by_role(
+        "menuitem", name="Rerun"
+    ).click()  # the same version is published: it starts at once, no question
+    expect(page.locator("#uncontrolled-modal")).to_be_hidden()
+    Board._eventually(lambda: [e["number"] for e in executions(api, task)][:1], [2], 20)
+    assert (
+        api.get("/api/executions", params={"end_cause": "any", "acknowledged": "false"}).json()[
+            "items"
+        ]
+        == []
+    )
+
+
+def test_the_executions_page_filters_by_ended_by_the_system(
+    page: Page, base_url: str, api: httpx.Client, database: Path
+) -> None:
+    pipeline = echo_pipeline(api)
+    quiet = api.post("/api/tasks", json={"title": "Quiet"}).json()
+    run_started(api, quiet, pipeline)
+    _one_ended(api, database, "Lost")
+    page.goto(f"{base_url}/executions?ended=system")
+    page.get_by_role("button", name="Acknowledge all").click()  # the overlay would stand in the way
+    expect(page.locator("#uncontrolled-modal")).to_be_hidden()
+    expect(page.locator(".ex-row")).to_have_count(1)
+    expect(page.locator(".ex-row")).to_contain_text("Lost")
+    page.locator("[data-filters-toggle]").click()
+    ended = page.get_by_role("group", name="Ended", exact=True).locator(
+        ".ex-toggle", has_text="Ended by the system"
+    )
+    expect(ended.locator("input")).to_be_checked()
+    ended.click()
+    expect(page.locator(".ex-row")).to_have_count(2)
+    assert "ended=system" not in page.url
+    ended.click()
+    expect(page).to_have_url(re.compile(r"ended=system"))
+    expect(page.locator(".ex-row")).to_have_count(1)

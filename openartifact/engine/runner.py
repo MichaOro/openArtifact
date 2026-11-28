@@ -87,6 +87,11 @@ REMOVED_OUTPUT = "[output removed: the results of this execution are limited]"
 OUTPUT_CUT_MARK = "[output truncated]"
 #: The note of a run (and its execution) that was still running when the application restarted (``recover``, ADR-013).
 INTERRUPTED_NOTE = "Interrupted by restart"
+#: How the SYSTEM ended an execution that nobody stopped (``executions.end_cause``, ADR-106): the application was restarted while it ran;
+#: an execution no run pointed to any more; an unexpected internal error.
+END_RESTART = "restart"
+END_LOST = "lost"
+END_CRASH = "crash"
 #: Steps a run read carries (the newest); ``results`` of the run has them all.
 RUN_READ_RESULTS = 200
 #: How a time limit in minutes becomes seconds (one place, so a test can make a minute short).
@@ -939,18 +944,44 @@ class RunEngine:
                 .scalars()
                 .all()
             )
+            uncontrolled: list[str] = []
             for run in runs:
                 run.status = RunStatus.STOPPED
                 run.note = INTERRUPTED_NOTE
                 await self._pause_running_stages(session, run.id)
+                if run.execution_id is not None:
+                    await session.execute(
+                        update(Execution)
+                        .where(Execution.id == run.execution_id)
+                        .values(end_cause=END_RESTART)
+                    )
+                    uncontrolled.append(run.execution_id)
                 await self._close_execution(session, run)
             # executions that no run points to any more (a crash in between) are closed the same way
+            orphans = (
+                (
+                    await session.execute(
+                        select(Execution.id).where(Execution.status == RunStatus.RUNNING)
+                    )
+                )
+                .scalars()
+                .all()
+            )
             await session.execute(
                 update(Execution)
                 .where(Execution.status == RunStatus.RUNNING)
-                .values(status=RunStatus.STOPPED, note=INTERRUPTED_NOTE, finished_at=utcnow())
+                .values(
+                    status=RunStatus.STOPPED,
+                    note=INTERRUPTED_NOTE,
+                    finished_at=utcnow(),
+                    end_cause=END_LOST,
+                )
             )
+            uncontrolled.extend(orphans)
             await session.commit()
+        if uncontrolled:
+            # the system ended executions nobody stopped: an open page shows them at once (ADR-106)
+            self._bus.publish("executions.uncontrolled", {"ids": uncontrolled})
         await (
             self.stop_active()
         )  # STOP survives the restart: the switch stays on until somebody switches it off
@@ -993,11 +1024,18 @@ class RunEngine:
         action_id: Any = _UNSET,
         note: str | None = None,
         stage_state: tuple[str, StageStatus] | None = None,
+        end_cause: str | None = None,
     ) -> None:
         async with self._session() as session:
             run = await self._run_of(session, task_id)
             if run is None:
                 return
+            if end_cause is not None and run.execution_id is not None:
+                await session.execute(
+                    update(Execution)
+                    .where(Execution.id == run.execution_id)
+                    .values(end_cause=end_cause)
+                )
             if status is not None:
                 run.status = status
             if stage_id is not _UNSET:
@@ -1218,7 +1256,7 @@ class RunEngine:
             await self._fail(task_id, str(failure), walk)
         except Exception:
             logger.exception("Run of artifact %s failed", task_id)
-            await self._fail(task_id, "Internal error", walk)
+            await self._fail(task_id, "Internal error", walk, end_cause=END_CRASH)
         finally:
             if walk is not None and walk.monitor is not None:
                 await walk.monitor.close()
@@ -1392,17 +1430,24 @@ class RunEngine:
             target = nodes[edge["target_id"]]
             action = target["id"] if target["kind"] == NodeKind.ACTION else None
 
-    async def _fail(self, task_id: str, note: str, walk: _Walk | None) -> None:
+    async def _fail(
+        self, task_id: str, note: str, walk: _Walk | None, end_cause: str | None = None
+    ) -> None:
+        execution_id: str | None = None
         async with self._session() as session:
             run = await self._run_of(session, task_id)
             current = run.stage_id if run else None
+            execution_id = run.execution_id if run else None
         top = (walk.top_entry if walk else None) or current
         await self._save(
             task_id,
             status=RunStatus.FAILED,
             note=note,
             stage_state=(top, StageStatus.FAILED) if top else None,
+            end_cause=end_cause,
         )
+        if end_cause is not None and execution_id is not None:
+            self._bus.publish("executions.uncontrolled", {"ids": [execution_id]})
 
     async def _run_action(self, node: dict[str, Any], walk: _Walk) -> tuple[bool, str]:
         """Run an action's definition from its trigger: (passed, the reason of the last node).

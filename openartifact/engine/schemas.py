@@ -163,6 +163,10 @@ class ExecutionRead(BaseModel):
     #: The published version of that graph now (``None``: never published or the graph is gone): what a rerun would use. Filled by the lists,
     #: the detail and the events; a rerun asks only when it differs from ``pipeline_version`` (ADR-099).
     pipeline_current_version: int | None = None
+    #: How the SYSTEM ended it without a stop by a user, the API or MCP: ``restart``, ``lost`` or ``crash``; ``None`` for every other end (ADR-106).
+    end_cause: str | None = None
+    #: The owner has acknowledged such an end (only meaningful with ``end_cause``).
+    acknowledged: bool = False
     started_at: UtcDateTime
     finished_at: UtcDateTime | None
     duration_seconds: float | None
@@ -190,6 +194,8 @@ class ExecutionRead(BaseModel):
             observed=bool(row.observed),
             pipeline_version=row.pipeline_version,
             pipeline_current_version=current,
+            end_cause=row.end_cause,
+            acknowledged=row.acknowledged_at is not None,
             started_at=row.started_at,
             finished_at=finished,
             duration_seconds=(

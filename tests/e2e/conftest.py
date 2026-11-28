@@ -91,9 +91,21 @@ def _serve(data_dir: Path, **settings: str) -> Iterator[str]:
 
 
 @pytest.fixture(scope="session")
-def base_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+def base_data_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The data directory of the application without an access token (a test that must leave what a crash leaves behind opens its database)."""
+    return tmp_path_factory.mktemp("data")
+
+
+@pytest.fixture(scope="session")
+def base_url(base_data_dir: Path) -> Iterator[str]:
     """The application without an access token."""
-    yield from _serve(tmp_path_factory.mktemp("data"))
+    yield from _serve(base_data_dir)
+
+
+@pytest.fixture
+def database(base_url: str, base_data_dir: Path) -> Path:
+    """The database file of the application without an access token (the server runs; SQLite takes a second writer for a moment)."""
+    return base_data_dir / "openartifact.db"
 
 
 @pytest.fixture(scope="session")

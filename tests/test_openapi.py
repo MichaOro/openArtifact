@@ -216,7 +216,9 @@ POST /api/credentials/internal -> CredentialCreated
 POST /api/credentials/{ref}/revoke -> CredentialRead
 POST /api/credentials/{ref}/rotate -> CredentialCreated
 POST /api/credentials/{ref}/test -> CredentialRead
+POST /api/executions/acknowledge -> ExecutionsAcknowledged
 POST /api/executions/delete -> ExecutionsDeleted
+POST /api/executions/{execution_id}/acknowledge -> ExecutionsAcknowledged
 POST /api/executions/{execution_id}/rerun -> RunRead
 POST /api/graphs/{ref}/dry-run -> RunRead
 POST /api/graphs/{ref}/dry-run/check -> DryRunProblems
@@ -266,6 +268,8 @@ POST /api/v1/artifacts/{ref}/questions/{comment_id}/answer -> AnswerRead
 POST /api/v1/artifacts/{ref}/run -> RunRead
 POST /api/v1/artifacts/{ref}/run/stop -> RunRead
 POST /api/v1/artifacts/{ref}/unarchive -> TaskRead
+POST /api/v1/executions/acknowledge -> ExecutionsAcknowledged
+POST /api/v1/executions/{execution_id}/acknowledge -> ExecutionsAcknowledged
 POST /api/v1/executions/{execution_id}/heartbeat -> HeartbeatRead
 POST /api/v1/executions/{execution_id}/rerun -> RunRead
 POST /api/v1/graphs/{ref}/dry-run -> RunRead
