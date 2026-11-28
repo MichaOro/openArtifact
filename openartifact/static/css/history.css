@@ -126,12 +126,22 @@
 /* Stop: the red square sits left of the trash; it is red at rest (the run is what the owner wants to end), the hover tint is the shared is-danger one. */
 .history-row__stop { margin-right: var(--space-1); color: var(--color-danger); }
 .history-row__stop[hidden], .history-row__delete[hidden] { display: none; }
+/* Rerun (ADR-099): the U-turn arrow sits left of the trash, like the stop does; a running row shows it greyed with its tooltip. */
+.history-row__actions { display: flex; align-items: center; gap: var(--space-1); }
+.history-row__rerun { flex: none; }
+.history-row__rerun[hidden] { display: none; }
+.history-row__rerun[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+/* A button that is off but keeps its tooltip (the bulk bar's Rerun says why it is off). */
+.button[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
 /* In the global list a running row shows the stop where the trash is (ADR-076): the same distance to the edge as the trash has. */
 .ex-row__actions .history-row__stop { margin-right: var(--space-2); }
 
 /* ── One execution ───────────────────────────────────────────────── */
-.history-detail__bar { display: flex; gap: var(--space-2); }
+.history-detail__bar { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .history-detail__delete { margin-left: auto; }
+.history-detail__rerun { margin-left: auto; }
+.history-detail__rerun[hidden] { display: none; }
+.history-detail__rerun:not([hidden]) ~ .history-detail__delete { margin-left: 0; }
 .history-detail__heading { font-size: 1rem; }
 .history-detail__heading:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: var(--radius-sm); }
 .history-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-4); margin: 0; font-size: 0.8125rem; }
@@ -185,6 +195,8 @@
   .history-row__open { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "chip number duration" "time time time" "pipeline pipeline meta" "note note note"; }
   .history-facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .history-facts dd { margin-bottom: var(--space-2); }
+  /* The rerun sits above the trash on a phone (the row is four lines high there), so the row is no wider than it was without it. */
+  .history-row__actions { flex-direction: column; }
 }
 
 

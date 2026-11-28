@@ -47,6 +47,15 @@ export function fillDeleteButton(button, execution, subject) {
   fillRowButton(button, { glyph: "trash", label, title: running ? t("tasks.history_detail.stop_first") : label, disabled: running });
 }
 
+/** The rerun button of a row (ADR-099): the U-turn arrow, there only when the page offers a rerun (`offered`: not on a read-only
+ * artifact, not on a page without one) and greyed while the execution runs (stop it first). Like the delete button it keeps its tooltip. */
+export function fillRerunButton(button, execution, subject, offered) {
+  const running = execution.status === "running";
+  button.hidden = !offered;
+  const label = t("tasks.history_row.rerun_subject", { subject });
+  fillRowButton(button, { glyph: "rerun", label, title: running ? t("tasks.history_detail.stop_first") : label, disabled: running });
+}
+
 /** The stop button of a row: a square, only there while the execution runs (hidden otherwise). */
 export function fillStopButton(button, execution, subject) {
   const running = execution.status === "running";

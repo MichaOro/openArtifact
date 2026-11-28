@@ -71,7 +71,7 @@ def test_the_root_flow_shows_the_walked_stages_edges_and_passes(
         f"Execution #1 of #{task['number']} Item"
     )
     expect(page.locator("[data-head-chip]")).to_have_text("Done")
-    expect(page.locator("[data-head-facts]")).to_contain_text("User")
+    expect(page.locator("[data-head-facts]")).to_contain_text("Browser")
     expect(page).to_have_title(re.compile(r"Execution #1"))
     expect(_crumbs(page)).to_have_text(["Release flow"])
     expect(page.locator(".ge-node")).to_have_count(6)  # trigger, 2 stages, 2 actions, complete

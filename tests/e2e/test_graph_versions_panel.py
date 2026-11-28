@@ -67,7 +67,7 @@ def test_an_action_is_published_changed_shown_and_published_again_in_the_panel(
     eventually(lambda: _current(api, action), 3)
     third = panel.locator('.mg-version[data-version="3"]')
     expect(third).to_contain_text("In use")
-    expect(third).to_contain_text("rollback to version 1")
+    expect(third).to_contain_text("Rollback to version 1")
     expect(
         page.locator(".mg-card .mg-chip", has_text="Draft has changes")
     ).to_be_visible()  # the draft still says two nodes

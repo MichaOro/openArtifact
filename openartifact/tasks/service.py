@@ -62,6 +62,7 @@ from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
 from openartifact.graph.publishing import graph_for_run
 from openartifact.graph.repository import GraphRepository
+from openartifact.graph.versions import current_version
 from openartifact.models import (
     ArtifactField,
     CreatedBy,
@@ -108,6 +109,21 @@ TARGET_FIELDS = {"pipeline_id", "stage_id", "action_id"}
 
 def _target_of(task: Task) -> tuple[str | None, str | None, str | None]:
     return task.pipeline_id, task.stage_id, task.action_id
+
+
+def _inputs_of(snapshot: str, context: str) -> dict[str, Any] | None:
+    """The values a dry run was given for the inputs of its entry, as the run kept them: in the snapshot when they were for the
+    action it started at (``entry_inputs``), else in the context as the inputs of the pipeline's own Trigger. ``None`` when it had none."""
+    try:
+        frozen = json.loads(snapshot or "{}")
+        kept = json.loads(context or "{}")
+    except ValueError:
+        return None
+    given = (frozen.get("entry_inputs") or {}).get("values")
+    if isinstance(given, dict) and given:
+        return dict(given)
+    inputs = kept.get("inputs") if isinstance(kept, dict) else None
+    return dict(inputs) if isinstance(inputs, dict) and inputs else None
 
 
 def _snapshot_of(task: Task) -> dict[str, Any]:
@@ -1218,6 +1234,69 @@ class ArtifactService:
                     "task.updated", read.model_dump(mode="json", exclude={"warnings"})
                 )
         return run
+
+    async def execution_id_of(self, ref: str, number: int) -> str:
+        """The id of execution number ``number`` of the artifact ``ref`` (404 when there is none)."""
+        async with self._session() as session:
+            task = await self._task(session, ref)
+            found = await session.scalar(
+                select(Execution.id).where(Execution.task_id == task.id, Execution.number == number)
+            )
+        if found is None:
+            raise ArtifactError(404, f"Execution #{number} not found")
+        return found
+
+    async def rerun_execution(
+        self, execution_id: str, started_by: StartedBy = StartedBy.USER
+    ) -> RunRead:
+        """Rerun a finished execution (ADR-099): a NEW execution of the same artifact, the old one stays as it is.
+
+        It runs the PUBLISHED version of the pipeline (or action) and never the frozen copy of the old run, which for a failed run would
+        fail the same way: 409 ``never_published`` when there is none. It starts where the old one started (pipeline, stage, action) and,
+        for a dry run, with the inputs it was given. A dry run stays a dry run (it still writes nothing). A real run, and an observed
+        run (which was a start nobody asked to be a dry run), start as a normal start: the observe mode of the pipeline decides, as for
+        any start. The rules of a start stay: a running, archived or locked artifact refuses with its own 409, and so does the emergency
+        stop. 409 ``running`` for an execution that has not finished, 409 ``pipeline_gone`` when its pipeline was deleted."""
+        async with self._session() as session:
+            row = await session.get(
+                Execution,
+                execution_id,
+                options=[undefer(Execution.snapshot), undefer(Execution.context)],
+            )
+            if row is None:
+                raise ArtifactError(404, "Execution not found")
+            if row.status == RunStatus.RUNNING:
+                raise ArtifactError(409, "The execution is still running: stop it first", "running")
+            graph = await session.get(Graph, row.pipeline_id) if row.pipeline_id else None
+            if graph is None:
+                raise ArtifactError(
+                    409,
+                    "Its pipeline or action no longer exists, so it cannot be rerun",
+                    "pipeline_gone",
+                )
+            if await current_version(session, graph) is None:
+                raise ArtifactError(
+                    409,
+                    f'"{graph.name}" has never been published: a rerun runs the published version, so publish it first',
+                    "never_published",
+                )
+            task = await self._task(session, row.task_id)
+            self.forbid_archived(task)
+            task_id, graph_id, by_itself = task.id, graph.id, graph.kind == GraphKind.ACTION
+            stage_id, action_id = row.started_stage_id, row.started_action_id
+            manual_dry_run = row.dry_run and not row.observed
+            inputs = _inputs_of(row.snapshot, row.context) if manual_dry_run else None
+        if by_itself or manual_dry_run:
+            return await self.start_dry_run(
+                graph_id,
+                task_ref=task_id,
+                stage_id=stage_id,
+                action_id=action_id,
+                inputs=inputs,
+                version="published",
+                started_by=started_by,
+            )
+        return await self.start(task_id, graph_id, stage_id, action_id, started_by)
 
     async def stop(self, ref: str) -> RunRead:
         """Stop processing; the artifact keeps its stage and action."""

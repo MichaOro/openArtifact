@@ -8,6 +8,7 @@ import { RuleList } from "../components/rule-list.js";
 import * as listModel from "../components/rule-list-model.js";
 import { InlineName } from "../components/inline-name.js";
 import { icon } from "../components/icons.js";
+import { originLabel } from "../components/origin.js";
 import * as model from "../components/rule-model.js";
 import { request } from "../http.js";
 import { t, tn } from "../i18n.js";
@@ -36,7 +37,7 @@ const SCHEMA = {
       key: "started_by",
       label: t("executions.started_by"),
       kind: "choice",
-      options: [{ value: "user", label: t("common.user") }, { value: "api", label: "API" }, { value: "mcp", label: "MCP" }, { value: "system", label: t("common.system") }],
+      options: ["user", "api", "mcp", "system"].map((value) => ({ value, label: originLabel(value) })),
       operators: [{ key: "is", label: t("executions.retention_dialog.is") }, { key: "is_not", label: t("executions.retention_dialog.not") }],
     },
     { key: "age", label: t("executions.retention_dialog.age"), kind: "duration", operators: [{ key: "older_than", label: t("executions.retention_dialog.older_than") }] },

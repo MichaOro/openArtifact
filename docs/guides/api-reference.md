@@ -75,6 +75,7 @@ An *artifact* is addressed by `{ref}`: its number (`12`) or its id.
 | PATCH | `/api/v1/artifacts/{ref}/comments/{comment_id}` | Change the text `{"body"}`; publishes `comment.updated` | 404, 422 |
 | DELETE | `/api/v1/artifacts/{ref}/comments/{comment_id}` | Delete a comment; `204`; publishes `comment.deleted` | 404 |
 | GET | `/api/v1/executions` | The executions of all artifacts: filters and keyset paging, see [integration](integration.md#executions-and-history) | 422 |
+| POST | `/api/v1/executions/{execution_id}/rerun` | Rerun a finished execution ([ADR-099](../architecture/adr/099-origin-names-and-rerun.md)): a new execution of the same artifact with the **published** version, started where the old one started; a dry run stays a dry run; `201` with the run, `started_by: api` | 404, 409 (`running`, `never_published`, `pipeline_gone`, the artifact runs already or is archived, the emergency stop), 422, 429 |
 | GET | `/api/v1/secrets` | Names and dates of the stored credentials, never values | |
 | PUT | `/api/v1/secrets/{name}` | Create (`201`) or replace (`200`) a credential; body `{"value": "..."}` (1 byte to 8 KiB) | 409 (no token or no own secret key), 422 |
 | DELETE | `/api/v1/secrets/{name}` | Delete a credential; `204`; nodes that still use it fail | |
@@ -484,6 +485,7 @@ execution.
 | `update_artifact` | `artifact`, `title?`, `body?`, `lane?`, `type?`, `parameters?`, `reset_parameters?` | Change; not while processed; `parameters` are merged, `type: ""` removes the type |
 | `start_processing` | `artifact`, `pipeline?`, `stage?`, `action?` | Start; records `started_by: mcp` |
 | `stop_processing` | `artifact` | Stop |
+| `rerun_execution` | `execution?`, `artifact?`, `number?` | Rerun a finished execution (its id, or the artifact's number and the execution's number): a new execution with the published version, from the same start, the same kind; records `started_by: mcp`; a write tool |
 | `get_stop_switch` | | The emergency stop: `active`, `since`, `available`, `running` |
 | `set_stop_switch` | `active` | Switch the emergency stop on (aborts every running execution, refuses every start) or off; on needs the personal setting *Show the emergency stop* (`stop_unavailable`); a refused start says `stopped: ...` |
 | `get_storage_status` | | The size of the database file and its write-ahead log, free pages, the biggest tables, the data of all executions, the last cleaning pass and the cleaner's interval; read only (ADR-084) |

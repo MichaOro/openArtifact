@@ -162,6 +162,12 @@ any artifacts); a running execution is never deleted and is reported as `skipped
 | The run context | `GET .../executions/{eid}/context` (also part of `GET .../executions/{eid}` as `context`) | the same | part of `get_execution` |
 | One step with full output | `GET .../executions/{eid}/steps/{step}` | the same | - |
 | Delete one / clear | `DELETE .../executions/{eid}`, `DELETE /api/tasks/{id}/executions` | delete one only | - |
+| Rerun a finished one | `POST /api/executions/{eid}/rerun` | `POST /api/v1/executions/{eid}/rerun` | `rerun_execution` |
+
+A **rerun** ([ADR-099](../architecture/adr/099-origin-names-and-rerun.md)) is a new execution of the same artifact: it runs the published version of the
+pipeline (never the frozen copy of the old run), starts where the old one started and keeps its kind (a dry run stays a dry run); the old execution is
+not changed. It is offered by the *Rerun* button of the bulk bar of the Executions page (several at once; real runs ask first), by the icon next to the
+bin of a row of the History tab and by the button of an opened execution. The origin (`started_by`) is shown as *Browser*, *API*, *MCP* or *System*.
 
 The execution detail carries the `context`; the lists do not (a run read has only `context_size`). The context is text
 from what ran, like step output.

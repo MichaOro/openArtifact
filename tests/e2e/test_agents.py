@@ -259,7 +259,7 @@ def test_an_agent_is_written_published_previewed_and_rolled_back(
     )
     rows = editor.locator("[data-versions] .ag-version")
     expect(rows).to_have_count(3)
-    expect(rows.nth(0)).to_contain_text("rollback to version 1")
+    expect(rows.nth(0)).to_contain_text("Rollback to version 1")
     expect(rows.nth(0)).to_contain_text("In use")
     agent = api.get("/api/agents").json()[0]
     assert agent["published_number"] == 3
@@ -972,7 +972,7 @@ def test_publish_again_makes_a_new_version_in_use_and_the_empty_states_say_so(
     expect(versions).to_have_count(3)
     expect(versions.nth(0)).to_contain_text("Version 3")
     expect(versions.nth(0)).to_contain_text("In use")
-    expect(versions.nth(0)).to_contain_text("rollback to version 1")
+    expect(versions.nth(0)).to_contain_text("Rollback to version 1")
     published = api.get(f"/api/agents/{fresh['id']}").json()
     assert published["published"]["user_prompt"] == "Hi" and published["published_number"] == 3
 

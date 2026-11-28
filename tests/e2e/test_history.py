@@ -127,7 +127,7 @@ def test_the_list_shows_the_execution_and_a_restart_adds_number_two(
     row = dialog.row(1)
     expect(row.locator(".history-chip")).to_have_text("Done")
     expect(row.locator("[data-row-pipeline]")).to_have_text("Echo flow")
-    expect(row.locator("[data-row-meta]")).to_contain_text("User")
+    expect(row.locator("[data-row-meta]")).to_contain_text("Browser")
     expect(row.locator("time")).to_have_attribute("title", executions(api, task)[0]["started_at"])
     expect(dialog.root.locator("[data-history-count]")).to_have_text(
         "2"

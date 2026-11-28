@@ -2,6 +2,7 @@
  * still exist and the entries of the activity are merged into one list, the filter, the GitHub-style collapse and the
  * marker of each entry. No document access: tests/js/activity-model.test.mjs. */
 import { plural, t } from "../i18n.js";
+import { channelName } from "../components/origin.js";
 
 /** The views of the timeline. */
 export const FILTERS = ["all", "comments", "runs", "changes"];
@@ -52,7 +53,7 @@ export const timeOf = (item) => new Date(item.at).getTime();
 
 /** Who an entry names: the operator's own actors and the unknown deleter of an old trace in words. */
 export function actorName(entry) {
-  if (entry.actor_kind !== "system") return entry.actor_name;
+  if (entry.actor_kind !== "system") return channelName(entry.actor_name); // "user"/"api"/"mcp" as the server writes them when nobody is named read as the channel ("Browser"); a person ("You") or a token's name stays
   return { unknown: t("tasks.activity.someone"), "retention rule": t("tasks.activity.retention_rule"), "operator guard": t("tasks.activity.operator_guard") }[entry.actor_name] ?? entry.actor_name;
 }
 

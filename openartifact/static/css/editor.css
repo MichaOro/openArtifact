@@ -600,7 +600,7 @@
 .ge-dry__result { display: grid; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--glass-border); }
 .ge-dry__result[hidden], .ge-dry__card[hidden], .ge-dry__add[hidden] { display: none; }
 /* The rows are the rows of the artifact's History tab (history-row-template); the stop is the Start button, so a row has no bin here */
-.ge-dry__runs .history-row__delete { display: none; }
+.ge-dry__runs .history-row__delete, .ge-dry__runs .history-row__actions { display: none; }
 .ge-dry__runs .history-row { grid-template-columns: minmax(0, 1fr); }
 .ge-dry__history { font-size: 0.8125rem; justify-self: start; }
 .ge-dry__cardhead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }

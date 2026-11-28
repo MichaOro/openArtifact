@@ -218,6 +218,7 @@ Tools (39; all go through the same service as the browser and the REST API; argu
 | `update_artifact(artifact, title?, body?, lane?)` | Change title, body or lane |
 | `start_processing(artifact, pipeline?, stage?, action?)` | Start |
 | `stop_processing(artifact)` | Stop |
+| `rerun_execution(execution?, artifact?, number?)` | Rerun a finished execution: a new execution with the published version, started where the old one started |
 | `get_processing_status(artifact)` | Run state, or `never processed` |
 | `get_processing_results(artifact)` | Steps inside action definitions with output, exit code, reason |
 | `list_activity(artifact, limit?, before?)` | What changed on the artifact and who did it, newest first |

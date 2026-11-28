@@ -26,6 +26,7 @@ import { agentUses, discardDraft, getVersion, removeAgentReference, getAgent, li
 import { ARTIFACT_PARTS, agentChips, fieldLabel, optionsOf, partOf, partText, providerInEffect, sampleHint, sourceOf, usableModels } from "./model.js";
 import { inputsView, limitsView, promptsView } from "./version-view.js";
 import { attachCopy } from "../components/copy-button.js";
+import { publishedBy } from "../components/origin.js";
 import { chip, el, previewView, problemList } from "./view.js";
 import { t, tn } from "../i18n.js";
 
@@ -46,7 +47,6 @@ const answerFormat = new SchemaFields({ label: t("agent_editor.answer_format"), 
 $("[data-answer-format]").append(answerFormat.element);
 
 const NUMBERS = ["temperature", "max_tokens", "request_timeout_seconds", "total_timeout_seconds", "retries", "max_iterations", "token_budget", "tool_result_chars"];
-const ORIGINS = { user: t("agents.editor_page.browser"), api: t("agents.editor_page.through_api") };
 
 let agent = null;
 let providers = [];
@@ -439,8 +439,7 @@ function renderVersions() {
       const head = el("div", "ag-version__head");
       head.append(el("strong", "", t("agents.editor_page.version_number", { number: version.number })));
       if (version.current) head.append(chip(t("agents.editor_page.use"), "ok"));
-      const origin = version.source_number != null ? t("agents.editor_page.rollback_version_source_number", { source_number: version.source_number }) : t("agents.editor_page.published_word");
-      row.append(head, el("span", "ag-row__meta", `${formatTime(version.published_at)} · ${origin} ${ORIGINS[version.published_via] ?? version.published_via}`));
+      row.append(head, el("span", "ag-row__meta", `${formatTime(version.published_at)} · ${publishedBy(version)}`));
       const buttons = el("div", "ag-version__buttons");
       if (!version.current) {
         // the version in use is what the editor's tabs show already: only an earlier one needs "Show"
@@ -483,8 +482,7 @@ async function openVersion(version) {
   const full = await getVersion(agent.id, version.number);
   shownVersion = version;
   versionRoot.querySelector(".modal__title").textContent = t("agents.editor_page.version_number", { number: version.number });
-  const origin = version.source_number != null ? t("agents.editor_page.rollback_version_source_number_2", { source_number: version.source_number }) : t("agents.editor_page.published_word");
-  versionRoot.querySelector("[data-version-facts]").textContent = (version.current ? t("agents.editor_page.use_2") : "") + t("agents.editor_page.version_facts", { origin, via: ORIGINS[version.published_via] ?? version.published_via, time: formatTime(version.published_at) });
+  versionRoot.querySelector("[data-version-facts]").textContent = (version.current ? t("agents.editor_page.use_2") : "") + t("agents.editor_page.version_facts", { published: publishedBy(version), time: formatTime(version.published_at) });
   const panels = { prompts: promptsView(full.config), inputs: inputsView(full.config), limits: limitsView(full.config, providers) };
   for (const [name, view] of Object.entries(panels)) {
     versionRoot.querySelector(`[data-version-panel="${name}"]`).replaceChildren(...(view ? [view] : []));

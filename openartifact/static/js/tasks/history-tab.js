@@ -13,6 +13,8 @@ import { clearExecutions, deleteExecution, getExecution, listExecutions } from "
 import { HistoryDetail } from "./history-detail.js";
 import { plural as countText } from "./history-format.js";
 import { HistoryList } from "./history-list.js";
+import { resultMessage } from "./rerun-model.js";
+import { rerunExecutions } from "./rerun.js";
 import { plural, t } from "../i18n.js";
 
 const REFETCH_MS = 300;
@@ -43,6 +45,7 @@ export class HistoryTab {
     this.next = null; // the cursor of the next, older page of them
     this.filter = "all";
     this.expanded = false; // the older entries are shown (GitHub-style "Show N older")
+    this.readOnly = false; // the artifact is archived: no rerun (ADR-099)
 
     this.alert = new AlertBar(root.querySelector("[data-history-alert]"));
     this.alert.onRetry(() => this.#retry());
@@ -57,6 +60,8 @@ export class HistoryTab {
       root: root.querySelector("[data-history-rows]"),
       onOpen: (execution) => this.#open(execution),
       onDelete: (execution) => this.#confirmDelete(execution),
+      onRerun: (execution) => this.#rerun(execution),
+      canRerun: () => !this.readOnly,
     });
     this.rows = new ActivityRows(root.querySelector("[data-history-rows]"), { commentOf, onJump });
     this.fold = document.getElementById("collapse-row-template").content.firstElementChild.cloneNode(true);
@@ -66,6 +71,7 @@ export class HistoryTab {
       root: root.querySelector("[data-history-detail]"),
       onBack: () => this.#back(),
       onDelete: (execution) => this.#confirmDelete(execution),
+      onRerun: (execution) => this.#rerun(execution),
     });
     this.clearButton.addEventListener("click", () => this.#confirmClear());
     for (const button of this.filterButtons) button.addEventListener("click", () => this.#setFilter(button.dataset.filter));
@@ -76,6 +82,8 @@ export class HistoryTab {
     const same = task.id === this.taskId;
     this.taskId = task.id;
     this.detail.taskNumber = task.number;
+    this.readOnly = task.archived_at != null;
+    this.detail.rerunOffered = !this.readOnly;
     this.#showList();
     if (!same) {
       this.list.render([]);
@@ -303,6 +311,28 @@ export class HistoryTab {
     this.#render();
     this.announce(this.notice);
     this.list.focus(null);
+  }
+
+  // ── rerunning (ADR-099) ─────────────────────────────────────────────
+
+  /** Start the execution again with the published version: a real run asks first, a dry run starts at once; the result says what was
+   * started and what was refused and why, and the new execution shows up in the list. */
+  #rerun(execution) {
+    rerunExecutions([execution], {
+      confirm: this.confirm,
+      labelOf: (e) => t("tasks.history_tab.execution_number", { number: e.number }),
+      onResult: (result) => this.#rerunDone(result),
+      onClose: () => this.list.focus(execution.id),
+    });
+  }
+
+  async #rerunDone(result) {
+    const message = resultMessage(result);
+    await this.load(); // the new execution is in the list now (its events add it too); a load clears the alert, so it comes first
+    this.notice = result.started ? message.started : "";
+    if (message.refused) this.alert.show(message.refused);
+    this.#render();
+    this.announce(message.refused || message.started);
   }
 
   // ── deleting ────────────────────────────────────────────────────────

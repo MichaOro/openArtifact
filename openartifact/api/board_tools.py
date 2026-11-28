@@ -428,7 +428,7 @@ class BoardTools:
         )
 
     async def list_executions(self, artifact: str, limit: int = 20) -> dict[str, Any]:
-        """The executions (one per start of the artifact, restarts included), newest first, without steps,
+        """The executions (one per start of the artifact, reruns included), newest first, without steps,
         with the number kept in total. ``limit`` is 1 to 500 (default 20); there is no
         paging, ``total`` says how many exist. Use ``list_all_executions`` to page through all artifacts."""
         if not 1 <= limit <= ARTIFACT_EXECUTIONS_MAX_LIMIT:
@@ -638,6 +638,23 @@ class BoardTools:
                 started_by=self._started_by,
             )
         )
+        return run.model_dump(mode="json")
+
+    async def rerun_execution(
+        self, execution: str | None = None, artifact: str | None = None, number: int | None = None
+    ) -> dict[str, Any]:
+        """Rerun a finished execution (ADR-099): a NEW execution of the same artifact, the old one stays as it is. Name it by
+        ``execution`` (its id) or by ``artifact`` (the card's number) and ``number`` (the execution's number on that card). It runs the
+        PUBLISHED version of the pipeline, never the frozen copy of the old run, and starts where the old one started; a dry run stays a
+        dry run. An error when the execution still runs, its pipeline was deleted or never published, or when the artifact runs already
+        or is archived."""
+        if execution is None:
+            if artifact is None or number is None:
+                raise McpError(
+                    "Give the id of the execution, or the artifact and the number of the execution"
+                )
+            execution = await guarded(self._service.execution_id_of(artifact, number))
+        run = await guarded(self._service.rerun_execution(execution, self._started_by))
         return run.model_dump(mode="json")
 
     async def stop_processing(self, artifact: str) -> dict[str, Any]:
