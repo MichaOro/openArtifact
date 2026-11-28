@@ -282,3 +282,25 @@ class TaskActivity(Base):
     execution_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
     data: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+
+class CreateRequest(Base):
+    """A request that created an artifact, by its idempotency key (ADR-110, migration 0079): the same key again gives the same artifact
+    instead of a second one, for a time (:data:`openartifact.tasks.idempotency.WINDOW`).
+
+    Attributes:
+        key: The caller's key, with where it came from in front (``api:``, ``mcp:``, ``run:``), so two ways in cannot meet.
+        digest: SHA-256 of the request as JSON: the same key with another request is refused, not answered with the first artifact.
+        task_id: The artifact it made; ``None`` once that artifact is deleted (``ON DELETE SET NULL``).
+        created_at: When; rows older than the window are removed when the next key is stored.
+    """
+
+    __tablename__ = "create_requests"
+    __table_args__ = (Index("ix_create_requests_created", "created_at"),)
+
+    key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    digest: Mapped[str] = mapped_column(String(64))
+    task_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))

@@ -219,13 +219,16 @@ def _create_app(settings: Settings) -> FastAPI:
             credential_settings=app.state.credentials.settings_of,
             publish=publish,
             cards=SqlCardsGateway(database.new_session),
-            # the board tools of an agent node (ADR-079): made when a run asks, the services come after the engine
-            board=lambda: BoardTools(
+            # the board tools of an agent node (ADR-079): made when a run asks, the services come after the engine; the run and the
+            # agent are the engine's, never the caller's (ADR-110)
+            board=lambda run=None, agent=None: BoardTools(
                 app.state.artifacts,
                 app.state.artifact_fields,
                 app.state.comments,
                 app.state.activity,
                 channel="run",
+                run=run,
+                agent=agent,
             ),
         ),
         history_default_keep=settings.execution_history_default_keep,

@@ -18,6 +18,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
 from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import ValidationError
 
 from openartifact.activity.schemas import PAGE_MAX
 from openartifact.activity.service import ActivityService
@@ -30,6 +31,7 @@ from openartifact.comments.service import CommentService, author_of
 from openartifact.engine.history_query import DEFAULT_LIMIT, MAX_LIMIT
 from openartifact.exceptions import ArtifactError
 from openartifact.models import CreatedBy, GraphKind, StartedBy
+from openartifact.tasks.idempotency import check_key
 from openartifact.tasks.schemas import TaskCreate, TaskRead, TaskUpdate
 from openartifact.tasks.service import ArtifactService
 
@@ -93,7 +95,11 @@ def _reason(error: ArtifactError) -> str:
 class BoardTools:
     """The board tools of one user of them. ``channel`` says who acts: ``mcp`` (an agent through the MCP server: the actor
     is the access token's name) or ``run`` (an agent node inside a run: the actor is the agent, cards it creates count as made
-    by an action and a run it starts as started by the system)."""
+    by an action and a run it starts as started by the system).
+
+    ``run`` is the execution the agent works in, given by the engine when it makes the tools for that run (ADR-110), never by the
+    caller: with it the agent may change the card its own run works on, which is locked for everybody else. ``agent`` is the name of
+    the agent node, the actor of what it does."""
 
     def __init__(
         self,
@@ -102,18 +108,24 @@ class BoardTools:
         comments: CommentService,
         activity: ActivityService,
         channel: Literal["mcp", "run"] = "mcp",
+        run: str | None = None,
+        agent: str | None = None,
     ) -> None:
         self._service = service
         self._fields = artifact_fields
         self._comments = comments
         self._activity = activity
         self._channel = channel
+        self._run = run if channel == "run" else None
+        self._agent = (agent or "agent")[:AUTHOR_MAX_LENGTH]
+        #: How many cards this set of tools created in its run: part of the key that makes a repeated create harmless.
+        self._creates = 0
 
     # ── who acts ──────────────────────────────────────────────────────
 
     def _actor(self, requested: str | None = None) -> Author:
         if self._channel == "run":
-            return Author("run", "agent")
+            return Author("run", self._agent, self._run)
         return author_of("mcp", requested)
 
     @property
@@ -591,13 +603,16 @@ class BoardTools:
         fields: dict[str, Any] | None = None,
         state: str | None = None,
         labels: list[str] | None = None,
+        request_key: str | None = None,
     ) -> dict[str, Any]:
         """Create an artifact (card). ``lane`` is the name of a lane or its id, see list_lanes (default: the first lane); ``state`` is the name
         of a state or its id, see list_states (default: the default state); ``labels`` are the names or ids of the labels it carries, see list_labels (a label that is not defined is an error, none is made); ``parent`` is the number of
         another artifact; ``pipeline`` (by name) is where it starts, with the first stage and its first
         action unless ``stage`` and ``action`` (by name) say otherwise. ``fields`` ({name: value}, see
         ``list_artifact_fields``) are checked now and the error names the field; defaults fill the rest.
-        It is not started."""
+        It is not started and stands at the top of its lane. ``request_key`` (1-160 characters) makes a repeated call harmless: the same
+        key with the same request answers with the card made the first time; with another request it is an error. Inside a run every
+        create has such a key of its own already."""
         pipeline_id, stage_id, action_id = await self._target(pipeline, stage, action)
         parent_id = (await guarded(self._service.get(parent))).id if parent else None
         data = TaskCreate(
@@ -612,8 +627,17 @@ class BoardTools:
             action_id=action_id,
             fields=fields or {},
         )
+        if request_key is not None:
+            key: str | None = f"mcp:{check_key(request_key)}"
+        elif (
+            self._run is not None
+        ):  # a repeated call of the same run makes no second card; a new run makes new ones
+            self._creates += 1
+            key = f"run:{self._run}:{self._agent}:{self._creates}"
+        else:
+            key = None
         created = await guarded(
-            self._service.create(data, created_by=self._created_by, actor=self._actor())
+            self._service.create(data, created_by=self._created_by, actor=self._actor(), key=key)
         )
         return (await shown(created))[0]
 
@@ -627,10 +651,25 @@ class BoardTools:
         state: str | None = None,
         labels: list[str] | None = None,
         pinned: bool | None = None,
+        labels_add: list[str] | None = None,
+        labels_remove: list[str] | None = None,
+        parent: str | None = None,
+        no_parent: bool = False,
+        pipeline: str | None = None,
+        stage: str | None = None,
+        action: str | None = None,
+        archive: bool = False,
     ) -> dict[str, Any]:
-        """Change the title, body, lane, state (its name or id, see list_states), labels (the whole set, by name or id, see list_labels; ``[]`` takes them all off), pin or field values of an artifact (not while it is being processed).
+        """Change an artifact in one go: everything given is checked first and done together, or nothing is done (the error says which value
+        does not fit). Title, body, lane, state (its name or id, see list_states), labels (the whole set, by name or id, see list_labels; ``[]``
+        takes them all off) or ``labels_add`` / ``labels_remove`` (put on, take off; not together with ``labels``, no label in both), pin,
+        field values, ``parent`` (the number of another card) or ``no_parent`` (take it out of its parent), ``pipeline`` / ``stage`` /
+        ``action`` (by name, where it starts NEXT time: a new pipeline starts at its first stage and action), and ``archive`` (archive it after
+        the other changes).
         ``pinned``: ``true`` pins the card (it stands above the unpinned cards of its lane, at the end of the pinned ones), ``false`` unpins it; a pinned card moved to another lane stays pinned, after that lane's pins.
-        ``fields`` are merged into the stored ones (``null`` clears one: it then reads as the default)."""
+        ``fields`` are merged into the stored ones (``null`` clears one: it then reads as the default).
+        A card that is being processed refuses lane, parent, pipeline, fields and archive, unless you are an agent of the run that processes
+        it: that run may change its own card, and archiving it is done when the run ends. Cards are never deleted with this tool."""
         changes: dict[str, Any] = {}
         if title is not None:
             changes["title"] = title
@@ -646,12 +685,34 @@ class BoardTools:
             changes["pinned"] = pinned
         if fields is not None:
             changes["fields"] = fields
+        if labels_add is not None:
+            changes["labels_add"] = labels_add
+        if labels_remove is not None:
+            changes["labels_remove"] = labels_remove
+        if parent is not None and no_parent:
+            raise McpError("Give a parent or no_parent, not both")
+        if parent is not None:
+            changes["parent_id"] = (await guarded(self._service.get(parent))).id
+        elif no_parent:
+            changes["parent_id"] = None
+        if pipeline is not None or stage is not None or action is not None:
+            if pipeline is None:
+                raise McpError("A stage or an action needs its pipeline")
+            changes["pipeline_id"], changes["stage_id"], changes["action_id"] = await self._target(
+                pipeline, stage, action
+            )
+        if archive:
+            changes["archive"] = True
         if not changes:
             raise McpError(
-                "Give a title, a body, a lane, a state, labels, pinned or fields to change"
+                "Give a title, a body, a lane, a state, labels, pinned, fields, a parent, a pipeline or archive to change"
             )
+        try:
+            payload = TaskUpdate(**changes)
+        except ValidationError as error:
+            raise McpError(error.errors()[0]["msg"].removeprefix("Value error, ")) from None
         changed = await guarded(
-            self._service.update(artifact, TaskUpdate(**changes), actor=self._actor())
+            self._service.update(artifact, payload, actor=self._actor(), run=self._run)
         )
         return (await shown(changed))[0]
 
@@ -792,7 +853,7 @@ class BoardTools:
         """Put one card into the archive: it leaves the board, remembers its lane and can only be read until
         ``unarchive_artifact``. A refusal says why: it is already archived (``archived``) or it is being processed. The cards
         of an archived parent stay on the board."""
-        done = await guarded(self._service.archive(artifact, self._actor()))
+        done = await guarded(self._service.archive(artifact, self._actor(), run=self._run))
         return (await shown(done))[0]
 
     async def unarchive_artifact(self, artifact: str) -> dict[str, Any]:
@@ -848,8 +909,11 @@ class BoardTools:
         }
 
     async def _processing(self, card: TaskRead) -> bool:
+        """Whether a run other than the run of these tools works on the card (that run may change its own card, ADR-110)."""
         run = await self._service.run(card.id)
-        return run is not None and run.status == "running"
+        if run is None or run.status != "running":
+            return False
+        return self._run is None or run.execution_id != self._run
 
     async def move_artifacts(
         self, artifacts: list[str], lane: str, dry_run: bool = False
@@ -870,7 +934,9 @@ class BoardTools:
 
         async def act(card: TaskRead) -> None:
             if card.status != key:
-                await self._service.update(card.id, TaskUpdate(status=key), actor=self._actor())
+                await self._service.update(
+                    card.id, TaskUpdate(status=key), actor=self._actor(), run=self._run
+                )
 
         return await self._each(artifacts, dry_run, check, act, {"to": target.title})
 
@@ -890,7 +956,7 @@ class BoardTools:
             return None
 
         async def act(card: TaskRead) -> None:
-            await self._service.archive(card.id, self._actor())
+            await self._service.archive(card.id, self._actor(), run=self._run)
 
         return await self._each(artifacts, dry_run, check, act, {})
 
@@ -929,7 +995,7 @@ class BoardTools:
             wanted = parent_card.id if parent_card else None
             if card.parent_id != wanted:
                 return await self._service.update(
-                    card.id, TaskUpdate(parent_id=wanted), actor=self._actor()
+                    card.id, TaskUpdate(parent_id=wanted), actor=self._actor(), run=self._run
                 )
             return None
 
@@ -958,7 +1024,7 @@ class BoardTools:
 
         async def act(card: TaskRead) -> object:
             return await self._service.update(
-                card.id, TaskUpdate(fields=fields), actor=self._actor()
+                card.id, TaskUpdate(fields=fields), actor=self._actor(), run=self._run
             )
 
         return await self._each(artifacts, dry_run, check, act, {"fields": sorted(fields)})

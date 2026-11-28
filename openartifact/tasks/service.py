@@ -78,7 +78,15 @@ from openartifact.models import (
     Task,
     TaskLabel,
 )
-from openartifact.tasks import card_rules, card_sweeper, lane_entry, sorting, states, technical
+from openartifact.tasks import (
+    card_rules,
+    card_sweeper,
+    idempotency,
+    lane_entry,
+    sorting,
+    states,
+    technical,
+)
 from openartifact.tasks import labels as label_rules
 from openartifact.tasks import lanes as lane_rules
 from openartifact.tasks.card_rules import Rule
@@ -977,13 +985,25 @@ class ArtifactService:
     # ── changing ──────────────────────────────────────────────────────
 
     async def create(
-        self, data: TaskCreate, created_by: CreatedBy = CreatedBy.USER, actor: Author = SYSTEM
+        self,
+        data: TaskCreate,
+        created_by: CreatedBy = CreatedBy.USER,
+        actor: Author = SYSTEM,
+        key: str | None = None,
     ) -> TaskRead:
         """Create an artifact: lane, optional parent, optional pipeline with its first stage and action.
 
-        ``actor`` is who asked (it goes into the activity, ADR-058).
+        ``actor`` is who asked (it goes into the activity, ADR-058). ``key`` is the request's idempotency key, with where it came from
+        in front (ADR-110): the same key with the same request gives the artifact it made before and makes none.
         """
         recorded: list[ActivityRead] = []
+        request_digest = idempotency.digest(data.model_dump(mode="json")) if key else ""
+        if key is not None:
+            async with self._session() as session:
+                found = await idempotency.earlier(session, key, request_digest)
+                await session.commit()  # an expired key was removed
+            if found is not None:
+                return await self.get(found)
         async with self._session() as session:
             try:
                 status = (
@@ -1021,13 +1041,24 @@ class ArtifactService:
                     session, task, keep_state=data.state is not None
                 )
                 recorded.extend(entered)  # the rules of the lane the card is created in (ADR-109)
+                if key is not None:
+                    await idempotency.remember(session, key, request_digest, task.id)
                 await session.commit()
             except (lane_rules.LaneError, states.StateError, label_rules.LabelError) as error:
                 raise ArtifactError(error.code, error.message) from error
             except (TargetError, ParentError) as error:
                 raise ArtifactError(422, str(error)) from error
-            except IntegrityError as error:  # the lane was deleted in the meantime
-                raise ArtifactError(409, LANE_GONE) from error
+            except IntegrityError as error:
+                if (
+                    key is not None
+                ):  # the same request at the same moment stored the key first: its artifact is the answer
+                    await session.rollback()
+                    found = await idempotency.earlier(session, key, request_digest)
+                    if found is not None:
+                        return await self.get(found)
+                raise ArtifactError(
+                    409, LANE_GONE
+                ) from error  # the lane was deleted in the meantime
             created = await self._read_after_save(session, task)
         self._bus.publish("task.created", created.model_dump(mode="json", exclude={"warnings"}))
         self._publish_activity(recorded)

@@ -3,14 +3,28 @@ card by the run that works on it (that run may change it, nobody else; archiving
 
 from __future__ import annotations
 
+import json
+from collections.abc import Generator
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
+from openartifact.app import _create_app
 from openartifact.comments.schemas import Author
+from openartifact.config import Settings
 from openartifact.exceptions import ArtifactError
 from openartifact.tasks.schemas import TaskUpdate
 from tests.helpers import make_task, post, run_of, slow_pipeline, wait_for_run, wait_until
+from tests.test_integration import HEADERS, TOKEN, _content, _tool
+
+
+@pytest.fixture
+def api(migrated_settings: Settings) -> Generator[TestClient, None, None]:
+    """The application with a token, for the integration API and MCP."""
+    settings = migrated_settings.model_copy(update={"api_token": TOKEN, "secret_key": "k" * 40})
+    with TestClient(_create_app(settings), headers=HEADERS) as c:
+        yield c
 
 
 def _label(client: TestClient, name: str) -> None:
@@ -164,3 +178,68 @@ def test_deleting_its_own_card_waits_for_the_end_and_refuses_everything_until_th
     assert run_of(client, task)["status"] == "running"
     client.post(f"/api/tasks/{task['id']}/run/stop")
     wait_until(lambda: client.get(f"/api/tasks/{task['id']}").status_code, lambda s: s == 404)
+
+
+# ── the same over the integration API and MCP; creating twice ───────
+
+
+def test_the_same_idempotency_key_and_request_make_one_artifact(api: TestClient) -> None:
+    body = {"title": "Once", "body": "text"}
+    first = api.post("/api/v1/artifacts", json=body, headers={"Idempotency-Key": "k-1"})
+    again = api.post("/api/v1/artifacts", json=body, headers={"Idempotency-Key": "k-1"})
+    assert first.status_code == again.status_code == 201, again.text
+    assert first.json()["id"] == again.json()["id"]
+    assert [t["title"] for t in api.get("/api/v1/artifacts").json()].count("Once") == 1
+    # equal contents with another key are a second card: only the key decides
+    other = api.post("/api/v1/artifacts", json=body, headers={"Idempotency-Key": "k-2"})
+    assert other.json()["id"] != first.json()["id"]
+
+
+def test_the_same_key_with_another_request_is_refused(api: TestClient) -> None:
+    api.post("/api/v1/artifacts", json={"title": "A"}, headers={"Idempotency-Key": "same"})
+    reply = api.post("/api/v1/artifacts", json={"title": "B"}, headers={"Idempotency-Key": "same"})
+    assert reply.status_code == 422 and "another request" in reply.text
+    assert "B" not in [t["title"] for t in api.get("/api/v1/artifacts").json()]
+
+
+def test_a_key_of_the_api_and_of_mcp_never_meet(api: TestClient) -> None:
+    by_api = api.post("/api/v1/artifacts", json={"title": "T"}, headers={"Idempotency-Key": "x"})
+    by_mcp = _content(_tool(api, "create_artifact", title="T", request_key="x"))
+    assert by_mcp["number"] != by_api.json()["number"]
+    again = _content(_tool(api, "create_artifact", title="T", request_key="x"))
+    assert again["number"] == by_mcp["number"]
+
+
+def test_update_artifact_over_mcp_sets_parent_target_labels_and_archives_in_one_call(
+    api: TestClient,
+) -> None:
+    for name in ("red", "green"):
+        assert api.post("/api/board/labels", json={"name": name}).status_code == 201
+    pipeline = slow_pipeline(api, seconds=1, stage_name="Check {}")
+    parent = post(api, "/api/tasks", title="Parent")
+    task = post(api, "/api/tasks", title="Child", labels=["red"])
+    result = _tool(
+        api,
+        "update_artifact",
+        artifact=str(task["number"]),
+        parent=str(parent["number"]),
+        pipeline=pipeline["name"],
+        labels_add=["green"],
+        labels_remove=["red"],
+        archive=True,
+    )
+    assert not result.get("isError"), result
+    card = api.get(f"/api/tasks/{task['id']}").json()
+    assert card["parent_id"] == parent["id"] and card["pipeline_id"] == pipeline["id"]
+    assert [label["name"] for label in card["labels"]] == ["green"]
+    assert card["archived_at"] is not None
+
+
+def test_a_mcp_call_from_outside_the_run_cannot_change_the_claimed_card(api: TestClient) -> None:
+    task = make_task(api)
+    _running(api, task)
+    result = _tool(api, "update_artifact", artifact=str(task["number"]), lane="done")
+    assert result.get("isError") and "being processed" in json.dumps(result)
+    result = _tool(api, "archive_artifact", artifact=str(task["number"]))
+    assert result.get("isError") and "being processed" in json.dumps(result)
+    assert api.get(f"/api/tasks/{task['id']}").json()["status"] == "backlog"

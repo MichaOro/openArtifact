@@ -25,7 +25,7 @@ from tests.agent_support import (
     make_agent,
     make_provider,
 )
-from tests.helpers import alembic_config, graph_url, make_task, post, wait_for_run
+from tests.helpers import alembic_config, graph_url, make_task, post, wait_for_run, wait_until
 from tests.test_agent_tools_run import snapshot_agent, tool_answer, tool_flow
 
 MCP_HEADERS = {**HEADERS, "Accept": "application/json, text/event-stream"}
@@ -153,10 +153,12 @@ def test_the_agent_reads_and_moves_cards_and_the_change_is_on_the_board(
     assert step["output"] == "moved two cards"
 
 
-def test_the_agent_cannot_move_the_card_its_own_run_is_on_and_is_told_why(
+def test_the_agent_may_change_the_card_its_own_run_is_on_and_archiving_it_waits_for_the_end(
     api: TestClient,
     llm: FakeLlm,
 ) -> None:
+    # Owner's decision on card #183 (2026-11-28, ADR-110): the card a run works on is claimed, and an agent with the board tools of THAT
+    # run may change it (before: it was refused like everybody else). Archiving it is done when the run ends.
     pipeline = _flow(api, llm, allow_write=True)
     task = make_task(api, "Itself")
     llm.script = [
@@ -167,14 +169,20 @@ def test_the_agent_cannot_move_the_card_its_own_run_is_on_and_is_told_why(
             ),
         ),
         (200, tool_answer(("c2", "archive_artifact", {"artifact": str(task["number"])}))),
-        (200, completion("could not")),
+        (200, completion("moved and archived")),
     ]
     _, read = _run(api, pipeline, task)
     first, second = _calls(read)
-    for call in (first, second):
-        assert call["error"] is True
-        assert call["result"].startswith("Error: ") and "being processed" in call["result"]
-    assert api.get(f"/api/tasks/{task['id']}").json()["status"] == "backlog"
+    assert (first["error"], json.loads(first["result"])["lane"]) == (False, "Done")
+    assert second["error"] is False
+    card = wait_until(
+        lambda: api.get(f"/api/tasks/{task['id']}").json(), lambda c: c["archived_at"] is not None
+    )
+    assert card["status"] == "done"
+    entries = api.get(f"/api/tasks/{task['id']}/activity").json()["items"]
+    moved = next(e for e in entries if e["kind"] == "lane")
+    execution = api.get(f"/api/tasks/{task['id']}/executions").json()["items"][0]
+    assert (moved["actor_kind"], moved["execution_id"]) == ("run", execution["id"])
 
 
 def test_a_call_of_the_node_answers_what_the_mcp_server_answers(

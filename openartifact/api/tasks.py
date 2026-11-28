@@ -19,7 +19,7 @@ from openartifact.api.contract import (
     GATED,
     errors,
 )
-from openartifact.api.deps import ServiceDep
+from openartifact.api.deps import IdempotencyKey, ServiceDep, api_key
 from openartifact.api.schemas import DeletedCount
 from openartifact.comments.service import author_of
 from openartifact.engine.flow_schemas import ExecutionFlow
@@ -125,7 +125,9 @@ async def get_task(task_id: str, service: ServiceDep) -> TaskRead:
     summary="Create a task",
     responses=errors(409, 422, write=True, body=True),
 )
-async def create_task(payload: TaskCreate, service: ServiceDep) -> TaskRead:
+async def create_task(
+    payload: TaskCreate, service: ServiceDep, idempotency_key: IdempotencyKey = None
+) -> TaskRead:
     """Create a task in the given lane.
 
     ``title`` is required (1-255 chars after trimming), ``body`` is optional, ``status`` is a lane
@@ -134,8 +136,16 @@ async def create_task(payload: TaskCreate, service: ServiceDep) -> TaskRead:
     ``stage_id`` and ``action_id``, default the first ones) says where it starts; ``fields``
     gives it values of the artifact fields (checked now: 422 with one ``Field NAME: ...`` sentence per
     problem; the fields' defaults fill the rest). Publishes ``task.created``.
+
+    The header ``Idempotency-Key`` (1-160 characters) makes a repeated request harmless (ADR-110): the same key with the same body
+    answers with the artifact made the first time and makes none; with another body it is 422. A key is kept for 24 hours.
     """
-    return await service.create(payload, created_by=CreatedBy.USER, actor=author_of("user"))
+    return await service.create(
+        payload,
+        created_by=CreatedBy.USER,
+        actor=author_of("user"),
+        key=api_key("user", idempotency_key),
+    )
 
 
 @router.patch(
@@ -153,6 +163,10 @@ async def update_task(task_id: str, payload: TaskUpdate, service: ServiceDep) ->
     as the field's default). Lane, order, parent, pipeline and fields are locked (409) while
     the artifact is processed. Publishes ``task.moved`` when only lane/order changed, ``task.updated`` for any
     other change (and ``board.resync`` if neighbours had to be renumbered).
+
+    ``labels_add`` and ``labels_remove`` put labels on and take them off (not together with ``labels``, the whole set; a label in both is
+    422); ``archive: true`` archives the card after the other changes. Everything sent is checked first and done together, or not at all
+    (ADR-110).
     """
     return await service.update(task_id, payload, actor=author_of("user"))
 
