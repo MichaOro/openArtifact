@@ -1999,5 +1999,22 @@
  "sort.criterion.in_lane": "In the lane since",
  "sort.sorted_by": "Sorted by: {rule}",
  "sort.drag_refused": "This lane is sorted by a rule ({rule}): change it in Settings > Sorting.",
- "sort.could_not_save": "The sorting could not be saved."
+ "sort.could_not_save": "The sorting could not be saved.",
+ "cards_rules.action.format": "Format the card",
+ "cards_rules.phrase.format": "Format cards where",
+ "cards_rules.tone.custom": "Custom colour",
+ "cards_rules.param.hex": "Colour (hex)",
+ "cards_rules.param.hex_hint": "Write it as #RGB or #RRGGBB, for example #2E7D32.",
+ "cards_rules.format.title": "Title",
+ "cards_rules.format.body": "Text",
+ "cards_rules.format.colour": "Text colour",
+ "cards_rules.format.unchanged": "Unchanged",
+ "cards_rules.format.bold": "Bold",
+ "cards_rules.format.italic": "Italic",
+ "cards_rules.format.strikethrough": "Strikethrough",
+ "cards_rules.format.underline": "Underline",
+ "components.colour_field.picker": "Colour picker",
+ "components.colour_field.invalid": "That is not a colour: write it as #RGB or #RRGGBB (for example #2E7D32).",
+ "components.colour_field.low_contrast": "Hard to read here: contrast {ratio}:1 (4.5:1 or more reads well).",
+ "cards_rules.hex_invalid": "A custom colour is written as #RGB or #RRGGBB, for example #2E7D32."
 }

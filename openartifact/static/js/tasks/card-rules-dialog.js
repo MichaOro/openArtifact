@@ -14,7 +14,7 @@ import * as listModel from "../components/rule-list-model.js";
 import * as model from "../components/rule-model.js";
 import { request } from "../http.js";
 import { buildSchema } from "./card-rules-schema.js";
-import { marksOfRule } from "./card-marks.js";
+import { hasBadColour, marksOfRule } from "./card-marks.js";
 import { sampleCard } from "./card-sample.js";
 import { StatesPane } from "./states-pane.js";
 import { LabelsPane } from "./labels-pane.js";
@@ -327,11 +327,13 @@ export class CardRulesDialog extends ActionDialog {
     const open = rules.some((r) => r.action === "delete" && r.enabled && !r.when.items.length);
     // "Only when…" chosen but no condition named yet: it would be saved as "always", which is not what was asked
     const unnamed = this.list.rules.some((r) => !r.removed && r.conditional && !r.when.items.length);
-    this.submitButton.disabled = !complete || open || unnamed;
+    // a colour of one's own that is no colour: the field says how it is written, Save waits for it
+    const badColour = rules.some((r) => r.enabled && hasBadColour(r));
+    this.submitButton.disabled = !complete || open || unnamed || badColour;
     this.confirmed = false;
     this.warning.hidden = true;
     this.label.textContent = t("common.save");
-    this.setError(!complete ? t("cards_rules.complete_every_condition") : open ? t("cards_rules.delete_needs_condition") : unnamed ? t("cards_rules.only_when_needs_condition") : "");
+    this.setError(!complete ? t("cards_rules.complete_every_condition") : open ? t("cards_rules.delete_needs_condition") : unnamed ? t("cards_rules.only_when_needs_condition") : badColour ? t("cards_rules.hex_invalid") : "");
   }
 
   async #save() {

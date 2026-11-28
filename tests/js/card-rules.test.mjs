@@ -3,25 +3,39 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { applyMarks, marksOfRule, drawLabels } = await import("../../openartifact/static/js/tasks/card-marks.js");
+const { applyFormat, applyMarks, cssColour, hasBadColour, marksOfRule, drawLabels } = await import("../../openartifact/static/js/tasks/card-marks.js");
 const { buildSchema } = await import("../../openartifact/static/js/tasks/card-rules-schema.js");
+
+/** An element as far as the marks touch it: its data attributes and its style properties. */
+function fakeElement() {
+  const properties = new Map();
+  return {
+    dataset: {},
+    properties,
+    style: { setProperty: (name, value) => properties.set(name, value), removeProperty: (name) => properties.delete(name) },
+  };
+}
 
 function fakeCard() {
   const classes = new Set();
   const list = { hidden: true, children: [], replaceChildren(...items) { this.children = items; } };
   return {
+    ...fakeElement(),
     classes,
     list,
-    dataset: {},
+    title: fakeElement(),
+    body: fakeElement(),
     classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) },
-    querySelector: (selector) => (selector === ".task-card__labels" ? list : null),
+    querySelector(selector) {
+      return { ".task-card__labels": list, ".task-card__title": this.title, ".task-card__body": this.body }[selector] ?? null;
+    },
   };
 }
 
 globalThis.document = { createElement: () => ({ dataset: {} }) };
 
 test("each action gives the card its own look and nothing else", () => {
-  assert.deepEqual(marksOfRule({ action: "set_done" }), { done: true, labels: [], colour: null });
+  assert.deepEqual(marksOfRule({ action: "set_done" }), { done: true, labels: [], colour: null, format: null }); // the shape grew a `format` (ADR-071 addendum)
   assert.deepEqual(marksOfRule({ action: "label", params: { text: "Old", tone: "red" } }).labels, [{ text: "Old", tone: "red" }]);
   assert.deepEqual(marksOfRule({ action: "colour", params: { tone: "green", mode: "border" } }).colour, { tone: "green", mode: "border" });
   assert.equal(marksOfRule({ action: "archive" }).archived, true);
@@ -79,7 +93,7 @@ test("the schema offers the available actions, with the settings of the ones tha
   assert.equal(byKey.archive.startsOff, false);
   assert.deepEqual(byKey.label.defaults, { text: "", tone: "blue" });
   assert.deepEqual(byKey.label.params.map((p) => p.key), ["text", "tone"]);
-  assert.deepEqual(byKey.colour.params.map((p) => p.key), ["tone", "mode"]);
+  assert.deepEqual(byKey.colour.params.map((p) => p.key), ["tone", "hex", "mode"], "the hex comes with the tone Custom");
   assert.equal(byKey.archive.params, undefined);
 });
 
@@ -105,4 +119,57 @@ test("a duration starts at a week, a field with a prefix asks for a name", () =>
   const custom = schema.fields.find((f) => f.key === "field.");
   assert.equal(custom.prefix, "field.");
   assert.ok(custom.placeholder);
+});
+
+test("a custom colour is drawn from its hex, a tone from the theme, and neither leaves a trace when the mark goes", () => {
+  assert.equal(cssColour({ tone: "custom", hex: "#2E7D32" }), "#2E7D32");
+  assert.equal(cssColour({ tone: "custom", hex: "#2E7" }), null, "a colour that is not #RRGGBB is not drawn");
+  assert.equal(cssColour({ tone: "red" }), "var(--card-tone-red)");
+  assert.equal(marksOfRule({ action: "colour", params: { tone: "custom", hex: "#2E7D32" } }).colour.hex, "#2E7D32");
+  const card = fakeCard();
+  applyMarks(card, { colour: { tone: "custom", mode: "fill", hex: "#2E7D32" } });
+  assert.equal(card.dataset.colourTone, "custom");
+  assert.equal(card.properties.get("--card-tone"), "#2E7D32");
+  applyMarks(card, { colour: { tone: "green", mode: "fill" } });
+  assert.equal(card.properties.has("--card-tone"), false, "a tone takes its colour from the theme");
+  applyMarks(card, null);
+  assert.equal(card.dataset.colourTone, undefined);
+});
+
+test("a format draws the title and the body apart: effects as words, the colour as a property", () => {
+  const rule = { action: "format", params: { title: { bold: true, strikethrough: true }, body: { tone: "custom", hex: "#C0392B", italic: true } } };
+  const marks = marksOfRule(rule);
+  assert.equal(marks.done, false);
+  const card = fakeCard();
+  applyMarks(card, marks);
+  assert.equal(card.title.dataset.fmt, "bold strikethrough");
+  assert.equal(card.title.properties.has("--fmt-colour"), false);
+  assert.equal(card.body.dataset.fmt, "italic");
+  assert.equal(card.body.properties.get("--fmt-colour"), "#C0392B");
+  applyMarks(card, { format: { title: { tone: "blue" }, body: null } });
+  assert.equal(card.title.dataset.fmt, undefined, "an effect that is off is gone");
+  assert.equal(card.title.properties.get("--fmt-colour"), "var(--card-tone-blue)");
+  assert.equal(card.body.dataset.fmtColour, undefined);
+  applyFormat(null, { bold: true }); // a card without that element is left alone
+});
+
+test("Format is the first action of a lane, Set card as done stays only for the rule that has it", () => {
+  const server = { ...SERVER, consequences: [{ key: "format", available: true }, { key: "colour", available: true }, { key: "set_done", available: true, legacy: true }] };
+  const schema = buildSchema(server, { scope: "lane" });
+  assert.deepEqual(schema.actions.map((a) => a.key), ["format", "colour", "set_done"]);
+  assert.equal(schema.actions[2].legacy, true);
+  assert.equal(schema.actions[0].legacy, false);
+  assert.deepEqual(schema.actions[0].params.map((p) => p.key), ["title", "body"]);
+  assert.deepEqual(schema.actions[0].defaults, { title: { bold: true } });
+  assert.deepEqual(schema.actions[0].params[0].effects.map((e) => e.key), ["bold", "italic", "strikethrough", "underline"]);
+});
+
+test("a rule that names a colour of its own that is no colour is found, a tone or a good hex is not", () => {
+  assert.equal(hasBadColour({ action: "colour", params: { tone: "custom", hex: "#12" } }), true);
+  assert.equal(hasBadColour({ action: "colour", params: { tone: "custom", hex: "" } }), true);
+  assert.equal(hasBadColour({ action: "colour", params: { tone: "custom", hex: "#2e7d32" } }), false);
+  assert.equal(hasBadColour({ action: "colour", params: { tone: "red" } }), false);
+  assert.equal(hasBadColour({ action: "format", params: { title: { bold: true }, body: { tone: "custom", hex: "red" } } }), true);
+  assert.equal(hasBadColour({ action: "format", params: { title: { tone: "custom", hex: "#FFF" } } }), false);
+  assert.equal(hasBadColour({ action: "label", params: { text: "x", tone: "red" } }), false);
 });

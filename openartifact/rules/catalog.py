@@ -74,6 +74,8 @@ class ConsequenceSpec:
     available: bool = True
     #: Why it is not available yet (shown next to the disabled choice, sent with the 422).
     needs: str | None = None
+    #: Still accepted and drawn for the rules that have it, but not offered for a new rule (the editor shows it only on a rule that uses it).
+    legacy: bool = False
 
     def to_data(self) -> dict[str, Any]:
         return {
@@ -81,6 +83,7 @@ class ConsequenceSpec:
             "label": self.label,
             "available": self.available,
             "needs": self.needs,
+            "legacy": self.legacy,
         }
 
 
@@ -401,10 +404,11 @@ LANE = RuleSchema(
     purpose="lane",
     fields=tuple(f for f in CARD_FIELDS if f.key != "lane"),
     consequences=(
-        ConsequenceSpec("set_done", "Set card as done"),
+        ConsequenceSpec("format", "Format the card"),
         ConsequenceSpec("archive", "Hide the card (archive it)"),
         ConsequenceSpec("label", "Add a label"),
         ConsequenceSpec("colour", "Colour the card"),
+        ConsequenceSpec("set_done", "Set card as done", legacy=True),
     ),
     triggers=CARD_TRIGGERS,
 )
@@ -417,6 +421,7 @@ BOARD = RuleSchema(
         ConsequenceSpec("delete", "Delete the archived card"),
         ConsequenceSpec("label", "Add a label"),
         ConsequenceSpec("colour", "Colour the card"),
+        ConsequenceSpec("format", "Format the card"),
     ),
     triggers=CARD_TRIGGERS,
 )

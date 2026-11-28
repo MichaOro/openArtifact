@@ -2821,5 +2821,22 @@
  "sort.criterion.in_lane": "In der Lane seit",
  "sort.sorted_by": "Sortiert nach: {rule}",
  "sort.drag_refused": "Diese Lane ist nach einer Regel sortiert ({rule}): ändere sie unter Einstellungen > Sortierung.",
- "sort.could_not_save": "Die Sortierung konnte nicht gespeichert werden."
+ "sort.could_not_save": "Die Sortierung konnte nicht gespeichert werden.",
+ "cards_rules.action.format": "Karte formatieren",
+ "cards_rules.phrase.format": "Karten formatieren, bei denen",
+ "cards_rules.tone.custom": "Eigene Farbe",
+ "cards_rules.param.hex": "Farbe (Hex)",
+ "cards_rules.param.hex_hint": "Als #RGB oder #RRGGBB schreiben, zum Beispiel #2E7D32.",
+ "cards_rules.format.title": "Titel",
+ "cards_rules.format.body": "Text",
+ "cards_rules.format.colour": "Textfarbe",
+ "cards_rules.format.unchanged": "Unverändert",
+ "cards_rules.format.bold": "Fett",
+ "cards_rules.format.italic": "Kursiv",
+ "cards_rules.format.strikethrough": "Durchgestrichen",
+ "cards_rules.format.underline": "Unterstrichen",
+ "components.colour_field.picker": "Farbwähler",
+ "components.colour_field.invalid": "Das ist keine Farbe: Schreibe sie als #RGB oder #RRGGBB (zum Beispiel #2E7D32).",
+ "components.colour_field.low_contrast": "Hier schwer lesbar: Kontrast {ratio}:1 (ab 4,5:1 gut lesbar).",
+ "cards_rules.hex_invalid": "Eine eigene Farbe wird als #RGB oder #RRGGBB geschrieben, zum Beispiel #2E7D32."
 }
