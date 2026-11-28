@@ -229,13 +229,11 @@ def test_the_github_dialog_pairs_resource_and_operation_and_draws_only_what_the_
     # Get repository needs only the repository: nothing about issues, files or comments
     for label in ("Number", "File path", "Comment", "State", "Limit"):
         expect(dialog.get_by_label(label, exact=True)).to_have_count(0)
-    # what is not built yet is shown greyed and cannot be chosen
-    expect(resource.locator("option", has_text="Release")).to_be_disabled()
-    expect(operation.locator("option", has_text="Get license")).to_be_disabled()
-    # and says so in its name: "<name> | WIP" (work in progress), so it is spotted at a glance
-    expect(resource.locator("option", has_text="Release")).to_have_text("Release | WIP")
-    expect(operation.locator("option", has_text="Get license")).to_have_text("Get license | WIP")
-    expect(resource.locator("option", has_text="Issue").first).not_to_contain_text("WIP")
+    # what is built can be chosen and carries no WIP mark (card #159 built all but Invite user)
+    expect(resource.locator("option", has_text="Release")).to_be_enabled()
+    expect(resource.locator("option", has_text="Release")).not_to_contain_text("WIP")
+    expect(operation.locator("option", has_text="Get license")).to_be_enabled()
+    expect(operation.locator("option", has_text="Get license")).not_to_contain_text("WIP")
     # choosing a resource moves the operation to one that fits, and draws that operation's settings
     resource.select_option("Issue")
     expect(operation).to_have_value("Get issue")
@@ -252,6 +250,19 @@ def test_the_github_dialog_pairs_resource_and_operation_and_draws_only_what_the_
     expect(dialog.get_by_label("Git reference", exact=True)).to_have_count(0)
     add_setting(page, "Git reference")
     expect(dialog.get_by_label("Git reference", exact=True)).to_be_visible()
+    # a write draws the switch of its group, off
+    resource.select_option("Pull request")
+    operation.select_option("Create pull request")
+    expect(dialog.get_by_label("Allow pull requests", exact=True)).not_to_be_checked()
+    expect(dialog.get_by_label("Head branch", exact=True)).to_be_visible()
+    expect(dialog.get_by_label("Allow comments", exact=True)).to_have_count(0)
+    # a User works on an account, not a repository; what is not built is greyed: "<name> | WIP", so it is spotted
+    resource.select_option("User")
+    expect(operation).to_have_value("List user repositories")
+    expect(dialog.get_by_label("Organization or user", exact=True)).to_be_visible()
+    expect(dialog.get_by_label("Repository", exact=True)).to_have_count(0)
+    expect(operation.locator("option", has_text="Invite user")).to_be_disabled()
+    expect(operation.locator("option", has_text="Invite user")).to_have_text("Invite user | WIP")
 
 
 def test_the_github_mcp_node_has_the_credential_first_and_no_resource_or_operation(
