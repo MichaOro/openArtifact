@@ -60,7 +60,7 @@ und ADRs sind englisch und werden in ihrer Sprache fortgeschrieben.
 | WP-04 | Sandbox-Runner: Container pro Job | SA-01, N-01, N-02, N-03 | WP-03 | erledigt; Compose-Verbund lokal nicht gestartet (siehe Risiken) |
 | WP-05 | Sessions und OIDC | SA-03, SA-17 | WP-02 | erledigt |
 | WP-06 | Security-Events | SA-05 | WP-02, WP-05 | erledigt |
-| WP-07 | Supply Chain und CI | SA-06 | WP-04 | offen |
+| WP-07 | Supply Chain und CI | SA-06 | WP-04 | erledigt im Repository; Repository-Einstellungen beim Eigentümer |
 | WP-08 | Recovery und weitere Härtung | SA-07, SA-15, SA-16, SA-11 | — | offen |
 | WP-09 | Dokumentation, volle Test Session, finaler Review, PR | alle | alle | offen |
 
@@ -124,6 +124,21 @@ abgelehnte Bearer-Tokens im Gate, jeder Code-Lauf (über `execute`). Lesen: `GET
 
 Vertrauensgrenze: dokumentiert in `docs/guides/operations.md` („Security events and incident response“).
 
+### WP-07 — Supply Chain und CI (im Repository erledigt)
+
+| Maßnahme | Stand |
+|---|---|
+| Alle 33 `uses:` auf Commit-SHA gepinnt, Version als Kommentar (Dependabot `github-actions` pflegt sie weiter) | erledigt |
+| `pip-audit==2.10.1` gepinnt; Audit auf jedem PR, jedem Push auf `main`, wöchentlich und vor jedem Release | erledigt |
+| Build-Backend: `hatchling==1.33.0` mit allen Hashes (`build-requirements.txt`), Paket ohne Build-Isolation (F-60) | erledigt |
+| CI-Job `docker`: Image, Container-Smoke, **Grenz-Tests der Sandbox gegen das gebaute Image** (`OA_REQUIRE_SANDBOX=1`), **Compose-Smoke** mit Runner (`tools/smoke_compose.sh`); hängt nicht mehr an den Browser-Tests | erledigt; läuft erst in der CI (lokal nicht startbar, siehe Risiken) |
+| Release: ruft CI und Audit auf und veröffentlicht nur danach; Tag-Commit muss auf `main` liegen; SBOM und Provenance (`mode=max`) als Attestations | erledigt |
+| Image-Signatur (cosign) | bewusst nicht: noch kein Release, kein Abnehmer der Images (Mandat §4.7: keine Release-Infrastruktur vor stabilen Gates) |
+| Branch Protection / Ruleset mit Required Checks, Dependabot-Alerts und Security Updates, private Schwachstellenmeldung | **Eigentümer**: Einstellungen des GitHub-Repositorys, nicht Teil des Codes; Befehle im finalen Review. Voraussetzung: grüne CI auf `main` |
+
+Geprüft: Socket mit `user: 0:1000` hat Modus 0660 und Gruppe 1000; die Anwendung (UID 1000) verbindet sich auch über das
+read-only gemountete Volume (zwei Container ohne Docker-Socket, 2026-11-29).
+
 ### WP-03/04 — Runtime und Container pro Job (erledigt)
 
 Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-container-per-job.md). Abnahme gegen echte Container
@@ -183,4 +198,4 @@ Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-contain
 
 ## Nächste Schritte
 
-WP-07 (Supply Chain und CI).
+WP-08 (Recovery und weitere Härtung).
