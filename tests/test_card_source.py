@@ -1084,3 +1084,40 @@ def test_a_prompt_that_names_a_field_the_card_does_not_have_fails_the_run_with_t
     run = _run(api, _flow(api, agent, ""), _task(api), status="failed")
     assert llm.completions() == []  # nothing is sent with half a prompt
     assert 'no field "nothing_here"' in _step(api, run)["reason"]
+
+
+def test_an_input_mapped_to_the_data_of_the_artifact_node_and_to_an_http_node_reaches_the_model(
+    migrated_settings: Settings,
+) -> None:
+    """The owner's case (2026-11-29): results of an Artifact node ("Get comments", its text and its data) and of an HTTP node enter an
+    agent through its input mapping and are used there as ``${input.NAME}``; the model receives them."""
+    settings = migrated_settings.model_copy(update={**SECURE, "http_allow_private_networks": True})
+    with fake_llm() as llm, TestClient(_create_app(settings)) as api:
+        api.headers.update(AGENT_HEADERS)
+        make_provider(api, llm)
+        task = _task(api)
+        api.post(f"/api/tasks/{task['id']}/comments", json={"body": "first answer"})
+        agent = make_agent(
+            api,
+            user_prompt="Text:${input.text}|Data:${input.data}|Count:${input.count}|Http:${input.http}",
+            inputs=[{"name": n, "required": True} for n in ("text", "data", "count", "http")],
+        )
+        pipeline = _flow(
+            api,
+            agent,
+            "text = ${(Get comments).output}\ndata = ${(Get comments).data.comments}\n"
+            "count = ${(Get comments).data.count}\nhttp = ${(Fetch).output}",
+            before=[
+                ("artifact", "Get comments", {"operation": "Get comments"}),
+                ("http", "Fetch", {"url": f"{llm.url()}/models"}),
+            ],
+        )
+        _run(api, pipeline, task)
+        asked = _asked(llm)
+    text, rest = asked.removeprefix("Text:").split("|Data:")
+    data, rest = rest.split("|Count:")
+    count, http = rest.split("|Http:")
+    assert "first answer" in text
+    assert "first answer" in data
+    assert count == "1"
+    assert "small" in http, asked
