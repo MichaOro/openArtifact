@@ -82,9 +82,18 @@ def test_the_dialog_shows_that_a_card_is_pinned_on_the_rail_and_in_the_header_an
     def frame(locator: Locator) -> str:
         return str(locator.evaluate("el => getComputedStyle(el).boxShadow"))
 
+    def look(locator: Locator) -> tuple[str, str]:
+        """The computed background of the entry and the colour of its icon."""
+        return (
+            str(locator.evaluate("el => getComputedStyle(el).backgroundColor")),
+            str(locator.locator(".icon").first.evaluate("el => getComputedStyle(el).color")),
+        )
+
     expect(pin).to_have_attribute("aria-pressed", "false")
     expect(mark).to_be_hidden()
     unpinned_frame = frame(pin)
+    unpinned_look = look(pin)
+    assert look(other) == unpinned_look, "an entry that is off looks like any other entry"
     assert (
         frame(other) == unpinned_frame == "none"
     )  # an entry that is off looks like any other entry
@@ -92,6 +101,13 @@ def test_the_dialog_shows_that_a_card_is_pinned_on_the_rail_and_in_the_header_an
     expect(pin).to_have_attribute("aria-pressed", "true")
     expect(pin.locator(".nav-link__label")).to_have_text("Unpin card")
     assert frame(pin) != "none", "a pinned card's entry is framed"
+    board.page.mouse.move(0, 0)  # not hovered: the hover look is no part of the comparison
+    # the colours move over a short transition: wait until each one has left its unpinned value, then compare
+    eventually(lambda: look(pin)[0] != unpinned_look[0], True)
+    eventually(lambda: look(pin)[1] != unpinned_look[1], True)
+    pinned_look = look(pin)
+    assert pinned_look[0] != unpinned_look[0], "a pinned card's entry has another background"
+    assert pinned_look[1] != unpinned_look[1], "a pinned card's entry has another icon colour"
     expect(mark).to_be_visible()
     boxes = [b.bounding_box() for b in (number, mark, close)]
     assert all(boxes)
@@ -105,6 +121,9 @@ def test_the_dialog_shows_that_a_card_is_pinned_on_the_rail_and_in_the_header_an
     expect(pin).to_have_attribute("aria-pressed", "false")
     expect(mark).to_be_hidden()
     assert frame(pin) == unpinned_frame
+    board.page.mouse.move(0, 0)
+    # back to the look of an entry that is off (after the transition)
+    eventually(lambda: look(pin), unpinned_look)
 
 
 def test_a_pinned_card_stays_on_top_under_a_rule_and_in_a_manual_lane(board: Board) -> None:
