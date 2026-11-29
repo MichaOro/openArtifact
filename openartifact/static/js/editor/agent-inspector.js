@@ -88,6 +88,7 @@ class AgentBlock {
     const agent = agents.find((a) => a.id === agentId) ?? null;
     const extras = [this.#agentSelect(agents, agentId)];
     let preview = null;
+    let detailInputs = [];
     if (agent) {
       let detail = null;
       try {
@@ -96,6 +97,7 @@ class AgentBlock {
       } catch (error) {
         extras.push(el("p", "ge-inspector__note", error.detail ?? error.message));
       }
+      detailInputs = detail?.published?.inputs ?? [];
       this.#versionBadge(agent, detail);
       const status = this.#status(agent);
       if (status) extras.push(status);
@@ -108,12 +110,15 @@ class AgentBlock {
       extras.push(problemList([t("editor.agent_inspector.chosen_agent_does_not_exist")]));
     }
     const inherits = this.type.settings.filter((s) => s.inherits).map((s) => s.key);
+    // `${input.NAME}` of a prompt is an input the AGENT declares (not one of the Trigger): the suggestions of the prompts take them from the chosen agent
+    const declared = detailInputs;
+    const suggest = this.editor.suggestions?.(this.node);
     // never under a focused text field: the draw waits until the field is left (persist-policy.js)
     whenFieldFree(this.element, () => this.element.replaceChildren(
       buildSettings({
         node: this.node,
         editor: this.editor,
-        suggest: this.editor.suggestions?.(this.node) ?? null,
+        suggest: suggest ? { ...suggest, agentInputs: () => declared } : null,
         // the switch "Use system prompt" is not drawn: setting a system prompt of its own switches it on (the agent's own
         // editor has the switch); without a published agent nothing is inherited
         skip: preview ? ["agent_id", "inputs", "system_prompt_enabled"] : ["agent_id", "inputs", "system_prompt_enabled", ...inherits],

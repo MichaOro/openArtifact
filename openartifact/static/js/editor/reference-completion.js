@@ -64,20 +64,26 @@ export function openReference(text, caret) {
  * @param {{exceptId?: string, secrets?: string[], allowSecrets?: boolean, cardFields?: {name: string, label: string}[], kinds?: (kind: string) => object|undefined}} options
  *   `exceptId`: the node being edited (it cannot read its own result); `secrets`: names only;
  *   `answers`: the names of the fields of the answer format an agent node reports (ADR-085), offered as its `data.NAME`;
- *   `scope`: `"prompt"` offers only what a prompt of an agent may hold (the artifact and the inputs, ADR-114), the default everything;
+ *   `scope`: `"prompt"` offers only what a prompt of an agent may hold (the artifact and the inputs: the agent's own, `agentInputs: {name, description?}[]`, then those of the Trigger, ADR-089 addendum 1, ADR-114), the default everything;
  *   `cardFields`: the artifact fields, offered as `card.NAME` (ADR-044); `kinds`: the description of a kind (what the server
  *   says: `produces_result`, `result_data`, `variables`); a node of a kind that is not described or leaves no result is not offered
  * @returns {{insert: string, detail: string, complete: boolean, head: string, kind?: string}[]} `insert` is what goes between
  *   "${" and "}"; `complete` is false when the user continues typing (a data path); `head` is the group it belongs to
  *   ("card.", "var.", "secret:", or the node as "(Name)."), see `suggestionsFor`
  */
-export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecrets = false, cardFields = [], kinds = () => undefined, contracts = () => null, answers = () => [], scope = "all" } = {}) {
+export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecrets = false, cardFields = [], kinds = () => undefined, contracts = () => null, answers = () => [], scope = "all", agentInputs = [] } = {}) {
   const out = [];
   for (const name of CARD_BUILT_INS) out.push({ insert: `card.${name}`, detail: t(`editor.reference_completion.card_${name}`), complete: true, head: "card." });
   for (const field of cardFields) out.push({ insert: `card.${field.name}`, detail: t("editor.reference_completion.label_field_artifact", { label: field.label }), complete: true, head: "card." });
-  // the declared inputs of the graph being edited (its Trigger): `${input.NAME}` (ADR-083)
+  // `${input.NAME}`: in a prompt first an input the AGENT declares, then one of the graph's Trigger (ADR-089 addendum 1: the agent's own wins on a clash,
+  // agents/render.py); elsewhere the declared inputs of the graph being edited (its Trigger, ADR-083)
+  const own = scope === "prompt" ? agentInputs : [];
+  for (const spec of own) out.push({ insert: `input.${spec.name}`, detail: spec.description ? `${t("editor.reference_completion.an_agent_input")}: ${spec.description}` : t("editor.reference_completion.an_agent_input"), complete: true, head: "input.", owner: "agent" });
   for (const trigger of nodes.filter((n) => n.kind === "trigger")) {
-    for (const spec of trigger.config?.inputs ?? []) out.push({ insert: `input.${spec.name}`, detail: spec.description ? `${t("editor.reference_completion.an_input")}: ${spec.description}` : t("editor.reference_completion.an_input"), complete: true, head: "input." });
+    for (const spec of trigger.config?.inputs ?? []) {
+      if (own.some((a) => a.name === spec.name)) continue;
+      out.push({ insert: `input.${spec.name}`, detail: spec.description ? `${t("editor.reference_completion.an_input")}: ${spec.description}` : t("editor.reference_completion.an_input"), complete: true, head: "input.", owner: "graph" });
+    }
   }
   if (scope === "prompt") return out; // a prompt of an agent takes the artifact and the inputs only (agents/render.py): no node result, variable or secret
   const labels = labelsFor(nodes); // what a reference shows of a node: its name as the card shows it (reference-names.js turns it into the id when the field is saved)
@@ -156,12 +162,13 @@ export function suggestionsFor(all, query) {
   if (opened) return filterCandidates(all.filter((c) => c.head === opened), query);
   const heads = new Map();
   for (const c of all) {
-    const group = heads.get(c.head) ?? { head: c.head, headLabel: c.headLabel, count: 0, kind: c.kind };
+    const group = heads.get(c.head) ?? { head: c.head, headLabel: c.headLabel, count: 0, kind: c.kind, owners: new Set() };
     group.count += 1;
+    if (c.owner) group.owners.add(c.owner);
     heads.set(c.head, group);
   }
-  const labels = { "card.": () => t("editor.reference.card_of_run"), "var.": (n) => tn("editor.reference.variables", n), "secret:": (n) => tn("editor.reference.secrets", n), "input.": (n) => tn("editor.reference.inputs", n) };
-  const groups = [...heads.values()].map((g) => ({ insert: g.head, label: g.headLabel, detail: labels[g.head]?.(g.count) ?? `${g.kind} node`, complete: false, head: "", icon: g.head === "card." ? "card" : undefined }));
+  const labels = { "card.": () => t("editor.reference.card_of_run"), "var.": (n) => tn("editor.reference.variables", n), "secret:": (n) => tn("editor.reference.secrets", n), "input.": (n, owners) => (owners.size === 2 ? tn("editor.reference.agent_and_graph_inputs", n) : owners.has("agent") ? tn("editor.reference.agent_inputs", n) : tn("editor.reference.inputs", n)) };
+  const groups = [...heads.values()].map((g) => ({ insert: g.head, label: g.headLabel, detail: labels[g.head]?.(g.count, g.owners) ?? `${g.kind} node`, complete: false, head: "", icon: g.head === "card." ? "card" : undefined }));
   const order = (g) => ["card.", "input.", "var.", "secret:"].indexOf(g.insert);
   const fixed = groups.filter((g) => order(g) >= 0).sort((a, b) => order(a) - order(b));
   return filterCandidates([...fixed, ...groups.filter((g) => order(g) < 0)], query);

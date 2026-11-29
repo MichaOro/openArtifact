@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 from playwright.sync_api import Locator, Page, expect
 
+from tests.e2e.helpers import add_setting
 from tests.e2e.test_agents import _agent, _provider, agents_url, api, llm, signed_in
 from tests.helpers import connect, graph_url, kind_of, node
 
@@ -107,3 +108,52 @@ def test_a_set_node_and_an_http_node_offer_the_results_of_the_artifact_node_too(
         comments = _heads(signed_in, field, "${(Get comments).")
         assert {"(Get comments).output", "(Get comments).data.comments"} <= set(comments), kind
         api.delete(f"/api/actions/{action['id']}")
+
+
+def _owner_agent(api: httpx.Client) -> dict[str, Any]:
+    """The owner's agent 'zusammenfasser': its inputs title and body both come from the artifact."""
+    agent = _agent(
+        api,
+        user_prompt="Summarise ${card.title}",
+        inputs=[
+            {"name": "title", "source": "artifact", "part": "title"},
+            {"name": "body", "source": "artifact", "part": "body"},
+        ],
+    )
+    api.patch(f"/api/agents/{agent['id']}", json={"name": "zusammenfasser"}).raise_for_status()
+    return agent
+
+
+def _override_prompt(page: Page, dialog: Locator, label: str = "User prompt") -> Locator:
+    """The overridden prompt of the open agent node: the override is added through 'Add override', its field is returned."""
+    add_setting(page, f"{label} · Agent: ")
+    return dialog.get_by_role("textbox", name=label)
+
+
+def test_the_prompt_override_of_an_agent_node_offers_the_inputs_of_that_agent_first_then_those_of_the_graph(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: Any
+) -> None:
+    """The owner's screenshot: `${input.` in the User prompt override of 'zusammenfasser' offered `who` (an input of the Trigger) where
+    the prompt is resolved against the agent's own declared inputs `title` and `body` first (agents/render.py); the Trigger's input follows (it
+    reaches a node's prompt too, ADR-089 addendum 1) and is called an input of the graph."""
+    _provider(api, llm)
+    action = _action(api, agent_id=_owner_agent(api)["id"])
+    page = signed_in
+    dialog = _open_ask(page, agents_url, action)
+    prompt = _override_prompt(page, dialog)
+    prompt.fill("${")
+    expect(page.locator(MENU)).to_contain_text("Card of this run")
+    options = page.locator(MENU).locator("[role=option]").all_inner_texts()
+    assert [o.replace("\n", " | ") for o in options] == [
+        "card. | Card of this run",
+        "input. | 3 inputs of this agent and its graph",
+    ]
+    prompt.fill("${input.")
+    expect(page.locator(MENU)).to_contain_text("input.who")
+    details = page.locator(MENU).locator("[role=option]").all_inner_texts()
+    assert [o.replace("\n", " | ") for o in details] == [
+        "input.title | An input of this agent",
+        "input.body | An input of this agent",
+        "input.who | An input of this graph",
+    ]
+    assert _heads(page, prompt, "${(") == []

@@ -41,8 +41,8 @@ const $ = (selector) => root.querySelector(selector);
 const control = (key) => root.querySelector(`[data-field="${key}"]`);
 // The prompts are Markdown by convention and go to the model as they are written (ADR-077); the bar only helps to write them.
 for (const key of ["user_prompt", "system_prompt"]) new MarkdownBar(control(key));
-// typing "${" offers the artifact and the inputs declared below: the editor's own list (editor/reference-suggest.js); its source here is one trigger-like entry
-const promptSource = { nodes: () => [{ kind: "trigger", id: "", name: "", config: { inputs: readInputs().filter((input) => input.name) } }] };
+// typing "${" offers the artifact and the inputs declared below: the editor's own list (editor/reference-suggest.js); a prompt has no graph, only these inputs
+const promptSource = { nodes: () => [], agentInputs: () => readInputs().filter((input) => input.name) };
 for (const key of ["user_prompt", "system_prompt"]) suggestReferences(control(key), promptSource, { allowSecrets: false, scope: "prompt" });
 const promptCopies = ["user_prompt", "system_prompt"].map((key) => attachCopy(control(key), undefined, { always: true })); // the whole prompt in one click
 
