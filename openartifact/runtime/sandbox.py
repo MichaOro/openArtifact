@@ -45,6 +45,8 @@ class SandboxRuntime:
                 limits=policy.limits,
                 network=policy.network,
                 workspace=policy.workspace,
+                kind=policy.job_kind,
+                workspace_key=job.workspace_key,
             )
         except ValidationError:
             return refusal(

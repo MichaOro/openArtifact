@@ -39,6 +39,7 @@ from openartifact.runtime.protocol import (
     MAX_REQUEST_BYTES,
     TAIL_BYTES,
     WORKSPACE_NAME,
+    JobKind,
     JobLimits,
     JobOutcome,
     JobRequest,
@@ -56,6 +57,9 @@ SWEEP_SECONDS = 30.0
 DEADLINE_MARGIN_SECONDS = 120
 #: The range the user id of a job is drawn from: no account of the image or the host has one of these.
 JOB_UID_RANGE = (200_000, 299_999)
+#: The user id of an install job: always the same one, so that the next install can replace what the last one wrote in the tools volume.
+#: Outside :data:`JOB_UID_RANGE`, so no other job ever runs as the owner of the tools; agent jobs mount them read-only anyway.
+INSTALL_UID = 199_999
 #: Environment names a job may not set: the entry sets them, and nothing of the application's own may come in.
 RESERVED_ENV = frozenset({"PATH", "HOME", "LANG"})
 RESERVED_ENV_PREFIX = "OPENARTIFACT_"
@@ -163,11 +167,22 @@ class RunnerSettings(BaseSettings):
     network: str = Field(default="", pattern=r"([a-zA-Z0-9][a-zA-Z0-9_.-]{0,62})?")
     #: The workspaces: ``NAME=/abs/path:ro;OTHER=/abs/path:rw:uid=1000``.
     workspaces: str = ""
+    # ── external coding agents (ADR-116) ──
+    #: The image of agent and install jobs (compose: the agent image, pulled by a service that ends at once). Empty: none runs.
+    agent_image: str = ""
+    #: The named Docker volume with the CLIs (compose: ``agent-tools``): read-only in agent jobs, read-write in the install job.
+    tools_volume: str = Field(default="", pattern=r"([a-zA-Z0-9][a-zA-Z0-9_.-]{0,62})?")
+    #: The Docker network of agent and install jobs that ask for network and the application allows it; a network of its own, with
+    #: no other container in it. Empty: no agent job gets network.
+    agent_network: str = Field(default="", pattern=r"([a-zA-Z0-9][a-zA-Z0-9_.-]{0,62})?")
+    #: The longest an agent job may run (its hard time limit; an unreachable model server makes the CLI retry for minutes).
+    agent_timeout_max_seconds: int = Field(default=1800, ge=1, le=3600)
 
 
-def _clamp(limits: JobLimits, settings: RunnerSettings) -> JobLimits:
+def _clamp(limits: JobLimits, settings: RunnerSettings, kind: JobKind = "code") -> JobLimits:
+    ceiling = settings.timeout_max_seconds if kind == "code" else settings.agent_timeout_max_seconds
     return JobLimits(
-        timeout_seconds=min(limits.timeout_seconds, settings.timeout_max_seconds),
+        timeout_seconds=min(limits.timeout_seconds, ceiling),
         memory_mb=min(limits.memory_mb, settings.memory_max_mb),
         processes=min(limits.processes, settings.processes_max),
         cpus=min(limits.cpus, settings.cpus_max),
@@ -185,10 +200,13 @@ def container_definition(
     network: str | None,
     workspace: tuple[Workspace, Literal["read", "write"]] | None,
     deadline: int,
+    kind: JobKind = "code",
 ) -> dict[str, Any]:
     """The whole definition of a job's container. Every option is fixed here; the arguments are already checked and lowered."""
     mib = 1024 * 1024
     binds = []
+    if kind != "code":  # the tools: the CLIs an agent runs; only the install job may change them
+        binds.append(f"{settings.tools_volume}:/tools:{'rw' if kind == 'install' else 'ro'}")
     if workspace is not None:
         place, access = workspace
         binds.append(f"{place.path}:/workspace:{'rw' if access == 'write' else 'ro'}")
@@ -226,8 +244,8 @@ def container_definition(
         "RestartPolicy": {"Name": "no"},
         "OomKillDisable": False,
     }
-    return {
-        "Image": settings.image,
+    definition: dict[str, Any] = {
+        "Image": settings.image if kind == "code" else settings.agent_image,
         "Entrypoint": ["python", "-I", "-m", "openartifact.runtime.job_entry"],
         "Cmd": [],
         "User": f"{uid}:{uid}",
@@ -248,6 +266,11 @@ def container_definition(
         },
         "HostConfig": host_config,
     }
+    if (
+        kind == "agent"
+    ):  # a volume of the job's own: the image's /workspace (mode 1777) is copied into it, and it goes with the container
+        definition["Volumes"] = {"/workspace": {}}
+    return definition
 
 
 class _Stream:
@@ -326,14 +349,28 @@ class Runner:
                 raise _RefusedError(
                     "A value of the job's environment holds a NUL character", "invalid_input"
                 )
+        if request.kind != "code":
+            for setting, name in (
+                (self.settings.agent_image, "OPENARTIFACT_RUNNER_AGENT_IMAGE"),
+                (self.settings.tools_volume, "OPENARTIFACT_RUNNER_TOOLS_VOLUME"),
+            ):
+                if not setting:
+                    raise _RefusedError(
+                        f"The runner has no external agents set up ({name})", "permission_denied"
+                    )
         network = None
         if request.network:
-            if not self.settings.network:
+            offered, setting = (
+                (self.settings.network, "OPENARTIFACT_RUNNER_NETWORK")
+                if request.kind == "code"
+                else (self.settings.agent_network, "OPENARTIFACT_RUNNER_AGENT_NETWORK")
+            )
+            if not offered:
                 raise _RefusedError(
-                    "The runner offers no network to jobs (OPENARTIFACT_RUNNER_NETWORK)",
+                    f"The runner offers no network to {'jobs' if request.kind == 'code' else 'agent jobs'} ({setting})",
                     "permission_denied",
                 )
-            network = self.settings.network
+            network = offered
         workspace = None
         if request.workspace is not None:
             place = self.workspaces.get(request.workspace.name)
@@ -344,7 +381,7 @@ class Runner:
             if request.workspace.access == "write" and place.access != "write":
                 raise _RefusedError(f"Workspace {place.name} is read only", "permission_denied")
             workspace = (place, request.workspace.access)
-        return _clamp(request.limits, self.settings), network, workspace
+        return _clamp(request.limits, self.settings, request.kind), network, workspace
 
     # ── one job ─────────────────────────────────────────────────────
 
@@ -373,13 +410,15 @@ class Runner:
         workspace: tuple[Workspace, Literal["read", "write"]] | None,
     ) -> JobOutcome:
         uid = (
-            workspace[0].uid
+            INSTALL_UID
+            if request.kind == "install"
+            else workspace[0].uid
             if workspace and workspace[0].uid
             else secrets.randbelow(JOB_UID_RANGE[1] - JOB_UID_RANGE[0]) + JOB_UID_RANGE[0]
         )
         deadline = int(time.time()) + limits.timeout_seconds + DEADLINE_MARGIN_SECONDS
         definition = container_definition(
-            self.settings, request.job_id, limits, uid, network, workspace, deadline
+            self.settings, request.job_id, limits, uid, network, workspace, deadline, request.kind
         )
         try:
             container = await self.docker.create(definition)
@@ -423,8 +462,9 @@ class Runner:
         err, number = _take_signal(stderr.output())
         out_of_memory = bool(state.get("OOMKilled"))
         logger.info(
-            "Job %s: %s, exit %s%s%s, %.2f s",
+            "Job %s: %s %s, exit %s%s%s, %.2f s",
             request.job_id,
+            request.kind,
             request.language,
             exit_code,
             ", timed out" if timed_out else "",
@@ -551,6 +591,19 @@ class Runner:
             self.settings.network or "none",
             ", ".join(sorted(self.workspaces)) or "none",
         )
+        if self.settings.agent_image:
+            if not await self.docker.image_exists(self.settings.agent_image):
+                logger.error(
+                    "The agent image %s is not on this Docker host: agent jobs will fail",
+                    self.settings.agent_image,
+                )
+            logger.info(
+                "External agents: image %s, tools volume %s, network %s, at most %d s",
+                self.settings.agent_image,
+                self.settings.tools_volume or "none",
+                self.settings.agent_network or "none",
+                self.settings.agent_timeout_max_seconds,
+            )
 
     async def stop(self) -> None:
         if self._sweeper is not None:
