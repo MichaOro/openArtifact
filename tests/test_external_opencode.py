@@ -116,6 +116,20 @@ def test_the_cli_never_updates_itself_and_never_shares() -> None:
     assert json.loads(env["OPENCODE_CONFIG_CONTENT"]) == {"share": "disabled", "autoupdate": False}
 
 
+def test_a_gateway_is_the_base_url_of_the_provider_of_the_model_and_a_plain_address() -> None:
+    order, _ = _order(
+        AgentTask(
+            PROMPT, model="anthropic/claude-sonnet-5-5", base_url="http://oa-oc-mock:8080/v1"
+        ),
+        model_key=KEY,
+    )
+    config = json.loads(order["cli"]["env"]["OPENCODE_CONFIG_CONTENT"])
+    assert config["provider"] == {
+        "anthropic": {"options": {"baseURL": "http://oa-oc-mock:8080/v1"}}
+    }
+    assert config["share"] == "disabled"
+
+
 def test_bare_is_the_default_and_a_trusted_repository_may_turn_it_off() -> None:
     bare = _order(AgentTask(PROMPT))[0]["cli"]["env"]
     assert bare["OPENCODE_DISABLE_PROJECT_CONFIG"] == "1" and bare["OPENCODE_PURE"] == "1"
@@ -131,7 +145,7 @@ def test_bare_is_the_default_and_a_trusted_repository_may_turn_it_off() -> None:
         (AgentTask(PROMPT, model="--auto"), "provider/name"),
         (AgentTask(PROMPT, model="opencode/big pickle"), "provider/name"),
         (AgentTask(PROMPT, model="big-pickle"), "provider/name"),
-        (AgentTask(PROMPT, base_url="https://gateway.example.org"), "no model server address"),
+        (AgentTask(PROMPT, base_url="https://user:pw@gateway.example.org"), "model server"),
         (AgentTask(PROMPT, timeout_seconds=0), "time"),
     ],
 )

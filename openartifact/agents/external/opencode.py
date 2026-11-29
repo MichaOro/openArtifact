@@ -16,6 +16,8 @@ Choices, each from a real run (OpenCode 1.19.6, 2026-11-30; the questions and an
 * The events carry no version: the job script runs ``opencode --version`` first (``version_argv``), without the key, and says it.
 * A **free model of OpenCode's own provider** (``opencode/...-free``) needs no key and no account: the run is keyless. Any other
   provider needs a key, which goes into the variable of that provider (:data:`KEY_VARIABLES`) in the CLI's environment only.
+* ``base_url`` (a gateway) becomes ``provider.<name>.options.baseURL`` of the config the job passes (checked against a stand-in of
+  the Anthropic API with the provider ``anthropic``).
 * OpenCode has no limit of turns: ``max_turns`` is not used; the job's time limit is the guard.
 """
 
@@ -35,6 +37,7 @@ from openartifact.agents.external.adapter import (
     AgentResult,
     AgentTask,
     JobSpec,
+    check_url,
     job_program,
 )
 from openartifact.agents.external.claude_code import (
@@ -92,10 +95,6 @@ class OpenCodeAdapter:
         variable = key_variable(model)
         if not 1 <= task.timeout_seconds <= 3600:
             raise AdapterError("The time limit is 1 to 3600 seconds")
-        if task.base_url:
-            raise AdapterError(
-                "OpenCode takes no model server address here: the provider is in the model"
-            )
         if not model_key and not model.startswith("opencode/"):
             raise AdapterError(f"The provider {model.partition('/')[0]} needs a model key")
         if task.git is None and git_token is not None:
@@ -104,8 +103,15 @@ class OpenCodeAdapter:
             raise AdapterError("A repository run needs a git token")
         env = {
             "OPENCODE_DISABLE_AUTOUPDATE": "1",
-            "OPENCODE_CONFIG_CONTENT": json.dumps(CONFIG, separators=(",", ":")),
         }
+        config: dict[str, Any] = dict(CONFIG)
+        if task.base_url:  # the model server (a gateway) of the model's provider
+            config["provider"] = {
+                model.partition("/")[0]: {
+                    "options": {"baseURL": check_url(task.base_url, "address of the model server")}
+                }
+            }
+        env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config, separators=(",", ":"))
         if task.bare:
             env |= {
                 "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
