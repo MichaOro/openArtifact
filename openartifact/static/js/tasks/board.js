@@ -182,19 +182,16 @@ export class Board {
   }
 
   /** The strip of every folded lane: one icon per card that is drawn in the lane (the search and the Grouped view hide cards as they do in the lane),
-   * all as big as the highest number of the lane needs, in the order of the lane. */
+   * all as big as the highest number of ALL the cards of the lane needs (also those a search hides), in the order of the lane. */
   #renderStrips() {
     for (const [status, lane] of this.lanes) {
       if (!this.collapsed.has(status)) {
         if (lane.strip.firstChild) lane.strip.replaceChildren(); // an unfolded lane keeps no icons
         continue;
       }
-      const items = [...lane.list.children]
-        .filter((card) => !card.hidden)
-        .map((card) => this.tasks.get(card.dataset.taskId))
-        .filter(Boolean)
-        .map((task) => ({ id: task.id, number: task.number, title: task.title }));
-      syncCardIcons(lane.strip, items, layoutOf(items.map((item) => item.number)));
+      const known = [...lane.list.children].map((card) => ({ card, task: this.tasks.get(card.dataset.taskId) })).filter((entry) => entry.task);
+      const items = known.filter(({ card }) => !card.hidden).map(({ task }) => ({ id: task.id, number: task.number, title: task.title }));
+      syncCardIcons(lane.strip, items, layoutOf(known.map(({ task }) => task.number))); // the lines follow ALL cards of the lane, a search or the grouped view does not change them
     }
   }
 

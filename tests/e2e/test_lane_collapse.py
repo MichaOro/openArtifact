@@ -194,6 +194,28 @@ def test_from_four_digits_the_number_has_several_lines(board: Board, database: P
     assert round(box_a["x"] + box_a["width"]) == round(box_b["x"] + box_b["width"]), "right-aligned"
 
 
+def test_a_search_does_not_change_the_lines_of_the_icons(board: Board, database: Path) -> None:
+    with sqlite3.connect(database, timeout=20) as conn:
+        conn.execute("UPDATE task_number_seq SET last = 0")
+    board.create("Small one", "backlog")  # #1
+    with sqlite3.connect(database, timeout=20) as conn:
+        conn.execute("UPDATE task_number_seq SET last = 999")
+    board.create("Big other", "backlog")  # #1000
+    board.open()
+    lane = _collapse(board, "backlog")
+    expect(lane.locator(ICONS)).to_have_count(2)
+    before = _heights(lane)
+    assert before[0] > 30, "two lines while the lane holds a four-digit number"
+
+    board.page.locator("[data-board-search]").fill("Small")
+    expect(lane.locator(ICONS)).to_have_count(1)  # the four-digit card is hidden by the search
+    rows = lane.locator(f"{ICONS} .card-id-icon__row")
+    expect(rows).to_have_count(2)  # still two lines: the lane has not changed
+    assert _heights(lane) == [before[1]], (
+        "the icon keeps its size while the search hides the big card"
+    )
+
+
 def test_an_icon_opens_its_card_like_the_card_does(board: Board) -> None:
     board.create("Open me", "backlog")
     board.open()
