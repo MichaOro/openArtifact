@@ -383,8 +383,9 @@ def test_the_overridden_prompt_of_an_agent_node_offers_the_card_and_the_inputs_a
     menu = page.locator(".popover--suggest")
     expect(menu).to_contain_text(
         "Card of this run"
-    )  # the groups: the artifact only, no node, variable or secret
-    expect(menu.locator("[role=option]")).to_have_count(1)
+    )  # the groups: the artifact and the inputs of the agent (`t`), no node, variable or secret
+    expect(menu.locator("[role=option]")).to_have_count(2)
+    expect(menu.locator("[role=option]").nth(1)).to_contain_text("input.")
     area.fill("Task: ${card.")
     expect(menu).to_contain_text("card.epic_url")
     expect(menu).to_contain_text("card.title")
