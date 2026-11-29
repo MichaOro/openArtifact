@@ -16,6 +16,10 @@
                     aria-haspopup="dialog" aria-label="{{ t('tasks.board.add_artifact_title', title=title) }}" title="{{ t('lane.add_artifact') }}">
                 {{ icon("plus") }}
             </button>
+            <button type="button" class="icon-button icon-button--sm lane__fold" data-lane-fold hidden
+                    aria-haspopup="menu" aria-expanded="false" aria-label="{{ t('lane.fold_title', title=title) }}" title="{{ t('lane.fold') }}">
+                {{ icon("grid") }}
+            </button>
             <button type="button" class="icon-button icon-button--sm lane__menu" data-lane-menu
                     aria-haspopup="menu" aria-expanded="false" aria-label="{{ t('tasks.board.options_lane_title', title=title) }}" title="{{ t('lane.lane_options') }}">
                 {{ icon("more") }}

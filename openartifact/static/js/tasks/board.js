@@ -133,9 +133,9 @@ export class Board {
     return resolve(own ?? {}, this.headerConfig?.default ?? {});
   }
 
-  /** Whether an element of a lane's header (`count`, `sort`, `add`, `collapse`) is directly in the header now. */
+  /** Whether the header of a lane offers an element (`count`, `sort`, `add`, `collapse`) now, directly or in its popup. */
   headerShows(status, key) {
-    return this.lanes.get(status)?.header.isDirect(key) ?? false;
+    return this.lanes.get(status)?.header.offers(key) ?? false;
   }
 
   /** Whether a lane is folded to its strip. */
@@ -521,6 +521,7 @@ export class Board {
     section.querySelector(".lane__title").id = `lane-${key}-title`;
     lane.name.setText(title);
     lane.name.element.title = title;
+    lane.header.fit(); // the title changed: its room does too
     const add = section.querySelector("[data-create-task]");
     add.dataset.status = status;
     add.dataset.laneTitle = title;
@@ -994,12 +995,14 @@ export class Board {
   #updateCounts() {
     this.#renderStrips();
     const inAccordions = (status) => (this.grouping ? laneGrouped([...this.tasks.values()], this.grouping.hidden, status) : 0);
-    this.lanes.forEach(({ section, list, count }, status) => {
+    this.lanes.forEach((lane, status) => {
+      const { section, list, count } = lane;
       const total = [...list.children].filter((card) => !this.grouping?.hidden.has(card.dataset.taskId)).length; // the cards the lane draws
       const grouped = inAccordions(status);
       const note = grouped ? t("board.grouped.lane_count", { count: grouped }) : "";
       if (!this.filter) {
         count.textContent = String(total);
+        lane.header.setCount(count.textContent);
         count.setAttribute("aria-label", [tn("count.artifact", total), note].filter(Boolean).join(", "));
         if (note) count.title = note;
         else count.removeAttribute("title");
@@ -1009,6 +1012,7 @@ export class Board {
       }
       const shown = [...list.children].filter((card) => !card.hidden).length; // while a search is on the badge says how many of the lane match
       count.textContent = `${shown}/${total}`;
+      lane.header.setCount(count.textContent);
       const text = [t("board.search.lane_count", { shown, total }), note].filter(Boolean).join(", ");
       count.setAttribute("aria-label", text);
       count.title = text;

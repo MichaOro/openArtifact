@@ -318,6 +318,7 @@
   border-radius: 50%;
   background: var(--lane-color, var(--color-accent));
 }
+.lane__title::before { flex: none; } /* the dot keeps its size when the title is squeezed (lane-header.js reserves the room of the title) */
 .lane__count {
   min-width: 1.5rem;
   padding: 0 var(--space-2);
@@ -384,6 +385,7 @@
 /* Subtle buttons at the right end of the lane header (sorting, add artifact, options): one look */
 .lane__sort,
 .lane__collapse,
+.lane__fold,
 .lane__add,
 .lane__menu {
   background: transparent;

@@ -5,7 +5,7 @@
 **Supersedes:** —
 **Superseded by:** —
 **Amends:** [ADR-107](107-sort-rules-of-the-lanes.md) (the mark of a sorted lane becomes one configurable header element), [ADR-092](092-reorder-the-lanes.md) (the header's icons are one flexible list)
-**Implemented in:** step 2 (header): `tasks/lane_header.py`, `api/lane_header.py`, `tasks/schemas.py`, `tasks/service.py`, `static/js/tasks/lane-header-model.js`, `lane-header.js`, `header-pane.js`, `lane-header-api.js`, `card-rules-dialog.js`; step 1 (collapse): `alembic/versions/0084_lane_collapsed.py`, `models/board.py` (`Lane.collapsed`), `tasks/lanes.py`, `tasks/schemas.py`, `static/js/components/card-id-model.js`, `card-id-icon.js`, `static/js/tasks/lane-collapse-model.js`, `board.js`, `templates/components/lane.html`
+**Implemented in:** step 3 (overflow): `static/js/tasks/lane-header.js` (`fit`, the popup), `lane-header-model.js` (`fitMode`, `reservedTitle`), `templates/components/lane.html`; step 2 (header): `tasks/lane_header.py`, `api/lane_header.py`, `tasks/schemas.py`, `tasks/service.py`, `static/js/tasks/lane-header-model.js`, `lane-header.js`, `header-pane.js`, `lane-header-api.js`, `card-rules-dialog.js`; step 1 (collapse): `alembic/versions/0084_lane_collapsed.py`, `models/board.py` (`Lane.collapsed`), `tasks/lanes.py`, `tasks/schemas.py`, `static/js/components/card-id-model.js`, `card-id-icon.js`, `static/js/tasks/lane-collapse-model.js`, `board.js`, `templates/components/lane.html`
 **Affected chapters:** guides [UI catalog](../../guides/ui-catalog.md), [API reference](../../guides/api-reference.md)
 
 ## 1. Context
@@ -61,3 +61,22 @@ The card is cut after "Sobald ausreichend Platz vorhanden ist, kön…". Derived
   only; the sorting is in the lane's settings; a collapsed lane always shows its expand arrow in the strip, whatever the setting, so it cannot get stuck (a hidden arrow only means the header has no way to collapse an expanded lane).
 - **One flexible list.** The header's icons are one `IconList` (`components/icon-list.js`; the brief names `status-bar-model.js`, which in this repository is `icon-list-model.js`, the model every flexible icon list uses): fixed order, only active entries drawn, no gap, anchored at the right, shared hover.
   Not done in this step: the load of the page draws every element until the configuration has arrived (a short moment for a lane that hides something).
+
+## 6. When the room is short: all or nothing (step 3)
+
+- **One popup, not a row of leftovers.** When the configured elements do not fit beside the title's reserve and the menu, ALL of them (count, sort mark, Add, collapse arrow) leave the header together and appear as the items of ONE popup that opens from one small icon (the
+  *fold* icon); only the context menu stays outside. The popup is the shared `ActionMenu`; its items call the element's own handler (`click()` on the hidden button), so Add, the sorting and the collapse do what they always did, and the count is an information row
+  (*3 artifacts*). When the room is back the elements are back: the choice is made from the measured width on every change of it (a `ResizeObserver` on the header), of the title or of the count; nothing is stored.
+- **The order of the room.** First the title's minimum (its first four characters and the ellipsis, measured in the real font, plus the dot before it), then the context menu, then the rest decides (`fitMode` in `lane-header-model.js`): all elements fit beside them (`inline`), else the fold icon fits (`fold`), else
+  not even that (`bare`: the lane's context menu offers *Add artifact* and *Collapse the lane*, so nothing is lost). The title is never made smaller than its minimum to show icons; it keeps being cut by the ellipsis it always had (the CSS `text-overflow`; the owner writes it as "..").
+  Note: with room for the minimum and all icons the title is shortened to its minimum and the icons stay; the owner's order of reserve is followed to the letter.
+- **The fold icon is the existing `grid` icon** (four small squares: "more things here"). Reasons: it is clearly different from the context menu's three dots (`more`), which stays beside it; the eye means *observe* in this application; `settings` is the lane's own settings; `filter` and `list` read as searching and lists.
+- **One list.** The fold icon is an entry of the header's `IconList` (`LANE_TOOLS`) like the others: fixed order (count, sort, add, collapse, fold, menu), only active entries drawn, anchored at the right, the list grows to the left.
+
+## 7. Not verified, not done
+
+- Verified in the Chromium of the browser tests only: no real look at other viewport sizes, no touch, no Firefox/Safari. The fold decision was tested by setting the lane width (`--lane-track`) from 12 to 40 rem, not by resizing the window.
+- A lane whose header hides something draws every element for a moment at the load of the page (the configuration arrives with the first request).
+- The title's ellipsis is the CSS one; a literal ".." instead of the single ellipsis character was not built.
+- Lane rules like *hide after N days* or traffic lights are later work (not part of this card).
+- Migration 0084: another work stream may also add a migration after 0083; the later one renumbers.

@@ -933,6 +933,8 @@
  "lane.strip_title": "Cards of lane {title}",
  "lane.card_icon": "Open card {number} {title}",
  "lane.collapse_failed": "The lane could not be folded or unfolded.",
+ "lane.fold": "More lane actions",
+ "lane.fold_title": "More actions of lane {title}",
  "lane_header.area": "Lane header",
  "lane_header.intro_board": "What the header of every lane shows. A lane can decide for itself in its own settings. The lane's menu is always there.",
  "lane_header.intro_lane": "What the header of this lane shows. Without a choice of its own the lane follows the board's default. A hidden element stays reachable from the lane's menu.",

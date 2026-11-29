@@ -1,13 +1,24 @@
-/* What the header of a lane shows (card #213, ADR-115). Pure.
+/* What the header of a lane shows and when it folds its elements into the popup (card #213, ADR-115). Pure.
  *
  * The elements the owner can configure are the card count, the mark of a sorted lane, Add and the collapse arrow. The lane's context menu is
- * always there. A lane's own choice wins over the board's default; an element nobody turned off is shown. */
+ * always there. When the width does not suffice they do NOT drop one by one: all of them move together into ONE popup, opened by one small icon
+ * (the fold icon); only the context menu stays outside. The title is cut with the ellipsis when it is short of room, but keeps at least its first
+ * four characters: that minimum is reserved first, then the context menu, and the rest decides. */
 
 /** The configurable elements, in the order they are drawn (left to right). */
 export const ELEMENTS = ["count", "sort", "add", "collapse"];
 
+/** How many characters of the title are never cut away. */
+export const KEEP = 4;
+
+/** The title as little as it may be drawn: its first four characters and the ellipsis (a title of four characters or fewer is whole). */
+export function reservedTitle(title, keep = KEEP) {
+  const chars = [...title];
+  return chars.length <= keep ? title : `${chars.slice(0, keep).join("")}…`;
+}
+
 /**
- * What a lane shows of the configurable elements: the lane's own choice wins over the board's default.
+ * What a lane shows of the configurable elements: the lane's own choice wins over the board's default; an element nobody turned off is shown.
  * @param {Partial<Record<string, boolean|null>>} [own] @param {Partial<Record<string, boolean>>} [fallback]
  */
 export function resolve(own = {}, fallback = {}) {
@@ -23,6 +34,20 @@ export function resolve(own = {}, fallback = {}) {
 export function configured({ shown, sorted, collapsed }) {
   if (collapsed) return ["collapse"];
   return ELEMENTS.filter((key) => shown[key] && (key !== "sort" || sorted));
+}
+
+/**
+ * How the header is drawn for the room it has: `inline` (every configured element is a button of its own), `fold` (all of them in the popup,
+ * behind one icon) or `bare` (not even the fold icon fits beside the reserved title and the menu: the lane's context menu carries what the
+ * header cannot).
+ * @param {{available: number, title: number, elements: number[], fold: number, menu: number, gap: number}} widths pixels
+ * @returns {"inline"|"fold"|"bare"}
+ */
+export function fitMode({ available, title, elements, fold, menu, gap }) {
+  if (elements.length === 0) return "inline";
+  const need = (parts) => parts.reduce((sum, part) => sum + part, 0) + gap * (parts.length - 1);
+  if (need([title, ...elements, menu]) <= available) return "inline";
+  return need([title, fold, menu]) <= available ? "fold" : "bare";
 }
 
 /**
