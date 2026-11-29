@@ -124,6 +124,8 @@ class Lane(Base):
     position: Mapped[int] = mapped_column(Integer)
     #: How the lane draws its cards: ``normal`` or ``finished`` (migration 0032, ``LANE_STYLES``).
     style: Mapped[str] = mapped_column(String(16), default="normal", server_default="normal")
+    #: Whether the board shows the lane folded to a strip of number icons (migration 0084, card #213, ADR-115). A view of the lane: no card changes.
+    collapsed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(UTC), server_default=func.current_timestamp()
     )

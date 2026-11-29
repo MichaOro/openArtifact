@@ -11,6 +11,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
     StringConstraints,
     field_validator,
     model_validator,
@@ -318,6 +319,8 @@ class LaneRead(BaseModel):
     artifact_count: int
     #: Whether the lane could be deleted now: it holds no artifacts and is not the last lane.
     deletable: bool
+    #: Whether the board shows the lane folded to a strip of number icons (card #213, ADR-115): the same on every device.
+    collapsed: bool = False
     #: What the lane means (ADR-109): ``backlog``, ``in_progress`` or ``done`` (a lane rule *Lane meaning* without a condition); ``null`` when it
     #: means nothing. A card in a ``done`` lane is finished.
     meaning: str | None = None
@@ -346,6 +349,8 @@ class LaneUpdate(BaseModel):
 
     title: str | None = None
     style: str | None = None
+    #: Fold the lane to a strip (``true``) or unfold it (``false``); a view, no card changes (ADR-115).
+    collapsed: StrictBool | None = None
 
 
 class StateRead(BaseModel):

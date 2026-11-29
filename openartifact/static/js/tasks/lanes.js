@@ -53,6 +53,11 @@ export class LaneControls {
     this.board.announce(t("tasks.lanes.lane_renamed_title", { title }));
   }
 
+  /** Save that a lane is folded to its strip or unfolded (a view of the lane: no card changes); the lanes the server answers with are shown. */
+  async setCollapsed(status, collapsed) {
+    this.onLanes(await updateLane(status, { collapsed }));
+  }
+
   #openMenu(button) {
     const { status } = button.closest("[data-lane]").dataset;
     const title = this.board.laneTitle(status);

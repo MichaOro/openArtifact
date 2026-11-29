@@ -98,6 +98,7 @@ async def effective_lanes(session: AsyncSession) -> list[LaneRead]:
             position=lane.position,
             hue=index % LANE_HUES + 1,
             style=lane.style,
+            collapsed=lane.collapsed,
             artifact_count=counts.get(lane.key, 0),
             deletable=counts.get(lane.key, 0) == 0 and len(rows) > 1,
             meaning=meanings.get(lane.key),
@@ -207,9 +208,13 @@ async def create_lane(session: AsyncSession, title: str) -> list[LaneRead]:
 
 
 async def update_lane(
-    session: AsyncSession, key: str, title: str | None, style: str | None
+    session: AsyncSession,
+    key: str,
+    title: str | None,
+    style: str | None,
+    collapsed: bool | None = None,
 ) -> list[LaneRead]:
-    """Change a lane's title and/or style (its key stays).
+    """Change a lane's title, style and/or collapsed state (its key stays).
 
     Raises :class:`LaneError`: 404 unknown, 422 for nothing to change, a bad title or an unknown style.
     """
@@ -218,8 +223,8 @@ async def update_lane(
     if lane is None:
         raise LaneError(404, f"Unknown lane '{key}'")
     key = lane.key
-    if title is None and style is None:
-        raise LaneError(422, "Give a title, a style, or both.")
+    if title is None and style is None and collapsed is None:
+        raise LaneError(422, "Give a title, a style, a collapsed state, or several.")
     if style is not None and style not in LANE_STYLES:
         raise LaneError(422, f"Unknown style '{style}'. Valid styles: {', '.join(LANE_STYLES)}")
     chosen = lane.title
@@ -229,6 +234,8 @@ async def update_lane(
         lane.title = chosen
     if style is not None:
         lane.style = style
+    if collapsed is not None:
+        lane.collapsed = collapsed
     try:
         await session.commit()
     except IntegrityError as error:

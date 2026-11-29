@@ -39,7 +39,7 @@ import { carriedIds, pickerItems, toggled } from "./label-model.js";
 import { stateChoices } from "./state-model.js";
 import { t, tn } from "../i18n.js";
 
-const board = new Board({ loadTasks: listTasks, renameLane: (status, title) => laneControls.rename(status, title) });
+const board = new Board({ loadTasks: listTasks, renameLane: (status, title) => laneControls.rename(status, title), saveCollapsed: (status, collapsed) => laneControls.setCollapsed(status, collapsed) });
 const search = new BoardSearch({ board, root: document.querySelector("[data-board-search-box]") }); // the title and number of a card, never its body (ADR-091)
 
 // ── Actions ───────────────────────────────────────────────────────────

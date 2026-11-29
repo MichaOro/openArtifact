@@ -76,6 +76,36 @@
   font-weight: 600;
 }
 
+/* The number icon of a card in a collapsed lane (components/card-id-icon.js, card #213, ADR-115): a small card with its number. Every icon has ONE
+   width, room for three digits (`--id-cols`), whatever the numbers are; its height is the lines of the lane's highest number (`--id-rows`, groups of
+   three digits from the right). On each line the "#" stands in the first column and the digits are right-aligned in the three columns. */
+.card-id-icon {
+  --id-pad: 0.3rem;
+  box-sizing: content-box;
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: stretch;
+  width: calc((var(--id-cols, 3) + 1) * 1ch + 2 * var(--id-pad));
+  height: calc(var(--id-rows, 1) * 1.15em + 2 * var(--id-pad));
+  padding: 0;
+  border: 1px solid var(--btn-outline-border);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--lane-color, var(--color-accent)) 22%, transparent);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+.card-id-icon:hover { border-color: var(--btn-outline-border-hover); background: color-mix(in srgb, var(--lane-color, var(--color-accent)) 38%, transparent); }
+.card-id-icon__row { display: grid; grid-template-columns: 1ch calc(var(--id-cols, 3) * 1ch); justify-content: space-between; padding-inline: var(--id-pad); }
+.card-id-icon__mark { text-align: left; }
+.card-id-icon__digits { text-align: right; }
+
 /* Disabled: ONE look for every variant (tokens, no opacity), so it is readable in both themes. */
 :is(.button, .icon-button, .chip-button):is(:disabled, [aria-disabled="true"]) {
   background: var(--btn-disabled-bg);

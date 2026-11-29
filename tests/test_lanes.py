@@ -73,6 +73,7 @@ def test_the_default_lanes(client: TestClient) -> None:
                 "style": "normal",
                 "artifact_count": 0,
                 "deletable": True,
+                "collapsed": False,  # a view of the lane (ADR-115, card #213): expanded until it is folded
                 "meaning": None,  # what the lane means (ADR-109, card #185): nothing until a lane rule says
             },
             {
@@ -84,6 +85,7 @@ def test_the_default_lanes(client: TestClient) -> None:
                 "style": "normal",
                 "artifact_count": 0,
                 "deletable": True,
+                "collapsed": False,  # a view of the lane (ADR-115, card #213): expanded until it is folded
                 "meaning": None,
             },
             {
@@ -95,6 +97,7 @@ def test_the_default_lanes(client: TestClient) -> None:
                 "style": "normal",
                 "artifact_count": 0,
                 "deletable": True,
+                "collapsed": False,  # a view of the lane (ADR-115, card #213): expanded until it is folded
                 "meaning": None,
             },
         ]

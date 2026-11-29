@@ -237,8 +237,10 @@
 
 /* ── Kanban ──────────────────────────────────────────────────────── */
 .board {
+  --lane-collapsed-width: var(--sidebar-width-collapsed); /* a collapsed lane is as wide as the collapsed main navigation */
+  --lane-track: minmax(0, 1fr); /* the width of an expanded lane: the board's own columns, and the tracks of a board with a collapsed lane (lane-collapse-model.js) */
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(3, var(--lane-track));
   gap: var(--space-4);
   grid-template-rows: minmax(0, 1fr);
   align-items: stretch;
@@ -247,9 +249,10 @@
 }
 /* More than three lanes: they keep a readable width and the board scrolls sideways */
 .board:has(.lane:nth-child(4)) {
+  --lane-track: minmax(17rem, 1fr);
   grid-template-columns: none;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(17rem, 1fr);
+  grid-auto-columns: var(--lane-track);
   overflow-x: auto;
   overflow-y: hidden;
   padding-bottom: var(--space-2);
@@ -326,6 +329,21 @@
   line-height: 1.5rem;
   text-align: center;
 }
+/* A collapsed lane (card #213, ADR-115): a narrow strip of the number icons of its cards; the board gives it only the width its icons need
+   (lane-collapse-model.js `trackList`). Only the name (turned) and the button that unfolds it stay of the header. */
+.lane__strip { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); flex: 1; min-height: 0; margin: 0; padding: 4px; list-style: none; overflow-y: auto; overscroll-behavior: contain; }
+.lane__strip[hidden] { display: none; }
+.lane__collapse .icon { transition: transform var(--transition-fast); }
+.lane--collapsed { align-items: center; padding-inline: var(--space-2); }
+.lane--collapsed .lane__collapse .icon { transform: rotate(180deg); }
+.lane--collapsed .lane__header { flex-direction: column; padding: 0; gap: var(--space-2); }
+.lane--collapsed .lane__header > :not(.lane__title):not(.lane__collapse) { display: none; }
+.lane--collapsed .lane__title { flex: 0 1 auto; writing-mode: vertical-rl; max-height: 9rem; }
+.lane--collapsed .lane__cards,
+.lane--collapsed .empty-state,
+.lane--collapsed .lane__nomatch { display: none; }
+@media (prefers-reduced-motion: reduce) { .lane__collapse .icon { transition: none; } }
+
 .lane__cards {
   flex: 1;
   display: flex;
@@ -364,6 +382,7 @@
 
 /* Subtle buttons at the right end of the lane header (sorting, add artifact, options): one look */
 .lane__sort,
+.lane__collapse,
 .lane__add,
 .lane__menu {
   background: transparent;
@@ -821,9 +840,10 @@ button.nav-link { width: 100%; border: 0; background: transparent; font: inherit
 @media (max-width: 960px) {
   .board,
   .board:has(.lane:nth-child(4)) {
+    --lane-track: min(calc(100% - 2.5rem), 22rem);
     grid-template-columns: none;
     grid-auto-flow: column;
-    grid-auto-columns: min(calc(100% - 2.5rem), 22rem);
+    grid-auto-columns: var(--lane-track);
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;

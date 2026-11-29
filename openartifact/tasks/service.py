@@ -484,9 +484,13 @@ class ArtifactService:
         return await self._change_lanes(lambda session: lane_rules.create_lane(session, title))
 
     async def update_lane(
-        self, status: str, title: str | None = None, style: str | None = None
+        self,
+        status: str,
+        title: str | None = None,
+        style: str | None = None,
+        collapsed: bool | None = None,
     ) -> list[LaneRead]:
-        """Change a lane's title and/or style; publishes ``board.lanes``."""
+        """Change a lane's title, style and/or collapsed state; publishes ``board.lanes``."""
 
         async def change(session: AsyncSession) -> list[LaneRead]:
             try:
@@ -496,7 +500,7 @@ class ArtifactService:
             except lane_rules.LaneError:
                 key = status  # update_lane below answers the 404
             lanes = await lane_rules.update_lane(
-                session, status, title, style
+                session, status, title, style, collapsed
             )  # resolved once more inside: the value as given
             if (
                 style is not None

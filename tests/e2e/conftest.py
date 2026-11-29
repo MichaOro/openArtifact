@@ -144,6 +144,9 @@ def _reset_lanes(client: httpx.Client) -> None:
     for lane in lanes:
         if lane["style"] != "normal":
             client.put(f"/api/lanes/{lane['status']}", json={"style": "normal"}).raise_for_status()
+        # a lane folded to a strip (ADR-115) is kept on the server: the next test would start with it
+        if lane.get("collapsed"):
+            client.put(f"/api/lanes/{lane['status']}", json={"collapsed": False}).raise_for_status()
     if [(lane["status"], lane["title"]) for lane in lanes] != list(DEFAULT_LANES):
         for key, _ in DEFAULT_LANES:  # through temporary titles: the defaults may be swapped
             client.put(f"/api/lanes/{key}", json={"title": f"~{key}"}).raise_for_status()

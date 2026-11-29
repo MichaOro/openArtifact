@@ -139,7 +139,7 @@ async def order_lanes(payload: LaneOrder, service: ServiceDep) -> list[LaneRead]
     responses=errors(404, 422, write=True, body=True),
 )
 async def update_lane(status: str, payload: LaneUpdate, service: ServiceDep) -> list[LaneRead]:
-    return await service.update_lane(status, payload.title, payload.style)
+    return await service.update_lane(status, payload.title, payload.style, payload.collapsed)
 
 
 @router.delete(
