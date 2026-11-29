@@ -163,6 +163,7 @@ def test_alt_arrows_move_a_focused_icon_like_a_focused_card(board: Board) -> Non
     expect(_icon_in(board, "C")).to_be_focused()
     board.page.keyboard.press("Alt+ArrowUp")
     eventually(lambda: _order(board), ["C", "B", "A"])
+    expect(_icon_in(board, "C")).to_be_focused()  # the focus comes back once the move is saved
     board.page.keyboard.press("Enter")  # Enter is the button's own click: it opens the card
     expect(board.page.locator("#create-task-modal")).to_be_visible()
 

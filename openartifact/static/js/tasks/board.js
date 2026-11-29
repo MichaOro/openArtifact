@@ -181,6 +181,16 @@ export class Board {
     this.#renderStrips();
   }
 
+  /** Draw the strips again from the order of the cards (a drag of an icon moves the real card and the strip follows). */
+  refreshStrips() {
+    this.#renderStrips();
+  }
+
+  /** The icon of a card in its collapsed lane's strip (the button), or null. */
+  stripIcon(id) {
+    return [...this.element.querySelectorAll("[data-lane-strip] [data-task-id]")].find((entry) => entry.dataset.taskId === id)?.firstElementChild ?? null;
+  }
+
   /** The strip of every folded lane: one icon per card that is drawn in the lane (the search and the Grouped view hide cards as they do in the lane),
    * all as big as the highest number of ALL the cards of the lane needs (also those a search hides), in the order of the lane. */
   #renderStrips() {

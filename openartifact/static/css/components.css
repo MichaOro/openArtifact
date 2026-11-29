@@ -472,7 +472,7 @@
 /* Touch: the card itself is the handle. Vertical swipes stay native (scroll the lane),
    horizontal swipes are left to the drag controller (a card moves between lanes sideways). */
 @media (hover: none), (pointer: coarse) {
-  .task-card { touch-action: pan-y; }
+  .task-card, .card-id-icon__entry { touch-action: pan-y; }
 }
 
 /* Drag & drop states */
