@@ -76,7 +76,7 @@
   font-weight: 600;
 }
 
-/* The number icon of a card in a collapsed lane (components/card-id-icon.js, card #213, ADR-115): a small card with its number. Every icon has ONE
+/* The number icon of a card in a collapsed lane (components/card-id-icon.js, card 213, ADR-115): a small card with its number. Every icon has ONE
    width, room for three digits (`--id-cols`), whatever the numbers are; its height is the lines of the lane's highest number (`--id-rows`, groups of
    three digits from the right). On each line the "#" stands in the first column and the digits are right-aligned in the three columns. */
 .card-id-icon {
