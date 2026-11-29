@@ -6,7 +6,7 @@
 **Superseded by:** —  
 **Amends:** [ADR-113](113-execution-runtime-with-a-container-per-job.md) (zwei weitere Job-Arten: `agent` und `install`)  
 **Amended by:** —  
-**Implemented in:** `Dockerfile` (Ziel `agent`), `scripts/oa-git-askpass`, `openartifact/runtime/` (`protocol.py`, `policy.py`, `runner.py`, `installer.py`, `keys/claude-code.asc`), `openartifact/agents/external/` (`adapter.py`, `claude_code.py`, `job_script.py`, `service.py`), `openartifact/external_cli.py`, `openartifact/credentials/refs.py` (`git_header_values`), `config.py`, `deploy/docker-compose.yml`, `deploy/.env.example`, `deploy/README.md`, `.github/workflows/ci.yml`, `tests/test_runtime_agent.py`, `tests/test_installer.py`, `tests/test_external_*.py`, `tests/sandbox/test_agent_jobs.py`  
+**Implemented in:** `Dockerfile` (Ziel `agent`), `scripts/oa-git-askpass`, `openartifact/runtime/` (`protocol.py`, `policy.py`, `runner.py`, `installer.py`, `keys/claude-code.asc`), `openartifact/agents/external/` (`adapter.py`, `claude_code.py`, `opencode.py`, `job_script.py`, `service.py`), `openartifact/external_cli.py`, `openartifact/credentials/refs.py` (`git_header_values`), `config.py`, `deploy/docker-compose.yml`, `deploy/.env.example`, `deploy/README.md`, `.github/workflows/ci.yml`, `tests/test_runtime_agent.py`, `tests/test_installer.py`, `tests/test_external_*.py`, `tests/sandbox/test_agent_jobs.py`, `tests/sandbox/test_opencode_jobs.py`, `tests/test_installer_opencode.py`, `tests/test_external_opencode.py`  
 **Affected chapters:** [deploy/README.md](../../../deploy/README.md), guide [configuration](../../guides/configuration.md)
 
 Sprache: Deutsch, wie ADR-113. Grundlage: Karte #221 und ihre Prüfung S0 (echte Versuche gegen eine Attrappe des Modellservers, 2026-11-29).
@@ -113,3 +113,40 @@ Anfragefelder unverändert durchreichen. Ob OpenRouter oder LiteLLM konkret lauf
 `tests/sandbox/test_agent_jobs.py` gegen echte Container: ein Agent-Job schreibt nach `/workspace` als Zufalls-uid; `/tools` ist schreibgeschützt;
 zwei Agent-Jobs im Agenten-Netz erreichen sich nicht; ein Ping gegen eine Attrappe des Modellservers liefert den Text mit `is_error` falsch; der
 Schlüssel steht in keiner Ausgabe. Nicht belegt: ein echter Modellaufruf, GitHub mit echtem Token, OpenRouter, OpenCode.
+
+## 8. Nachtrag: OpenCode als zweiter Agent (2026-11-30)
+
+Quellen (offiziell, gelesen am 2026-11-30): `opencode.ai/docs/cli`, `/docs/zen`, `/docs/config`; Release `github.com/anomalyco/opencode/releases/tag/v1.19.6`
+(`sst/opencode` leitet dorthin um). Alles Weitere stammt aus echten Läufen im Container (das Binär selbst, `--help`, `debug config`).
+
+1. **Quelle und Prüfung.** Ein Release enthält ein Archiv je Plattform (`opencode-linux-x64.tar.gz`, `-arm64`), **keine Signatur und keine
+   Prüfsummendatei** für die CLI (`latest-*.yml` betrifft nur die Desktop-App). Darum sind **SHA256 und Größe jedes Archivs eine Konstante des
+   Installers** (`OPENCODE_PINS`, aus den Asset-Digests der Release-Seite, gegen einen echten Download geprüft). Nur eine so festgelegte Version
+   ist installierbar (der Runner prüft die Bestellung, bevor er den Job startet); ein verändertes Archiv wird verworfen, bevor etwas entpackt
+   wird. Das Archiv enthält genau eine Datei, `opencode` (216 MB, glibc, **kein Node/Bun nötig**); nur diese Datei wird aus dem Strom kopiert.
+   Ablage, Zeiger, Sperre, Rückfall und `status.json` wie bei Claude Code (`/tools/opencode/versions/<ver>/opencode`).
+   Grenze: die Prüfung ist so stark wie die Konstante im Repository; eine neue Version braucht einen Commit mit neuer Zeile.
+2. **Aufruf.** `opencode run --format json -m <anbieter/modell> --auto`, der Prompt auf **stdin** (ein gepipter stdin ist die Nachricht), nie ein
+   Argument. Ereignisse (`step_start`, `text`, `step_finish`, `error`) je Zeile; **sie entscheiden**, nicht der Exit-Code (Fehler: ein
+   `error`-Ereignis, Exit 1). `--auto` ersetzt `--dangerously-skip-permissions` (der Job ist die Sandbox). Die Ereignisse tragen keine Version:
+   das Jobprogramm ruft vorher `opencode --version` auf (ohne Schlüssel), ein kleiner neuer Schritt `version_argv` in der Bestellung.
+3. **Kein Selbst-Update, kein Teilen.** `OPENCODE_DISABLE_AUTOUPDATE=1` und `{"share":"disabled","autoupdate":false}` in
+   `OPENCODE_CONFIG_CONTENT`. `bare` (Vorgabe) setzt `OPENCODE_DISABLE_PROJECT_CONFIG`, `OPENCODE_PURE`, `OPENCODE_DISABLE_CLAUDE_CODE` und
+   `OPENCODE_DISABLE_EXTERNAL_SKILLS`: die Konfiguration, Plugins und Skills des Repositories laufen nicht. (Die Namen stammen aus dem Binär,
+   nicht aus der Dokumentation; die Wirkung von `bare` ist nicht an einem feindlichen Repository geprüft.)
+4. **Schreibt nur unter `HOME`** (`.config`, `.local/share`, `.local/state`, `.cache`) und `/tmp/opencode`: `HOME=/job` (tmpfs) und ein
+   `noexec`-`/tmp` genügen; läuft als Zufalls-uid ohne passwd-Eintrag, Root read-only, ohne Capabilities, `no-new-privileges`.
+5. **Kostenloses Modell ohne Schlüssel und Konto**: `opencode/deepseek-v4.1-flash-free` (laut Zen-Seite: keine Aufbewahrung, kein Training; die
+   Liste wechselt, `opencode models opencode` nennt die heutigen). Der echte Ping lieferte `pong` (Version 1.19.6, 1 Schritt, Kosten 0). Der
+   Prompt geht an den Dienst von OpenCode; andere Anbieter (`openrouter`, `anthropic`, `openai`) brauchen einen Schlüssel, der in der Variable
+   des Anbieters nur in der Umgebung der CLI steht. Ein Modellserver (`--base-url`) wird `provider.<name>.options.baseURL` (gegen eine
+   Attrappe der Anthropic-API geprüft). **OpenCode fragt zusätzlich ein kleines Modell des Anbieters nach einem Titel der Sitzung** (der
+   Prompt geht also auch an dieses).
+6. **Nicht belegt:** ein echter Lauf mit Werkzeugen (Dateien ändern, Befehle) und das Verhalten von `--auto` bei einer verweigerten Erlaubnis
+   (dafür wurde dem freien Dienst nichts außer dem Ping geschickt); ein Lauf mit Repository und Git-Token mit OpenCode; die Variante
+   `-baseline` (CPU ohne AVX2) und `-musl`; die Länge sehr langer Läufe (Text aus dem abgeschnittenen Mittelteil ginge verloren, das
+   Urteil bleibt im Ende des Stroms); `max_turns` (OpenCode kennt keine Grenze, die Zeitgrenze des Jobs gilt).
+7. **Tests:** `tests/test_installer_opencode.py` (Prüfsumme, Größe, Zeiger, Rückfall, Archivinhalt), `tests/test_external_opencode.py` (Bau und
+   Auswertung gegen echte Ausgabe in `tests/fixtures/opencode_run_json_*.jsonl`), `tests/sandbox/test_opencode_jobs.py` (echte Installation des
+   festgelegten Archivs, Lauf im Agent-Job gegen eine Attrappe der Anthropic-API) und ein **Live-Test des freien Modells**, nur mit
+   `OA_LIVE_OPENCODE=1` (CI hängt von keinem fremden Dienst ab).
