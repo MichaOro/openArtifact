@@ -392,6 +392,7 @@ def build_handover_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool
         field_schema.json_schema(fields),
         run,
         writes=False,
+        data_only=True,  # the document stays in the run as data (ADR-080): text like ${var.x} is kept, never refused
     )
 
 
