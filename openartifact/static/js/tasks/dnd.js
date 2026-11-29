@@ -81,12 +81,14 @@ export class CardDragController {
     if (this.pending || this.drag) return;
     if (this.board.reordering) return; // the lanes are being reordered: cards stay where they are (ADR-092)
     if (event.pointerType === "mouse" && event.button !== 0) return;
-    const card = event.target.closest(".task-card");
-    if (!card || event.target.closest("button")) return;
+    const icon = event.target.closest("[data-lane-strip] [data-task-id]"); // the number icon of a card in a collapsed lane: it drags the card
+    const card = icon ? this.board.cards.get(icon.dataset.taskId) : event.target.closest(".task-card");
+    if (!card || (!icon && event.target.closest("button"))) return;
     if (this.board.locked.has(card.dataset.taskId)) return; // being processed: the system moves it
 
     this.pending = {
       card,
+      icon,
       pointerId: event.pointerId,
       type: event.pointerType,
       startX: event.clientX,
@@ -134,30 +136,39 @@ export class CardDragController {
   }
 
   #begin(x, y) {
-    const { card, pointerId } = this.pending;
+    const { card, icon, pointerId } = this.pending;
     this.#cancelPending();
     const task = this.board.taskOf(card);
     if (!task) return;
 
-    const rect = card.getBoundingClientRect();
-    const ghost = card.cloneNode(true);
+    const shown = icon ?? card; // what the user holds: the card, or its icon in a collapsed lane
+    const rect = shown.getBoundingClientRect();
+    const ghost = shown.cloneNode(true);
     ghost.removeAttribute("data-task-id");
     ghost.removeAttribute("tabindex");
     ghost.setAttribute("aria-hidden", "true");
     ghost.classList.add("task-card--ghost");
     ghost.style.width = `${rect.width}px`;
+    if (icon) {
+      // the icon takes its size and colour from its list and lane: the ghost lives in the body
+      const strip = getComputedStyle(icon.parentElement);
+      for (const name of ["--id-cols", "--id-rows"]) ghost.style.setProperty(name, strip.getPropertyValue(name));
+      ghost.style.setProperty("--lane-color", getComputedStyle(icon.closest("[data-lane]")).getPropertyValue("--lane-color"));
+    }
     document.body.append(ghost);
 
     card.classList.add("task-card--placeholder");
+    icon?.classList.add("task-card--placeholder");
     document.body.classList.add("is-dragging");
     try {
-      card.setPointerCapture(pointerId);
+      (icon ?? card).setPointerCapture(pointerId);
     } catch {
       /* the pointer may already be gone */
     }
 
     this.drag = {
       card,
+      icon,
       task,
       origin: { parent: card.parentElement, next: card.nextElementSibling },
       ghost,
@@ -199,10 +210,21 @@ export class CardDragController {
     const list = lane.querySelector(".lane__cards");
     const status = lane.dataset.status;
     const others = [...list.children].filter((c) => c !== d.card);
-    const reference = others.find((c) => {
-      const r = c.getBoundingClientRect();
-      return y < r.top + r.height / 2;
-    });
+    // an icon dragged inside its own collapsed lane: the pointer is read on the icons, and the real card moves (the strip follows it)
+    const inStrip = d.icon && status === d.task.status && this.board.isCollapsed(status);
+    const reference = inStrip
+      ? this.board.cards.get(
+          [...this.board.lanes.get(status).strip.children]
+            .filter((e) => e !== d.icon)
+            .find((e) => {
+              const r = e.getBoundingClientRect();
+              return y < r.top + r.height / 2;
+            })?.dataset.taskId,
+        )
+      : others.find((c) => {
+          const r = c.getBoundingClientRect();
+          return y < r.top + r.height / 2;
+        });
     const plan = dropPlan({
       items: others.map((c) => this.board.taskOf(c)),
       dragged: d.task,
@@ -218,11 +240,13 @@ export class CardDragController {
     if (plan.byRule) {
       const placed = this.board.ruleReference(status, d.task) ?? null; // where the rule puts the card, whatever the pointer says
       if (d.card.parentElement !== list || d.card.nextElementSibling !== placed) list.insertBefore(d.card, placed);
+      this.board.refreshStrips();
       return;
     }
     const next = others[plan.index] ?? null; // never a place inside the pinned block for a card that is not pinned
     if (d.card.parentElement === list && d.card.nextElementSibling === next) return;
     list.insertBefore(d.card, next);
+    this.board.refreshStrips();
   }
 
   /** Put the dragged card back where it came from. */
@@ -231,6 +255,7 @@ export class CardDragController {
     const next = origin.next?.parentElement === origin.parent ? origin.next : null;
     if (card.parentElement === origin.parent && card.nextElementSibling === next) return;
     origin.parent.insertBefore(card, next);
+    this.board.refreshStrips();
   }
 
   /** Auto-scroll: the board sideways near its left/right edge, a lane list near its top/bottom. */
@@ -276,9 +301,10 @@ export class CardDragController {
     d.ghost.remove();
     d.hoverLane?.classList.remove("lane--drop-target");
     d.card.classList.remove("task-card--placeholder");
+    d.icon?.classList.remove("task-card--placeholder");
     document.body.classList.remove("is-dragging");
     try {
-      d.card.releasePointerCapture(d.pointerId);
+      (d.icon ?? d.card).releasePointerCapture(d.pointerId);
     } catch {
       /* already released */
     }

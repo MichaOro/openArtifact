@@ -613,10 +613,12 @@ function reorder(task, direction) {
 // Keyboard: Enter opens the focused card, Alt+←/→ moves it to another lane, Alt+↑/↓ reorders it
 // inside its lane, Delete removes it.
 board.element.addEventListener("keydown", (event) => {
-  const card = event.target.closest(".task-card");
-  if (!card || event.target !== card) return;
+  const icon = event.target.closest("[data-lane-strip] [data-task-id]"); // the number icon of a collapsed lane: only the moves, Enter is its button's click
+  const card = icon ? board.cards.get(icon.dataset.taskId) : event.target.closest(".task-card");
+  if (!card || (!icon && event.target !== card) || (icon && !(event.altKey && event.key.startsWith("Arrow")))) return;
   const task = board.taskOf(card);
   if (!task) return;
+  const focusAgain = () => (icon ? board.stripIcon(task.id) : card)?.focus();
 
   if (board.locked.has(task.id) && event.key !== "Enter" && event.key !== " ") return; // being processed
   if (board.reordering && event.altKey) return; // the lanes are being reordered: a card is not moved (ADR-092)
@@ -630,10 +632,10 @@ board.element.addEventListener("keydown", (event) => {
     event.preventDefault();
     const index = board.statuses.indexOf(task.status) + (event.key === "ArrowLeft" ? -1 : 1);
     const status = board.statuses[index];
-    if (status) moveTaskTo(task, { status }).then(() => board.cards.get(task.id)?.focus());
+    if (status) moveTaskTo(task, { status }).then(focusAgain);
   } else if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
     event.preventDefault();
-    reorder(task, event.key === "ArrowUp" ? -1 : 1).then(() => board.cards.get(task.id)?.focus());
+    reorder(task, event.key === "ArrowUp" ? -1 : 1).then(focusAgain);
   }
 });
 
