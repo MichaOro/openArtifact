@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>openArtifact – Projektverlauf als Gantt (17.–29. November 2026)</title>
+<!-- Eine einzige Datei: kein Build, keine externen Ressourcen, einfach weiterzugeben. Zeiten in UTC. -->
+<style>
+  :root{
+    --bg:#f6f4ef; --panel:#ffffff; --ink:#1d1b18; --muted:#6b665d; --line:#e2ddd2; --grid:#ece8de;
+    --accent:#6b4fd8; --shadow:0 1px 2px rgba(0,0,0,.06),0 4px 14px rgba(0,0,0,.05);
+    --c0:#7c8a99;--c1:#c9822b;--c2:#2f8f6f;--c3:#3d7bd8;--c4:#b0449b;--c5:#cf5a4a;--c6:#7a6ad8;--c7:#3a9aa8;--c8:#d1a21f;--c9:#4f8a3a;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{--bg:#15131c;--panel:#1e1b29;--ink:#ece9f5;--muted:#9c97b0;--line:#322e44;--grid:#272337;--accent:#a592ff;
+      --shadow:0 1px 2px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.3);
+      --c0:#93a1b1;--c1:#e0a04f;--c2:#4fbf99;--c3:#6fa3f0;--c4:#d57cc2;--c5:#ee8274;--c6:#a592ff;--c7:#62c5d3;--c8:#e6c14f;--c9:#82bf6a}
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{padding:28px 32px 8px;max-width:1500px;margin:0 auto}
+  h1{margin:0 0 4px;font-size:26px;letter-spacing:-.01em}
+  .sub{color:var(--muted);max-width:980px;margin:0}
+  .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:16px 0 4px}
+  button{font:inherit;font-size:13px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  button:focus-visible,.row:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .stats{display:flex;gap:18px;flex-wrap:wrap;color:var(--muted);font-size:13px;margin-left:auto}
+  .stats b{color:var(--ink)}
+  main{max-width:1500px;margin:0 auto;padding:8px 32px 48px}
+  .chart{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);overflow-x:auto}
+  .inner{min-width:1000px}
+  .grid{display:grid;grid-template-columns:330px 1fr}
+  .axis{position:sticky;top:0;z-index:3;background:var(--panel);border-bottom:1px solid var(--line)}
+  .axis .lab{padding:10px 16px;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+  .ticks{position:relative;height:38px}
+  .tick{position:absolute;top:0;bottom:0;border-left:1px solid var(--grid);font-size:11px;color:var(--muted);padding:4px 0 0 4px;white-space:nowrap}
+  .tick.mon{color:var(--ink);font-weight:600}
+  .lane{position:relative}
+  .gl{position:absolute;top:0;bottom:0;border-left:1px solid var(--grid);pointer-events:none}
+  .row{display:grid;grid-template-columns:330px 1fr;cursor:pointer}
+  .row > .name,.row > .track{border-top:1px solid var(--line);min-height:50px}
+  .row:hover > .name,.row:hover > .track{background:color-mix(in srgb,var(--accent) 5%,transparent)}
+  .name{padding:8px 14px 8px 14px;display:flex;gap:8px;align-items:flex-start}
+  .caret{flex:none;width:18px;height:18px;margin-top:3px;border-radius:5px;display:grid;place-items:center;color:var(--muted);transition:transform .15s;font-size:11px}
+  .open > .name .caret{transform:rotate(90deg)}
+  .name .t{font-weight:600;line-height:1.3}
+  .name .m{color:var(--muted);font-size:12px}
+  .track{position:relative}
+  .bar{position:absolute;top:11px;height:28px;border-radius:7px;min-width:10px;display:flex;align-items:center;padding:0 9px;color:#fff;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;box-shadow:inset 0 -2px 0 rgba(0,0,0,.14)}
+  .bar.open-end{background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.22) 0 6px,transparent 6px 12px)}
+  .bar.out{color:var(--ink);overflow:visible;background:none!important;box-shadow:none;padding:0}
+  .bar.out::before{content:"";position:absolute;inset:0;border-radius:7px;background:var(--col);box-shadow:inset 0 -2px 0 rgba(0,0,0,.14)}
+  .bar.out span{position:absolute;left:calc(100% + 8px);color:var(--ink)}
+  .lbl-right{position:absolute;top:16px;font-size:12px;color:var(--muted);white-space:nowrap}
+  .span-bg{position:absolute;top:0;bottom:0;background:var(--col);opacity:.07;pointer-events:none}
+  .sub-rows{display:none;grid-column:1/-1}
+  .open + .sub-rows{display:block;background:color-mix(in srgb,var(--ink) 2.5%,transparent)}
+  .erow{display:grid;grid-template-columns:330px 1fr}
+  .erow .name{padding-left:42px;min-height:42px;border-top:1px solid var(--line)}
+  .erow .name .t{font-weight:550;font-size:14px}
+  .erow .track{border-top:1px solid var(--line);min-height:42px}
+  .erow .bar{top:8px;height:24px;font-weight:500;color:#fff}
+  .erow{cursor:pointer}
+  .erow:hover .name,.erow:hover .track{background:color-mix(in srgb,var(--accent) 6%,transparent)}
+  .wps{display:none;border-top:1px solid var(--line);padding:14px 20px 18px 62px;gap:14px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+  .eopen + .wps{display:grid}
+  .eopen .caret{transform:rotate(90deg)}
+  .wp{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--col);border-radius:9px;padding:10px 14px}
+  .wp h4{margin:0 0 4px;font-size:13.5px}
+  .wp ul{margin:0;padding-left:18px;color:var(--ink);font-size:13px}
+  .wp li{margin:2px 0}
+  .wp .tag{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+  .pinfo{display:none;grid-column:1/-1;padding:10px 20px 12px 46px;font-size:13px;color:var(--muted);border-top:1px dashed var(--line)}
+  .open ~ .pinfo{}
+  .facts{display:flex;gap:6px 18px;flex-wrap:wrap}
+  .facts b{color:var(--ink);font-weight:600}
+  .legend{margin:16px 2px 0;color:var(--muted);font-size:13px;max-width:1100px}
+  .legend p{margin:4px 0}
+  .now{position:absolute;top:0;bottom:0;border-left:2px dashed var(--c5);z-index:1;pointer-events:none}
+  .nowl{position:absolute;top:4px;right:6px;font-size:11px;color:var(--c5);font-weight:600;background:var(--panel);padding:0 4px;border-radius:4px;transform:translateX(100%);display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>openArtifact – Projektverlauf</h1>
+  <p class="sub">Von der ersten Zeile (17. Nov 2026) bis zum offenen Pull Request #12. Jeder Balken ist die Zeit zwischen zwei gemergten Pull Requests;
+  klappe ihn auf, um die <b>Epics</b> darin zu sehen, und klappe ein Epic auf, um seine <b>Arbeitspakete</b> mit Funktionen und Mehrwert zu lesen.
+  Epics und Arbeitspakete sind aus den ca. 600 Commits und den PR-Beschreibungen abgeleitet – ein Commit ist weder ein Paket noch ein Feature.</p>
+  <div class="toolbar">
+    <button id="allOpen">Alle Phasen aufklappen</button>
+    <button id="allEpics">Alle Epics aufklappen</button>
+    <button id="allClose">Alles zuklappen</button>
+    <div class="stats" id="stats"></div>
+  </div>
+</header>
+<main>
+  <div class="chart"><div class="inner" id="chart"></div></div>
+  <div class="legend">
+    <p><b>Lesehilfe.</b> Phasenbalken = Zeit zwischen dem Merge des vorherigen und dem Merge dieses PRs (gestreift = noch offen). Epic-Balken zeigen die
+    <i>tatsächliche</i> Commit-Zeit; weil an einem PR oft schon gearbeitet wird, während der Vorgänger noch wartet, können sie links aus der Phase herausragen.
+    Die getönte Fläche hinter den Epics ist die Phase.</p>
+    <p><b>Nicht enthalten:</b> PR #3 (geschlossen) und #4 / #10 (Dependabot-Updates) sind keine Features. Alle Zeiten sind UTC. Stand: 29. Nov 2026, PR #12 offen.</p>
+  </div>
+</main>
+
+<script>
+"use strict";
+const Z = s => Date.parse("2026-11-" + s.replace(" ", "T") + ":00Z");   // "21 09:40" -> ms (UTC)
+const T0 = Z("17 18:00"), T1 = Z("29 18:00");
+
+/* Phase = Zeit zwischen zwei PR-Merges. epics: [name, start, ende, [[Arbeitspaket, [Stichpunkte]], ...]] */
+const PHASES = [
+ {id:"start", title:"Start → PR #1", sub:"Fundament und Kanban-Board", from:"17 19:17", to:"21 09:10", col:"var(--c0)",
+  facts:[["PR","#1 Kanban-Board, gemergt 21.11."],["ADR","010, 011"],["Migrationen","0003–0007"],["Commits","ca. 53"]],
+  epics:[
+   ["Projektfundament","17 19:17","18 23:00",[
+     ["Repository & Architektur",["Repo-Struktur, arc42-Architekturdokumentation und ADRs von Anfang an","Python-Projekt-Grundlage (FastAPI, Typprüfung, Linting) – klare Basis für alle weiteren Arbeiten"]],
+     ["Server & Datenhaltung",["Selbst gehosteter Anwendungsserver in einem Prozess","SQLite mit Alembic-Migrationen: einfache Installation ohne Datenbankserver"]],
+     ["Auslieferung",["Docker-Deployment und Gesamtpaket","CI/CD-Pipeline mit Release-Automatisierung: jeder Stand ist reproduzierbar baubar"]]]],
+   ["Kanban-Board","20 09:00","21 09:00",[
+     ["Board-Kern",["Artefakte (Karten) mit REST-API und Migration, anlegen, löschen, Lane wechseln","Glas-Optik-App-Shell und Anlegen-Dialog","Live-Sync zwischen Browsern über Server-Sent Events"]],
+     ["Bearbeiten & Anordnen",["Karten bearbeiten (teilweises PATCH), Drag & Drop mit Maus, Touch und Tastatur","Manuelle Reihenfolge innerhalb einer Lane, Lane-Farben","Themes Sand Dune (hell) und Midnight Purple (dunkel) über zentrale Design-Tokens"]],
+     ["Struktur & Verweise",["Eltern-/Kind-Baum mit Zyklusprüfung","Artefakt-Nummern (#12, nie wiederverwendet) und #-Referenzen im Text mit Autocomplete","Lese- und Bearbeitungsmodus, seitliche Leiste (Rail) im Karten-Dialog"]]]]
+  ]},
+ {id:"p1", title:"PR #1 → PR #2", sub:"Vom Board zur Pipeline-Engine", from:"21 09:10", to:"22 20:29", col:"var(--c1)",
+  facts:[["PR","#2 Pipeline-Engine, gemergt 22.11."],["ADR","021–032"],["Migrationen","0020–0026"],["Commits","73 laut PR"]],
+  epics:[
+   ["Pipeline-Modell & Graph-Editor","21 09:40","21 18:00",[
+     ["Workflow-Modell & Canvas",["Pipelines und Action-Definitionen als Graphen (Knoten, Kanten, Ports)","Canvas-Editor mit Linienstilen, mehreren Anschlusspunkten und um Knoten geroutete Schleifen","Mehrwert: Abläufe werden gezeichnet statt programmiert"]],
+     ["Actions & Stages",["Action-Definitionen mit Trigger und Output (On Pass, optional On Fail)","Actions aus einer Stage heraus anlegen und bearbeiten, Timer-Node","Unter-Pipelines: eine Pipeline ruft eine andere auf","Navigation „Pipeline“ mit Stages/Actions, lesbare URLs statt IDs"]]]],
+   ["Run-Engine & Integration","21 14:00","22 13:00",[
+     ["Run-Engine",["Start/Stop pro Artefakt mit Sperre, atomarer Start, Limit paralleler Läufe","Die Karte folgt dem Fluss in Unter-Pipelines und bleibt dort stehen, wo sie endete","Live-Anzeige des Fortschritts (SSE) in der Rail"]],
+     ["Schnittstellen",["Artefakt-Service, token-geschützte Integrations-API /api/v1","MCP-Server unter /mcp (14 Tools): Skripte und KI-Agenten bedienen das Board","OpenAPI-Vertrag mit Fehlermodell"]],
+     ["Sicherheits-Grundschutz",["Anmeldeseite mit signierten, ablaufenden Sessions","Host-Prüfung, Body-Limit, Cross-Site-Schutz, Sicherheits-Header, gehärteter Container"]]]],
+   ["Ausführungs-Nodes & Credentials","22 08:00","22 15:00",[
+     ["Code- und HTTP-Node",["Shell/Python als Kindprozess mit CPU-, Speicher-, Prozess-, Datei- und Ausgabelimits","HTTP-Aufrufe mit SSRF-Schutz (Redirects aus, Metadaten-Adressen immer gesperrt)","Typisierte Einstellungen und Pass/Fail-Ports im Editor"]],
+     ["Credential-Store",["Verschlüsselt (AES-256-GCM), Referenz per ${secret:NAME}","Werte in Ausgabe, Logs und Historie maskiert, nie über die API ausgegeben"]]]],
+   ["Ausführungshistorie","22 15:00","22 20:22",[
+     ["Historie pro Artefakt",["Jeder Start wird als Execution aufgezeichnet (Nummer, Herkunft user/api/mcp)","Aufbewahrung nach Anzahl und Alter; Tab „History“ im Karten-Dialog"]],
+     ["Flow-Ansicht & globale Liste",["Nur-Lese-Replay eines Laufs auf dem Editor-Canvas: begangener Pfad, Einstieg in Actions und Unter-Pipelines","Seite „Executions“ über alle Artefakte mit Filtern und Live-Updates","Mehrwert: nachvollziehen, was lief, in welcher Reihenfolge, mit welchem Ergebnis"]]]]
+  ]},
+ {id:"p2", title:"PR #2 → PR #5", sub:"Agenten, Verwaltungsseiten, Kartenregeln", from:"22 20:29", to:"26 08:02", col:"var(--c2)",
+  facts:[["PR","#5 Execution-Orchestrierung, gemergt 26.11."],["ADR","033–071"],["Migrationen","bis 0058"],["Commits","285 laut PR"]],
+  epics:[
+   ["Agenten","22 23:27","25 18:30",[
+     ["Agent-Harness",["Wiederverwendbare Agenten mit Entwurf, Versionen und Rollback","LLM-Provider (OpenRouter oder OpenAI-kompatibel)","Agent-Node ruft das Modell im Lauf auf"]],
+     ["Werkzeuge für Agenten",["Tool-Nodes hängen unter dem Agenten: MCP-Client (z. B. GitHub-MCP), HTTP-Request, Code, SQLite, Postgres","Begrenzte Werkzeug-Schleife wie in n8n; Aufrufe und Tokens in der Historie","Mehrwert: das Modell kann handeln, nicht nur antworten"]],
+     ["Eingaben, Limits & Editor",["Eingaben mit Quelle (Wert oder Kartenfeld), ${card.…} in jedem Prompt","Limit-Ende gibt eine Abschlussantwort statt eines Fehlers","Agent-Editor mit Modell- und Limit-Einstellungen, Versions-/Verwendungsansicht","Laufende Runden und Tool-Nutzung (grün/rot) im Flow"]]]],
+   ["Daten- und App-Nodes","23 02:05","25 18:39",[
+     ["Ablauf-Nodes",["Edit-Fields-Node, If/Switch mit Regel pro Fall","Run-Kontext: Variablen und das Ergebnis jedes Nodes","Run-Limits in den Einstellungen"]],
+     ["GitHub, Postgres, SQLite",["GitHub-Node (Resource + Operation: Issues, PRs, Dateien, Kommentare)","Postgres-Node und -Tool: ein SQL-Statement mit gebundenen Parametern, standardmäßig nur lesend","SQLite-Node auf der eigenen Datenbank (nur lesend)"]]]],
+   ["Zugang & Credentials","23 09:34","23 15:21",[
+     ["Anmeldung",["Single Sign-on über OpenID Connect neben dem API-Token"]],
+     ["Verwaltete Zugangsdaten",["Interne Zugriffs-Token (einmal angezeigt, mit Ablauf, widerrufbar)","Zugangsdaten für andere Systeme, im Node wählbar; Provider-Adressen ohne Zusatzbestätigung außer http"]]]],
+   ["Editor-Bedienung","23 10:25","24 20:30",[
+     ["Interaktion",["Verbindungen mit Papierkorb/Stift, Doppelklick öffnet Definition, rechte Maustaste verschiebt die Ansicht","Add-Menü nach Themen gegliedert (KI, Agent-Tools, Apps, Kern, Daten, Ablauf)","Leiste unter dem Node, Kontextmenü, Linie ins Leere öffnet das Add-Menü"]],
+     ["Live-Darstellung",["Laufender Node pulsiert in seiner Farbe, Blasen fließen entlang des begangenen Pfads","Fehlerausgang einer Action als ein Zustand von Definition und Verwendung"]]]],
+   ["Konfiguration als Daten","23 19:55","24 18:54",[
+     ["Node-Manifeste",["Alle 19 Node-Arten sind YAML-Manifeste (Look, Einstellungen, Ergebnis)","Eine einheitliche Konfigurationsoberfläche für jeden Node (Definition und Verhalten)","Erklärungen als Tooltips, Texte nach einer festen Regel"]],
+     ["Fenster-Manifeste",["Jedes Fenster ist ein Formular-Manifest; Anordnung mit Griff und Arrange-Ansicht frei änderbar","Was eine Stelle tut, wenn ein Node fehlschlägt: stoppen, weitermachen oder Fehlerausgang"]]]],
+   ["Guards","24 10:18","25 18:48",[
+     ["Regelsystem & Guards",["Ein Regelsystem (Bedingungsbaum) und Guards, die eine Pipeline, Stage oder Action überwachen (Ereignisse: Eintritt, Pass, Fehler …)","MCP-Tools zum Auflisten und Schalten","Mehrwert: Leitplanken statt Hoffen"]],
+     ["Guard-Bibliothek",["Definitionen wiederverwenden und an Pipeline, Stage, Action oder Node hängen","Seite „Guards“, Guards auch im Action-Editor und an dessen Nodes","Fakten für Bedingungen: Agent-Runden, Tool-Aufrufe, Board-Zustand; Actions sind für Pipelines oder für Guards"]]]],
+   ["Karten, Kommentare, Aktivität","22 21:01","24 08:49",[
+     ["Lanes & Felder",["Lanes sind Zeilen: anlegen, umbenennen, löschen (nur leere), eigenes Menü","Eigene Kartenfelder (Liste für alle Artefakte) statt fester Typen; ${card.…} als Quelle im Lauf"]],
+     ["Kommentare & Verlauf",["Kommentare an Artefakten (anlegen, in-place bearbeiten, löschen)","Aktivitäten: ein Eintrag pro echter Änderung; Zeitleiste aus Änderungen, Kommentaren und Läufen mit Filtern","Der Artifact-Node liest und schreibt Kommentare der eigenen Karte"]]]],
+   ["Aufbewahrung der Läufe","23 18:07","24 12:51",[
+     ["Retention-Regeln",["Mehrfachauswahl und gemeinsames Löschen auf der Executions-Seite","Regel-Builder (alle/beliebige, Status, Pipeline, Alter, „behalte die letzten N“), Regeln mit Name und Schalter","Mehrwert: die Datenbank wächst kontrolliert"]]]],
+   ["Verwaltungsseiten & Versionen","25 19:33","25 22:18",[
+     ["Management-Seiten",["Actions, Pipelines, Agents, Guards als Karten oder Liste mit Suche, Filtern, Detail-Panel und Graph-Vorschau","Beschreibung und Tags für Pipelines und Actions"]],
+     ["Versionen",["Entwurf und veröffentlichte Versionen für Actions und Pipelines, Marke „Draft/v3“ in der Leiste","Versions-Tab mit Veröffentlichen, lange Listen falten ihre Mitte"]]]],
+   ["Kartenregeln & Archiv","25 22:34","25 23:22",[
+     ["Regeln und Archiv",["Regeln pro Lane und Board: erledigt, archivieren, löschen, Label, Farbe","Archiv-Ansicht (nur lesend), von Hand archivieren und wiederherstellen (merkt sich die Lane)"]]]],
+   ["Oberfläche, Sprachen, Navigation","22 22:44","25 16:06",[
+     ["Mehrsprachigkeit",["Wörterbuch, Sprachumschalter, Deutsch vollständig (ca. 900 Texte) neben Englisch","Prüfskript für fehlende Übersetzungen"]],
+     ["Navigation & persönliche Einstellungen",["Modulare Navigation aus einer Registry (Sidebar, Rail, aktiver Eintrag)","Persönliche Einstellungen als Formular-Manifest, markierte aufgelöste Referenzen"]],
+     ["UI-Katalog",["Ein Katalog gemeinsamer Bausteine (Buttons, Auswahl, Scrollbar, Dialoge nach Inhalt dimensioniert)","Verbindliche Gestaltungsregeln für Beitragende"]]]],
+   ["Projektstruktur & Qualität","22 23:41","26 07:00",[
+     ["Aufräumen & Tests",["Ein Python-Projekt im Repo-Wurzelverzeichnis, MCP-Server in die Schnittstellen","Test-Audit-Skript, mypy --strict auch für Tests, Browser-Test-Flakes durch Warten statt Abschwächen behoben"]]]]
+  ]},
+ {id:"p3", title:"PR #5 → PR #6", sub:"Bausteine, Sicherheitsschalter, Markdown", from:"26 08:02", to:"27 07:00", col:"var(--c3)",
+  facts:[["PR","#6 Pipeline-Building, gemergt 27.11."],["ADR","072–080"],["Migrationen","0059–0064"],["Commits","49 laut PR"]],
+  epics:[
+   ["Ergebnisvertrag, Retry, Execute Command","26 13:18","26 14:17",[
+     ["Einheitliches Ergebnis",["Jeder gelaufene Node hinterlässt success, outcome, reason, output, data, attempts, duration","Alte Pipelines laufen unverändert"]],
+     ["Wiederholen & ehrlicher Name",["„Retry on fail“ (2–10 Versuche, einstellbare Wartezeit) für jeden ausführenden Node und jede Action","Der Code-Node heißt „Execute Command“ und ist ohne OPENARTIFACT_CODE_NODES_ENABLED aus (Breaking Change)"]]]],
+   ["Not-Aus","26 15:44","26 16:23",[
+     ["Globaler Stopp",["Ein Schalter bricht alle laufenden Executions ab und sperrt Starts (Browser, API, MCP)","Rote Schalter-Anzeige, Banner auf jeder Seite, bleibt über Neustarts erhalten","Mehrwert: ein sicherer Griff, wenn etwas aus dem Ruder läuft"]]]],
+   ["Markdown in Textfeldern","26 16:15","26 17:39",[
+     ["Sicherer Markdown-Renderer",["Karten-Text, Kommentare und Prompts als Markdown mit Formatierungsleiste und Link-Popup","Überschriften, Listen, Zitate, Code, Tabellen – ohne innerHTML, rohes HTML oder Bilder"]]]],
+   ["Agent-Werkzeuge & Board-Tools","26 16:33","26 17:39",[
+     ["Neue Tool-Nodes",["Build Context: Karte, Kommentare, Nachbarn und frühere Ergebnisse in begrenzter Größe, mit Liste dessen, was fehlt","OpenArtifact-MCP-Tool: Board-Tools ohne Token/Netzwerk, Schreiben standardmäßig aus","Hand-Over-Tool: ein Modell übergibt ein Dokument, das gegen eine Feldliste geprüft wird"]],
+     ["MCP-Board-Tools",["39 Tools: archivieren, Bulk-Aktionen für bis zu 50 Karten (mit Trockenlauf), Suchen, Zählen","Nachbarn jedes Nodes und Laufposition (REST und MCP)"]]]],
+   ["Editor- und Listen-Feinschliff","26 10:48","26 18:04",[
+     ["Kleine Verbesserungen",["Kartenregeln „Immer“ oder „Nur wenn …“","Draft-Marke öffnet Veröffentlichen/Entwurf verwerfen, archivierte Karte öffnet lesend im Board-Dialog","Stop-Quadrat in laufender Execution-Zeile, Neustart-Notiz „Interrupted by restart“, Agent-Eingaben per Griff sortierbar"]]]]
+  ]},
+ {id:"p4", title:"PR #6 → PR #7", sub:"Referenzen, Ein-/Ausgaben, Dry Run", from:"27 07:00", to:"27 13:36", col:"var(--c4)",
+  facts:[["PR","#7 Further expansions, gemergt 27.11."],["ADR","081–087"],["Migrationen","0065–0066"],["Commits","71 laut PR"]],
+  epics:[
+   ["Referenzen & Veröffentlichungs-Check","26 19:06","26 22:42",[
+     ["Referenzen per ID",["${node:ID.feld}, nummerierte Platzhalter; im Editor zeigen Felder den Namen des Nodes, nie die ID","Kopieren und Einfügen wandelt die IDs der Kopien um"]],
+     ["Prüfung vor dem Veröffentlichen",["Prüft Referenzen, Secrets, Kartenfelder und Eingaben; Draft-Popup und Versions-Tab fragen zuerst den Check","Mehrwert: Fehler vor dem Start statt mitten im Lauf"]]]],
+   ["Ein- und Ausgaben von Actions","26 19:15","26 22:25",[
+     ["Vertrag einer Action",["Eingaben am Trigger, Ausgaben am Output/Complete; aufgerufene Pipelines nehmen Eingaben und liefern Ausgaben","Platzhalter zeigen den Vertrag der Version, die läuft","Kompakte Feldzeilen mit Drei-Punkte-Menü und gemeinsame Checkbox"]]]],
+   ["Antwortformat & Guard-Versionen","26 18:16","26 22:01",[
+     ["Antwortformat des Agenten",["Das Modell meldet seine Antwort in einer vorgegebenen Struktur; in Editor und Schritt sichtbar"]],
+     ["Guard-Versionen",["Entwurf und Veröffentlichung auch für Guard-Definitionen; Version eingefroren im Lauf"]]]],
+   ["Datenspeicher-Verwaltung","26 19:50","26 21:22",[
+     ["Limits und Aufräumen",["Sieben Limits in „Settings › Personal“, ein Durchlauf, der zugleich Vorschau ist","Anzeige der Größen von Datenbank und Binärdaten; Schalter für das Aufräumen"]]]],
+   ["Dry Run & Mock-Daten","26 22:26","27 00:18",[
+     ["Testlauf",["Jeder Node-Typ erklärt, was er außerhalb des Laufs tut (Wirkungsdeklaration)","Start als Dry Run per Engine, API und MCP; Chip und Filter in der Historie","Tab „Testlauf“ im Trigger-Fenster mit Vorabprüfung"]],
+     ["Mock-Daten",["Gespeichertes Ergebnis, das ein Node im Dry Run liefert; Testfälle am Trigger","Mehrwert: Pipelines mit Schreibzugriff gefahrlos ausprobieren"]]]]
+  ]},
+ {id:"p5", title:"PR #7 → PR #8", sub:"Beobachtungsmodus, Dry Run ohne Karte", from:"27 13:36", to:"27 15:33", col:"var(--c5)",
+  facts:[["PR","#8 Further core functions, gemergt 27.11."],["ADR","088–090"],["Migrationen","0067–0069"],["Commits","47 laut PR"]],
+  epics:[
+   ["Beobachtungsmodus","27 08:18","27 09:02",[
+     ["Observe",["Veröffentlichte Pipeline läuft nur als Dry Run, Läufe sind „Observed“ markiert","Limit in Tagen und/oder Läufen; danach sind Starts gesperrt bis zur Freigabe","Schalter im Dry-Run-Tab, Auge in der Statusleiste, API und MCP","Mehrwert: neue Pipeline erst mit echten Auslösern beobachten, dann scharf schalten"]]]],
+   ["Dry Run ohne Karte","27 07:37","27 12:30",[
+     ["Eigenständiger Testlauf",["Keine echte Karte nötig (versteckte technische Karte pro Graph)","Eine Action läuft allein von Trigger bis Output; Läufe als Zeilen mit Stopp an Ort und Stelle","Übersprungene Nodes erscheinen als „durchgelaufen“ mit Vorlauf-Symbol, Live-Anzeige des arbeitenden Nodes","Agent-Prompts lesen die Trigger-Eingaben"]]]],
+   ["Lane-IDs","27 13:24","27 13:24",[
+     ["Namen statt Schlüssel",["Lanes haben UUID und Namen; MCP und Filter sprechen Namen","Unbekannte Lane ist ein Fehler mit Liste – kein stilles „0 Karten“ mehr"]]]],
+   ["Gemeinsame UI-Bausteine","27 09:37","27 13:21",[
+     ["Wiederverwendbare Teile",["Flexible Icon-Liste (feste Reihenfolge, nur aktive, keine Lücken) auf Canvas und Node-Karte","Kopier-Button für lange Texte, breitere Action-Karten, um Karten geroutete Tool-Verbindungen"]]]]
+  ]},
+ {id:"p6", title:"PR #8 → PR #9", sub:"Execution Trace, Board-Navigation, Architektur-Remediation", from:"27 15:33", to:"28 07:18", col:"var(--c6)",
+  facts:[["PR","#9 Architecture remediation, gemergt 28.11."],["ADR","091–094"],["Migrationen","keine"],["Commits","48 laut PR"]],
+  epics:[
+   ["Execution Trace & Verwendung","27 15:51","27 17:30",[
+     ["Trace",["Rechter Bereich der Execution-Seite mit Reitern Übersicht, Trace, Kontext; Trace ab dem Moment, in dem der Agent arbeitet","Ereignisse in einer links ausgerichteten Spalte, Zurück-Knopf ohne Zähler"]],
+     ["Verwendung",["Tab „Usage“ der Agenten: wo wird ein Agent benutzt","Mitgelieferte Guard-Vorlagen entfernt, ein neuer Guard beginnt leer"]]]],
+   ["Board-Navigation","27 16:40","27 17:37",[
+     ["Suche & Lane-Reihenfolge",["Suche nach Titel und Nummer (nie im Inhalt)","Lanes im Board-Menü per Griff umsortieren"]]]],
+   ["Eine Kantenpipeline","27 18:46","27 18:52",[
+     ["Verbindungsarten als Daten",["Alle Verbindungen (auch Tool-Verbindung) nutzen dieselbe Leiste und Stile","Ausgegraute Einträge sagen, dass dahinter nichts gebaut ist"]]]],
+   ["Architektur-Remediation","27 19:23","28 00:39",[
+     ["Zuverlässigkeit",["Ein Prozess pro Datenverzeichnis (flock; zweiter Container beendet sich mit Status 3)","Zwei gleichzeitig gespeicherte Node-Einstellungen gehen nicht mehr verloren (25 von 25 Läufen reproduziert)","Board-Ereignisse kommen wieder im Browser an, abgesichert durch einen Vertragstest"]],
+     ["Reproduzierbare Builds",["uv.lock in CI und Image, Basis-Images per Digest festgelegt, Dependabot für uv","Alle 78 Befunde des Architektur-Audits mit begründeter Entscheidung dokumentiert"]]]]
+  ]},
+ {id:"p7", title:"PR #9 → PR #11", sub:"Kartenzustand, Sortierung, Fragen, Artifact-Node", from:"28 07:18", to:"29 10:44", col:"var(--c7)",
+  facts:[["PR","#11 Core pipeline, gemergt 29.11."],["ADR","095–112"],["Migrationen","0070–0081"],["Commits","125 laut PR"]],
+  epics:[
+   ["Gruppierte Ansicht","28 08:10","28 10:46",[
+     ["Eltern unter Kindern darstellen",["Persönliche Einstellung „Board-Ansicht“ (klassisch/gruppiert); Kind-Karten als Zeile unter dem Eltern-Artefakt","Archivierte Kinder, ein Fenster für alle Kinder, Akkordeon, Text-Reader und Expand-Knopf für scrollende Texte"]]]],
+   ["Zustand, Labels, Anzeige","28 10:29","28 18:08",[
+     ["Status & Labels",["Pro Karte genau ein Status (frei definierbare Werte) und beliebig viele Labels","Eigene Farbe für Status und Label; „Auf Karte zeigen“ als Chip-Sammlung"]]]],
+   ["Sortieren & Anheften","28 17:20","28 19:04",[
+     ["Sortierregeln",["Pro Lane und für das Board: Titel, Nummer, Status, Labels, Phase, Aktualisiert, Erstellt, Zeit in Lane, wartet auf dich, läuft gerade, letzte Aktivität","Klickbares Sortiersymbol an der Lane, ein Editor in Lane und Einstellungen"]],
+     ["Angeheftete Karten",["Bleiben oben in ihrer Lane, nie von Sortierregeln berührt"]]]],
+   ["Lane-Bedeutung & Fortschritt","28 17:45","28 22:38",[
+     ["Lanes mit Sinn",["Lane steht für Backlog, In Progress oder Done und setzt Status und Labels beim Eintritt","Format-Aktion mit eigener Farbe ersetzt „als erledigt markieren“"]],
+     ["Fortschritt von Eltern",["Fortschritt „3 von 5“, Phase der Kinder; Häkchen schiebt einen fertigen Eltern in die Done-Lane"]]]],
+   ["Fragen an den Nutzer","28 14:31","28 22:23",[
+     ["Frage = Kommentar",["Eine Frage ist ein Kommentar; die Antwort startet einen neuen Lauf","Ja/Nein-Frage setzt dieselbe Pipeline nach der Antwort fort; Agent darf pro Anfrage eine Ja/Nein-Frage stellen","Nur der Nutzer antwortet – das MCP-Tool answer_question entfällt, Tool-Anfragen tragen einen Ursprung"]],
+     ["Guard fragt nach",["Konsequenz „Nutzer fragen“ pausiert den Lauf und fragt nach","Einstellung „Firing“: jedes Mal oder nur beim ersten Mal"]]]],
+   ["Läufe: Limits, Wiederholen, Systemende","28 12:12","28 16:28",[
+     ["Mehr Kontrolle",["Persönliches Limit gleichzeitiger Executions (Ablehnung mit 409)","Execution erneut starten, Rückfrage je nach Version","Vom System beendete Läufe (Neustart, verloren, Absturz) erscheinen in einer Übersicht, sind quittierbar und wiederholbar"]]]],
+   ["Artifact-Node","28 20:18","28 21:48",[
+     ["Karten per Pipeline ändern",["Ressource Kommentar oder Artefakt; Anlegen, Aktualisieren, Archivieren, Löschen","Mehrere Änderungen in einer Transaktion, andere Karte per Nummer, einmalig anlegen (idempotent)","Der Lauf darf seine eigene Karte ändern, alle anderen bleiben gesperrt; API und MCP ändern Karten gleich weit"]]]],
+   ["GitHub-Node schreibt","28 14:44","28 15:08",[
+     ["Schreibender Zugriff mit Schaltern",["Issues, Pull Requests, Reviews, Dateien, Releases und Einladungen – jede Gruppe hinter eigenem Schalter","Merged niemals; lange GitHub-IDs und klare Hinweise, warum eine Einladung scheitert"]]]],
+   ["Geheimnisse nur über Credentials","28 13:16","28 13:50",[
+     ["Secret-Disziplin",["Warnung, wenn ein Secret im Klartext in einem Node steht, im Veröffentlichungs-Check","Geheimnisse nur noch über den Credential-Store; Nutzungsliste mit Inventar-Test"]]]],
+   ["Fehlerart & Agent-Transparenz","28 19:23","28 21:25",[
+     ["Besser verstehen, was schiefging",["Fehlerart eines Nodes (${(Node).error_kind}), Agent-Einstellung „On limit“","Trace zeigt, woraus jede Modell-Anfrage besteht, und die Token pro Runde einschließlich Cache"]]]]
+  ]},
+ {id:"p8", title:"PR #11 → PR #12 (offen)", sub:"Sicherheits-Remediation: Container pro Job", from:"29 10:44", to:"29 17:00", open:true, col:"var(--c8)",
+  facts:[["PR","#12 Security remediation – offen, Testkorrektur läuft"],["ADR","113"],["Migrationen","0082–0083"],["Commits","23 laut PR"]],
+  epics:[
+   ["Sandbox für Code-Ausführung","29 00:21","29 03:00",[
+     ["Container pro Job (ADR-113)",["Jeder Execute-Command-Job läuft in einem eigenen Container: kein Netzwerk ohne Freigabe, schreibgeschütztes Root, keine Capabilities, zufällige UID, cgroup-Limits, Secrets nur über stdin","Eigener „runner“-Dienst als einziger mit Docker-Socket; ohne Runner schlägt der Node fehl (fail closed)","Workspaces benennt der Operator; ein Node wählt nur den Namen und liest oder schreibt"]]]],
+   ["Zugriff & Sessions","29 00:28","29 00:38",[
+     ["Rechte und Sitzungen",["Verwaltende Routen (Credentials, Secrets, Provider, Instanz) nur für den Operator; verwaltete API-Tokens sind keine Administratoren mehr","Sessions auf dem Server, abmeldbar, SSO folgt der Zulassungsliste; Offener Modus nur für Loopback-Namen"]]]],
+   ["Audit-Trail, Schlüssel, Backup","29 00:47","29 01:11",[
+     ["Nachvollziehbarkeit & Betrieb",["Sicherheitsereignisse (Anmeldungen, abgelehnte Tokens, Credential-Änderungen, Codeläufe) als Tabelle, JSON-Log und /api/security-events","Schlüsselrotation (openartifact rekey), Befehle backup und restore","Ein MCP-Node kann auf Lese-Tools beschränkt werden"]]]],
+   ["Lieferkette & CI","29 00:53","29 04:23",[
+     ["Gesichertes Bauen",["GitHub Actions per SHA fixiert, pip-audit bei jedem PR, SBOM und Provenance","Release erst nach CI und Audit; Sandbox- und Compose-Tests in der CI","Unabhängige Prüfung der Änderungen (R-1…R-7) und Abschlussbericht"]]]]
+  ]}
+];
+
+/* ---------- Darstellung ---------- */
+const pos = t => (t - T0) / (T1 - T0) * 100;
+const chart = document.getElementById("chart");
+const esc = s => s.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const fmtD = t => { const d = new Date(t); return `${d.getUTCDate()}.${d.getUTCMonth()+1}.`; };
+const fmtT = t => { const d = new Date(t); return `${fmtD(t)} ${String(d.getUTCHours()).padStart(2,"0")}:${String(d.getUTCMinutes()).padStart(2,"0")}`; };
+const dur = (a,b) => { const h = (b-a)/36e5; return h >= 48 ? `${(h/24).toFixed(1).replace(".",",")} Tage` : `${Math.max(1,Math.round(h))} Std.`; };
+
+let html = `<div class="grid axis"><div class="lab">Phase / Epic</div><div class="ticks">`;
+for (let t = Z("18 00:00"); t <= T1; t += 864e5) {
+  const d = new Date(t);
+  html += `<div class="tick${d.getUTCDate()===1?" mon":""}" style="left:${pos(t)}%">${String(d.getUTCDate()).padStart(2,"0")}.11.</div>`;
+}
+html += `</div></div><div class="lane" id="lane">`;
+let gl = ""; for (let t = Z("18 00:00"); t <= T1; t += 864e5) gl += `<div class="gl" style="left:calc(330px + (100% - 330px) * ${pos(t)/100})"></div>`;
+html += gl;
+
+PHASES.forEach((p, i) => {
+  const a = Z(p.from), b = Z(p.to), w = pos(b) - pos(a);
+  const narrow = w < 6;
+  html += `<div class="grid row" data-phase="${i}" tabindex="0" role="button" aria-expanded="false">
+    <div class="name"><span class="caret">▶</span><div><div class="t">${esc(p.title)}</div><div class="m">${esc(p.sub)}</div></div></div>
+    <div class="track"><div class="bar${p.open?" open-end":""}${narrow?" out":""}" style="left:${pos(a)}%;width:${w}%;background:${p.col};--col:${p.col}"><span>${narrow?"":esc(p.title.split(" (")[0])}${narrow?esc(p.title.split(" (")[0]):""}</span></div></div></div>`;
+  html += `<div class="sub-rows" data-for="${i}"><div class="pinfo" style="display:block"><div class="facts">`
+    + p.facts.map(f => `<span>${esc(f[0])}: <b>${esc(f[1])}</b></span>`).join("")
+    + `<span>Zeitraum: <b>${fmtT(a)} – ${p.open ? "offen" : fmtT(b)}</b> (${dur(a,b)})</span></div></div>`;
+  p.epics.forEach((e, j) => {
+    const ea = Z(e[1]), eb = Math.max(Z(e[2]), ea + 20*6e4), ew = pos(eb) - pos(ea);
+    html += `<div class="erow" data-epic="${i}-${j}" tabindex="0" role="button" aria-expanded="false">
+      <div class="name"><span class="caret">▶</span><div><div class="t">${esc(e[0])}</div><div class="m">${e[3].length} Arbeitspaket${e[3].length>1?"e":""} · ${fmtT(ea)} – ${fmtT(Z(e[2]))}</div></div></div>
+      <div class="track"><div class="span-bg" style="left:${pos(Z(p.from))}%;width:${w}%;--col:${p.col}"></div>
+      <div class="bar" style="left:${pos(ea)}%;width:${ew}%;background:${p.col};--col:${p.col}" title="${esc(e[0])}"></div></div></div>
+      <div class="wps">${e[3].map(wp => `<div class="wp" style="--col:${p.col}"><div class="tag">Arbeitspaket</div><h4>${esc(wp[0])}</h4><ul>${wp[1].map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("")}</div>`;
+  });
+  html += `</div>`;
+});
+html += `</div>`;
+chart.innerHTML = html;
+
+/* Marke „jetzt“ */
+const lane = document.getElementById("lane");
+
+/* Interaktion */
+function togglePhase(el, force) {
+  const open = force ?? !el.classList.contains("open");
+  el.classList.toggle("open", open); el.setAttribute("aria-expanded", open);
+}
+function toggleEpic(el, force) {
+  const open = force ?? !el.classList.contains("eopen");
+  el.classList.toggle("eopen", open); el.setAttribute("aria-expanded", open);
+}
+chart.addEventListener("click", ev => {
+  const e = ev.target.closest(".erow"); if (e) return toggleEpic(e);
+  const r = ev.target.closest(".row"); if (r) togglePhase(r);
+});
+chart.addEventListener("keydown", ev => {
+  if (ev.key !== "Enter" && ev.key !== " ") return;
+  const t = ev.target.closest(".erow, .row"); if (!t) return;
+  ev.preventDefault(); t.classList.contains("erow") ? toggleEpic(t) : togglePhase(t);
+});
+const all = (sel, fn, v) => chart.querySelectorAll(sel).forEach(el => fn(el, v));
+document.getElementById("allOpen").onclick = () => all(".row", togglePhase, true);
+document.getElementById("allEpics").onclick = () => { all(".row", togglePhase, true); all(".erow", toggleEpic, true); };
+document.getElementById("allClose").onclick = () => { all(".erow", toggleEpic, false); all(".row", togglePhase, false); };
+
+/* Kennzahlen */
+const nE = PHASES.reduce((s,p) => s + p.epics.length, 0);
+const nW = PHASES.reduce((s,p) => s + p.epics.reduce((x,e) => x + e[3].length, 0), 0);
+document.getElementById("stats").innerHTML =
+  `<span><b>${PHASES.length}</b> Phasen</span><span><b>${nE}</b> Epics</span><span><b>${nW}</b> Arbeitspakete</span><span><b>12</b> Tage</span>`;
+</script>
+</body>
+</html>
