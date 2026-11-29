@@ -82,7 +82,7 @@ def test_the_settings_hold_the_board_default_and_a_lane_overrides_it(board: Boar
     lane_dialog = page.locator("#card-rules-modal")
     lane_dialog.get_by_role("tab", name="Lane header").click()
     follows = lane_dialog.locator('select[data-header-element="count"]')
-    expect(follows.locator("option:checked")).to_have_text("Board default (hidden)")
+    expect(follows.locator("option:checked")).to_have_text("Board settings (hidden)")
     follows.select_option("true")
     expect(_count(board.lane("done"))).to_be_visible()
     expect(_count(board.lane("backlog"))).to_be_hidden()
@@ -131,3 +131,63 @@ def test_a_collapsed_lane_whose_element_was_hidden_afterwards_can_still_be_unfol
     _fold(lane).click()
     expect(lane.locator(".task-card")).to_have_count(1)
     expect(_fold(lane)).to_be_hidden()  # unfolded: the element is off, as configured
+
+
+def test_the_lane_pane_is_a_stack_of_compact_rows_one_per_element_of_the_model(
+    board: Board,
+) -> None:
+    """Owner's test of the lane settings: one row per configurable element (read from the model the header uses), a small select with the three
+    choices, the rows stacked with the labels in one column; choosing saves and the header follows."""
+    board.open()
+    page = board.page
+    elements = page.evaluate(
+        "async () => (await import('/static/js/tasks/lane-header-model.js')).ELEMENTS"
+    )
+    assert len(elements) >= 4
+    board.lane("done").locator("[data-lane-menu]").click()
+    page.get_by_role("menuitem", name="Settings").click()
+    dialog = page.locator("#card-rules-modal")
+    dialog.get_by_role("tab", name="Lane header").click()
+    selects = dialog.locator("select[data-header-element]")
+    expect(selects).to_have_count(len(elements))
+    assert [
+        selects.nth(i).get_attribute("data-header-element") for i in range(len(elements))
+    ] == elements
+    for i in range(len(elements)):
+        options = selects.nth(i).locator("option")
+        assert options.all_inner_texts() == ["Board settings (shown)", "Show", "Hide"]
+    boxes = [selects.nth(i).bounding_box() for i in range(len(elements))]
+    assert all(boxes)
+    lefts = {round(b["x"]) for b in boxes if b}
+    assert len(lefts) == 1, f"the selects stand in one column: {lefts}"
+    tops = [b["y"] for b in boxes if b]
+    assert tops == sorted(tops) and len(set(tops)) == len(tops), "the rows are stacked"
+    names = dialog.locator(".lh-row .field__label")
+    expect(names).to_have_count(len(elements))
+    name_boxes = [names.nth(i).bounding_box() for i in range(len(elements))]
+    assert all(name_boxes)
+    assert len({round(b["x"]) for b in name_boxes if b}) == 1, "the labels stand in one column"
+    # compact: smaller than a normal select of the same page (the language select of the settings, or any field select)
+    normal = page.evaluate(
+        "() => { const s = document.createElement('select'); s.className = 'field__control'; s.innerHTML = '<option>x</option>';"
+        " document.body.append(s); const h = s.getBoundingClientRect().height; s.remove(); return h; }"
+    )
+    assert boxes[0] and boxes[0]["height"] < normal, f"{boxes[0]['height']} vs {normal}"  # type: ignore[index]
+
+    count = board.lane("done").locator(".lane__count")
+    selects.nth(elements.index("count")).select_option(label="Hide")
+    expect(count).to_be_hidden()
+    eventually(lambda: board.api.get(PATH).json()["lanes"][2]["count"], False)
+    selects.nth(elements.index("count")).select_option(label="Show")
+    expect(count).to_be_visible()
+    selects.nth(elements.index("count")).select_option(label="Board settings (shown)")
+    eventually(lambda: board.api.get(PATH).json()["lanes"][2]["count"], None)
+    expect(count).to_be_visible()
+
+    page.keyboard.press("Escape")
+    page.locator("[data-board-menu]").click()
+    page.get_by_role("menuitem", name="Settings").click()
+    board_dialog = page.locator("#card-rules-modal")
+    board_dialog.get_by_role("tab", name="Lane header").click()
+    first = board_dialog.locator("select[data-header-element]").first
+    assert first.locator("option").all_inner_texts() == ["Show", "Hide"]

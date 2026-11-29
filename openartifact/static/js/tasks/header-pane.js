@@ -1,5 +1,5 @@
-/* The "Lane header" area of the settings (ADR-115): what the header of a lane shows. The board's settings hold the default (a field per element: shown or
- * hidden), a lane's own settings the override (shown, hidden, or "Board default (shown|hidden)": the lane follows the default). It is the same pattern as
+/* The "Lane header" area of the settings (ADR-115): what the header of a lane shows. The board's settings hold the default (a compact select per element: Show or
+ * Hide), a lane's own settings the override (shown, hidden, or "Board settings (shown|hidden)": the lane follows the default). It is the same pattern as
  * the sorting (`sort-pane.js`, ADR-107): one saved set, every change is sent at once and the answer is drawn again, so the board's settings and the lane's
  * settings show the same, and so does the `board.lane_header` event of another window. The context menu of a lane is not configurable. */
 import { ELEMENTS, saveBody } from "./lane-header-model.js";
@@ -51,10 +51,11 @@ export class HeaderPane {
     this.root.replaceChildren(make("p", "field__help", t(lane ? "lane_header.intro_lane" : "lane_header.intro_board")), grid, this.error);
   }
 
-  /** One element: a label and a select. The board's default says shown or hidden; a lane may also follow the default. */
+  /** One element: a row with a label (left, one column) and a small select (right); the rows are stacked. The board's default says shown or hidden; a lane may also follow the default. */
   #field(key, lane) {
-    const label = make("label", "field__label", t(`lane_header.${key}`));
-    const select = make("select", "field__control");
+    const row = make("label", "lh-row");
+    const name = make("span", "field__label", t(`lane_header.${key}`));
+    const select = make("select", "field__control field__control--sm");
     select.dataset.headerElement = key;
     const current = lane ? lane[key] : this.config.default[key];
     const options = lane
@@ -69,8 +70,8 @@ export class HeaderPane {
         ];
     for (const [value, text] of options) select.append(Object.assign(make("option", "", text), { value, selected: value === (current === null || current === undefined ? "" : String(current)) }));
     select.addEventListener("change", () => this.#save(lane?.id ?? null, { [key]: select.value === "" ? null : select.value === "true" }));
-    label.append(select);
-    return label;
+    row.append(name, select);
+    return row;
   }
 
   async #save(id, changes) {

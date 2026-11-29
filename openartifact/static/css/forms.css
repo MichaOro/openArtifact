@@ -171,6 +171,14 @@ select.field__control {
   cursor: pointer;
 }
 select.field__control:disabled { cursor: not-allowed; }
+/* The small size of the select (catalog: "A small select"): for a row of settings where a label stands beside it; as wide as its longest choice */
+select.field__control--sm {
+  width: auto;
+  padding: 0.3rem 2rem 0.3rem 0.6rem;
+  font-size: 0.8125rem;
+  background-position: right 0.55rem center;
+  background-size: 0.85rem;
+}
 /* a select that is as wide as its longest choice (components/select-fit.js): its text is never cut */
 select.field__control[data-fit] { min-width: var(--select-min, 0); }
 .field__control:hover { border-color: var(--glass-border-hover); }

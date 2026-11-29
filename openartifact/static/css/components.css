@@ -1340,9 +1340,9 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* Sorting of the lanes (ADR-107): the area in the board's settings and the mark in the lane header. */
 .lane__sort[hidden], .lane__tools [hidden] { display: none; }
-/* The "Lane header" area of the settings: a field per element, two columns where there is room (ADR-115) */
-.lh-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin-top: var(--space-3); }
-@media (max-width: 40rem) { .lh-grid { grid-template-columns: 1fr; } }
+/* The "Lane header" area of the settings: one stacked row per element, label left, small select right (ADR-115) */
+.lh-grid { display: grid; grid-template-columns: max-content max-content; justify-content: start; align-items: center; gap: var(--space-2) var(--space-4); margin-top: var(--space-3); }
+.lh-row { display: contents; } /* label in the first column, its small select in the second: one row per element, stacked */
 .so-layout { display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr); gap: var(--space-4); margin-top: var(--space-3); }
 [data-lane-sorting] { display: flex; flex-direction: column; gap: var(--space-3); } /* the sorting of one lane: the same editor, under its intro (lane-sort.js) */
 .so-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
