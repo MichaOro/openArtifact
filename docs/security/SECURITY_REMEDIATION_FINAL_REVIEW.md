@@ -33,7 +33,7 @@ gestartet werden; die CI von PR #12 hat ihn gestartet und den Job-Nachweis erbra
 | SA-03 | Sessions ohne Widerruf | **FIXED** | `tests/test_security.py` (Logout beendet Kopie, Leerlauf, Höchstdauer, Rotation, Liste/Widerruf), `tests/test_sso.py` (Zulassungsliste) |
 | SA-04 | DNS-Rebinding im Open Mode | **FIXED** | `tests/test_security.py::test_open_mode_refuses_a_rebound_page_for_reading_and_writing` und Host-Varianten |
 | SA-05 | Kein Security Audit Trail | **FIXED** (Vertrauensgrenze dokumentiert) | `tests/test_security_events.py`; `docs/guides/operations.md` „Security events and incident response“ |
-| SA-06 | Supply Chain / CI | **PARTIALLY_FIXED** | SHA-Pins, Audit pro PR, gehashtes Build-Backend, Release-Gate, SBOM/Provenance, Sandbox- und Compose-Tests in CI. Offen beim Eigentümer: Ruleset/Required Checks, Dependabot-Alerts, Security Updates (Abschnitt 7) |
+| SA-06 | Supply Chain / CI | **PARTIALLY_FIXED** | SHA-Pins, Audit pro PR, gehashtes Build-Backend, Release-Gate, SBOM/Provenance, Sandbox- und Compose-Tests in CI, Dependabot-Alerts und Security Updates eingeschaltet. Nicht gesetzt (Entscheidung des Eigentümers): Ruleset mit Required Checks auf `main` (Abschnitt 7) |
 | SA-07 | Keine Key-Rotation | **FIXED** | `tests/test_maintenance.py` (Ring, `rekey`, nicht lesbarer Wert, Sperre aus zweitem Prozess) |
 | SA-08 | 500 ohne Security-Header | **FIXED** | `tests/test_exception_handlers.py::test_an_unexpected_error_carries_the_security_headers` |
 | SA-09 | 422-Schema | **FIXED** | `tests/test_openapi.py::test_both_shapes_of_a_422_match_the_declared_model` |
@@ -143,12 +143,11 @@ von PR #12.
 ## 7. Bekannte Einschränkungen
 
 - Der Compose-Verbund wurde lokal nicht gestartet (nicht erlaubt in dieser Sitzung); belegt ist er durch die CI (Abschnitt 4).
-- GitHub-Einstellungen (Eigentümer):
-  `gh api -X PUT repos/MichaOro/openArtifact/vulnerability-alerts`,
-  `gh api -X PUT repos/MichaOro/openArtifact/automated-security-fixes`,
-  ein Ruleset für `main` mit Required Checks (`Ruff (lint + format)`, `mypy (strict)`, `pytest (Python 3.12)`,
-  `Docker build, smoke test, sandbox boundaries`, `pip-audit`), sobald die CI dort grün ist. Image-Signatur (cosign) erst mit
-  dem ersten Release.
+- GitHub-Einstellungen: **Dependabot-Alerts und Security Updates sind eingeschaltet** (2026-11-29, mit Zustimmung des
+  Eigentümers; geprüft: `vulnerability-alerts` 204, `automated-security-fixes` `enabled: true`). Ein Ruleset für `main` mit
+  Required Checks (`Ruff (lint + format)`, `mypy (strict)`, `pytest (Python 3.12)`, `Docker build, smoke test, sandbox
+  boundaries`, `pip-audit`) und die private Schwachstellenmeldung hat der Eigentümer bewusst nicht gesetzt; die Gates laufen,
+  sind auf `main` aber nicht erzwungen. Image-Signatur (cosign) erst mit dem ersten Release.
 - Rootless Docker und Podman sind nicht getestet (`OPENARTIFACT_DOCKER_SOCKET` ist der Schalter).
 - Keine JavaScript-Laufzeit im Image: eine Code Node in JavaScript braucht ein Profil und den Interpreter im Image.
 - Rate Limiting bleibt Sache des Reverse Proxy.

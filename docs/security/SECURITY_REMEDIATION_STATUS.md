@@ -134,7 +134,8 @@ Vertrauensgrenze: dokumentiert in `docs/guides/operations.md` („Security event
 | CI-Job `docker`: Image, Container-Smoke, **Grenz-Tests der Sandbox gegen das gebaute Image** (`OA_REQUIRE_SANDBOX=1`), **Compose-Smoke** mit Runner (`tools/smoke_compose.sh`); hängt nicht mehr an den Browser-Tests | erledigt; läuft erst in der CI (lokal nicht startbar, siehe Risiken) |
 | Release: ruft CI und Audit auf und veröffentlicht nur danach; Tag-Commit muss auf `main` liegen; SBOM und Provenance (`mode=max`) als Attestations | erledigt |
 | Image-Signatur (cosign) | bewusst nicht: noch kein Release, kein Abnehmer der Images (Mandat §4.7: keine Release-Infrastruktur vor stabilen Gates) |
-| Branch Protection / Ruleset mit Required Checks, Dependabot-Alerts und Security Updates, private Schwachstellenmeldung | **Eigentümer**: Einstellungen des GitHub-Repositorys, nicht Teil des Codes; Befehle im finalen Review. Voraussetzung: grüne CI auf `main` |
+| Dependabot-Alerts und Security Updates | eingeschaltet am 2026-11-29 (Zustimmung des Eigentümers) |
+| Ruleset mit Required Checks, private Schwachstellenmeldung | vom Eigentümer bewusst nicht gesetzt (E-12) |
 
 Geprüft: Socket mit `user: 0:1000` hat Modus 0660 und Gruppe 1000; die Anwendung (UID 1000) verbindet sich auch über das
 read-only gemountete Volume (zwei Container ohne Docker-Socket, 2026-11-29).
@@ -200,6 +201,7 @@ Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-contain
 | E-9 | SA-16: *Read tools only* ist standardmäßig aus | ein Default an würde bestehende Agenten mit schreibenden MCP-Tools ohne Hinweis ändern; der Schalter ist sichtbar, die Doku empfiehlt ihn |
 | E-10 | SA-11: das Run-Zeitlimit bleibt Default 0 | eine Produktentscheidung des Eigentümers (lange Läufe); die Arbeit selbst ist begrenzt: Job-Timeout ≤ 600 s, Agent-Grenzen, Schrittlimit 1000 |
 | E-11 | Der Notstopp (`PUT /api/settings/stop`) bleibt für verwaltete Tokens erreichbar | ein Notschalter soll von Integrationen und Agenten gesetzt werden können; jede Betätigung ist ein Security-Event |
+| E-12 | Kein Ruleset für `main`, keine private Schwachstellenmeldung | Entscheidung des Eigentümers vom 2026-11-29; der Merge von PR #12 liegt ebenfalls beim Eigentümer |
 | E-8 | Sprache: neue Sicherheitsdokumente und ADR-113 deutsch, bestehende Guides englisch fortgeschrieben | Mandat vs. Konvention des Repositorys |
 
 ## Unabhängiges Review des eigenen Diffs (2026-11-29)
