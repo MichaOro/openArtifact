@@ -263,6 +263,19 @@ def _on_edge(page: Page, fraction: float = 0.3) -> None:
     page.mouse.move(*_edge_point(page, fraction))
 
 
+def _saved_edge(page: Page, api: httpx.Client, pipeline: dict[str, Any]) -> None:
+    """Wait until the drawn connection is the one the server saved: a new line gets its id with the server's answer and is
+    drawn again then, and a selection made on the line before that redraw is lost (a flake of the CI's slow runner)."""
+    eventually(
+        lambda: (
+            page.locator(".ge-edge").first.get_attribute("data-edge-id")
+            in {e["id"] for e in _graph(api, pipeline)["edges"]}
+        ),
+        True,
+        page=page,
+    )
+
+
 def _select_edge(page: Page) -> None:
     """Click the first connection (beside the middle, where the bar shows on hover)."""
     page.mouse.click(*_edge_point(page))
@@ -275,6 +288,7 @@ def test_select_and_delete_an_edge(page: Page, base_url: str, api: httpx.Client)
         page.locator(".ge-node--trigger .ge-port--out"),
         page.locator(".ge-node--stage > .ge-port--start[data-slot='0']"),
     )
+    _saved_edge(page, api, pipeline)
     _select_edge(page)
     expect(page.locator(".ge-edge.is-selected")).to_have_count(1)
     page.keyboard.press("Delete")
@@ -296,6 +310,7 @@ def test_delete_on_a_focused_node_does_not_also_delete_the_selected_edge(
 ) -> None:
     pipeline = _flow(page, base_url, api)
     _connect_trigger_to_stage(page)
+    _saved_edge(page, api, pipeline)
     _select_edge(page)
     expect(page.locator(".ge-edge.is-selected")).to_have_count(1)
     page.locator(".ge-node--stage").focus()  # Tab to a node: the selection stays on the edge
@@ -492,8 +507,9 @@ def test_the_styles_open_as_a_submenu_centred_below_the_bar_and_the_bar_keeps_it
 def test_a_selected_connection_keeps_its_bar_so_keyboard_and_touch_can_reach_it(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
-    _flow(page, base_url, api)
+    pipeline = _flow(page, base_url, api)
     _connect_trigger_to_stage(page)
+    _saved_edge(page, api, pipeline)
     _select_edge(page)  # selects the connection
     page.mouse.move(5, 5)
     expect(page.locator(".ge-edge-bar")).to_be_visible()
