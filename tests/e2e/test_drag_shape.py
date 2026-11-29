@@ -31,6 +31,8 @@ def _fill(board: Board) -> None:
 
 def _collapse(board: Board, status: str) -> Locator:
     lane = board.lane(status)
+    # the cards are drawn once the board has loaded: a fold before that can be overwritten by the load
+    expect(lane.locator(".task-card").first).to_be_visible()
     lane.locator("[data-lane-collapse]").click()
     expect(lane).to_have_class(COLLAPSED)
     return lane
@@ -167,7 +169,9 @@ def test_the_ghost_changes_its_size_at_the_border_of_a_collapsed_lane_and_back(
     small = _ghost_size(board)
     assert small["w"] < card_box["width"] / 2 and small["h"] < card_box["height"] / 2
     # the gap in the collapsed lane has the lane's shape: the dragged card's icon, as faded as the placeholder of a card
-    expect(board.lane("in_progress").locator(".task-card--placeholder")).to_have_count(1)
+    expect(
+        board.lane("in_progress").locator("[data-lane-strip] .task-card--placeholder")
+    ).to_have_count(1)
     assert _shown_cards(board, "in_progress") == 0
 
     mouse.move(
@@ -179,6 +183,7 @@ def test_the_ghost_changes_its_size_at_the_border_of_a_collapsed_lane_and_back(
     )
     assert abs(_ghost_size(board)["h"] - first["h"]) < 2
     expect(board.lane("in_progress").locator(".task-card--placeholder")).to_have_count(0)
+    expect(page.locator("[data-lane-strip] .task-card--placeholder")).to_have_count(0)
     page.keyboard.press("Escape")
     expect(page.locator(".task-card--ghost")).to_have_count(0)
     board.expect_titles("backlog", ["C", "B", "A"])
@@ -280,11 +285,10 @@ def test_a_sort_rule_places_a_card_dropped_on_a_collapsed_lane(board: Board) -> 
     _sort_by_title(board)
     board.open()
     _collapse(board, "backlog")
-    assert _order(board, "backlog") == ["A", "C"]
-    board.drag(
-        board.card("B"), _icon(board, "C"), edge="bottom"
-    )  # the pointer says last, the rule says between
-    board.expect_titles("backlog", ["A", "B", "C"])
+    eventually(lambda: _order(board, "backlog"), ["A", "C"], page=board.page)
+    # the pointer says last, the rule says between (the rule orders what is drawn; it does not change the stored order)
+    board.drag(board.card("B"), _icon(board, "C"), edge="bottom")
+    board.expect_field("B", "status", "backlog")
     eventually(lambda: _order(board, "backlog"), ["A", "B", "C"], page=board.page)
 
 
@@ -308,7 +312,7 @@ def test_a_card_that_is_not_pinned_lands_below_the_pins_of_a_collapsed_lane(boar
         board.patch(board.stored()[title], pinned=True)
     board.open()
     _collapse(board, "backlog")
-    assert _order(board, "backlog") == ["A", "B", "C", "D"]
+    eventually(lambda: _order(board, "backlog"), ["A", "B", "C", "D"], page=board.page)
     board.drag(board.card("X"), _icon(board, "A"), edge="top")
     board.expect_titles("backlog", ["A", "B", "X", "C", "D"])
     eventually(lambda: _order(board, "backlog"), ["A", "B", "X", "C", "D"], page=board.page)
