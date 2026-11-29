@@ -111,7 +111,7 @@ def _open(url: str) -> Any:
         ("https://", "file://")
     ):  # file: only the tests give it; the job's base is the constant above
         raise InstallError("Only https addresses are fetched")
-    return urllib.request.urlopen(url, timeout=NETWORK_TIMEOUT_SECONDS)  # noqa: S310
+    return urllib.request.urlopen(url, timeout=NETWORK_TIMEOUT_SECONDS)
 
 
 def _fetch(url: str, limit: int) -> bytes:

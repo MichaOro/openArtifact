@@ -266,7 +266,7 @@ def test_a_manifest_signed_by_another_key_is_refused_even_though_the_signature_i
     # the other key is in the keyring too (a keyring may hold any key): the pinned fingerprint is what counts
     ring = release.root / "ring.asc"
     ring.write_text(release.key.armored.read_text() + other_key.armored.read_text())
-    with pytest.raises(InstallError, match="31DD|fingerprint|signature"):
+    with pytest.raises(InstallError, match="another key than the pinned fingerprint"):
         _install(release, tools, "2.1.326", key_path=ring)
     _nothing_installed(tools)
 
@@ -286,7 +286,7 @@ def test_a_manifest_of_another_version_than_asked_for_is_refused(
     (release.root / "2.1.327").mkdir()
     for name in ("manifest.json", "manifest.json.sig"):
         shutil.copy(release.root / "2.1.326" / name, release.root / "2.1.327" / name)
-    with pytest.raises(InstallError, match="2.1.326"):
+    with pytest.raises(InstallError, match=r"2\.1\.326"):
         _install(release, tools, "2.1.327")
 
 
