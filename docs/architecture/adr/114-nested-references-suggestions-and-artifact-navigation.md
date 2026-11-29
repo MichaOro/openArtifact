@@ -23,8 +23,9 @@ passed `${card/repository}` to the GitHub tool and got a 404. A value was pasted
 - Only card fields are read through. The output of a node, an input and a variable stay plain data (they may come from outside). A `${secret:...}` that a
   field holds is never resolved (ADR-102); it stays as written.
 - What cannot be resolved inside a field (a name the card does not have) stays as written and is **not silent**: the agent step lists
-  `reference ${card.x} was not resolved` (`detail.prompt_warnings`, and in the step's note), and a tool call whose arguments still hold a reference
-  (`${card/...}`, `${secret:...}`, ...) is refused with that reason; the tool does not run.
+  `reference ${card.x} was not resolved` (`detail.prompt_warnings`, and in the step's note), and a tool call whose arguments still hold a context reference
+  (`${card/...}`, `${card.x}`, `${var.x}`, ...) is refused with that reason; the tool does not run. A `${secret:NAME}` the model wrote in an argument is
+  not refused: it stays literal text on purpose (an existing rule of the HTTP tool), the step only warns when a prompt still holds one.
 - The body shown on the board (`body_resolved`, ADR-064 addendum) keeps its one level: it is a display and leaves a name it does not know as written.
 
 **Consequences.** A run whose card text held `${card.x}` for a name the card does not have now shows a warning instead of nothing; it still runs.
@@ -47,3 +48,14 @@ used the list.
 
 **Consequences.** The names of the agent's declared inputs are offered on the agent's page, not yet in the node's prompt override (the node does not hold
 the agent's input list; a later change can pass it through `source.inputsOf`).
+
+## 3. The Fields entry sits on the axis of the rail (defect 5)
+
+**Context.** The entry "Fields" of the artifact dialog's rail is the shared `nav-group` entry (a `.nav-section`, ADR-044). The rail's own CSS undid two
+things the sidebar relies on: `.card-nav__custom .nav-section { margin-inline: 0 }` took away the negative margin that puts the section's padding and border
+outside the icon column, so the icon sat 5 px (`--space-1` + 1 px) to the right; and `.card-nav[data-state=collapsed] .nav-group .nav-link { width: auto }` made
+the link as wide as its content, not as wide as the rail like the others.
+
+**Decision.** The cause is removed, not nudged: both rules are deleted, so the entry is the same component with the same spacing as the other entries and the
+section's frame hangs outside the icon column as in the sidebar. A browser test measures the icon centre, the left edge and the width of every entry,
+collapsed and expanded, with and without fields.

@@ -235,6 +235,64 @@ def test_without_fields_the_rail_has_no_fields_entry(board: Board) -> None:
     expect(dialog.root.locator("[data-field-rail]")).to_be_hidden()
 
 
+_ENTRY_BOXES = """(rail) => [...rail.querySelectorAll(":scope .nav-link")]
+  .filter((link) => link.getBoundingClientRect().width > 0)
+  .map((link) => {
+    const icon = link.querySelector(".icon").getBoundingClientRect();
+    const box = link.getBoundingClientRect();
+    return { name: link.getAttribute("title"), centre: icon.left + icon.width / 2, left: box.left, width: box.width };
+  })"""
+
+
+def _entry_boxes(rail: Any) -> list[dict[str, Any]]:
+    return rail.evaluate(_ENTRY_BOXES)  # type: ignore[no-any-return]
+
+
+def test_the_icon_of_fields_is_on_the_axis_of_the_other_entries_and_the_entry_is_as_wide(
+    board: Board,
+) -> None:
+    """Card #209, defect 5: the entry was drawn as a bordered section with the sidebar's offset undone, so its icon sat to the right of
+    the others and its link was narrower."""
+    board.create("Plain")
+    board.open()
+    dialog = board.open_card("Plain")
+    rail = dialog.root.locator("[data-card-nav]")
+    board.page.evaluate("() => localStorage.clear()")
+    if rail.get_attribute("data-state") != "collapsed":
+        rail.locator("[data-card-nav-toggle]").click()
+        expect(rail).to_have_attribute("data-state", "collapsed")
+    without = _entry_boxes(rail)
+    assert without, "the rail has entries"
+    dialog.root.locator("[data-modal-close]").first.click()
+    _define(board, FIELDS)
+    board.page.reload()
+    board.open()
+    dialog = board.open_card("Plain")
+    rail = dialog.root.locator("[data-card-nav]")
+    expect(rail.locator("[data-nav-group-toggle]")).to_be_visible()
+    for state in ("collapsed", "expanded"):
+        if rail.get_attribute("data-state") != state:
+            rail.locator("[data-card-nav-toggle]").click()
+            expect(rail).to_have_attribute("data-state", state)
+        boxes = _entry_boxes(rail)
+        assert any("ield" in str(b["name"]) for b in boxes), "the Fields entry is drawn"
+        for box in boxes:
+            assert abs(box["centre"] - boxes[0]["centre"]) < 0.6, (
+                f"{state}: {box} is off the axis of {boxes[0]}"
+            )
+            assert abs(box["width"] - boxes[0]["width"]) < 0.6, (
+                f"{state}: {box} is not as wide as {boxes[0]}"
+            )
+            assert abs(box["left"] - boxes[0]["left"]) < 0.6, (
+                f"{state}: {box} starts elsewhere than {boxes[0]}"
+            )
+        if (
+            state == "collapsed"
+        ):  # the entries that were there keep their place when the Fields entry comes
+            assert abs(boxes[0]["centre"] - without[0]["centre"]) < 0.6
+            assert abs(boxes[0]["width"] - without[0]["width"]) < 0.6
+
+
 # ── the two panes, options, multi select, order (ADR-050) ────────────
 
 
