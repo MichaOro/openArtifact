@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 import logging
 import os
@@ -33,6 +34,7 @@ from typing import Any, Literal
 from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from openartifact.runtime import installer
 from openartifact.runtime.docker_api import DockerClient, DockerError
 from openartifact.runtime.protocol import (
     ENV_NAME,
@@ -177,6 +179,12 @@ class RunnerSettings(BaseSettings):
     agent_network: str = Field(default="", pattern=r"([a-zA-Z0-9][a-zA-Z0-9_.-]{0,62})?")
     #: The longest an agent job may run (its hard time limit; an unreachable model server makes the CLI retry for minutes).
     agent_timeout_max_seconds: int = Field(default=1800, ge=1, le=3600)
+
+
+@functools.cache
+def _installer_source() -> str:
+    """The text of the installer: the code of every install job (ADR-116)."""
+    return Path(installer.__file__).read_text(encoding="utf-8")
 
 
 def _clamp(limits: JobLimits, settings: RunnerSettings, kind: JobKind = "code") -> JobLimits:
@@ -358,6 +366,12 @@ class Runner:
                     raise _RefusedError(
                         f"The runner has no external agents set up ({name})", "permission_denied"
                     )
+        if request.kind == "install":
+            problem = installer.orders_problem(request.env)
+            if problem is not None:
+                raise _RefusedError(problem, "invalid_input")
+            if request.context_json is not None:
+                raise _RefusedError("An install job takes no run context", "invalid_input")
         network = None
         if request.network:
             offered, setting = (
@@ -432,10 +446,11 @@ class Runner:
         try:
             async with self.docker.attach(container) as attached:
                 await self.docker.start(container)
+                # an install job runs the installer of this very code, never the text of the request
                 payload = json.dumps(
                     {
-                        "language": request.language,
-                        "code": request.code,
+                        "language": "python" if request.kind == "install" else request.language,
+                        "code": _installer_source() if request.kind == "install" else request.code,
                         "context_json": request.context_json,
                         "env": request.env,
                     }
