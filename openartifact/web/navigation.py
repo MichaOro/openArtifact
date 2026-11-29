@@ -39,6 +39,8 @@ class NavItem:
 
     key: str
     icon: str
+    #: The context of the artifact dialog the entry exists in: ``"edit"`` (a saved artifact only), ``"create"``, or ``""`` for both (ADR-114).
+    only: str = ""
 
     kind = "item"
 
@@ -89,6 +91,7 @@ class NavDivider:
     """A line between groups of entries."""
 
     key: str = ""
+    only: str = ""
 
     kind = "divider"
 
@@ -100,12 +103,21 @@ class NavEntry(ABC):
     """Abstract base of everything that can be registered. A new kind of entry subclasses it and says how it is drawn."""
 
     def __init__(
-        self, key: str, icon: str, *, order: int = 0, visible_when: Visible | None = None
+        self,
+        key: str,
+        icon: str,
+        *,
+        order: int = 0,
+        visible_when: Visible | None = None,
+        only: str = "",
     ) -> None:
+        if only not in ("", "edit", "create"):
+            raise ValueError(f"the navigation entry {key!r}: only= is 'edit', 'create' or empty")
         self.key = key
         self.icon = icon
         self.order = order
         self._visible_when = visible_when
+        self.only = only
 
     def is_visible(self, context: dict[str, Any]) -> bool:
         """Whether the entry is drawn for this page. A predicate that fails hides the entry and says so in the log."""
@@ -149,7 +161,10 @@ class NavLinkEntry(NavEntry):
 
     def to_item(self, children: tuple[NavItem, ...] = ()) -> NavLink:
         return NavLink(
-            self.key, self.icon, self.href, tuple(c for c in children if isinstance(c, NavLink))
+            self.key,
+            self.icon,
+            href=self.href,
+            children=tuple(c for c in children if isinstance(c, NavLink)),
         )
 
 
@@ -157,7 +172,7 @@ class NavGroupEntry(NavEntry):
     """A group whose sub-entries the page fills in (the artifact fields)."""
 
     def to_item(self, children: tuple[NavItem, ...] = ()) -> NavGroup:
-        return NavGroup(self.key, self.icon)
+        return NavGroup(self.key, self.icon, self.only)
 
 
 class NavFieldEntry(NavEntry):
@@ -171,12 +186,13 @@ class NavFieldEntry(NavEntry):
         dot: bool = True,
         order: int = 0,
         visible_when: Visible | None = None,
+        only: str = "",
     ) -> None:
-        super().__init__(key, icon, order=order, visible_when=visible_when)
+        super().__init__(key, icon, order=order, visible_when=visible_when, only=only)
         self.dot = dot
 
     def to_item(self, children: tuple[NavItem, ...] = ()) -> NavField:
-        return NavField(self.key, self.icon, dot=self.dot)
+        return NavField(self.key, self.icon, self.only, dot=self.dot)
 
 
 class NavActionEntry(NavEntry):
@@ -191,23 +207,24 @@ class NavActionEntry(NavEntry):
         toggle: bool = False,
         order: int = 0,
         visible_when: Visible | None = None,
+        only: str = "",
     ) -> None:
-        super().__init__(key, icon, order=order, visible_when=visible_when)
+        super().__init__(key, icon, order=order, visible_when=visible_when, only=only)
         self.danger = danger
         self.toggle = toggle
 
     def to_item(self, children: tuple[NavItem, ...] = ()) -> NavAction:
-        return NavAction(self.key, self.icon, danger=self.danger, toggle=self.toggle)
+        return NavAction(self.key, self.icon, self.only, danger=self.danger, toggle=self.toggle)
 
 
 class NavDividerEntry(NavEntry):
     """A line between entries."""
 
-    def __init__(self, key: str, *, order: int = 0) -> None:
-        super().__init__(key, "", order=order)
+    def __init__(self, key: str, *, order: int = 0, only: str = "") -> None:
+        super().__init__(key, "", order=order, only=only)
 
     def to_item(self, children: tuple[NavItem, ...] = ()) -> NavDivider:
-        return NavDivider(self.key)
+        return NavDivider(self.key, self.only)
 
 
 class NavigationRegistry:
@@ -324,19 +341,19 @@ def build_registry() -> NavigationRegistry:
         # the labels of the card (ADR-098): any number of them, picked in a list that stays open (static/js/tasks/label-picker.js)
         ("fields", NavFieldEntry("labels", "tags", dot=False, order=17)),
         # the parent is always the last field of this group, above the divider
-        ("fields", NavFieldEntry("parent", "parent", dot=False, order=20)),
-        ("fields", NavDividerEntry("div-fields", order=30)),
-        ("fields", NavFieldEntry("pipeline", "pipeline", order=40)),
-        ("fields", NavFieldEntry("stage", "layers", order=50)),
-        ("fields", NavFieldEntry("action", "action", order=60)),
-        ("custom", NavDividerEntry("div-custom", order=10)),
-        ("custom", NavGroupEntry("fields", "tag", order=20)),
+        ("fields", NavFieldEntry("parent", "parent", dot=False, order=20, only="edit")),
+        ("fields", NavDividerEntry("div-fields", order=30, only="edit")),
+        ("fields", NavFieldEntry("pipeline", "pipeline", order=40, only="edit")),
+        ("fields", NavFieldEntry("stage", "layers", order=50, only="edit")),
+        ("fields", NavFieldEntry("action", "action", order=60, only="edit")),
+        ("custom", NavDividerEntry("div-custom", order=10, only="edit")),
+        ("custom", NavGroupEntry("fields", "tag", order=20, only="edit")),
         # pin the card to the top of its lane (ADR-108); its words turn into "Unpin card" while it is pinned (static/js/tasks/artifact-dialog.js)
-        ("actions", NavActionEntry("pin", "pin", toggle=True, order=3)),
-        ("actions", NavActionEntry("archive", "inbox", order=5)),
-        ("actions", NavActionEntry("delete", "trash", danger=True, order=10)),
+        ("actions", NavActionEntry("pin", "pin", toggle=True, order=3, only="edit")),
+        ("actions", NavActionEntry("archive", "inbox", order=5, only="edit")),
+        ("actions", NavActionEntry("delete", "trash", danger=True, order=10, only="edit")),
         # only drawn in the read-only window of an archived card, in the place of Delete (static/js/tasks/artifact-dialog.js)
-        ("actions", NavActionEntry("unarchive", "inbox", order=11)),
+        ("actions", NavActionEntry("unarchive", "inbox", order=11, only="edit")),
     ]
     for group, entry in rail:
         registry.register(entry, parent=f"rail:{group}")

@@ -156,7 +156,6 @@ html:has(.modal[open]) { overflow: hidden; }
 
 @property --rail-w { syntax: "<length>"; inherits: true; initial-value: 3.75rem; }
 :where(.modal[data-dialog-size="artifact"]) .modal__panel:has([data-card-nav][data-state="expanded"]) { --rail-w: var(--rail-w-open); }
-:where(.modal[data-dialog-size="artifact"]) .modal__panel:has([data-card-nav][hidden]) { --rail-w: 0rem; }  /* create mode: no rail */
 .modal__layout { display: grid; grid-template-columns: var(--form-w) var(--rail-w); }
 .modal__layout > .task-form,
 .modal__layout > .task-view { grid-column: 1; grid-row: 1; min-width: 0; }

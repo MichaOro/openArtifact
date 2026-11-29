@@ -371,8 +371,81 @@ def test_creating_keeps_the_small_fixed_size(board: Board) -> None:
     board.page.locator('[data-create-task][data-status="backlog"]').click()
     dialog.settle()
     width, height = _size(dialog)
-    assert width < BASE_WIDTH  # no rail
+    assert (
+        abs(width - BASE_WIDTH) <= 1
+    )  # the base size is the form column plus the collapsed rail, which the create dialog has too (card #209)
     assert height < 700
+
+
+def test_the_create_dialog_has_the_rail_with_lane_status_and_labels_and_the_choices_are_saved_with_the_card(
+    board: Board,
+) -> None:
+    """Card #209, defect 3: the Create Artifact dialog had no rail, so the lane, status and labels could only be set after saving."""
+    board.api.post(
+        "/api/board/states", json={"name": "MVP", "tone": "blue", "show_on_card": True}
+    ).raise_for_status()
+    board.api.post(
+        "/api/board/labels", json={"name": "Bug", "tone": "red", "show_on_card": True}
+    ).raise_for_status()
+    board.open().page.locator('[data-create-task][data-status="backlog"]').click()
+    dialog = Dialog(board.page)
+    rail = dialog.root.locator("[data-card-nav]")
+    expect(dialog.heading).to_have_text("Create Artifact")
+    expect(rail).to_be_visible()
+    for field in ("lane", "state", "labels"):  # offered before the first save
+        expect(dialog.rail(field)).to_be_visible()
+    for hidden in (  # what only a saved artifact has is not offered
+        '[data-card-field="parent"]',
+        '[data-card-field="pipeline"]',
+        '[data-card-action="pin"]',
+        '[data-card-action="archive"]',
+        '[data-card-action="delete"]',
+        "[data-field-rail]",
+    ):
+        expect(rail.locator(hidden)).to_be_hidden()
+    panel, bar = dialog.root.locator(".modal__panel").bounding_box(), rail.bounding_box()
+    assert panel and bar
+    assert bar["y"] + bar["height"] <= panel["y"] + panel["height"] + 1, (
+        "the rail stays inside the dialog"
+    )
+    assert bar["x"] + bar["width"] <= panel["x"] + panel["width"] + 1
+    dialog.title_input.fill("Born with properties")
+    dialog.rail("lane").click()
+    dialog.option("In Progress").click()
+    dialog.rail("state").click()
+    dialog.option("MVP").click()
+    dialog.rail("labels").click()
+    dialog.root.locator(".label-picker:not([hidden])").get_by_role("option", name="Bug").click()
+    expect(dialog.rail("lane")).to_contain_text("In Progress")
+    expect(dialog.rail("state")).to_contain_text("MVP")
+    expect(dialog.rail("labels")).to_contain_text("Bug")
+    board.page.keyboard.press("Escape")  # closes the picker, not the dialog
+    dialog.root.locator("[data-submit]").click()
+    expect(board.lane("in_progress").locator(".task-card")).to_have_count(1)
+    saved = board.stored()["Born with properties"]
+    assert saved["status"] == "in_progress"
+    assert saved["state_name"] == "MVP"
+    assert [label["name"] for label in saved["labels"]] == ["Bug"]
+
+
+def test_the_same_rail_of_a_saved_artifact_offers_archive_delete_and_pin(board: Board) -> None:
+    board.create("Plan")
+    dialog = board.open().open_card("Plan")
+    rail = dialog.root.locator("[data-card-nav]")
+    for shown in (
+        '[data-card-field="parent"]',
+        '[data-card-field="pipeline"]',
+        '[data-card-action="pin"]',
+        '[data-card-action="archive"]',
+        '[data-card-action="delete"]',
+    ):
+        expect(rail.locator(shown)).to_be_visible()
+    dialog.root.locator("[data-modal-close]").first.click()
+    board.page.locator('[data-create-task][data-status="backlog"]').click()
+    expect(
+        rail.locator('[data-card-action="delete"]')
+    ).to_be_hidden()  # and again not offered when creating
+    expect(rail.locator('[data-card-action="archive"]')).to_be_hidden()
 
 
 def test_the_create_button_says_create(board: Board) -> None:

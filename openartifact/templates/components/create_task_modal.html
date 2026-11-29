@@ -42,7 +42,7 @@
     </footer>
 </section>
 {% call dialog_form("create-task-modal", ARTIFACT_FIELDS) %}{% endcall %}
-<aside class="card-nav" id="card-nav" data-card-nav data-state="collapsed" aria-label="{{ t('create_task.artifact_details') }}" hidden>
+<aside class="card-nav" id="card-nav" data-card-nav data-state="collapsed" data-context="create" aria-label="{{ t('create_task.artifact_details') }}">
     <ul class="nav-list card-nav__fields">
         {{ nav_items(rail.fields) }}
     </ul>

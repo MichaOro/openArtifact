@@ -501,6 +501,6 @@ export class ArtifactDialog extends FormDialog {
     this.form.hidden = showView;
     if (this.mode === "create") this.backButton.hidden = true;
     if (!showView) this.bodyBar.reset(); // the form opens on the field, not on the preview
-    if (this.cardNav) this.cardNav.hidden = !this.editing; // task actions only exist for saved tasks
+    if (this.cardNav) this.cardNav.dataset.context = this.editing ? "edit" : "create"; // the rail is the same: the entries that only a saved artifact has (data-nav-only) are hidden by css while one is created (ADR-114)
   }
 }

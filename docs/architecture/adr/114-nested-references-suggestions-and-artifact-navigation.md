@@ -2,9 +2,10 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-29
+- **Amends:** [ADR-108](108-pinned-cards.md) (the pin shows in the dialog)
 - **Relates to:** [ADR-064](064-the-card-is-a-source-of-the-run.md) (the card as a source), [ADR-102](102-secrets-only-through-credentials.md) (no secret in a text),
   [ADR-089](089-card-less-dry-run-and-action-by-itself.md), [ADR-040](040-agent-tools.md) (the tool loop)
-- **Implemented in:** `engine/context.py` (`RunView._through`, `unresolved_references`), `agents/tools.py`, `agents/runtime.py`, `agents/loop.py`;
+- **Implemented in:** `engine/context.py` (`RunView._through`, `unresolved_references`), `agents/tools.py`, `agents/runtime.py`, `agents/loop.py` (section 1); `graph/nodes/agent.yaml`, `editor/reference-completion.js`, `agents/editor-page.js` (2); `web/navigation.py`, `templates/components/nav.html`, `task-dialog.css` (3, 5); `components.css`, `header-tools.js`, `tasks/pin-model.js`, `tasks/artifact-dialog.js` (4); tests `tests/test_nested_references.py`, `tests/js/reference-completion.test.mjs`, `tests/e2e/test_dialog.py`
   tests `tests/test_nested_references.py`
 
 Card #209 joins five defects. This ADR is one record with a section per defect.
@@ -76,3 +77,25 @@ the entry keeps its size) and an accent icon. It is keyed on `aria-pressed`, so 
 close button, as an entry of the existing header icon list (`components/header-tools.js`: order number 10, pin 15, origin 20, close 30; drawn only while the card is
 pinned, no gap, anchored at the right edge). It is passive (an image with the label "Pinned"): the toggle is the rail's entry. `pin-model.js` `pinView(task)` is
 the one function that says pressed and which words, used by the rail and the header.
+
+## 5. One rail for creating and for a saved artifact (defect 3)
+
+**Architecture check.** The entries of the rail already are independent components: each is a registered entry (`web/navigation.py`: `NavFieldEntry`,
+`NavActionEntry`, `NavGroupEntry`, `NavDividerEntry`, one registry, one `nav_items` macro), and the behaviour of Lane, Status and Labels already worked for a
+card that is being created (`artifact-dialog.js` keeps `status`, `stateChoice`, `labelChoice` and `#create` sends them; the handlers in `tasks/main.js` branch on
+`editing`). The only thing that kept the create dialog without a rail was `cardNav.hidden = !editing`. So no second implementation and no new abstraction: the
+abstract definition is the registry, its specialisation is one attribute.
+
+**Decision.**
+
+- A registered entry says where it exists: `only="edit"` (a saved artifact), `only="create"`, or nothing (both). The template draws it as `data-nav-only`, the
+  dialog sets `data-context="create|edit"` on the rail, and one rule in `task-dialog.css` does not draw an entry of the other context. CSS, not the `hidden`
+  attribute, so the read-only window of an archived card (which hides Delete and shows *Remove from archive* with `hidden`) is not in the way.
+- For a saved artifact only: Parent, Pipeline, Stage, Action, Fields (and their dividers), Pin, Archive, Delete, Remove from archive. Offered while creating: Lane,
+  Status and Labels, saved with the artifact by the one create request. The dialog is the same size as before (the base size is the form column plus the collapsed
+  rail, so a create dialog now has exactly it).
+
+**First slice, not yet built (plan).** (1) Parent: `TaskCreate.parent_id` exists; the rail's Parent picker needs a `parentChoice` beside `stateChoice`
+(`tasks/main.js` branches on `editing`, `artifact-dialog.js` draws it). (2) Fields: the values of the artifact fields are in `TaskCreate.fields`; `FieldRail` saves
+on change by id, so it needs a draft mode (collect, then send with `#create`). (3) Pipeline, Stage and Action: `TaskCreate` takes them, `ProcessingPanel` reads a
+saved card. Each is an entry that changes from `only="edit"` to both and gets the same draft handling; none needs a second rail.
