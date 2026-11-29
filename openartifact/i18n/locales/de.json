@@ -538,6 +538,8 @@
  "editor.add_menu.search_nodes_2": "Nodes suchen",
  "editor.add_menu.soon": "Bald",
  "editor.agent_inspector.agent_declares_no_inputs": "Dieser Agent legt keine Eingaben fest.",
+ "editor.agent_inspector.no_input_takes_a_result": "Dieser Agent hat keine Eingabe, die ein Knoten-Ergebnis aufnehmen kann: Lege am Agenten eine Eingabe an oder nimm einen Agenten, der eine hat.",
+ "editor.agent_inspector.prompt_results_hint": "Ergebnisse anderer Knoten: in den Eingaben zuordnen, dann ${input.NAME} verwenden",
  "editor.agent_inspector.agent_inactive_node_will_fail": "Der Agent ist inaktiv: Der Node schlägt fehl.",
  "editor.agent_inspector.agents_could_not_be_loaded": "Die Agenten konnten nicht geladen werden. Wähle den Node erneut aus, um es nochmal zu versuchen.",
  "editor.agent_inspector.choose_agent": "Agent wählen",

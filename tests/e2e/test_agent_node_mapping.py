@@ -157,3 +157,48 @@ def test_the_prompt_override_of_an_agent_node_offers_the_inputs_of_that_agent_fi
         "input.who | An input of this graph",
     ]
     assert _heads(page, prompt, "${(") == []
+
+
+NO_INPUT = (
+    "This agent has no input that can take a node result: add an input to the agent, "
+    "or use an agent that has one."
+)
+HINT = "Results of other nodes: map them in Inputs, then use ${input.NAME}"
+
+
+def test_an_agent_whose_inputs_all_come_from_the_artifact_says_that_there_is_nothing_to_map(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: Any
+) -> None:
+    """The owner's agent 'zusammenfasser' (title and body from the artifact) has no input a node result can go into: its node window
+    says so under 'Inputs' instead of showing nothing, and an agent with a free input does not say it."""
+    _provider(api, llm)
+    page = signed_in
+    dialog = _open_ask(page, agents_url, _action(api, agent_id=_owner_agent(api)["id"]))
+    section = dialog.locator(".ag-node .ge-inspector__section", has_text="Inputs")
+    expect(section).to_contain_text(NO_INPUT)
+    page.keyboard.press("Escape")
+    free = _action(api, agent_id=_free_agent(api)["id"])
+    dialog = _open_ask(page, agents_url, free)
+    expect(dialog.get_by_label("Value for ${input.comments}", exact=True)).to_be_visible()
+    expect(dialog).not_to_contain_text(NO_INPUT)
+
+
+def test_the_prompt_list_of_an_agent_node_says_where_the_results_of_other_nodes_enter(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: Any
+) -> None:
+    """A prompt takes no node result (agents/render.py): the list under `${` ends with the way in, and `${(Get comments).` typed
+    in the prompt, which offers nothing, shows that line alone."""
+    _provider(api, llm)
+    page = signed_in
+    dialog = _open_ask(page, agents_url, _action(api, agent_id=_free_agent(api)["id"]))
+    prompt = _override_prompt(page, dialog)
+    prompt.fill("${")
+    expect(page.locator(MENU)).to_contain_text("Card of this run")
+    expect(page.locator(MENU)).to_contain_text(HINT)
+    prompt.fill("${(Get comments).")
+    expect(page.locator(MENU)).to_contain_text(HINT)
+    assert page.locator(MENU).locator("[role=option]").count() == 0
+    prompt.press(
+        "Enter"
+    )  # a list without a choice does not swallow the key: the line break is typed
+    assert prompt.input_value() == "${(Get comments).\n"

@@ -113,12 +113,13 @@ class AgentBlock {
     // `${input.NAME}` of a prompt is an input the AGENT declares (not one of the Trigger): the suggestions of the prompts take them from the chosen agent
     const declared = detailInputs;
     const suggest = this.editor.suggestions?.(this.node);
+    const promptHint = () => t("editor.agent_inspector.prompt_results_hint");
     // never under a focused text field: the draw waits until the field is left (persist-policy.js)
     whenFieldFree(this.element, () => this.element.replaceChildren(
       buildSettings({
         node: this.node,
         editor: this.editor,
-        suggest: suggest ? { ...suggest, agentInputs: () => declared } : null,
+        suggest: suggest ? { ...suggest, agentInputs: () => declared, promptHint } : null,
         // the switch "Use system prompt" is not drawn: setting a system prompt of its own switches it on (the agent's own
         // editor has the switch); without a published agent nothing is inherited
         skip: preview ? ["agent_id", "inputs", "system_prompt_enabled"] : ["agent_id", "inputs", "system_prompt_enabled", ...inherits],
@@ -211,13 +212,14 @@ class AgentBlock {
    */
   #inputs(declared) {
     const rows = mappingRows(declared, this.config.inputs ?? "");
-    // what the agent fixes (inputs of the artifact) is not listed: with nothing else to map the section is not there
-    if (declared.length && !rows.value.length && !rows.stale.length && !rows.undeclared.length) return null;
+    // what the agent fixes (inputs of the artifact) is not listed; an agent with nothing else says that there is nothing a node result can go into
+    const nothingToMap = declared.length > 0 && !rows.value.length;
     const wrap = el("div", "ge-inspector__section");
     const head = el("h3", "ge-inspector__heading-tip");
     head.append(document.createTextNode(t("common.inputs")), infoTip(t("editor.agent_inspector.inputs_help"), { label: t("common.inputs") }).button);
     wrap.append(head);
     if (!declared.length) wrap.append(el("p", "ge-inspector__note", t("editor.agent_inspector.agent_declares_no_inputs")));
+    else if (nothingToMap) wrap.append(el("p", "ge-inspector__note", t("editor.agent_inspector.no_input_takes_a_result")));
     const fields = new Map();
     const error = el("p", "field__error");
     error.setAttribute("role", "alert");

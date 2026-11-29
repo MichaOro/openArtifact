@@ -48,10 +48,19 @@ export async function refreshCardFields() {
 
 let count = 0;
 
+/** The line under the choices of a prompt's list that says where the results of other nodes enter (not a choice). */
+function hintLine(text) {
+  const line = document.createElement("p");
+  line.className = "popover__caption";
+  line.setAttribute("role", "presentation");
+  line.textContent = text;
+  return line;
+}
+
 /**
  * Add suggestions to a text input or textarea.
  * @param {HTMLInputElement|HTMLTextAreaElement} input
- * @param {{nodes: () => object[], exceptId?: string, agentInputs?: () => {name: string, description?: string}[], contracts?: (node: object) => {outputs: string[]}|null, answers?: (node: object) => string[]}} source the nodes of the graph being edited
+ * @param {{nodes: () => object[], exceptId?: string, promptHint?: () => string|null, agentInputs?: () => {name: string, description?: string}[], contracts?: (node: object) => {outputs: string[]}|null, answers?: (node: object) => string[]}} source the nodes of the graph being edited
  *   (`agentInputs`: what `${input.NAME}` is in a prompt, the inputs of the agent; `contracts`: the declared outputs of what an action or pipeline node runs, ADR-083; `answers`: the fields of the answer format of an agent node, ADR-085)
  * @param {{allowSecrets: boolean, scope?: string}} options whether ${secret:NAME} is offered (not in conditions); `scope: "prompt"`: only the artifact and the inputs
  */
@@ -77,7 +86,7 @@ export function suggestReferences(input, source, { allowSecrets, scope = "all" }
   };
 
   const highlight = () => {
-    [...el.children].forEach((option, i) => {
+    [...el.querySelectorAll("[role=option]")].forEach((option, i) => {
       option.setAttribute("aria-selected", String(i === active));
       if (i === active) {
         input.setAttribute("aria-activedescendant", option.id);
@@ -125,7 +134,10 @@ export function suggestReferences(input, source, { allowSecrets, scope = "all" }
     if (!reference) return close();
     if (!el) redrawWhenFieldsChange(); // a field added meanwhile is offered without reloading the editor
     matches = suggestionsFor(candidatesFor(source.nodes(), { exceptId: source.exceptId, secrets: secretNames, allowSecrets, cardFields, kinds: typeOf, contracts: source.contracts, answers: source.answers, scope, agentInputs: source.agentInputs?.() ?? [] }), reference.query);
-    if (!matches.length) return close();
+    // a prompt takes no node result, variable or secret (agents/render.py): what is typed for one offers nothing, and the way in is told instead
+    const hint = scope === "prompt" ? (source.promptHint?.() ?? null) : null;
+    const foreign = hint && /^(\(|node:|var\.|secret:)/.test(reference.query);
+    if (!matches.length && !foreign) return close();
     if (!el) {
       el = document.createElement("div");
       el.className = "popover popover--reference popover--suggest";
@@ -162,6 +174,7 @@ export function suggestReferences(input, source, { allowSecrets, scope = "all" }
         option.append(name, detail);
         return option;
       }),
+      ...(hint ? [hintLine(hint)] : []),
     );
     status.textContent = tn("editor.reference_suggest.suggestions", matches.length);
     highlight();
@@ -187,6 +200,7 @@ export function suggestReferences(input, source, { allowSecrets, scope = "all" }
         return;
       }
       if (!el) return;
+      if (!matches.length && event.key !== "Escape") return; // only the hint is shown: every other key is the field's own
       const last = matches.length - 1;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         active = event.key === "ArrowDown" ? (active >= last ? 0 : active + 1) : active <= 0 ? last : active - 1;
