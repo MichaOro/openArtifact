@@ -294,6 +294,40 @@ def test_mapped_and_nat64_forms_are_judged_by_their_ipv4_address_even_when_priva
 
 
 @pytest.mark.parametrize(
+    "address",
+    [
+        "::7f00:1",  # IPv4-compatible 127.0.0.1 (deprecated): Python calls it global
+        "::127.0.0.1",
+        "::a00:1",  # IPv4-compatible 10.0.0.1
+        "::ffff:0:127.0.0.1",  # IPv4-translated 127.0.0.1
+        "::ffff:0:c0a8:101",  # IPv4-translated 192.168.1.1
+        "64:ff9b:1::a00:1",  # local NAT64 of 10.0.0.1
+        "fec0::1",  # site-local (deprecated): Python calls it global
+    ],
+)
+def test_the_forms_python_calls_global_are_refused_by_the_address_they_carry(address: str) -> None:
+    """SA-12: the review found these let through as public addresses."""
+    assert address_problem(ipaddress.ip_address(address), False) == "private network address"
+    assert (
+        address_problem(ipaddress.ip_address(address), True) is None
+    )  # the operator's switch still opens them
+
+
+@pytest.mark.parametrize(
+    "address",
+    ["168.63.129.16", "fd20:ce::254", "::ffff:0:a9fe:a9fe", "::a9fe:a9fe", "64:ff9b:1::a9fe:a9fe"],
+)
+def test_more_metadata_addresses_are_refused_whatever_the_switch(address: str) -> None:
+    """Azure's WireServer is a public address and GCP's IPv6 one is private: neither may be reached with the switch on."""
+    assert address_problem(ipaddress.ip_address(address), True) == "cloud metadata address"
+
+
+@pytest.mark.parametrize("address", ["::ffff:8.8.8.8", "64:ff9b::808:808", "2606:4700:4700::1111"])
+def test_a_public_address_in_an_embedding_form_stays_callable(address: str) -> None:
+    assert address_problem(ipaddress.ip_address(address), False) is None
+
+
+@pytest.mark.parametrize(
     "host", ["[::ffff:169.254.169.254]", "[64:ff9b::a9fe:a9fe]", "[::ffff:0.0.0.0]"]
 )
 async def test_a_mapped_metadata_or_unspecified_host_is_refused_end_to_end_with_private_allowed(
@@ -389,3 +423,32 @@ async def test_a_dropped_connection_fails_with_the_error_type() -> None:
         listener.close()
     assert (result.outcome, result.reason) == ("fail", "The request failed (RemoteProtocolError)")
     assert result.duration is not None and result.duration > 0
+
+
+@pytest.mark.parametrize("value", ["..", "."])
+async def test_a_value_of_the_run_cannot_climb_out_of_the_path_of_the_url(
+    server: int, value: str
+) -> None:
+    """N-05 for the HTTP node: a ${var...} that is '..' as a whole would make the client go one level up."""
+    from openartifact.engine.context import NodeIndex, RunContext, RunView
+
+    view = RunView(RunContext({"vars": {"part": value}}), NodeIndex())
+    before = len(_Handler.hits)
+    result = await run_http(
+        {"url": f"http://127.0.0.1:{server}/items/${{var.part}}", "method": "GET"},
+        response_limit_bytes=1024,
+        allow_private_networks=True,
+        view=view,
+    )
+    assert (result.outcome, result.reason) == (
+        "fail",
+        "A value put into the path of the URL may not be '.' or '..'",
+    )
+    assert len(_Handler.hits) == before
+
+
+def test_a_dot_segment_the_author_wrote_is_left_to_the_author() -> None:
+    from openartifact.engine.http_runner import dot_segments_added
+
+    assert dot_segments_added("http://h/a/../b/${var.x}", "http://h/a/../b/c") is False
+    assert dot_segments_added("http://h/a/${var.x}", "http://h/a/..") is True

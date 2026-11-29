@@ -35,7 +35,7 @@ def _host_only(host: str) -> str:
     host = host.strip().lower()
     if host.startswith("["):
         return host[: host.find("]") + 1]
-    return host.partition(":")[0]
+    return host.partition(":")[0].rstrip(".")  # "localhost." is the same name as "localhost"
 
 
 class HostCheck:
@@ -156,11 +156,13 @@ class CrossSiteGuard:
         return None
 
 
-class SecurityHeaders:
-    """Add the headers that keep a page inside its own origin (CSP, framing, sniffing, referrer)."""
+class HeaderPolicy:
+    """The headers that keep a page inside its own origin (CSP, framing, sniffing, referrer, HSTS), for one path and scheme.
 
-    def __init__(self, app: ASGIApp, settings: Settings) -> None:
-        self.app = app
+    One source for :class:`SecurityHeaders` and for the answer to an unhandled error, which Starlette sends from outside every
+    middleware (SA-08)."""
+
+    def __init__(self, settings: Settings) -> None:
         self.hsts = settings.cookie_secure == "true"
         scripts = "'self' 'unsafe-inline'" if settings.csp_script_unsafe_inline else "'self'"
         self.policy = (
@@ -176,24 +178,36 @@ class SecurityHeaders:
             "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         )
 
+    def headers(self, path: str, scheme: str | None) -> list[tuple[bytes, bytes]]:
+        policy = self.docs_policy if path == "/api/docs" else self.policy
+        found = [
+            (b"content-security-policy", policy.encode()),
+            (b"x-content-type-options", b"nosniff"),
+            (b"referrer-policy", b"same-origin"),
+            (b"x-frame-options", b"DENY"),
+        ]
+        if self.hsts or scheme == "https":
+            found.append((b"strict-transport-security", b"max-age=31536000"))
+        return found
+
+
+class SecurityHeaders:
+    """Add the headers of :class:`HeaderPolicy` to every answer that passes through the middlewares."""
+
+    def __init__(self, app: ASGIApp, settings: Settings) -> None:
+        self.app = app
+        self.policy = HeaderPolicy(settings)
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        policy = self.docs_policy if scope["path"] == "/api/docs" else self.policy
-        https = self.hsts or scope.get("scheme") == "https"
+        own = self.policy.headers(scope["path"], scope.get("scheme"))
 
         async def with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = [(k, v) for k, v in message.get("headers", [])]
-                headers += [
-                    (b"content-security-policy", policy.encode()),
-                    (b"x-content-type-options", b"nosniff"),
-                    (b"referrer-policy", b"same-origin"),
-                    (b"x-frame-options", b"DENY"),
-                ]
-                if https:
-                    headers.append((b"strict-transport-security", b"max-age=31536000"))
+                headers += own
                 # A page is built from the templates, the language and the dictionary of this very build: a browser must
                 # ask again instead of showing the page of the build before (static files do the same, web/static.py).
                 kinds = {k.lower(): v for k, v in headers}

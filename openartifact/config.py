@@ -16,6 +16,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 DEFAULT_SECRET_KEY = "change-me-in-production"
 MIN_TOKEN_LENGTH = 32
 MIN_SECRET_KEY_LENGTH = 32
+#: Distinct characters below which a token or secret key is reported as weak at start (``openssl rand -hex 32`` has 14 or more).
+MIN_DISTINCT_CHARACTERS = 8
+#: The host names open mode answers to when no ``allowed_hosts`` are set: a page of another site that rebinds its own name to
+#: this machine sends its own name as ``Host`` and is refused (DNS rebinding, SA-04).
+LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 
 
 class Settings(BaseSettings):
@@ -51,12 +56,16 @@ class Settings(BaseSettings):
     #: Signs the session cookie and, through a derived key, encrypts the stored credentials. At least 32
     #: characters as soon as a token is set (``python -c "import secrets; print(secrets.token_hex(32))"``).
     secret_key: str = DEFAULT_SECRET_KEY
+    #: Secret keys before the current one, comma separated, newest first (SA-07): stored credentials written with one of them stay
+    #: readable until ``openartifact rekey`` has written them again with ``secret_key``. Cookies and sessions use the current key.
+    secret_keys_previous: str = ""
     #: The one access token (at least 32 characters): the whole application asks for it, as a bearer
     #: header or through the sign-in page. Empty: the pages and the browser API are open, and the
     #: integration API (``/api/v1``) and the MCP server (``/mcp``) refuse everything (401).
     api_token: str = ""
     #: Host names the application answers to, comma separated (``example.com, *.example.org``); a
-    #: ``Host`` header outside the list is refused (protects against DNS rebinding). Empty: no check.
+    #: ``Host`` header outside the list is refused (protects against DNS rebinding). Empty: with a token every host is accepted
+    #: (the token protects); without a token (open mode) only ``localhost``, ``127.0.0.1`` and ``[::1]``.
     allowed_hosts: str = ""
     #: Whether the session cookie is ``Secure`` (and named ``__Host-oa_session``): ``auto`` follows the
     #: request scheme, ``true`` is right behind a TLS-terminating proxy.
@@ -80,6 +89,15 @@ class Settings(BaseSettings):
     #: The public address of this application (``https://oa.example.org``) when the redirect address
     #: cannot be taken from the request; empty: the request's own.
     public_url: str = ""
+    #: The longest a browser session lasts (days) and how long it may stay unused (minutes; 0: no idle limit). A session is
+    #: kept on the server (WP-05): a sign-out ends it, the operator can end any one (``/api/sessions``).
+    session_max_days: int = Field(default=30, ge=1, le=365)
+    session_idle_minutes: int = Field(default=7 * 24 * 60, ge=0, le=365 * 24 * 60)
+    #: How long a security event is kept (days, WP-06); the log line on stdout is the copy for a collector outside.
+    security_events_keep_days: int = Field(default=365, ge=1, le=3650)
+    #: SSO: match ``OPENARTIFACT_OIDC_ALLOWED_USERS`` against the subject (``sub``) only, not the user name. Some providers let a
+    #: person change their own ``preferred_username`` (SA-17); the subject is stable.
+    oidc_users_by_subject_only: bool = False
     #: How long the old token of an internal credential still works after a rotation (seconds); a rotation may
     #: name another time (0: it ends at once). ADR-051.
     credentials_rotation_grace_seconds: int = Field(default=3600, ge=0, le=30 * 24 * 3600)
@@ -118,7 +136,7 @@ class Settings(BaseSettings):
 
     # ── Code and HTTP nodes ─────────────────────────────────────────
     #: Whether Execute Command nodes (kind ``code``: shell or Python text) and the Execute Command Tool of agents run.
-    #: They run as a child of the application with the application's own rights (no sandbox), so the default is OFF
+    #: They run in a container per job through the runner (``code_runtime``, ADR-113); the default stays OFF
     #: (ADR-075): a node then fails with a message that names this switch. Switch on with ``OPENARTIFACT_CODE_NODES_ENABLED=true``.
     code_nodes_enabled: bool = False
     #: Execute Command nodes in *open mode* (no ``api_token``). Off by default: without a token everyone who reaches
@@ -150,6 +168,17 @@ class Settings(BaseSettings):
     code_file_size_limit_mb: int = Field(default=64, ge=1, le=10240)
     #: Open files of a Code node's process (``RLIMIT_NOFILE``).
     code_open_files_limit: int = Field(default=256, ge=16, le=65536)
+    #: Where Execute Command runs (ADR-113). ``sandbox``: every job in a container of its own, through the runner
+    #: (``OPENARTIFACT_CODE_RUNNER_SOCKET``); without a runner the node fails, it never falls back. ``unsandboxed``: as a child of
+    #: the application with its rights, for development and tests only (the start warns).
+    code_runtime: Literal["sandbox", "unsandboxed"] = "sandbox"
+    #: The runner's socket (the volume the application shares with the runner in compose).
+    code_runner_socket: Path = Path("/run/openartifact-runner/runner.sock")
+    #: Whether an Execute Command node may ask for network access at all; the runner must offer a network too
+    #: (``OPENARTIFACT_RUNNER_NETWORK``). Off: no job has a network interface.
+    code_network_allowed: bool = False
+    #: CPUs a job may use (a cgroup limit of its container; the sandbox only).
+    code_cpu_limit: float = Field(default=1.0, gt=0, le=64)
 
     # ── Logging ─────────────────────────────────────────────────────
     #: Python log level name, case-insensitive (``DEBUG``, ``INFO``, ``WARNING``, ``ERROR``, ``CRITICAL``).
@@ -164,6 +193,42 @@ class Settings(BaseSettings):
     def allowed_host_list(self) -> list[str]:
         """The ``allowed_hosts`` setting as a list of lower-case patterns."""
         return [h.strip().lower() for h in self.allowed_hosts.split(",") if h.strip()]
+
+    @property
+    def secret_key_ring(self) -> list[str]:
+        """The keys that open stored credentials: the current one first, then the previous ones."""
+        return [
+            self.secret_key,
+            *[k.strip() for k in self.secret_keys_previous.split(",") if k.strip()],
+        ]
+
+    @property
+    def effective_host_list(self) -> list[str]:
+        """The host names the Host check accepts: the configured list; without one, every host while a token protects the
+        application, and only the loopback names in open mode (SA-04: nothing but the token or the Host check stops a page that
+        rebinds its own name to this machine)."""
+        if self.allowed_host_list:
+            return self.allowed_host_list
+        return [] if self.api_token else list(LOOPBACK_HOSTS)
+
+    def security_warnings(self) -> list[str]:
+        """What is allowed but weak: said at start, never refused (a refusal would end running deployments)."""
+        warnings: list[str] = []
+        for name, value in (
+            ("OPENARTIFACT_API_TOKEN", self.api_token),
+            ("OPENARTIFACT_SECRET_KEY", self.secret_key if self.api_token else ""),
+        ):
+            if value and len(set(value)) < MIN_DISTINCT_CHARACTERS:
+                warnings.append(
+                    f"{name} has fewer than {MIN_DISTINCT_CHARACTERS} different characters: make a random one "
+                    "(openssl rand -hex 32)"
+                )
+        if self.api_token and not self.allowed_host_list:
+            warnings.append(
+                "OPENARTIFACT_ALLOWED_HOSTS is empty: every Host header is accepted; name the host names the application "
+                "is reached by"
+            )
+        return warnings
 
     @property
     def oidc_enabled(self) -> bool:

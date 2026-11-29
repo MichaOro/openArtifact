@@ -15,14 +15,11 @@ the application's environment. What it does and does not cover is documented the
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import logging
 import secrets
 import sys
-import time
 from contextvars import ContextVar
-from typing import Annotated
+from typing import Annotated, Any, Literal
 from urllib.parse import quote
 
 from fastapi import Depends, HTTPException, Request, status
@@ -38,7 +35,6 @@ logger = logging.getLogger(__name__)
 BEARER = "bearer "
 COOKIE = "oa_session"
 SECURE_COOKIE = "__Host-oa_session"  # only a Secure cookie may carry the prefix (and needs Path=/)
-COOKIE_MAX_AGE = 30 * 24 * 3600
 OPEN_PATHS = ("/health", "/login", "/logout", "/login/sso", "/login/sso/callback")
 OPEN_PREFIXES = ("/static/",)
 CHALLENGE = {"WWW-Authenticate": "Bearer"}
@@ -81,6 +77,52 @@ principal: ContextVar[str | None] = ContextVar("principal", default=None)
 #: The principal of the environment (administrative) token: the only one that may name an author itself.
 ADMIN = "\0admin"
 
+Access = Literal["admin", "session", "managed", "open"]
+#: How the current request got in (SA-02): ``admin`` the environment token, ``session`` a signed-in browser (the token's sign-in
+#: or SSO), ``managed`` a managed token (ADR-051), ``open`` no token is configured. Set by the gates only; ``None`` means no gate
+#: ran, which :func:`require_operator` refuses whenever a token is configured.
+access: ContextVar[Access | None] = ContextVar("access", default=None)
+#: The SSO subject of a signed-in browser, when the session knows it (WP-05); the actor of what it does.
+session_identity: ContextVar[str | None] = ContextVar("session_identity", default=None)
+
+
+#: The id of the browser session of the current request (to keep it when the operator revokes all the others).
+current_session: ContextVar[str | None] = ContextVar("current_session", default=None)
+
+
+async def browser_session(app: object, value: str | None) -> Any:
+    """The server-side session (``sessions.SessionService``) of a cookie value, or ``None`` (WP-05)."""
+    service = getattr(getattr(app, "state", None), "sessions", None)
+    if service is None or not value:
+        return None
+    return await service.verify(value)
+
+
+def actor() -> str:
+    """Who makes the current request, as the audit trail names it: ``admin``, ``session`` (``session:<sso subject>``),
+    ``token:<name>`` or ``open``; ``unknown`` when no gate ran."""
+    kind = access.get()
+    if kind == "managed":
+        return f"token:{principal.get() or '?'}"
+    if kind == "session":
+        identity = session_identity.get()
+        return f"session:{identity}" if identity else "session"
+    return kind or "unknown"
+
+
+async def require_operator(request: Request) -> None:
+    """Dependency of the routes that manage access and configuration (credentials, secrets, providers, instance settings):
+    only the operator may use them, i.e. the environment token or a signed-in browser. A managed token is an integration's
+    credential: it may use the application, not hand out credentials or change where they go (SA-02, N-04). Open mode
+    (no token configured) has no operator to tell apart and stays open, as everything else is."""
+    if not request.app.state.settings.api_token:
+        return
+    if access.get() not in ("admin", "session"):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Only the operator (the environment token or a signed-in browser) may do this; a managed token may not",
+        )
+
 
 async def managed_token_name(app: object, header: str | None, scope: str) -> str | None:
     """The name of the managed token (ADR-051) the bearer header carries if it opens ``scope`` (``api`` or ``mcp``).
@@ -116,41 +158,9 @@ def cookie_name(secure: bool) -> str:
     return SECURE_COOKIE if secure else COOKIE
 
 
-def _signature(settings: Settings, issued_at: int) -> str:
-    key = settings.secret_key.encode()
-    message = f"session:{issued_at}:{settings.api_token}".encode()
-    return hmac.new(key, message, hashlib.sha256).hexdigest()
-
-
-def session_value(settings: Settings, issued_at: int | None = None) -> str:
-    """The cookie value of a signed-in browser: ``<issued at>.<signature>``, never the token itself.
-
-    The signature covers the time and is derived from the token and the secret key, so rotating
-    either one ends every session; the server also refuses a value older than ``COOKIE_MAX_AGE``.
-    """
-    issued = int(time.time()) if issued_at is None else issued_at
-    return f"{issued}.{_signature(settings, issued)}"
-
-
-def session_valid(settings: Settings, value: str | None) -> bool:
-    """Whether a cookie value was signed by this server, with this token, and has not expired."""
-    stamp, _, signature = (value or "").partition(".")
-    if not stamp.isdigit() or not signature:
-        return False
-    issued = int(stamp)
-    age = time.time() - issued
-    if age > COOKIE_MAX_AGE or age < -60:
-        return False
-    return secrets.compare_digest(
-        signature.encode("latin-1", "replace"), _signature(settings, issued).encode()
-    )
-
-
-def is_authorized(settings: Settings, header: str | None, cookie: str | None) -> bool:
-    """Whether a request carries the token (bearer header) or a valid session cookie."""
-    if token_error(settings.api_token, header) is None:
-        return True
-    return bool(settings.api_token) and session_valid(settings, cookie)
+def is_token(settings: Settings, header: str | None) -> bool:
+    """Whether a request carries the environment token as its bearer header."""
+    return token_error(settings.api_token, header) is None
 
 
 def safe_next(target: str | None) -> str:
@@ -179,6 +189,7 @@ async def require_api_token(
     if message is not None and managed is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, message, headers=CHALLENGE)
     principal.set(who(settings, header, managed))
+    access.set("managed" if message is not None else "admin")
 
 
 class AccessGate:
@@ -194,6 +205,7 @@ class AccessGate:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] not in ("http", "websocket") or not self.settings.api_token:
+            access.set("open" if not self.settings.api_token else None)
             await self.app(scope, receive, send)
             return
         path = scope["path"]
@@ -211,11 +223,28 @@ class AccessGate:
         managed = await managed_token_name(
             scope.get("app"), header, "mcp" if path.startswith("/mcp") else "api"
         )
-        if is_authorized(self.settings, header, cookies.get(name)) or managed is not None:
+        browser = None
+        if not is_token(self.settings, header) and managed is None and cookies.get(name):
+            browser = await browser_session(scope.get("app"), cookies.get(name))
+        if is_token(self.settings, header) or managed is not None or browser is not None:
             # only a bearer header makes a principal: a session cookie is the browser
             principal.set(who(self.settings, header, managed))
+            if is_token(self.settings, header):
+                access.set("admin")
+            elif managed is not None:
+                access.set("managed")
+            else:
+                access.set("session")
+                session_identity.set(browser.subject if browser and browser.subject else None)
+                current_session.set(browser.id if browser else None)
             await self.app(scope, receive, send)
             return
+        if header:  # a wrong token, not a visitor who has not signed in yet (WP-06)
+            log = getattr(getattr(scope.get("app"), "state", None), "security_log", None)
+            if log is not None:
+                await log.record(
+                    "auth.refused", "refused", path[:255], {"scheme": "bearer"}, who="anonymous"
+                )
         if (
             scope["type"] == "http"
             and scope["method"] == "GET"
@@ -255,6 +284,7 @@ class TokenProtected:
                 await unauthorized(message)(scope, receive, send)
                 return
             principal.set(who(self.settings, text, managed))
+            access.set("managed" if message is not None else "admin")
         await self.app(scope, receive, send)
 
 

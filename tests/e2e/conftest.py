@@ -46,6 +46,8 @@ def _serve(data_dir: Path, **settings: str) -> Iterator[str]:
         "OPENARTIFACT_PORT": str(port),
         "OPENARTIFACT_CODE_NODES_ENABLED": "true",  # off by default (ADR-075); the test servers run Execute Command nodes
         "OPENARTIFACT_CODE_NODES_WITHOUT_TOKEN": "true",  # the open-mode test servers run Execute Command nodes
+        # the browser tests test the pages, not the isolation: the code runs as a child (the sandbox's tests: tests/sandbox)
+        "OPENARTIFACT_CODE_RUNTIME": "unsandboxed",
         **{f"OPENARTIFACT_{k.upper()}": v for k, v in settings.items()},
     }
     subprocess.run(

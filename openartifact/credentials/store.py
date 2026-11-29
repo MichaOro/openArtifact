@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, select
 
 from openartifact.config import DEFAULT_SECRET_KEY, Settings
-from openartifact.credentials.crypto import SecretUnreadableError, decrypt, encrypt
+from openartifact.credentials.crypto import SecretUnreadableError, decrypt_any, encrypt
 from openartifact.credentials.refs import REFERENCE, is_name, parse_name_lines
 from openartifact.database import SessionOpener
 from openartifact.exceptions import ArtifactError
@@ -33,6 +33,7 @@ from openartifact.models import (
     Secret,
 )
 from openartifact.schemas_common import UtcDateTime
+from openartifact.security import actor
 
 MAX_VALUE_BYTES = 8 * 1024
 NOT_CONFIGURED = "Set OPENARTIFACT_API_TOKEN and OPENARTIFACT_SECRET_KEY first"
@@ -154,6 +155,7 @@ class SecretStore:
                         name=name,
                         action="deleted",
                         detail="through the secrets API",
+                        actor=actor()[:160],
                     )
                 )
                 await session.execute(
@@ -193,7 +195,7 @@ class SecretStore:
             if name in off:
                 raise SecretResolveError(f"Secret {name} is switched off")
             try:
-                values[name] = decrypt(self._settings.secret_key, name, rows[name])
+                values[name] = decrypt_any(self._settings.secret_key_ring, name, rows[name])[0]
             except SecretUnreadableError as error:
                 raise SecretResolveError(
                     f"Secret {name} cannot be read: the secret key changed"
@@ -209,7 +211,7 @@ class SecretStore:
         values: dict[str, str] = {}
         for row in rows:
             try:
-                value = decrypt(self._settings.secret_key, row.name, row.value)
+                value = decrypt_any(self._settings.secret_key_ring, row.name, row.value)[0]
             except SecretUnreadableError:
                 continue
             if len(value) >= min_length:

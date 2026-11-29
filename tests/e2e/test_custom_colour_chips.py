@@ -54,8 +54,17 @@ def test_a_label_can_have_a_custom_colour_and_its_chip_wears_it(board: Board) ->
     # the boxes are read once the row and the window are on the page again (a box of an element not drawn yet is None)
     expect(row).to_be_visible()
     expect(dialog).to_be_visible()
-    box, panel = row.bounding_box(), dialog.bounding_box()
-    assert box and panel and box["x"] + box["width"] <= panel["x"] + panel["width"]
+
+    def fits() -> bool | None:
+        """Whether the row ends inside the window; None while either is being drawn again (its box is None then)."""
+        box, panel = row.bounding_box(), dialog.bounding_box()
+        if not box or not panel:
+            return None
+        return box["x"] + box["width"] <= panel["x"] + panel["width"]
+
+    # the list may be drawn again between two reads (the CI saw a None box after both were visible): read until the row is
+    # there and fits; a row that stays wider than the window fails here with "got False"
+    eventually(fits, True, page=board.page)
     board.page.keyboard.press("Escape")
     expect(dialog).not_to_be_visible()
     chip = board.card("Carrier").locator(".task-card__tags .card-tag")

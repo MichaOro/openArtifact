@@ -167,6 +167,10 @@ def test_a_new_node_has_the_defaults_and_stores_what_was_set(client: TestClient)
             "language": "sh",
             "code": "",
             "secrets": "",
+            # what the job may ask the sandbox for (ADR-113): no network, no workspace unless set
+            "network": False,
+            "workspace": "",
+            "workspace_access": "read",
             "sets_variables": "",
             "timeout_seconds": 30,
             "output_limit_bytes": None,  # optional settings of the manifest (ADR-075, ADR-073): not set means the default
@@ -191,6 +195,9 @@ def test_config_is_merged_per_key_and_null_resets_a_key(client: TestClient) -> N
         "language": "python",
         "code": "echo 1",
         "secrets": "",
+        "network": False,
+        "workspace": "",
+        "workspace_access": "read",
         "sets_variables": "",
         "timeout_seconds": 5,
         "output_limit_bytes": None,

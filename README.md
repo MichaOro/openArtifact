@@ -112,9 +112,10 @@ Frontend: Jinja2 templates, CSS design tokens and vanilla JavaScript, no build s
 
 - Pre-release, version `0.1.x`. The application's own data stays in SQLite; PostgreSQL comes only as a data source
   (the Postgres node and tool), not as the application database.
-- **No sandbox for Execute Command nodes.** Code runs as the application's user, with resource limits, without network or file system
-  isolation. The application is hardened against Code reading its parent's environment (API token and secret key), but anyone who
-  may edit a pipeline can run code in the container. Give edit access only to people you trust.
+- **Execute Command nodes run in a container per job** (the compose service `runner`,
+  [ADR-113](docs/architecture/adr/113-execution-runtime-with-a-container-per-job.md)): no application data, no network unless granted,
+  their own user and limits, ended with the job. Without the runner they do not run. Anyone who may edit a pipeline can still run code
+  in a job and use stored secrets in nodes: give edit access only to people you trust.
   See [SECURITY.md](SECURITY.md) and [Security for operators](docs/guides/security.md).
 - A token is required for Execute Command nodes and credentials; without one the instance is open to everyone who reaches the port.
 - Single process, single database file: do not run several instances against one database. The in-process event bus and

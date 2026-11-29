@@ -257,6 +257,7 @@ async def open_mcp(
     allow_private: bool,
     headers: Mapping[str, str] | None = None,
     read_only: bool = False,
+    strict: bool = False,
 ) -> AsyncIterator[McpServer]:
     """Connect to the server of an MCP Client Tool node and list its tools; :class:`McpToolError` if that fails.
 
@@ -276,7 +277,7 @@ async def open_mcp(
     )
     transport = GuardedTransport(allow_private)
     try:
-        async with _connected(url, sent, timeout, transport, config, read_only) as server:
+        async with _connected(url, sent, timeout, transport, config, read_only, strict) as server:
             yield server
     except BaseExceptionGroup as group:
         # the SDK's task groups wrap what happens inside them; hand on the error itself
@@ -302,6 +303,7 @@ async def _connected(
     transport: GuardedTransport,
     config: Mapping[str, Any],
     read_only: bool = False,
+    strict: bool = False,
 ) -> AsyncIterator[McpServer]:
     async with AsyncExitStack() as stack:
         try:
@@ -327,8 +329,12 @@ async def _connected(
             raise _failure(error, transport.last_status) from None
         every = {t.name for t in listed}
         if read_only:
+            # strict: only a tool the server marks as read only; else every tool it does not mark as changing something
             listed = [
-                t for t in listed if getattr(t.annotations, "read_only_hint", None) is not False
+                t
+                for t in listed
+                if (hint := getattr(t.annotations, "read_only_hint", None)) is True
+                or (not strict and hint is not False)
             ]
         offered = _included([t.name for t in listed], config)
         tools = [

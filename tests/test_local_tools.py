@@ -98,6 +98,29 @@ async def test_a_missing_parameter_and_a_refused_status_are_errors_for_the_model
     assert newline == "Error: The header 'X-Lang' has a control character"
 
 
+@pytest.mark.parametrize("value", ["..", ".", "%2e%2e"])
+async def test_a_parameter_cannot_climb_out_of_the_path_the_author_wrote(
+    server: int, value: str
+) -> None:
+    """N-05: the HTTP client resolves a '..' segment, so '/weather/..' would be a request to '/' with the tool's token."""
+    tool = build_http_tool(_http(server), _context())
+    before = len(_Handler.hits)
+    answer = await tool.run({"city": value, "lang": "de"})
+    if value == "%2e%2e":  # percent-encoded again: a segment of its own name, no dot segment
+        assert answer == "HTTP 200\nhello"
+        assert _Handler.hits[-1][1].startswith("/weather/%252e%252e?")
+        return
+    assert answer == "Error: a parameter in the path of the URL may not be '.' or '..'"
+    assert len(_Handler.hits) == before  # nothing was sent
+
+
+async def test_dots_inside_a_value_or_in_the_query_stay_allowed(server: int) -> None:
+    tool = build_http_tool(_http(server), _context())
+    assert (
+        await tool.run({"city": "a..b", "lang": ".."}) == "HTTP 200\nhello"
+    )  # lang is a header, a..b no segment
+
+
 async def test_the_http_tool_keeps_the_ssrf_rules(server: int) -> None:
     private = build_http_tool(_http(server), _context(private=False))
     assert (
@@ -212,3 +235,12 @@ async def test_a_body_that_is_not_json_gets_the_value_as_it_is(server: int) -> N
     )
     await tool.run({"city": "x", "lang": "de", "text": 'a "b"'})
     assert _Handler.hits[-1][3] == b'say=a "b"'
+
+
+def test_the_code_tool_has_no_default_limits_to_fall_back_on() -> None:
+    """A Limits() of its own would run the code switched on and unsandboxed (the independent review): it is refused."""
+    from openartifact.agents.tools import ToolContext as Context
+
+    frozen = {"node_id": "c1", "kind": "code_tool", "tool_name": "x", "config": {"code": "echo hi"}}
+    with pytest.raises(ValueError, match="needs the limits of the run"):
+        build_code_tool(frozen, Context({}, False, limits=None))

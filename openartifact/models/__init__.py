@@ -49,6 +49,7 @@ from openartifact.models.enums import (
 from openartifact.models.graphs import Graph, GraphEdge, GraphNode, GraphVersion
 from openartifact.models.guards import GuardAttachment, GuardDefinition, GuardVersion
 from openartifact.models.runs import Execution, PipelineRun, RunNodeResult, RunStage
+from openartifact.models.security import BrowserSession, SecurityEvent
 from openartifact.models.settings import AppSetting
 
 __all__ = [
@@ -56,6 +57,7 @@ __all__ = [
     "AgentVersion",
     "AppSetting",
     "ArtifactField",
+    "BrowserSession",
     "CardLabel",
     "CardState",
     "CreateRequest",
@@ -85,6 +87,7 @@ __all__ = [
     "RunStage",
     "RunStatus",
     "Secret",
+    "SecurityEvent",
     "StageStatus",
     "StartedBy",
     "Task",

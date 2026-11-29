@@ -46,8 +46,8 @@ settings:
   type: code
   default: ''
   max_length: 20000
-  help: "The model's arguments are 'input' in context.json; what the code prints is the answer. Not a sandbox: it runs as the
-    application's user."
+  help: "The model's arguments are 'input' in context.json; what the code prints is the answer. It runs in a container of its
+    own, like an Execute Command node (ADR-113)."
   stored_in: config
 - key: secrets
   label: Secrets
@@ -59,6 +59,37 @@ settings:
   stored_in: config
   check: secret_names
 - use: parameters
+- key: network
+  label: Network access
+  type: switch
+  default: false
+  level: advanced
+  help: 'Off: the code has no network interface at all. On: it joins the network the operator gives jobs; the instance must allow
+    it (OPENARTIFACT_CODE_NETWORK_ALLOWED), else the node fails.'
+  stored_in: config
+- key: workspace
+  label: Workspace
+  type: text
+  default: ''
+  max_length: 32
+  placeholder: repo
+  level: advanced
+  help: 'Optional: the name of a directory the operator gave the runner (OPENARTIFACT_RUNNER_WORKSPACES); it is /workspace in
+    the job. A name, never a path.'
+  stored_in: config
+- key: workspace_access
+  label: Workspace access
+  type: select
+  default: read
+  options:
+  - read
+  - write
+  option_labels:
+    read: Read only
+    write: Read and write
+  level: advanced
+  help: Write is refused when the operator gave the workspace read only.
+  stored_in: config
 - key: timeout_seconds
   label: Timeout (seconds)
   type: integer

@@ -189,10 +189,17 @@ def test_the_explanation_of_a_field_is_a_tooltip_after_its_label(
     expect(tooltip).to_contain_text(
         "Stored in plain text, so no passwords."
     )  # warnings are help too
-    box, tip_box = tooltip.bounding_box(), tip.bounding_box()
-    assert (
-        box and tip_box and box["y"] >= tip_box["y"]
-    )  # below the (i), inside the dialog (not hidden behind it)
+
+    def below() -> bool | None:
+        """Whether the tooltip stands below the (i); None while either is placed or drawn (its box is None then)."""
+        box, tip_box = tooltip.bounding_box(), tip.bounding_box()
+        if not box or not tip_box:
+            return None
+        return box["y"] >= tip_box["y"]
+
+    # below the (i), inside the dialog (not hidden behind it); read once both boxes are there (the CI saw a None box after
+    # the tooltip was visible); a tooltip placed above stays False and fails here
+    eventually(below, True, page=page)
     page.mouse.move(5, 5)
     expect(tooltip).to_be_hidden()  # leaving closes it
     tip.focus()  # so does keyboard focus open it

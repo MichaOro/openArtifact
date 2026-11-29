@@ -10,10 +10,12 @@ do when you run it. The decisions are in [ADR-016](../architecture/adr/016-acces
 ## Summary
 
 OpenArtifact is a **single-tenant** application for one owner or one trusting team. There is one access
-token and no user accounts or roles: **whoever holds the token can do everything, including running code on
-the host as the application's user** (Execute Command nodes). The layers below keep out everyone who does not hold the
-token, keep a malicious web page or text from acting with the token holder's rights, and limit the damage of
-mistakes and untrusted *outputs*. They are not a sandbox for hostile *editors*.
+token and no user accounts or roles: **whoever holds the environment token or signs in can do everything**, including
+writing Execute Command nodes. A managed token (ADR-051) uses the application but may not manage credentials, secrets, LLM
+providers or the instance's settings. Execute Command runs every job in a container of its own
+([ADR-113](../architecture/adr/113-execution-runtime-with-a-container-per-job.md)): no application data, no network unless granted, its own user, ended with the job. The layers
+below keep out everyone who does not hold a token, keep a malicious web page or text from acting with the token holder's
+rights, and limit the damage of mistakes, untrusted *outputs* and code that turns hostile.
 
 ## Threat model
 
@@ -22,14 +24,16 @@ mistakes and untrusted *outputs*. They are not a sandbox for hostile *editors*.
 | A network attacker without the token | Can reach the port | The access gate refuses everything but `/health`, the sign-in page and static files; `/api/v1` and `/mcp` are closed without a token |
 | A web page open in the owner's browser | Can make the browser send requests, and rebind DNS | Cookie `SameSite=Strict`, cross-site guard, JSON-only writes, `Host` check |
 | Content of artifacts, outputs, HTTP responses | Hostile text | Rendered with `textContent` only, Content-Security-Policy, secrets masked in results |
-| A client that holds the token (script, agent) | Trusted with all rights | No further limit: it can edit actions and so run code. Give the token only to what you trust with the host |
+| A client that holds the token (script, agent) | Trusted as an editor | It can edit actions and run code, in the sandbox only. A managed token gets `403` on credentials, secrets, providers and instance settings. A token that may edit pipelines may use stored secrets in its nodes, and so send them where a node may go: give tokens only to what you would let edit your pipelines |
+| Code of an Execute Command node (a script that handles hostile input, a dependency it loads) | May turn hostile | A container per job (ADR-113): no `/data`, no database, no Docker socket, no network unless the operator and the node grant it, no other job, its own user, cgroup limits, removed at the end, timeout or stop |
 | A node's output read by an LLM agent | May contain instructions (prompt injection) | Marked as untrusted in the API and MCP descriptions; the application cannot prevent an agent from obeying it |
 | A stolen database file or backup | Can read it | Secrets are encrypted; the key is not in the database |
-| A vulnerable dependency or image | Public CVEs | Weekly `pip-audit`, Dependabot, slim non-root image |
+| A vulnerable dependency or image | Public CVEs | `pip-audit` on every pull request and weekly, Dependabot, actions pinned by SHA, hashed build backend, slim non-root image |
 
 Out of scope today: multiple users with different rights, TLS (the reverse proxy does it), rate limiting
-beyond a half-second delay for a wrong token, per-session revocation, an audit log, sandboxing of Code
-nodes. Several of these are listed in arc42 chapter 11.
+beyond a half-second delay for a wrong token (the proxy's job). Sessions are kept on the server and can be revoked one by one,
+security events are recorded ([incident response](operations.md#security-events-and-incident-response)), and Execute Command
+runs in a sandbox (section 5). The remaining risks are listed in arc42 chapter 11.
 
 ## The layers
 
@@ -48,10 +52,22 @@ nodes. Several of these are listed in arc42 chapter 11.
   and a nonce; the ID token must be signed with an asymmetric algorithm by the provider's published key and match
   issuer, audience and expiry. The provider's discovery document must keep its token, key and userinfo endpoints on
   the issuer's origin, so the client secret cannot be sent elsewhere. The API token keeps working for scripts and MCP.
-- The cookie holds `<issued-at>.<HMAC-SHA256>` signed with the secret key over the time and the token, never
-  the token itself; valid for 30 days; `HttpOnly`, `SameSite=Strict`, `Secure` (and named `__Host-oa_session`)
-  over HTTPS. Changing the token or the secret key ends every session. Logging out clears the cookie in that
-  browser only; there is no server-side revocation.
+- **Sessions are kept on the server** (security remediation WP-05, migration 0083). The cookie holds a random secret, never
+  the token; the database keeps only its SHA-256 with the session's kind (token or SSO), the SSO subject, user name, e-mail and
+  groups, the browser's User-Agent and its times. A session lets a browser in while it is not revoked, younger than
+  `OPENARTIFACT_SESSION_MAX_DAYS` (30) and used within `OPENARTIFACT_SESSION_IDLE_MINUTES` (7 days; 0: no idle limit). It is
+  bound to the token and the secret key: changing either ends every session. **Signing out ends the session on the server**, so
+  a copy of the cookie stops working too. An SSO session is checked against `OPENARTIFACT_OIDC_ALLOWED_*` at every request: a
+  person taken off the list is out at the next request (a lock at the provider is not seen: there is no refresh). The operator
+  lists the active sessions (`GET /api/sessions`) and ends one (`DELETE /api/sessions/{id}`) or all others
+  (`DELETE /api/sessions`). The cookie is `HttpOnly`, `SameSite=Strict`, `Secure` (and named `__Host-oa_session`) over HTTPS.
+  Every browser signs in once more after the upgrade to migration 0083.
+- **Who a request is** (`security.access`): the environment token (`admin`), a signed-in browser (`session`), a managed token
+  (`managed`) or nobody in open mode (`open`). Only `admin` and `session` manage credentials, secrets, LLM providers and the
+  instance's limits, retention and storage; a managed token gets `403` there ([Credentials](credentials.md)).
+- SSO matches `OPENARTIFACT_OIDC_ALLOWED_USERS` against the user name and the subject. With providers where people can
+  change their own user name, set `OPENARTIFACT_OIDC_USERS_BY_SUBJECT_ONLY=true` and list subjects (`sub`), or list verified
+  e-mail addresses or groups instead (SA-17).
 - **Without a token the application is open** (pages and browser API); `/api/v1` and `/mcp` still refuse
   everything. Open mode is for a local, single-user try-out on a loopback address. In open mode **Execute Command nodes are
   refused** (unless `OPENARTIFACT_CODE_NODES_WITHOUT_TOKEN=true`, a switch for local development) and
@@ -119,8 +135,9 @@ model run a statement *you* wrote with the values *it* chooses: offer it only fo
 **What an Agent node sends.** Everything a node maps into an agent's input goes to the provider and is stored in
 the step ("Request"). The provider's key is masked in results and logs and is never in a snapshot; other sensitive
 text (a value in a variable, a card parameter, an earlier node's output) is **not** recognised. Secrets cannot be
-mapped into an input. An answer is text from outside, like every node output. There is no budget: a node sends up
-to five requests. See [Agents and LLM providers](agents.md).
+mapped into an input. An answer is text from outside, like every node output. A node's requests are bounded by its *Max rounds*
+(`max_iterations`, default 100, at most 500) and its total time limit (default 900 s, at most 1800 s); an optional token
+budget ends it earlier. There is no cost budget for the whole instance. See [Agents and LLM providers](agents.md).
 
 ### 4. Credential store
 
@@ -153,38 +170,43 @@ references or the URL: in a URL they are percent-encoded and never allowed in th
 never logged (only ids and sizes). A node that is allowed to read a secret can still leak it into a variable on
 purpose, like anywhere else. `${secret:NAME}` is refused in the conditions of If and Switch nodes: a branch could reveal a secret bit by bit; the context is their only source. `context.json` is a temporary file in the node's own temporary directory.
 
-### 5. Execute Command node hardening, and its honest limits
+### 5. Execute Command: a container per job, and its honest limits
 
-An Execute Command node runs arbitrary shell or Python text from an action definition. What the application does:
+An Execute Command node (and the Execute Command Tool of an agent) runs arbitrary shell or Python text from an action
+definition. With the default runtime (`OPENARTIFACT_CODE_RUNTIME=sandbox`, [ADR-113](../architecture/adr/113-execution-runtime-with-a-container-per-job.md)) every job runs in a
+container of its own, started by the compose service `runner` ([deploy/README.md](../../deploy/README.md#the-runner-execute-command-adr-113)):
 
-- The process starts with a **clean environment**: `PATH`, `LANG`, `HOME` (a private temporary directory) and
-  the secrets the node lists; no application setting, so not the token and not the secret key.
-- Resource limits set before it starts (a node fails if a limit cannot be applied): CPU time, address space
-  (512 MiB), processes, file size, open files, no core files. A wall-clock timeout (default 30 s, at most
-  600 s) ends the whole process group. Output is capped.
-- The application marks itself non-dumpable (`PR_SET_DUMPABLE=0`), so code running as the same user cannot read
-  the application's environment through `/proc/<pid>/environ`. This is hardening against one way of reading
-  the parent's secrets, not a boundary.
-- The code runs in a private directory that is deleted afterwards; leftovers of a hard-killed application
-  are cleaned up at the next start.
-- The node is **off by default** (ADR-075): `OPENARTIFACT_CODE_NODES_ENABLED=true` switches it on; without it a node fails with a message that
-  names the switch. It is called *Execute Command* because that is what it is (n8n's node of that name is off by default since n8n 2.0
-  for the same reason); a real *Code* node with a sandbox is the later answer (card #133).
+- **No application data:** no `/data` volume, no database, no Docker socket, no runner socket; `/data` of the image is empty
+  and closed (`0700`).
+- **No network** unless the operator allows it (`OPENARTIFACT_CODE_NETWORK_ALLOWED`) *and* offers a Docker network to jobs
+  (`OPENARTIFACT_RUNNER_NETWORK`) *and* the node asks for it (*Network access*); never the application's network.
+- **Its own user** (a random uid from 200000 to 299999), its own PID, mount, IPC and UTS namespaces, a read-only root, no
+  capabilities, `no-new-privileges`, an init as PID 1; it cannot see or signal the application or another job.
+- **Its own private `/job`** (tmpfs) with the script and `context.json`; the environment holds only `PATH`, `LANG`, `HOME`
+  and the secrets the node lists. Secrets and context come on the container's stdin, never in its definition; Docker keeps no
+  log of the job.
+- **Limits per job** as cgroup limits (memory without swap, processes, CPUs) and ulimits (file size, open files, CPU time);
+  a wall-clock timeout (default 30 s, at most 600 s). Output is capped.
+- **Its lifetime is the node's:** the container is removed when the job ends, times out or its run is stopped, so no process
+  survives it (also not one started with `setsid`); a runner that starts removes what an earlier one left, and a sweep removes
+  any job container past its deadline.
+- **Workspaces** (host directories under `/workspace`) exist only as the operator names them in the runner
+  (`OPENARTIFACT_RUNNER_WORKSPACES`), read only or read-write; a node names one, never a path.
+- Without a reachable runner the node fails; it never falls back to running the code in the application.
+- The node is **off by default** (ADR-075): `OPENARTIFACT_CODE_NODES_ENABLED=true` switches it on.
 
-What it does **not** do, whatever the limits say:
+What it does **not** do:
 
-- It is **not a sandbox**. There is no network isolation (the code can reach every address the application
-  can, including internal services and cloud metadata that HTTP nodes refuse), no file system isolation (it
-  can read and write whatever the application's user can, including the SQLite database and the data volume)
-  and it runs as the application's user.
-- Memory and process limits are per process and per user, not a control group; a determined program can still
-  use the container's resources, and a fork bomb is bounded by the container's process limit, not only by the
-  node's.
-- It can read the secrets it was given and anything else the user can read, and send them anywhere.
-
-So: **whoever can edit an action definition can execute code as the application user.** That is why Code
-nodes need a token, why the token is as powerful as shell access to the container, and why the container
-hardening below matters.
+- The **runner** holds the Docker socket: whoever controls it controls the host. It has no network, no capabilities, a
+  read-only root and none of `deploy/.env`, and builds every container from constants; a request only names the job.
+- A job with **network access** reaches whatever the named Docker network reaches. A job with a **read-write workspace**
+  changes it for later jobs too.
+- A job can print or (with network) send the secrets it was given; masking only finds known forms of a value.
+- **Kernel exploits** against the container boundary are not covered (a gVisor runtime for job containers is a possible
+  later step).
+- `OPENARTIFACT_CODE_RUNTIME=unsandboxed` runs the code as a child of the application with its rights over the database,
+  the network and its processes (rlimits, a process group and `PR_SET_DUMPABLE=0` only): for development and tests, never on
+  a reachable instance. The start warns.
 
 ### 6. Container hardening
 

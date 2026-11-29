@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling==1.33.0"]  # with its hashes in build-requirements.txt (the image builds with them)
 build-backend = "hatchling.build"
 
 [project]

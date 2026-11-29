@@ -22,15 +22,13 @@ from openartifact.i18n.web import context_processor as language_context
 from openartifact.i18n.web import install as install_i18n
 from openartifact.i18n.web import language_for
 from openartifact.models import GraphKind
-from openartifact.oidc import CALLBACK_PATH, STATE_COOKIE, STATE_MAX_AGE, Oidc, SsoError
+from openartifact.oidc import CALLBACK_PATH, STATE_COOKIE, STATE_MAX_AGE, Identity, Oidc, SsoError
 from openartifact.security import (
     COOKIE,
-    COOKIE_MAX_AGE,
     SECURE_COOKIE,
     cookie_name,
     cookie_secure,
     safe_next,
-    session_value,
     token_matches,
 )
 from openartifact.version import __version__ as APP_VERSION  # noqa: N812
@@ -294,34 +292,42 @@ async def login(request: Request) -> Response:
     form = parse_qs(body.decode(errors="replace"))
     target = safe_next((form.get("next") or ["/"])[0])
     if not token_matches(settings.api_token, (form.get("token") or [""])[0].strip().encode()):
+        await _audit(request, "login.token", "refused", "a wrong token")
         await asyncio.sleep(0.5)  # a wrong token costs time
         return _signin_page(request, target, t("login.wrong_token", language_for(request)))
-    response = RedirectResponse(target, status_code=303)
-    secure = cookie_secure(settings, request.url.scheme)
-    response.set_cookie(
-        cookie_name(secure),
-        session_value(settings),
-        max_age=COOKIE_MAX_AGE,
-        httponly=True,
-        samesite="strict",
-        secure=secure,
-        path="/",
-    )
+    response = await _session_response(request, target, "token")
+    await _audit(request, "login.token", "ok", who="session")
     return response
 
 
 # ── single sign-on (ADR-043; only when an OpenID Connect provider is configured) ─────────────
 
 
-def _session_response(request: Request, target: str) -> RedirectResponse:
-    """The redirect that ends a sign-in: the same session cookie the token's sign-in sets."""
+async def _audit(
+    request: Request, action: str, outcome: str, reason: str = "", *, who: str | None = None
+) -> None:
+    """A security event of a sign-in or sign-out (WP-06), with the address the request came from (as uvicorn trusts it)."""
+    log = getattr(request.app.state, "security_log", None)
+    if log is not None:
+        client = request.client.host if request.client else ""
+        await log.record(
+            action, outcome, "", {"client": client, "reason": reason}, who=who or "anonymous"
+        )
+
+
+async def _session_response(
+    request: Request, target: str, kind: str, identity: Identity | None = None
+) -> RedirectResponse:
+    """The redirect that ends a sign-in: a new server-side session (WP-05) and its secret as the cookie."""
     settings = request.app.state.settings
+    sessions = request.app.state.sessions
+    value, _ = await sessions.create(kind, identity, agent=request.headers.get("user-agent", ""))
     response = RedirectResponse(target, status_code=303)
     secure = cookie_secure(settings, request.url.scheme)
     response.set_cookie(
         cookie_name(secure),
-        session_value(settings),
-        max_age=COOKIE_MAX_AGE,
+        value,
+        max_age=sessions.max_age_seconds,
         httponly=True,
         samesite="strict",
         secure=secure,
@@ -376,22 +382,32 @@ async def sso_callback(request: Request) -> Response:
 
     if failed:  # the provider's own words are never shown: only its error code, when it is plain
         code = failed if re.fullmatch(r"[a-z_]{1,40}", failed) else "error"
+        await _audit(request, "login.sso", "refused", f"the provider refused: {code}")
         return refuse(401, t("login.provider_refused", language_for(request), code=code))
     try:
         who, target = await oidc.finish(cookie, query.get("state"), query.get("code"))
     except SsoError as error:
+        await _audit(request, "login.sso", "failed", error.message)
         return refuse(error.status, error.message)
     if not oidc.allowed(who):
         logger.warning("SSO: %s is not on the list of who may sign in", who.subject)
+        await _audit(request, "login.sso", "refused", "not on the list", who=f"sso:{who.subject}")
         return refuse(403, "This account is not allowed to sign in here.")
-    response = _session_response(request, safe_next(target))
+    await _audit(request, "login.sso", "ok", who=f"session:{who.subject}")
+    response = await _session_response(request, safe_next(target), "sso", who)
     response.delete_cookie(STATE_COOKIE, path="/")
     return response
 
 
 @router.post("/logout", response_model=None, include_in_schema=False)
-async def logout() -> Response:
-    """Sign out: forget the session cookie."""
+async def logout(request: Request) -> Response:
+    """Sign out: the session ends on the server (a copy of the cookie stops working), then the browser forgets it."""
+    sessions = getattr(request.app.state, "sessions", None)
+    if sessions is not None:
+        for name in (COOKIE, SECURE_COOKIE):
+            ended = await sessions.revoke_value(request.cookies.get(name))
+            if ended is not None:
+                await _audit(request, "logout", "ok", who="session")
     response = RedirectResponse("/login", status_code=303)
     response.delete_cookie(COOKIE)
     response.delete_cookie(SECURE_COOKIE, secure=True)

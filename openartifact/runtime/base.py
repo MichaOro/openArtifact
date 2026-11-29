@@ -1,0 +1,30 @@
+"""The runtime interface (ADR-113): one job in, one outcome out, whatever runs it."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from openartifact.runtime.policy import ExecutionPolicy
+from openartifact.runtime.protocol import JobOutcome
+
+
+@dataclass(frozen=True)
+class Job:
+    """One run of code: what the policy allows, the code, the run context and the values of the secrets the policy names."""
+
+    policy: ExecutionPolicy
+    code: str
+    context_json: str | None = None
+    #: The values of the job's secrets by name (the environment variables of the code); resolved by the application.
+    env: Mapping[str, str] = field(default_factory=dict)
+    node_id: str = ""
+
+
+class ExecutionRuntime(Protocol):
+    """Where a job runs. ``run`` returns how it ended and never raises for anything the code did."""
+
+    name: str
+
+    async def run(self, job: Job) -> JobOutcome: ...

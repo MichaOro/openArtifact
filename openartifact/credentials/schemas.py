@@ -67,6 +67,8 @@ class CredentialEventRead(BaseModel):
 
     action: str
     detail: str
+    #: Who made it (``admin``, ``session``, ``session:<sso subject>``, ``token:<name>``, ``open``); empty for entries before it was kept.
+    actor: str = ""
     at: UtcDateTime
 
 

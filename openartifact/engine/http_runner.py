@@ -35,7 +35,25 @@ MAX_ADDRESSES = 4
 #: Addresses that hand out the credentials of a cloud host; never reachable, whatever the settings.
 METADATA_ADDRESSES = frozenset(
     ipaddress.ip_address(a)
-    for a in ("169.254.169.254", "169.254.170.2", "100.100.100.200", "fd00:ec2::254")
+    for a in (
+        "169.254.169.254",  # AWS, GCP, Azure, OpenStack, ...
+        "169.254.170.2",  # AWS ECS task credentials
+        "100.100.100.200",  # Alibaba Cloud
+        "168.63.129.16",  # Azure WireServer (a public address that hands out the VM's configuration)
+        "fd00:ec2::254",  # AWS IPv6
+        "fd20:ce::254",  # GCP IPv6
+    )
+)
+#: IPv6 forms that carry an IPv4 address in their last 32 bits: judged by that address (SA-12). Mapped (``::ffff:a.b.c.d``) is
+#: read by ``ipv4_mapped``; these are the others, deprecated or for translation, that the ``ipaddress`` module calls global.
+_EMBEDDED_IPV4 = tuple(
+    ipaddress.ip_network(n)
+    for n in (
+        "64:ff9b::/96",  # NAT64 (RFC 6052)
+        "64:ff9b:1::/48",  # local NAT64 (RFC 8215)
+        "::ffff:0:0:0/96",  # IPv4-translated (RFC 2765)
+        "::/96",  # IPv4-compatible (deprecated, RFC 4291)
+    )
 )
 _TOKEN = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
 
@@ -48,15 +66,21 @@ class AddressRefusedError(Exception):
 
 def address_problem(address: IPAddress, allow_private: bool) -> str | None:
     """Why ``address`` may not be called (``None``: it may)."""
-    if isinstance(address, ipaddress.IPv6Address):
-        # ::ffff:10.0.0.1 and the NAT64 form carry an IPv4 address: judge that one
-        mapped = address.ipv4_mapped
-        if mapped is not None:
-            address = mapped
-        elif address in ipaddress.ip_network("64:ff9b::/96"):
-            address = ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
     if address in METADATA_ADDRESSES:
         return "cloud metadata address"
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.is_unspecified:
+            return "unspecified or multicast address"
+        # ::ffff:10.0.0.1, the NAT64 forms and the deprecated ones carry an IPv4 address: judge that one
+        embedded = address.ipv4_mapped
+        if embedded is None and any(address in network for network in _EMBEDDED_IPV4):
+            embedded = ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
+        if embedded is not None:
+            return address_problem(embedded, allow_private)
+        if (
+            address.is_site_local and not allow_private
+        ):  # fec0::/10, deprecated but still routed by some networks
+            return "private network address"
     if address.is_unspecified or address.is_multicast:
         return "unspecified or multicast address"
     if not allow_private and not address.is_global:
@@ -93,6 +117,22 @@ async def vetted_addresses(host: str, port: int, allow_private: bool) -> list[IP
         if problem:
             raise AddressRefusedError(f"The address is not allowed ({problem})")
     return addresses[:MAX_ADDRESSES]
+
+
+def dot_segments_added(template: str, url: str) -> bool:
+    """Whether filling in values gave the path of ``url`` a ``.`` or ``..`` segment the ``template`` does not have (N-05).
+
+    A value is percent-encoded, so it cannot add a ``/``; but a value that is ``..`` as a whole is a segment of its own, and the
+    HTTP client resolves it (``/items/..`` goes to ``/``): the value would climb out of the path the author wrote."""
+
+    def count(text: str) -> int:
+        try:
+            path = urlsplit(text.strip()).path
+        except ValueError:
+            return 0
+        return sum(1 for segment in path.split("/") if segment in (".", ".."))
+
+    return count(url) > count(template)
 
 
 def parse_headers(text: str) -> dict[str, str]:
@@ -168,7 +208,12 @@ async def run_http(
     try:
         check_url_references(url)
         check_url_placement(url)
+        template = url
         url = view.render(url, secrets=values, percent_encode=True)
+        if dot_segments_added(template, url):
+            return failed(
+                "A value put into the path of the URL may not be '.' or '..'", kind="invalid_input"
+            )
         scheme, host, port = _url_parts(url)
         headers = {
             name: view.render(value, secrets=values)

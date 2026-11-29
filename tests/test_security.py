@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sqlite3
 import time
 from collections.abc import Callable, Generator
 from typing import Any
@@ -16,7 +17,7 @@ from starlette.websockets import WebSocketDisconnect
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.exceptions import ArtifactError, ConfigurationError
-from openartifact.security import COOKIE_MAX_AGE, SECURE_COOKIE, session_valid, session_value
+from openartifact.security import SECURE_COOKIE
 from tests.helpers import (
     build_pipeline,
     connect,
@@ -109,8 +110,88 @@ def test_a_host_outside_the_allowed_list_is_refused_everywhere(
     assert client.get("/health", headers={"Host": "127.0.0.1"}).status_code == 200
 
 
-def test_without_an_allowed_hosts_list_every_host_is_accepted(client: TestClient) -> None:
-    assert client.get("/api/tasks", headers={"Host": "anything.example"}).status_code == 200
+def test_with_a_token_and_without_a_list_every_host_is_accepted(make_client: Any) -> None:
+    client = make_client(
+        allowed_hosts=""
+    )  # the token protects; the start warns that the list is empty
+    headers = {"Host": "anything.example", "Authorization": f"Bearer {TOKEN}"}
+    assert client.get("/api/tasks", headers=headers).status_code == 200
+
+
+# The attack SA-04 reproduced: a page of another site rebinds its own name to 127.0.0.1, so the browser sends that name as
+# Host and as Origin (both match, Sec-Fetch-Site is same-origin); without a token only the Host check can refuse it.
+REBOUND = {
+    "Host": "evil.test:2909",
+    "Origin": "http://evil.test:2909",
+    "Sec-Fetch-Site": "same-origin",
+}
+
+
+@pytest.fixture
+def open_client(migrated_settings: Any) -> Generator[TestClient, None, None]:
+    settings = migrated_settings.model_copy(update={"allowed_hosts": "", "api_token": ""})
+    with TestClient(_create_app(settings), base_url="http://localhost:2909") as client:
+        yield client
+
+
+def test_open_mode_refuses_a_rebound_page_for_reading_and_writing(open_client: TestClient) -> None:
+    for method, path, body in (
+        ("GET", "/api/tasks", None),
+        ("GET", "/api/secrets", None),
+        ("GET", "/api/settings/run-limits", None),
+        ("POST", "/api/tasks", {"title": "planted"}),
+        ("POST", "/api/actions", {"name": "planted"}),
+    ):
+        response = open_client.request(method, path, headers=REBOUND, json=body)
+        assert (response.status_code, response.text) == (400, "Invalid host header"), (method, path)
+    assert open_client.get("/api/tasks").json() == []  # nothing was planted
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "localhost",
+        "localhost:2909",
+        "LOCALHOST:80",
+        "localhost.",
+        "127.0.0.1",
+        "127.0.0.1:2909",
+        "[::1]",
+        "[::1]:2909",
+    ],
+)
+def test_open_mode_answers_to_the_loopback_names_with_any_port(
+    open_client: TestClient, host: str
+) -> None:
+    assert open_client.get("/api/tasks", headers={"Host": host}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "evil.test",
+        "localhost.evil.test",
+        "127.0.0.1.nip.io",
+        "127.1",
+        "0.0.0.0",
+        "[::ffff:127.0.0.1]",
+        "",
+        "testserver",
+    ],
+)
+def test_open_mode_refuses_every_other_host(open_client: TestClient, host: str) -> None:
+    assert open_client.get("/api/tasks", headers={"Host": host}).status_code == 400
+
+
+def test_open_mode_with_a_list_answers_to_the_list_only(migrated_settings: Any) -> None:
+    settings = migrated_settings.model_copy(update={"allowed_hosts": "board.lan", "api_token": ""})
+    with TestClient(_create_app(settings), base_url="http://board.lan") as client:
+        assert client.get("/api/tasks").status_code == 200
+        assert client.get("/api/tasks", headers={"Host": "localhost"}).status_code == 400
+
+
+def test_the_health_check_answers_under_any_host_in_open_mode(open_client: TestClient) -> None:
+    assert open_client.get("/health", headers={"Host": "evil.test"}).status_code == 200
 
 
 # ── security headers ──────────────────────────────────────────────────────────
@@ -194,31 +275,102 @@ def test_the_cookie_is_plain_over_http_and_secure_when_the_request_is_https(
     assert "Secure" not in _sign_in(off).headers["set-cookie"]
 
 
-def test_a_session_expires_on_the_server(make_client: Callable[..., TestClient]) -> None:
-    client = make_client()
+def _db(client: TestClient) -> sqlite3.Connection:
     settings = client.app.state.settings  # type: ignore[attr-defined]
-    assert session_valid(settings, session_value(settings))
-    old = session_value(settings, issued_at=int(time.time()) - COOKIE_MAX_AGE - 10)
-    assert not session_valid(settings, old)
-    client.cookies.set("oa_session", old)
-    assert client.get("/api/tasks").status_code == 401
-    client.cookies.set("oa_session", session_value(settings))
+    return sqlite3.connect(settings.data_dir / settings.database_filename)
+
+
+def test_a_copied_cookie_stops_working_after_the_sign_out(
+    make_client: Callable[..., TestClient],
+) -> None:
+    """SA-03: the session is kept on the server, so a sign-out ends every copy of the cookie."""
+    client = make_client()
+    value = _sign_in(client).cookies["oa_session"]
+    copy = make_client()
+    copy.cookies.set("oa_session", value)
+    assert copy.get("/api/tasks").status_code == 200
+    client.post("/logout", follow_redirects=False)
+    assert copy.get("/api/tasks").status_code == 401
+
+
+def test_a_session_ends_after_its_longest_age_and_when_it_was_idle_too_long(
+    make_client: Callable[..., TestClient],
+) -> None:
+    client = make_client(session_idle_minutes=60)
+    value = _sign_in(client).cookies["oa_session"]
     assert client.get("/api/tasks").status_code == 200
+    with _db(client) as db:
+        db.execute("UPDATE browser_sessions SET last_seen_at = datetime('now', '-61 minutes')")
+    assert client.get("/api/tasks").status_code == 401  # idle
+    other = make_client()
+    other.cookies.set("oa_session", _sign_in(other).cookies["oa_session"])
+    with _db(other) as db:
+        db.execute(
+            "UPDATE browser_sessions SET expires_at = datetime('now', '-1 second') WHERE revoked_at IS NULL"
+        )
+    assert other.get("/api/tasks").status_code == 401  # past its longest age
+    assert value  # the first one was a real session
 
 
-def test_a_cookie_with_a_changed_time_or_from_another_token_or_secret_is_refused(
+def test_a_new_token_or_secret_key_ends_every_session(
     make_client: Callable[..., TestClient], migrated_settings: Settings
 ) -> None:
-    settings = make_client().app.state.settings  # type: ignore[attr-defined]
-    stamp, _, signature = session_value(settings).partition(".")
-    assert not session_valid(settings, f"{int(stamp) + 5}.{signature}")
-    assert not session_valid(settings, signature)
-    assert not session_valid(settings, None)
-    value = session_value(settings)
-    rotated_token = settings.model_copy(update={"api_token": "another-token-" + "y" * 30})
-    rotated_secret = settings.model_copy(update={"secret_key": "z" * 40})
-    assert not session_valid(rotated_token, value)
-    assert not session_valid(rotated_secret, value)
+    client = make_client()
+    value = _sign_in(client).cookies["oa_session"]
+    for change in (
+        {"api_token": "another-token-" + "0123456789abcdef" * 2},
+        {"secret_key": "fedcba9876543210" * 3},
+    ):
+        rotated = make_client(**change)
+        rotated.cookies.set("oa_session", value)
+        assert rotated.get("/api/tasks").status_code == 401, change
+
+
+@pytest.mark.parametrize(
+    "value",
+    [f"{int(time.time())}.{'0' * 64}", "x" * 300, "", "%00", "a.b.c"],
+    ids=["old-format", "long", "empty", "nul", "dots"],
+)
+def test_a_cookie_that_is_no_session_of_this_server_is_refused(
+    make_client: Callable[..., TestClient], value: str
+) -> None:
+    client = make_client()
+    client.cookies.set("oa_session", value)
+    assert client.get("/api/tasks").status_code == 401
+
+
+def test_every_sign_in_makes_a_new_session_and_the_cookie_is_not_the_token(
+    make_client: Callable[..., TestClient],
+) -> None:
+    client = make_client()
+    first, second = _sign_in(client).cookies["oa_session"], _sign_in(client).cookies["oa_session"]
+    assert first != second and TOKEN not in first
+    with _db(client) as db:
+        stored = [row[0] for row in db.execute("SELECT secret_hash FROM browser_sessions")]
+    assert (
+        first not in stored and second not in stored and len(stored) == 2
+    )  # only the hashes are kept
+
+
+def test_the_operator_lists_and_ends_sessions_and_a_managed_token_may_not(
+    make_client: Callable[..., TestClient],
+) -> None:
+    browser = make_client()
+    _sign_in(browser)
+    admin = {"Authorization": f"Bearer {TOKEN}"}
+    listed = browser.get("/api/sessions").json()
+    assert [(s["kind"], s["current"]) for s in listed] == [("token", True)]
+    assert "secret_hash" not in listed[0]
+    made = browser.post(
+        "/api/credentials/internal",
+        json={"type": "api_access_token", "name": "CI_T", "description": ""},
+    ).json()
+    managed = {"Authorization": f"Bearer {made['token']}"}
+    assert browser.get("/api/sessions", headers=managed).status_code == 403
+    assert browser.delete(f"/api/sessions/{listed[0]['id']}", headers=managed).status_code == 403
+    assert browser.delete(f"/api/sessions/{listed[0]['id']}", headers=admin).status_code == 204
+    assert browser.get("/api/tasks").status_code == 401  # ended at its next request
+    assert browser.delete(f"/api/sessions/{listed[0]['id']}", headers=admin).status_code == 404
 
 
 # ── sizes and malformed input ─────────────────────────────────────────────────

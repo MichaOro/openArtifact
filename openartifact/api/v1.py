@@ -58,7 +58,7 @@ from openartifact.engine.schemas import (
 )
 from openartifact.exceptions import ArtifactError
 from openartifact.models import CreatedBy, GraphKind, StartedBy
-from openartifact.security import require_api_token
+from openartifact.security import require_api_token, require_operator
 from openartifact.tasks.schemas import (
     DryRunStart,
     LaneOrder,
@@ -70,6 +70,9 @@ from openartifact.tasks.schemas import (
     TaskRead,
     TaskUpdate,
 )
+
+#: The dependency of the routes only the operator may use (SA-02): a managed token gets 403.
+OPERATOR = [Depends(require_operator)]
 
 router = APIRouter(
     prefix="/api/v1",
@@ -601,6 +604,7 @@ async def list_secrets(store: StoreDep) -> list[SecretRead]:
     response_model=SecretRead,
     summary="Create or replace a secret",
     responses=errors(409, 422, write=True, body=True),
+    dependencies=OPERATOR,
 )
 async def put_secret(
     name: str, payload: SecretWrite, store: StoreDep, response: Response
@@ -617,6 +621,7 @@ async def put_secret(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a secret",
     responses=errors(404, 422, write=True),
+    dependencies=OPERATOR,
 )
 async def delete_secret(name: str, store: StoreDep) -> Response:
     """Delete a secret; nodes that still refer to it fail with "Secret NAME does not exist"."""

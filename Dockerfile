@@ -19,8 +19,12 @@ RUN --mount=from=uv,source=/uv,target=/bin/uv \
     uv export --frozen --no-dev --no-emit-project --format requirements-txt --output-file requirements.txt \
     && pip install --no-cache-dir --prefix=/install --require-hashes --no-deps -r requirements.txt
 
+# The build backend from build-requirements.txt (pinned, every hash), then the package without build isolation, so that
+# nothing is fetched unpinned (F-60).
+COPY build-requirements.txt ./
+RUN pip install --no-cache-dir --require-hashes --no-deps -r build-requirements.txt
 COPY openartifact/ openartifact/
-RUN pip install --no-cache-dir --prefix=/install --no-deps .
+RUN pip install --no-cache-dir --prefix=/install --no-deps --no-build-isolation .
 
 # ── Stage 2: Runtime ──────────────────────────────────────────────
 FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS runtime
@@ -37,7 +41,9 @@ COPY alembic.ini ./
 COPY alembic/ alembic/
 COPY --chmod=755 scripts/docker-entrypoint.sh scripts/docker-entrypoint.sh
 
-RUN mkdir -p /data && chown openartifact:openartifact /data
+# /data is private to the application's user: a job of the sandbox runs from this image as another user and sees an empty,
+# closed directory (ADR-113). A new volume takes this mode; an existing one keeps its own.
+RUN mkdir -p /data && chown openartifact:openartifact /data && chmod 0700 /data
 
 ENV PYTHONDONTWRITEBYTECODE=1
 

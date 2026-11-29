@@ -26,11 +26,12 @@ from openartifact.agents.tool_config import parse_parameters
 from openartifact.agents.tools import LOCAL_TOOLS, Tool, ToolContext
 from openartifact.comments.origin import mark_tool_origin
 from openartifact.credentials.refs import SecretReferenceError, names_in, parse_name_lines
-from openartifact.engine.code_runner import run_code
+from openartifact.engine.code_runner import execute
 from openartifact.engine.context import ContextError, RunView
 from openartifact.engine.http_runner import (
     AddressRefusedError,
     ConnectFailedError,
+    dot_segments_added,
     guarded_exchange,
     parse_headers,
 )
@@ -41,6 +42,8 @@ from openartifact.graph import field_schema
 from openartifact.graph.effects import writes as writes_of
 from openartifact.graph.node_types import parse_status_spec
 from openartifact.models import NodeKind
+from openartifact.runtime.base import Job
+from openartifact.runtime.policy import PolicyError, policy_for
 
 #: The rows of a Postgres Tool answer, so that the answer (the rows as JSON) stays under the tool result limit.
 TOOL_ANSWER_LIMIT_BYTES = 15 * 1024
@@ -135,6 +138,10 @@ def build_http_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
             url = _fill(
                 view.render(url_template, secrets=secrets, percent_encode=True), values, encode=True
             )
+            if dot_segments_added(
+                url_template, url
+            ):  # N-05: a value of the model may not climb out of the author's path
+                return "Error: a parameter in the path of the URL may not be '.' or '..'"
             headers = {
                 name: _fill(view.render(value, secrets=secrets), values)
                 for name, value in header_templates.items()
@@ -187,10 +194,20 @@ def build_http_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
 
 
 def build_code_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
-    """The Code Tool of a frozen tool node; :class:`ValueError` when the Code node's rules forbid it."""
-    from openartifact.engine.executors import CODE_DISABLED_REASON, OPEN_MODE_CODE_REASON, Limits
+    """The Code Tool of a frozen tool node; :class:`ValueError` when the Code node's rules forbid it. It runs through the same
+    policy and runtime as an Execute Command node (ADR-113): the model's arguments are data in ``context.json``, never code."""
+    from openartifact.engine.executors import (
+        CODE_DISABLED_REASON,
+        OPEN_MODE_CODE_REASON,
+        Limits,
+        operator_limits,
+    )
 
-    limits = context.limits if isinstance(context.limits, Limits) else Limits()
+    if not isinstance(
+        context.limits, Limits
+    ):  # never a default: Limits() would run the code unsandboxed and switched on
+        raise ValueError("The Execute Command Tool needs the limits of the run")
+    limits = context.limits
     if not limits.code_nodes_enabled:
         raise ValueError(CODE_DISABLED_REASON)
     if limits.code_blocked_in_open_mode:
@@ -198,22 +215,25 @@ def build_code_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
     config = frozen.get("config") or {}
     declared = parse_parameters(str(config.get("parameters") or ""))
     names = parse_name_lines(str(config.get("secrets") or ""))
+    try:
+        policy = policy_for(NodeKind.CODE_TOOL.value, config, operator_limits(limits), tuple(names))
+    except PolicyError as error:
+        raise ValueError(error.message) from None
     env = {n: context.secrets[n] for n in names if n in context.secrets}
     view: RunView = context.view or RunView()
+    code = str(config.get("code") or "")
 
     async def run(arguments: dict[str, Any]) -> str:
         data = json.loads(view.dumps())
         data["input"] = arguments
-        result = await run_code(
-            str(config.get("language") or "python"),
-            str(config.get("code") or ""),
-            int(config.get("timeout_seconds") or 30),
-            limits.code_output_limit_bytes,
-            env=env,
-            limits=limits.code,
-            node_id=str(frozen.get("node_id") or ""),
-            context_json=json.dumps(data, ensure_ascii=False),
+        job = Job(
+            policy,
+            code,
+            json.dumps(data, ensure_ascii=False),
+            env,
+            str(frozen.get("node_id") or ""),
         )
+        result = await execute(job, limits.runtime, limits.audit)
         output = (result.output or "").rstrip("\n")
         if result.outcome != "pass":
             return f"Error: {result.reason or 'the code failed'}" + (

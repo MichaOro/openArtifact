@@ -24,7 +24,7 @@ def _http(url: str = "http://127.0.0.1:9/", **config: str) -> dict[str, Any]:
 def _code(secrets: str = "", code: str = "echo hi") -> dict[str, Any]:
     return {
         "id": "n2",
-        "config": {"language": "bash", "code": code, "timeout_seconds": 5, "secrets": secrets},
+        "config": {"language": "sh", "code": code, "timeout_seconds": 5, "secrets": secrets},
     }
 
 
@@ -82,6 +82,25 @@ async def test_without_a_secret_resolver_a_node_that_uses_a_secret_fails() -> No
     assert (code.outcome, code.reason) == ("fail", "Secrets are not available")
 
 
+async def test_a_language_the_policy_does_not_know_is_refused_before_anything_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-113: the policy names the profiles (sh, python); an unknown language no longer falls back to the shell."""
+
+    async def never(*args: Any, **kwargs: Any) -> NodeResult:
+        raise AssertionError("nothing may run")
+
+    monkeypatch.setattr(executors, "execute", never)
+    node = _code()
+    node["config"]["language"] = "bash"
+    result = await EXECUTORS[NodeKind.CODE].run(node, Limits(secrets=_resolver))
+    assert (result.outcome, result.reason, result.error_kind) == (
+        "fail",
+        "The language 'bash' cannot run here",
+        "invalid_input",
+    )
+
+
 async def test_a_node_without_secrets_does_not_need_a_resolver(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -110,7 +129,7 @@ async def test_a_malformed_secret_name_fails_a_code_node_without_starting_a_proc
     async def never(*args: Any, **kwargs: Any) -> NodeResult:
         raise AssertionError("the process must not start")
 
-    monkeypatch.setattr(executors, "run_code", never)
+    monkeypatch.setattr(executors, "execute", never)  # the one path of every job (ADR-113)
     result = await EXECUTORS[NodeKind.CODE].run(_code("lower case!"), Limits(secrets=_resolver))
     assert result.outcome == "fail"
     assert result.reason == (

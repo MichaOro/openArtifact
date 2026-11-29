@@ -310,7 +310,11 @@ async def open_toolbox(
                             and context.allow_private_networks,
                             # GitHub's server enforces read-only itself when asked; the tools it marks as changing are also left out
                             headers=_github_mcp_headers(config) if github else None,
-                            read_only=github and not config.get("allow_write"),
+                            # GitHub: held to reading unless Allow writes; any other server: Read tools only (SA-16), where a
+                            # tool must announce itself as read only to be offered at all
+                            read_only=(github and not config.get("allow_write"))
+                            or (not github and config.get("read_only") is True),
+                            strict=not github,
                         )
                     )
                 except McpToolError as error:

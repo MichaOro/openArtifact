@@ -1,0 +1,599 @@
+"""The runner (ADR-113): the one service that may start containers; every job is a container of its own.
+
+Start: ``python -m openartifact.runtime.runner`` with the ``OPENARTIFACT_RUNNER_*`` environment (:class:`RunnerSettings`). It
+listens on a Unix socket that only the application can reach and talks to the Docker daemon over its socket.
+
+For each connection: one :class:`~openartifact.runtime.protocol.JobRequest` line in, one
+:class:`~openartifact.runtime.protocol.JobOutcome` line out. The request only *asks*; :func:`container_definition` builds the
+container from constants and the request's values lowered to this runner's ceilings, with the workspace looked up in the
+operator's list. Nothing of a request becomes an image, a path, a mount or an option of its own. The job's secrets and context
+go to the container's stdin, never into its definition, and Docker keeps no log of the job.
+
+The job lives as long as the connection: when the application closes it (stopped run, timeout, crash), the container is
+removed at once. At the start, and every :data:`SWEEP_SECONDS`, every container of this runner's scope that is past its
+deadline (or left from a runner before this one) is removed too.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import os
+import secrets
+import signal
+import sys
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Any, Literal
+
+from pydantic import Field, ValidationError
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from openartifact.runtime.docker_api import DockerClient, DockerError
+from openartifact.runtime.protocol import (
+    ENV_NAME,
+    MAX_REQUEST_BYTES,
+    TAIL_BYTES,
+    WORKSPACE_NAME,
+    JobLimits,
+    JobOutcome,
+    JobRequest,
+    StreamOutput,
+    refusal,
+)
+
+logger = logging.getLogger("openartifact.runner")
+
+LABEL_SCOPE = "org.openartifact.runtime.scope"
+LABEL_JOB = "org.openartifact.runtime.job"
+LABEL_DEADLINE = "org.openartifact.runtime.deadline"
+SWEEP_SECONDS = 30.0
+#: A container may live this long beyond its job's timeout before a sweep removes it (start, output, removal).
+DEADLINE_MARGIN_SECONDS = 120
+#: The range the user id of a job is drawn from: no account of the image or the host has one of these.
+JOB_UID_RANGE = (200_000, 299_999)
+#: Environment names a job may not set: the entry sets them, and nothing of the application's own may come in.
+RESERVED_ENV = frozenset({"PATH", "HOME", "LANG"})
+RESERVED_ENV_PREFIX = "OPENARTIFACT_"
+SIGNAL_MARK = "OPENARTIFACT_SIGNAL:"
+#: Directories no workspace may be or lie in: the system's, the Docker daemon's and its socket's.
+SYSTEM_PATHS = (
+    "/proc",
+    "/sys",
+    "/dev",
+    "/run",
+    "/var/run",
+    "/etc",
+    "/boot",
+    "/var/lib/docker",
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/lib",
+)
+#: Connections beyond the places that may wait for one; any more are refused at once (each may hold a 4 MiB request).
+MAX_WAITING = 16
+
+
+@dataclass(frozen=True)
+class Workspace:
+    """A directory of the host the operator gave a name: where it is, the most a job may do in it, and as whom."""
+
+    name: str
+    path: str
+    access: Literal["read", "write"]
+    uid: int | None = None
+
+
+def parse_workspaces(text: str) -> dict[str, Workspace]:
+    """``NAME=/abs/path:ro`` or ``:rw`` (optionally ``:uid=N``), separated by ``;``. :class:`ValueError` for a malformed entry."""
+    found: dict[str, Workspace] = {}
+    for part in (p.strip() for p in text.split(";")):
+        if not part:
+            continue
+        name, equals, rest = part.partition("=")
+        name = name.strip()
+        pieces = rest.strip().split(":")
+        if not equals or WORKSPACE_NAME.fullmatch(name) is None or len(pieces) not in (2, 3):
+            raise ValueError(f"A workspace is NAME=/absolute/path:ro or :rw (got '{part[:60]}')")
+        path, mode = pieces[0], pieces[1]
+        pure = PurePosixPath(path)
+        if (
+            not pure.is_absolute()
+            or ".." in pure.parts
+            or str(pure) != path.rstrip("/")
+            or path == "/"
+        ):
+            raise ValueError(f"The path of workspace {name} must be absolute, normalised and not /")
+        if mode not in ("ro", "rw"):
+            raise ValueError(f"The mode of workspace {name} is ro or rw")
+        uid = None
+        if len(pieces) == 3:
+            key, _, value = pieces[2].partition("=")
+            if key != "uid" or not value.isdigit() or not 1 <= int(value) <= 2**31 - 1:
+                raise ValueError(f"Workspace {name}: the third part is uid=N with N > 0")
+            uid = int(value)
+        if name in found:
+            raise ValueError(f"Workspace {name} is named twice")
+        for other in found.values():  # a job on one would change what the other mounts (a symlink swapped in, Docker resolves it)
+            if (
+                pure == PurePosixPath(other.path)
+                or pure.is_relative_to(other.path)
+                or PurePosixPath(other.path).is_relative_to(pure)
+            ):
+                raise ValueError(
+                    f"Workspaces {other.name} and {name} overlap: give each its own directory"
+                )
+        if any(pure == PurePosixPath(p) or pure.is_relative_to(p) for p in SYSTEM_PATHS):
+            raise ValueError(f"The path of workspace {name} is a directory of the system")
+        found[name] = Workspace(name, str(pure), "write" if mode == "rw" else "read", uid)
+    return found
+
+
+class RunnerSettings(BaseSettings):
+    """The runner's configuration (``OPENARTIFACT_RUNNER_*``); the application's settings are not read."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="OPENARTIFACT_RUNNER_", env_file=None, extra="ignore"
+    )
+
+    #: Where the runner listens; the directory is the volume it shares with the application.
+    socket: Path = Path("/run/openartifact-runner/runner.sock")
+    docker_socket: str = "/var/run/docker.sock"
+    #: The image every job runs in (in compose: the application's own). It must be there: the runner pulls nothing.
+    image: str = ""
+    #: The label value of this runner's containers: a second OpenArtifact on the same Docker host needs another one.
+    scope: str = Field(default="openartifact", pattern=r"[a-z][a-z0-9_.-]{0,62}")
+    max_parallel: int = Field(default=4, ge=1, le=256)
+    # the ceilings: a request asks for at most these
+    memory_max_mb: int = Field(default=2048, ge=16, le=65536)
+    processes_max: int = Field(default=512, ge=1, le=4096)
+    cpus_max: float = Field(default=2.0, gt=0, le=64)
+    timeout_max_seconds: int = Field(default=600, ge=1, le=3600)
+    file_max_mb: int = Field(default=1024, ge=1, le=10240)
+    open_files_max: int = Field(default=4096, ge=16, le=65536)
+    output_max_bytes: int = Field(default=64 * 1024 * 1024, ge=1024, le=64 * 1024 * 1024)
+    #: Size of a job's own tmpfs ``/job`` (MiB) and of its ``/tmp``; both count against the job's memory.
+    job_directory_mb: int = Field(default=256, ge=1, le=16384)
+    #: The Docker network a job joins when it asks for network and the application allows it; empty: no job gets network.
+    network: str = Field(default="", pattern=r"([a-zA-Z0-9][a-zA-Z0-9_.-]{0,62})?")
+    #: The workspaces: ``NAME=/abs/path:ro;OTHER=/abs/path:rw:uid=1000``.
+    workspaces: str = ""
+
+
+def _clamp(limits: JobLimits, settings: RunnerSettings) -> JobLimits:
+    return JobLimits(
+        timeout_seconds=min(limits.timeout_seconds, settings.timeout_max_seconds),
+        memory_mb=min(limits.memory_mb, settings.memory_max_mb),
+        processes=min(limits.processes, settings.processes_max),
+        cpus=min(limits.cpus, settings.cpus_max),
+        file_mb=min(limits.file_mb, settings.file_max_mb),
+        open_files=min(limits.open_files, settings.open_files_max),
+        output_bytes=min(limits.output_bytes, settings.output_max_bytes),
+    )
+
+
+def container_definition(
+    settings: RunnerSettings,
+    job_id: str,
+    limits: JobLimits,
+    uid: int,
+    network: str | None,
+    workspace: tuple[Workspace, Literal["read", "write"]] | None,
+    deadline: int,
+) -> dict[str, Any]:
+    """The whole definition of a job's container. Every option is fixed here; the arguments are already checked and lowered."""
+    mib = 1024 * 1024
+    binds = []
+    if workspace is not None:
+        place, access = workspace
+        binds.append(f"{place.path}:/workspace:{'rw' if access == 'write' else 'ro'}")
+    directory = settings.job_directory_mb
+    host_config: dict[str, Any] = {
+        "NetworkMode": network or "none",
+        "ReadonlyRootfs": True,
+        "CapDrop": ["ALL"],
+        "SecurityOpt": ["no-new-privileges:true"],
+        "Privileged": False,
+        "Init": True,
+        "IpcMode": "private",
+        "PidMode": "",
+        "UsernsMode": "",
+        "PidsLimit": limits.processes,
+        "Memory": limits.memory_mb * mib,
+        "MemorySwap": limits.memory_mb * mib,  # no swap beyond the memory limit
+        "NanoCpus": int(limits.cpus * 1_000_000_000),
+        "Ulimits": [
+            {"Name": "nofile", "Soft": limits.open_files, "Hard": limits.open_files},
+            {"Name": "fsize", "Soft": limits.file_mb * mib, "Hard": limits.file_mb * mib},
+            {"Name": "core", "Soft": 0, "Hard": 0},
+            {"Name": "cpu", "Soft": limits.timeout_seconds + 5, "Hard": limits.timeout_seconds + 6},
+        ],
+        "Tmpfs": {
+            "/job": f"rw,nosuid,nodev,size={directory}m,mode=0700,uid={uid},gid={uid}",
+            "/tmp": f"rw,nosuid,nodev,noexec,size={directory}m,mode=1777",
+        },
+        "Binds": binds,
+        "LogConfig": {
+            "Type": "none",
+            "Config": {},
+        },  # the output goes to the runner only, never into a log of the host
+        "AutoRemove": False,
+        "RestartPolicy": {"Name": "no"},
+        "OomKillDisable": False,
+    }
+    return {
+        "Image": settings.image,
+        "Entrypoint": ["python", "-I", "-m", "openartifact.runtime.job_entry"],
+        "Cmd": [],
+        "User": f"{uid}:{uid}",
+        "WorkingDir": "/job",
+        "Env": ["PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8", "HOME=/job"],
+        "Hostname": "job",
+        "AttachStdin": True,
+        "AttachStdout": True,
+        "AttachStderr": True,
+        "OpenStdin": True,
+        "StdinOnce": True,
+        "Tty": False,
+        "NetworkDisabled": network is None,
+        "Labels": {
+            LABEL_SCOPE: settings.scope,
+            LABEL_JOB: job_id,
+            LABEL_DEADLINE: str(deadline),
+        },
+        "HostConfig": host_config,
+    }
+
+
+class _Stream:
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self.head = bytearray()
+        self.tail = b""
+        self.cut = False
+
+    def add(self, chunk: bytes) -> None:
+        room = self.limit - len(self.head)
+        if room > 0:
+            self.head += chunk[:room]
+        if len(chunk) > max(room, 0):
+            self.cut = True
+        self.tail = (self.tail + chunk)[-TAIL_BYTES:]
+
+    def output(self) -> StreamOutput:
+        return StreamOutput(
+            head=self.head.decode("utf-8", errors="replace"),
+            tail=self.tail.decode("utf-8", errors="replace"),
+            cut=self.cut,
+        )
+
+
+def _take_signal(stream: StreamOutput) -> tuple[StreamOutput, int | None]:
+    """The signal the entry reported on the last line of stderr, and stderr without that line."""
+
+    def strip(text: str) -> tuple[str, int | None]:
+        lines = text.rstrip("\n").split("\n")
+        number = lines[-1][len(SIGNAL_MARK) :].strip()
+        if not lines[-1].startswith(SIGNAL_MARK) or not number.isdigit():
+            return text, None
+        rest = "\n".join(lines[:-1]).rstrip("\n")  # the entry wrote a line break before its mark
+        return (rest + "\n" if rest else ""), int(number)
+
+    tail, number = strip(stream.tail)
+    if number is None:
+        return stream, None
+    head, _ = strip(stream.head)
+    return StreamOutput(head=head, tail=tail, cut=stream.cut), number
+
+
+class Runner:
+    """Runs jobs as containers; one instance per process."""
+
+    def __init__(self, settings: RunnerSettings, docker: DockerClient | None = None) -> None:
+        if not settings.image:
+            raise ValueError("OPENARTIFACT_RUNNER_IMAGE names the image jobs run in")
+        self.settings = settings
+        self.workspaces = parse_workspaces(settings.workspaces)
+        self.docker = docker or DockerClient(settings.docker_socket)
+        self._slots = asyncio.Semaphore(settings.max_parallel)
+        self._live: set[str] = set()
+        #: Connections being served or waiting; beyond ``max_parallel + MAX_WAITING`` a connection is refused before it is read.
+        self._connections = 0
+        self._server: asyncio.AbstractServer | None = None
+        self._sweeper: asyncio.Task[None] | None = None
+
+    # ── checks of a request ─────────────────────────────────────────
+
+    def check(
+        self, request: JobRequest
+    ) -> tuple[JobLimits, str | None, tuple[Workspace, Literal["read", "write"]] | None]:
+        """The limits, network and workspace a request gets; :class:`_RefusedError` when it may not run."""
+        for name, value in request.env.items():
+            if (
+                ENV_NAME.fullmatch(name) is None
+                or name in RESERVED_ENV
+                or name.startswith(RESERVED_ENV_PREFIX)
+            ):
+                raise _RefusedError(
+                    f"'{name[:64]}' cannot be an environment variable of a job", "invalid_input"
+                )
+            if "\x00" in value:
+                raise _RefusedError(
+                    "A value of the job's environment holds a NUL character", "invalid_input"
+                )
+        network = None
+        if request.network:
+            if not self.settings.network:
+                raise _RefusedError(
+                    "The runner offers no network to jobs (OPENARTIFACT_RUNNER_NETWORK)",
+                    "permission_denied",
+                )
+            network = self.settings.network
+        workspace = None
+        if request.workspace is not None:
+            place = self.workspaces.get(request.workspace.name)
+            if place is None:
+                raise _RefusedError(
+                    f"There is no workspace named {request.workspace.name}", "permission_denied"
+                )
+            if request.workspace.access == "write" and place.access != "write":
+                raise _RefusedError(f"Workspace {place.name} is read only", "permission_denied")
+            workspace = (place, request.workspace.access)
+        return _clamp(request.limits, self.settings), network, workspace
+
+    # ── one job ─────────────────────────────────────────────────────
+
+    async def run(self, request: JobRequest) -> JobOutcome:
+        try:
+            limits, network, workspace = self.check(request)
+        except _RefusedError as refused:
+            return refusal(refused.message, refused.kind)
+        try:
+            async with asyncio.timeout(limits.timeout_seconds):
+                await self._slots.acquire()
+        except TimeoutError:
+            return refusal(
+                "Every place of the runner stayed taken for the job's whole timeout", "unavailable"
+            )
+        try:
+            return await self._run_container(request, limits, network, workspace)
+        finally:
+            self._slots.release()
+
+    async def _run_container(
+        self,
+        request: JobRequest,
+        limits: JobLimits,
+        network: str | None,
+        workspace: tuple[Workspace, Literal["read", "write"]] | None,
+    ) -> JobOutcome:
+        uid = (
+            workspace[0].uid
+            if workspace and workspace[0].uid
+            else secrets.randbelow(JOB_UID_RANGE[1] - JOB_UID_RANGE[0]) + JOB_UID_RANGE[0]
+        )
+        deadline = int(time.time()) + limits.timeout_seconds + DEADLINE_MARGIN_SECONDS
+        definition = container_definition(
+            self.settings, request.job_id, limits, uid, network, workspace, deadline
+        )
+        try:
+            container = await self.docker.create(definition)
+        except DockerError as error:
+            logger.warning("Job %s: the container could not be created (%s)", request.job_id, error)
+            return refusal("The job's container could not be created", "unavailable")
+        self._live.add(container)
+        started = time.monotonic()
+        stdout, stderr = _Stream(limits.output_bytes), _Stream(limits.output_bytes)
+        timed_out = False
+        try:
+            async with self.docker.attach(container) as attached:
+                await self.docker.start(container)
+                payload = json.dumps(
+                    {
+                        "language": request.language,
+                        "code": request.code,
+                        "context_json": request.context_json,
+                        "env": request.env,
+                    }
+                ).encode("utf-8")
+                try:
+                    async with asyncio.timeout(limits.timeout_seconds):
+                        await attached.send_stdin(payload)
+                        async for kind, chunk in attached.frames():
+                            (stderr if kind == 2 else stdout).add(chunk)
+                except TimeoutError:
+                    timed_out = True
+                    await self.docker.kill(container)
+            async with asyncio.timeout(30):
+                exit_code = await self.docker.wait(container)
+                state = (await self.docker.inspect(container)).get("State") or {}
+        except (DockerError, OSError, TimeoutError) as error:
+            logger.warning(
+                "Job %s: the container failed (%s)", request.job_id, type(error).__name__
+            )
+            return refusal("The job's container failed", "unavailable")
+        finally:
+            await asyncio.shield(self._remove(container))
+        duration = time.monotonic() - started
+        err, number = _take_signal(stderr.output())
+        out_of_memory = bool(state.get("OOMKilled"))
+        logger.info(
+            "Job %s: %s, exit %s%s%s, %.2f s",
+            request.job_id,
+            request.language,
+            exit_code,
+            ", timed out" if timed_out else "",
+            ", out of memory" if out_of_memory else "",
+            duration,
+        )
+        return JobOutcome(
+            exit_code=exit_code,
+            signal=number if not timed_out else None,
+            stdout=stdout.output(),
+            stderr=err,
+            timed_out=timed_out,
+            out_of_memory=out_of_memory,
+            duration=duration,
+        )
+
+    async def _remove(self, container: str) -> None:
+        try:
+            await self.docker.remove(container)
+        except DockerError as error:
+            logger.error(
+                "Container %s could not be removed (%s); the sweep tries again",
+                container[:12],
+                error,
+            )
+            return
+        self._live.discard(container)
+
+    # ── what nobody follows any more ────────────────────────────────
+
+    async def sweep(self, *, everything: bool = False) -> int:
+        """Remove this scope's containers past their deadline (``everything``: all of them, at the start); the number removed."""
+        removed = 0
+        now = int(time.time())
+        for found in await self.docker.list_labelled(f"{LABEL_SCOPE}={self.settings.scope}"):
+            container = str(found.get("Id") or "")
+            labels = found.get("Labels") or {}
+            deadline = str(labels.get(LABEL_DEADLINE) or "0")
+            past = not deadline.isdigit() or int(deadline) < now
+            if container and (everything or past):
+                try:
+                    await self.docker.remove(container)
+                    removed += 1
+                except DockerError:
+                    continue
+        if removed:
+            logger.warning("Removed %d job container(s) nobody followed any more", removed)
+        return removed
+
+    async def _sweep_forever(self) -> None:
+        while True:
+            await asyncio.sleep(SWEEP_SECONDS)
+            with contextlib.suppress(DockerError, OSError):
+                await self.sweep()
+
+    # ── the socket ──────────────────────────────────────────────────
+
+    async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        """One connection: a request line, then the outcome; the end of the connection ends the job."""
+        self._connections += 1
+        try:
+            if self._connections > self.settings.max_parallel + MAX_WAITING:
+                outcome = refusal(
+                    "The runner has too many jobs waiting; try again later", "unavailable"
+                )
+            else:
+                outcome = await self._serve_one(reader)
+            writer.write(outcome.model_dump_json().encode("utf-8") + b"\n")
+            with contextlib.suppress(ConnectionError):
+                await writer.drain()
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # one connection must never end the runner
+            logger.exception("A connection failed")
+        finally:
+            self._connections -= 1
+            writer.close()
+            with contextlib.suppress(Exception):
+                await writer.wait_closed()
+
+    async def _serve_one(self, reader: asyncio.StreamReader) -> JobOutcome:
+        try:
+            line = await reader.readline()
+        except (ValueError, asyncio.LimitOverrunError):
+            return refusal(f"The request is larger than {MAX_REQUEST_BYTES} bytes", "invalid_input")
+        try:
+            request = JobRequest.model_validate_json(line)
+        except ValidationError:
+            return refusal("The request is not a job this runner understands", "invalid_input")
+        job = asyncio.create_task(self.run(request))
+        gone = asyncio.create_task(
+            reader.read(1)
+        )  # the application keeps the connection open while it waits
+        done, _ = await asyncio.wait({job, gone}, return_when=asyncio.FIRST_COMPLETED)
+        if job in done:
+            gone.cancel()
+            return job.result()
+        job.cancel()  # the application went away: the job ends now (its container is removed in _run_container)
+        with contextlib.suppress(asyncio.CancelledError):
+            await job
+        return refusal("The application closed the connection", "refused")
+
+    async def start(self) -> None:
+        path = self.settings.socket
+        await self.sweep(
+            everything=True
+        )  # a runner before this one may have left containers behind
+        with contextlib.suppress(FileNotFoundError):
+            path.unlink()
+        self._server = await asyncio.start_unix_server(
+            self.handle, path=str(path), limit=MAX_REQUEST_BYTES + 1
+        )
+        os.chmod(path, 0o660)
+        self._sweeper = asyncio.create_task(self._sweep_forever())
+        if not await self.docker.image_exists(self.settings.image):
+            logger.error(
+                "The image %s is not on this Docker host: every job will fail", self.settings.image
+            )
+        logger.info(
+            "Runner listening on %s (image %s, %d at a time, network %s, workspaces %s)",
+            path,
+            self.settings.image,
+            self.settings.max_parallel,
+            self.settings.network or "none",
+            ", ".join(sorted(self.workspaces)) or "none",
+        )
+
+    async def stop(self) -> None:
+        if self._sweeper is not None:
+            self._sweeper.cancel()
+        if self._server is not None:
+            self._server.close()
+            await self._server.wait_closed()
+        for container in list(self._live):
+            await self._remove(container)
+
+
+class _RefusedError(Exception):
+    def __init__(
+        self,
+        message: str,
+        kind: Literal["invalid_input", "permission_denied", "unavailable", "refused", "unknown"],
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.kind = kind
+
+
+async def serve(settings: RunnerSettings) -> None:
+    runner = Runner(settings)
+    await runner.start()
+    stopping = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for number in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(number, stopping.set)
+    await stopping.wait()
+    await runner.stop()
+
+
+def main(argv: Mapping[str, str] | None = None) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    try:
+        settings = RunnerSettings()
+        Runner(settings)  # checks the configuration before anything listens
+    except (ValueError, ValidationError) as error:
+        sys.stderr.write(f"The runner cannot start: {error}\n")
+        sys.exit(2)
+    asyncio.run(serve(settings))
+
+
+if __name__ == "__main__":
+    main()

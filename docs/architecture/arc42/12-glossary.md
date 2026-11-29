@@ -19,7 +19,7 @@
 | Action | A step inside a stage that stands for one business execution; has an input, *On Pass* and *On Error*. It is linked to an action definition. |
 | Action definition | What an action does: a graph of execution nodes between a trigger and an output with *On Pass* and optional *On Fail*. Pages `/actions`. |
 | Execution node | A node inside an action definition that holds business logic: *timer* (waits), *Code* (a script), *HTTP* (a request), plus the *trigger* and *output* that frame the definition; the kinds are classes (ADR-014, ADR-021). |
-| Execute Command node | An execution node that runs `sh` or Python as a child process with resource limits; no sandbox (ADR-023, [8.5](08-cross-cutting-concepts/08.05-execution-nodes-safety.md)). |
+| Execute Command node | An execution node that runs `sh` or Python as a job in a container of its own, started by the runner service (ADR-113, [8.5](08-cross-cutting-concepts/08.05-execution-nodes-safety.md)). |
 | HTTP node | An execution node that calls an address and passes when the status is accepted; checked against server-side request forgery. |
 | Executor | The registered async function that runs one kind of execution node and returns a `NodeResult` (`pass` or `fail`, output, reason, data); the engine stores the result as a step and leaves the node by the matching port (ADR-021). |
 | Node setting / `config` | A setting of a node in the inspector (types integer, switch, text, lines, code, select); old ones are columns of `graph_nodes`, newer ones live in its JSON `config` (ADR-022). |

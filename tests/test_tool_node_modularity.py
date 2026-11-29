@@ -23,6 +23,7 @@ ALLOWED = {
     "credentials/types.py": "which node kinds consume a credential type",
     "api/graphs.py": "the switch that turns Execute Command on (the code kinds)",
     "engine/context_builder.py": "the Build Context node reads the Hand Over Tool's document",
+    "runtime/policy.py": "the execution policy's profile of each kind that runs code (ADR-113): language and timeout defaults",
 }
 SUFFIXES = {".py", ".js", ".html", ".css"}
 

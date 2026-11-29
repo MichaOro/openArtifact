@@ -3,15 +3,15 @@
 name: Audit
 
 on:
+  workflow_call:
   schedule:
     - cron: "0 5 * * 1"
   workflow_dispatch:
+  # every pull request and every push to main: a vulnerability published since the last change of the lock counts too
   pull_request:
+    branches: [main, "integration/**"]
+  push:
     branches: [main]
-    paths:
-      - "pyproject.toml"
-      - "uv.lock"
-      - ".github/workflows/audit.yml"
 
 permissions:
   contents: read
@@ -21,11 +21,11 @@ jobs:
     name: pip-audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.13.9" # the same release as UV_VERSION in ci.yml and the uv image of the Dockerfile
           python-version: "3.12"
@@ -35,6 +35,6 @@ jobs:
           uv export --frozen --no-dev --no-emit-project --format requirements-txt --output-file "$RUNNER_TEMP/requirements.txt"
       - name: Audit them
         run: |
-          pip install --no-cache-dir pip-audit
+          pip install --no-cache-dir pip-audit==2.10.1
           # -r installs the pinned, hashed list in a throw-away environment and audits what comes out.
           pip-audit -r "$RUNNER_TEMP/requirements.txt" --require-hashes --progress-spinner off

@@ -3,6 +3,7 @@
 
 !pyproject.toml
 !uv.lock
+!build-requirements.txt
 !README.md
 !openartifact/
 !alembic/

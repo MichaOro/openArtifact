@@ -90,21 +90,20 @@ least 8 characters) and any value that follows a secret-looking name.
   stolen database file or backup alone is not enough, and a stolen key alone is not enough either. Keep the key
   out of the backup of the data volume (the operations guide describes the backup of the database).
 - The process holds the derived key and the decrypted values in memory while it uses them.
-- The values are not protected against an Execute Command node: it runs with the application's rights.
+- Code of the sandbox runtime (ADR-113) reaches neither the database nor the key; a node gets the values of the secrets it
+  names, as environment variables of its own job only. In the `unsandboxed` runtime an Execute Command node runs with the
+  application's rights and can read the database.
 
 ## Key rotation and what changes break
 
-There is **no re-encryption and no key rotation**. If you change `OPENARTIFACT_SECRET_KEY`:
-
-- every stored secret becomes unreadable: nodes that use one fail with "Secret NAME cannot be read: the secret
-  key changed";
-- every browser session ends (the key also signs the cookie).
-
-To rotate, set the new key, restart, then store every secret again (`PUT` each name; the old rows are
-replaced). Do it in one maintenance step; between the two moments the nodes fail. Rotating only the API token
-signs browsers out but leaves the secrets intact. Restoring a database backup together with a *different*
-key has the same effect as a rotation. Losing the key loses the secrets: there is no recovery, only entering
-them again.
+The secret key can be rotated without entering the values again (SA-07, WP-08): put the new key into
+`OPENARTIFACT_SECRET_KEY`, the old one into `OPENARTIFACT_SECRET_KEYS_PREVIOUS`, restart, then run `openartifact rekey` while the
+application is stopped; it writes every value again with the new key and names any value no key opens. Then remove the old
+key. The steps are in the [operations guide](operations.md#token-rotation-and-key-rotation). A new key always ends every
+browser session (it binds them). Without the old key in the ring, a changed key makes every stored secret unreadable: nodes
+that use one fail with "Secret NAME cannot be read: the secret key changed". Restoring a database backup together with a
+*different* key has the same effect. Rotating only the API token signs browsers out and leaves the secrets intact. Losing
+the key loses the secrets: there is no recovery, only entering them again.
 
 ## Managed credentials (the Credentials page)
 
@@ -129,10 +128,27 @@ them again.
   nodes and providers ("Secret NAME is switched off"). *Used by* counts the nodes and LLM providers that refer to it
   (not other places such as an MCP server's own configuration); deleting asks first and names them.
 
+**What a managed token may do** (security remediation WP-02): it uses the application like the operator (the board, pipelines,
+runs, agents, `/api/v1`, `/mcp` for an MCP token), but it does **not manage** access or configuration. Making, changing,
+switching, rotating, revoking, testing and deleting credentials, storing and deleting secrets (`/api/secrets`,
+`/api/v1/secrets`), setting up, changing, testing and deleting LLM providers, and changing run limits, retention and storage
+(clean, shrink) answer `403` to a managed token; only the environment token and a signed-in browser may. The emergency stop
+stays open to every token. A leaked integration token therefore cannot make a second token that outlives its revocation.
+What stays: a token that may edit pipelines may use stored secrets in its nodes (`${secret:NAME}`, an Execute Command node's
+secret list), and so may send a value to an address it chooses, or encode it so that the masking does not recognise it. It may
+also ask for the network and the workspaces the operator offers jobs (an Execute Command node's *Network access* and
+*Workspace*). Give tokens to programs you would let edit your pipelines; a program that only needs to read or start runs is
+still an editor today (there are no narrower roles).
+
+**A changed address needs the value again:** when an external credential's address (`base_url`) changes, the value must be
+given in the same change, or the change is refused (`422`). Otherwise the next connection test or node would send the stored
+value to an address it was never given for (N-04).
+
 The name of an internal credential is also **who the token is**: a comment written through the API or MCP with it carries that name as
 author (see [ADR-055](../architecture/adr/055-comments-on-artifacts.md)), so give every agent or script its own token.
 
-Every change (created, rotated, revoked, enabled, disabled, tested, deleted) leaves an entry without any value or hash in
+Every change (created, rotated, revoked, enabled, disabled, tested, deleted) names its actor (`admin`, `session`,
+`session:<sso subject>`, `token:<name>` or `open`; empty for entries before migration 0082) and leaves an entry without any value or hash in
 `GET /api/credentials/{id}/events`.
 
 ## What is not built

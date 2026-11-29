@@ -68,7 +68,7 @@ def test_configuration_error_returns_503() -> None:
 def test_unexpected_error_hides_details_in_production() -> None:
     """Unknown errors yield a generic 500 when debug is off."""
     client = TestClient(
-        _app_raising(Settings(debug=False), RuntimeError("internal detail")),
+        _app_raising(bare_settings(debug=False), RuntimeError("internal detail")),
         raise_server_exceptions=False,
     )
     response = client.get("/_boom")
@@ -79,7 +79,7 @@ def test_unexpected_error_hides_details_in_production() -> None:
 def test_unexpected_error_includes_details_in_debug() -> None:
     """Unknown errors expose the message when debug is on."""
     client = TestClient(
-        _app_raising(Settings(debug=True), RuntimeError("internal detail")),
+        _app_raising(bare_settings(debug=True), RuntimeError("internal detail")),
         raise_server_exceptions=False,
     )
     response = client.get("/_boom")
@@ -92,10 +92,26 @@ def test_an_unexpected_error_is_logged_with_the_request(
 ) -> None:
     """The log line names the exception class and the request, never the message."""
     client = TestClient(
-        _app_raising(Settings(debug=False), RuntimeError("internal detail")),
+        _app_raising(bare_settings(debug=False), RuntimeError("internal detail")),
         raise_server_exceptions=False,
     )
     with caplog.at_level(logging.ERROR, logger="openartifact"):
         client.get("/_boom")
     line = next(r.getMessage() for r in caplog.records if r.levelno == logging.ERROR)
     assert line == "Unexpected RuntimeError on GET /_boom"
+
+
+@pytest.mark.parametrize("debug", [False, True])
+def test_an_unexpected_error_carries_the_security_headers(debug: bool) -> None:
+    """SA-08: Starlette answers an unhandled error from its outermost middleware, outside SecurityHeaders; the answer must
+    still keep the page in its origin (CSP, framing, sniffing), also with the exception text of debug mode."""
+    client = TestClient(
+        _app_raising(bare_settings(debug=debug), RuntimeError("<script>x</script>")),
+        raise_server_exceptions=False,
+    )
+    response = client.get("/_boom")
+    assert response.status_code == 500
+    assert "default-src 'self'" in response.headers["content-security-policy"]
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["content-type"] == "application/json"

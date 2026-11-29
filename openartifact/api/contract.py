@@ -18,9 +18,25 @@ ARTIFACT_EXECUTIONS_MAX_LIMIT = 500
 
 
 class ErrorDetail(BaseModel):
-    """The body of every refused request (except ``413``)."""
+    """The body of every refused request (except ``413`` and ``422``)."""
 
     detail: str
+
+
+class ValidationIssue(BaseModel):
+    """One value a request got wrong: where (``loc``), what kind of problem (``type``) and in words (``msg``); the value itself is
+    never repeated."""
+
+    type: str
+    loc: list[str | int]
+    msg: str
+
+
+class ValidationErrorDetail(BaseModel):
+    """The body of a ``422``: a sentence when a service refuses a value, a list when the request does not match its schema
+    (``app.py``, the handler of ``RequestValidationError``; SA-09)."""
+
+    detail: str | list[ValidationIssue]
 
 
 _JSON = {"model": ErrorDetail}
@@ -47,7 +63,11 @@ _RESPONSES: dict[int, dict[str, Any]] = {
         "content": {"text/plain": {"schema": {"type": "string"}}},
     },
     415: {**_JSON, "description": "The body is not sent as ``application/json``."},
-    422: {**_JSON, "description": "A value is invalid; ``detail`` says which."},
+    422: {
+        "model": ValidationErrorDetail,
+        "description": "A value is invalid; ``detail`` says which: a sentence, or a list of ``loc``/``type``/``msg`` when the "
+        "request does not match the schema.",
+    },
     429: {**_JSON, "description": "As many runs are active as allowed; try again later."},
     502: {**_JSON, "description": "A provider could not be reached or did not answer usably."},
     503: {

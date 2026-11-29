@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from openartifact import personal_settings
@@ -18,6 +18,10 @@ from openartifact.engine import retention
 from openartifact.engine.history import Changes
 from openartifact.engine.limits import RunLimitsRead, RunLimitsWrite, load_limits, save_limits
 from openartifact.engine.stop_switch import StopState
+from openartifact.security import require_operator
+
+#: The dependency of the routes only the operator may use (SA-02): a managed token gets 403.
+OPERATOR = [Depends(require_operator)]
 
 DESCRIPTION = (
     "``max_steps`` (10 to 100000, default 1000): steps one execution may take, the actions and the nodes of "
@@ -253,6 +257,7 @@ def build_settings_router(
         description=DESCRIPTION
         + " A field that is left out keeps its value. Publishes ``settings.changed``.",
         responses=errors(422, write=True, body=True),
+        dependencies=OPERATOR,
     )
     async def put_run_limits(
         payload: RunLimitsWrite, request: Request, session: SessionDep
@@ -295,6 +300,7 @@ def build_settings_router(
         description=RETENTION
         + " Saving applies them to the executions that exist: the finished ones the rules match are deleted at once.",
         responses=errors(422, write=True, body=True),
+        dependencies=OPERATOR,
     )
     async def put_retention(
         payload: retention.Rules, request: Request, session: SessionDep
@@ -368,6 +374,7 @@ def build_settings_router(
         description=PERSONAL
         + " A field that is left out keeps its value. Publishes ``settings.changed``.",
         responses=errors(409, 422, write=True, body=True),
+        dependencies=OPERATOR,
     )
     async def put_personal(
         payload: PersonalSettingsWrite, request: Request, session: SessionDep, service: ServiceDep
@@ -422,6 +429,7 @@ def build_settings_router(
         description=STORAGE
         + " Carries out exactly what the preview shows, then truncates the write-ahead log. ``409`` ``busy`` while a pass runs.",
         responses=errors(409, write=True),
+        dependencies=OPERATOR,
     )
     async def clean_storage(request: Request) -> StorageReportRead:
         report = await request.app.state.storage.clean()
@@ -442,6 +450,7 @@ def build_settings_router(
         + " Rewrites the file (VACUUM): it needs about as much free disk space as the file and its log take and holds the database "
         "for a moment; take a backup first. ``409`` ``not_enough_space`` when the disk has less free, ``409`` ``busy`` while a pass runs.",
         responses=errors(409, write=True),
+        dependencies=OPERATOR,
     )
     async def shrink_storage(request: Request) -> ShrinkRead:
         return ShrinkRead(**await request.app.state.storage.shrink())

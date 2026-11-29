@@ -220,7 +220,7 @@ agent takes any number of tools; a tool belongs to one agent.
   breaks in a comment cannot break the body or add fields; write the placeholder in quotes (`"{text}"`). The answer to the model is
   `HTTP <status>` and the body; another status than the accepted ones is an error.
 - **The Execute Command Tool** runs under the rules of the Execute Command node ([execution nodes](execution-nodes.md)): it needs the API
-  token, can be switched off, has its limits and no sandbox. The model's arguments are the object `input` in
+  token, can be switched off, has its limits and runs in a container per job like the node (ADR-113). The model's arguments are the object `input` in
   `context.json`; what the code prints (or the result protocol's output) is the answer.
 - **The loop.** The node asks the model with the tools offered, runs every tool call of the answer, sends the results
   back and asks again, until an answer calls no tool. The engine is its own module (`agents/loop.py`; the single request

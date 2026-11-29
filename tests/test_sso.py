@@ -391,3 +391,73 @@ def test_a_half_configured_sso_stops_the_start(migrated_settings: Settings, miss
     }
     problems = migrated_settings.model_copy(update=update).security_problems()
     assert any(missing.upper().replace("OIDC_", "OPENARTIFACT_OIDC_") in p for p in problems)
+
+
+# ── the session of an SSO sign-in (SA-03, SA-17; security remediation WP-05) ─────────────────────
+
+
+def _sign_in_as(client: TestClient, idp: FakeIdp, **claims: Any) -> Any:
+    params = _begin(client)
+    idp.prepare(params["nonce"], **claims)
+    return _finish(client, params)
+
+
+def test_a_person_taken_off_the_list_loses_the_session_at_the_next_request(
+    make: Make, idp: FakeIdp
+) -> None:
+    client = make(oidc_allowed_emails="owner@example.org")
+    assert _sign_in_as(client, idp).status_code == 303
+    value = client.cookies["oa_session"]
+    # the operator takes the owner off the list and restarts: the session is refused although its cookie is valid
+    later = make(oidc_allowed_emails="someone-else@example.org")
+    later.cookies.set("oa_session", value)
+    assert later.get("/api/tasks").status_code == 401
+    still = make(oidc_allowed_emails="owner@example.org")
+    still.cookies.set("oa_session", value)
+    assert still.get("/api/tasks").status_code == 200
+
+
+def test_an_sso_session_is_refused_when_sso_is_no_longer_configured(
+    make: Make, idp: FakeIdp, migrated_settings: Settings
+) -> None:
+    client = make()
+    assert _sign_in_as(client, idp).status_code == 303
+    settings = migrated_settings.model_copy(update={"api_token": TOKEN, "secret_key": KEY})
+    with TestClient(_create_app(settings)) as plain:
+        plain.cookies.set("oa_session", client.cookies["oa_session"])
+        assert plain.get("/api/tasks").status_code == 401
+
+
+def test_what_an_sso_session_changes_names_the_subject(make: Make, idp: FakeIdp) -> None:
+    client = make()
+    assert _sign_in_as(client, idp).status_code == 303
+    made = client.post(
+        "/api/credentials/external",
+        json={
+            "type": "generic_api_key",
+            "name": "OWNER_KEY",
+            "description": "",
+            "fields": {"value": "v" * 12},
+        },
+    )
+    assert made.status_code == 201, made.text
+    events = client.get("/api/credentials/OWNER_KEY/events").json()
+    assert events[0]["actor"] == "session:user-1"
+    listed = client.get("/api/sessions").json()
+    assert [(s["kind"], s["subject"], s["email"], s["current"]) for s in listed] == [
+        ("sso", "user-1", "owner@example.org", True)
+    ]
+
+
+def test_the_user_list_may_be_matched_against_the_subject_only(make: Make, idp: FakeIdp) -> None:
+    """SA-17: with some providers a person can change their own user name; the subject cannot be changed."""
+    by_name = make(oidc_allowed_emails="", oidc_allowed_users="owner")
+    assert _sign_in_as(by_name, idp).status_code == 303
+    strict = make(
+        oidc_allowed_emails="", oidc_allowed_users="owner", oidc_users_by_subject_only=True
+    )
+    assert _sign_in_as(strict, idp).status_code == 403  # "owner" is only the user name
+    by_subject = make(
+        oidc_allowed_emails="", oidc_allowed_users="user-1", oidc_users_by_subject_only=True
+    )
+    assert _sign_in_as(by_subject, idp).status_code == 303

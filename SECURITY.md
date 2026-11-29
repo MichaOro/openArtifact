@@ -27,7 +27,7 @@ are not reachable through OpenArtifact (report those upstream; the weekly `pip-a
 ## What the application protects
 
 - Everything (pages, browser API, integration API, MCP server) is behind one token,
-  `OPENARTIFACT_API_TOKEN`; the browser gets a signed, expiring session cookie. The application refuses to
+  `OPENARTIFACT_API_TOKEN`; the browser gets a session kept on the server (revoked at sign-out, by the operator, or after idle and maximum time). The application refuses to
   start with a weak token or with the default secret key
   ([ADR-016](docs/architecture/adr/016-access-protection-integration-api-and-mcp.md),
   [ADR-017](docs/architecture/adr/017-request-hardening-and-signed-sessions.md)).
@@ -40,14 +40,17 @@ are not reachable through OpenArtifact (report those upstream; the weekly `pip-a
 
 ## What it does not protect
 
-- **There is no sandbox for Execute Command nodes.** An Execute Command node runs `sh` or `python` as a child process with the rights of
-  the application (resource limits and a timeout only). It can read the data directory, the database and the
-  application's environment, and with them the token, the secret key and all stored credentials. Whoever can
-  edit pipelines (every holder of the token) is effectively the operator. Set
-  `OPENARTIFACT_CODE_NODES_ENABLED=false` if you do not need Execute Command nodes.
+- **Execute Command nodes run in a container per job** ([ADR-113](docs/architecture/adr/113-execution-runtime-with-a-container-per-job.md)):
+  no application data, no network unless granted, their own user and limits, removed with the job. Remaining limits: the
+  `runner` service holds the Docker socket (it is the privileged part), a job with network or a read-write workspace reaches
+  what it was granted, a job can leak the secrets it was given, and kernel exploits against containers are not covered. The
+  `unsandboxed` runtime (development only) has none of these boundaries. Whoever can edit pipelines can still use stored
+  secrets in nodes. Set `OPENARTIFACT_CODE_NODES_ENABLED=false` if you do not need Execute Command nodes.
 - Without a token the application is open to everyone who can reach the port, including code execution. Always set
   `OPENARTIFACT_API_TOKEN`, and bind to a trusted interface (`127.0.0.1`) or put it behind a TLS proxy.
-- There is a single shared token: no users, roles or per-user audit trail. The application serves plain HTTP; TLS
-  and rate limiting are the proxy's job.
-- Changing `OPENARTIFACT_SECRET_KEY` makes stored credentials unreadable; back up the key with the database.
+- There is one owner: no users or roles. Managed tokens may use the application but not manage credentials, secrets,
+  providers or settings; sessions are kept on the server and security events record who did what. The application serves
+  plain HTTP; TLS and rate limiting are the proxy's job.
+- Changing `OPENARTIFACT_SECRET_KEY` without the old key in `OPENARTIFACT_SECRET_KEYS_PREVIOUS` (and `openartifact rekey`)
+  makes stored credentials unreadable; back up the key with the database.
 - Output of executions (HTTP responses, Code output) is untrusted data; do not feed it to other systems as instructions.

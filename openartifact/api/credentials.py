@@ -26,6 +26,10 @@ from openartifact.credentials.schemas import (
 )
 from openartifact.credentials.service import CredentialService
 from openartifact.exceptions import ArtifactError
+from openartifact.security import require_operator
+
+#: The dependency of the routes only the operator may use (SA-02): a managed token gets 403.
+OPERATOR = [Depends(require_operator)]
 
 router = APIRouter(prefix="/api/credentials", tags=["credentials"], responses=GATED)
 
@@ -62,6 +66,7 @@ async def list_credentials(
     status_code=status.HTTP_201_CREATED,
     summary="Make an internal credential (a token)",
     responses=errors(409, 422, write=True, body=True),
+    dependencies=OPERATOR,
 )
 async def create_internal(
     payload: InternalCreate, request: Request, credentials: CredentialsDep
@@ -82,6 +87,7 @@ async def create_internal(
     status_code=status.HTTP_201_CREATED,
     summary="Store an external credential",
     responses=errors(409, 422, write=True, body=True),
+    dependencies=OPERATOR,
 )
 async def create_external(payload: ExternalCreate, credentials: CredentialsDep) -> CredentialRead:
     """Store a value for another system (encrypted by the credential store). ``fields`` follow the type."""
@@ -102,6 +108,7 @@ async def get_credential(ref: str, credentials: CredentialsDep) -> CredentialRea
     response_model=CredentialRead,
     summary="Change an external credential",
     responses=errors(404, 409, 422, write=True, body=True),
+    dependencies=OPERATOR,
 )
 async def update_external(
     ref: str, payload: ExternalUpdate, credentials: CredentialsDep
@@ -115,6 +122,7 @@ async def update_external(
     response_model=CredentialRead,
     summary="Switch a credential on or off",
     responses=errors(404, 409, 422, write=True, body=True),
+    dependencies=OPERATOR,
 )
 async def set_enabled(ref: str, payload: Enabled, credentials: CredentialsDep) -> CredentialRead:
     """Off: a token fails at the next request, an external value is refused to nodes and providers."""
@@ -126,6 +134,7 @@ async def set_enabled(ref: str, payload: Enabled, credentials: CredentialsDep) -
     response_model=CredentialCreated,
     summary="Rotate an internal credential",
     responses=errors(404, 409, 422, write=True, body=True),
+    dependencies=OPERATOR,
 )
 async def rotate(ref: str, payload: Rotate, credentials: CredentialsDep) -> CredentialCreated:
     """A new token (in the answer, once); the old one works for the grace period."""
@@ -137,6 +146,7 @@ async def rotate(ref: str, payload: Rotate, credentials: CredentialsDep) -> Cred
     response_model=CredentialRead,
     summary="Revoke an internal credential",
     responses=errors(404, 422, write=True),
+    dependencies=OPERATOR,
 )
 async def revoke(ref: str, credentials: CredentialsDep) -> CredentialRead:
     """End it for good: every token fails from the next request on."""
@@ -148,6 +158,7 @@ async def revoke(ref: str, credentials: CredentialsDep) -> CredentialRead:
     response_model=CredentialRead,
     summary="Test an external credential",
     responses=errors(404, 409, 422, write=True),
+    dependencies=OPERATOR,
 )
 async def test_credential(ref: str, credentials: CredentialsDep) -> CredentialRead:
     """A real request to the other system with the stored value; only types with a test have one."""
@@ -180,6 +191,7 @@ async def credential_events(ref: str, credentials: CredentialsDep) -> list[Crede
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a credential",
     responses=errors(404, 422, write=True),
+    dependencies=OPERATOR,
 )
 async def delete_credential(ref: str, credentials: CredentialsDep) -> Response:
     """Delete it with its value or tokens; what still refers to an external one fails (see ``/uses``)."""

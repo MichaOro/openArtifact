@@ -18,6 +18,7 @@ from openartifact.agents.tools import (
     ToolContext,
     open_toolbox,
 )
+from openartifact.engine.executors import Limits
 from tests.test_agent_runtime import OK, VIEW, Scripted, _frozen
 
 
@@ -283,7 +284,8 @@ async def test_two_local_tools_with_one_name_get_their_node_names_in_front() -> 
         }
         for n, node in enumerate(("Jira", "Wiki search"))
     ]
-    async with open_toolbox(frozen, ToolContext({}, False)) as box:
+    # the limits of a run (code tools refuse to fall back on defaults, R-7 of the remediation)
+    async with open_toolbox(frozen, ToolContext({}, False, limits=Limits())) as box:
         assert [s["function"]["name"] for s in box.schemas()] == [
             "Jira_search",
             "Wiki_search_search",

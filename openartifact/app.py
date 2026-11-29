@@ -23,6 +23,7 @@ from openartifact.agents.providers import ProviderService
 from openartifact.agents.service import AgentService
 from openartifact.api.agents import routers as agent_routers
 from openartifact.api.artifact_fields import router as artifact_fields_router
+from openartifact.api.audit import AuditTrail
 from openartifact.api.board_tools import BoardTools
 from openartifact.api.card_rules import router as card_rules_router
 from openartifact.api.contract import GATED
@@ -32,7 +33,13 @@ from openartifact.api.executions import router as executions_router
 from openartifact.api.forms import router as forms_router
 from openartifact.api.graphs import actions_router, node_types_router, pipelines_router
 from openartifact.api.guards import build_guards_router
-from openartifact.api.hardening import BodyLimit, CrossSiteGuard, HostCheck, SecurityHeaders
+from openartifact.api.hardening import (
+    BodyLimit,
+    CrossSiteGuard,
+    HeaderPolicy,
+    HostCheck,
+    SecurityHeaders,
+)
 from openartifact.api.labels import build_labels_router
 from openartifact.api.lanes import router as lanes_router
 from openartifact.api.mcp import build_mcp
@@ -42,6 +49,8 @@ from openartifact.api.routes import router as api_router
 from openartifact.api.rules import router as rules_router
 from openartifact.api.runs import router as runs_router
 from openartifact.api.secrets import router as secrets_router
+from openartifact.api.security_events import router as security_events_router
+from openartifact.api.sessions import router as sessions_router
 from openartifact.api.settings import build_settings_router
 from openartifact.api.sort import build_sort_router
 from openartifact.api.states import build_states_router
@@ -71,6 +80,8 @@ from openartifact.guards.service import GuardService
 from openartifact.logging_config import configure_logging
 from openartifact.oidc import Oidc
 from openartifact.security import AccessGate, TokenProtected, require_api_token
+from openartifact.security_events import SecurityLog
+from openartifact.sessions import SessionService
 from openartifact.tasks.node_gateway import NodeArtifacts
 from openartifact.tasks.service import ArtifactService
 from openartifact.version import __version__
@@ -122,6 +133,13 @@ def _create_app(settings: Settings) -> FastAPI:
                     "can reach port %d can run code as the application's user",
                     settings.port,
                 )
+        for warning in settings.security_warnings():
+            logger.warning(warning)
+        if settings.code_nodes_enabled and settings.code_runtime == "unsandboxed":
+            logger.warning(
+                "OPENARTIFACT_CODE_RUNTIME is unsandboxed: Execute Command runs as a child of the application, with its "
+                "rights over the database, the network and its processes (ADR-113); use it for development only"
+            )
 
         # ── Database initialization ──────────────────────────
         try:
@@ -135,6 +153,7 @@ def _create_app(settings: Settings) -> FastAPI:
             logger.error("Database connection failed: %s", exc)
             raise ConfigurationError(f"Cannot connect to database: {exc}") from exc
 
+        await app.state.security_log.prune()  # the events older than the retention (WP-06)
         try:
             await app.state.engine.recover()  # no run survives a restart as "running"
             await (
@@ -192,10 +211,13 @@ def _create_app(settings: Settings) -> FastAPI:
         redoc_url=None,
     )
     app.state.event_bus = EventBus(max_subscribers=settings.max_sse_subscribers)
+    #: The security events (WP-06): a row per event and a JSON line on the logger ``openartifact.security``.
+    app.state.security_log = SecurityLog(database.new_session, settings.security_events_keep_days)
     app.state.secret_store = SecretStore(database.new_session, settings)
     app.state.credentials = CredentialService(
         database.new_session, app.state.secret_store, settings, app.state.event_bus
     )
+    app.state.credentials.audit = app.state.security_log.record
     app.state.comments = CommentService(database.new_session, app.state.event_bus)
     app.state.navigation = (
         build_registry()
@@ -235,6 +257,10 @@ def _create_app(settings: Settings) -> FastAPI:
             artifacts=lambda: NodeArtifacts(
                 app.state.artifacts, app.state.artifact_fields, settings.public_url
             ),
+            # every run of code is a security event (WP-06); the run's actor is the engine
+            audit=lambda action, outcome, target, detail: app.state.security_log.record(
+                action, outcome, target, detail, who="engine"
+            ),
         ),
         history_default_keep=settings.execution_history_default_keep,
         guards=GuardSettings(
@@ -265,12 +291,19 @@ def _create_app(settings: Settings) -> FastAPI:
     )
     app.state.settings = settings
     app.state.oidc = Oidc(settings) if settings.oidc_enabled else None
+    #: Browser sessions kept on the server (WP-05); an SSO session is checked against the list of who may sign in at every use.
+    app.state.sessions = SessionService(
+        database.new_session, settings, app.state.oidc.allowed if app.state.oidc else None
+    )
     # Added innermost first: a request meets the headers, the host check, the body limit and the
     # cross-site guard before the access gate.
+    app.add_middleware(
+        AuditTrail
+    )  # innermost: it knows who asks (the gate set it) and how the answer ended (WP-06)
     app.add_middleware(AccessGate, settings=settings)
     app.add_middleware(CrossSiteGuard)
     app.add_middleware(BodyLimit, limit=settings.max_request_bytes)
-    app.add_middleware(HostCheck, allowed=settings.allowed_host_list)
+    app.add_middleware(HostCheck, allowed=settings.effective_host_list)
     app.add_middleware(SecurityHeaders, settings=settings)
     # The MCP server (Streamable HTTP, stateless) answers at /mcp; it is open only with the API token.
     # host="0.0.0.0" switches the SDK's own DNS-rebinding check off: the bearer token (TokenProtected)
@@ -319,13 +352,20 @@ def _create_app(settings: Settings) -> FastAPI:
         logger.error("Configuration error: %s", exc)
         return JSONResponse(status_code=503, content={"detail": str(exc)})
 
+    headers_policy = HeaderPolicy(settings)
+
     @app.exception_handler(Exception)
     async def _handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
         # The server logs the traceback itself (the exception is raised on after this handler);
         # this line says which request it was, in the application's format.
         logger.error("Unexpected %s on %s %s", type(exc).__name__, request.method, request.url.path)
         message = f"Error: {exc}" if settings.debug else "Internal server error"
-        return JSONResponse(status_code=500, content={"detail": message})
+        # Starlette sends this answer from its outermost middleware, outside SecurityHeaders: the headers are set here (SA-08)
+        headers = {
+            k.decode(): v.decode()
+            for k, v in headers_policy.headers(request.url.path, request.url.scheme)
+        }
+        return JSONResponse(status_code=500, content={"detail": message}, headers=headers)
 
     # ── Register routes ────────────────────────────────────────────
     app.include_router(public_api_router)
@@ -350,6 +390,8 @@ def _create_app(settings: Settings) -> FastAPI:
     )
     app.include_router(secrets_router)
     app.include_router(credentials_router)
+    app.include_router(sessions_router)
+    app.include_router(security_events_router)
     app.include_router(v1_router)
     for router in agent_routers([Depends(require_api_token)]):
         app.include_router(router)

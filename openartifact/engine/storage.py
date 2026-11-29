@@ -52,6 +52,7 @@ VISIBLE_TABLES = frozenset(
         "agents",
         "app_settings",
         "artifact_fields",
+        "browser_sessions",  # the signed-in browsers, listed for the operator (WP-05)
         "card_labels",  # the labels of the board (ADR-097)
         "card_states",  # the states of the cards (ADR-097)
         "credential_events",  # the history of a credential
@@ -74,6 +75,7 @@ VISIBLE_TABLES = frozenset(
         "run_node_results",  # the steps of an execution
         "run_stages",
         "secrets",  # the names, listed by the API and by MCP
+        "security_events",  # sign-ins, refused tokens, changes of credentials and settings (WP-06)
         "task_activity",
         "task_comments",
         "task_labels",  # the labels of a card

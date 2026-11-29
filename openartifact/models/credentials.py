@@ -121,4 +121,7 @@ class CredentialEvent(Base):
     name: Mapped[str] = mapped_column(String(64))
     action: Mapped[str] = mapped_column(String(32))
     detail: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    #: How the request that made the entry got in (``security.actor``: ``admin``, ``session``, ``token:<name>``, ``open``); empty in
+    #: entries made before migration 0082.
+    actor: Mapped[str] = mapped_column(String(160), default="", server_default="")
     at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC), index=True)

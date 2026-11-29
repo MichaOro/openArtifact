@@ -32,7 +32,7 @@ from openartifact.credentials.refs import (
 from openartifact.credentials.store import SecretResolveError
 from openartifact.engine.artifact_runner import ArtifactsGateway, CommentsGateway, run_artifact
 from openartifact.engine.branching import evaluate_if, evaluate_switch
-from openartifact.engine.code_runner import CodeLimits, run_code
+from openartifact.engine.code_runner import CodeLimits, LocalRuntime, execute
 from openartifact.engine.context import RunView
 from openartifact.engine.context_builder import CardsGateway, run_context
 from openartifact.engine.fields import run_set
@@ -43,6 +43,9 @@ from openartifact.engine.results import NodeResult, failed
 from openartifact.engine.sqlite_runner import APP_SOURCE, DataSource, application_source, run_sqlite
 from openartifact.logging_config import masked_in_logs
 from openartifact.models import NodeKind
+from openartifact.runtime.base import ExecutionRuntime, Job
+from openartifact.runtime.policy import OperatorLimits, PolicyError, policy_for
+from openartifact.runtime.sandbox import SandboxRuntime
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +91,14 @@ class Limits:
     #: Told what a running node does that others may want to see (``agent.tool_call``: the event type and its data); the
     #: application hands it to the event bus. ``None``: nobody listens.
     publish: Callable[[str, dict[str, Any]], object] | None = None
+    #: CPUs a job may use and whether a node may ask for network (``OPENARTIFACT_CODE_CPU_LIMIT``, ``..._NETWORK_ALLOWED``).
+    code_cpus: float = 1.0
+    code_network_allowed: bool = False
+    #: Where Execute Command and its tool run (ADR-113). ``from_settings`` chooses by ``OPENARTIFACT_CODE_RUNTIME`` (the sandbox
+    #: by default); a ``Limits()`` made by hand (unit tests) runs the code as a child of this process.
+    runtime: ExecutionRuntime = field(default_factory=LocalRuntime)
+    #: Writes the security event of each run of code (``SecurityLog.record``, WP-06); ``None``: nobody records.
+    audit: Callable[..., Awaitable[None]] | None = None
     #: The board tools an agent's OpenArtifact MCP Tool node calls (``api/board_tools.py``, ADR-079): gives the tools when a run
     #: needs them (the services do not exist yet when the engine is made); ``None``: such a node fails before its first request.
     board: Callable[..., object] | None = None
@@ -106,6 +117,7 @@ class Limits:
         cards: CardsGateway | None = None,
         board: Callable[..., object] | None = None,
         artifacts: Callable[[], ArtifactsGateway] | None = None,
+        audit: Callable[..., Awaitable[None]] | None = None,
     ) -> Limits:
         return cls(
             settings.code_nodes_enabled,
@@ -130,8 +142,27 @@ class Limits:
             },
             publish=publish,
             board=board,
+            code_cpus=settings.code_cpu_limit,
+            code_network_allowed=settings.code_network_allowed,
+            runtime=SandboxRuntime(settings.code_runner_socket)
+            if settings.code_runtime == "sandbox"
+            else LocalRuntime(),
+            audit=audit,
             artifacts=artifacts,
         )
+
+
+def operator_limits(limits: Limits) -> OperatorLimits:
+    """What the operator allows every job (the policy's side of the instance, ADR-113)."""
+    return OperatorLimits(
+        memory_mb=limits.code.memory_mb,
+        processes=limits.code.processes,
+        file_mb=limits.code.file_mb,
+        open_files=limits.code.open_files,
+        cpus=limits.code_cpus,
+        output_bytes=limits.code_output_limit_bytes,
+        network_allowed=limits.code_network_allowed,
+    )
 
 
 class Executor(Protocol):
@@ -204,15 +235,6 @@ async def _with_secrets(
         return _masked(result, values)
 
 
-def node_output_limit(config: dict[str, Any], instance_limit: int) -> int:
-    """What an Execute Command node keeps of its output: its own ``output_limit_bytes`` when it has one, never more than the
-    limit of the instance (``OPENARTIFACT_CODE_OUTPUT_LIMIT_BYTES``), which stays the ceiling (ADR-075)."""
-    own = config.get("output_limit_bytes")
-    if isinstance(own, int) and not isinstance(own, bool) and own > 0:
-        return min(own, instance_limit)
-    return instance_limit
-
-
 async def _code(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:
     if not limits.code_nodes_enabled:
         return failed(CODE_DISABLED_REASON, kind="permission_denied")
@@ -223,18 +245,20 @@ async def _code(node: dict[str, Any], limits: Limits, view: RunView | None = Non
         names = parse_name_lines(str(config.get("secrets") or ""))
     except SecretReferenceError as error:
         return failed(str(error), kind="invalid_input")
+    try:
+        policy = policy_for(NodeKind.CODE.value, config, operator_limits(limits), tuple(names))
+    except PolicyError as error:
+        return failed(error.message, kind=error.kind)
 
     async def run(values: dict[str, str]) -> NodeResult:
-        return await run_code(
-            config["language"],
-            config["code"],
-            config["timeout_seconds"],
-            node_output_limit(config, limits.code_output_limit_bytes),
-            env=values,
-            limits=limits.code,
-            node_id=str(node.get("id") or ""),
-            context_json=(view or RunView()).dumps(),
+        job = Job(
+            policy,
+            str(config.get("code") or ""),
+            (view or RunView()).dumps(),
+            values,
+            str(node.get("id") or ""),
         )
+        return await execute(job, limits.runtime, limits.audit)
 
     return _note_variables(await _with_secrets(names, limits, run), config)
 

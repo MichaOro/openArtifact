@@ -81,14 +81,14 @@ database runs in WAL mode, so copying the file is not safe). `docker compose dow
 | `OPENARTIFACT_CODE_PROCESS_LIMIT` (default 64) | Execute Command nodes, per user | `RLIMIT_NPROC`: the user's current count plus this number |
 | other `OPENARTIFACT_CODE_*` limits | per Code-node process | file size, open files, output size; CPU time follows the node's timeout |
 
-The memory limit of the container must stay clearly above one Execute Command node's address-space limit plus the application,
-otherwise a node at its limit lets the kernel kill the whole container instead of only the node; raise both together
-(the comment in the compose file says the same). `/tmp` is a tmpfs: an Execute Command node's temp directory and everything it
-writes there (up to the file-size limit per file) live in RAM and count against the memory limit. An Execute Command node cannot
-write anywhere else except `/data` (writable for the application's user, so a node can reach the database file:
-[8.5](08-cross-cutting-concepts/08.05-execution-nodes-safety.md)). The registry of started Code processes also lives
-in `/tmp`; when the container restarts, the processes are gone with it and `/tmp` is empty, so cleanup after a hard kill
-matters for a bare-metal run rather than for the container ([6.7](06-runtime-view/06.07-code-node-execution.md)).
+Execute Command nodes do not run in the application's container ([ADR-113](../adr/113-execution-runtime-with-a-container-per-job.md)): the compose service `runner` (the
+Docker socket, no network, no capabilities, read-only, none of `deploy/.env`) starts a container per job from the same image,
+with no volume of the application, no network unless granted, a random user, cgroup limits of its own and an init as PID 1,
+and removes it when the job ends ([deploy/README.md](../../../deploy/README.md#the-runner-execute-command-adr-113)). The
+application reaches the runner through a socket on the volume `runner-socket` (read-only for the application). The
+application's container itself has an init as PID 1 and a sized `/tmp` ([8.5](08-cross-cutting-concepts/08.05-execution-nodes-safety.md)).
+In the `unsandboxed` runtime (development only) the code runs in the application's container as before
+([6.7](06-runtime-view/06.07-code-node-execution.md)).
 Settings reference: [configuration guide](../../guides/configuration.md).
 
 ### 7.5 Data, backup and the secret key
@@ -99,5 +99,6 @@ snapshots and step outputs, so the file grows with use, see the retention settin
 [`deploy/docker-compose.yml`](../../../deploy/docker-compose.yml) and in the [operations guide](../../guides/operations.md#backup);
 copying the live file in WAL mode is not safe. Credentials in the backup are readable only with the same
 `OPENARTIFACT_SECRET_KEY`: keep the key with the backup (in a different place than the database file), because without
-it every stored credential is lost; there is no key rotation ([8.6](08-cross-cutting-concepts/08.06-credential-store.md)).
-Nothing schedules backups.
+it every stored credential is lost; a key is rotated with `OPENARTIFACT_SECRET_KEYS_PREVIOUS` and `openartifact rekey`
+([8.6](08-cross-cutting-concepts/08.06-credential-store.md)). `openartifact backup -` and `openartifact restore FILE` are the
+commands ([operations guide](../../guides/operations.md#backup)). Nothing schedules backups.

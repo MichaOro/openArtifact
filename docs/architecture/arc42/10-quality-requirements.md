@@ -47,7 +47,7 @@ OpenArtifact Quality
 │   ├── Request hardening, hardened container
 │   └── Credentials encrypted at rest, masked everywhere
 ├── Safety of execution (Must)
-│   ├── Execute Command nodes: limits, process group, token required, off switch (no sandbox)
+│   ├── Execute Command nodes: a container per job (ADR-113), token required, off switch
 │   ├── HTTP nodes: address checks, no redirects, size and time bounds
 │   └── Fail closed: a limit that cannot be applied fails the node
 ├── Maintainability (Must)
