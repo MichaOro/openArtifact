@@ -172,3 +172,14 @@ Command, das Execute Command Tool und eine künftige Code Node besitzt pro Job e
 in der CI mit der ausgelieferten Compose-Datei. Offen sind die bewusst akzeptierten Restrisiken (Abschnitt 8) und die
 Repository-Einstellungen, die nur der Eigentümer setzen kann (Abschnitt 7); ohne sie fehlt den Gates der CI die Verbindlichkeit
 auf `main`.
+
+## 10. Abschlussbedingungen des Auftrags
+
+| Bedingung | Stand | Nachweis |
+|---|---|---|
+| Alle relevanten Findings geprüft und behoben oder als nicht zutreffend bzw. bewusst akzeptiertes Restrisiko dokumentiert | erfüllt | Abschnitt 2: 19 von 22 `FIXED`. Die übrigen drei sind begründet: **SA-06** `PARTIALLY_FIXED` = alles im Code und in der CI umgesetzt, Dependabot eingeschaltet; das Ruleset auf `main` hat der Eigentümer bewusst nicht gesetzt (E-12, akzeptiert). **SA-10** `PARTIALLY_FIXED` = Startwarnung und Events umgesetzt; IP-Rate-Limit bewusst beim Reverse Proxy (E-4, akzeptiert). **SA-11** `NOT_APPLICABLE` = Produktentscheidung, jeder Job ist durch sein eigenes Timeout begrenzt (E-10). Restrisiken: Abschnitt 8 |
+| Sicherheitsgrenzen technisch implementiert und durch Tests belegt | erfüllt | ADR-113, `tests/sandbox` (32 Tests, lokal und in der CI gegen das CI-Image), Compose-Smoke der CI mit der ausgelieferten Compose-Datei |
+| Alle erforderlichen Test Sessions und Quality Gates erfolgreich | erfüllt | CI von PR #12, Lauf 46220155834: alle 7 Checks bestanden (pytest 3534/0, Coverage 95 %, Browser-Tests, Docker/Sandbox/Compose, Ruff, mypy strict, pip-audit); lokal E2E 955/955 |
+| Finaler Security Review liegt vor | erfüllt | dieses Dokument, ergänzt um ein unabhängiges Review des Diffs (R-1 bis R-7 in der Status-Datei) |
+| Vollständiger Pull Request | erfüllt | PR #12 mit Implementierung, Tests, Dokumentation und ADR-113; der Merge liegt nach Entscheidung des Eigentümers bei ihm |
+| Hindernisse transparent dokumentiert | erfüllt | Der lokale Start des Compose-Verbunds mit Docker-Socket wurde von der Berechtigungsprüfung der Sitzung abgelehnt; er wurde nicht umgangen, sondern in der CI nachgewiesen (Abschnitt 4, 7) |
