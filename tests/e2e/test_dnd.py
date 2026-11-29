@@ -62,7 +62,8 @@ def test_order_survives_a_reload(board: Board) -> None:
     board.drag(card(board, "backlog", 3), card(board, "backlog", 1), edge="top")
     expect(board.lane("backlog").locator(".task-card__title")).to_have_text(["A", "C", "B"])
     board.open()
-    assert board.titles("backlog") == ["A", "C", "B"]
+    # read once the reloaded board has drawn its cards (an immediate read can see the lane still empty: a flake of the CI)
+    expect(board.lane("backlog").locator(".task-card__title")).to_have_text(["A", "C", "B"])
 
 
 def test_drop_into_another_lane_at_a_given_place(board: Board) -> None:
