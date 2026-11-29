@@ -112,3 +112,20 @@ def test_the_inputs_show_every_choice_in_full_and_break_in_pairs_when_the_table_
             assert not _cut(row.locator(f'select[data-input="{key}"]')), f"{key} at {width} px"
         tracks = row.evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length")
         assert tracks == columns, f"{tracks} columns at {width} px"
+
+
+def test_the_prompt_of_the_agent_itself_offers_the_card_and_its_declared_inputs(
+    signed_in: Page, agents_url: str, api: httpx.Client
+) -> None:
+    """Card #209: typing "${" in a prompt of the agent page offers the editor's list: the artifact and the inputs declared below."""
+    agent = _agent(api, inputs=[{"name": "ticket", "required": True}])
+    page = signed_in
+    _editor(page, agents_url, agent)
+    prompt = page.locator('[data-field="user_prompt"]')
+    prompt.click()
+    prompt.fill("Look at ${")
+    menu = page.locator(".popover--suggest")
+    expect(menu).to_contain_text("Card of this run")
+    expect(menu).not_to_contain_text("Secrets")
+    prompt.fill("Look at ${input.")
+    expect(menu).to_contain_text("input.ticket")

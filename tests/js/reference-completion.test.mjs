@@ -197,3 +197,13 @@ test("an agent node with an answer format offers its fields as data, other nodes
   assert.ok(!inserts.some((i) => i.startsWith("(Edit).data.passed")), "only the agent node");
   assert.ok(!candidatesFor(nodes, { kinds }).map(shown).includes("(Review).data.passed"), "without a format nothing is added");
 });
+
+test("the prompt of an agent offers the card and the inputs of the trigger, and neither node results, variables nor secrets (card #209)", () => {
+  const nodes = [...NODES, { id: "t", kind: "trigger", name: "Start", config: { inputs: [{ name: "who" }] } }];
+  const fields = [{ name: "repository", label: "Repository" }];
+  const all = candidatesFor(nodes, { kinds, secrets: ["API_KEY"], allowSecrets: true, cardFields: fields, scope: "prompt" });
+  assert.deepEqual([...new Set(all.map((c) => c.head))].sort(), ["card.", "input."]);
+  const found = all.map((c) => c.insert);
+  assert.ok(found.includes("card.repository") && found.includes("card.title") && found.includes("input.who"));
+  assert.ok(!found.some((i) => i.startsWith("secret:") || i.startsWith("var.") || i.startsWith("node:")));
+});

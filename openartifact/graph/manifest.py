@@ -152,7 +152,7 @@ class SettingSpec(_Strict):
     stored_in: Literal["column", "config"] | None = None
     check: str | None = None
     group: str | None = None
-    references: Literal["context", "all"] | None = None
+    references: Literal["context", "all", "prompt"] | None = None
     #: What a ``text`` setting names: ``card`` is the number of a card (the editor shows the card's title under the field, ADR-111 add. 1).
     names: Literal["card"] | None = None
     section: Literal["definition", "behaviour"] | None = None

@@ -64,13 +64,14 @@ export function openReference(text, caret) {
  * @param {{exceptId?: string, secrets?: string[], allowSecrets?: boolean, cardFields?: {name: string, label: string}[], kinds?: (kind: string) => object|undefined}} options
  *   `exceptId`: the node being edited (it cannot read its own result); `secrets`: names only;
  *   `answers`: the names of the fields of the answer format an agent node reports (ADR-085), offered as its `data.NAME`;
+ *   `scope`: `"prompt"` offers only what a prompt of an agent may hold (the artifact and the inputs, ADR-114), the default everything;
  *   `cardFields`: the artifact fields, offered as `card.NAME` (ADR-044); `kinds`: the description of a kind (what the server
  *   says: `produces_result`, `result_data`, `variables`); a node of a kind that is not described or leaves no result is not offered
  * @returns {{insert: string, detail: string, complete: boolean, head: string, kind?: string}[]} `insert` is what goes between
  *   "${" and "}"; `complete` is false when the user continues typing (a data path); `head` is the group it belongs to
  *   ("card.", "var.", "secret:", or the node as "(Name)."), see `suggestionsFor`
  */
-export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecrets = false, cardFields = [], kinds = () => undefined, contracts = () => null, answers = () => [] } = {}) {
+export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecrets = false, cardFields = [], kinds = () => undefined, contracts = () => null, answers = () => [], scope = "all" } = {}) {
   const out = [];
   for (const name of CARD_BUILT_INS) out.push({ insert: `card.${name}`, detail: t(`editor.reference_completion.card_${name}`), complete: true, head: "card." });
   for (const field of cardFields) out.push({ insert: `card.${field.name}`, detail: t("editor.reference_completion.label_field_artifact", { label: field.label }), complete: true, head: "card." });
@@ -78,6 +79,7 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
   for (const trigger of nodes.filter((n) => n.kind === "trigger")) {
     for (const spec of trigger.config?.inputs ?? []) out.push({ insert: `input.${spec.name}`, detail: spec.description ? `${t("editor.reference_completion.an_input")}: ${spec.description}` : t("editor.reference_completion.an_input"), complete: true, head: "input." });
   }
+  if (scope === "prompt") return out; // a prompt of an agent takes the artifact and the inputs only (agents/render.py): no node result, variable or secret
   const labels = labelsFor(nodes); // what a reference shows of a node: its name as the card shows it (reference-names.js turns it into the id when the field is saved)
   for (const node of nodes) {
     if (node.id === exceptId || !node.id) continue;

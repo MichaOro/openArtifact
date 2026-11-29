@@ -14,7 +14,7 @@ from playwright.sync_api import Page, expect
 
 from tests.agent_support import API_KEY, HEADERS, TOKEN, FakeLlm, fake_llm
 from tests.e2e.conftest import _serve
-from tests.e2e.helpers import eventually, pick_node
+from tests.e2e.helpers import add_setting, eventually, pick_node
 from tests.helpers import build_pipeline, graph_url, wait_until
 
 BODY = 'First line\nSecond "line" with ${not.a.reference}'
@@ -363,6 +363,34 @@ def test_every_custom_field_is_offered_in_the_card_group_and_a_new_one_without_a
     field.click()
     field.fill("${card.due")
     expect(page.locator(".popover--suggest")).to_contain_text("card.due_2026")
+
+
+def test_the_overridden_prompt_of_an_agent_node_offers_the_card_and_the_inputs_and_nothing_else(
+    signed_in: Page, card_url: str, api: httpx.Client, llm: FakeLlm
+) -> None:
+    """Card #209: typing "${" in the prompt a node overrides offered nothing (the setting did not declare references)."""
+    _provider(api, llm)
+    api.put("/api/artifact-fields", json={"fields": FIELDS}).raise_for_status()
+    agent = _agent(api, [{"name": "t", "required": True}], "${input.t}")
+    action = api.post("/api/actions", json={"name": "Answer"}).json()
+    page = signed_in
+    inspector = _open_agent_node(page, card_url, action, agent)
+    add_setting(page, "User prompt · Agent: ")
+    prompt = inspector.locator('.ov[data-setting="user_prompt"]')
+    area = prompt.locator("textarea")
+    area.click()
+    area.fill("Task: ${")
+    menu = page.locator(".popover--suggest")
+    expect(menu).to_contain_text(
+        "Card of this run"
+    )  # the groups: the artifact only, no node, variable or secret
+    expect(menu.locator("[role=option]")).to_have_count(1)
+    area.fill("Task: ${card.")
+    expect(menu).to_contain_text("card.epic_url")
+    expect(menu).to_contain_text("card.title")
+    area.fill("Task: ${card.epic")
+    area.press("Enter")
+    expect(area).to_have_value("Task: ${card.epic_url}")
 
 
 def test_a_field_deleted_after_it_was_mapped_is_named_in_the_dialog(

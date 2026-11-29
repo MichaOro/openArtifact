@@ -29,3 +29,21 @@ passed `${card/repository}` to the GitHub tool and got a 404. A value was pasted
 
 **Consequences.** A run whose card text held `${card.x}` for a name the card does not have now shows a warning instead of nothing; it still runs.
 A body that holds `${card.body}` and is read through `${card.text}` fails with the circle named.
+
+## 2. One suggestion list for every field that takes a reference (defect 2)
+
+**Context.** The editor has one list for `${` (`editor/reference-suggest.js`, pure part `reference-completion.js`). A setting gets it when its manifest
+says `references:`. The agent node's `system_prompt` and `user_prompt` said nothing, so their override fields offered nothing; the agent's own page never
+used the list.
+
+**Decision.**
+
+- The two prompt settings of the agent node declare `references: prompt`, a third value next to `context` and `all`. An agent prompt takes the artifact
+  (`${card...}`) and inputs (`${input...}`) only (`agents/render.py` refuses the rest), so the list offers exactly those: `candidatesFor(..., { scope: "prompt" })`
+  returns the card built-ins, the artifact fields and the inputs of the trigger, and no node result, variable or secret. A secret is never offered
+  as a value, and elsewhere only as `${secret:NAME}`.
+- The agent's own page uses the same `suggestReferences` for its two prompts; its source is one trigger-like entry with the inputs declared on the page.
+- No second list, no copy of the sources: the other reference fields (conditions, Set, HTTP, GitHub, the Artifact node, input mappings) already had it.
+
+**Consequences.** The names of the agent's declared inputs are offered on the agent's page, not yet in the node's prompt override (the node does not hold
+the agent's input list; a later change can pass it through `source.inputsOf`).

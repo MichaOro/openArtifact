@@ -214,6 +214,16 @@ def test_the_menu_clusters_and_the_kind_order_come_from_the_menu_file() -> None:
     )  # what cannot be added has no place in the menu
 
 
+def test_the_prompts_of_an_agent_node_take_references_so_the_editor_suggests_them() -> None:
+    """Card #209: the override of a prompt in the agent node had no ``references``, so typing ``${`` offered nothing."""
+    settings = {s.key: s for s in node_type(NodeKind.AGENT).settings}
+    assert settings["system_prompt"].references == "prompt"
+    assert settings["user_prompt"].references == "prompt"
+    assert (
+        settings["inputs"].references == "context"
+    )  # the mapping reads the run: nodes and variables too
+
+
 def test_the_description_fixture_of_the_editor_tests_is_the_live_answer(client: TestClient) -> None:
     live = client.get("/api/node-types").json()
     if os.environ.get("UPDATE_FIXTURES"):

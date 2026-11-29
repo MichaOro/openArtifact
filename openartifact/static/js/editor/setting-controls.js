@@ -87,7 +87,7 @@ class SettingControl {
     this.input.addEventListener("input", () => this.markDirty());
     registerDirty({ isDirty: () => this.isDirty(), commit: () => this.commit(), element: this.input });
     this.suggest = suggest && setting.references && this.constructor.suggests ? suggest : null;
-    if (this.suggest) suggestReferences(this.input, this.suggest, { allowSecrets: setting.references === "all" });
+    if (this.suggest) suggestReferences(this.input, this.suggest, { allowSecrets: setting.references === "all", scope: setting.references === "prompt" ? "prompt" : "all" });
     this.element = this.build();
   }
 
