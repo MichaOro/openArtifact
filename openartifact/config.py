@@ -189,6 +189,10 @@ class Settings(BaseSettings):
     external_claude_code_version: str = Field(
         default="2.1.326", pattern=r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$"
     )
+    #: The version of OpenCode that ``openartifact external install opencode`` installs: a fixed version the installer has pinned.
+    external_opencode_version: str = Field(
+        default="1.19.6", pattern=r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$"
+    )
 
     # ── Logging ─────────────────────────────────────────────────────
     #: Python log level name, case-insensitive (``DEBUG``, ``INFO``, ``WARNING``, ``ERROR``, ``CRITICAL``).

@@ -265,3 +265,108 @@ def test_the_application_command_hands_external_to_this_module(
     with pytest.raises(SystemExit) as done:
         cli.main()
     assert (done.value.code, ran) == (0, [["status"]])
+
+
+# ── OpenCode ─────────────────────────────────────────────────────────
+
+OPENCODE_PONG = (Path(__file__).parent / "fixtures" / "opencode_run_json_pong.jsonl").read_text()
+OPENCODE_STEP = 'OA-STEP {"step":"version","ok":true,"seconds":0.1,"version":"1.19.6"}\n'
+
+
+def test_ping_opencode_needs_no_secret_and_prints_the_answer_the_version_and_is_error(
+    ext: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runtime = StandIn(_ok(OPENCODE_STEP + OPENCODE_PONG))
+    code, out, err = _run(["ping", "opencode"], ext, runtime, capsys)
+    assert code == 0, err
+    assert "result: pong" in out and "cli version: 1.19.6" in out and "is_error: false" in out
+    assert "model: opencode/deepseek-v4.1-flash-free" in out
+    [job] = runtime.jobs
+    assert dict(job.env) == {}  # a free model: no key goes into the job
+    order = json.loads(job.context_json or "")
+    assert order["cli"]["argv"][1:4] == ["run", "--format", "json"]
+    assert order["cli"]["stdin"] == "Reply with the single word pong"
+
+
+def test_ping_opencode_takes_a_model_and_a_stored_key_for_another_provider(
+    ext: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runtime = StandIn(_ok(OPENCODE_STEP + OPENCODE_PONG))
+    code, out, err = _run(
+        ["ping", "opencode", "--model", "openrouter/x/y", "--secret", "MODEL_KEY"],
+        ext,
+        runtime,
+        capsys,
+    )
+    assert code == 0, err
+    [job] = runtime.jobs
+    assert dict(job.env) == {"AGENT_MODEL_KEY": MODEL_KEY}
+    assert json.loads(job.context_json or "")["cli"]["key_env"] == "OPENROUTER_API_KEY"
+    assert MODEL_KEY not in out + err
+
+
+def test_ping_opencode_with_a_provider_that_needs_a_key_says_so_and_runs_nothing(
+    ext: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runtime = StandIn()
+    code, _, err = _run(["ping", "opencode", "--model", "openrouter/x/y"], ext, runtime, capsys)
+    assert code == 1 and "needs a model key" in err and runtime.jobs == []
+
+
+def test_ping_opencode_that_fails_exits_1_with_the_cli_s_message(
+    ext: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    offline = (Path(__file__).parent / "fixtures" / "opencode_run_json_error.jsonl").read_text()
+    code, out, err = _run(["ping", "opencode"], ext, StandIn(_ok(offline)), capsys)
+    assert code == 1 and "is_error: true" in out and "getaddrinfo EAI_AGAIN" in err
+
+
+def test_ping_claude_code_still_needs_its_secret(
+    ext: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _, err = _run(["ping", "claude-code"], ext, StandIn(), capsys)
+    assert code == 2 and "--secret" in err
+
+
+def test_install_opencode_uses_its_own_configured_version(
+    ext: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    status = {**STATUS, "cli": "opencode", "active": "1.19.6", "previous": None}
+    runtime = StandIn(_ok("OA-INSTALL-RESULT " + json.dumps(status) + "\n"))
+    code, out, _ = _run(["install", "opencode"], ext, runtime, capsys)
+    assert code == 0 and "installed opencode: active 1.19.6" in out
+    assert dict(runtime.jobs[0].env) == {
+        "INSTALL_CLI": "opencode",
+        "INSTALL_VERSION": ext.external_opencode_version,
+        "INSTALL_ACTION": "install",
+    }
+    assert ext.external_opencode_version == "1.19.6"
+
+
+def test_status_shows_both_clis(
+    ext: Settings, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(external_cli, "runner_reachable", lambda socket: _true())
+    tools = {
+        "mounted": True,
+        "entries": ["claude-code", "opencode"],
+        "clis": {
+            "claude-code": {"status": STATUS, "binary": "2.1.326 (Claude Code)"},
+            "opencode": {"status": {**STATUS, "active": "1.19.6"}, "binary": "1.19.6"},
+        },
+    }
+    code, out, _ = _run(
+        ["status"], ext, StandIn(_ok("OA-TOOLS " + json.dumps(tools) + "\n")), capsys
+    )
+    assert code == 0
+    assert "claude-code: active 2.1.326" in out and "opencode: active 1.19.6" in out
+    assert "binary says 1.19.6" in out
+    assert "configured version (opencode): 1.19.6" in out
+
+
+def test_a_key_typed_in_the_wrong_place_is_never_repeated_in_the_usage_error(
+    ext: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runtime = StandIn()
+    code, _, err = _run(["ping", "opencode", "--key", MODEL_KEY], ext, runtime, capsys)
+    assert code == 2 and MODEL_KEY not in err and runtime.jobs == []

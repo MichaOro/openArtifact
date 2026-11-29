@@ -2,11 +2,13 @@
 
 * ``external status``: whether the runner answers, whether the agent image is on the Docker host, what the tools volume holds and
   which version of the CLI is active.
-* ``external install claude-code [--version X]``: an install job puts a fixed version into the tools volume (SHA256 and signature
-  checked). The version is the setting ``OPENARTIFACT_EXTERNAL_CLAUDE_CODE_VERSION`` unless named.
-* ``external ping claude-code --secret NAME [--base-url URL] [--model M]``: runs a minimal prompt through the whole path (runner,
-  agent job, CLI, model server) and prints the answer, the CLI's version and whether it is an error. The model key is read from the
-  stored credentials by NAME (ADR-102); it is never a command-line argument.
+* ``external install claude-code|opencode [--version X]``: an install job puts a fixed version into the tools volume (Claude Code:
+  signed manifest and SHA256; OpenCode: the SHA256 pinned in the installer). The version is the setting
+  ``OPENARTIFACT_EXTERNAL_CLAUDE_CODE_VERSION`` or ``..._OPENCODE_VERSION`` unless named.
+* ``external ping claude-code --secret NAME [--base-url URL] [--model M]`` and ``external ping opencode [--model M] [--secret NAME]``:
+  runs a minimal prompt through the whole path (runner, agent job, CLI, model server) and prints the answer, the CLI's version and
+  whether it is an error. OpenCode's default model is a free one that needs no key, so ``--secret`` is optional for it. The model key
+  is read from the stored credentials by NAME (ADR-102); it is never a command-line argument.
 
 They run inside the application's container, which has the runner's socket::
 
@@ -26,6 +28,8 @@ from typing import TextIO
 from openartifact import database
 from openartifact.agents.external.adapter import AgentTask, CliAdapter
 from openartifact.agents.external.claude_code import ClaudeCodeAdapter
+from openartifact.agents.external.opencode import DEFAULT_MODEL as OPENCODE_DEFAULT_MODEL
+from openartifact.agents.external.opencode import OpenCodeAdapter
 from openartifact.agents.external.service import ExternalAgents
 from openartifact.config import Settings
 from openartifact.credentials.refs import NAME_PATTERN
@@ -36,11 +40,20 @@ from openartifact.runtime.policy import OperatorLimits
 from openartifact.runtime.sandbox import SandboxRuntime
 
 PING_PROMPT = "Reply with the single word pong"
-ADAPTERS: dict[str, CliAdapter] = {"claude-code": ClaudeCodeAdapter()}
+ADAPTERS: dict[str, CliAdapter] = {
+    "claude-code": ClaudeCodeAdapter(),
+    "opencode": OpenCodeAdapter(),
+}
+#: The model a ping uses when none is named; ``None``: the CLI's own default.
+DEFAULT_MODELS: dict[str, str | None] = {"claude-code": None, "opencode": OPENCODE_DEFAULT_MODEL}
 
 
 class _Parser(argparse.ArgumentParser):
     def error(self, message: str) -> None:  # type: ignore[override]
+        if message.startswith(
+            "unrecognized arguments"
+        ):  # the value may be a key typed in the wrong place: never echo it
+            message = "unrecognized arguments (their values are not repeated)"
         raise _UsageError(message)
 
 
@@ -58,15 +71,21 @@ def _parser() -> argparse.ArgumentParser:
     install.add_argument("cli", choices=sorted(ADAPTERS))
     install.add_argument(
         "--version",
-        help="a fixed version such as 2.1.326 (default: OPENARTIFACT_EXTERNAL_CLAUDE_CODE_VERSION)",
+        help="a fixed version such as 2.1.326 (default: OPENARTIFACT_EXTERNAL_<CLI>_VERSION)",
     )
     ping = commands.add_parser("ping", help="run a minimal prompt through a CLI in an agent job")
     ping.add_argument("cli", choices=sorted(ADAPTERS))
     ping.add_argument(
-        "--secret", required=True, help="NAME of the stored credential that holds the model key"
+        "--secret",
+        help="NAME of the stored credential that holds the model key (required for claude-code; "
+        "opencode's free models need none)",
     )
     ping.add_argument("--base-url", help="the model server (a gateway); default: the CLI's own")
-    ping.add_argument("--model", help="the model, for example claude-sonnet-4-5")
+    ping.add_argument(
+        "--model",
+        help="the model, for example claude-sonnet-4-5; for opencode provider/name "
+        f"(default {OPENCODE_DEFAULT_MODEL})",
+    )
     return parser
 
 
@@ -114,6 +133,7 @@ async def _status(settings: Settings, agents: ExternalAgents, out: TextIO) -> in
     reachable = await runner_reachable(socket)
     out.write(f"runner: {'reachable' if reachable else 'NOT reachable'} ({socket})\n")
     out.write(f"configured version: {settings.external_claude_code_version}\n")
+    out.write(f"configured version (opencode): {settings.external_opencode_version}\n")
     out.write(
         f"agent network allowed by the operator: {_yes(settings.external_agents_network_allowed)}\n"
     )
@@ -135,7 +155,9 @@ async def _status(settings: Settings, agents: ExternalAgents, out: TextIO) -> in
     out.write("agent image: present\n")
     out.write(f"tools volume: {'mounted' if tools.mounted else 'NOT mounted'}\n")
     if not tools.clis:
-        out.write("installed: nothing yet; run: openartifact external install claude-code\n")
+        out.write(
+            "installed: nothing yet; run: openartifact external install claude-code | opencode\n"
+        )
     for name, cli in sorted(tools.clis.items()):
         line = f"{name}: active {cli.active or '-'}, previous {cli.previous or '-'}, installed {', '.join(cli.versions) or '-'}"
         out.write(
@@ -152,7 +174,11 @@ async def _install(
     out: TextIO,
     err: TextIO,
 ) -> int:
-    chosen = version or settings.external_claude_code_version
+    chosen = version or (
+        settings.external_opencode_version
+        if cli == "opencode"
+        else settings.external_claude_code_version
+    )
     report = await agents.install(cli, chosen)
     if not report.ok:
         err.write(f"install {cli} {chosen}: {report.error}\n")
@@ -167,24 +193,27 @@ async def _ping(
     settings: Settings,
     agents: ExternalAgents,
     cli: str,
-    secret: str,
+    secret: str | None,
     base_url: str | None,
     model: str | None,
     out: TextIO,
     err: TextIO,
 ) -> int:
-    try:
-        key = await stored_secret(settings, secret)
-    except SecretResolveError as error:
-        err.write(f"ping: {error}\n")
-        return 1
+    key = ""
+    if secret is not None:
+        try:
+            key = await stored_secret(settings, secret)
+        except SecretResolveError as error:
+            err.write(f"ping: {error}\n")
+            return 1
+    chosen = model or DEFAULT_MODELS[cli]
     task = AgentTask(
-        PING_PROMPT, model=model, base_url=base_url, max_turns=3, bare=True, timeout_seconds=180
+        PING_PROMPT, model=chosen, base_url=base_url, max_turns=3, bare=True, timeout_seconds=180
     )
     result = await agents.run(ADAPTERS[cli], task, model_key=key)
     out.write(f"result: {result.text.strip()}\n")
     out.write(f"cli version: {result.cli_version or 'unknown'}\n")
-    out.write(f"model: {result.model or 'unknown'}\n")
+    out.write(f"model: {result.model or chosen or 'unknown'}\n")
     out.write(f"is_error: {'true' if result.is_error else 'false'}\n")
     if result.num_turns is not None:
         out.write(f"turns: {result.num_turns}, cost_usd: {result.cost_usd}\n")
@@ -220,7 +249,12 @@ def main(
             "openartifact external: only a fixed version such as 2.1.326 can be installed, never a channel or a path\n"
         )
         return 2
-    if args.command == "ping" and not _valid_name(args.secret):
+    if args.command == "ping" and args.cli == "claude-code" and args.secret is None:
+        err.write(
+            "openartifact external: ping claude-code needs --secret NAME (the stored model key)\n"
+        )
+        return 2
+    if args.command == "ping" and args.secret is not None and not _valid_name(args.secret):
         err.write(
             "openartifact external: --secret is the NAME of a stored credential (capitals, digits, underscores), not a key\n"
         )
