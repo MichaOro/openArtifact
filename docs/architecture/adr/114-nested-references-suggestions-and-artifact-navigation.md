@@ -62,8 +62,16 @@ it has a candidate: the card always, `input.` when the Trigger declares an input
 straight after the Trigger therefore shows `card.` alone, and `${node:` shows nothing, until an earlier node, an input or a variable exists; with them it
 offers every group, in URL, headers and body alike. No field was found where the list offers less or more than its renderer accepts.
 
-**Consequences.** The names of the agent's declared inputs are offered on the agent's page, not yet in the node's prompt override (the node does not hold
-the agent's input list; a later change can pass it through `source.inputsOf`).
+**Where results of earlier nodes enter an agent (follow-up, 2026-11-29).** A prompt never names a node, a variable or a secret (`agents/render.py`, on purpose),
+so `${(Node).field}` typed in a prompt offers nothing. The results of earlier nodes (an HTTP node, an Artifact node, any `data` field) reach an agent node only
+through its **input mapping** (setting `inputs`, one `name = value` per line; the value may hold `${(Node).field}`, `${var...}` and `${card...}`, and the Inputs
+fields offer all of them: `tests/e2e/test_agent_node_mapping.py`, `tests/test_card_source.py` for the run); the prompt then uses `${input.NAME}`. An input
+the agent takes from the artifact is fixed and cannot be mapped.
+
+**Consequences.** In the prompt override of an agent node, `${input.` offers the inputs the agent declares first, then those of the Trigger, and says whose
+they are (the node passes the agent's list through `source.agentInputs`). The list of a prompt ends with the line "Results of other nodes: map them in
+Inputs, then use `${input.NAME}`" (and shows it alone for a typed node, variable or secret reference). An agent whose inputs all come from the artifact has
+no input that can take a node result: its Inputs area says so instead of staying empty.
 
 ## 3. The Fields entry sits on the axis of the rail (defect 5)
 

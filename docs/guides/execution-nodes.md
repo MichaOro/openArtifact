@@ -939,7 +939,8 @@ that allow them, not in conditions) and the nodes of the action being edited by 
 chosen, what is behind it: the fields of the artifact, the variables, the secrets, or `output`, `exit_code`, `outcome`,
 `reason` and `data.` of the node. Typing a part of a name finds the node at once. Arrow keys move, Enter or
 Tab insert (the closing `}` is added), Escape closes the list and keeps the text, typing narrows it. Suggestions are
-hints; nothing is checked in the browser and the Code text gets none (it is never interpolated).
+hints; nothing is checked in the browser and the Code text gets none (it is never interpolated). The prompts of an Agent node offer
+only `card.` and `input.` (the agent's own inputs first): results of other nodes reach an agent through the Inputs setting of the node, see [agents](agents.md).
 
 ## Retry on fail
 
