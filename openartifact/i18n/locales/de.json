@@ -2927,6 +2927,7 @@
  "nav.unpin.tooltip": "Die Karte nicht mehr oben in ihrer Lane halten",
  "tasks.board.unpin": "Anheften lösen",
  "tasks.board.unpin_title": "Anheften von {title} lösen",
+ "tasks.board.pinned": "Angeheftet",
  "tasks.main.pinned_title": "{title} angeheftet.",
  "tasks.main.unpinned_title": "Anheften von {title} gelöst.",
  "tasks.main.pin_failed": "{title} konnte nicht angeheftet oder gelöst werden. Bitte noch einmal versuchen.",

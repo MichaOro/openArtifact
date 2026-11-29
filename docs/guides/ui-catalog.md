@@ -93,6 +93,7 @@ not suggestions, and a change that breaks one is sent back.
 | Icon only, quiet | `icon-button icon-button--quiet icon-button--xs` | An icon with no frame and no fill (24 px hit area, a quiet fill on hover and the global focus ring): the guard shield on a card, a stage header and next to the canvas "+". Needs an accessible name. Colours: `--btn-quiet-text`, `--btn-quiet-text-hover`. |
 | Icon only, destructive | `icon-button is-danger` | A delete icon: it turns red on hover and focus. |
 | Chip (toggle) | `chip-button` with `aria-pressed="true|false"` | A filter or a switch among a few: *All / Comments / Executions / Changes*. |
+| An on/off entry of a rail (Pin card) | a `nav-link` with `aria-pressed` (`NavActionEntry(..., toggle=True)` in `web/navigation.py` draws the attribute, the page sets it): pressed is tinted and framed in the accent colour by `.nav-link[aria-pressed="true"]` in `components.css`, the look of the chip toggle below, never a style per entry ([ADR-114](../architecture/adr/114-nested-references-suggestions-and-artifact-navigation.md) section 4) |
 | Chip (small action) | `chip-button` without `aria-pressed` | A compact action in a tight place. |
 | Flag (mark) | `history-flag` (`components/run-flag.js`: `drawRunFlag`) | A small tinted pill that marks a row: *Dry run* / *Testlauf* next to the execution number in the history (ADR-086), or *Observed* / *Beobachtet* (its own tint, `data-kind="observed"`) for a run of an observed pipeline (ADR-088), which says only that; hidden unless the execution is a dry run or observed. |
 

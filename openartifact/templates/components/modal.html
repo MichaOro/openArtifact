@@ -22,7 +22,8 @@
                 <div class="lane-chips" data-lane-chips inert aria-hidden="true"><div class="lane-chips__clip"><div class="lane-chips__inner" role="listbox" aria-label="{{ t('modal.move_to_lane') }}"></div></div></div>{% endif %}
             </div>
             <div class="modal__tools" data-modal-tools>
-            {% if subtitle %}<span class="modal__number" data-modal-number hidden></span>{% endif %}
+            {% if subtitle %}<span class="modal__number" data-modal-number hidden></span>
+            <span class="modal__pin" data-modal-pin role="img" aria-label="{{ t('tasks.board.pinned') }}" title="{{ t('tasks.board.pinned') }}" hidden>{{ icon("pin") }}</span>{% endif %}
             {% if origin %}<button type="button" class="button button--ghost button--sm modal__origin" data-modal-origin hidden></button>{% endif %}
             <button type="button" class="icon-button icon-button--sm" data-modal-close aria-label="{{ t('common.close_dialog') }}">
                 {{ icon("x") }}

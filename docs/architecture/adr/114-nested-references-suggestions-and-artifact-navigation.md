@@ -59,3 +59,20 @@ the link as wide as its content, not as wide as the rail like the others.
 **Decision.** The cause is removed, not nudged: both rules are deleted, so the entry is the same component with the same spacing as the other entries and the
 section's frame hangs outside the icon column as in the sidebar. A browser test measures the icon centre, the left edge and the width of every entry,
 collapsed and expanded, with and without fields.
+
+## 4. A pinned card is visible in the dialog (defect 4)
+
+**Context.** The pin entry of the rail looked the same pinned or not (only its words turned into "Unpin card"), and the header said nothing. Its state was already
+read from the card (`pinned`, ADR-108), and the dialog follows every change (the entry's own click, a `task.updated` event: `refreshView` calls `showPin`).
+
+**The look of an on entry.** The UI has one concept for a pressed toggle, which the existing elements share: tinted with the accent (`--btn-chip-on-bg` =
+`--accent-soft`) **and** framed in the accent colour, the frame never coming and going in size (`chip-button[aria-pressed]` in `forms.css`, the edge style bar in
+`editor.css`, the summary tiles in `executions.css`; the catalog lists the chip as *Chip (toggle)*). `aria-current` (tint plus a left bar) means "this page" and
+is not a toggle. So the rail takes the same: `.nav-link[aria-pressed="true"]` in `components.css` gets the tint, an inset 1 px ring in the accent colour (inset, so
+the entry keeps its size) and an accent icon. It is keyed on `aria-pressed`, so it holds for every toggle of the rail; the registry declares such an entry
+(`NavActionEntry(..., toggle=True)`, Pin card is the only one) and the page sets the attribute. No new pattern, no per-entry style.
+
+**The pin in the header.** The icon of the board's card (`icon("pin")`, `.task-card__pin` is its place there) stands in the dialog header between the number and the
+close button, as an entry of the existing header icon list (`components/header-tools.js`: order number 10, pin 15, origin 20, close 30; drawn only while the card is
+pinned, no gap, anchored at the right edge). It is passive (an image with the label "Pinned"): the toggle is the rail's entry. `pin-model.js` `pinView(task)` is
+the one function that says pressed and which words, used by the rail and the header.

@@ -2076,6 +2076,7 @@
  "nav.unpin.tooltip": "Take the card off the top of its lane",
  "tasks.board.unpin": "Unpin",
  "tasks.board.unpin_title": "Unpin {title}",
+ "tasks.board.pinned": "Pinned",
  "tasks.main.pinned_title": "{title} pinned.",
  "tasks.main.unpinned_title": "{title} unpinned.",
  "tasks.main.pin_failed": "Could not pin or unpin {title}. Please try again.",

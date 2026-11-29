@@ -102,6 +102,13 @@ def test_the_shipped_sidebar_and_rail() -> None:
     )  # Pin card leads the commands (ADR-108, web/navigation.py); the archive action was added (ADR-071 UI); "Remove from archive" in the read-only dialog of an archived card (ADR-071 addendum 4)
 
 
+def test_an_on_off_command_of_the_rail_is_a_toggle_and_only_pin_is_one() -> None:
+    """Card #209, defect 4: the rail's one on/off command (Pin card) is declared a toggle, so it is drawn with ``aria-pressed``."""
+    rail = build_registry().build_rail()
+    toggles = [i.key for i in rail["actions"] if getattr(i, "toggle", False)]
+    assert toggles == ["pin"]
+
+
 @pytest.mark.parametrize(
     ("path", "active"),
     [

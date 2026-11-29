@@ -78,6 +78,8 @@ class NavAction(NavItem):
     """A command on the open artifact (``data-card-action``)."""
 
     danger: bool = False
+    #: An on/off command (Pin): drawn with ``aria-pressed``, which the page sets and the shared nav style shows (ADR-114).
+    toggle: bool = False
 
     kind = "action"
 
@@ -186,14 +188,16 @@ class NavActionEntry(NavEntry):
         icon: str,
         *,
         danger: bool = False,
+        toggle: bool = False,
         order: int = 0,
         visible_when: Visible | None = None,
     ) -> None:
         super().__init__(key, icon, order=order, visible_when=visible_when)
         self.danger = danger
+        self.toggle = toggle
 
     def to_item(self, children: tuple[NavItem, ...] = ()) -> NavAction:
-        return NavAction(self.key, self.icon, danger=self.danger)
+        return NavAction(self.key, self.icon, danger=self.danger, toggle=self.toggle)
 
 
 class NavDividerEntry(NavEntry):
@@ -328,7 +332,7 @@ def build_registry() -> NavigationRegistry:
         ("custom", NavDividerEntry("div-custom", order=10)),
         ("custom", NavGroupEntry("fields", "tag", order=20)),
         # pin the card to the top of its lane (ADR-108); its words turn into "Unpin card" while it is pinned (static/js/tasks/artifact-dialog.js)
-        ("actions", NavActionEntry("pin", "pin", order=3)),
+        ("actions", NavActionEntry("pin", "pin", toggle=True, order=3)),
         ("actions", NavActionEntry("archive", "inbox", order=5)),
         ("actions", NavActionEntry("delete", "trash", danger=True, order=10)),
         # only drawn in the read-only window of an archived card, in the place of Delete (static/js/tasks/artifact-dialog.js)

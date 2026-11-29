@@ -8,6 +8,14 @@
  *  - in a lane that is sorted by a rule, an unpinned card dragged inside it is refused (ADR-107) and one dragged into it stands where the rule puts
  *    it; the pinned block is ordered by the user in every lane. */
 
+/** How the rail's pin entry and the dialog's header show a card (ADR-114): pressed while the card is pinned; the words are those of the action it offers.
+ * @param {{pinned?: boolean} | null | undefined} task the card shown (null: one that is being created)
+ * @returns {{pressed: boolean, key: "nav.pin" | "nav.unpin"}} */
+export function pinView(task) {
+  const pressed = Boolean(task?.pinned);
+  return { pressed, key: pressed ? "nav.unpin" : "nav.pin" };
+}
+
 /** How many cards of the list are pinned (the pinned block is first, so this is also where the unpinned part begins).
  * @param {({pinned?: boolean} | null)[]} items */
 export const pinnedCount = (items) => items.filter((item) => item?.pinned).length;

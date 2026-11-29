@@ -12,6 +12,7 @@ import { ResolvedLegend } from "../components/resolved-legend.js";
 import { bodySegments, bodyText, rememberWarnings, warningsFor } from "./body-model.js";
 import { MarkdownBar } from "../components/markdown-bar.js";
 import { renderBody, renderReferences } from "./references.js";
+import { pinView } from "./pin-model.js";
 import { t } from "../i18n.js";
 
 /** Share of the viewport height a saved artifact's dialog may use at most. */
@@ -141,10 +142,11 @@ export class ArtifactDialog extends FormDialog {
   showPin() {
     const pin = this.cardNav?.querySelector('[data-card-action="pin"]');
     if (!pin) return;
-    const pinned = Boolean(this.editing?.pinned);
-    const key = pinned ? "nav.unpin" : "nav.pin";
+    const { pressed: pinned, key } = pinView(this.editing);
     pin.closest("li").hidden = !this.editing;
     pin.dataset.pinned = String(pinned);
+    pin.setAttribute("aria-pressed", String(pinned)); // the entry is a toggle: components.css draws a pressed one like every other toggle
+    this.tools?.set("pin", pinned); // the icon of the board's card, between the number and the close button
     pin.title = t(`${key}.tooltip`);
     pin.querySelector(".nav-link__label").textContent = t(`${key}.label`);
   }

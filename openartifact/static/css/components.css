@@ -102,6 +102,10 @@
 @keyframes nav-section-in { from { border-color: transparent; background: transparent; } }
 @keyframes nav-sub-grow { from { max-height: 0; } to { max-height: calc(var(--n) * 2.75rem); } }
 @keyframes nav-item-in { from { opacity: 0; transform: translateY(-0.5rem) scale(0.96); } to { opacity: 1; transform: none; } }
+/* An on/off entry (aria-pressed, ADR-114: Pin card in the artifact rail): pressed is tinted AND framed in the accent colour, the look of every
+   pressed toggle (chip-button in forms.css, the edge style bar, the summary tiles); the frame is an inset ring, so the entry does not change size. */
+.nav-link[aria-pressed="true"] { background: var(--btn-chip-on-bg); box-shadow: inset 0 0 0 1px var(--color-accent); color: var(--color-text-primary); }
+.nav-link[aria-pressed="true"] .icon { color: var(--color-accent); }
 .nav-link--section { color: var(--color-text-primary); }
 .nav-link--section .icon { color: var(--color-accent); }
 .nav-link {
