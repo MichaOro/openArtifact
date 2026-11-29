@@ -182,6 +182,8 @@ function showTask(task, { follow = false } = {}) {
   processing.show(task.id);
   if (follow && artifactDialog.editing) trail.push(artifactDialog.editing.id);
   else if (!follow && !artifactDialog.modal.isOpen) trail.length = 0;
+  fieldRail.show(task); // before the dialog is sized: the rail's fields are part of the height it needs
+  fieldRail.setLocked(board.locked.has(task.id));
   artifactDialog.openView(
     task,
     board.laneTitle(task.status),
@@ -190,8 +192,6 @@ function showTask(task, { follow = false } = {}) {
     trail.length > 0,
   );
   artifactDialog.subtitle.disabled = board.locked.has(task.id);
-  fieldRail.show(task);
-  fieldRail.setLocked(board.locked.has(task.id));
   if (needsFullBody(task)) loadFullBody(task.id); // the list carries a preview only; the dialog reads the whole text
 }
 

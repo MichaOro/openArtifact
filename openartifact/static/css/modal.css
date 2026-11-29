@@ -178,6 +178,10 @@ html:has(.modal[open]) { overflow: hidden; }
   );
 }
 .modal__panel--fit[data-measuring] { height: auto; }
+/* While the height is measured the rail does not scroll (a scroll container counts as nothing to the row), so its natural height is part of what the
+   dialog needs: the dialog is at least as high as its rail, or as its body when that is more. Drawn at the measured height the rail scrolls again,
+   which only happens when even the rail alone is higher than the window. */
+.modal__panel--fit[data-measuring] .card-nav { align-self: start; overflow: clip visible; } /* start: not stretched to the body, so its height is its own */
 .modal__panel--fit .modal__layout { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
 .modal__panel--fit .task-view,
 .modal__panel--fit .task-form { min-height: 0; }

@@ -77,6 +77,8 @@ export class ArtifactDialog extends FormDialog {
     this.panel = root.querySelector(".modal__panel");
     /** Height of the saved artifact's content without any limit; measured when it is opened. */
     this.fittedHeight = 0;
+    /** The height the rail alone needs (see #railNeed). */
+    this.railNeed = 0;
     this.view = root.querySelector("[data-task-view]");
     this.viewTitle = root.querySelector("[data-view-title]");
     this.viewBody = root.querySelector("[data-view-body]");
@@ -309,7 +311,8 @@ export class ArtifactDialog extends FormDialog {
   #fit() {
     this.#unfit();
     this.panel.classList.add("modal__panel--fit");
-    const limit = Math.floor(window.innerHeight * AVAILABLE_HEIGHT);
+    this.railNeed = this.#railNeed();
+    const limit = this.#limit();
     if (this.#contentHeightAt(limit) > limit) {
       this.fittedHeight = limit; // more than the window allows: the body scrolls
     } else {
@@ -326,6 +329,23 @@ export class ArtifactDialog extends FormDialog {
     this.#applyFit();
   }
 
+  /** The height the rail alone needs: its natural height under the header (it is the least the dialog is high). */
+  #railNeed() {
+    this.panel.dataset.measuring = "";
+    const layout = this.panel.querySelector(".modal__layout");
+    const need = this.panel.offsetHeight - layout.offsetHeight + layout.querySelector("[data-card-nav]").offsetHeight;
+    delete this.panel.dataset.measuring;
+    return need;
+  }
+
+  /** The most the dialog may be high: AVAILABLE_HEIGHT of the window, or what its rail needs when that is more and the
+   * rail fits the window (whole, within the dialog's margin); a rail higher than the window scrolls instead. */
+  #limit() {
+    const usual = Math.floor(window.innerHeight * AVAILABLE_HEIGHT);
+    const room = window.innerHeight - 2 * parseFloat(getComputedStyle(this.panel.closest(".modal")).paddingTop);
+    return this.railNeed <= room ? Math.max(usual, Math.ceil(this.railNeed)) : usual;
+  }
+
   /** The height the content needs when the dialog's height (and so its width) is `height`. */
   #contentHeightAt(height) {
     this.panel.style.setProperty("--fit-h", `${height}px`);
@@ -340,10 +360,10 @@ export class ArtifactDialog extends FormDialog {
     this.panel.style.removeProperty("--fit-h");
   }
 
-  /** Height: the fitted one, but at most AVAILABLE_HEIGHT of the window. The width follows in CSS. */
+  /** Height: the fitted one, but at most the limit (see #limit). The width follows in CSS. */
   #applyFit() {
     if (!this.panel.classList.contains("modal__panel--fit")) return;
-    const height = Math.min(this.fittedHeight, Math.floor(window.innerHeight * AVAILABLE_HEIGHT));
+    const height = Math.min(this.fittedHeight, this.#limit());
     this.panel.style.setProperty("--fit-h", `${height}px`);
   }
 
