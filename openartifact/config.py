@@ -90,6 +90,8 @@ class Settings(BaseSettings):
     #: kept on the server (WP-05): a sign-out ends it, the operator can end any one (``/api/sessions``).
     session_max_days: int = Field(default=30, ge=1, le=365)
     session_idle_minutes: int = Field(default=7 * 24 * 60, ge=0, le=365 * 24 * 60)
+    #: How long a security event is kept (days, WP-06); the log line on stdout is the copy for a collector outside.
+    security_events_keep_days: int = Field(default=365, ge=1, le=3650)
     #: SSO: match ``OPENARTIFACT_OIDC_ALLOWED_USERS`` against the subject (``sub``) only, not the user name. Some providers let a
     #: person change their own ``preferred_username`` (SA-17); the subject is stable.
     oidc_users_by_subject_only: bool = False

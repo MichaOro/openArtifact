@@ -59,7 +59,7 @@ und ADRs sind englisch und werden in ihrer Sprache fortgeschrieben.
 | WP-03 | ADR-113 und Runtime-Abstraktion mit zentraler Policy | SA-01 | — | erledigt |
 | WP-04 | Sandbox-Runner: Container pro Job | SA-01, N-01, N-02, N-03 | WP-03 | erledigt; Compose-Verbund lokal nicht gestartet (siehe Risiken) |
 | WP-05 | Sessions und OIDC | SA-03, SA-17 | WP-02 | erledigt |
-| WP-06 | Security-Events | SA-05 | WP-02, WP-05 | offen |
+| WP-06 | Security-Events | SA-05 | WP-02, WP-05 | erledigt |
 | WP-07 | Supply Chain und CI | SA-06 | WP-04 | offen |
 | WP-08 | Recovery und weitere Härtung | SA-07, SA-15, SA-16, SA-11 | — | offen |
 | WP-09 | Dokumentation, volle Test Session, finaler Review, PR | alle | alle | offen |
@@ -107,6 +107,23 @@ SHA-256; die HMAC-Cookies (`session_value`, `session_valid`) sind entfernt. Bind
 | Der Handelnde einer SSO-Session ist `session:<sub>` | `tests/test_sso.py::test_what_an_sso_session_changes_names_the_subject` |
 | SA-17: `OPENARTIFACT_OIDC_USERS_BY_SUBJECT_ONLY` lässt nur `sub` gelten | `tests/test_sso.py::test_the_user_list_may_be_matched_against_the_subject_only` |
 
+### WP-06 — Security-Events (erledigt)
+
+`security_events.py` (Tabelle aus Migration 0083 + JSON-Logzeile auf `openartifact.security`), `api/audit.py` (eine Middleware
+mit der Tabelle der Verwaltungsrouten, innerhalb des Gates), Credential-Dienst (Erfolge mit Name und Typ), Login/SSO/Logout,
+abgelehnte Bearer-Tokens im Gate, jeder Code-Lauf (über `execute`). Lesen: `GET /api/security-events`, nur Betreiber.
+
+| Kriterium | Nachweis |
+|---|---|
+| Anmeldung, fehlgeschlagene Anmeldung, Abmeldung mit Adresse, nie das Token | `tests/test_security_events.py::test_sign_ins_and_sign_outs_are_recorded_…` |
+| Abgelehntes Token wird erfasst; eine Flut ist in der Tabelle begrenzt, die Logzeile kommt immer | `…::test_a_refused_token_is_recorded_and_a_flood_stays_bounded_in_the_table` |
+| Jede Credential-Änderung und ihre Ablehnung, mit Handelndem, ohne Wert | `…::test_every_change_of_a_credential_and_its_refusal_is_recorded_without_its_value` |
+| Secrets, Einstellungen, Notstopp, Sessions | `…::test_secrets_providers_settings_and_sessions_are_recorded` |
+| Jeder Code-Lauf mit Runtime und Freigaben, ohne Output und Wert | `…::test_every_run_of_code_is_recorded_with_its_grants_and_without_its_output` |
+| Nur der Betreiber liest; Blättern; Aufbewahrung | `…::test_only_the_operator_reads_the_events`, `…::test_the_events_page_back_and_old_ones_are_pruned` |
+
+Vertrauensgrenze: dokumentiert in `docs/guides/operations.md` („Security events and incident response“).
+
 ### WP-03/04 — Runtime und Container pro Job (erledigt)
 
 Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-container-per-job.md). Abnahme gegen echte Container
@@ -135,6 +152,7 @@ Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-contain
 | 2026-11-29 | WP-01 | betroffene Testdateien (security, host_guard, config, openapi, exception_handlers, http_runner, local_tools, web, sso, mcp, lifespan) | grün bis auf den vorbestehenden `test_web`-Fehler |
 | 2026-11-29 | WP-03/04 | `OA_TEST_SANDBOX_IMAGE=openartifact:sandbox-test pytest -n 3` über 26 betroffene Dateien inkl. `tests/sandbox` | 603 bestanden (nach Anpassung zweier Default-Verträge) |
 | 2026-11-29 | WP-03/04 | `ruff check .`, `ruff format --check .`, `mypy openartifact tests/test_runtime*.py tests/sandbox` | sauber |
+| 2026-11-29 | WP-06 | `pytest -n 3` über 21 Dateien (logging, lifespan, exception_handlers, credentials, secrets, security, sso, operator_routes, openapi, providers, run_limits, stop_switch, execution_nodes, local_tools, code_runner, access, mcp, import_structure, secret_exposure, comments) + `tests/test_security_events.py` | 459 bestanden (nach Ergänzung des OpenAPI-Vertrags) |
 | 2026-11-29 | WP-05 | `pytest -n 3` über security, sso, access, web, i18n, lifespan, app, operator_routes, openapi, comments, mcp, data_storage, sqlite_node, migrations, import_structure, navigation | 278 + 98 bestanden; 4 fehlgeschlagen = vorbestehend (`test_web` ×2, `test_data_storage`, `test_navigation_modularity`) |
 | 2026-11-29 | WP-02 | `pytest -n 3` über 22 Dateien (credentials, secrets, providers, mcp, settings, access, security, migrations, sso, exposure, sqlite, …) + `tests/test_operator_routes.py` | 504 bestanden; 1 fehlgeschlagen = vorbestehender `test_data_storage`-Fehler |
 
@@ -165,4 +183,4 @@ Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-contain
 
 ## Nächste Schritte
 
-WP-06 (Security-Events).
+WP-07 (Supply Chain und CI).

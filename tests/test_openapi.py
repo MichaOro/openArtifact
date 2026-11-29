@@ -120,6 +120,7 @@ GET /api/runs -> RunRead[]
 GET /api/runs/{task_id}/results -> NodeResultRead[]
 GET /api/secrets -> SecretRead[]
 GET /api/secrets/{name}/uses -> SecretUse[]
+GET /api/security-events -> SecurityEventRead[]
 GET /api/sessions -> SessionRead[]
 GET /api/settings/personal -> PersonalSettingsRead
 GET /api/settings/retention -> RulesRead

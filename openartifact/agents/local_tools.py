@@ -229,7 +229,7 @@ def build_code_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
             env,
             str(frozen.get("node_id") or ""),
         )
-        result = await execute(job, limits.runtime)
+        result = await execute(job, limits.runtime, limits.audit)
         output = (result.output or "").rstrip("\n")
         if result.outcome != "pass":
             return f"Error: {result.reason or 'the code failed'}" + (

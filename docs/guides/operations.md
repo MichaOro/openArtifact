@@ -165,6 +165,25 @@ in log lines; do not rely on that for anything you paste into a ticket without r
 oa logs -f --tail 100
 ```
 
+## Security events and incident response
+
+Every security-relevant event is written twice (security remediation WP-06): as a row the operator reads at
+`GET /api/security-events` (newest first, `limit` up to 500, `before=<at>` pages back) and as one JSON line on the logger
+`openartifact.security` (`oa logs openartifact | grep security_event`). Recorded: sign-ins and failed sign-ins (token and SSO,
+with the client address uvicorn trusts), sign-outs, refused bearer tokens, every change and refused change of a credential,
+secrets, LLM providers, run limits, retention, storage cleaning, the emergency stop, ended sessions, and every run of code
+(runtime, language, network and workspace grants, how many secrets, how it ended). Never a value, a token, a hash, code or
+output. Events are kept `OPENARTIFACT_SECURITY_EVENTS_KEEP_DAYS` (365) days; refusals are stored at most 30 a minute (the log
+line is written every time), so a flood of wrong tokens cannot fill the disk.
+
+**Which copy to trust:** the table is part of the database, and whatever can write the database can change it: the application
+itself, and code of the unsandboxed runtime. Code in the sandbox cannot reach it. Ship the log lines to a collector outside the
+container (a log driver, a forwarder) when you need a trail that survives a compromised application.
+
+**After a suspected leak:** look up the refused tokens and the changes by `token:<name>` in the events; revoke managed tokens
+under *Credentials*; end sessions with `DELETE /api/sessions` (every one but your own); rotate the environment token (ends every
+session); check `credential.*` and `secret.*` events for changes you did not make.
+
 ## Backup
 
 The database runs in WAL mode, so copying `openartifact.db` while the application runs can lose committed

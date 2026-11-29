@@ -23,6 +23,7 @@ from openartifact.agents.providers import ProviderService
 from openartifact.agents.service import AgentService
 from openartifact.api.agents import routers as agent_routers
 from openartifact.api.artifact_fields import router as artifact_fields_router
+from openartifact.api.audit import AuditTrail
 from openartifact.api.board_tools import BoardTools
 from openartifact.api.card_rules import router as card_rules_router
 from openartifact.api.contract import GATED
@@ -48,6 +49,7 @@ from openartifact.api.routes import router as api_router
 from openartifact.api.rules import router as rules_router
 from openartifact.api.runs import router as runs_router
 from openartifact.api.secrets import router as secrets_router
+from openartifact.api.security_events import router as security_events_router
 from openartifact.api.sessions import router as sessions_router
 from openartifact.api.settings import build_settings_router
 from openartifact.api.sort import build_sort_router
@@ -78,6 +80,7 @@ from openartifact.guards.service import GuardService
 from openartifact.logging_config import configure_logging
 from openartifact.oidc import Oidc
 from openartifact.security import AccessGate, TokenProtected, require_api_token
+from openartifact.security_events import SecurityLog
 from openartifact.sessions import SessionService
 from openartifact.tasks.node_gateway import NodeArtifacts
 from openartifact.tasks.service import ArtifactService
@@ -150,6 +153,7 @@ def _create_app(settings: Settings) -> FastAPI:
             logger.error("Database connection failed: %s", exc)
             raise ConfigurationError(f"Cannot connect to database: {exc}") from exc
 
+        await app.state.security_log.prune()  # the events older than the retention (WP-06)
         try:
             await app.state.engine.recover()  # no run survives a restart as "running"
             await (
@@ -207,10 +211,13 @@ def _create_app(settings: Settings) -> FastAPI:
         redoc_url=None,
     )
     app.state.event_bus = EventBus(max_subscribers=settings.max_sse_subscribers)
+    #: The security events (WP-06): a row per event and a JSON line on the logger ``openartifact.security``.
+    app.state.security_log = SecurityLog(database.new_session, settings.security_events_keep_days)
     app.state.secret_store = SecretStore(database.new_session, settings)
     app.state.credentials = CredentialService(
         database.new_session, app.state.secret_store, settings, app.state.event_bus
     )
+    app.state.credentials.audit = app.state.security_log.record
     app.state.comments = CommentService(database.new_session, app.state.event_bus)
     app.state.navigation = (
         build_registry()
@@ -250,6 +257,10 @@ def _create_app(settings: Settings) -> FastAPI:
             artifacts=lambda: NodeArtifacts(
                 app.state.artifacts, app.state.artifact_fields, settings.public_url
             ),
+            # every run of code is a security event (WP-06); the run's actor is the engine
+            audit=lambda action, outcome, target, detail: app.state.security_log.record(
+                action, outcome, target, detail, who="engine"
+            ),
         ),
         history_default_keep=settings.execution_history_default_keep,
         guards=GuardSettings(
@@ -286,6 +297,9 @@ def _create_app(settings: Settings) -> FastAPI:
     )
     # Added innermost first: a request meets the headers, the host check, the body limit and the
     # cross-site guard before the access gate.
+    app.add_middleware(
+        AuditTrail
+    )  # innermost: it knows who asks (the gate set it) and how the answer ended (WP-06)
     app.add_middleware(AccessGate, settings=settings)
     app.add_middleware(CrossSiteGuard)
     app.add_middleware(BodyLimit, limit=settings.max_request_bytes)
@@ -377,6 +391,7 @@ def _create_app(settings: Settings) -> FastAPI:
     app.include_router(secrets_router)
     app.include_router(credentials_router)
     app.include_router(sessions_router)
+    app.include_router(security_events_router)
     app.include_router(v1_router)
     for router in agent_routers([Depends(require_api_token)]):
         app.include_router(router)

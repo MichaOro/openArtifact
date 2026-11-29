@@ -43,7 +43,7 @@ import signal
 import sys
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -500,10 +500,38 @@ class LocalRuntime:
         )
 
 
-async def execute(job: Job, runtime: ExecutionRuntime) -> NodeResult:
-    """Run one job on ``runtime`` and interpret its outcome: the one path of Execute Command, its tool and a Code Node."""
+async def execute(
+    job: Job, runtime: ExecutionRuntime, audit: Callable[..., Awaitable[None]] | None = None
+) -> NodeResult:
+    """Run one job on ``runtime`` and interpret its outcome: the one path of Execute Command, its tool and a Code Node.
+
+    ``audit`` writes the security event of the run (WP-06): the runtime, the language, what was granted and how it ended;
+    never the code, the output or a secret's value (only how many secrets the job had)."""
     if not job.code.strip():
         return failed("The code is empty", kind="invalid_input")
     limits = job.policy.limits
     outcome = await runtime.run(job)
-    return interpret(outcome, limits.timeout_seconds, limits.memory_mb, limits.file_mb)
+    result = interpret(outcome, limits.timeout_seconds, limits.memory_mb, limits.file_mb)
+    if audit is not None:
+        await audit(
+            "code.run",
+            "ok"
+            if outcome.error is None
+            else "refused"
+            if outcome.error_kind == "permission_denied"
+            else "failed",
+            job.node_id,
+            {
+                "kind": job.policy.kind,
+                "runtime": runtime.name,
+                "language": job.policy.language,
+                "network": job.policy.network,
+                "workspace": job.policy.workspace.name if job.policy.workspace else "",
+                "workspace_access": job.policy.workspace.access if job.policy.workspace else "",
+                "secrets": len(job.env),
+                "outcome": result.outcome,
+                "exit_code": result.exit_code,
+                "timed_out": outcome.timed_out,
+            },
+        )
+    return result

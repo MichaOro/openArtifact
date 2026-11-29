@@ -1,0 +1,174 @@
+"""The security events (SA-05, security remediation WP-06): who did what security-relevant, when, and how it ended.
+
+Every event is written twice: as a row of ``security_events`` (the operator reads it at ``GET /api/security-events``) and as one
+JSON line on the logger ``openartifact.security`` (stdout in the container, for a collector outside). The second copy is the
+one to trust after an incident: the table belongs to the database, and whoever can write the database (the application
+itself, or code in the unsandboxed runtime) can change it. Code of the sandbox runtime cannot reach either.
+
+What is recorded: sign-ins and failed sign-ins (token and SSO), sign-outs, refused tokens, the end of sessions, every change of
+a credential or a secret, LLM providers, run limits, retention, storage cleaning, the emergency stop, and every run of code
+(runtime, language, network, workspace, how many secrets, how it ended). Never a value, a token, a hash or the code: ``detail``
+holds names, counts and booleans, and every text in it is cut short.
+
+Refusals (wrong tokens, failed sign-ins) are written to the table at most :data:`REFUSALS_PER_MINUTE` times a minute, so that a
+flood of wrong tokens cannot fill the disk; the log line is written every time.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+import uuid
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
+
+from pydantic import BaseModel
+from sqlalchemy import delete, select
+from sqlalchemy.exc import OperationalError
+
+from openartifact.database import SessionOpener
+from openartifact.models import SecurityEvent
+from openartifact.schemas_common import UtcDateTime
+from openartifact.security import actor
+
+logger = logging.getLogger("openartifact.security")
+
+Outcome = Literal["ok", "refused", "failed"]
+REFUSALS_PER_MINUTE = 30
+#: Texts in ``detail`` are cut to this many characters; more keys than this are dropped.
+DETAIL_TEXT = 120
+DETAIL_KEYS = 16
+
+
+def _now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def clean_detail(detail: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Only names, numbers and booleans, short: a caller cannot put a whole value into an event by mistake."""
+    found: dict[str, Any] = {}
+    for key, value in list((detail or {}).items())[:DETAIL_KEYS]:
+        if isinstance(value, bool | int | float) or value is None:
+            found[str(key)[:40]] = value
+        else:
+            found[str(key)[:40]] = str(value)[:DETAIL_TEXT]
+    return found
+
+
+class SecurityEventRead(BaseModel):
+    id: str
+    at: UtcDateTime
+    actor: str
+    action: str
+    target: str
+    outcome: str
+    detail: dict[str, Any]
+
+
+class SecurityLog:
+    """Writes and reads the security events."""
+
+    def __init__(self, session: SessionOpener, keep_days: int = 365) -> None:
+        self._session = session
+        self.keep_days = keep_days
+        self._window = 0
+        self._refusals = 0
+        self._written = 0
+
+    def _counts(self, outcome: Outcome) -> bool:
+        """Whether a refusal still goes into the table this minute."""
+        if outcome != "refused":
+            return True
+        minute = int(time.time() // 60)
+        if minute != self._window:
+            self._window, self._refusals = minute, 0
+        self._refusals += 1
+        return self._refusals <= REFUSALS_PER_MINUTE
+
+    async def record(
+        self,
+        action: str,
+        outcome: Outcome = "ok",
+        target: str = "",
+        detail: Mapping[str, Any] | None = None,
+        *,
+        who: str | None = None,
+    ) -> None:
+        """One event. Never raises: a failed write is logged, the request it belongs to goes on."""
+        row = SecurityEvent(
+            id=str(uuid.uuid4()),
+            at=_now(),
+            actor=(who or actor())[:160],
+            action=action[:64],
+            target=target[:255],
+            outcome=outcome,
+            detail=json.dumps(clean_detail(detail), ensure_ascii=False),
+        )
+        logger.info(
+            "%s",
+            json.dumps(
+                {
+                    "security_event": row.action,
+                    "actor": row.actor,
+                    "target": row.target,
+                    "outcome": row.outcome,
+                    "detail": json.loads(row.detail),
+                },
+                ensure_ascii=False,
+            ),
+        )
+        if not self._counts(outcome):
+            return
+        try:
+            async with self._session() as session:
+                session.add(row)
+                await session.commit()
+        except Exception:  # an event must never break the request it describes
+            logger.exception("A security event could not be stored")
+            return
+        self._written += 1
+        if self._written % 1000 == 0:
+            await self.prune()
+
+    async def prune(self) -> int:
+        """Delete the events older than ``keep_days``; how many."""
+        border = _now() - timedelta(days=self.keep_days)
+        try:
+            async with self._session() as session:
+                done = await session.execute(delete(SecurityEvent).where(SecurityEvent.at < border))
+                await session.commit()
+                return int(done.rowcount)  # type: ignore[attr-defined]
+        except OperationalError:  # the database is not migrated yet (the start says so itself)
+            return 0
+        except Exception:
+            logger.exception("Old security events could not be deleted")
+            return 0
+
+    async def list(
+        self, limit: int = 100, before: datetime | None = None
+    ) -> list[SecurityEventRead]:
+        """The newest events first; ``before`` pages back (the ``at`` of the last one shown)."""
+        query = (
+            select(SecurityEvent)
+            .order_by(SecurityEvent.at.desc(), SecurityEvent.id.desc())
+            .limit(limit)
+        )
+        if before is not None:
+            border = before.astimezone(UTC).replace(tzinfo=None) if before.tzinfo else before
+            query = query.where(SecurityEvent.at < border)
+        async with self._session() as session:
+            rows = list(await session.scalars(query))
+        return [
+            SecurityEventRead(
+                id=r.id,
+                at=r.at,
+                actor=r.actor,
+                action=r.action,
+                target=r.target,
+                outcome=r.outcome,
+                detail=json.loads(r.detail or "{}"),
+            )
+            for r in rows
+        ]

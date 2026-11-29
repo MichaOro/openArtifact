@@ -97,6 +97,8 @@ class Limits:
     #: Where Execute Command and its tool run (ADR-113). ``from_settings`` chooses by ``OPENARTIFACT_CODE_RUNTIME`` (the sandbox
     #: by default); a ``Limits()`` made by hand (unit tests) runs the code as a child of this process.
     runtime: ExecutionRuntime = field(default_factory=LocalRuntime)
+    #: Writes the security event of each run of code (``SecurityLog.record``, WP-06); ``None``: nobody records.
+    audit: Callable[..., Awaitable[None]] | None = None
     #: The board tools an agent's OpenArtifact MCP Tool node calls (``api/board_tools.py``, ADR-079): gives the tools when a run
     #: needs them (the services do not exist yet when the engine is made); ``None``: such a node fails before its first request.
     board: Callable[..., object] | None = None
@@ -115,6 +117,7 @@ class Limits:
         cards: CardsGateway | None = None,
         board: Callable[..., object] | None = None,
         artifacts: Callable[[], ArtifactsGateway] | None = None,
+        audit: Callable[..., Awaitable[None]] | None = None,
     ) -> Limits:
         return cls(
             settings.code_nodes_enabled,
@@ -144,6 +147,7 @@ class Limits:
             runtime=SandboxRuntime(settings.code_runner_socket)
             if settings.code_runtime == "sandbox"
             else LocalRuntime(),
+            audit=audit,
             artifacts=artifacts,
         )
 
@@ -254,7 +258,7 @@ async def _code(node: dict[str, Any], limits: Limits, view: RunView | None = Non
             values,
             str(node.get("id") or ""),
         )
-        return await execute(job, limits.runtime)
+        return await execute(job, limits.runtime, limits.audit)
 
     return _note_variables(await _with_secrets(names, limits, run), config)
 

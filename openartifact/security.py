@@ -239,6 +239,12 @@ class AccessGate:
                 current_session.set(browser.id if browser else None)
             await self.app(scope, receive, send)
             return
+        if header:  # a wrong token, not a visitor who has not signed in yet (WP-06)
+            log = getattr(getattr(scope.get("app"), "state", None), "security_log", None)
+            if log is not None:
+                await log.record(
+                    "auth.refused", "refused", path[:255], {"scheme": "bearer"}, who="anonymous"
+                )
         if (
             scope["type"] == "http"
             and scope["method"] == "GET"

@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
@@ -91,6 +92,8 @@ class CredentialService:
         self._backends: dict[str, SecretBackend] = {BACKEND: backend}
         self._settings = settings
         self._bus = bus
+        #: Writes a security event (``SecurityLog.record``); set by the application, ``None`` in tests that do not need it.
+        self.audit: Callable[..., Awaitable[None]] | None = None
 
     # ── reading ──────────────────────────────────────────────────────
 
@@ -286,8 +289,16 @@ class CredentialService:
             )
         )
 
-    def _changed(self, credential: Credential, action: str) -> None:
+    async def _changed(self, credential: Credential, action: str) -> None:
+        """Tell the pages, and write the security event (WP-06): every change of a credential is one, without its value."""
         self._bus.publish(CHANGED, {"id": credential.id, "name": credential.name, "action": action})
+        if self.audit is not None:
+            await self.audit(
+                f"credential.{action}",
+                "ok",
+                credential.name,
+                {"category": credential.category, "type": credential.type},
+            )
 
     async def _free_name(self, session: AsyncSession, name: str) -> None:
         if await session.scalar(select(Credential.id).where(Credential.name == name)):
@@ -341,7 +352,7 @@ class CredentialService:
             self._event(session, credential, "created", type_id)
             await session.commit()
             read = await self._read(session, credential)
-        self._changed(credential, "created")
+        await self._changed(credential, "created")
         return CredentialCreated(credential=read, token=token)
 
     async def _internal(
@@ -388,7 +399,7 @@ class CredentialService:
             self._event(session, credential, "rotated", f"the old token works for {grace} s")
             await session.commit()
             read = await self._read(session, credential)
-        self._changed(credential, "rotated")
+        await self._changed(credential, "rotated")
         return CredentialCreated(credential=read, token=token)
 
     async def revoke(self, ref: str) -> CredentialRead:
@@ -402,7 +413,7 @@ class CredentialService:
                 self._event(session, credential, "revoked")
                 await session.commit()
             read = await self._read(session, credential)
-        self._changed(credential, "revoked")
+        await self._changed(credential, "revoked")
         return read
 
     async def verify(self, token: str, scope: str) -> str | None:
@@ -521,7 +532,7 @@ class CredentialService:
             self._event(session, credential, "created", type_id)
             await session.commit()
             read = await self._read(session, credential)
-        self._changed(credential, "created")
+        await self._changed(credential, "created")
         return read
 
     async def _external(
@@ -590,7 +601,7 @@ class CredentialService:
             )
             await session.commit()
             read = await self._read(session, credential)
-        self._changed(credential, "updated")
+        await self._changed(credential, "updated")
         return read
 
     async def set_enabled(self, ref: str, enabled: bool) -> CredentialRead:
@@ -612,7 +623,7 @@ class CredentialService:
                 self._event(session, credential, "enabled" if enabled else "disabled")
                 await session.commit()
             read = await self._read(session, credential)
-        self._changed(credential, "enabled" if enabled else "disabled")
+        await self._changed(credential, "enabled" if enabled else "disabled")
         return read
 
     async def delete(self, ref: str) -> None:
@@ -640,7 +651,7 @@ class CredentialService:
             except ArtifactError as error:
                 if error.status != 404:
                     raise
-        self._changed(credential, "deleted")
+        await self._changed(credential, "deleted")
 
     async def test(self, ref: str) -> CredentialRead:
         """Test the connection of an external credential with its type's test. Types without a test are refused: a
@@ -670,5 +681,5 @@ class CredentialService:
             self._event(session, credential, "tested", "passed" if ok else "failed")
             await session.commit()
             read = await self._read(session, credential)
-        self._changed(credential, "tested")
+        await self._changed(credential, "tested")
         return read

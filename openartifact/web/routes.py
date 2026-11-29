@@ -292,12 +292,27 @@ async def login(request: Request) -> Response:
     form = parse_qs(body.decode(errors="replace"))
     target = safe_next((form.get("next") or ["/"])[0])
     if not token_matches(settings.api_token, (form.get("token") or [""])[0].strip().encode()):
+        await _audit(request, "login.token", "refused", "a wrong token")
         await asyncio.sleep(0.5)  # a wrong token costs time
         return _signin_page(request, target, t("login.wrong_token", language_for(request)))
-    return await _session_response(request, target, "token")
+    response = await _session_response(request, target, "token")
+    await _audit(request, "login.token", "ok", who="session")
+    return response
 
 
 # ── single sign-on (ADR-043; only when an OpenID Connect provider is configured) ─────────────
+
+
+async def _audit(
+    request: Request, action: str, outcome: str, reason: str = "", *, who: str | None = None
+) -> None:
+    """A security event of a sign-in or sign-out (WP-06), with the address the request came from (as uvicorn trusts it)."""
+    log = getattr(request.app.state, "security_log", None)
+    if log is not None:
+        client = request.client.host if request.client else ""
+        await log.record(
+            action, outcome, "", {"client": client, "reason": reason}, who=who or "anonymous"
+        )
 
 
 async def _session_response(
@@ -367,14 +382,18 @@ async def sso_callback(request: Request) -> Response:
 
     if failed:  # the provider's own words are never shown: only its error code, when it is plain
         code = failed if re.fullmatch(r"[a-z_]{1,40}", failed) else "error"
+        await _audit(request, "login.sso", "refused", f"the provider refused: {code}")
         return refuse(401, t("login.provider_refused", language_for(request), code=code))
     try:
         who, target = await oidc.finish(cookie, query.get("state"), query.get("code"))
     except SsoError as error:
+        await _audit(request, "login.sso", "failed", error.message)
         return refuse(error.status, error.message)
     if not oidc.allowed(who):
         logger.warning("SSO: %s is not on the list of who may sign in", who.subject)
+        await _audit(request, "login.sso", "refused", "not on the list", who=f"sso:{who.subject}")
         return refuse(403, "This account is not allowed to sign in here.")
+    await _audit(request, "login.sso", "ok", who=f"session:{who.subject}")
     response = await _session_response(request, safe_next(target), "sso", who)
     response.delete_cookie(STATE_COOKIE, path="/")
     return response
@@ -386,7 +405,9 @@ async def logout(request: Request) -> Response:
     sessions = getattr(request.app.state, "sessions", None)
     if sessions is not None:
         for name in (COOKIE, SECURE_COOKIE):
-            await sessions.revoke_value(request.cookies.get(name))
+            ended = await sessions.revoke_value(request.cookies.get(name))
+            if ended is not None:
+                await _audit(request, "logout", "ok", who="session")
     response = RedirectResponse("/login", status_code=303)
     response.delete_cookie(COOKIE)
     response.delete_cookie(SECURE_COOKIE, secure=True)
