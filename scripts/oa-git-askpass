@@ -1,0 +1,8 @@
+#!/bin/sh
+# GIT_ASKPASS helper of the agent image (ADR-116): git asks for a user name and for a password; the answers come from the
+# environment of the one git process that was started with them, never from a file, an argument or the repository.
+# It lives in the image because /job and /tmp of a job are noexec. Without GIT_TOKEN it answers nothing and git fails.
+case "$1" in
+  Username*) printf "%s\n" "${GIT_USERNAME:-x-access-token}" ;;
+  *) printf "%s\n" "${GIT_TOKEN:-}" ;;
+esac
