@@ -33,7 +33,7 @@ gestartet werden; die CI von PR #12 hat ihn gestartet und den Job-Nachweis erbra
 | SA-03 | Sessions ohne Widerruf | **FIXED** | `tests/test_security.py` (Logout beendet Kopie, Leerlauf, Höchstdauer, Rotation, Liste/Widerruf), `tests/test_sso.py` (Zulassungsliste) |
 | SA-04 | DNS-Rebinding im Open Mode | **FIXED** | `tests/test_security.py::test_open_mode_refuses_a_rebound_page_for_reading_and_writing` und Host-Varianten |
 | SA-05 | Kein Security Audit Trail | **FIXED** (Vertrauensgrenze dokumentiert) | `tests/test_security_events.py`; `docs/guides/operations.md` „Security events and incident response“ |
-| SA-06 | Supply Chain / CI | **PARTIALLY_FIXED** | SHA-Pins, Audit pro PR, gehashtes Build-Backend, Release-Gate, SBOM/Provenance, Sandbox- und Compose-Tests in CI, Dependabot-Alerts und Security Updates eingeschaltet. Nicht gesetzt (Entscheidung des Eigentümers): Ruleset mit Required Checks auf `main` (Abschnitt 7) |
+| SA-06 | Supply Chain / CI | **FIXED** | SHA-Pins, Audit pro PR, gehashtes Build-Backend, Release-Gate, SBOM/Provenance, Sandbox- und Compose-Tests in CI, Dependabot-Alerts und Security Updates, Ruleset 28330233 auf `main` (kein Force-Push, kein Löschen, 4 Required Checks). Nachzuziehen nach dem Merge von PR #12: Docker/Sandbox und pip-audit als Required Checks (Abschnitt 7) |
 | SA-07 | Keine Key-Rotation | **FIXED** | `tests/test_maintenance.py` (Ring, `rekey`, nicht lesbarer Wert, Sperre aus zweitem Prozess) |
 | SA-08 | 500 ohne Security-Header | **FIXED** | `tests/test_exception_handlers.py::test_an_unexpected_error_carries_the_security_headers` |
 | SA-09 | 422-Schema | **FIXED** | `tests/test_openapi.py::test_both_shapes_of_a_422_match_the_declared_model` |
@@ -143,11 +143,13 @@ von PR #12.
 ## 7. Bekannte Einschränkungen
 
 - Der Compose-Verbund wurde lokal nicht gestartet (nicht erlaubt in dieser Sitzung); belegt ist er durch die CI (Abschnitt 4).
-- GitHub-Einstellungen: **Dependabot-Alerts und Security Updates sind eingeschaltet** (2026-11-29, mit Zustimmung des
-  Eigentümers; geprüft: `vulnerability-alerts` 204, `automated-security-fixes` `enabled: true`). Ein Ruleset für `main` mit
-  Required Checks (`Ruff (lint + format)`, `mypy (strict)`, `pytest (Python 3.12)`, `Docker build, smoke test, sandbox
-  boundaries`, `pip-audit`) und die private Schwachstellenmeldung hat der Eigentümer bewusst nicht gesetzt; die Gates laufen,
-  sind auf `main` aber nicht erzwungen. Image-Signatur (cosign) erst mit dem ersten Release.
+- GitHub-Einstellungen (2026-11-29, mit Zustimmung des Eigentümers): **Dependabot-Alerts und Security Updates eingeschaltet**;
+  **Ruleset 28330233 auf `main` aktiv**: kein Löschen, kein Force-Push, Required Checks `Ruff (lint + format)`,
+  `JavaScript syntax + Markdown links`, `mypy (strict)`, `pytest (Python 3.12)`, jeweils an GitHub Actions gebunden (ein Status
+  von außen zählt nicht); die Rolle Admin darf die Regeln umgehen. Noch nicht verlangt: `Docker build, smoke test, sandbox
+  boundaries` und `pip-audit`, weil `main` beide unter diesem Namen bzw. auf jedem PR erst mit dem Merge von PR #12 erzeugt;
+  danach ins Ruleset aufnehmen (`gh api repos/MichaOro/openArtifact/rulesets/28330233`). Private Schwachstellenmeldung: aus.
+  Image-Signatur (cosign) erst mit dem ersten Release.
 - Rootless Docker und Podman sind nicht getestet (`OPENARTIFACT_DOCKER_SOCKET` ist der Schalter).
 - Keine JavaScript-Laufzeit im Image: eine Code Node in JavaScript braucht ein Profil und den Interpreter im Image.
 - Rate Limiting bleibt Sache des Reverse Proxy.
@@ -170,14 +172,13 @@ Für den unterstützten Betrieb (ein Eigentümer, Token, TLS-Proxy, Compose mit 
 beider Berichte behoben und mit Negativtests belegt; kein neuer hoher Befund ist bekannt. Die gemeinsame Runtime für Execute
 Command, das Execute Command Tool und eine künftige Code Node besitzt pro Job eine eigene, getestete Grenze, belegt lokal und
 in der CI mit der ausgelieferten Compose-Datei. Offen sind die bewusst akzeptierten Restrisiken (Abschnitt 8) und die
-Repository-Einstellungen, die nur der Eigentümer setzen kann (Abschnitt 7); ohne sie fehlt den Gates der CI die Verbindlichkeit
-auf `main`.
+Repository-Einstellungen sind gesetzt (Abschnitt 7); nach dem Merge von PR #12 kommen Docker/Sandbox und pip-audit zu den Required Checks.
 
 ## 10. Abschlussbedingungen des Auftrags
 
 | Bedingung | Stand | Nachweis |
 |---|---|---|
-| Alle relevanten Findings geprüft und behoben oder als nicht zutreffend bzw. bewusst akzeptiertes Restrisiko dokumentiert | erfüllt | Abschnitt 2: 19 von 22 `FIXED`. Die übrigen drei sind begründet: **SA-06** `PARTIALLY_FIXED` = alles im Code und in der CI umgesetzt, Dependabot eingeschaltet; das Ruleset auf `main` hat der Eigentümer bewusst nicht gesetzt (E-12, akzeptiert). **SA-10** `PARTIALLY_FIXED` = Startwarnung und Events umgesetzt; IP-Rate-Limit bewusst beim Reverse Proxy (E-4, akzeptiert). **SA-11** `NOT_APPLICABLE` = Produktentscheidung, jeder Job ist durch sein eigenes Timeout begrenzt (E-10). Restrisiken: Abschnitt 8 |
+| Alle relevanten Findings geprüft und behoben oder als nicht zutreffend bzw. bewusst akzeptiertes Restrisiko dokumentiert | erfüllt | Abschnitt 2: 20 von 22 `FIXED` (SA-06 mit dem Ruleset auf `main`). Die übrigen zwei sind begründet: **SA-10** `PARTIALLY_FIXED` = Startwarnung und Events umgesetzt; IP-Rate-Limit bewusst beim Reverse Proxy (E-4, akzeptiert). **SA-11** `NOT_APPLICABLE` = Produktentscheidung, jeder Job ist durch sein eigenes Timeout begrenzt (E-10). Restrisiken: Abschnitt 8 |
 | Sicherheitsgrenzen technisch implementiert und durch Tests belegt | erfüllt | ADR-113, `tests/sandbox` (32 Tests, lokal und in der CI gegen das CI-Image), Compose-Smoke der CI mit der ausgelieferten Compose-Datei |
 | Alle erforderlichen Test Sessions und Quality Gates erfolgreich | erfüllt | CI von PR #12, Lauf 46220155834: alle 7 Checks bestanden (pytest 3534/0, Coverage 95 %, Browser-Tests, Docker/Sandbox/Compose, Ruff, mypy strict, pip-audit); lokal E2E 955/955 |
 | Finaler Security Review liegt vor | erfüllt | dieses Dokument, ergänzt um ein unabhängiges Review des Diffs (R-1 bis R-7 in der Status-Datei) |
