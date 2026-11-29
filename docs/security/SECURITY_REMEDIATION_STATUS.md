@@ -199,11 +199,14 @@ Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-contain
 | E-5 | Runtime: Container pro Job über einen Runner-Dienst (ADR-113, Option D) | einzige Option, die G2 bis G5 mit Standard-Docker-Mitteln ohne gelockerte Profile erreicht |
 | E-6 | Der lokale Kindprozess bleibt als `OPENARTIFACT_CODE_RUNTIME=unsandboxed` (Entwicklung, Tests der Engine, Browser-Tests) | Bestandstests prüfen das Knotenverhalten; Grenzen prüft `tests/sandbox`; Startwarnung |
 | E-7 | Tests im Open Mode setzen `allowed_hosts="testserver"` (Test-Host des Starlette-Clients) | der neue Default lehnt fremde Hosts korrekt ab; die Tests des Defaults setzen keine Liste |
-| E-9 | SA-16: *Read tools only* ist standardmäßig aus | ein Default an würde bestehende Agenten mit schreibenden MCP-Tools ohne Hinweis ändern; der Schalter ist sichtbar, die Doku empfiehlt ihn |
-| E-10 | SA-11: das Run-Zeitlimit bleibt Default 0 | eine Produktentscheidung des Eigentümers (lange Läufe); die Arbeit selbst ist begrenzt: Job-Timeout ≤ 600 s, Agent-Grenzen, Schrittlimit 1000 |
+| E-9 | SA-16: *Read tools only* ist standardmäßig aus | ein Default an würde bestehende Agenten mit schreibenden MCP-Tools ohne Hinweis ändern; der Schalter ist sichtbar, die Doku empfiehlt ihn. Vom Eigentümer am 2026-11-29 bestätigt (Wiedervorlage, siehe unten) |
+| E-10 | SA-11: das Run-Zeitlimit bleibt Default 0 | eine Produktentscheidung des Eigentümers (lange Läufe); die Arbeit selbst ist begrenzt: Job-Timeout ≤ 600 s, Agent-Grenzen, Schrittlimit 1000. Vom Eigentümer am 2026-11-29 bestätigt (Wiedervorlage, siehe unten) |
 | E-11 | Der Notstopp (`PUT /api/settings/stop`) bleibt für verwaltete Tokens erreichbar | ein Notschalter soll von Integrationen und Agenten gesetzt werden können; jede Betätigung ist ein Security-Event |
-| E-12 | Ruleset auf `main` mit den vier Checks, die `main` heute erzeugt; keine private Schwachstellenmeldung | Entscheidung des Eigentümers vom 2026-11-29; der Docker-Job heißt auf `main` noch anders und pip-audit läuft dort nur bei Abhängigkeitsänderungen, beide würden sonst jeden PR blockieren. Der Merge von PR #12 liegt beim Eigentümer |
+| E-12 | Ruleset auf `main`: zuerst mit den vier Checks, die `main` damals erzeugte, nach dem Merge von PR #12 um Docker/Sandbox und pip-audit auf sechs erweitert; private Schwachstellenmeldung eingeschaltet | Entscheidung des Eigentümers vom 2026-11-29; der Docker-Job hieß auf `main` vorher anders und pip-audit lief dort nur bei Abhängigkeitsänderungen, beide hätten sonst jeden PR blockiert. PR #12 hat der Eigentümer selbst gemergt (Merge-Commit `f7ac286`) |
+| E-13 | Berechtigungsstufen für verwaltete Tokens (nur lesen, lesen und starten, bearbeiten) werden nicht jetzt gebaut | Entscheidung des Eigentümers vom 2026-11-29: später, falls Integrationen Tokens bekommen, denen das Bearbeiten von Pipelines nicht zugetraut wird. Heute ist jedes verwaltete Token ein Editor (E-2, E-3); die Prüfung „nur der Betreiber“ ist an einer Stelle gebündelt und lässt sich um eine Stufe erweitern |
 | E-8 | Sprache: neue Sicherheitsdokumente und ADR-113 deutsch, bestehende Guides englisch fortgeschrieben | Mandat vs. Konvention des Repositorys |
+
+**Wiedervorlage:** E-9 und E-10 hat der Eigentümer am 2026-11-29 so entschieden, soll aber bei passender Gelegenheit (vor einem Release, bei neuen Integrationen, bei Agenten mit schreibenden MCP-Tools oder sehr langen Läufen) erneut gefragt werden, ob sie noch passen. Dasselbe gilt für E-13.
 
 ## Unabhängiges Review des eigenen Diffs (2026-11-29)
 
@@ -228,10 +231,10 @@ Schwere; die Job-Grenze und die Container-Definition hielten. Behandlung der Bef
 
 | Risiko | Stand |
 |---|---|
-| Der Compose-Verbund (App + Runner + Docker-Socket) durfte lokal nicht gestartet werden | erledigt durch die CI von PR #12: Compose-Smoke bestanden (Lauf 46212920942) |
+| Der Compose-Verbund (App + Runner + Docker-Socket) durfte in der Sitzung des Reviews nicht gestartet werden | erledigt: Compose-Smoke bestanden in der CI von PR #12 (Lauf 46212920942) und am 2026-11-29 vom Eigentümer lokal gestartet (Ende 0) |
 | Ein Job mit Netz-Freigabe erreicht alles, was das benannte Docker-Netz erreicht | doppelte Freigabe (Betreiber + Knoten), Default aus; dokumentiert |
 | Kernel-Exploit gegen die Container-Grenze | außerhalb des Bedrohungsmodells; gVisor als spätere Runtime des Runners möglich |
 
 ## Nächste Schritte
 
-Nach dem PR: CI-Ergebnis des Compose-Smoke-Tests abwarten; Eigentümer: Repository-Einstellungen (finaler Review §7).
+Erledigt am 2026-11-29: PR #12 gemergt, Repository-Einstellungen gesetzt (Ruleset mit sechs Checks, Dependabot, private Schwachstellenmeldung), Live-Instanz auf den neuen Stand gebracht, Compose-Smoke lokal bestanden. Offen: Wiedervorlage von E-9, E-10 und E-13 (siehe oben).

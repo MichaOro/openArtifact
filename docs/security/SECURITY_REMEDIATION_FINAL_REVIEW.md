@@ -20,9 +20,10 @@ implementiert und durch Negativtests gegen echte Container belegt. Verwaltete To
 Konfiguration mehr, Sessions liegen auf dem Server, Security-Events werden geschrieben, der Schlüssel lässt sich rotieren,
 Backup und Restore sind geprüfte Kommandos.
 
-Offen bleiben bewusst akzeptierte Restrisiken (Abschnitt 8) und Einstellungen des GitHub-Repositorys, die außerhalb des
-Codes liegen und beim Eigentümer liegen (SA-06). Der Compose-Verbund mit Docker-Socket durfte in dieser Sitzung lokal nicht
-gestartet werden; die CI von PR #12 hat ihn gestartet und den Job-Nachweis erbracht (Abschnitt 4).
+Offen bleiben bewusst akzeptierte Restrisiken (Abschnitt 8). Die Einstellungen des GitHub-Repositorys (SA-06) sind seit
+2026-11-29 gesetzt (Abschnitt 7). Der Compose-Verbund mit Docker-Socket durfte in der Sitzung des Reviews nicht gestartet werden;
+die CI von PR #12 hat ihn gestartet und den Job-Nachweis erbracht (Abschnitt 4), und der Eigentümer hat ihn am 2026-11-29 selbst
+gestartet (`tools/smoke_compose.sh`, Ende 0, Abschnitt 4).
 
 ## 2. Ursprüngliche Findings und finaler Status
 
@@ -138,17 +139,19 @@ von PR #12.
 | Open Mode ohne Token | nur lokal: Rebinding abgewehrt, aber jeder lokale Prozess und Browser-Tab auf Loopback ist Betreiber |
 | `OPENARTIFACT_CODE_RUNTIME=unsandboxed` | nicht für Produktion |
 | Mehrbenutzerbetrieb mit unterschiedlichen Rechten | nicht unterstützt |
-| Veröffentlichung von Images | bereit, sobald Repository-Ruleset und Dependabot-Alerts eingeschaltet und CI auf `main` grün ist |
+| Veröffentlichung von Images | bereit: Repository-Ruleset und Dependabot-Alerts sind seit 2026-11-29 eingeschaltet; es fehlt die grüne CI auf `main` |
 
 ## 7. Bekannte Einschränkungen
 
-- Der Compose-Verbund wurde lokal nicht gestartet (nicht erlaubt in dieser Sitzung); belegt ist er durch die CI (Abschnitt 4).
+- Der Compose-Verbund durfte in der Sitzung des Reviews nicht gestartet werden; belegt ist er durch die CI (Abschnitt 4) und durch
+  den Lauf des Eigentümers vom 2026-11-29 (`tools/smoke_compose.sh` mit dem Image des Live-Stands: Job mit zufälliger uid, ohne
+  Datenbank, `/data` nicht lesbar, nur `lo`, Geheimnis maskiert; Ende 0). Die Live-Instanz läuft seit dem Tag mit dem Runner.
 - GitHub-Einstellungen (2026-11-29, mit Zustimmung des Eigentümers): **Dependabot-Alerts und Security Updates eingeschaltet**;
   **Ruleset 28330233 auf `main` aktiv**: kein Löschen, kein Force-Push, Required Checks `Ruff (lint + format)`,
-  `JavaScript syntax + Markdown links`, `mypy (strict)`, `pytest (Python 3.12)`, jeweils an GitHub Actions gebunden (ein Status
-  von außen zählt nicht); die Rolle Admin darf die Regeln umgehen. Noch nicht verlangt: `Docker build, smoke test, sandbox
-  boundaries` und `pip-audit`, weil `main` beide unter diesem Namen bzw. auf jedem PR erst mit dem Merge von PR #12 erzeugt;
-  danach ins Ruleset aufnehmen (`gh api repos/MichaOro/openArtifact/rulesets/28330233`). Private Schwachstellenmeldung: aus.
+  `JavaScript syntax + Markdown links`, `mypy (strict)`, `pytest (Python 3.12)`, `Docker build, smoke test, sandbox boundaries`
+  und `pip-audit`, jeweils an GitHub Actions gebunden (ein Status von außen zählt nicht); die Rolle Admin darf die Regeln
+  umgehen. Die Browser-Tests sind bewusst keine Pflicht (langsam, in der CI auf dem kleinen Runner zeitabhängig).
+  **Private Schwachstellenmeldung eingeschaltet** (die Meldeadresse in `SECURITY.md` funktioniert damit).
   Image-Signatur (cosign) erst mit dem ersten Release.
 - Rootless Docker und Podman sind nicht getestet (`OPENARTIFACT_DOCKER_SOCKET` ist der Schalter).
 - Keine JavaScript-Laufzeit im Image: eine Code Node in JavaScript braucht ein Profil und den Interpreter im Image.
@@ -172,7 +175,7 @@ Für den unterstützten Betrieb (ein Eigentümer, Token, TLS-Proxy, Compose mit 
 beider Berichte behoben und mit Negativtests belegt; kein neuer hoher Befund ist bekannt. Die gemeinsame Runtime für Execute
 Command, das Execute Command Tool und eine künftige Code Node besitzt pro Job eine eigene, getestete Grenze, belegt lokal und
 in der CI mit der ausgelieferten Compose-Datei. Offen sind die bewusst akzeptierten Restrisiken (Abschnitt 8) und die
-Repository-Einstellungen sind gesetzt (Abschnitt 7); nach dem Merge von PR #12 kommen Docker/Sandbox und pip-audit zu den Required Checks.
+Repository-Einstellungen sind gesetzt (Abschnitt 7), einschließlich der Required Checks Docker/Sandbox und pip-audit.
 
 ## 10. Abschlussbedingungen des Auftrags
 
