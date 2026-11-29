@@ -107,6 +107,8 @@ docker compose -f deploy/docker-compose.yml exec openartifact openartifact exter
 docker compose -f deploy/docker-compose.yml exec openartifact openartifact external ping claude-code --secret MODEL_KEY
 ```
 
+`docker compose down -v` also removes the volume `agent-tools` (install again with `external install`).
+
 `MODEL_KEY` is the NAME of a credential stored under Credentials (an Anthropic API key, or the key of a gateway with
 `--base-url`); it is read by name and never typed on the command line.
 

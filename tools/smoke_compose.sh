@@ -67,5 +67,12 @@ if [ -n "$AGENT_IMAGE" ]; then
   echo "$STATUS"
   echo "$STATUS" | grep -q "runner: reachable" && echo "$STATUS" | grep -q "agent image: present" && echo "$STATUS" | grep -q "tools volume: mounted" \
     || { echo "FAIL: external status does not report a working setup" >&2; exit 1; }
+  # the key of a ping is read from the stored credentials by name (SMOKE_SECRET was stored by the job above); the operator's network switch for
+  # agents is off here, so the ping must stop at the policy and say which setting - after it found the credential, before any job started
+  if PING="$(compose exec -T openartifact openartifact external ping claude-code --secret SMOKE_SECRET 2>&1)"; then
+    echo "$PING" >&2; echo "FAIL: the ping ran although the agents' network is not allowed" >&2; exit 1
+  fi
+  echo "$PING" | grep -q "OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED" \
+    || { echo "$PING" >&2; echo "FAIL: the ping did not stop at the network switch" >&2; exit 1; }
 fi
 echo "compose smoke test passed"
