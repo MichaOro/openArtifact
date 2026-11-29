@@ -17,7 +17,7 @@ Read first: [Security](security.md) (what the token protects, what Execute Comma
 
 | Variable | Type | Default | Bounds | Meaning |
 |----------|------|---------|--------|---------|
-| `OPENARTIFACT_HOST` | string | `0.0.0.0` | none | Address the server binds to inside its process or container. **Outside Docker `0.0.0.0` listens on every interface**; for a local run set `127.0.0.1`, because without a token the pages and the browser API are open to everyone who can reach the port. In Docker the published address is `OPENARTIFACT_BIND`. |
+| `OPENARTIFACT_HOST` | string | `127.0.0.1` | none | Address the server binds to inside its process or container. The default keeps a start by hand reachable from this machine only; `0.0.0.0` listens on every interface, so set it deliberately and set a token first, because without one the pages and the browser API are open to everyone who can reach the port. The Docker image sets `0.0.0.0` itself (inside the container the application must listen on every address); there the published address is `OPENARTIFACT_BIND`. |
 | `OPENARTIFACT_PORT` | integer | `2909` | valid TCP port | Port the server listens on. In Docker it is the port *inside* the container; the published port is `OPENARTIFACT_PUBLISHED_PORT`. |
 | `OPENARTIFACT_DEBUG` | boolean | `false` | | Debug mode: SQL echo, and an unexpected error answers with its message instead of `Internal server error`. Never in production. |
 
@@ -137,7 +137,6 @@ OPENARTIFACT_BIND=127.0.0.1
 ## Example `.env` for a local run (at the repository root)
 
 ```ini
-OPENARTIFACT_HOST=127.0.0.1
 OPENARTIFACT_DATA_DIR=./.data
 OPENARTIFACT_DEBUG=true
 # open mode refuses Execute Command nodes; to try them locally, either set a token and a key (>= 32 characters each) or:

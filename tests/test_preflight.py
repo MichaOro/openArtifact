@@ -86,6 +86,8 @@ def test_a_reference_to_a_node_that_is_gone_is_an_error_without_an_id_in_the_mes
     found = _findings(client, action)
     assert _codes(found) == ["node_missing"]
     assert "does not exist any more" in found[0]["message"]
+    assert gone not in found[0]["message"]  # the reference reads (deleted node), never the id
+    assert "${node:(deleted node)." in found[0]["message"]
 
 
 def test_two_nodes_of_one_name_make_a_name_reference_an_error(client: TestClient) -> None:
@@ -119,6 +121,8 @@ def test_a_node_after_this_one_is_a_warning_it_may_not_have_run(client: TestClie
     found = _findings(client, action)
     assert [(f["level"], f["code"]) for f in found] == [("warning", "node_not_before")]
     assert "'Call 2' is not in front of this node on every path" in found[0]["message"]
+    assert made[1]["id"] not in found[0]["message"]  # the reference in the message names the node
+    assert found[0]["message"].startswith("${node:Call 2.output}: ")
 
 
 def test_an_input_the_graph_does_not_declare_is_an_error_and_a_declared_one_is_fine(

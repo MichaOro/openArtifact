@@ -358,7 +358,8 @@
   white-space: nowrap;
 }
 
-/* Subtle buttons at the right end of the lane header (add artifact, options) */
+/* Subtle buttons at the right end of the lane header (sorting, add artifact, options): one look */
+.lane__sort,
 .lane__add,
 .lane__menu {
   background: transparent;
@@ -420,6 +421,15 @@
 .task-card__content { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 
 /* Delete: revealed on hover/focus, always visible where there is no hover (touch) */
+.task-card { position: relative; }
+/* The pin of a pinned card (ADR-108): quiet, in the card's corner left of the delete button; a click on it unpins */
+.task-card__pin {
+  position: absolute;
+  top: var(--space-2);
+  right: calc(var(--space-2) + 2rem);
+  color: var(--color-text-muted);
+}
+.task-card__pin[hidden] { display: none; }
 .task-card__delete {
   margin: calc(var(--space-1) * -1) calc(var(--space-1) * -1) 0 0;
   background: transparent;
@@ -485,11 +495,74 @@ body.is-dragging * { cursor: grabbing !important; }
 .task-card__body[hidden] { display: none; }
 .task-card__meta { font-size: 0.6875rem; color: var(--color-text-muted); overflow-wrap: anywhere; }
 .task-card__meta[hidden] { display: none; }
+/* The progress of a parent card (ADR-109): the bar, "3 of 5" and, once every child is done, the check mark that moves the parent into a done lane. */
+/* A grid item of the card, across both columns like the accordion of the children (the delete button's column does not narrow it): the bar yields, the number and the check mark stand flush right. */
+.task-card__progress { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.task-card__progress[hidden] { display: none; }
+.task-card__progress[data-mode="number"] .task-card__progress-text { margin-right: auto; } /* the number alone stands at the left, the check mark at the right end */
+.task-card__progress-text { flex: none; font-size: 0.6875rem; color: var(--color-text-muted); white-space: nowrap; }
+.task-card__done { flex: none; }
+.task-card__done[hidden] { display: none; }
+/* The progress bar, a native <progress> (components/progress.js): a quiet track, the fill in the accent colour. */
+.progress { appearance: none; -webkit-appearance: none; flex: 1 1 auto; min-width: 2rem; height: 0.375rem; border: 0; border-radius: var(--radius-pill); overflow: hidden; background: color-mix(in srgb, var(--color-text-primary) 14%, transparent); }
+.progress::-webkit-progress-bar { background: transparent; }
+.progress::-webkit-progress-value { background: var(--color-accent); border-radius: var(--radius-pill); }
+.progress::-moz-progress-bar { background: var(--color-accent); border-radius: var(--radius-pill); }
 .task-card__run { font-size: 0.6875rem; font-weight: 600; color: var(--color-accent); overflow-wrap: anywhere; }
 .task-card__run[hidden] { display: none; }
 .task-card__run[data-status="failed"] { color: var(--color-danger); }
 .task-card__run[data-status="stopped"], .task-card__run[data-status="done"] { color: var(--color-text-muted); }
 .task-card--locked { cursor: default; }
+
+/* The grouped board view (ADR-095): a card with children has an accordion; its rows are the direct children, one line each, cut with "…".
+   The list has a fixed height and scrolls itself (the one scrollbar of base.css is inherited). */
+.task-card__group { --group-list-max: 12rem; grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.task-card__run { grid-column: 1 / -1; }
+.task-card__group[hidden], .task-card__group-list[hidden] { display: none; }
+.task-card__group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  align-self: flex-start;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.task-card__group-toggle:hover { background: color-mix(in srgb, var(--color-accent) 26%, transparent); color: var(--color-text-primary); }
+.task-card__group-toggle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.task-card__group-toggle .icon { width: 0.875rem; height: 0.875rem; transition: transform var(--transition-fast); }
+.task-card__group-toggle[aria-expanded="true"] .icon { transform: rotate(180deg); }
+.task-card__group-list { display: flex; flex-direction: column; gap: var(--space-1); max-height: var(--group-list-max); overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+/* The accordion is the container of its rows (ADR-095 add.3): it and the run line below it span the whole card (not the column left of the delete button), so the
+   gap to the card's edge is the card's padding on both sides and the scrollbar sits flush at the right edge of the list. */
+
+/* The rows of an accordion and of the list window have a permanent quiet outline, so that one row is told from the next (the long row of the
+   archive page and of the management lists stays as it is). */
+.long-row--bordered:not(.long-row--muted) { border-color: var(--glass-border); }
+.long-row--bordered:not(.long-row--muted):hover, .long-row--bordered:not(.long-row--muted):focus-within { border-color: var(--glass-border-hover); }
+
+/* The archived children of a card (ADR-095 add.1): the last row of an accordion, a link in the meta line of the classic view, the list window */
+.task-card__archived-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.task-card__archived-link:hover { color: var(--color-text-primary); }
+.task-card__archived-link:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+/* All the children of a card (ADR-095 add.4): the expand control in the head row of an accordion, and the window with its two blocks */
+.task-card__group-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+.task-card__group-tools { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; }
+.task-card__group-expand[hidden] { display: none; }
+.children-overlay { display: flex; flex-direction: column; gap: var(--space-4); max-height: 60vh; overflow-y: auto; }
+.children-overlay__block { display: flex; flex-direction: column; gap: var(--space-2); }
+.children-overlay__block[hidden] { display: none; }
+.children-overlay__caption { margin: 0; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-text-muted); }
+.children-overlay__list { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.children-overlay__empty { margin: 0; color: var(--color-text-muted); }
 
 /* What the rules of a lane and of the board make of a card (ADR-071, marks): done = the title struck through and muted,
    the body stays readable (its colour is raised from muted to secondary against the dimming); labels = small chips; colour =
@@ -590,6 +663,31 @@ button.nav-link { width: 100%; border: 0; background: transparent; font: inherit
   box-shadow: var(--shadow-card-hover);
   animation: popover-in 140ms ease-out;
 }
+/* The panel under a trigger button (components/popover-panel.js): any content that should not take room until it is wanted. It fades in
+ * and out; it sits in `.popover-anchor` (position: relative) and so stays inside a form or a glass card. */
+.popover-anchor { position: relative; display: inline-flex; }
+.popover-panel {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  right: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-glass-card) 96%, var(--color-background));
+  box-shadow: var(--shadow-card-hover);
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 140ms ease-out, transform 140ms ease-out;
+}
+.popover-panel.is-open { opacity: 1; transform: none; }
+.popover-panel[hidden] { display: none; }
+/* The popover with a search row (LanePicker `search`): the caption and the field stay, the rows scroll under them. */
+.popover--search { width: 18rem; overflow: hidden; } /* the width stays while the list is filtered */
+.popover__search { flex: none; }
+.popover__list { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-1); min-height: 0; overflow-y: auto; }
+.popover__empty { flex: none; margin: 0; padding: var(--space-2) var(--space-3); font-size: 0.8125rem; color: var(--color-text-muted); }
+.popover__option[hidden], .popover__empty[hidden] { display: none; }
 .popover__caption {
   flex: none;
   padding: var(--space-1) var(--space-3) var(--space-1);
@@ -929,6 +1027,15 @@ button.nav-link { width: 100%; border: 0; background: transparent; font: inherit
 .copy-bar > .copy-button[data-state="copied"] { color: var(--color-success, var(--color-accent)); }
 .has-copy { padding-right: 2rem; }
 textarea.has-copy, input.has-copy { padding-right: 2.25rem; }
+/* The expand control next to the copy button (ADR-096): the same quiet icon button, there only while the text has a scrollbar in its room; the block makes room for
+   the second button while it is shown. The reader window (css/modal.css `data-dialog-size="reader"`) holds the whole text and scrolls inside. */
+.copy-bar > .copy-expand { margin-top: 0.25rem; flex: none; background: color-mix(in srgb, var(--color-background) 70%, transparent); }
+.copy-bar > .copy-expand[hidden] { display: none; }
+.has-copy.has-expand { padding-right: 3.5rem; }
+textarea.has-copy.has-expand, input.has-copy.has-expand { padding-right: 4.25rem; }
+.reader__body { flex: 1; min-height: 0; overflow: auto; }
+.reader__body .reader__content { max-height: none; height: auto; overflow: visible; resize: none; margin: 0; }
+.reader__body pre.reader__content--text { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .copy-button__status:not(.visually-hidden) { margin-top: 0.3rem; padding: 0.1rem 0.4rem; border-radius: var(--radius-sm); font-size: 0.75rem; background: var(--color-glass-card, var(--color-background)); border: 1px solid var(--glass-border); color: var(--color-danger); white-space: nowrap; }
 
 /* The checkbox of lists (class "check"): a rounded square, filled in the accent colour with a tick when checked, with a
@@ -967,6 +1074,11 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
    A specialisation changes the colours with a modifier, as ge-switch--danger does. */
 .ck { display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; font-size: 0.8125rem; color: var(--color-text-secondary); }
 .ck--bare { gap: 0; }
+/* The medium size (Checkbox `size: "md"`): the box of a form row, between the base of a list and the tall box that stood in the field rows. */
+.ck--md { --check-md: 1.75rem; }
+.ck--md input.check { width: var(--check-md); height: var(--check-md); border-radius: 0.45rem; }
+.ck--md input.check:checked::after { width: 0.5rem; height: 0.9rem; margin-top: 0.2rem; border-width: 0 3px 3px 0; }
+.ck--md input.check:indeterminate::after { width: 0.85rem; border-top-width: 3px; }
 .ck:has(input:disabled) { cursor: not-allowed; }
 .ck--danger input.check:checked { border-color: var(--color-danger); background: var(--color-danger); }
 .ck--danger input.check:hover:not(:disabled) { border-color: var(--color-danger); }
@@ -1032,42 +1144,42 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .md-preview { min-height: 4.5rem; padding: 0.65rem 0.85rem; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-text-primary); border: 1px dashed var(--glass-border); border-radius: var(--radius-md); }
 .md-preview[hidden] { display: none; }
 /* what the readers draw of the Markdown (markdown.js): headings, paragraphs, lists, quotes, code, tables, links, rules */
-:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text) strong { font-weight: 700; }
-:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text) em { font-style: italic; }
-:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text) del { text-decoration: line-through; }
-:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text) .md-code-inline,
+:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text, .fv-markdown) strong { font-weight: 700; }
+:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text, .fv-markdown) em { font-style: italic; }
+:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text, .fv-markdown) del { text-decoration: line-through; }
+:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text, .fv-markdown) .md-code-inline,
 .md-code__pre code { font-family: var(--font-mono); font-size: 0.875em; }
-:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text) .md-code-inline { padding: 0.05em 0.35em; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--color-text-primary) 9%, transparent); }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) :is(.md-p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, .md-code, .md-table, .md-hr) { margin: 0 0 var(--space-2); }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) > :last-child { margin-bottom: 0; }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) .md-p { white-space: pre-wrap; } /* a line break inside a paragraph stays a line break */
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) .md-h { margin-top: var(--space-3); font-weight: 700; line-height: 1.25; }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) > .md-h:first-child { margin-top: 0; }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) h1 { font-size: 1.25rem; }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) h2 { font-size: 1.125rem; }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) h3 { font-size: 1rem; }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) :is(h4, h5, h6) { font-size: 0.9375rem; }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) h6 { color: var(--color-text-secondary); }
-:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text) :is(ul, ol) { padding-left: 1.4rem; white-space: normal; }
-:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text) ul { list-style: disc; }
-:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text) ol { list-style: decimal; }
-:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text) :is(ul, ol) :is(ul, ol) { margin: 0; }
-:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text) ul ul { list-style: circle; }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) .md-quote { padding: var(--space-1) var(--space-3); border-left: 3px solid var(--color-accent); color: var(--color-text-secondary); white-space: normal; }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) .md-quote .md-quote { margin-bottom: 0; }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) .md-code { border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: color-mix(in srgb, var(--color-text-primary) 6%, transparent); overflow: hidden; white-space: normal; }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) .md-code__lang { padding: 0.15rem var(--space-3); border-bottom: 1px solid var(--glass-border); font-size: 0.6875rem; letter-spacing: 0.04em; text-transform: lowercase; color: var(--color-text-muted); }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) .md-code__pre { margin: 0; padding: var(--space-2) var(--space-3); overflow-x: auto; white-space: pre; overflow-wrap: normal; font: inherit; line-height: 1.45; } /* a code line never wraps: the block scrolls */
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) .md-table { overflow-x: auto; white-space: normal; max-width: 100%; } /* a wide table scrolls inside the text */
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) .md-table table { border-collapse: collapse; font-size: 0.9em; }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) .md-table :is(th, td) { padding: 0.3rem 0.65rem; border: 1px solid var(--glass-border); text-align: left; vertical-align: top; overflow-wrap: normal; }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) .md-table th { font-weight: 700; background: color-mix(in srgb, var(--color-text-primary) 8%, transparent); }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) .md-table tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--color-text-primary) 4%, transparent); }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) .md-table .md-al-center { text-align: center; }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) .md-table .md-al-right { text-align: right; }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) .md-hr { border: 0; border-top: 1px solid var(--glass-border); }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) .md-link { color: var(--color-accent); text-decoration: underline; text-underline-offset: 0.15em; overflow-wrap: anywhere; }
-:is(.task-view__body, .comment__body, .md-preview, .ct__text) .md-link:hover { text-decoration-thickness: 2px; }
+:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text, .fv-markdown) .md-code-inline { padding: 0.05em 0.35em; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--color-text-primary) 9%, transparent); }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) :is(.md-p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, .md-code, .md-table, .md-hr) { margin: 0 0 var(--space-2); }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) > :last-child { margin-bottom: 0; }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) .md-p { white-space: pre-wrap; } /* a line break inside a paragraph stays a line break */
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) .md-h { margin-top: var(--space-3); font-weight: 700; line-height: 1.25; }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) > .md-h:first-child { margin-top: 0; }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) h1 { font-size: 1.25rem; }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) h2 { font-size: 1.125rem; }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) h3 { font-size: 1rem; }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) :is(h4, h5, h6) { font-size: 0.9375rem; }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) h6 { color: var(--color-text-secondary); }
+:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text, .fv-markdown) :is(ul, ol) { padding-left: 1.4rem; white-space: normal; }
+:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text, .fv-markdown) ul { list-style: disc; }
+:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text, .fv-markdown) ol { list-style: decimal; }
+:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text, .fv-markdown) :is(ul, ol) :is(ul, ol) { margin: 0; }
+:is(.task-view__body, .comment__body, .task-card__body, .md-preview, .ct__text, .fv-markdown) ul ul { list-style: circle; }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) .md-quote { padding: var(--space-1) var(--space-3); border-left: 3px solid var(--color-accent); color: var(--color-text-secondary); white-space: normal; }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) .md-quote .md-quote { margin-bottom: 0; }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) .md-code { border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: color-mix(in srgb, var(--color-text-primary) 6%, transparent); overflow: hidden; white-space: normal; }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) .md-code__lang { padding: 0.15rem var(--space-3); border-bottom: 1px solid var(--glass-border); font-size: 0.6875rem; letter-spacing: 0.04em; text-transform: lowercase; color: var(--color-text-muted); }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) .md-code__pre { margin: 0; padding: var(--space-2) var(--space-3); overflow-x: auto; white-space: pre; overflow-wrap: normal; font: inherit; line-height: 1.45; } /* a code line never wraps: the block scrolls */
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) .md-table { overflow-x: auto; white-space: normal; max-width: 100%; } /* a wide table scrolls inside the text */
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) .md-table table { border-collapse: collapse; font-size: 0.9em; }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) .md-table :is(th, td) { padding: 0.3rem 0.65rem; border: 1px solid var(--glass-border); text-align: left; vertical-align: top; overflow-wrap: normal; }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) .md-table th { font-weight: 700; background: color-mix(in srgb, var(--color-text-primary) 8%, transparent); }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) .md-table tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--color-text-primary) 4%, transparent); }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) .md-table .md-al-center { text-align: center; }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) .md-table .md-al-right { text-align: right; }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) .md-hr { border: 0; border-top: 1px solid var(--glass-border); }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) .md-link { color: var(--color-accent); text-decoration: underline; text-underline-offset: 0.15em; overflow-wrap: anywhere; }
+:is(.task-view__body, .comment__body, .md-preview, .ct__text, .fv-markdown) .md-link:hover { text-decoration-thickness: 2px; }
 /* the link popup of the bar */
 .md-link-popup { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: var(--space-2); width: min(22rem, calc(100vw - 1rem)); padding: var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: color-mix(in srgb, var(--color-glass-card) 96%, var(--color-background)); box-shadow: var(--shadow-card-hover); }
 .md-link-popup[hidden] { display: none; }
@@ -1110,7 +1222,7 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 /* The wide variant (Trigger, Output and Complete windows, ADR-083): one row per field under a row of column heads; the columns and their
    areas come from rowPlan (schema-fields-model.js) as --sf-cols, --sf-row and --sf-row-2 on the list. It needs the room of its window
    (container query): in a narrower one the stacked layout above stays. The head is only for the eye (aria-hidden), the inputs name themselves. */
-.sf--wide { container-type: inline-size; --sf-box: 2.7rem; }
+.sf--wide { container-type: inline-size; }
 .sf__head { display: none; }
 @container (min-width: 28rem) {
   .sf--wide .sf__head,
@@ -1119,8 +1231,6 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
   .sf--wide .sf__row { grid-template-areas: var(--sf-row) var(--sf-row-d) var(--sf-row-e) var(--sf-row-c); row-gap: 0; }
   .sf--wide .sf__line { margin-top: var(--space-2); }
   .sf--wide .sf__row { padding-bottom: var(--space-3); }
-  .sf--wide .sf__required input.check { width: var(--sf-box); height: var(--sf-box); border-radius: 0.55rem; } /* the box is as tall as the fields beside it */
-  .sf--wide .sf__required input.check:checked::after { width: 0.65rem; height: 1.15rem; margin-top: 0.55rem; border-width: 0 4px 4px 0; }
   .sf--wide .sf__more { grid-area: more; justify-self: center; }
   .sf--wide .sf__h { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sf--wide .sf__h--required { text-align: center; }
@@ -1158,3 +1268,83 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .ge-mapping__required, .ge-mapping__default { font-weight: 400; color: var(--color-text-muted); }
 .ge-mapping__input { min-width: 0; width: 100%; box-sizing: border-box; }
 .ge-mapping .field__control { min-width: 0; }
+
+/* The card state (ADR-097): the field in the dialog's rail and the settings area (the chip of the status is part of the card's chips, `.task-card__tags`). */
+.card-nav__field[data-tone]:not([data-tone=""]) .card-nav__value { color: var(--card-tone, inherit); }
+.st-title { display: flex; align-items: baseline; gap: var(--space-3); margin-top: var(--space-3); }
+.st-title__name { font-weight: 600; }
+.st-rows, .lb-rows { list-style: none; margin: var(--space-3) 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.st-row, .lb-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: var(--glass-bg); }
+.st-row__colour, .lb-row__colour { flex: 1 1 100%; }
+.st-row__dot, .lb-row__dot { flex: none; width: 0.625rem; height: 0.625rem; border-radius: var(--radius-pill); background: var(--card-tone, var(--color-text-muted)); }
+.st-row__name, .lb-row__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-row select.st-row__tone, .lb-row select.lb-row__tone { flex: none; width: 11rem; min-width: 0; }
+.st-grip, .lb-grip { flex: none; color: var(--color-text-muted); cursor: grab; touch-action: none; }
+.st-grip:active, .lb-grip:active, .is-dragging .st-grip, .is-dragging .lb-grip { cursor: grabbing; }
+.st-row.is-dragging, .lb-row.is-dragging { opacity: 0.75; box-shadow: var(--shadow-card-hover); background: var(--color-glass-card); }
+.st-row__show, .lb-row__show { flex: none; font-size: 0.8125rem; color: var(--color-text-secondary); white-space: nowrap; }
+.st-row__default { flex: none; display: inline-flex; align-items: center; gap: var(--space-1); font-size: 0.8125rem; color: var(--color-text-secondary); cursor: pointer; }
+.st-add, .lb-add { display: flex; align-items: center; gap: var(--space-3); }
+.st-add__name, .lb-add__name { flex: 1; min-width: 0; }
+
+/* The card labels (ADR-098): the stored labels of a card as chips (a tinted fill and the tone's border, so they differ from the outlined marks of the
+   rules), the picker of the rail's field and the settings area, which reuses the rows of the status area. */
+.task-card__tags { display: flex; flex-wrap: wrap; gap: 0.25rem; list-style: none; margin: 0.25rem 0 0; padding: 0; }
+.task-card__tags[hidden] { display: none; }
+.card-tag { color: var(--card-tone-ink, var(--color-text-primary)); border-color: var(--card-tone, var(--color-text-secondary)); background: color-mix(in srgb, var(--card-tone, transparent) 32%, transparent); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-tag--more { color: var(--color-text-secondary); border: 1px dashed var(--color-text-muted); background: transparent; }
+.label-picker__option { display: flex; align-items: center; gap: var(--space-2); }
+.label-picker__dot { flex: none; width: 0.625rem; height: 0.625rem; border-radius: var(--radius-pill); background: var(--card-tone, var(--color-text-muted)); }
+.label-picker__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.label-picker__check { flex: none; width: 1rem; text-align: center; color: var(--color-accent, currentColor); }
+.label-picker__none { margin: 0; padding: var(--space-2) var(--space-3); max-width: 16rem; }
+.lb-row { flex-wrap: wrap; }
+.lb-row__count { flex: none; font-size: 0.8125rem; color: var(--color-text-secondary); }
+.lb-confirm { flex: 1 1 100%; display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.lb-confirm .ag-warning { flex: 1 1 14rem; margin: 0; }
+.lb-empty { margin: 0; list-style: none; }
+
+/* ── The overlay for executions the system ended (ADR-106; static/js/components/uncontrolled-overlay.js) ─────── */
+.uncontrolled__intro { margin: 0 0 var(--space-3); font-size: 0.875rem; color: var(--color-text-secondary); }
+.uncontrolled__hint { margin: calc(var(--space-2) * -1) 0 var(--space-3); font-size: 0.8125rem; color: var(--color-text-muted); }
+.uncontrolled__list { display: flex; flex-direction: column; gap: var(--space-2); max-height: min(60vh, 28rem); overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.uncontrolled__note { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.uncontrolled__facts { min-width: 0; max-width: 15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Sorting of the lanes (ADR-107): the area in the board's settings and the mark in the lane header. */
+.lane__sort[hidden] { display: none; }
+.so-layout { display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr); gap: var(--space-4); margin-top: var(--space-3); }
+[data-lane-sorting] { display: flex; flex-direction: column; gap: var(--space-3); } /* the sorting of one lane: the same editor, under its intro (lane-sort.js) */
+.so-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.so-item__button { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 0.125rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: var(--glass-bg); color: inherit; text-align: left; cursor: pointer; }
+.so-item__button[aria-pressed="true"] { border-color: var(--color-accent); }
+.so-item__name { font-weight: 600; }
+.so-item__mode { font-size: 0.8125rem; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.so-editor { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.so-editor__title { margin: 0; font-size: 1rem; }
+.so-criteria { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }
+.so-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); align-self: stretch; }
+.so-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: var(--glass-bg); }
+.so-row.is-dragging { opacity: 0.75; box-shadow: var(--shadow-card-hover); }
+.so-row__name { flex: 1 1 auto; min-width: 0; }
+.so-grip, .so-order-grip { cursor: grab; touch-action: none; color: var(--color-text-muted); }
+.so-order { flex: 1 1 100%; }
+.so-order__row { background: transparent; }
+@media (max-width: 40rem) { .so-layout { grid-template-columns: 1fr; } }
+
+/* The format of a card's text by the rules (ADR-071 addendum): the effects are the words of data-fmt, the colour the property --fmt-colour. */
+[data-fmt~="bold"] { font-weight: 700; }
+[data-fmt~="italic"] { font-style: italic; }
+[data-fmt~="strikethrough"] { text-decoration: line-through; }
+[data-fmt~="underline"] { text-decoration: underline; }
+[data-fmt~="strikethrough"][data-fmt~="underline"] { text-decoration: underline line-through; }
+[data-fmt-colour] { color: var(--fmt-colour); }
+.task-card--done [data-fmt-colour].task-card__title { color: var(--fmt-colour); }
+
+/* The colour field (components/colour-field.js) */
+.cf { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.cf__row { display: flex; align-items: center; gap: var(--space-2); }
+.cf__picker { flex: none; width: 2.25rem; height: 2.25rem; padding: 0; border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: transparent; cursor: pointer; }
+.cf .cf__row .cf__text { flex: none; width: 9rem; min-width: 0; max-width: 100%; font-variant-numeric: tabular-nums; } /* its own size, whatever the window says about a text field */
+.cf__note { margin: 0; min-height: 1.1em; font-size: 0.75rem; color: var(--color-text-secondary); }
+.cf--invalid .cf__note { color: var(--color-danger); }

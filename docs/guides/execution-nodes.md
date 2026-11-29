@@ -12,7 +12,8 @@ The **Agent node** (asks a language model for a centrally managed agent, with to
 a guide of its own:
 [Agents and LLM providers](agents.md). It is an execution node like the ones here: *On Pass* / *On Fail*,
 *If the node fails*, a result in the run context (`${node.NAME.output}`, `${node.NAME.data.model}`,
-`${node.NAME.data.usage.total_tokens}`).
+`${node.NAME.data.usage.total_tokens}`). Where the tokens of a run went (per request: fixed prompt, tools, history, results; cached tokens when the
+provider reports them) is in the *Trace* of the step: [what a request consists of](agents.md#4-tools).
 
 An output longer than a step keeps (256 Ki characters) is cut visibly for every kind: the text ends with
 `[output truncated]`, the data has `output_truncated: true` and the reason says so.
@@ -58,11 +59,37 @@ execution) and, in the run context, one entry with the same **core**, whatever i
 | `data` | object or `null` | the extras of the kind (the table below) |
 | `attempts` | whole number | how many tries it took: 1, or more with *Retry on fail* ([below](#retry-on-fail)) |
 | `duration_ms` | whole number | wall time of the step in milliseconds, all tries and the waits between them |
+| `error_kind` | keyword or empty | why a failed node failed: one word of the [list below](#error-kinds); empty on a success |
 | `exit_code` | number or `null` | only where a kind has one (Code) |
 
 `success` reads as the text `true` or `false` in a reference, so a condition on it is `${(HTTP: ping).success}` *is true*; a
 context stored before the contract has no `success` or `attempts`: they are derived from `outcome` and 1. Nothing was taken
 away: `outcome`, `exit_code`, `reason`, `output` and `data.key` mean what they always meant.
+
+### Error kinds
+
+A node that fails says why twice: `reason` is a sentence for people and changes with its wording and language; `error_kind` is one word of a small, fixed list that a
+condition compares as text (ADR-112). There is no extra output for it: the node keeps its one **On Fail** output, and an If or a Switch behind it decides
+(*If* `${(Ask).error_kind}` *equals* `result_invalid`). The editor offers the words for the value of such a comparison, and `GET /api/error-kinds` lists them.
+
+| `error_kind` | A failure of this kind |
+|---|---|
+| `result_missing` | an agent did not report its result (it answered in text although its answer format asks for the report tool) |
+| `result_invalid` | the reported result does not fit the answer format, also after the one correction |
+| `script_failed` | a command or script ran and reported failure: a non-zero exit code, or `ok: false` |
+| `invalid_input` | a setting or value cannot be used: empty, malformed, out of range, a reference that does not resolve, a statement that is not valid |
+| `credentials_missing` | a secret or credential the node needs is not set |
+| `permission_denied` | not allowed: HTTP 401 or 403, a switched-off kind or switch, a read-only data source |
+| `not_found` | what the node was pointed at is not there: a data source, a card, HTTP 404 or 410 |
+| `refused` | the service or the application said no for another reason: another HTTP 4xx, a SQL error, an address the node may not reach |
+| `unavailable` | the service could not be reached or failed on its side: no connection, HTTP 5xx, 408 or 429 |
+| `timeout` | a time limit of the node or of its request was reached |
+| `budget_tokens`, `budget_time`, `iterations_limit`, `stalled` | an agent reached its token budget, the time of its node, its limit of rounds, or made no progress (with *On limit: Fail*) |
+| `unknown` | a failure that fits no other word |
+
+The word of a failed step is shown beside its name in the History and the flow, and a mock may name the word of the failure it simulates, so a dry run reads the same.
+In a guard action the SQLite node reads it as the column `error_kind` of `v_guard_steps`. Counting a used-up budget (for example *three times, then stop*) is the
+user's own pipeline or guard.
 
 What each kind puts in `output` and `data` (the rest of the core is the same for all):
 
@@ -108,6 +135,7 @@ server restart and is shown in the History tab ([Execution history](execution-hi
 | `${(Node name).success}` | `true` or `false`: did the node succeed (use it with *is true* / *is false*) |
 | `${(Node name).exit_code}`, `.outcome`, `.reason` | exit code, `pass` or `fail`, the reason (`null` text when there is none) |
 | `${(Node name).attempts}`, `.duration_ms` | the number of tries, the milliseconds it took |
+| `${(Node name).error_kind}` | the keyword of the failure (`timeout`, `not_found` ...), the empty text on a success: compare it in an If or a Switch ([Error kinds](#error-kinds)) |
 | `${(Node name).data}` | the node's data as compact JSON |
 | `${(Node name).data.key.sub.0}` | one value in the data; numbers index lists |
 | `${node:ID.output}`, `${node:ID.data.key}` ... | the same fields of a node named by its **id** (ADR-082): the editor inserts this form and shows the name; a rename changes nothing, and two nodes of one name are told apart |
@@ -498,24 +526,69 @@ Then link an action of a pipeline to it (`PATCH /api/pipelines/$P/nodes/$ACTION`
 
 ## Artifact node
 
-Reads or writes the comments of **the artifact this run belongs to** (never another one; there is no setting for a target). The
-label "Artifact" is the manifest's; it sits in the *Data* group of the "+" menu.
+Works on the artifacts of the board itself. **Resource** *Comment*: reads or writes the comments of **the artifact this run belongs to**
+(comments are never another card's). **Resource** *Artifact* ([ADR-111](../architecture/adr/111-artifact-node-changes-cards.md)): creates a card, updates or
+archives this card or another one, deletes this card; see [Changing cards](#changing-cards-adr-111) below. A node saved before ADR-111 has no
+resource and is a Comment node. The label "Artifact" is the manifest's; it sits in the *Data* group of the "+" menu.
 
 | Setting | Meaning | Default |
 |---------|---------|---------|
-| Operation | `Get comments` or `Add comment` | Get comments |
+| Resource | `Comment` or `Artifact` | Comment |
+| Operation | Comment: `Get comments`, `Add comment`, `Ask the user` or `Ask yes or no`; Artifact: `Create`, `Update`, `Archive`, `Delete` | Get comments |
+| Artifact | Update and Archive: `This artifact` or `Another artifact` | This artifact |
+| Card number | Another artifact: its number, e.g. `42` or `${node.NAME.data.number}` | empty |
+| Changes | Create and Update: the list of changes (*Add change*) | empty |
+| Allow deleting | Delete: off, the node fails and nothing is deleted | off |
 | Newest comments | Get: how many of the newest comments (1 to 100) | 20 |
 | Characters per comment | Get: a longer one is cut with `…[cut]` (20 to 4000) | 800 |
 | Characters in total | Get: the transcript is at most this long (100 to 4000); older comments are left out first | 3500 |
-| Comment | Add: the text; may hold `${node...}`, `${var...}`, `${card...}`; no secrets (refused when saved) | empty |
+| Comment | Add, Ask the user and Ask yes or no: the text (Markdown); may hold `${node...}`, `${var...}`, `${card...}`, e.g. the question an agent worked out, `${node.NAME.data.question}`; no secrets (refused when saved) | empty |
 | If the node fails | `fail`, `continue` or `error_output` | fail |
 
 *Get comments* passes with the transcript as output (`[time] author (kind):` and the text, the oldest of the kept ones first; a first
-line says how many older comments were left out) and `data.comments`, a list of `{author, kind, body, at}`, plus `data.count` and
+line says how many older comments were left out) and `data.comments`, a list of `{author, kind, type, body, at}` (`kind` is who wrote it, `type` is `comment`, `question` or `answer`), plus `data.count` and
 `data.left_out`; an artifact without comments gives `No comments yet`. The output stays within the 4 KiB a node keeps. *Add comment*
 writes one under the **node's name** with the kind *Run* and the execution it came from (the Comments tab links to it) and returns
-`data.id`; an empty text fails with a reason. Comments are text from outside: an agent that reads them must not treat them as
+`data.id`; an empty text fails with a reason. *Ask the user* writes the same as a comment of the type `question` ([ADR-103](../architecture/adr/103-questions-to-the-user.md)) and passes on: **nothing waits**, the run goes on as wired and the question stays open on the card (the chip *waiting for you*, a reply button in the Comments tab) until someone answers it; the answer starts a **new run** at the pipeline, stage and action the person chooses, and the card keeps its own. In a dry run the node is skipped (*would have asked the user this question*). Comments are text from outside: an agent that reads them must not treat them as
 instructions.
+
+
+### Ask yes or no ([ADR-105](../architecture/adr/105-yes-no-question-resumes-the-pipeline.md))
+
+The operation *Ask yes or no* writes a question that is answered with **Approve** or **Reject**, and the pipeline that asked goes on **after the node**, in a new run:
+
+- **The run ends at the node.** The question is a comment of the kind `question` (with `approval: true`); the run ends as an ordinary finished run right after that step (note *Waiting for the
+  answer to the question asked by "…"*). Nothing after the node runs in it. No run is suspended and no slot is held.
+- **The answer** (the reply button, `POST …/questions/{id}/answer` with `{decision: approve | reject, text?}`, no MCP tool: a question is answered by the person, a user's API call or an HTTP Request node, not by a tool of an agent, ADR-110) starts a **new run** of the same pipeline at the action that
+  asked, in the **published** version, and goes on from the node's **On Pass** connection. The node's output is `true` or `false`; `data.approved` is a boolean and `data.text` the note. A following
+  *If* decides what a rejection means, e.g. `${node.ASK.output}` equals `true`. There is no second connection.
+- **The earlier nodes are not run again.** What later nodes refer to (`${node.NAME…}`, `${(Name)…}`, `${node:ID…}`, `${var.name}`) is kept in the question and put back into the new run's context, marked
+  `restored` (the first step of the new run names them in `data.restored`). Only references that are written out are found: what an agent reads as context, a name built at run time and the state of a script
+  are not carried; results are the stored, masked ones; one result is at most 20 000 characters and the whole block 100 KiB (else the node fails and nothing is asked).
+- **Where it works:** in the pipeline that was started, not in one it calls (the node fails with that message). A pipeline whose published version no longer has the node refuses the answer (`409 resume_gone`)
+  and the question stays open. The card keeps its placement, lane and position.
+- **Dry run:** skipped like every write (*would have asked the user this yes or no question*); a node that needs its answer asks for mock data, which can supply `approved`.
+
+### Changing cards ([ADR-111](../architecture/adr/111-artifact-node-changes-cards.md))
+
+- **Update** applies its **Changes** to the card in one go: *Set title*, *Set text*, *Move to lane*, *Set state*, *Add label*, *Remove
+  label*, *Set parent*, *Remove parent*, *Set pipeline* / *Set stage* / *Set action* (where the card starts next time; the run goes on
+  where it is), *Set field* (a field's name and its value; empty clears it), *Pin*, *Unpin*, *Archive*. Every value may hold
+  `${node...}`, `${var...}`, `${card...}`; names are those of the board (a lane, a state, a label, a pipeline by name; a parent by number).
+  Everything is checked first and done in one transaction: one value that does not fit fails the node and changes nothing. A lane with
+  rules (ADR-109) gives the card its state and labels as on any move. The history names the node, linked to its execution.
+- **This card or another one.** The card of the run is locked for everybody else while the run works on it; the run itself may change
+  it. **Another artifact** (by number, also one a node before made) can be updated and archived, never deleted; one another run works on
+  refuses.
+- **Create** makes a card from the same list (*Set title* is needed; what only an existing card can take is refused) at the top of its
+  lane and answers `data.number`, `data.title` and `data.url`. A retry of the node in the same run makes no second card; a new run does.
+- **Archive** and **Delete** of the run's own card are done when the run ends. Delete needs *Allow deleting*; after it, every other
+  operation of the run on its card fails with *deleted*. There is no bin.
+- **Dry run:** skipped, *would have changed the artifact of this run: set state Ready; add label bug*.
+- **The same over MCP and the API:** `update_artifact` (parent, pipeline, `labels_add`, `labels_remove`, `archive`), `PATCH
+  /api/v1/artifacts/{ref}`; a create takes `Idempotency-Key` (API) or `request_key` (MCP). An agent with the OpenArtifact MCP Tool and
+  *Allow writes* may change the card of its own run, and may ask the user **one** yes/no question per run with `ask_yes_no`; the answer
+  starts a new run of the agent whose prompt says that it asked, and it reads the answer with `list_comments`.
 
 ## Build Context node
 
@@ -568,27 +641,49 @@ card can write a line that looks like one: an agent should treat the package as 
 
 ## GitHub node
 
-Reads GitHub and, if you allow it, comments, without a model. It calls GitHub's REST API through the same guarded
-path as the HTTP node (every address vetted and pinned, no redirect followed, a capped body) and needs nothing but a
-token for private repositories. To let a *model* work with GitHub, use the MCP Client Tool of an [agent](agents.md)
-instead; this node is for steps whose outcome you want to be the same every time.
+Reads GitHub and, where you switch it on, writes issues, pull requests, reviews, files, releases, comments and invitations, without
+a model. It never merges or closes a pull request and never deletes a branch
+([ADR-104](../architecture/adr/104-github-node-writes-behind-a-switch-per-group.md)). It calls GitHub's REST API through
+the same guarded path as the HTTP node (every address vetted and pinned, no redirect followed, a capped body) and needs
+nothing but a token for private repositories. To let a *model* work with GitHub, use the MCP Client Tool of an
+[agent](agents.md) instead; this node is for steps whose outcome you want to be the same every time.
+
+| Resource | Reads | Writes (switch) |
+|----------|-------|-----------------|
+| Repository | `Get repository`, `List issues`, `List pull requests`, `Get license`, `Get profile`, `List popular paths`, `List referrers` | — |
+| Issue | `Get issue`, `List comments` | `Create comment` (*Allow comments*); `Create issue`, `Edit issue`, `Lock issue` (*Allow issues*) |
+| Pull request | `Get pull request`, `Get pull request diff`, `List pull request files` | `Create pull request`, `Update pull request` (*Allow pull requests*) |
+| File | `Get file` | `Create file`, `Edit file`, `Delete file` (*Allow files*) |
+| Organization | `List organization repositories` | — |
+| Release | `Get release`, `List releases` | `Create release`, `Update release`, `Delete release` (*Allow releases*) |
+| Review | `Get review`, `List reviews` | `Create review`, `Update review` (*Allow reviews*) |
+| User | `List user repositories` | `Invite user` (*Allow invitations*) |
 
 | Setting | Values | Default |
 |---------|--------|---------|
-| Operation | `Get repository`, `List issues`, `Get issue`, `List pull requests`, `Get pull request`, `Get pull request diff`, `List pull request files`, `Get file`, `List comments`, `Create comment` | `Get repository` |
-| Repository | `owner/name`; may hold `${node...}` and `${var...}` | empty (fails with "The repository is not set") |
-| Number | the number of the issue or pull request (get, files, diff, comments); may be a reference | empty |
-| File path | `Get file`: a path in the repository; a folder lists its entries | empty (the root) |
-| Branch, tag or commit | `Get file`: empty is the default branch | empty |
+| Repository | `owner/name`, for every operation but the two lists of an account; may hold `${node...}` and `${var...}` | empty (fails with "The repository is not set") |
+| Organization or user | the GitHub name whose repositories are listed, or who is invited (`Invite user` also needs the repository) | empty |
+| Permission | `Invite user`: read, triage, write, maintain (admin is not offered) | read |
+| Number | the number of the issue or pull request; may be a reference | empty |
+| Review ID, Release ID | the ID a list shows; *Get release* also takes `latest` | empty |
+| File path | the path in the repository; `Get file` on a folder lists its entries | empty (the root) |
+| Git reference | `Get file`: what is read; a file write: the branch; `Create release`: where the tag starts | empty (the default branch) |
 | State | `open`, `closed`, `all` for the two lists | `open` |
 | Limit | 1 to 100: the most items a list returns (one page, the newest first) | 30 |
+| Title, Text | issues, pull requests, reviews, releases; may hold references, no secrets; empty when editing: unchanged | empty |
+| Head branch, Base branch | `Create pull request` (a fork's head is `owner:branch`); `Update pull request` may change the base | empty |
+| Labels | `Create issue`, `Edit issue`: one per line; they replace the labels; empty: unchanged | empty |
+| Review | `Create review`: Comment, Approve, Request changes | Comment |
+| Reason | `Lock issue`: resolved, off-topic, too heated, spam | resolved |
+| Tag, Release name | releases; an empty name on create is the tag | empty |
+| File content, Commit message | file writes: the whole new text (at most 1 MB) and the message of the commit | empty |
+| Draft, Pre-release | `Create pull request` / `Create release` | off |
 | Comment | `Create comment`: the text; may hold references, no secrets | empty |
-| Allow comments | `Create comment` writes to GitHub: it only runs with this on | off |
-| Secret with the token | the *name* of a stored secret holding a personal access token; empty: no token | empty |
-| API address | GitHub Enterprise: `https://HOST/api/v3` | `https://api.github.com` |
+| Allow comments, issues, pull requests, reviews, files, releases, invitations | the writes of the group only run with its switch on | off |
+| Credential | a GitHub token in the credentials; the address of an Enterprise server is kept with it | empty (no token) |
 | Timeout (seconds) | 1 to 120 | 30 |
 
-Settings an operation does not use are ignored.
+Settings an operation does not use are ignored and not shown.
 
 **What comes back.** GitHub's objects are large and full of URLs, so the node keeps the useful facts of each (listed
 below) and puts them in `data`; the step's `output` is the same as JSON. One object is the object itself, so
@@ -599,19 +694,29 @@ pull requests (GitHub's API mixes them in).
 
 | Operation | `data` |
 |-----------|--------|
-| Get repository | `full_name`, `description`, `private`, `archived`, `default_branch`, `language`, `topics`, `stars`, `forks`, `open_issues`, `license`, `html_url`, `created_at`, `pushed_at` |
+| Get repository, List organization / user repositories | `full_name`, `description`, `private`, `archived`, `default_branch`, `language`, `topics`, `stars`, `forks`, `open_issues`, `license`, `html_url`, `created_at`, `pushed_at` |
+| Get license | `name`, `spdx_id`, `path`, `html_url`, `content`, `truncated`; the output is the license text |
+| Get profile | `health_percentage`, `description`, `documentation`, `files` (the names of those present), `updated_at` |
+| List popular paths / referrers | `path`, `title` / `referrer`, and `count`, `uniques` (GitHub's top ten; needs push access) |
 | List issues, Get issue | `number`, `title`, `state`, `author`, `labels` (names), `assignees` (logins), `comments`, `created_at`, `updated_at`, `closed_at`, `html_url`, `body` |
 | List pull requests, Get pull request | the issue's fields and `draft`, `merged`, `mergeable`, `head` (branch), `head_sha`, `base`, `additions`, `deletions`, `changed_files`, `commits`, `merged_at` (some only come with *Get*) |
 | List pull request files | `filename`, `status`, `additions`, `deletions`, `changes`, `patch` |
 | Get pull request diff | `diff`, `truncated`; the output is the diff as text |
 | Get file | `name`, `path`, `type`, `size`, `sha`, `html_url`, `content`, `truncated`; the output is the file's text (a folder is a list of `name`, `path`, `type`, `size`, `html_url`) |
 | List comments | `id`, `author`, `body`, `created_at`, `updated_at`, `html_url` |
-| Create comment | the same for the new comment; the output is its address |
+| Get / List releases | `id`, `tag`, `name`, `draft`, `prerelease`, `author`, `target`, `created_at`, `published_at`, `html_url`, `body` |
+| Get / List reviews | `id`, `author`, `state`, `body`, `commit_id`, `submitted_at`, `html_url` |
+| a write | the facts of what was made or changed, with `url` (also the output): `${node.PR.data.number}`, `${node.PR.data.url}`, `${node.PR.data.state}`; a review also has `number`; a file write `path`, `sha`, `deleted`, `commit_sha`, `commit_url`; Lock issue `number`, `locked`, `lock_reason`; Delete release `id`, `deleted`; Invite user `id`, `invitee`, `permission`, `invited` (false: already had access) |
 
-**Writing.** Create comment is the only operation that writes, and only on an issue or pull request, only with
-*Allow comments* on; otherwise the node fails with "Create comment is off: turn on 'Allow comments' on the node" and
-sends nothing. The comment is sent as a JSON string, so quotes and line breaks in it cannot break the request. Use a
-token that may comment and nothing more.
+**Writing.** Each write runs only with the switch of its group on; otherwise the node fails with, for example, "Create
+pull request is off: turn on 'Allow pull requests' on the node", sends nothing, and the card shows "(off)". Texts are
+sent as JSON strings, so quotes and line breaks cannot break a request. *Update pull request* sends only the title, the
+text and the base; *Edit issue* never sends a state (an issue number may be a pull request, and a state would close
+it). *Edit file* and *Delete file* read the file on the branch first and name its blob, so they fail instead of
+overwriting a newer version. GitHub's reason for a refusal is in the node's reason ("GitHub answered HTTP 422:
+Validation Failed (No commits between main and feature)"); route it with *On Fail* like any failure. In a dry run every
+write is skipped (it can be mocked) and the step says what it would have sent. Use a token that may do what the flow
+needs and nothing more.
 
 **Values in the address.** The repository, the number and the path are checked after the references are resolved
 (`owner/name`, a whole number, no `..`), and a path is percent-encoded segment by segment, so an earlier result cannot
@@ -700,7 +805,7 @@ API, MCP and the interface). Safe by construction (ADR-068):
 | View | One row per | Columns |
 |---|---|---|
 | `v_guard_runs` | execution | `id`, `task_id`, `number`, `pipeline_name`, `started_stage_name`, `started_action_name`, `final_stage_name`, `final_action_name`, `status`, `started_by`, `dry_run`, `step_count`, `created_at`, `started_at`, `finished_at` |
-| `v_guard_steps` | step (a node that ran) | `id`, `execution_id`, `seq`, `node_id`, `node_name`, `kind`, `outcome`, `success` (1 or 0), `attempts`, `port`, `exit_code`, `reason`, `started_at`, `finished_at` |
+| `v_guard_steps` | step (a node that ran) | `id`, `execution_id`, `seq`, `node_id`, `node_name`, `kind`, `outcome`, `success` (1 or 0), `attempts`, `port`, `exit_code`, `reason`, `error_kind`, `started_at`, `finished_at` |
 | `v_guard_tool_calls` | tool call of a *finished* Agent step | `execution_id`, `step_id`, `step_name`, `step_seq`, `turn`, `tool`, `tool_node`, `arguments` (first 200 characters), `is_error`, `duration_ms` |
 | `v_guard_artifacts` | artifact (card) | `id`, `number`, `title`, `lane`, `parent_id`, `pipeline_id`, `stage_id`, `action_id`, `created_by`, `created_at`, `updated_at` |
 | `v_guard_lanes` | lane | `key`, `title`, `position` |

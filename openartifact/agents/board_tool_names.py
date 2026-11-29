@@ -10,6 +10,9 @@ from __future__ import annotations
 READ_TOOLS = (
     "list_pipelines",
     "list_lanes",
+    "list_states",
+    "get_sort_rules",
+    "list_labels",
     "list_artifact_fields",
     "list_artifacts",
     "count_artifacts",
@@ -19,9 +22,11 @@ READ_TOOLS = (
     "get_processing_status",
     "get_processing_results",
     "list_comments",
+    "list_open_questions",
     "list_activity",
     "list_executions",
     "list_all_executions",
+    "list_uncontrolled_executions",
     "get_execution",
     "get_execution_flow",
     "get_execution_position",
@@ -33,6 +38,8 @@ WRITE_TOOLS = (
     "update_artifact",
     "start_processing",
     "dry_run_graph",
+    "rerun_execution",
+    "acknowledge_executions",
     "stop_processing",
     "add_comment",
     "archive_artifact",
@@ -42,5 +49,8 @@ WRITE_TOOLS = (
     "set_parent",
     "set_fields",
     "add_comments",
+    "ask_yes_no",
 )
 BOARD_TOOLS = READ_TOOLS + WRITE_TOOLS
+#: The tools only an agent inside a run has (ADR-111): the MCP server of the application does not offer them, there is no run to end.
+RUN_ONLY_TOOLS = ("ask_yes_no",)

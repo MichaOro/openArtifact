@@ -49,6 +49,9 @@ class FieldSpec:
     prefix: str | None = None
     #: Units the rule builder offers for a duration (largest first).
     units: tuple[str, ...] = ()
+    #: A choice whose options are the user's own (the values of the card state): the catalog cannot list them, so it only checks that the
+    #: value is a list of texts; the service that saves the rules checks that each one exists.
+    dynamic: bool = False
 
     def to_data(self) -> dict[str, Any]:
         return {
@@ -71,6 +74,8 @@ class ConsequenceSpec:
     available: bool = True
     #: Why it is not available yet (shown next to the disabled choice, sent with the 422).
     needs: str | None = None
+    #: Still accepted and drawn for the rules that have it, but not offered for a new rule (the editor shows it only on a rule that uses it).
+    legacy: bool = False
 
     def to_data(self) -> dict[str, Any]:
         return {
@@ -78,6 +83,7 @@ class ConsequenceSpec:
             "label": self.label,
             "available": self.available,
             "needs": self.needs,
+            "legacy": self.legacy,
         }
 
 
@@ -134,6 +140,14 @@ def _check_generic(schema: RuleSchema, c: Any) -> None:
             f"{spec.key}: the operator {c.op!r} does not fit; use {', '.join(spec.operators)}"
         )
     value = c.value
+    if spec.kind == "choice" and spec.dynamic:
+        if (
+            not isinstance(value, list)
+            or not value
+            or not all(isinstance(v, str) and 1 <= len(v) <= 120 for v in value)
+        ):
+            raise ValueError(f"{spec.key}: name at least one value")
+        return
     if spec.kind == "choice":
         if not isinstance(value, list) or not value:
             raise ValueError(f"{spec.key}: name at least one of {', '.join(spec.options)}")
@@ -351,9 +365,7 @@ GUARD = RuleSchema(
         ConsequenceSpec(
             "notify", "Notify", available=False, needs="needs notifications (MVP 25, card #93)"
         ),
-        ConsequenceSpec(
-            "handover", "Hand over", available=False, needs="needs handover (MVP 27, card #95)"
-        ),
+        ConsequenceSpec("handover", "Ask the user"),
     ),
     triggers=(
         "An event of the scope (enter, pass, error, leave, fail; blocking: the flow waits for the verdict) "
@@ -369,6 +381,8 @@ _TEXT = ("is", "is_not", "contains")
 #: What a condition over cards may test; the value of a duration is in seconds. A rule over a lane does not need ``lane``.
 CARD_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("lane", "text", ("is", "is_not"), "Lane"),
+    FieldSpec("state", "choice", ("is", "is_not"), "State", dynamic=True),
+    FieldSpec("label", "choice", ("has", "has_not"), "Label", dynamic=True),
     FieldSpec("in_lane", "duration", _AT, "Time in the lane", **_CARD_SPAN),
     FieldSpec("idle", "duration", _AT, "Time since the last activity", **_CARD_SPAN),
     FieldSpec("age", "duration", _AT, "Age of the card", **_CARD_SPAN),
@@ -376,6 +390,10 @@ CARD_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("title", "text", _TEXT, "Title"),
     FieldSpec("body", "text", ("contains",), "Text"),
     FieldSpec("has_parent", "choice", ("is", "is_not"), "Has a parent", ("yes", "no")),
+    #: What the card's lane means (ADR-109): the lane's phase, not the phase mark of the card (a rule that names a phase must not depend on itself)
+    FieldSpec(
+        "phase", "choice", ("is", "is_not"), "Phase of the lane", ("backlog", "in_progress", "done")
+    ),
     FieldSpec("field.", "text", _TEXT, "Artifact field", prefix="field."),
 )
 CARD_TONES = ("green", "red", "yellow", "blue", "neutral")
@@ -388,10 +406,14 @@ LANE = RuleSchema(
     purpose="lane",
     fields=tuple(f for f in CARD_FIELDS if f.key != "lane"),
     consequences=(
-        ConsequenceSpec("set_done", "Set card as done"),
+        ConsequenceSpec("format", "Format the card"),
         ConsequenceSpec("archive", "Hide the card (archive it)"),
         ConsequenceSpec("label", "Add a label"),
         ConsequenceSpec("colour", "Colour the card"),
+        ConsequenceSpec("phase", "Lane meaning"),
+        ConsequenceSpec("set_state", "Set the state"),
+        ConsequenceSpec("add_labels", "Put labels on the card"),
+        ConsequenceSpec("set_done", "Set card as done", legacy=True),
     ),
     triggers=CARD_TRIGGERS,
 )
@@ -404,6 +426,7 @@ BOARD = RuleSchema(
         ConsequenceSpec("delete", "Delete the archived card"),
         ConsequenceSpec("label", "Add a label"),
         ConsequenceSpec("colour", "Colour the card"),
+        ConsequenceSpec("format", "Format the card"),
     ),
     triggers=CARD_TRIGGERS,
 )

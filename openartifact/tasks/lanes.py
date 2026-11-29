@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.models import Lane, Task
+from openartifact.tasks import card_rules
 from openartifact.tasks.schemas import LaneRead
 
 #: Number of hues in the lane palette (tokens.css: --lane-hue-1 … --lane-hue-N). The lane at board
@@ -70,6 +71,11 @@ async def _rows(session: AsyncSession) -> list[Lane]:
     return list((await session.scalars(select(Lane).order_by(Lane.position, Lane.key))).all())
 
 
+async def lane_rows(session: AsyncSession) -> list[Lane]:
+    """The lane rows in board order (the sort rules key on a lane's uuid, ADR-107)."""
+    return await _rows(session)
+
+
 async def effective_lanes(session: AsyncSession) -> list[LaneRead]:
     """The lanes in board order with their artifact counts."""
     rows = await _rows(session)
@@ -82,6 +88,7 @@ async def effective_lanes(session: AsyncSession) -> list[LaneRead]:
             )
         ).all()
     )
+    meanings = await card_rules.lane_meanings(session)
     return [
         LaneRead(
             id=lane.uuid,
@@ -93,6 +100,7 @@ async def effective_lanes(session: AsyncSession) -> list[LaneRead]:
             style=lane.style,
             artifact_count=counts.get(lane.key, 0),
             deletable=counts.get(lane.key, 0) == 0 and len(rows) > 1,
+            meaning=meanings.get(lane.key),
         )
         for index, lane in enumerate(rows)
     ]

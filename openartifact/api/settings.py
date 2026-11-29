@@ -5,7 +5,7 @@ afterwards."""
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -30,7 +30,8 @@ DESCRIPTION = (
 PERSONAL = (
     "Personal preferences of the user (a single-user system): ``mark_resolved_references`` (default off) marks the text "
     "a ``${card.x}`` reference stands for, in the artifact dialog and on the board's cards; ``show_stop_switch`` (default off) "
-    "offers the emergency stop (``/settings/stop``), and cannot be switched off while the emergency stop is on. Which settings exist and "
+    "offers the emergency stop (``/settings/stop``), and cannot be switched off while the emergency stop is on; ``max_parallel_executions`` "
+    "(1 to 999, default ``null`` = no limit) is the most executions at the same time, a start above it is refused with ``409`` ``parallel_limit`` (ADR-100). Which settings exist and "
     "their defaults are declared in the form manifest ``ui/forms/personal.yaml``. A change takes effect at once. The ``storage_*`` "
     "settings are the *Data storage* limits (ADR-084): all default to ``null`` (the operator's default or the limit of today, or off), "
     "and ``null`` clears one."
@@ -49,6 +50,12 @@ STORAGE_BOUNDS: dict[str, tuple[int, int, str]] = {
 }
 
 
+#: The limit of executions at the same time (ADR-100) with its bounds; ``None`` is no limit.
+PARALLEL_BOUNDS: dict[str, tuple[int, int, str]] = {
+    "max_parallel_executions": (1, 999, "Limit parallel executions"),
+}
+
+
 def _default(name: str) -> Any:
     """The default of a personal setting: the form manifest is the one place that declares it."""
     return personal_settings.defaults()[name]
@@ -59,6 +66,10 @@ class PersonalSettingsRead(BaseModel):
 
     mark_resolved_references: bool = _default("mark_resolved_references")
     show_stop_switch: bool = _default("show_stop_switch")
+    board_view: Literal["classic", "grouped"] = _default("board_view")
+    board_groups_open: Literal["closed", "open"] = _default("board_groups_open")
+    board_progress: Literal["both", "bar", "number"] = _default("board_progress")
+    max_parallel_executions: int | None = _default("max_parallel_executions")
     storage_keep_executions: int | None = _default("storage_keep_executions")
     storage_step_data_days: int | None = _default("storage_step_data_days")
     storage_run_data_mib: int | None = _default("storage_run_data_mib")
@@ -75,6 +86,10 @@ class PersonalSettingsWrite(BaseModel):
 
     mark_resolved_references: bool | None = None
     show_stop_switch: bool | None = None
+    board_view: Literal["classic", "grouped"] | None = None
+    board_groups_open: Literal["closed", "open"] | None = None
+    board_progress: Literal["both", "bar", "number"] | None = None
+    max_parallel_executions: int | None = None
     storage_keep_executions: int | None = None
     storage_step_data_days: int | None = None
     storage_run_data_mib: int | None = None
@@ -86,7 +101,13 @@ class PersonalSettingsWrite(BaseModel):
     @model_validator(mode="after")
     def _bounds(self) -> PersonalSettingsWrite:
         """The limits of the *Data storage* settings, in plain words (``None`` clears a setting)."""
-        for name, (low, high, what) in STORAGE_BOUNDS.items():
+        if "board_view" in self.model_fields_set and self.board_view is None:
+            raise ValueError("Board view: choose classic or grouped")
+        if "board_groups_open" in self.model_fields_set and self.board_groups_open is None:
+            raise ValueError("Accordions: choose closed or open")
+        if "board_progress" in self.model_fields_set and self.board_progress is None:
+            raise ValueError("Parent progress: choose both, bar or number")
+        for name, (low, high, what) in {**STORAGE_BOUNDS, **PARALLEL_BOUNDS}.items():
             value = getattr(self, name)
             if value is not None and not low <= value <= high:
                 raise ValueError(f"{what}: use a number from {low} to {high}, or leave it empty")
@@ -357,6 +378,9 @@ def build_settings_router(
         await session.commit()
         result = PersonalSettingsRead(**await personal_settings.load(session))
         bus = request.app.state.event_bus
+        if "max_parallel_executions" in payload.model_fields_set:
+            # the engine decides at the start, before any await: it remembers the number
+            request.app.state.engine.set_parallel_limit(result.max_parallel_executions)
         bus.publish("settings.changed", {"personal": result.model_dump(mode="json")})
         if payload.show_stop_switch is not None:
             # whether the emergency stop is offered changed with the setting: the pages that show it hear it

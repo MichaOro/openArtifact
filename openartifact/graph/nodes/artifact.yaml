@@ -7,6 +7,9 @@ timed: true
 result_data:
 - comments
 - count
+- number
+- title
+- url
 guardable: true
 scopes:
 - action
@@ -14,6 +17,8 @@ addable: true
 chain: true
 reference_keys:
 - text
+- target_card
+- changes
 menu:
   group: Data
   order: 2
@@ -37,9 +42,20 @@ ports:
 ui:
   color: artifact
   icon: message
+  hint: This node works on the artifacts of the board itself - the comments of the run's own card, or a card's lane, state, labels, parent, start, fields, pin and archive, and new cards.
   caption:
-    template: '{operation|default:Get comments}'
+    template: '{operation|default:Get comments}{?operation=Delete artifact&!allow_delete: (off)}{?operation=Update artifact&target=Another artifact: · another card}{?operation=Archive artifact&target=Another artifact: · another card}'
 settings:
+- key: resource
+  label: Resource
+  type: select
+  default: Comment
+  options:
+  - Comment
+  - Artifact
+  line: kind
+  help: 'What the node works on: the comments of the run''s own card, or a card itself.'
+  stored_in: config
 - key: operation
   label: Operation
   type: select
@@ -47,41 +63,133 @@ settings:
   options:
   - Get comments
   - Add comment
-  help: 'Get comments reads the newest comments of this run''s artifact (output: a transcript; data.comments: the list). Add
-    comment writes one under this node''s name; no other artifact is ever touched.'
+  - Ask the user
+  - Ask yes or no
+  - Create artifact
+  - Update artifact
+  - Archive artifact
+  - Delete artifact
+  options_by:
+    setting: resource
+    map:
+      Comment:
+      - Get comments
+      - Add comment
+      - Ask the user
+      - Ask yes or no
+      Artifact:
+      - Create artifact
+      - Update artifact
+      - Archive artifact
+      - Delete artifact
+  option_labels:
+    Create artifact: Create
+    Update artifact: Update
+    Archive artifact: Archive
+    Delete artifact: Delete
+  line: kind
+  help: 'Comments: read the newest, write one, ask the user, or ask yes or no (the run ends, the answer starts a new one). Artifact: create a card, update or archive this card or another one, delete this card.'
   stored_in: config
+- key: target
+  label: Artifact
+  type: select
+  default: This artifact
+  options:
+  - This artifact
+  - Another artifact
+  help: 'The card of this run, or another card. Another card can be updated and archived, never deleted; one another run works on refuses.'
+  stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Update artifact
+    - Archive artifact
+- key: target_card
+  label: Card number
+  type: text
+  default: ''
+  max_length: 200
+  placeholder: ${node.Create.data.number}
+  help: 'The number of the other card, for example 42, or the number a node before made: ${node.NAME.data.number}.'
+  stored_in: config
+  references: context
+  names: card
+  shown_when:
+    setting: target
+    values:
+    - Another artifact
+- key: changes
+  label: Changes
+  type: changes
+  default: []
+  help: 'What is changed, all in one go: everything is checked first, and a value that does not fit changes nothing. Values may hold ${node...}, ${var...} or ${card...}.'
+  stored_in: config
+  references: context
+  shown_when:
+    setting: operation
+    values:
+    - Create artifact
+    - Update artifact
+- key: allow_delete
+  label: Allow deleting
+  type: switch
+  default: false
+  help: 'Delete removes the card of this run with its history when the run ends; there is no bin. Off: the node fails and nothing is deleted.'
+  stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Delete artifact
 - key: limit
   label: Newest comments
   type: integer
   minimum: 1
   maximum: 100
   default: 20
-  help: 'Get comments: how many of the newest comments are read (oldest of them first).'
+  help: 'How many of the newest comments are read (oldest of them first).'
   stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Get comments
 - key: max_chars
   label: Characters per comment
   type: integer
   minimum: 20
   maximum: 4000
   default: 800
-  help: 'Get comments: a longer comment is cut to this length (with a mark), so one long comment does not fill the run context.'
+  help: 'A longer comment is cut to this length (with a mark), so one long comment does not fill the run context.'
   stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Get comments
 - key: max_total
   label: Characters in total
   type: integer
   minimum: 100
   maximum: 4000
   default: 3500
-  help: 'Get comments: the transcript is at most this long; older comments are left out first, and the output says how many. A node''s output is limited to 4 KiB.'
+  help: 'The transcript is at most this long; older comments are left out first, and the output says how many. A node''s output is limited to 4 KiB.'
   stored_in: config
+  shown_when:
+    setting: operation
+    values:
+    - Get comments
 - key: text
   label: Comment
   type: lines
   default: ''
   max_length: 20000
-  help: 'Add comment: the text (plain text, line breaks are kept). May hold ${node...}, ${var...} or ${card...}; no secrets.'
+  help: 'The text (Markdown, line breaks are kept). May hold ${node...}, ${var...} or ${card...}, for example the question an agent worked out: ${node.NAME.data.question}; no secrets.'
   stored_in: config
   check: not_secret
   references: context
+  shown_when:
+    setting: operation
+    values:
+    - Add comment
+    - Ask the user
+    - Ask yes or no
 - use: on_failure
 - use: retry

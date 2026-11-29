@@ -51,6 +51,9 @@ class Hooks:
         self.states: list[str] = []
         self.interrupted: list[Verdict] = []
         self.body = body
+        #: What ``ask_user`` answers (the engine's hook says what became of the question) and the texts it was given.
+        self.asked = "asked"
+        self.questions: list[str] = []
 
     async def run_body(
         self, guard: Mapping[str, Any], facts: Mapping[str, Any]
@@ -65,6 +68,10 @@ class Hooks:
 
     async def persist(self, state: str) -> None:
         self.states.append(state)
+
+    async def ask_user(self, guard: Mapping[str, Any], text: str) -> str:
+        self.questions.append(text)
+        return self.asked
 
 
 class Clock:
@@ -146,6 +153,43 @@ def test_pause_and_abort_are_verdicts_with_the_reason_and_continue_is_none() -> 
         assert verdict.kind == kind
         if kind != "continue":
             assert "Round guard fired at Stage: round 1" in verdict.note
+
+
+@pytest.mark.parametrize(
+    ("asked", "kind", "note", "detail"),
+    [
+        (
+            "asked",
+            "pause",
+            "Stopped by guard Round guard fired at Stage: round 1",
+            "asked the user",
+        ),
+        ("open", "pause", "Stopped by guard Round guard fired at Stage: round 1", "still open"),
+        ("dry_run", "pause", "would have asked the user", "would ask the user"),
+        (
+            "unsupported",
+            "pause",
+            "Paused by guard Round guard fired at Stage: round 1",
+            "called pipeline",
+        ),
+        ("nothing_follows", "continue", "", "nothing follows here"),
+    ],
+)
+def test_the_handover_pauses_and_asks_in_the_words_of_the_condition_and_says_what_became_of_it(
+    asked: str, kind: str, note: str, detail: str
+) -> None:
+    """ADR-110: the consequence pauses like ``pause`` and asks the user; the question names the condition that held and its limit (the owner's
+    decision of 2026-11-28: "ein generischer Text, der sich ergibt aus der Bedingung, welche für diesen Zustand geführt hat"; before it named
+    only the facts: "round 1"); where nothing follows there is nothing to ask and the run goes on; the firing says which of these happened."""
+    hooks = Hooks()
+    hooks.asked, hooks.questions = asked, []
+    monitor = Monitor([_guard(events=["enter"], consequence="handover")], hooks)
+    verdict = asyncio.run(monitor.enter("stage", "S", "Stage"))
+    assert verdict.kind == kind and note in verdict.note
+    assert hooks.questions == [
+        'Guard "Round guard" stopped the run at Stage: Rounds of the scope is 1 (limit: at least 1). Now: round 1. Go on?'
+    ]
+    assert detail in monitor.firings[0]["detail"]
 
 
 def test_the_guards_action_continues_on_pass_and_does_the_fallback_on_error() -> None:
@@ -262,3 +306,83 @@ def test_a_firing_names_the_version_the_run_froze_and_none_for_a_run_frozen_befo
     monitor = Monitor([frozen, old], Hooks())
     asyncio.run(_rounds(monitor, 1))
     assert {f["guard_id"]: f["guard_version"] for f in monitor.firings} == {"g1": 3, "g2": None}
+
+
+# ── the words of the question (ADR-110): the condition that held, with its limit ──────────────────────────
+
+
+def _question(when: list[dict[str, Any]], rounds: int = 1) -> str:
+    hooks = Hooks()
+    monitor = Monitor([_guard(events=["enter"], consequence="handover", when=when)], hooks)
+    for _ in range(rounds):
+        asyncio.run(monitor.enter("stage", "S", "Stage"))
+    return hooks.questions[-1]
+
+
+def test_the_question_names_the_limit_of_the_condition_that_held() -> None:
+    text = _question([_at_least("runs", 3)], rounds=3)
+    assert "Rounds of the scope is 3 (limit: at least 3)" in text
+
+
+def test_two_conditions_that_hold_are_both_named_and_one_that_does_not_is_left_out() -> None:
+    held = [
+        _at_least("runs", 1),
+        {"type": "condition", "field": "errors", "op": "at_least", "value": 0},
+    ]
+    both = _question(held)
+    assert (
+        "Rounds of the scope is 1 (limit: at least 1); Errors (On Error) is 0 (limit: at least 0)"
+        in both
+    )
+    group = {
+        "type": "group",
+        "mode": "any",
+        "items": [_at_least("runs", 1), _at_least("errors", 5)],
+    }
+    assert "Errors" not in _question([group]), (
+        "an 'any' group names what holds, not what is only possible"
+    )
+
+
+def test_a_long_condition_names_three_and_says_how_many_more() -> None:
+    many = [_at_least("runs", 1), _at_least("errors", 0), _at_least("passes", 0)]
+    many += [_at_least("agent.turns", 0), _at_least("agent.tool_calls", 0)]
+    guard = _guard(events=["enter"], consequence="handover", when=many)
+    hooks = Hooks()
+    monitor = Monitor([guard], hooks)
+    monitor.agent = lambda: {"agent.turns": 1, "agent.tool_calls": 1}
+    asyncio.run(monitor.enter("stage", "S", "Stage"))
+    text = hooks.questions[0]
+    assert text.count("(limit:") == 3 and "and 2 more" in text
+
+
+def test_a_duration_is_told_in_minutes_and_a_field_for_many_says_which() -> None:
+    held = [
+        {"type": "condition", "field": "elapsed", "op": "at_least", "value": 0},
+        {"type": "condition", "field": "var.score", "op": "below", "value": 5},
+    ]
+    guard = _guard(events=["enter"], consequence="handover", when=held)
+    hooks = Hooks()
+    monitor = Monitor([guard], hooks, variables=lambda: {"score": 2})
+    asyncio.run(monitor.enter("stage", "S", "Stage"))
+    assert "Time in the scope is 0 s (limit: at least 0 s)" in hooks.questions[0]
+    assert "Result field score is 2 (limit: below 5)" in hooks.questions[0]
+
+
+# ── a guard that fires only the first time (ADR-110 addendum: the setting ``fire``) ───────────────────────
+
+
+def _fired_rounds(fire: str | None, rounds: int = 4) -> list[int]:
+    data = _guard(events=["enter"], consequence="continue")
+    if fire is not None:
+        data["fire"] = fire
+    return asyncio.run(_rounds(Monitor([data], Hooks()), rounds))
+
+
+def test_a_guard_without_the_setting_fires_every_time_as_before() -> None:
+    assert _fired_rounds(None) == [1, 2, 3, 4]
+    assert _fired_rounds("every") == [1, 2, 3, 4]
+
+
+def test_a_guard_that_fires_once_fires_the_first_time_and_never_again_in_the_run() -> None:
+    assert _fired_rounds("once") == [1]

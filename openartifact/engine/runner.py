@@ -17,7 +17,7 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import Awaitable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
@@ -27,11 +27,13 @@ from sqlalchemy import CursorResult, delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact import personal_settings
 from openartifact.activity import recorder as activity
 from openartifact.artifact_fields.service import card_of
 from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
 from openartifact.engine import code_registry, dry_run, stop_switch
+from openartifact.engine import resume as resume_block
 from openartifact.engine.chain import edge_from, locate, pipeline_chain
 from openartifact.engine.context import (
     ContextError,
@@ -44,10 +46,11 @@ from openartifact.engine.context import (
     check_card,
     depends_on_skipped,
 )
+from openartifact.engine.error_kinds import kind_for_application_status
 from openartifact.engine.executors import EXECUTORS, Limits
 from openartifact.engine.history import Changes, ExecutionHistory, utcnow
 from openartifact.engine.limits import RunLimits, load_limits
-from openartifact.engine.results import NodeResult
+from openartifact.engine.results import NodeResult, failed
 from openartifact.engine.retry import retry_of, tried
 from openartifact.engine.schemas import ExecutionRead, NodeResultRead, RunRead, RunStageRead
 from openartifact.engine.snapshot import NestingError, build_action_snapshot, build_snapshot
@@ -59,6 +62,7 @@ from openartifact.exceptions import ArtifactError
 from openartifact.graph import observe_state, preflight
 from openartifact.graph.effects import writes
 from openartifact.graph.node_types import FailureMode, Ports
+from openartifact.graph.publishing import published_numbers, version_for_run
 from openartifact.guards.monitor import GuardSettings, Monitor, Verdict
 from openartifact.models import (
     Execution,
@@ -84,6 +88,11 @@ REMOVED_OUTPUT = "[output removed: the results of this execution are limited]"
 OUTPUT_CUT_MARK = "[output truncated]"
 #: The note of a run (and its execution) that was still running when the application restarted (``recover``, ADR-013).
 INTERRUPTED_NOTE = "Interrupted by restart"
+#: How the SYSTEM ended an execution that nobody stopped (``executions.end_cause``, ADR-106): the application was restarted while it ran;
+#: an execution no run pointed to any more; an unexpected internal error.
+END_RESTART = "restart"
+END_LOST = "lost"
+END_CRASH = "crash"
 #: Steps a run read carries (the newest); ``results`` of the run has them all.
 RUN_READ_RESULTS = 200
 #: How a time limit in minutes becomes seconds (one place, so a test can make a minute short).
@@ -91,6 +100,9 @@ SECONDS_PER_MINUTE = 60
 _UNSET: Any = object()
 #: How long ``set_stop`` waits for starts that are on their way (they take milliseconds).
 _START_WAIT_SECONDS = 10.0
+
+#: The ``code`` of the 409 a start gets while the user's limit of parallel executions is reached (ADR-100).
+PARALLEL_LIMIT_CODE = "parallel_limit"
 
 
 def _declared(graph: Mapping[str, Any], kind: NodeKind, key: str) -> list[dict[str, Any]]:
@@ -162,6 +174,11 @@ class _RunPausedError(Exception):
     """A guard paused the run: it ends ``stopped`` with the reason as its note and can be started again."""
 
 
+class _RunWaitingError(Exception):
+    """The run asked a yes/no question (the Artifact node's *Ask yes or no*, ADR-105) and ends here as an ordinary finished run: the answer starts a NEW
+    run that goes on after the node. Nothing is suspended and no slot is held; the text is the note of the finished run."""
+
+
 @dataclass
 class _Walk:
     """What one execution of a run carries along: its snapshot, the steps taken and where it is."""
@@ -199,6 +216,20 @@ class _Walk:
     observed: bool = False
     #: The values given at the start for the inputs of the entry action (``{"action_id", "values"}``, already checked), used once.
     entry_inputs: dict[str, Any] | None = None
+    #: The run is the answer to a yes/no question (ADR-105): ``{"node_id", "action_id", "definition_id", "approved", "text"}``; the action walks on after the node.
+    resume: dict[str, Any] | None = None
+    #: The asking node of this run has written its question: the run ends right after the step is recorded.
+    waiting: bool = False
+    #: Where the run stands, for the handover of a guard (ADR-110): ``"open"`` while the action runs, ``"passed"`` once it has passed; the graph of
+    #: the actions of the stage and the stage, to work out what follows; the last node of the action that completed (``definition_id``, ``node_id``,
+    #: ``port``); and where the run began (a guard may fire before the first stage).
+    action_state: str = "open"
+    action_graph: dict[str, Any] | None = None
+    last_done: dict[str, Any] | None = None
+    begin: tuple[str | None, str | None] = (None, None)
+    #: The error kind (ADR-112) of the node that failed last in this walk: the kind an action takes when it ends as failed, and a failed step
+    #: that has no result of its own (an Output reached by its fail input).
+    last_error_kind: str = ""
 
     def step(self) -> None:
         """Count a step; actions and the nodes of their definitions count against the same limit, so a
@@ -247,6 +278,91 @@ class _GuardHooks:
             walk.dry_run,
         )
         return await self._engine._run_definition(definition_id, definition, walk, view)
+
+    def _position(self) -> dict[str, Any] | None:
+        """Where the run goes on after an approval of a handover (ADR-110), as the arguments of ``resume.build_after`` (``stage_id``, ``action_id`` and, for
+        a node, ``definition_id``, ``node`` and ``port``); ``None`` when nothing follows. The rule: after the last node of the action that completed (a node
+        that was running when the guard fired has no result and runs again); when the action has passed, with the next action or stage; when no node of it
+        completed, from the trigger of the action."""
+        walk = self._walk
+        snapshot = walk.snapshot
+        chain = pipeline_chain(snapshot["nodes"], snapshot["edges"])
+        if walk.stage_id is None:  # before the first stage: the run began where it was started
+            stage_id, action_id = walk.begin
+            entry = next((e for e in chain if e["id"] == stage_id), chain[0] if chain else None)
+            if entry is None:
+                return None
+            return {
+                "stage_id": entry["id"],
+                "action_id": action_id or entry.get("first_action_id"),
+            }
+        if walk.action_state == "passed":
+            graph = walk.action_graph or snapshot
+            edge = edge_from(graph["edges"], str(walk.action_id), Ports.PASS)
+            if edge is None:
+                return None
+            nodes = {n["id"]: n for n in graph["nodes"]}
+            target = nodes.get(edge["target_id"])
+            if target is not None and target["kind"] == NodeKind.ACTION:
+                return {"stage_id": walk.stage_id, "action_id": target["id"]}
+            at = next((i for i, e in enumerate(chain) if e["id"] == walk.stage_id), -1)
+            if at < 0 or at + 1 >= len(chain):
+                return None
+            following = chain[at + 1]
+            return {"stage_id": following["id"], "action_id": following.get("first_action_id")}
+        done = walk.last_done
+        if done is not None and walk.action_id is not None:
+            definition = walk.snapshot["definitions"].get(str(done["definition_id"]))
+            node = next(
+                (n for n in (definition or {}).get("nodes", []) if n["id"] == done["node_id"]), None
+            )
+            if node is not None:
+                return {
+                    "stage_id": walk.stage_id,
+                    "action_id": walk.action_id,
+                    "definition_id": done["definition_id"],
+                    "node": node,
+                    "port": done["port"],
+                }
+        return {"stage_id": walk.stage_id, "action_id": walk.action_id}
+
+    async def ask_user(self, guard: Mapping[str, Any], text: str) -> str:
+        """The consequence ``handover`` (ADR-110): the yes/no question on the card with where an approval goes on (see ``Hooks.ask_user``)."""
+        walk = self._walk
+        if walk.dry_run:
+            return "dry_run"  # a dry run asks nothing
+        if walk.path or walk.depth != 0:
+            return "unsupported"  # a called pipeline cannot be started at; the run only pauses
+        position = self._position()
+        if position is None:
+            return "nothing_follows"
+        gateway = self._engine._limits.comments
+        if gateway is None:
+            return "unsupported"
+        author = Author("run", str(guard.get("name") or "Guard"), walk.execution_id)
+        guard_id = str(guard.get("id") or "")
+        for earlier in await gateway.comments(walk.task_id):
+            if not (
+                earlier.kind == "question"
+                and earlier.approval
+                and not earlier.answered
+                and earlier.author == author.name
+            ):
+                continue
+            # the name only narrows it down: two guards may be called alike, the question is this guard's when its block says so
+            block_of = await gateway.resume_of(walk.task_id, earlier.id)
+            if block_of is not None and block_of.get("guard_id") == guard_id:
+                return "open"  # the question of an earlier stop of this guard is still waiting: it is not asked twice
+        try:
+            block = resume_block.build_after(
+                walk.context, walk.snapshot, pipeline_id=str(walk.snapshot["id"]), **position
+            )
+            block["guard_id"] = guard_id
+            await gateway.add(walk.task_id, text, author, kind="question", resume=block)
+        except (resume_block.ResumeError, ArtifactError) as error:
+            logger.warning("The handover of a guard could not ask: %s", error)
+            return "unsupported"
+        return "asked"
 
     async def interrupt(self, verdict: Verdict) -> None:
         self._walk.interrupt = verdict
@@ -308,9 +424,22 @@ class RunEngine:
         self._jobs: dict[str, asyncio.Task[None]] = {}
         #: The emergency stop (ADR-076) as this process last saw it: no execution starts while it is on.
         self._stopped = False
+        #: The user's limit of executions at the same time (ADR-100), as this process last saw it; ``None``: no limit of the user.
+        self._parallel_limit: int | None = None
         self.guard_settings = guards or GuardSettings()
         #: The guard monitor of every execution that runs, by execution id (heartbeats, previews).
         self.monitors: dict[str, tuple[str, Monitor]] = {}
+        #: What a run asked to be done to its own card when it ends (ADR-111), by task id: ``(execution id, "archive" | "delete", who
+        #: asked)``. Kept in memory: a restart interrupts the run, and the card stays as it was.
+        self._end_actions: dict[str, tuple[str, str, Any]] = {}
+        #: The cards whose run is being stopped by hand: :meth:`stop` does their end action after the run is closed, not the run's own ending.
+        self._stopping: set[str] = set()
+        #: Does an end action (``(task id, action, who asked)``); the artifact service sets it, the engine does not know how to archive or delete.
+        self.on_run_end: Callable[[str, str, Any], Awaitable[None]] | None = None
+        #: The yes/no question an agent asked through its board tools (ADR-111), by execution: ``(text, agent)``, written when its node ends;
+        #: and the executions that asked one (one each).
+        self._agent_questions: dict[str, tuple[str, str]] = {}
+        self._asked_executions: set[str] = set()
 
     # ── reading ───────────────────────────────────────────────────────
 
@@ -410,6 +539,11 @@ class RunEngine:
                 )
 
     @staticmethod
+    async def _published_now(session: AsyncSession, graph_id: str | None) -> int | None:
+        """The published version number of the graph now (what a rerun would use; ADR-099)."""
+        return (await published_numbers(session, [graph_id])).get(graph_id or "")
+
+    @staticmethod
     async def _run_of(session: AsyncSession, task_id: str) -> PipelineRun | None:
         return await session.scalar(select(PipelineRun).where(PipelineRun.task_id == task_id))
 
@@ -427,6 +561,8 @@ class RunEngine:
         inputs: Mapping[str, Any] | None = None,
         version: str | None = None,
         definition_id: str | None = None,
+        retarget: bool = True,
+        resume: Mapping[str, Any] | None = None,
     ) -> RunRead:
         """Start (or restart) the artifact in a pipeline, at a stage and action (default: the first).
 
@@ -439,7 +575,10 @@ class RunEngine:
         ``dry_run`` (ADR-086): a run under real conditions that skips what writes; it leaves the artifact's own target (pipeline, stage,
         action) as it is. ``version`` (``draft`` or ``published``, dry runs only) says which version of the graphs it freezes:
         ``None`` is the published one. ``inputs`` are values for the declared inputs of the entry: the action's when ``action_id`` is
-        given, else the pipeline's own (dry runs only).
+        given, else the pipeline's own (dry runs only). A real start keeps the pipeline, stage and action it was started with on the artifact
+        (``retarget``, the default); ``retarget=False`` leaves the artifact's own target as it is, as a dry run does: the answer to a question
+        (ADR-103) starts a run elsewhere without moving the card. ``resume`` (ADR-105, ``{"block", "approved", "text"}``): the answer to a yes/no question;
+        the run starts at the action that asked, puts the carried results into its context and goes on after the asking node.
         """
         if not dry_run and (inputs is not None or version is not None):
             raise ArtifactError(422, "inputs and version are for a dry run")
@@ -449,14 +588,7 @@ class RunEngine:
             raise ArtifactError(422, "version is draft or published")
         # Everything up to the registration of the background task happens for one artifact at a time:
         # the check below runs before the first await, so a second start cannot slip in.
-        if self._stopped:
-            raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
-        if task_id in self._starting or task_id in self._jobs:
-            raise ArtifactError(409, "The artifact is already being processed")
-        if len(self._starting) + len(self._jobs) >= self._max_runs:
-            raise ArtifactError(
-                429, f"{self._max_runs} runs are active, the limit; try again later"
-            )
+        self.check_can_start(task_id)
         self._starting.add(task_id)
         try:
             return await self._start(
@@ -469,9 +601,53 @@ class RunEngine:
                 inputs,
                 version,
                 definition_id,
+                retarget,
+                resume,
             )
         finally:
             self._starting.discard(task_id)
+
+    def check_can_start(self, task_id: str) -> None:
+        """Raise what would refuse a start of this artifact right now (the emergency stop, a run that is on its way or running, the parallel
+        limit, the operator's limit); reads memory only and starts nothing. :meth:`start` runs these checks first, so a caller that must not
+        store anything before a start would be refused (the answer to a question, ADR-103) can ask here beforehand."""
+        if self._stopped:
+            raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
+        if task_id in self._starting or task_id in self._jobs:
+            raise ArtifactError(409, "The artifact is already being processed")
+        self._check_parallel_limit()
+        if len(self._starting) + len(self._jobs) >= self._max_runs:
+            raise ArtifactError(
+                429, f"{self._max_runs} runs are active, the limit; try again later"
+            )
+
+    def _check_parallel_limit(self) -> None:
+        """Refuse a start while as many executions run as the user's limit allows (ADR-100).
+
+        Called at the one place every start passes, before the first await, so two starts at limit - 1 cannot both get in: the
+        count is the executions of this process (the starts on their way and the running jobs; dry runs count, a pipeline
+        that calls others is one execution), and the start registers itself right after this check.
+        """
+        limit = self._parallel_limit
+        active = len(self._starting) + len(self._jobs)
+        if limit is not None and active >= limit:
+            raise ArtifactError(
+                409,
+                f"The limit of {limit} parallel executions is reached ({active} are running). "
+                "Try again when one has finished.",
+                PARALLEL_LIMIT_CODE,
+            )
+
+    def set_parallel_limit(self, limit: int | None) -> None:
+        """Remember the user's limit of executions at the same time (``None``: none); a start that is on its way is not touched."""
+        self._parallel_limit = limit
+
+    async def refresh_parallel_limit(self) -> int | None:
+        """Read the user's limit from the personal settings (at startup) and remember it."""
+        async with self._session() as session:
+            value = (await personal_settings.load(session))["max_parallel_executions"]
+        self._parallel_limit = value if isinstance(value, int) else None
+        return self._parallel_limit
 
     async def _start(
         self,
@@ -484,6 +660,8 @@ class RunEngine:
         inputs: Mapping[str, Any] | None = None,
         version: str | None = None,
         definition_id: str | None = None,
+        retarget: bool = True,
+        resume: Mapping[str, Any] | None = None,
     ) -> RunRead:
         async with self._session() as session:
             task = await session.get(Task, task_id)
@@ -516,6 +694,25 @@ class RunEngine:
                 index, entry, first_action = pick_start(chain, stage_id, action_id)
             except (TargetError, NestingError) as error:
                 raise ArtifactError(422, str(error)) from error
+            if (
+                resume is not None
+            ):  # the answer to a yes/no question: the published pipeline must still have the node that asked (ADR-105)
+                try:
+                    resume_block.check(snapshot, resume["block"])
+                except resume_block.ResumeError as error:
+                    raise ArtifactError(409, str(error), "resume_gone") from error
+                if resume["block"].get("node_id") is not None:
+                    snapshot["resume"] = {
+                        "kind": resume["block"].get("kind"),
+                        "node_id": resume["block"]["node_id"],
+                        "action_id": resume["block"]["action_id"],
+                        "definition_id": resume["block"]["definition_id"],
+                        "port": resume["block"].get("port"),
+                        "approved": bool(resume["approved"]),
+                        "text": str(resume.get("text") or ""),
+                        # an agent asked through its board tools (ADR-111): its node runs again, it is not answered in its place
+                        "rerun": bool(resume["block"].get("rerun")),
+                    }
             start_inputs: dict[str, Any] | None = None
             if inputs is not None:
                 start_inputs = self._entry_inputs(snapshot, inputs, action_id)
@@ -534,18 +731,42 @@ class RunEngine:
                 check_card(card)  # a card too large for a run is refused here, not cut
             except ContextError as error:
                 raise ArtifactError(422, str(error)) from error
+            start_context = (
+                RunContext({"card": dict(card), "inputs": start_inputs})
+                if start_inputs and action_id is None
+                else RunContext.initial(card)
+            )
+            if (
+                resume is not None
+            ):  # what the carried results and the answer make of the context of the new run
+                try:
+                    if resume["block"].get("kind") == resume_block.AFTER:
+                        resume_block.seed_after(
+                            start_context, resume["block"]
+                        )  # a guard's handover (ADR-110): no node is answered
+                    else:
+                        resume_block.seed(
+                            start_context,
+                            resume["block"],
+                            approved=bool(resume["approved"]),
+                            text=str(resume.get("text") or ""),
+                            now=datetime.now(UTC).isoformat(),
+                        )
+                except ContextError as error:
+                    raise ArtifactError(422, str(error)) from error
 
             run, previous = await self._claim(session, task_id, run, pipeline_id, started_by)
             if run.dry_run:
                 previous = {}  # the stage states of a dry run say nothing about what the artifact has passed
             # the artifact keeps what it was started with, so the next start offers the same; a dry run leaves it as it is
             at_action = first_action if entry["kind"] == NodeKind.STAGE else None
-            if not dry_run:
+            if not dry_run and retarget:
                 task.pipeline_id, task.stage_id, task.action_id = (
                     pipeline_id,
                     entry["id"],
                     at_action,
                 )
+            root_version = await version_for_run(session, pipeline_id, draft=version == "draft")
             run.dry_run = dry_run
             run.observed = observed
             run.pipeline_id = pipeline_id
@@ -566,14 +787,15 @@ class RunEngine:
                 stage_id=entry["id"],
                 action_id=at_action,
                 started_by=started_by,
-                context=RunContext({"card": dict(card), "inputs": start_inputs})
-                if start_inputs and action_id is None
-                else RunContext.initial(card),
+                context=start_context,
                 dry_run=dry_run,
                 observed=observed,
+                pipeline_version=root_version,
             )
             run.execution_id = execution.id
-            changes.updated.append(ExecutionRead.of(execution))
+            changes.updated.append(
+                ExecutionRead.of(execution, current=await self._published_now(session, pipeline_id))
+            )
             for i, stage in enumerate(chain):
                 if i >= index:
                     state = StageStatus.PENDING
@@ -614,6 +836,7 @@ class RunEngine:
         inputs: Mapping[str, Any] | None = None,
         version: str | None = None,
         definition_id: str | None = None,
+        resume: Mapping[str, Any] | None = None,
     ) -> list[str]:
         """What would refuse a dry run started like this, in plain words (empty: nothing found). Reads only and starts nothing: the same
         build of the snapshot, the same choice of the start, the same check of the inputs as :meth:`start`, and for the draft the check
@@ -641,6 +864,13 @@ class RunEngine:
             except (TargetError, NestingError) as error:
                 return [str(error)]
             found: list[str] = []
+            if (
+                resume is not None
+            ):  # the answer to a yes/no question needs the node that asked (ADR-105)
+                try:
+                    resume_block.check(snapshot, resume)
+                except resume_block.ResumeError as error:
+                    return [str(error)]
             if inputs is not None:
                 try:
                     self._entry_inputs(snapshot, inputs, action_id)
@@ -739,27 +969,63 @@ class RunEngine:
     async def stop(self, task_id: str, note: str = "stopped") -> RunRead:
         """Stop a running artifact; it stays at its stage and action and can be started again.
 
-        ``note`` is what the run and its execution say about the end (the emergency stop gives its own).
+        ``note`` is what the run and its execution say about the end (the emergency stop gives its own). What the run asked to be done to its
+        card at its end (ADR-111) is done after the run is closed.
         """
         if task_id in self._starting:
             raise ArtifactError(409, "The artifact is just being started")
-        job = self._jobs.pop(task_id, None)
-        if job is not None:
-            job.cancel()
-            await asyncio.gather(job, return_exceptions=True)
-        async with self._session() as session:
-            run = await self._run_of(session, task_id)
-            if run is None or run.status != RunStatus.RUNNING:
-                raise ArtifactError(409, "The artifact is not being processed")
-            run.status = RunStatus.STOPPED
-            run.note = note
-            await self._pause_running_stages(session, run.id)
-            changes = await self._close_execution(session, run)
-            await session.commit()
-            result = await self.read(session, run)
+        self._stopping.add(task_id)
+        try:
+            job = self._jobs.pop(task_id, None)
+            if job is not None:
+                job.cancel()
+                await asyncio.gather(job, return_exceptions=True)
+            async with self._session() as session:
+                run = await self._run_of(session, task_id)
+                if run is None or run.status != RunStatus.RUNNING:
+                    raise ArtifactError(409, "The artifact is not being processed")
+                run.status = RunStatus.STOPPED
+                run.note = note
+                execution_id = run.execution_id
+                await self._pause_running_stages(session, run.id)
+                changes = await self._close_execution(session, run)
+                await session.commit()
+                result = await self.read(session, run)
+        finally:
+            self._stopping.discard(task_id)
         self._bus.publish("run.updated", result.model_dump(mode="json"))
         self.history.publish(changes)
+        if execution_id is not None:
+            await self._apply_end(task_id, execution_id)
         return result
+
+    # ── what a run does to its own card at its end (ADR-111) ────────────
+
+    def defer_to_end(self, task_id: str, execution_id: str, action: str, actor: Any = None) -> None:
+        """Remember that the run ``execution_id`` asked (as ``actor``) to archive or delete its own card when it ends; a delete wins over an
+        archive."""
+        found = self._end_actions.get(task_id)
+        if found is not None and found[0] == execution_id and found[1] == "delete":
+            return
+        self._end_actions[task_id] = (execution_id, action, actor)
+
+    def deferred(self, task_id: str) -> str | None:
+        """``"archive"`` or ``"delete"`` when the run that works on the card asked for it at its end, else ``None``."""
+        found = self._end_actions.get(task_id)
+        return found[1] if found else None
+
+    async def _apply_end(self, task_id: str, execution_id: str) -> None:
+        """Do the end action of the run ``execution_id`` (if it asked for one); a failure is logged, the run is over either way."""
+        found = self._end_actions.get(task_id)
+        if found is None or found[0] != execution_id:
+            return
+        del self._end_actions[task_id]
+        if self.on_run_end is None:
+            return
+        try:
+            await self.on_run_end(task_id, found[1], found[2])
+        except Exception:
+            logger.exception("The end action %s of artifact %s failed", found[1], task_id)
 
     # ── the emergency stop (ADR-076) ─────────────────────────────────────
 
@@ -831,18 +1097,44 @@ class RunEngine:
                 .scalars()
                 .all()
             )
+            uncontrolled: list[str] = []
             for run in runs:
                 run.status = RunStatus.STOPPED
                 run.note = INTERRUPTED_NOTE
                 await self._pause_running_stages(session, run.id)
+                if run.execution_id is not None:
+                    await session.execute(
+                        update(Execution)
+                        .where(Execution.id == run.execution_id)
+                        .values(end_cause=END_RESTART)
+                    )
+                    uncontrolled.append(run.execution_id)
                 await self._close_execution(session, run)
             # executions that no run points to any more (a crash in between) are closed the same way
+            orphans = (
+                (
+                    await session.execute(
+                        select(Execution.id).where(Execution.status == RunStatus.RUNNING)
+                    )
+                )
+                .scalars()
+                .all()
+            )
             await session.execute(
                 update(Execution)
                 .where(Execution.status == RunStatus.RUNNING)
-                .values(status=RunStatus.STOPPED, note=INTERRUPTED_NOTE, finished_at=utcnow())
+                .values(
+                    status=RunStatus.STOPPED,
+                    note=INTERRUPTED_NOTE,
+                    finished_at=utcnow(),
+                    end_cause=END_LOST,
+                )
             )
+            uncontrolled.extend(orphans)
             await session.commit()
+        if uncontrolled:
+            # the system ended executions nobody stopped: an open page shows them at once (ADR-106)
+            self._bus.publish("executions.uncontrolled", {"ids": uncontrolled})
         await (
             self.stop_active()
         )  # STOP survives the restart: the switch stays on until somebody switches it off
@@ -885,11 +1177,18 @@ class RunEngine:
         action_id: Any = _UNSET,
         note: str | None = None,
         stage_state: tuple[str, StageStatus] | None = None,
+        end_cause: str | None = None,
     ) -> None:
         async with self._session() as session:
             run = await self._run_of(session, task_id)
             if run is None:
                 return
+            if end_cause is not None and run.execution_id is not None:
+                await session.execute(
+                    update(Execution)
+                    .where(Execution.id == run.execution_id)
+                    .values(end_cause=end_cause)
+                )
             if status is not None:
                 run.status = status
             if stage_id is not _UNSET:
@@ -1055,7 +1354,9 @@ class RunEngine:
                 walk.dry_run = bool(run.dry_run)
                 walk.observed = bool(run.observed)
                 walk.entry_inputs = walk.snapshot.get("entry_inputs")
+                walk.resume = walk.snapshot.get("resume")
                 stage_id, action_id, run_pipeline = run.stage_id, run.action_id, run.pipeline_id
+                walk.begin = (stage_id, action_id)
                 walk.context = RunContext.loads(
                     await session.scalar(
                         select(Execution.context).where(Execution.id == execution_id)
@@ -1099,6 +1400,8 @@ class RunEngine:
             _ObservationEndedError
         ) as end:  # not a failure: what could be observed was observed (ADR-088)
             await self._save(task_id, status=RunStatus.DONE, note=str(end))
+        except _RunWaitingError as waiting:
+            await self._save(task_id, status=RunStatus.DONE, note=str(waiting))
         except _RunPausedError as paused:
             await self._pause(task_id, str(paused))
         except _RunFailedError as failure:
@@ -1107,13 +1410,19 @@ class RunEngine:
             await self._fail(task_id, str(failure), walk)
         except Exception:
             logger.exception("Run of artifact %s failed", task_id)
-            await self._fail(task_id, "Internal error", walk)
+            await self._fail(task_id, "Internal error", walk, end_cause=END_CRASH)
         finally:
             if walk is not None and walk.monitor is not None:
                 await walk.monitor.close()
             self.monitors.pop(execution_id, None)
+            self._agent_questions.pop(
+                execution_id, None
+            )  # a question of a node that did not end well is not asked
+            self._asked_executions.discard(execution_id)
             # a stopped run must not remove the bookkeeping of the run that replaced it
             self._release(task_id)
+            if task_id not in self._stopping:  # stop() does it after it has closed the run
+                await self._apply_end(task_id, execution_id)
 
     async def _walk(
         self,
@@ -1156,6 +1465,8 @@ class RunEngine:
                 first = action_id or entry["first_action_id"]
                 action_id = None
                 walk.stage_id, walk.pipeline_id, walk.depth = entry["id"], pipeline_id, depth
+                walk.action_id, walk.action_state, walk.last_done = first, "open", None
+                walk.action_graph = graph
                 await self._save(
                     walk.task_id, stage_id=entry["id"], action_id=first, stage_state=running
                 )
@@ -1239,7 +1550,8 @@ class RunEngine:
             if stage is not None and not first and action == stage.get("first_action_id"):
                 await self._guarded(monitor.enter("stage", stage["id"], stage["name"], walk.path))
             first = False
-            walk.action_id = action
+            walk.action_id, walk.action_state, walk.last_done = action, "open", None
+            walk.action_graph = graph
             await self._save(walk.task_id, action_id=action)
             await self._guarded(monitor.enter("action", action, node["label"], walk.path))
             # the guards of the action's definition watch it wherever it is used: their counters are keyed by the
@@ -1262,6 +1574,8 @@ class RunEngine:
                     if reason
                     else f"after {len(earlier) + 1} tries"
                 )
+            if passed:
+                walk.action_state = "passed"  # a guard that fires from here on is asked about what follows (ADR-110)
             await self._guarded(
                 monitor.ended(action, passed, str(definition_id) if watched else None)
             )
@@ -1281,17 +1595,24 @@ class RunEngine:
             target = nodes[edge["target_id"]]
             action = target["id"] if target["kind"] == NodeKind.ACTION else None
 
-    async def _fail(self, task_id: str, note: str, walk: _Walk | None) -> None:
+    async def _fail(
+        self, task_id: str, note: str, walk: _Walk | None, end_cause: str | None = None
+    ) -> None:
+        execution_id: str | None = None
         async with self._session() as session:
             run = await self._run_of(session, task_id)
             current = run.stage_id if run else None
+            execution_id = run.execution_id if run else None
         top = (walk.top_entry if walk else None) or current
         await self._save(
             task_id,
             status=RunStatus.FAILED,
             note=note,
             stage_state=(top, StageStatus.FAILED) if top else None,
+            end_cause=end_cause,
         )
+        if end_cause is not None and execution_id is not None:
+            self._bus.publish("executions.uncontrolled", {"ids": [execution_id]})
 
     async def _run_action(self, node: dict[str, Any], walk: _Walk) -> tuple[bool, str]:
         """Run an action's definition from its trigger: (passed, the reason of the last node).
@@ -1322,6 +1643,7 @@ class RunEngine:
         except ContextError as error:
             if walk.observed and depends_on_skipped(str(error)):
                 raise _not_observable(node["name"]) from error
+            walk.last_error_kind = "invalid_input"
             await self._place_result(walk, node, False, str(error), None)
             return False, str(error)
         earlier, walk.context.inputs, walk.outputs = walk.context.inputs, bound, None
@@ -1346,7 +1668,10 @@ class RunEngine:
         """Store the result of an action node that runs a definition with a contract (ADR-083): its outputs are the ``data``, read by the
         node's id (``${node:ID.data.name}``); the context is written at once, a later step may be far away."""
         result = NodeResult(
-            "pass" if passed else "fail", reason=None if passed else (reason or None), data=outputs
+            "pass" if passed else "fail",
+            reason=None if passed else (reason or None),
+            data=outputs,
+            error_kind="" if passed else walk.last_error_kind,
         )
         walk.context.record(node, result, Ports.PASS if passed else Ports.FAIL)
         if walk.execution_id is not None:
@@ -1367,7 +1692,16 @@ class RunEngine:
             raise _RunFailedError(_failed_message(node, reason))
         port = Ports.PASS if mode == FailureMode.CONTINUE else Ports.ERROR
         error = {"message": reason or "The action failed", "mode": mode, "node": node["name"]}
-        walk.context.record(node, NodeResult("fail", reason=reason, data={"error": error}), port)
+        walk.context.record(
+            node,
+            NodeResult(
+                "fail",
+                reason=reason,
+                data={"error": error},
+                error_kind=walk.last_error_kind,
+            ),
+            port,
+        )
         return port
 
     async def _run_definition(
@@ -1388,9 +1722,68 @@ class RunEngine:
         nodes = {n["id"]: n for n in definition["nodes"]}
         current = next(n for n in definition["nodes"] if n["kind"] == NodeKind.TRIGGER)
         now = datetime.now(UTC)
-        if record:
-            await self._record(walk, definition_id, current, "pass", Ports.OUT, None, now)
         port = Ports.OUT
+        resume = walk.resume
+        #: The node the walk starts at instead of following a connection: the agent that asked, run again after the answer (ADR-111).
+        rerun_node: dict[str, Any] | None = None
+        here = (
+            record
+            and resume is not None
+            and walk.depth == 0
+            and definition_id == resume["definition_id"]
+            and walk.action_id == resume["action_id"]
+        )
+        if here and resume is not None and resume.get("rerun"):
+            # an agent asked through its board tools (ADR-111): everything before it counts as run, and the agent runs again with the
+            # fixed addendum to its prompt; it reads the answer itself (list_comments, list_open_questions)
+            walk.resume = None
+            rerun_node = {**nodes[resume["node_id"]], "resumed_question": True}
+            await self._record(walk, definition_id, current, "pass", Ports.OUT, None, now)
+        elif here and resume is not None and resume.get("kind") == resume_block.AFTER:
+            # a guard's handover was approved (ADR-110): everything up to this completed node counts as run (its result is among the carried ones);
+            # the walk goes on from the port it left by
+            walk.resume = None  # used once: a loop back to this action runs it from its trigger
+            current = nodes[resume["node_id"]]
+            port = str(resume.get("port") or Ports.OUT)
+            walk.last_done = {
+                "definition_id": definition_id,
+                "node_id": current["id"],
+                "port": port,
+            }
+        elif here and resume is not None:
+            # the answer to a yes/no question (ADR-105): everything up to the asking node counts as run; the walk goes on from its On Pass connection
+            walk.resume = None  # used once: a loop back to this action runs it from its trigger
+            current = nodes[resume["node_id"]]
+            answered = NodeResult(
+                "pass",
+                output="true" if resume["approved"] else "false",
+                data={
+                    "approved": resume["approved"],
+                    "text": resume["text"],
+                    "answer_to_question": True,
+                    "restored": sorted(
+                        str(entry.get("name"))
+                        for entry in walk.context.nodes.values()
+                        if entry.get("restored")
+                    ),
+                },
+                attempts=1,
+                duration_ms=0,
+            )
+            await self._record(walk, definition_id, current, "pass", Ports.PASS, answered, now)
+            port = Ports.PASS
+            walk.last_done = {
+                "definition_id": definition_id,
+                "node_id": current["id"],
+                "port": port,
+            }
+        elif record:
+            await self._record(walk, definition_id, current, "pass", Ports.OUT, None, now)
+            walk.last_done = {
+                "definition_id": definition_id,
+                "node_id": current["id"],
+                "port": port,
+            }
         reason = ""
         own_steps = 0
         while True:
@@ -1402,12 +1795,16 @@ class RunEngine:
                     raise RuntimeError(
                         f"the guard's action took more than {walk.limits.max_steps} steps"
                     )
-            edge = edge_from(definition["edges"], current["id"], port)
-            if edge is None:
-                return False, reason  # a dead end: the action did not come to its output
-            current = nodes[edge["target_id"]]
+            if rerun_node is not None:
+                current, rerun_node = rerun_node, None
+                edge = None
+            else:
+                edge = edge_from(definition["edges"], current["id"], port)
+                if edge is None:
+                    return False, reason  # a dead end: the action did not come to its output
+                current = nodes[edge["target_id"]]
             started = datetime.now(UTC)
-            if current["kind"] == NodeKind.OUTPUT:
+            if current["kind"] == NodeKind.OUTPUT and edge is not None:
                 passed = edge["target_port"] == Ports.PASS
                 if record and passed:
                     try:  # what the action hands back (ADR-083): worked out where it ends, inside its own inputs
@@ -1418,6 +1815,7 @@ class RunEngine:
                         if walk.observed and depends_on_skipped(str(error)):
                             raise _not_observable(current["name"]) from error
                         passed, reason = False, str(error)
+                        walk.last_error_kind = "invalid_input"
                 outcome = "pass" if passed else "fail"
                 if record:
                     await self._record(walk, definition_id, current, outcome, None, None, started)
@@ -1427,6 +1825,11 @@ class RunEngine:
                 port = Ports.OUT
                 if record:
                     await self._record(walk, definition_id, current, "pass", port, None, started)
+                    walk.last_done = {
+                        "definition_id": definition_id,
+                        "node_id": current["id"],
+                        "port": port,
+                    }
                 continue
             monitor = walk.monitor if record else None  # a guard's own action is not watched
             inside = f"{walk.path}>{walk.action_id}"
@@ -1462,6 +1865,21 @@ class RunEngine:
             )  # the result contract (ADR-072)
             if (
                 record
+                and result.outcome == "pass"
+                and result.data
+                and "approval_text" in result.data
+            ):  # *Ask yes or no* (ADR-105): the engine writes the question with what the answer needs and ends the run after this step
+                result = await self._ask_yes_or_no(walk, definition_id, current, result)
+            asked = (
+                self._agent_questions.pop(walk.execution_id, None)
+                if record and current["kind"] == NodeKind.AGENT and walk.execution_id
+                else None
+            )
+            if asked is not None and result.outcome == "pass":
+                # the agent asked its one yes/no question (ADR-111): written now, the run ends after this step, the answer runs the agent again
+                result = await self._agent_asked(walk, definition_id, current, result, asked)
+            if (
+                record
                 and walk.observed
                 and result.outcome == "fail"
                 and depends_on_skipped(result.reason)
@@ -1479,7 +1897,12 @@ class RunEngine:
                 try:
                     run_view.context.set_vars(result.variables)
                 except ContextError as error:
-                    result = replace(result, outcome="fail", reason=f"Invalid vars: {error}")
+                    result = replace(
+                        result,
+                        outcome="fail",
+                        reason=f"Invalid vars: {error}",
+                        error_kind="invalid_input",
+                    )
             port = result.port or (
                 (Ports.PASS if result.outcome == "pass" else Ports.FAIL)
                 if executor.by_outcome
@@ -1488,18 +1911,146 @@ class RunEngine:
             if port == Ports.FAIL:
                 result, port = _node_failed(current, result)
             reason = result.reason or (result.output or "").strip()[-200:]
+            walk.last_error_kind = result.error_kind
             if record:
                 await self._record(
                     walk, definition_id, current, result.outcome, port, result, started
                 )
+                if (
+                    result.outcome == "pass"
+                ):  # a handover of a guard goes on after the last node that completed (ADR-110)
+                    walk.last_done = {
+                        "definition_id": definition_id,
+                        "node_id": current["id"],
+                        "port": port,
+                    }
             if node_watched:
                 assert monitor is not None
                 await self._guarded(
                     monitor.node_ended(current["id"], inside, result.outcome == "pass")
                 )
                 await self._guarded(monitor.leave("node", current["id"], inside))
+            if walk.waiting:
+                raise _RunWaitingError(
+                    f'Waiting for the answer to the question asked by "{current["name"]}"'
+                )
             if run_view.context is not walk.context:
                 run_view.context.record(current, result, port)
+
+    async def _ask_yes_or_no(
+        self, walk: _Walk, definition_id: str, node: dict[str, Any], result: NodeResult
+    ) -> NodeResult:
+        """The question of an *Ask yes or no* node (ADR-105): written as a comment of the kind ``question`` that carries where it was asked and the earlier
+        results that later nodes refer to (``engine/resume.py``). It is a node of the pipeline that was started, not of one it calls. The run ends right after
+        the step (``walk.waiting``), as an ordinary finished run."""
+        text = str((result.data or {})["approval_text"])
+        if walk.depth != 0 or walk.stage_id is None or walk.action_id is None:
+            return failed(
+                "Ask yes or no works in the pipeline that was started, not in a pipeline it calls",
+                kind="invalid_input",
+            )
+        gateway = self._limits.comments
+        if gateway is None:
+            return failed("Comments are not available here", kind="unavailable")
+        try:
+            block = resume_block.build(
+                walk.context,
+                walk.snapshot,
+                pipeline_id=str(walk.snapshot["id"]),
+                stage_id=walk.stage_id,
+                action_id=walk.action_id,
+                definition_id=definition_id,
+                node=node,
+            )
+            made = await gateway.add(
+                walk.task_id,
+                text,
+                Author("run", str(node["name"]), walk.execution_id),
+                kind="question",
+                resume=block,
+            )
+        except resume_block.ResumeError as error:
+            return failed(str(error), kind="invalid_input")
+        except ArtifactError as error:
+            return failed(error.message, kind=kind_for_application_status(error.status))
+        walk.waiting = True
+        return NodeResult(
+            "pass",
+            output=f"Question asked as {node['name']}: the run ends here until it is answered",
+            data={"id": made.id, "waiting": True},
+            attempts=result.attempts,
+            duration_ms=result.duration_ms,
+        )
+
+    # ── the one question of an agent (ADR-111) ──────────────────────────
+
+    def agent_asks(self, execution_id: str, text: str, agent: str) -> str | None:
+        """An agent of the running execution asks its one yes/no question through its board tools: kept until its node ends, then written
+        (:meth:`_agent_asked`). The refusal, in words for the agent, or ``None``."""
+        if execution_id not in self.monitors:
+            return "The question can only be asked while the run is going on"
+        if execution_id in self._asked_executions:
+            return "You have already asked your one question in this run; finish your work without another"
+        self._asked_executions.add(execution_id)
+        self._agent_questions[execution_id] = (text, agent)
+        return None
+
+    async def _agent_asked(
+        self,
+        walk: _Walk,
+        definition_id: str,
+        node: dict[str, Any],
+        result: NodeResult,
+        asked: tuple[str, str],
+    ) -> NodeResult:
+        """Write the agent's question (named for the agent) with what the agent needs to run again, and end the run after the step. The
+        agent's own result stays the step's; a question that cannot be written fails the step."""
+        text, _agent = asked
+        written = await self._write_question(walk, definition_id, node, text, rerun=True)
+        if isinstance(written, NodeResult):
+            return written
+        walk.waiting = True
+        return replace(
+            result,
+            output=f"{result.output}\n\n(Question asked: the run ends here until it is answered)".lstrip(),
+            data={**(result.data or {}), "question_id": written, "waiting": True},
+        )
+
+    async def _write_question(
+        self, walk: _Walk, definition_id: str, node: dict[str, Any], text: str, *, rerun: bool
+    ) -> str | NodeResult:
+        """Write a yes/no question of ``node`` with its resume block (ADR-105, ADR-111 for ``rerun``): the comment's id, or the failed result."""
+        if walk.depth != 0 or walk.stage_id is None or walk.action_id is None:
+            return failed(
+                "A yes or no question works in the pipeline that was started, not in a pipeline it calls",
+                kind="invalid_input",
+            )
+        gateway = self._limits.comments
+        if gateway is None:
+            return failed("Comments are not available here", kind="unavailable")
+        try:
+            block = resume_block.build(
+                walk.context,
+                walk.snapshot,
+                pipeline_id=str(walk.snapshot["id"]),
+                stage_id=walk.stage_id,
+                action_id=walk.action_id,
+                definition_id=definition_id,
+                node=node,
+                rerun=rerun,
+            )
+            made = await gateway.add(
+                walk.task_id,
+                text,
+                Author("run", str(node["name"]), walk.execution_id),
+                kind="question",
+                resume=block,
+            )
+        except resume_block.ResumeError as error:
+            return failed(str(error), kind="invalid_input")
+        except ArtifactError as error:
+            return failed(error.message, kind=kind_for_application_status(error.status))
+        return made.id
 
     async def _record(
         self,
@@ -1568,6 +2119,9 @@ class RunEngine:
                     data=result.data if result else None,
                     detail=result.detail if result else None,
                     attempts=result.attempts if result else 1,
+                    error_kind=(result.error_kind if result else walk.last_error_kind)
+                    if outcome == "fail"
+                    else "",
                     started_at=started,
                     finished_at=datetime.now(UTC),
                 )

@@ -89,6 +89,7 @@ def test_the_kind_filter_has_observed_apart_from_the_dry_runs_started_by_hand(
 ) -> None:
     _observed_and_manual(api)
     page.goto(f"{base_url}/executions")
+    page.locator("[data-filters-toggle]").click()  # the chips are behind the filter icon
     kind = page.get_by_role("group", name="Kind")
     expect(kind.get_by_role("radio")).to_have_count(4)
     expect(kind.locator("label")).to_have_text(["Any", "Real runs", "Dry runs", "Observed"])
@@ -103,6 +104,7 @@ def test_the_kind_filter_has_observed_apart_from_the_dry_runs_started_by_hand(
     kind.locator(".ex-toggle", has_text="Real runs").click()
     expect(page.locator(".ex-row")).to_have_count(0)
     page.goto(f"{base_url}/executions?observed=only")  # a link keeps the kind
+    page.locator("[data-filters-toggle]").click()  # the chips are behind the filter icon
     expect(kind.get_by_role("radio", name="Observed")).to_be_checked()
     expect(_row(page, "Watched")).to_be_visible()
 

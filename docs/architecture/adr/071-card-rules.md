@@ -22,7 +22,8 @@ or how long nothing happened to it.
   (`ACTIONS`): `set_done` (lane only), `archive` (lane, board), `delete` (board only), `label` (`text` 1 to 24 characters, `tone`) and `colour`
   (`tone`, `mode` `fill` or `border`). Tones are the semantic ones green, red, yellow, blue, neutral, never a free colour. A new condition or
   action is one entry in the catalog and one in the registry.
-- **Conditions:** lane, time in the lane, time since the last activity, age of the card, time since archived, title, text, has a parent,
+- **The word *mark* (ADR-098):** on the page the action `label` is called *Add a mark* (the chip it draws is computed from the rules and stored nowhere); *label* means the stored labels of a card. The key `label` and `marks.labels` stay as they are in the API.
+- **Conditions:** lane, state (a list of the ids of values of the card state, [ADR-097](097-card-state.md)), label (*has* or *has not*, a list of the ids of labels, [ADR-098](098-card-labels.md)), time in the lane, time since the last activity, age of the card, time since archived, title, text, has a parent,
   artifact fields (`field.<name>`). Durations are seconds in the API.
 - **Time in the lane** comes from the history (`task_activity`): the newest entry of kind `lane` or `created` of the card. No new column and
   no backfill: the history is already there for every card. A card whose entries were pruned (more than 500 per card) falls back to its creation.
@@ -135,10 +136,41 @@ yet* looked unfinished). No data change, no migration.
   `showArchived`). The panel keeps its own *Remove from archive* button.
 - **Read only is a mode of that window, not a copy** (`openView(…, { readOnly: true })`, off for every other opening). It hides what writes:
   Edit, Run, the comment box with its Send and the menus of the comments (`[data-readonly]` in `task-dialog.css`), and switches off the rail's
-  Lane, Parent, Pipeline, Stage and Action and the artifact fields; the lane chip under the title is switched off too. Tabs, the references in
+  Lane, Parent, Status ([ADR-097](097-card-state.md)), Pipeline, Stage and Action and the artifact fields; the lane chip under the title is switched off too. Tabs, the references in
   the text and the history stay as they are. The server's 409 `archived` stays the rule behind it.
 - **The rail:** Archive and Delete are gone; *Remove from archive* (`nav.unarchive`, registered in `web/navigation.py` after Delete) takes
   the place of Delete, the last entry. Archive keeps its row as an invisible gap, so no other entry moves. It calls the same
   `POST /api/tasks/{id}/unarchive` as the panel (`ArchiveView.restore`), closes the window and takes the tile out of the archive.
 - **Events:** the event that archives a card closes its dialog on the board, but not the read-only one (that is where it is looked at); the
   read-only window closes when the card leaves the archive elsewhere or is deleted.
+
+## Addendum 5 (2026-11-28): a colour of one's own and the Format action
+
+- **Custom colours (the owner's decision).** The five tones were not enough. *Colour the card* takes the tone `custom` with `params.hex`; the rule's
+  mark is `colour: {tone: "custom", hex, mode}`. **HEX** (`#RGB` or `#RRGGBB`, the `#` optional) is the notation because it is what people copy from
+  a design tool or a brand guide, it is one short text, and the browser's colour picker speaks it. The server writes it as upper-case `#RRGGBB`
+  (`normalise_hex`) and refuses anything else with the reason *a colour is written as #RGB or #RRGGBB*; the dialog keeps *Save* off with the same
+  words while the field is not a colour. No other notation (names, `rgb()`, alpha) is taken. The fill stays a soft tint (`color-mix`, 18%) of the
+  colour, so the card's text stays the theme's and readable whatever colour is chosen; a *text* colour gets a hint with the contrast ratio when it
+  falls under 4.5:1 on the surface it stands on. The field is the shared component `components/colour-field.js` (with `colour-model.js`: parsing and
+  the WCAG contrast), used by *Colour the card* and by *Format*.
+- **Format replaces *Set card as done* for new rules.** A new lane rule offers *Format the card* (the board's rules offer it too). `params` has a `title`
+  and a `body` part, each with a colour (`tone`, or `custom` with `hex`; left out = unchanged) and the effects `bold`, `italic`, `strikethrough`,
+  `underline` (only the ones that are on are stored); at least one setting is needed (422 otherwise). The mark is `marks.format: {title, body}`; the
+  first matching format rule wins, as the first colour does. A card on the board draws the title and the text apart; the dialog's title follows; the
+  Grouped view's rows stay as they are.
+- **How "done" is expressed now.** *Format* with *Strikethrough* on the title and a grey text colour does what *Set card as done* did. The old action
+  is not removed: a stored `set_done` rule keeps its mark `done`, the lane style `finished` still follows the unconditional `set_done` rule (the
+  `style` of the lane API is unchanged), and the rule editor shows the action on the rule that has it (`legacy` in the schema of
+  `GET /api/rules/schemas`), but never offers it for a new rule.
+- **Out of scope.** Colouring a part of the text (inline Markdown colour) is not part of this; it could come later as a Markdown extension.
+- **The settings of *Format* are built from the dialog's own parts (2026-11-28, UI cleaned).** Each part is a section of the form view (`.fv-section` with its legend) and the two sections *Title* and *Body* stand one under the other (the part is called *Body* in the UI; the stored key was `body` already). The colour of a part is the same choice row as the tone of *Colour the card* (`#choiceRow` of `rule-editor.js`: the label above the select, `.rs-rule__param`, the same width), the custom colour is the shared `ColourField` (its label takes the label class of the window it sits in: `labelClass`), the four effects are the shared `Checkbox` (size `md`) in a row of the dialog's settings. The first version had its own boxes, its own grid and an own label look; that CSS is gone.
+
+## Addendum 6 (2026-11-28): three actions of a lane (card #185, [ADR-109](109-lane-meaning-and-progress-of-a-parent.md))
+
+- A lane's rules also offer `phase` *Lane meaning* (Backlog, In Progress, Done), `set_state` *Set the state* and `add_labels` *Put labels on the card* (not the board's rules).
+  `phase` is derived like the other marks (`marks.phase`, `phase` on the card, `meaning` on the lane); `set_state` and `add_labels` are **stored changes made when a card enters the lane**,
+  with a history entry of the actor *Lane rule*. `params` are ids of states and labels; a state or label that a lane rule names cannot be deleted and the rule is refused (422) when
+  it names one that does not exist. `marks.done` (*Set card as done*, drawn struck through) keeps its meaning and is not the phase.
+
+**Addendum 7 (2026-11-28): the field *Phase of the lane*.** A condition of a lane or board rule can test `phase` (`backlog`, `in_progress`, `done`): the meaning of the card's lane (ADR-109 addendum 2).

@@ -387,7 +387,9 @@ def test_deleting_a_comment_replaces_its_entry_by_one_slim_row_of_who_deleted_it
     task = make_task(api)
     made = api.post(
         f"/api/v1/artifacts/{task['id']}/comments",
-        json={"body": "to be gone", "author": "opencode"},
+        json={
+            "body": "to be gone"
+        },  # the admin token's own comment: a foreign author's comment is refused (ADR-055)
     ).json()
     assert [e["data"] for e in _activity(api, task) if e["kind"] == "comment"] == [
         {"comment_id": made["id"]}

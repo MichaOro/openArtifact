@@ -134,3 +134,30 @@ owner runs that conformity review.
 ## Update (2026-11-26): Markdown in the long texts
 
 The Markdown bar (`markdown-bar.js`) and the Markdown renderer (`markdown.js`) are catalog components ([ADR-077](077-markdown-in-long-texts.md)).
+
+## 8. Addendum 2026-11-28: size and look belong to the component
+
+The rule of §6 (*modules, not one-offs*) covers the **size and look** of a control as well, for every contributor, people and automated
+tools alike. A shared control looks the same wherever it is used: a different size is a property of the component (a named option such
+as `Checkbox` `size: "md"`, used by every form row), never a selector at the place of use that restyles it (the case that led to this
+addendum: the *Required* box of a field was enlarged by a rule of the field rows while *Show on card* used the base size, so the same
+checkbox showed two sizes). A change that restyles a shared control at its place of use is sent back; the fix is a size or variant of the
+component.
+
+## 9. Addendum 2026-11-28: the header of a window is one row, and a wrapping row does not set the width of a window
+
+*The case:* in the rule editor of the lane settings the way back (*‹ Rules*) stood in the middle of the header, and the window took the whole `wide` cap (64 rem, 1024 px) for a form that is 417 px wide.
+
+- **One row at the right edge.** The header of every `modal` ends in one row (`modal__tools`): the number, the origin button, **a way back**, the close button. The macro always draws the row; code adds a way back only through `addBackButton` of `components/header-tools.js` (`back` has its place in `HEADER_ORDER`, directly left of the close button), never by inserting beside the close button. The lane settings and the retention rules use it.
+- **A wrapping row asks for the sum of its items.** A window is sized by its content, and the natural width of a `flex-wrap` row is the sum of its items even when they wrap one under the other. A part that stands in a column (the Format sections of a rule) is a column (`.rs-rule__params:has(> .rs-rule__param--format)`), and prose in a list (the introduction of the rules) wraps at a readable measure (34 rem). The rule editor is now about 490 px wide and the list about 590 px, both far below the cap.
+- **List and editor are two sizes.** The window follows each view, as it already follows each tab of the board settings; it does not hold one size across them (that would make the editor as wide as the list).
+
+## 10. Addendum 2026-11-28: the field that is the main content of a window fills its height
+
+*The case:* the artifact dialog is sized once from the content of the saved card (`.modal__panel--fit`), and in edit mode the textarea of the text was meant to fill the window ("the textarea fills the same area", modal.css). It had stopped: the owner's screenshot shows a window of about 1100 px with a body field of 135 px and a blank half below it. The width followed the window, the height did not.
+
+- **Cause.** The rule `.modal__panel--fit .field:has(textarea) { flex: 1 }` and `textarea.field__control { flex: 1 }` come from the first version of the dialog (commit a583021, moved from `apps/backend`). Two later components put a box between the field and its textarea: the Markdown bar (ef2e77a, 2026-11-26) added a preview and a bar after the textarea, and the copy button (b836991, 2026-11-27) wrapped the textarea in a `.copy-host` (`display: block`, `flex: 0 1 auto`). From then on the textarea was no longer a child of the flex column: its `flex: 1` had nothing to grow in, and only the empty `.field` around it grew. No test measured the height of the field, so nothing failed.
+- **A field declares that it fills.** A field of a form window says `fill: true` (templates/components/form_modal.html, `field--fill`); the rule is a declaration, not a guess by `:has(textarea)`. Only the text of a card declares it. Every other field keeps its own height: the comment box, the prompts, the answer of a question stay as they are.
+- **The chain is part of the rule.** `.field--fill` (a column that takes the room) > `.copy-host` (a column that takes the room) > the textarea; the preview takes the same room with a scrollbar of its own while the field is hidden, and the field's gap with it, so the text does not jump when the preview is switched on. The Markdown bar and its hint stay directly below. A window too small for the minimum (12 rem for the block) scrolls its body as before.
+- **Tests read numbers.** `tests/e2e/test_dialog_fill.py`: at 700, 900 and 1200 px the bottom of the bar below the field is at most 40 px above the footer; the field is taller at 1200 than at 700 by at least 250 px; a short card does not make the window taller; the preview has the height of the field and scrolls by itself; the rail open or closed changes nothing; a long text scrolls inside the field and the caret stays in view; the comment box has the same small height at every window height. Without the fix nine of them fail.
+

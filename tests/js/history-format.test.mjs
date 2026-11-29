@@ -58,7 +58,7 @@ test("executionSeconds prefers the server's duration, else the elapsed time", ()
 });
 
 test("originLabel names the known origins and shows an unknown one as it is", () => {
-  assert.deepEqual(["user", "api", "mcp", "system"].map(f.originLabel), ["User", "API", "MCP", "System"]);
+  assert.deepEqual(["user", "api", "mcp", "system"].map(f.originLabel), ["User", "API", "MCP", "System"]); // `user` is the person at the screen (ADR-099)
   assert.equal(f.originLabel("cron"), "cron");
   assert.equal(f.originLabel(null), "");
   assert.equal(f.originLabel(undefined), "");

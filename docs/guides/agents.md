@@ -85,7 +85,7 @@ of the draft; *Quick test* is not saved and is off whenever the page opens.
 - **Model and limits** (ADR-046). Every setting is optional and is added with *Add setting* in its card: *Model
   configuration* (provider, model, temperature 0 to 2, max tokens 1 to 8192) and *Execution limits* (request timeout 1 to
   300 s, node time limit 1 to 1800 s, retries 0 to 4, max iterations 1 to 500, counting only with tools, token budget,
-  tool result limit; see section 4). The bin removes a setting: it is then **not set**, and at the node its override, else
+  tool result limit, *On limit*; see section 4). The bin removes a setting: it is then **not set**, and at the node its override, else
   the default applies (default provider and its default model; 60 s, 900 s, 3 retries, 100 iterations, no token budget,
   12000 characters of a tool result for the model). An agent without provider and model can be
   published; whether one can be resolved is checked at the node.
@@ -250,6 +250,17 @@ agent takes any number of tools; a tool belongs to one agent.
   newest round first, the latest three, *Show more*, the first round last: each request with the start of its answer, the tokens and
   the calls it made, working, done or failed; a final answer after a limit is marked). The events behind it (`agent.turn`, `agent.tool_call` with the round) carry names, counts and
   states only. A page opened in the middle of a run shows the rounds from then on; the finished step has the whole story.
+- **What a request consists of.** A model has no memory between requests: every request of a run sends the **whole conversation again**, the
+  prompts (the same in every round), the descriptions of the tools and everything said and returned since. The *Trace* shows this per round so
+  you can see where the tokens go: the line of the model request has the tokens the **provider reported** and, **only when the provider
+  reports it**, how many of them it read from its own **cache** (*cached*); under it an **estimate** of the prompt by part (every number
+  marked `~`; about four characters make a token): *fixed* (the system prompt and the first user message), *tools* (the tool descriptions),
+  *history* (the answers and the loop's notes since) and *results* (what the tools returned, as the model reads it, with how many results were
+  *cut* for it). The header of the Trace adds the cached tokens over the run and their share of the prompt (counted over the rounds in which
+  the provider said it). Caching is the **provider's**: OpenArtifact does not switch it on and sends nothing different for it; it only shows
+  what the provider says (`prompt_tokens_details.cached_tokens`, `prompt_cache_hit_tokens` or `cache_read_input_tokens`). A provider that
+  says nothing shows no cached number, never a 0. The numbers are in the step too (`detail.turns[]`: `prompt_tokens`,
+  `completion_tokens`, `cached_tokens` when told, `split` with `chars` and `tokens` per part and `cut` for the results), numbers only, no text.
 - **A failing tool does not fail the node.** An unknown tool, arguments that are not a JSON object, an HTTP error or a
   failing script go back to the model as a text starting with `Error:`, and the model may try something else. A tool
   that cannot be used at all (the MCP server refuses the token or cannot be reached, an Execute Command Tool while Execute Command nodes are
@@ -337,7 +348,11 @@ turns. In the API this is `detail` of one step
   where reading is enough.
 - **There is a budget only when you set one.** A node sends up to `retries + 1` requests per iteration and up to *Max
   iterations* iterations, each bounded by max tokens; the *token budget* bounds all of them together (the agent then
-  answers from what it has).
+  answers from what it has, unless *On limit* is *Fail*).
+- **What a limit does** ([ADR-112](../architecture/adr/112-error-kind-of-a-node-result.md)). The setting *On limit* of an agent (and of its node) is *Wrap up* (the default: the agent
+  answers from what it found and the step passes with a note) or *Fail*: the step fails at the limit with the error kind `budget_tokens`, `budget_time`,
+  `iterations_limit` or `stalled`, and no further request is made. A pipeline reads the kind with an If or a Switch on `${(Agent).error_kind}`; what to do next (a counter,
+  a guard that allows it three times) is your own pipeline.
 - Changing or deleting the key takes effect at once, also for running executions.
 
 ## 9. API and MCP

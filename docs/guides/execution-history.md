@@ -20,6 +20,9 @@ flow) is in [Concepts](concepts.md).
   The global list filters them with `dry_run=only` or `dry_run=exclude`; the counters *failed* and *done in 24 hours* count real runs only,
   *running* and *total* count all. A skipped step shows the *fast forward* icon (two arrows) with what it would have done as its tooltip, in the step and (drawn like a node that ran,
   not dimmed) on its card in the flow; a node that handed over a mock has no such icon.
+- **The version an execution ran with:** every execution carries `pipeline_version` (n for the published version n, `0` when the draft ran, `null` when it is not known:
+  runs made before migration 0073) and `pipeline_current_version` (the published version of that graph now), in the artifact's list, the global list, `/api/v1`, the
+  detail and the events. A rerun asks only when the two are known and differ (ADR-099 addendum 1).
 - **Observed runs** (ADR-088) are the runs of a pipeline in the observe mode: dry runs that nobody started by hand. They carry `observed: true` beside `dry_run: true`, are counted like dry
   runs and show the flag *Observed* (*Beobachtet*) **instead of** *Dry run*. The global list filters them with `observed=only` or `observed=exclude` (both are dry runs for `dry_run`);
   the *Kind* filter of the executions page offers *Any*, *Real runs*, *Dry runs* (started by hand: the page asks for `dry_run=only&observed=exclude`) and *Observed*. A step an observed
@@ -84,6 +87,16 @@ button or Escape return to the list. The bin takes a rule out until you save (*U
 "name": "Old ones" | null, "enabled": true}`; `name` is at most 80 characters, and a rule without `name` and `enabled`
 (one stored by an earlier version) is unnamed and on.
 
+## Executions the system ended
+
+An execution that a stop by a user, the API or MCP did not end and that did not end with the pipeline's own result is **ended by the system**: the application
+was restarted while it ran (`end_cause` `restart`), no run pointed to it any more (`lost`) or an unexpected internal error ended it (`crash`). The history keeps the
+note (*Interrupted by restart*) and says it in `end_cause`; see [ADR-106](../architecture/adr/106-uncontrolled-endings.md) for the table of what counts and what does not.
+
+On every page an **overlay** lists the ones nobody has acknowledged yet, at a load and live: *Open* (the flow page), *Rerun* (the shared rerun, which asks only when the version
+differs; a started rerun counts as seen), *Acknowledge*, *Acknowledge all* and *Show in the overview*. An acknowledged one is stored on the server and never comes back, in any browser;
+Acknowledging means "seen" and happens only through the window's controls: *Acknowledge all*, *Show in the overview*, a click (or Enter) on one row (that one), the entries of a row's menu, and the close button or Escape (they acknowledge all listed); a click on the backdrop or on any free spot and a reload do not ([ADR-106](../architecture/adr/106-uncontrolled-endings.md) addendum 2). The Executions page filters them with *Ended by the system* and *Not acknowledged* (`?ended=system&unseen=1`).
+
 ## Live updates
 
 Changes arrive through the page's one event stream (`GET /api/events`) as
@@ -92,6 +105,8 @@ Changes arrive through the page's one event stream (`GET /api/events`) as
 |-------|---------|
 | `execution.updated` | `{task_id, execution}`: the execution's summary after it was opened, advanced or closed |
 | `execution.deleted` | `{task_id, id}`: after retention, a delete or a clear |
+| `executions.uncontrolled` | `{ids}`: the system ended executions nobody stopped |
+| `executions.acknowledged` | `{ids}`: executions were acknowledged |
 
 They are published after the database commit. The stream does not replay: a browser that was disconnected
 loads the current state again when it reconnects. The step list of a running execution follows the run's
@@ -162,6 +177,12 @@ any artifacts); a running execution is never deleted and is reported as `skipped
 | The run context | `GET .../executions/{eid}/context` (also part of `GET .../executions/{eid}` as `context`) | the same | part of `get_execution` |
 | One step with full output | `GET .../executions/{eid}/steps/{step}` | the same | - |
 | Delete one / clear | `DELETE .../executions/{eid}`, `DELETE /api/tasks/{id}/executions` | delete one only | - |
+| Rerun a finished one | `POST /api/executions/{eid}/rerun` | `POST /api/v1/executions/{eid}/rerun` | `rerun_execution` |
+
+A **rerun** ([ADR-099](../architecture/adr/099-origin-names-and-rerun.md)) is a new execution of the same artifact: it runs the published version of the
+pipeline (never the frozen copy of the old run), starts where the old one started and keeps its kind (a dry run stays a dry run); the old execution is
+not changed. It is offered by the *Rerun* button of the bulk bar of the Executions page (several at once), by the icon next to the
+bin of a row of the History tab and by the button of an opened execution. The origin (`started_by`) is shown as *User*, *API*, *MCP* or *System*.
 
 The execution detail carries the `context`; the lists do not (a run read has only `context_size`). The context is text
 from what ran, like step output.

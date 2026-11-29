@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class HealthRead(BaseModel):
@@ -64,6 +64,10 @@ class SettingRead(BaseModel):
     #: The sources a ``sources`` setting (the Build Context node, ADR-078) offers, each with its options, and how many a list holds.
     sources: list[dict[str, Any]] | None = None
     max_sources: int | None = None
+    #: The changes a ``changes`` setting (the Artifact node's Update and Create, ADR-111) offers, each with what it takes, and how many a
+    #: list holds.
+    changes: list[dict[str, Any]] | None = None
+    max_changes: int | None = None
     #: What a ``fields`` setting (a schema of flat fields, ADR-080) offers: the types, how many fields, the bounds of a field.
     field_types: list[str] | None = None
     max_fields: int | None = None
@@ -78,10 +82,20 @@ class SettingRead(BaseModel):
     help: str | None = None
     group: str | None = None
     references: str | None = None
+    #: What a ``text`` names: ``card`` is the number of a card, the editor shows its title under the field (ADR-111 add. 1).
+    names: str | None = None
     #: Where it goes in the node's dialog, how prominent it is and what it inherits from (ADR-053).
     section: str = "definition"
     level: str = "core"
     inherits: str | None = None
+
+
+class ErrorKindRead(BaseModel):
+    """``GET /api/error-kinds``: one keyword a failed node names its failure by (ADR-112)."""
+
+    kind: str
+    #: What the keyword means, in English (the editors show the translated label of the language files for ``kind``).
+    description: str
 
 
 class NodeTypeRead(BaseModel):
@@ -158,6 +172,28 @@ class ExecutionsDelete(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ids: list[str] = Field(min_length=1, max_length=500)
+
+
+class ExecutionsAcknowledge(BaseModel):
+    """``POST /api/executions/acknowledge``: the executions the system ended without a stop by the owner (ADR-106) that were seen: by id,
+    or ``all`` of the ones not acknowledged yet."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[str] | None = Field(default=None, min_length=1, max_length=500)
+    all: bool = False
+
+    @model_validator(mode="after")
+    def _one_of(self) -> ExecutionsAcknowledge:
+        if (self.ids is None) == (not self.all):
+            raise ValueError("send either ids or all: true")
+        return self
+
+
+class ExecutionsAcknowledged(BaseModel):
+    """How many executions an acknowledge marked (the ones that were not acknowledged before; asking again marks none)."""
+
+    acknowledged: int
 
 
 class ExecutionsDeleted(BaseModel):

@@ -21,8 +21,9 @@ from openartifact.agents.service import artifact_inputs_mapped
 from openartifact.agents.service import node_hints as agent_node_hints
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import SessionDep
-from openartifact.api.schemas import ChainEntryRead, NodeTypeRead
+from openartifact.api.schemas import ChainEntryRead, ErrorKindRead, NodeTypeRead
 from openartifact.engine.chain import pipeline_chain
+from openartifact.engine.error_kinds import ERROR_KINDS
 from openartifact.engine.executors import CODE_DISABLED_REASON
 from openartifact.engine.neighbour_schemas import GraphNeighbours
 from openartifact.engine.neighbours import graph_neighbours
@@ -370,11 +371,16 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         summary=f"Check the draft of a {kind} before it is published",
         responses=errors(404, 422),
     )
-    async def check_graph(graph_id: str, session: SessionDep) -> PublishCheck:
+    async def check_graph(graph_id: str, request: Request, session: SessionDep) -> PublishCheck:
         """What publishing the draft would run into (ADR-082): every reference that names something that is not there, a secret that
         does not exist, a required input without a value (errors), and what may not work (warnings). Reads only, runs nothing."""
         graph = await _graph(GraphRepository(session), graph_id)
-        found = [FindingRead(**f.as_dict()) for f in await preflight.check(session, graph.id)]
+        values = (
+            await request.app.state.secret_store.plain_values()
+        )  # to find one typed into a node (ADR-101), never returned
+        found = [
+            FindingRead(**f.as_dict()) for f in await preflight.check(session, graph.id, values)
+        ]
         return PublishCheck(
             findings=found,
             errors=sum(1 for f in found if f.level == "error"),
@@ -410,11 +416,23 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
     ) -> PublishedGraph:
         """Publish the draft as a new version; executions that start from now on use it. 409 when the draft equals the published
         version (nothing new to publish), and 409 with ``findings`` when the check (``GET .../check``) found something and the body
-        does not say ``{"acknowledge": true}``: the caller has seen the findings and publishes anyway (ADR-082)."""
+        does not say ``{"acknowledge": true}``: the caller has seen the findings and publishes anyway (ADR-082). A secret written in plain text
+        is no such finding: 409 ``secret_in_plaintext``, also with ``acknowledge`` (ADR-102)."""
         graph = await _graph(GraphRepository(session), graph_id)
-        if not (body and body.acknowledge) and await publishing.would_change(session, graph):
-            found = await preflight.check(session, graph.id)
-            if found:
+        if await publishing.would_change(session, graph):
+            found = await preflight.check(
+                session, graph.id, await request.app.state.secret_store.plain_values()
+            )
+            blocked = [f for f in found if f.blocking]
+            if blocked:  # a secret in plain text is never published, whatever the caller acknowledges (ADR-102)
+                raise ArtifactError(
+                    409,
+                    f"{len(blocked)} secret(s) are written in plain text in the draft: use a stored credential "
+                    "(${secret:NAME} or the credential field of the node) and publish again",
+                    code="secret_in_plaintext",
+                    extra={"findings": [f.as_dict() for f in found]},
+                )
+            if found and not (body and body.acknowledge):
                 raise ArtifactError(
                     409,
                     f"The check found {len(found)} thing(s) to look at before publishing; "
@@ -642,6 +660,7 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
             outcome="fail" if row.outcome == "fail" else "pass",
             output=row.output or "",
             reason=row.reason or "",
+            error_kind=row.error_kind or "",
             data=data,
         )
 
@@ -761,3 +780,14 @@ async def list_node_types(request: Request, session: SessionDep) -> list[dict[st
             if entry["kind"] in EXECUTE_COMMAND_KINDS:
                 entry["unavailable"] = CODE_DISABLED_REASON
     return localize(described, language_for(request))
+
+
+@node_types_router.get(
+    "/error-kinds",
+    response_model=list[ErrorKindRead],
+    summary="List error kinds",
+)
+async def list_error_kinds() -> list[dict[str, str]]:
+    """The keywords a failed node names its failure by (``error_kind`` of its result, ADR-112), in the order the editors offer them: the one
+    small, stable list a condition compares against (``${(Node).error_kind}``)."""
+    return [{"kind": kind, "description": text} for kind, text in ERROR_KINDS.items()]

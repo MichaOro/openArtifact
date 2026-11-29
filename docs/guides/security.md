@@ -103,8 +103,11 @@ tool descriptions are text from outside and can steer the model. Offer only the 
 no approval step before a tool call. Model values are filled in after the references, so a model cannot reach a secret
 by writing `${secret:...}`; the run's secret values are masked in tool answers before the model reads them.
 
-**GitHub and Postgres (ADR-041).** The *GitHub node* reads and, only with *Allow comments* on, writes one kind of thing:
-a comment; give its token the scope to comment and nothing more. The *Postgres node* and *Postgres Tool* run one
+**GitHub and Postgres (ADR-041, ADR-104).** The *GitHub node* reads, and writes only what a switch of its group allows
+(*Allow comments*, *issues*, *pull requests*, *reviews*, *files*, *releases*, *invitations*, each off by default; an
+invitation gives at most *maintain*); it never merges or
+closes a pull request or deletes a branch. Give its token only the scopes the flow needs, best a fine-grained token on
+one repository. The *Postgres node* and *Postgres Tool* run one
 statement with the values as bound parameters, never as SQL text, and read-only by the database's own enforcement unless
 *Allow changes* is on; that switch is no replacement for a database role with only the privileges the statement needs, so
 connect with such a role, and with TLS (`?sslmode=require`) beyond a trusted network. The connection URL is a secret; it
@@ -125,6 +128,15 @@ Named secrets, AES-256-GCM, key derived from `OPENARTIFACT_SECRET_KEY`, referenc
 when a node runs and masked in results and logs. Needs a token and a key. The masking is by value and cannot
 catch a deliberate leak; a node that can read a secret can always exfiltrate it. See
 [Credentials](credentials.md).
+
+**A secret typed into a node.** The check before a publication (ADR-082) warns when a text of a node holds the value of a stored credential
+(it names the credential and the node, never the text) or looks like a token, a key or a password: GitHub, `sk-…`, AWS, Slack and Google
+keys, private keys, an `Authorization: Bearer …` line, `password=`-style assignments in HTTP and code nodes ([ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md)).
+The value of a stored credential and a known token shape are **errors that block a publication** (409 `secret_in_plaintext`, also when the findings are
+acknowledged), and a text with a token shape is **refused when a setting is saved**, so the draft never holds it; a bearer line and a `password=`
+assignment stay warnings the owner confirms ([ADR-102](../architecture/adr/102-secrets-only-through-credentials.md)). References (`${secret:NAME}`,
+`${input.x}`) and obvious placeholders are not flagged, and the check compares the stored values on the server without returning or logging them.
+The only place for a secret is the credential store; a node refers to it by name.
 
 **Artifact fields** (`${card.NAME}`, ADR-044) are plain user data: stored as they are in
 `tasks.field_values`, copied into the context of every execution, never masked. Do not put credentials in them; a
@@ -180,7 +192,9 @@ The Docker image runs as a non-root user (uid 1000) with `/app` owned by root; t
 (`deploy/docker-compose.yml`) adds a read-only root file system with a tmpfs `/tmp` (Execute Command nodes need it),
 `cap_drop: ALL`, `no-new-privileges`, a process limit and a memory limit, and publishes the port on
 `127.0.0.1` only by default. The only writable persistent place is the `/data` volume. The CI smoke test starts
-the image in exactly this shape. A compromised Execute Command node is therefore confined to the container, not to the
+the image in exactly this shape. Inside the container the application listens on every address (the image sets
+`OPENARTIFACT_HOST=0.0.0.0` itself); a start by hand listens on `127.0.0.1` by default, so it is reachable from the local machine only
+until the operator sets `OPENARTIFACT_HOST` deliberately ([ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md)). A compromised Execute Command node is therefore confined to the container, not to the
 host, as far as the container runtime enforces it.
 
 ## What the owner of a deployment must do

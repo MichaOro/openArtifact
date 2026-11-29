@@ -48,12 +48,14 @@ class TaskRepository:
         data: TaskCreate,
         *,
         status: str,
+        state_id: str | None = None,
         created_by: CreatedBy = CreatedBy.USER,
         target: Target = (None, None, None),
     ) -> Task:
         """Insert a task at the top of lane ``status`` and flush so defaults are populated.
 
-        ``target`` is the resolved (pipeline, stage, action) it starts with; the parent must exist.
+        ``target`` is the resolved (pipeline, stage, action) it starts with; the parent must exist; ``state_id`` is the card's state
+        (ADR-097), already resolved by the service.
         """
         if data.parent_id is not None and await self.get(data.parent_id) is None:
             raise ParentError("Parent artifact not found")
@@ -63,6 +65,7 @@ class TaskRepository:
             title=data.title,
             body=data.body,
             status=status,
+            state_id=state_id,
             position=await self._top_position(status),
             parent_id=data.parent_id,
             pipeline_id=target[0],
@@ -88,7 +91,9 @@ class TaskRepository:
             .where(
                 Task.technical.is_(False)
             )  # the hidden card of a card-less dry run is not on the board (ADR-089)
-            .order_by(Task.status, Task.position, Task.created_at.desc(), Task.id)
+            .order_by(
+                Task.status, Task.pinned.desc(), Task.position, Task.created_at.desc(), Task.id
+            )
         )
         return result.scalars().all()
 
@@ -97,7 +102,12 @@ class TaskRepository:
         return await self._session.get(Task, task_id)
 
     async def update(
-        self, task: Task, data: TaskUpdate, *, start_at: Target | None = None
+        self,
+        task: Task,
+        data: TaskUpdate,
+        *,
+        start_at: Target | None = None,
+        state_id: str | None = None,
     ) -> UpdateResult:
         """Apply the sent fields and, if requested, move/reorder the task.
 
@@ -107,6 +117,11 @@ class TaskRepository:
           target lane);
         * ``before_id`` explicitly ``null``: put it at the end of the target lane;
         * lane changed without ``before_id``: put it at the top of the target lane.
+
+        Pinned cards (ADR-108) are the first block of a lane. ``pinned`` sent: a card that is pinned joins the end of the pinned block, one that is
+        unpinned goes to the top of the unpinned part. A pinned card that changes its lane stays pinned and joins the end of the target lane's pinned block; an unpinned one lands at the top as before. A pinned
+        card is only placed inside the pinned block, an unpinned one only below it: a ``before_id`` or an end that points into the other block
+        is corrected to the nearest place of the card's own block.
 
         ``updated_at`` is only refreshed when something changed.
         """
@@ -121,6 +136,10 @@ class TaskRepository:
             task.pipeline_id, task.stage_id, task.action_id = start_at
             result.changed.add("pipeline")
 
+        if state_id is not None and state_id != task.state_id:
+            task.state_id = state_id
+            result.changed.add("state_id")
+
         new_values: dict[str, str | None] = {}
         if "title" in sent and data.title is not None:
             new_values["title"] = data.title
@@ -134,10 +153,17 @@ class TaskRepository:
 
         target = new_values.get("status", task.status) or task.status
         lane_changed = target != task.status
-        if "before_id" in sent or lane_changed:
+        wanted_pin = task.pinned
+        if "pinned" in sent and data.pinned is not None:
+            wanted_pin = data.pinned
+        pin_changed = wanted_pin != task.pinned
+        if pin_changed:
+            task.pinned = wanted_pin
+            result.changed.add("pinned")
+        if "before_id" in sent or lane_changed or pin_changed:
             await self._place(task, target, data, result)
 
-        for name in result.changed - {"position", "parent_id", "pipeline"}:
+        for name in result.changed - {"position", "parent_id", "pipeline", "state_id", "pinned"}:
             setattr(task, name, new_values[name])
         if "parent_id" in result.changed:
             task.parent_id = data.parent_id
@@ -187,7 +213,7 @@ class TaskRepository:
         if exclude is not None:
             query = query.where(Task.id != exclude)
         result = await self._session.execute(
-            query.order_by(Task.position, Task.created_at.desc(), Task.id)
+            query.order_by(Task.pinned.desc(), Task.position, Task.created_at.desc(), Task.id)
         )
         return list(result.scalars().all())
 
@@ -201,6 +227,9 @@ class TaskRepository:
 
     async def _place(self, task: Task, target: str, data: TaskUpdate, result: UpdateResult) -> None:
         others = await self._lane(target, exclude=task.id)
+        pinned_above = sum(
+            1 for t in others if t.pinned
+        )  # the pinned block comes first (``_lane`` orders it so)
         before_id = data.before_id if "before_id" in data.model_fields_set else None
         explicit_end = "before_id" in data.model_fields_set and before_id is None
 
@@ -211,19 +240,29 @@ class TaskRepository:
             new_order = [t.id for t in others[:index]] + [task.id] + [t.id for t in others[index:]]
         elif explicit_end:
             new_order = [t.id for t in others] + [task.id]
-        else:  # lane changed, no explicit position: top
-            new_order = [task.id] + [t.id for t in others]
+        else:  # lane or pin changed, no explicit position: below the pins (the end of the pinned block, or the top of the unpinned part)
+            new_order = [t.id for t in others[:pinned_above]] + [task.id]
+            new_order += [t.id for t in others[pinned_above:]]
+
+        # a card stays in its own block: a pinned one only among the pinned, the others only below them
+        wanted = new_order.index(task.id)
+        index = min(wanted, pinned_above) if task.pinned else max(wanted, pinned_above)
+        if index != wanted:
+            new_order.remove(task.id)
+            new_order.insert(index, task.id)
 
         if target == task.status:
             current = [t.id for t in await self._lane(target)]
             if current == new_order:
                 return  # already exactly there
 
-        index = new_order.index(task.id)
-        prev = others[index - 1] if index > 0 else None
-        nxt = others[index] if index < len(others) else None
+        # the neighbours that count are those of the same block: positions are only compared inside a block
+        block = [t for t in others if t.pinned == task.pinned]
+        at = index if task.pinned else index - pinned_above
+        prev = block[at - 1] if at > 0 else None
+        nxt = block[at] if at < len(block) else None
         if prev is not None and nxt is not None and nxt.position - prev.position < MIN_POSITION_GAP:
-            for i, other in enumerate(others):  # no room left between the neighbours
+            for i, other in enumerate(block):  # no room left between the neighbours
                 other.position = float(i)
             result.renumbered = True
         if prev is None and nxt is None:

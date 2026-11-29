@@ -17,9 +17,20 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact.engine.artifact_runner import (
+    ARCHIVE,
+    ARTIFACT_OPERATIONS,
+    CREATE,
+    DELETE,
+    rendered_changes,
+    target_of,
+)
 from openartifact.engine.chain import pipeline_chain
 from openartifact.engine.context import ContextError, RunView, check_url_placement
+from openartifact.engine.error_kinds import is_kind
 from openartifact.engine.results import NodeResult, failed
+from openartifact.exceptions import ArtifactError
+from openartifact.graph import artifact_changes
 from openartifact.graph.publishing import graph_for_run
 from openartifact.models import Graph, GraphKind, NodeKind
 
@@ -36,7 +47,14 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
     config = node.get("config") or {}
     kind = node.get("kind")
     if kind == NodeKind.ARTIFACT:
+        operation = str(config.get("operation") or "")
+        if operation in ARTIFACT_OPERATIONS:
+            return _artifact_would_have(operation, config, view)
         text = view.render(str(config.get("text") or ""))
+        if config.get("operation") == "Ask the user":
+            return f"asked the user this question on the artifact: {_short(text)}"
+        if config.get("operation") == "Ask yes or no":
+            return f"asked the user this yes or no question on the artifact (and the run would have ended there): {_short(text)}"
         return f"added this comment to the artifact: {_short(text)}"
     if kind == NodeKind.HTTP:
         method = str(config.get("method") or "GET")
@@ -50,7 +68,11 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
     if kind == NodeKind.GITHUB:
         operation = str(config.get("operation") or "Get repository")
         repository = view.render(str(config.get("repository") or ""))
-        comment = view.render(str(config.get("comment") or ""))
+        # what a write would have sent: the comment, else the title, the text, the commit message
+        comment = ""
+        for key in ("comment", "title", "body", "commit_message"):
+            if comment := view.render(str(config.get(key) or "")):
+                break
         number = view.render(str(config.get("number") or ""))
         where = f" on {repository}" if repository else ""
         target = f" #{number}" if number else ""
@@ -67,6 +89,41 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
         lines = len([line for line in code.splitlines() if line.strip()])
         return f"run the {config.get('language') or 'sh'} script of {lines} line(s)"
     return f"run the node '{node.get('name') or node.get('label') or kind}'"
+
+
+def _artifact_would_have(operation: str, config: dict[str, Any], view: RunView) -> str:
+    """What an artifact operation of the Artifact node would have done (ADR-111), its values worked out; a list that could not be done
+    fails the step like the real run (the board itself is not asked: nothing is looked up or changed)."""
+    if operation == DELETE:
+        if not config.get("allow_delete"):
+            raise ContextError(
+                "Deleting is off: switch on Allow deleting to delete the card of this run"
+            )
+        return "deleted the artifact of this run when the run ends"
+    try:
+        where = target_of(config, view)
+    except ArtifactError as error:
+        raise ContextError(error.message) from None
+    card = f"artifact #{where}" if where else "the artifact of this run"
+    if operation == ARCHIVE:
+        return f"archived {card}"
+    try:
+        changes = rendered_changes(config, view)
+    except ValueError as error:
+        raise ContextError(str(error)) from None
+    if problem := artifact_changes.run_problem(changes, creating=operation == CREATE):
+        raise ContextError(problem)
+    said = "; ".join(_change_words(row) for row in changes)
+    if operation == CREATE:
+        return f"created an artifact: {_short(said)}"
+    return f"changed {card}: {_short(said)}"
+
+
+def _change_words(row: dict[str, str]) -> str:
+    label = artifact_changes.CHANGES[row["change"]].label.lower()
+    if "field" in row:
+        return f"{label} {row['field']} = {row.get('value', '')}"
+    return f"{label} {row['value']}" if row.get("value") else label
 
 
 async def placements_of_action(session: AsyncSession, definition_id: str) -> list[dict[str, str]]:
@@ -119,8 +176,15 @@ async def mocked(node: dict[str, Any], limits: Any, view: RunView | None = None)
     reason = str(mock.get("reason") or "")
     if outcome == "fail" and not reason:
         reason = "Mock data: the stored result is a failure"
+    kind = str(mock.get("error_kind") or "")
     return NodeResult(
-        outcome, output=str(mock.get("output") or ""), reason=reason or None, data=data
+        outcome,
+        output=str(mock.get("output") or ""),
+        reason=reason or None,
+        data=data,
+        error_kind=kind
+        if outcome == "fail" and is_kind(kind)
+        else "",  # "": a failure says ``unknown``
     )
 
 
@@ -129,7 +193,7 @@ async def skipped(node: dict[str, Any], limits: Any, view: RunView | None = None
     try:
         what = would_have(node, view or RunView())
     except ContextError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
     return NodeResult(
         "pass",
         reason=f"Dry run: would have {what}",

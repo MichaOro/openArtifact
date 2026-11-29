@@ -107,7 +107,11 @@ model for anything new.
   settings. See `engine/http_runner.py`.
 - Secrets are referenced by name in the node, resolved at run time by the executor and never stored in a
   snapshot, a log line, an event or a result. Everything the node returns passes through masking.
-  See [Credentials](credentials.md).
+  See [Credentials](credentials.md). **A setting that takes a secret is a credential field** (`type: credential`) or
+  takes only the name of a stored secret (check `secret_name` / `secret_names`); a free text field is never where a
+  token is typed. `tests/test_secret_fields_inventory.py` walks every manifest and fails for a setting whose key or label
+  says secret, token, password, api key, key or credential that is neither, and for a text setting that does not refuse a
+  token shape ([ADR-102](../architecture/adr/102-secrets-only-through-credentials.md)).
 - Everything the node returns is untrusted text that ends up in the history and in agents' prompts: it is
   rendered with `textContent`, never as HTML.
 - A new node that needs the API token or a secret key must state so in its `help` text and refuse to run
@@ -220,6 +224,9 @@ or one that is a literal); its glyph is `ui.icon` (an icon of `icons.html`). Thr
   reference. `result_data: [comments, count]` lists keys of `data` it always leaves (offered as `${(Name).data.comments}`).
 - `variables: {setting: sets_variables, format: lines}`: the run variables the node sets are read from that setting
   (`lines`: one name per line; `assignments`: the names before the `=` of `name = value` lines) and offered as `${var.name}`.
+- `config_texts: true`: the texts of the node are the configuration of a call or a script (headers, URL, body, a command): the check before a
+  publication also looks for a bearer line or a `password=` assignment in them (ADR-101). Without it only a stored value and the known token shapes are
+  looked for.
 - `timed: true`: the flow panel of an execution shows how long a step of this kind took. `ui.step_icon` overrides the
   glyph of its step in the history when it should differ from the card's.
 
@@ -359,6 +366,12 @@ component draws it, in two columns where there is room, with the help in tooltip
 frame around it (the title with the name renamed in place, "Used in N places", tabs, Save and Cancel) is yours. A question
 ("Delete it?") is not a form: use `confirm-dialog.js`.
 
+A manifest window can carry the **card navigation on its right** (the collapsible rail of the artifact dialog): pass the registry entries to
+the macro, `manifest_modal("my-modal", title, rail=rail.fields | selectattr("key", "in", [...]) | list)`; the window then has the size `rail`
+(listed in `tests/e2e/test_dialog_sizes.py`). If the rail should offer the **target of a run** (Pipeline, Stage, Action), plug in the shared
+module `components/start-target-rail.js` ([ADR-103](../architecture/adr/103-questions-to-the-user.md) add.): it binds the three entries, owns
+the cascade and reports a choice; it never writes, so the window decides what the choice means. Do not write a second picker.
+
 **1. Describe the form** in `openartifact/ui/forms/<name>.yaml` (the file name is the form's name; a bad file stops the
 start and names itself). The shipped example is `guard.yaml`:
 
@@ -398,7 +411,7 @@ sections:
 | field `options` | The choices of `select`, `choice` and `chips`; `config: {options_from_code: name}` leaves them to the window (`overrides`) |
 
 **2. Pick the widgets.** Built in (`components/form-widgets.js`): `text`, `number`, `textarea`, `select`, `choice` (one of
-a few, as chips), `chips` (several, ticked), `switch`, `readonly`. What needs code is a **custom widget** registered
+a few, as chips), `chips` (several, ticked), `switch`, `readonly`, `markdown-view` (a text shown as Markdown, read only) and `markdown-editor` (the Markdown field of the comment box). What needs code is a **custom widget** registered
 once, in the browser and on the server, so a manifest may name it:
 
 ```js

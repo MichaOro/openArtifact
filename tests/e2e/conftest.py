@@ -91,9 +91,21 @@ def _serve(data_dir: Path, **settings: str) -> Iterator[str]:
 
 
 @pytest.fixture(scope="session")
-def base_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+def base_data_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The data directory of the application without an access token (a test that must leave what a crash leaves behind opens its database)."""
+    return tmp_path_factory.mktemp("data")
+
+
+@pytest.fixture(scope="session")
+def base_url(base_data_dir: Path) -> Iterator[str]:
     """The application without an access token."""
-    yield from _serve(tmp_path_factory.mktemp("data"))
+    yield from _serve(base_data_dir)
+
+
+@pytest.fixture
+def database(base_url: str, base_data_dir: Path) -> Path:
+    """The database file of the application without an access token (the server runs; SQLite takes a second writer for a moment)."""
+    return base_data_dir / "openartifact.db"
 
 
 @pytest.fixture(scope="session")
@@ -143,6 +155,31 @@ def _reset_lanes(client: httpx.Client) -> None:
         ).raise_for_status()
 
 
+def _reset_states(client: httpx.Client) -> None:
+    """The card state (ADR-097) back to what a board starts with: one value, ``Open``, and the title ``Status`` (the cards and the rules
+    that used the other values are gone by now)."""
+    listed = client.get("/api/board/states").json()
+    default = next(state for state in listed["states"] if state["is_default"])
+    for state in listed["states"]:
+        if state["id"] != default["id"]:
+            client.delete(f"/api/board/states/{state['id']}").raise_for_status()
+    if default["name"] != "Open" or default["tone"] != "neutral" or default["show_on_card"]:
+        client.put(
+            f"/api/board/states/{default['id']}",
+            json={"name": "Open", "tone": "neutral", "show_on_card": False},
+        ).raise_for_status()
+    if listed["title"] != "Status":
+        client.put("/api/board/states/title", json={"title": "Status"}).raise_for_status()
+
+
+def _reset_labels(client: httpx.Client) -> None:
+    """The card labels (ADR-098) back to what a board starts with: none (the cards and the rules that used them are gone by now)."""
+    for label in client.get("/api/board/labels").json()["labels"]:
+        client.delete(
+            f"/api/board/labels/{label['id']}", params={"confirm": "true"}
+        ).raise_for_status()
+
+
 @pytest.fixture
 def api(base_url: str) -> Iterator[httpx.Client]:
     """REST client; the server is emptied before each test: runs stopped, artifacts, pipelines and
@@ -158,9 +195,24 @@ def api(base_url: str) -> Iterator[httpx.Client]:
                     f"/api/tasks/{task['id']}/unarchive"
                 ).raise_for_status()  # an archived card is read-only
             client.post(f"/api/tasks/{task['id']}/run/stop")  # 409 when nothing runs
-            assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
+            assert (
+                client.delete(f"/api/tasks/{task['id']}").status_code == 204
+            )  # a card's pin (ADR-108) goes with the card
         client.put("/api/artifact-fields", json={"fields": []}).raise_for_status()
+        client.put(
+            "/api/settings/personal",
+            json={
+                "board_view": "classic",
+                "board_groups_open": "closed",
+                "max_parallel_executions": None,
+            },
+        ).raise_for_status()  # a test may have switched the view (ADR-095) or set the limit (ADR-100)
+        client.put(
+            "/api/board/sort", json={"default": {"mode": "manual", "criteria": []}, "lanes": []}
+        ).raise_for_status()  # the sort rules (ADR-107): no lane is sorted
         _reset_lanes(client)
+        _reset_states(client)
+        _reset_labels(client)
         for path in ("/api/pipelines", "/api/actions"):
             for graph in client.get(path).json():
                 assert client.delete(f"{path}/{graph['id']}").status_code == 204

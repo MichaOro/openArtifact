@@ -7,9 +7,7 @@ import { listGraphs } from "../editor/api.js";
 import { listStages, startRun, stopRun } from "./api.js";
 import { t } from "../i18n.js";
 import { currentStop, subscribeStop } from "../components/stop-state.js";
-
-/** The name of each level a run is started from, as the aria label of its field says it. */
-const LEVEL_LABEL = { pipeline: () => t("common.pipeline"), stage: () => t("nav.stage.label"), action: () => t("nav.action.label") };
+import { StartTargetRail } from "../components/start-target-rail.js";
 
 const STATUS_TEXT = { running: "running", stopped: "stopped", done: "done", failed: "failed" };
 
@@ -29,24 +27,30 @@ export class ProcessingPanel {
     this.runs = new Map();
     this.draft = new Map(); // task id -> {pipeline, stage, action} to start with
     this.touched = new Set(); // tasks whose fields show the user's choice instead of where the run is
-    this.pipelines = [];
-    this.chains = new Map(); // pipeline id -> stages with their actions
     this.taskId = null;
 
-    this.fields = Object.fromEntries(
-      ["pipeline", "stage", "action"].map((key) => [key, rail.querySelector(`[data-card-field="${key}"]`)]),
-    );
-    this.values = Object.fromEntries(
-      ["pipeline", "stage", "action"].map((key) => [key, rail.querySelector(`[data-${key}-value]`)]),
-    );
+    // the three entries are the shared start target (components/start-target-rail.js): the cascade, the lists and the names are its; what a
+    // choice means here (the draft a run is started with) is this panel's
+    this.target = new StartTargetRail({
+      rail,
+      picker,
+      loadPipelines: () => listGraphs("pipeline"),
+      loadChain: (pipelineId) => listStages(pipelineId),
+      autofill: true, // a card is started where it stands, or at the first stage and action of its pipeline
+      empty: null,
+      isLocked: () => this.isLocked(this.taskId),
+      onChange: (value, _key, owner) => {
+        this.draft.set(owner, value);
+        this.touched.add(owner);
+        if (this.taskId === owner) this.render();
+      },
+      onError: () => this.onError(t("tasks.processing.pipelines_could_not_be_loaded")),
+    });
     this.button = button;
     this.buttonLabel = button.querySelector("[data-run-label]");
     this.buttonIcon = this.button.querySelector(".icon");
     this.lockedFields = rail.querySelectorAll('[data-card-field="lane"], [data-card-field="parent"], [data-card-field="pipeline"], [data-card-field="stage"], [data-card-field="action"]');
 
-    for (const key of ["pipeline", "stage", "action"]) {
-      this.fields[key].addEventListener("click", (event) => this.#pick(key, event.currentTarget));
-    }
     this.button.addEventListener("click", () => this.#toggle());
     // the emergency stop (ADR-076) is the page's shared state (banner and Executions switch read it too): Start is greyed while it is on
     subscribeStop(() => this.render());
@@ -87,29 +91,11 @@ export class ProcessingPanel {
   /** Show the fields for this artifact (null: none is open). */
   async show(taskId) {
     this.taskId = taskId;
+    this.target.owner = taskId;
     if (!taskId) return;
-    if (!this.pipelines.length) await this.#loadPipelines();
+    await this.target.load();
     await this.#ensureDraft(taskId);
     if (this.taskId === taskId) this.render();
-  }
-
-  async #loadPipelines() {
-    try {
-      this.pipelines = await listGraphs("pipeline");
-    } catch {
-      this.onError(t("tasks.processing.pipelines_could_not_be_loaded"));
-    }
-  }
-
-  async #chain(pipelineId) {
-    if (!this.chains.has(pipelineId)) {
-      try {
-        this.chains.set(pipelineId, await listStages(pipelineId));
-      } catch {
-        return [];
-      }
-    }
-    return this.chains.get(pipelineId);
   }
 
   /** What would be started: where the artifact is, or else the first stage of its pipeline. */
@@ -120,37 +106,18 @@ export class ProcessingPanel {
       const resume = run.status === "stopped" || run.status === "failed";
       draft = { pipeline: run.root_pipeline_id, stage: resume ? run.resume_stage_id : null, action: resume ? run.resume_action_id : null };
     }
-    draft ??= { pipeline: this.pipelines.length === 1 ? this.pipelines[0].id : null, stage: null, action: null };
-    if (draft.pipeline && !this.pipelines.some((p) => p.id === draft.pipeline)) draft = { pipeline: null, stage: null, action: null };
-    if (draft.pipeline) {
-      const chain = await this.#chain(draft.pipeline);
-      const stage = chain.find((s) => s.id === draft.stage) ?? chain[0];
-      const action = stage?.actions.find((a) => a.id === draft.action)?.id ?? stage?.first_action_id ?? null;
-      draft = { ...draft, stage: stage?.id ?? null, action };
-    }
-    this.draft.set(taskId, draft);
+    const only = this.target.pipelines.length === 1 ? this.target.pipelines[0].id : null;
+    this.draft.set(taskId, await this.target.settled(draft ?? { pipeline: only, stage: null, action: null }));
   }
 
   render() {
     const run = this.runs.get(this.taskId);
     const locked = run?.status === "running";
     const draft = this.draft.get(this.taskId) ?? {};
-    const chain = this.chains.get(draft.pipeline) ?? [];
-    const stage = chain.find((s) => s.id === draft.stage);
     // while a run exists the fields show where it is (following the flow into called pipelines), until the
     // user picks something to start with
     const following = run && !this.touched.has(this.taskId);
-    const text = following
-      ? { pipeline: run.pipeline_name, stage: run.stage_name ?? "–", action: run.action_name ?? "–" }
-      : {
-          pipeline: this.pipelines.find((p) => p.id === draft.pipeline)?.name ?? "–",
-          stage: stage?.name ?? "–",
-          action: stage?.actions.find((a) => a.id === draft.action)?.name ?? "–",
-        };
-    for (const key of Object.keys(text)) {
-      this.values[key].textContent = text[key];
-      this.fields[key].setAttribute("aria-label", `${LEVEL_LABEL[key]()}: ${text[key]}`);
-    }
+    this.target.display(draft, following ? { pipeline: run.pipeline_name, stage: run.stage_name ?? "–", action: run.action_name ?? "–" } : null);
     this.lockedFields.forEach((el) => {
       el.dataset.locked = String(locked);
       el.setAttribute("aria-disabled", String(locked));
@@ -166,36 +133,6 @@ export class ProcessingPanel {
     this.buttonIcon = this.button.querySelector(".icon");
   }
 
-  async #pick(key, trigger) {
-    if (this.isLocked(this.taskId)) return;
-    const taskId = this.taskId;
-    const draft = { ...(this.draft.get(taskId) ?? {}) };
-    let items = [];
-    if (key === "pipeline") {
-      items = this.pipelines.map((p) => ({ value: p.id, label: p.name, selected: p.id === draft.pipeline }));
-    } else if (draft.pipeline) {
-      const chain = await this.#chain(draft.pipeline);
-      if (key === "stage") items = chain.map((s) => ({ value: s.id, label: s.name, selected: s.id === draft.stage }));
-      else items = (chain.find((s) => s.id === draft.stage)?.actions ?? []).map((a) => ({ value: a.id, label: a.name, selected: a.id === draft.action }));
-    }
-    if (!items.length) return;
-    this.picker.toggle({
-      trigger,
-      items,
-      caption: key[0].toUpperCase() + key.slice(1),
-      placement: "left",
-      onSelect: async (value) => {
-        const next = { ...draft, [key]: value };
-        if (key === "pipeline") Object.assign(next, { stage: null, action: null });
-        if (key === "stage") next.action = null;
-        this.draft.set(taskId, next);
-        this.touched.add(taskId);
-        await this.#ensureDraft(taskId);
-        if (this.taskId === taskId) this.render();
-      },
-    });
-  }
-
   async #toggle() {
     const taskId = this.taskId;
     if (!taskId) return;
@@ -208,6 +145,7 @@ export class ProcessingPanel {
       }
     } catch (error) {
       if (error.code === "stopped") return this.onError(t("stop.start_refused"));
+      if (error.code === "parallel_limit") return this.onError(error.message); // the server's words: the limit, how many run (ADR-100)
       this.onError(error.status === 409 ? t("tasks.processing.artifact_already_being_processed") : error.message || t("tasks.processing.did_not_work"));
     }
   }

@@ -15,7 +15,7 @@ import { MarkdownBar } from "../components/markdown-bar.js";
 import { fitColumn, fitSelect, refitWhenFontsLoad } from "../components/select-fit.js";
 import { Modal } from "../components/modal.js";
 import { OptionsPanel } from "../components/options-panel.js";
-import { SettingsGroup, numberSetting } from "../components/settings-group.js";
+import { SettingsGroup, choiceSetting, numberSetting } from "../components/settings-group.js";
 import { Sortable } from "../components/sortable.js";
 import { SchemaFields } from "../components/schema-fields.js";
 import { Switch } from "../components/switch.js";
@@ -26,6 +26,7 @@ import { agentUses, discardDraft, getVersion, removeAgentReference, getAgent, li
 import { ARTIFACT_PARTS, agentChips, fieldLabel, optionsOf, partOf, partText, providerInEffect, sampleHint, sourceOf, usableModels } from "./model.js";
 import { inputsView, limitsView, promptsView } from "./version-view.js";
 import { attachCopy } from "../components/copy-button.js";
+import { publishedBy } from "../components/origin.js";
 import { chip, el, previewView, problemList } from "./view.js";
 import { t, tn } from "../i18n.js";
 
@@ -46,7 +47,6 @@ const answerFormat = new SchemaFields({ label: t("agent_editor.answer_format"), 
 $("[data-answer-format]").append(answerFormat.element);
 
 const NUMBERS = ["temperature", "max_tokens", "request_timeout_seconds", "total_timeout_seconds", "retries", "max_iterations", "token_budget", "tool_result_chars"];
-const ORIGINS = { user: t("agents.editor_page.browser"), api: t("agents.editor_page.through_api") };
 
 let agent = null;
 let providers = [];
@@ -135,6 +135,15 @@ const limitsGroup = new SettingsGroup(
     numberSetting("max_iterations", t("agents.editor_page.max_iterations"), { min: 1, max: 500, hint: t("agents.editor_page.1_50_how_many_requests"), fallback: 100, unit: t("agents.editor_page.only_with_tools") }),
     numberSetting("token_budget", t("agents.editor_page.token_budget"), { min: 1000, max: 10000000, hint: t("agents.editor_page.token_budget_hint"), fallback: t("agents.editor_page.no_budget") }),
     numberSetting("tool_result_chars", t("agents.editor_page.tool_result_limit"), { min: 500, max: 100000, hint: t("agents.editor_page.tool_result_limit_hint"), fallback: 12000, unit: t("agents.editor_page.only_with_tools") }),
+    choiceSetting(
+      "on_limit",
+      t("agents.editor_page.on_limit"),
+      [
+        ["wrap_up", t("agents.editor_page.on_limit_wrap_up")],
+        ["fail", t("agents.editor_page.on_limit_fail")],
+      ],
+      { hint: t("agents.editor_page.on_limit_hint"), fallback: t("agents.editor_page.on_limit_default"), unset: t("agents.editor_page.on_limit_use_default") },
+    ),
     numberSetting("retries", t("agents.editor_page.retries"), { min: 0, max: 4, hint: t("agents.editor_page.0_4_request_tried_again"), fallback: 3 }),
     numberSetting("request_timeout_seconds", t("agents.editor_page.request_timeout"), { min: 1, max: 300, hint: t("agents.editor_page.seconds_1_300_one_attempt"), fallback: 60, unit: " s" }),
   ],
@@ -439,8 +448,7 @@ function renderVersions() {
       const head = el("div", "ag-version__head");
       head.append(el("strong", "", t("agents.editor_page.version_number", { number: version.number })));
       if (version.current) head.append(chip(t("agents.editor_page.use"), "ok"));
-      const origin = version.source_number != null ? t("agents.editor_page.rollback_version_source_number", { source_number: version.source_number }) : t("agents.editor_page.published_word");
-      row.append(head, el("span", "ag-row__meta", `${formatTime(version.published_at)} · ${origin} ${ORIGINS[version.published_via] ?? version.published_via}`));
+      row.append(head, el("span", "ag-row__meta", `${formatTime(version.published_at)} · ${publishedBy(version)}`));
       const buttons = el("div", "ag-version__buttons");
       if (!version.current) {
         // the version in use is what the editor's tabs show already: only an earlier one needs "Show"
@@ -483,8 +491,7 @@ async function openVersion(version) {
   const full = await getVersion(agent.id, version.number);
   shownVersion = version;
   versionRoot.querySelector(".modal__title").textContent = t("agents.editor_page.version_number", { number: version.number });
-  const origin = version.source_number != null ? t("agents.editor_page.rollback_version_source_number_2", { source_number: version.source_number }) : t("agents.editor_page.published_word");
-  versionRoot.querySelector("[data-version-facts]").textContent = (version.current ? t("agents.editor_page.use_2") : "") + t("agents.editor_page.version_facts", { origin, via: ORIGINS[version.published_via] ?? version.published_via, time: formatTime(version.published_at) });
+  versionRoot.querySelector("[data-version-facts]").textContent = (version.current ? t("agents.editor_page.use_2") : "") + t("agents.editor_page.version_facts", { published: publishedBy(version), time: formatTime(version.published_at) });
   const panels = { prompts: promptsView(full.config), inputs: inputsView(full.config), limits: limitsView(full.config, providers) };
   for (const [name, view] of Object.entries(panels)) {
     versionRoot.querySelector(`[data-version-panel="${name}"]`).replaceChildren(...(view ? [view] : []));

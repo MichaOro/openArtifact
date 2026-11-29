@@ -23,6 +23,7 @@ export function formOf(node) {
     output: mock.output ?? "",
     data: Object.keys(mock.data ?? {}).length ? JSON.stringify(mock.data, null, 2) : "",
     reason: mock.reason ?? "",
+    error_kind: mock.error_kind ?? "",
   };
 }
 
@@ -44,16 +45,17 @@ export function parseData(text) {
 export function payloadOf(form) {
   const data = parseData(form.data);
   if (data.error) return { error: data.error };
-  return { mock: { enabled: form.enabled, outcome: form.outcome, output: form.output, data: data.value, reason: form.reason } };
+  const kind = form.outcome === "fail" && form.error_kind ? { error_kind: form.error_kind } : {}; // the keyword of the failure (ADR-112), only for a failure
+  return { mock: { enabled: form.enabled, outcome: form.outcome, output: form.output, data: data.value, reason: form.reason, ...kind } };
 }
 
 /** A result of the last run (the server's `last-result`) as a mock: switched on, so the dry run uses it. */
 export function mockOfResult(found) {
-  return { enabled: true, outcome: found.outcome, output: found.output, data: found.data ?? {}, reason: found.reason ?? "" };
+  return { enabled: true, outcome: found.outcome, output: found.output, data: found.data ?? {}, reason: found.reason ?? "", error_kind: found.error_kind ?? "" };
 }
 
 /** A stored step (history, flow) as a mock: the same shape; the marks of a dry run are not part of it. */
 export function mockOfStep(step) {
   const data = Object.fromEntries(Object.entries(step.data ?? {}).filter(([key]) => key !== "mock" && key !== "dry_run"));
-  return { enabled: true, outcome: step.outcome === "fail" ? "fail" : "pass", output: step.output ?? "", data, reason: step.reason ?? "" };
+  return { enabled: true, outcome: step.outcome === "fail" ? "fail" : "pass", output: step.output ?? "", data, reason: step.reason ?? "", error_kind: step.error_kind ?? "" };
 }

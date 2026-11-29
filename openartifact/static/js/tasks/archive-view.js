@@ -55,13 +55,30 @@ export class ArchiveView {
         ],
       },
     });
+    const fit = () => window.requestAnimationFrame(() => this.#fit());
+    window.addEventListener("resize", fit);
+    window.addEventListener("scroll", fit, { passive: true });
+    new MutationObserver(fit).observe(this.page.panel, { childList: true, attributes: true, attributeFilter: ["data-empty"] });
   }
 
   /** Show or hide the view; showing reads the archive again. */
   async show(on) {
     this.visible = on;
     this.root.hidden = !on;
-    if (on) await this.load();
+    if (on) {
+      this.#fit();
+      await this.load();
+    }
+  }
+
+  /** The preview panel may be as tall as the window leaves it: from where it sits (or sticks) to the bottom edge, so its text takes the rest
+   * and scrolls inside (the panel is sticky: its top is the margin once the page has scrolled). Read again on resize, scroll and selection. */
+  #fit() {
+    const panel = this.page.panel;
+    if (!this.visible || panel.hidden) return;
+    const margin = 16;
+    const top = Math.max(panel.getBoundingClientRect().top, margin);
+    panel.style.setProperty("--mg-panel-max", `${Math.max(window.innerHeight - top - margin, 200)}px`);
   }
 
   async load() {
@@ -123,8 +140,8 @@ export class ArchiveView {
         });
         const actions = make("div", "action-row");
         actions.append(remove);
-        const section = make("section", "mg-section");
-        section.append(make("h3", "", t("archive.text")), new ClampedText({ text, label: t("archive.text"), empty: t("archive.no_text"), markdown: true, onMore: () => this.onOpen(full) }).element);
+        const section = make("section", "mg-section mg-section--fill");
+        section.append(make("h3", "", t("archive.text")), new ClampedText({ text, label: t("archive.text"), empty: t("archive.no_text"), markdown: true, fill: true, onMore: () => this.onOpen(full) }).element);
         body.replaceChildren(section, list, actions);
       })
       .catch(() => this.#failed(body));

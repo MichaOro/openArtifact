@@ -66,9 +66,19 @@ class _Gateway:
     async def comments(self, ref: str, newest: int | None = None) -> list[CommentRead]:
         return []
 
-    async def add(self, ref: str, body: str, author: Author) -> CommentRead:
+    async def add(
+        self,
+        ref: str,
+        body: str,
+        author: Author,
+        kind: str = "comment",
+        resume: dict[str, Any] | None = None,
+    ) -> CommentRead:
         self.added.append((ref, body, author))
         return _comment(1, body)
+
+    async def resume_of(self, ref: str, comment_id: str) -> dict[str, Any] | None:
+        raise AssertionError("adding a comment never reads a resume")
 
 
 async def test_the_text_of_add_comment_may_hold_references_and_is_written_to_the_runs_artifact() -> (
@@ -128,7 +138,7 @@ def test_get_comments_gives_a_transcript_and_a_list_within_the_limits(client: Te
     step = _flow(client, task, operation="Get comments", limit=2, max_chars=40, max_total=1000)
     assert [c["body"][:6] for c in step["data"]["comments"]] == ["second", "third"]
     assert step["data"]["comments"][0]["body"].endswith("…[cut]")
-    assert set(step["data"]["comments"][0]) == {"author", "kind", "body", "at"}
+    assert set(step["data"]["comments"][0]) == {"author", "kind", "type", "body", "at"}
     assert step["data"]["comments"][1]["author"] == "You"
     assert "first" not in step["output"] and "third" in step["output"]
     assert len(step["output"].encode()) < NODE_OUTPUT_LIMIT_BYTES
@@ -152,13 +162,18 @@ def test_a_secret_reference_in_the_text_is_refused_when_the_node_is_saved(
     assert "secret" in refused.text.lower()
 
 
-def test_the_node_is_described_for_the_editor_without_a_target_artifact_setting(
+def test_the_node_is_described_for_the_editor_and_only_update_and_archive_name_another_card(
     client: TestClient,
 ) -> None:
+    # Owner's decision on card #183 (ADR-111): Update and Archive may reach another card; comments stay those of the run's own card
+    # (before ADR-111 the node had no target setting at all).
     described = {t["kind"]: t for t in client.get("/api/node-types").json()}["artifact"]
     assert described["label"] == "Artifact"
-    keys = [s["key"] for s in described["settings"]]
-    assert keys[:2] == ["operation", "limit"] and not {"artifact", "task", "task_id"} & set(keys)
+    settings = {s["key"]: s for s in described["settings"]}
+    assert list(settings)[:2] == ["resource", "operation"]
+    assert not {"artifact", "task", "task_id"} & set(settings)
+    assert settings["target"]["shown_when"]["values"] == ["Update artifact", "Archive artifact"]
+    assert settings["limit"]["shown_when"]["values"] == ["Get comments"]
 
 
 def test_a_later_node_reads_the_output_and_the_data_of_an_artifact_node_in_a_real_run(

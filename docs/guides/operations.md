@@ -49,6 +49,24 @@ Setting `OPENARTIFACT_BIND=0.0.0.0` is the alternative; it requires a token and,
 network, TLS ([Reverse proxy](reverse-proxy.md)). Docker's published ports bypass host firewalls that
 filter in the `INPUT` chain; do not rely on such a firewall to protect a `0.0.0.0` binding.
 
+Inside the container the application listens on `0.0.0.0` (the image sets `OPENARTIFACT_HOST` itself, or the published port would not
+arrive); what reaches the outside is decided by `OPENARTIFACT_BIND`. A **native start** (`openartifact`) listens on `127.0.0.1` by default;
+if it must be reachable from the network, set `OPENARTIFACT_HOST` explicitly, set a token first and put a proxy with TLS in front.
+
+## Start messages
+
+The `openartifact` command checks two things before it starts the server and says what is wrong in a sentence, with exit code 2
+([ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md)):
+
+- **The port is taken:** *Port 2909 is already in use on 127.0.0.1. Another program (maybe another OpenArtifact) uses it. Stop it or set
+  `OPENARTIFACT_PORT` to a free port.*
+- **The database is not at the revision of the code:** *The database is not up to date (revision X, expected Y). Run: `alembic upgrade head`*, or,
+  when the file is newer than the code, *The database comes from a newer version of OpenArtifact …*
+
+A data directory without a database file is a new installation and passes. The Docker image migrates before it starts, so the check
+always passes there. The lock of the data directory ([One process, one volume](#one-process-one-volume)) is taken by the application itself
+after these checks; a second process for the same directory usually stops at the port first.
+
 ## Token rotation and key rotation
 
 The token and the secret key are different secrets with different consequences. See
@@ -107,6 +125,14 @@ The pages (HTML) are sent with `Cache-Control: no-cache` and the static files re
 After the update check `oa ps` (healthy), `curl http://localhost:2909/health` (the answer carries the
 version) and the start of the log (below).
 
+## After a restart: executions the system ended
+
+A restart (an update, a crash, a killed container) ends every run that was still running as *stopped* with the note *Interrupted by restart*
+([execution history](execution-history.md#executions-the-system-ended)). Nobody stopped them, so the web interface tells you: the next page you open shows an
+overlay with the executions that were interrupted, and you accept them (*Acknowledge*) or run them again (*Rerun*, with the published version). The same list is
+`GET /api/v1/executions?end_cause=any&acknowledged=false` and the MCP tool `list_uncontrolled_executions`; `POST /api/v1/executions/acknowledge` marks them as seen.
+Executions that earlier restarts interrupted (before the overlay existed) are marked as seen by the migration, so they do not come up.
+
 ## Stopping all execution (STOP)
 
 When a run, an agent or a script goes wrong, the **emergency stop** ([execution history](execution-history.md#the-emergency-stop)) aborts every
@@ -115,6 +141,10 @@ it. It is a personal setting (*Settings > Personal > Show the emergency stop*, o
 `PUT /api/v1/settings/stop` (`{"active": true}`) or through MCP; whoever holds a token can switch it, like any other write. Switching it **on**
 needs the setting, switching it **off** never does. To stop in the middle of the night from outside: `curl -X PUT -H "Authorization: Bearer
 $TOKEN" -H "Content-Type: application/json" -d '{"active": true}' http://127.0.0.1:2909/api/v1/settings/stop`.
+
+## Limiting parallel executions
+
+Executions run side by side. Two limits apply: the operator's `OPENARTIFACT_MAX_CONCURRENT_RUNS` (default 8; a start above it answers `429`), and the **personal limit** (*Settings > Personal > General > Limit parallel executions*, off by default, 1 to 999; `PUT /api/v1/settings/personal` with `max_parallel_executions`, `null` switches it off). While as many executions run as the personal limit says, every start (browser, API, MCP, rerun) is refused with `409` and the code `parallel_limit` until one has finished; dry runs count, a pipeline that calls other pipelines is one execution, nothing is queued ([ADR-100](../architecture/adr/100-limit-of-parallel-executions.md)). The limit is for the whole instance and is read again when the container starts.
 
 ## Health, logs and log levels
 

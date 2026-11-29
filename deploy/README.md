@@ -31,7 +31,7 @@ ADR-016, ADR-017, [SECURITY.md](../SECURITY.md) and the [guide](../docs/guides/i
 ## Published address
 
 The container is published on `127.0.0.1:2909` (`OPENARTIFACT_BIND`, `OPENARTIFACT_PUBLISHED_PORT`). `OPENARTIFACT_PORT` is the
-port inside the container; the mapping and the health check follow it. `0.0.0.0` opens the network: set a token and put a TLS
+port inside the container (inside it the application listens on `0.0.0.0`, which the image sets itself, so the published port arrives); the mapping and the health check follow it. `0.0.0.0` opens the network: set a token and put a TLS
 proxy in front ([reverse proxy guide](../docs/guides/reverse-proxy.md)).
 
 ## Compose variables

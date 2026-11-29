@@ -141,6 +141,15 @@ test("a guard's versions: the words that differ from a graph's, null for the res
   ]);
 });
 
+test("a guard fires every time unless it was set to fire only the first time, and the editor saves what is set", () => {
+  assert.equal(G.blank("x").fire, "every");
+  assert.equal(G.body({ ...G.blank("x") }).fire, "every");
+  assert.equal(G.body({ ...G.blank("x"), fire: "once" }).fire, "once");
+  const old = G.blank("x");
+  delete old.fire; // a state made before the setting existed
+  assert.equal(G.body(old).fire, "every");
+});
+
 test("an attachment to a guard nobody published is inactive; one without the field is not", () => {
   assert.equal(G.isInactive({ guard_published: false }), true);
   assert.equal(G.isInactive({ guard_published: true }), false);

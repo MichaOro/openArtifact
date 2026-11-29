@@ -24,11 +24,11 @@ that a third party can describe a window without writing layout code.
 - **A form is a YAML manifest** in `ui/forms/<name>.yaml`, validated by pydantic models like the node manifests
   (`schema: 1`, unknown keys refused, a bad file stops the start naming the file). It declares **sections** (key, title,
   `column`: `1`, `2`, `auto` or `full`, an optional `weight`) with **fields** (key as a dotted path into the values, a
-  **widget**, label, help, placeholder, options, default, `required`, `min`/`max`/`step`, `advanced`, `visible_when`,
+  **widget**, label, help, placeholder, options, default, `required`, `min`/`max`/`step`, `advanced`, `visible_when`, `enabled_when` (greyed, with `disabled_help` as the reason: ADR-095 add.1),
   free `config`). `columns: 2` and `width: <rem>` say how many columns a wide window has and how wide the form is. No code
   in a manifest.
 - **A widget is chosen by name** from a registry in the browser (`form-widgets.js`): the built-in `text`, `number`,
-  `textarea`, `select`, `choice` (one of a few as chips), `chips` (several, ticked), `switch`, `readonly`; the
+  `textarea`, `select`, `choice` (one of a few as chips), `chips` (several, ticked), `switch`, `readonly`, and later `markdown-view`, `markdown-editor` (ADR-103); the
   application registers more for what needs code (the guard form: `rule-tree`, `escalation-steps`, `action-picker`, in
   `guards/widgets.js`). A third party registers one with `registerWidget(name, factory)` and `register_widget(name)` on the
   server so a manifest may name it; a test checks that every widget a shipped manifest names exists in the browser.

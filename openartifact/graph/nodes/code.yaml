@@ -3,6 +3,7 @@ kind: code
 label: Execute Command
 behaviour: flow
 produces_result: true
+config_texts: true
 timed: true
 variables:
   setting: sets_variables

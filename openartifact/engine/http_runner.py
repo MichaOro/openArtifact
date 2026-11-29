@@ -26,6 +26,7 @@ import httpx
 
 from openartifact.credentials.refs import SecretReferenceError, check_url_references
 from openartifact.engine.context import ContextError, RunView, check_url_placement
+from openartifact.engine.error_kinds import kind_for_http_status
 from openartifact.engine.results import NodeResult, failed
 from openartifact.graph.node_types import SettingError, parse_status_spec
 
@@ -161,7 +162,7 @@ async def run_http(
     view = view or RunView()
     url = str(config.get("url") or "").strip()
     if not url:
-        return failed("The URL is empty")
+        return failed("The URL is empty", kind="invalid_input")
     started = time.monotonic()
     timeout = int(config.get("timeout_seconds") or 30)
     try:
@@ -183,7 +184,8 @@ async def run_http(
         return failed(
             str(error)
             if isinstance(error, SettingError | SecretReferenceError | ContextError)
-            else _clean(error)
+            else _clean(error),
+            kind="invalid_input",
         )
     try:
         async with asyncio.timeout(timeout):
@@ -193,9 +195,11 @@ async def run_http(
                 timeout, response_limit_bytes, started,
             )  # fmt: skip
     except AddressRefusedError as error:
-        return failed(str(error), duration=time.monotonic() - started)
+        return failed(str(error), kind="refused", duration=time.monotonic() - started)
     except TimeoutError:
-        return failed(f"Timeout after {timeout} s", duration=time.monotonic() - started)
+        return failed(
+            f"Timeout after {timeout} s", kind="timeout", duration=time.monotonic() - started
+        )
 
 
 def _clean(error: ValueError) -> str:
@@ -316,10 +320,11 @@ async def _send(
             addresses, timeout, limit,
         )  # fmt: skip
     except ConnectFailedError as error:
-        return failed(str(error), duration=time.monotonic() - started)
+        return failed(str(error), kind="unavailable", duration=time.monotonic() - started)
     except httpx.HTTPError as error:
         return failed(
             f"The request failed ({type(error).__name__})",
+            kind="unavailable",
             duration=time.monotonic() - started,
         )
     ok = _status_ok(got.status, accepted)
@@ -327,6 +332,7 @@ async def _send(
         "pass" if ok else "fail",
         output=f"{got.text}\n{TRUNCATED_MARK}" if got.truncated else got.text,
         reason=None if ok else f"HTTP {got.status} is not an accepted status ({accepted})",
+        error_kind="" if ok else kind_for_http_status(got.status),
         data={
             "status": got.status,
             "content_type": got.headers.get("content-type"),

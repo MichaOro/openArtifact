@@ -8,13 +8,25 @@ import { ActionDialog } from "../components/action-dialog.js";
 import { RuleEditor } from "../components/rule-editor.js";
 import { RuleList } from "../components/rule-list.js";
 import { InlineName } from "../components/inline-name.js";
+import { Tabs } from "../components/tabs.js";
 import { icon } from "../components/icons.js";
+import { addBackButton } from "../components/header-tools.js";
 import * as listModel from "../components/rule-list-model.js";
 import * as model from "../components/rule-model.js";
 import { request } from "../http.js";
-import { buildSchema } from "./card-rules-schema.js";
-import { marksOfRule } from "./card-marks.js";
+import { buildSchema, problemOf, setChoices } from "./card-rules-schema.js";
+import { hasBadColour, marksOfRule } from "./card-marks.js";
 import { sampleCard } from "./card-sample.js";
+import { StatesPane } from "./states-pane.js";
+import { LabelsPane } from "./labels-pane.js";
+import { SortPane } from "./sort-pane.js";
+import { SortEditor } from "./sort-editor.js";
+import { LaneSort } from "./lane-sort.js";
+import { listSort } from "./sort-api.js";
+import { listLabels } from "./label-api.js";
+import { ruleOptions as labelOptions } from "./label-model.js";
+import { listStates } from "./state-api.js";
+import { titleOf } from "./state-model.js";
 import { t, tn } from "../i18n.js";
 
 const PREVIEW_MS = 350;
@@ -44,6 +56,21 @@ export class CardRulesDialog extends ActionDialog {
     this.counts = new Map(); // a rule as JSON -> how many cards it touches (asked once)
     this.confirmed = false; // the rules that delete were confirmed with the number they delete
     this.#buildHeader();
+    // the board's settings have two areas, the rules and the state (ADR-097); the state is changed on the spot, so Save belongs to the rules only
+    this.states = null;
+    this.stateTab = this.root.querySelector("[data-cr-tab-states]");
+    this.tabStrip = this.root.querySelector("[data-cr-tabs]");
+    this.cancelText = this.cancelButton.textContent;
+    this.tabs = new Tabs(this.tabStrip, (name) => this.#area(name));
+    this.statesPane = new StatesPane(this.root.querySelector("[data-states]"), { onChanged: (states) => this.#statesChanged(states) });
+    // the third area, the labels (ADR-098), is changed on the spot like the state
+    this.labels = null;
+    this.labelsPane = new LabelsPane(this.root.querySelector("[data-labels]"), { onChanged: (labels) => this.#labelsChanged(labels) });
+    // the fourth area, the sorting of the lanes (ADR-107), is changed on the spot as well
+    // and so is the sorting of a single lane in a lane's settings: one editor (sort-editor.js), two places that draw it
+    this.sortEditor = new SortEditor();
+    this.sortPane = new SortPane(this.root.querySelector("[data-sorting]"), this.sortEditor);
+    this.laneSort = new LaneSort(this.root.querySelector("[data-lane-sorting]"), this.sortEditor);
     this.list = null;
     this.editor = null;
     this.root.querySelector("[data-done]").addEventListener("click", () => this.#showList());
@@ -72,8 +99,9 @@ export class CardRulesDialog extends ActionDialog {
   /**
    * @param {{kind: "lane", status: string, title: string, hue: string} | {kind: "board"}} scope
    * @param {{status: string, title: string}[]} lanes the board's lanes (the choices of the board's field "Lane")
+   * @param {{tab?: "rules"|"states"|"labels"|"sorting"}} [options] the area shown first (the mark of a sorted lane opens "sorting")
    */
-  async open(scope, lanes) {
+  async open(scope, lanes, { tab = "rules" } = {}) {
     this.scope = scope;
     this.confirmed = false;
     this.counts.clear();
@@ -86,14 +114,26 @@ export class CardRulesDialog extends ActionDialog {
     }
     this.intro.textContent = lane ? t("cards_rules.intro_lane") : t("cards_rules.intro_board");
     this.sweep.hidden = lane;
+    // a lane's settings have the rules and the order of that lane; the board's also the state and the labels
+    this.tabs.setVisible("states", !lane);
+    this.tabs.setVisible("labels", !lane);
+    this.root.querySelector("[data-sorting]").hidden = lane;
+    this.root.querySelector("[data-lane-sorting]").hidden = !lane;
+    this.laneSort.show(lane ? scope.title : null);
+    this.tabStrip.hidden = false;
+    this.tabs.select(tab, { notify: false });
+    this.#area(this.tabs.selected);
     this.setError("");
     this.warning.hidden = true;
     this.index = -1;
     this.#showList(false);
     this.modal.open();
     try {
-      const [server, stored] = await Promise.all([request(urls(scope).schema), request(urls(scope).rules)]);
-      this.schema = buildSchema(server, { lanes, scope: scope.kind });
+      const [server, stored, states, labels, sort] = await Promise.all([request(urls(scope).schema), request(urls(scope).rules), listStates(), listLabels(), listSort()]);
+      this.schema = buildSchema(server, { lanes, scope: scope.kind, states, labels });
+      this.#statesChanged(states, { fromServer: true });
+      this.#labelsChanged(labels, { fromServer: true });
+      this.sortEditor.load(sort);
       this.#mount();
       this.list.load(stored.rules);
       this.#changed();
@@ -101,6 +141,42 @@ export class CardRulesDialog extends ActionDialog {
     } catch {
       this.setError(t("cards_rules.could_not_load"));
     }
+  }
+
+  /** The rules were changed elsewhere (the `board.sort` event): an open dialog shows them, so both places that edit them stay the same. */
+  sortChanged(sort) {
+    if (this.modal.isOpen && this.sortEditor.sort) this.sortEditor.load(sort);
+  }
+
+  /** The area shown: "rules" (with Save) or "states", "labels" or "sorting" (changed on the spot: the button says Close and Save is gone). */
+  #area(name) {
+    const onTheSpot = name === "states" || name === "labels" || name === "sorting";
+    this.submitButton.hidden = onTheSpot;
+    this.cancelButton.textContent = onTheSpot ? t("common.close") : this.cancelText;
+  }
+
+  /** The labels changed (here, or in the answer of the first load): the choices of the rule builder follow. */
+  #labelsChanged(labels, { fromServer = false } = {}) {
+    this.labels = labels;
+    this.sortEditor.setDefinitions({ states: this.states, labels });
+    if (fromServer) this.labelsPane.load(labels);
+    const field = this.schema?.fields.find((f) => f.key === "label");
+    if (field) field.options = labelOptions(labels);
+    if (this.schema) setChoices(this.schema, { states: this.states, labels }); // the labels a lane rule puts on a card
+  }
+
+  /** The state's values or title changed (here, or in the answer of the first load): the tab and the choices of the rule builder follow. */
+  #statesChanged(states, { fromServer = false } = {}) {
+    this.states = states;
+    this.sortEditor.setDefinitions({ states, labels: this.labels });
+    this.stateTab.textContent = titleOf(states, t("nav.state.label"));
+    if (fromServer) this.statesPane.load(states);
+    const field = this.schema?.fields.find((f) => f.key === "state");
+    if (field) {
+      field.label = this.stateTab.textContent;
+      field.options = states.states.map((s) => ({ value: s.id, label: s.name }));
+    }
+    if (this.schema) setChoices(this.schema, { states, labels: this.labels }); // the state a lane rule gives a card
   }
 
   #mount() {
@@ -163,10 +239,12 @@ export class CardRulesDialog extends ActionDialog {
     this.titleParts = [sep, name];
     this.title.classList.add("rl-title");
     this.title.replaceChildren(this.lead);
-    this.back = Object.assign(document.createElement("button"), { type: "button", className: "button button--ghost button--sm rl-back", hidden: true });
-    this.back.setAttribute("aria-label", t("components.rule_list.back_to_rules"));
-    this.back.append(icon("chevron-left"), Object.assign(document.createElement("span"), { textContent: t("components.rule_list.rules") }));
-    header.insertBefore(this.back, header.querySelector("[data-modal-close]"));
+    this.back = addBackButton(this.root, {
+      label: t("components.rule_list.rules"),
+      ariaLabel: t("components.rule_list.back_to_rules"),
+      icon: icon("chevron-left"),
+      className: "rl-back",
+    });
     this.back.addEventListener("click", () => this.#showList());
   }
 
@@ -271,11 +349,15 @@ export class CardRulesDialog extends ActionDialog {
     const open = rules.some((r) => r.action === "delete" && r.enabled && !r.when.items.length);
     // "Only when…" chosen but no condition named yet: it would be saved as "always", which is not what was asked
     const unnamed = this.list.rules.some((r) => !r.removed && r.conditional && !r.when.items.length);
-    this.submitButton.disabled = !complete || open || unnamed;
+    // a colour of one's own that is no colour: the field says how it is written, Save waits for it
+    const badColour = rules.some((r) => r.enabled && hasBadColour(r));
+    // a rule that sets a state or puts labels on cards names ones that are there (the server refuses the others)
+    const problem = rules.map((r) => problemOf(this.schema, r)).find(Boolean) ?? null;
+    this.submitButton.disabled = !complete || open || unnamed || badColour || Boolean(problem);
     this.confirmed = false;
     this.warning.hidden = true;
     this.label.textContent = t("common.save");
-    this.setError(!complete ? t("cards_rules.complete_every_condition") : open ? t("cards_rules.delete_needs_condition") : unnamed ? t("cards_rules.only_when_needs_condition") : "");
+    this.setError(!complete ? t("cards_rules.complete_every_condition") : open ? t("cards_rules.delete_needs_condition") : unnamed ? t("cards_rules.only_when_needs_condition") : badColour ? t("cards_rules.hex_invalid") : (problem ?? ""));
   }
 
   async #save() {

@@ -18,11 +18,11 @@ import { checkGraph, publishGraph, republishGraph, versionsOf } from "./api.js";
 import { findingsConfirm } from "./findings.js";
 import { canPublish, publicationOf } from "./versions-model.js";
 import { formatDateTime as when } from "../tasks/history-format.js";
+import { publishedBy } from "../components/origin.js";
 import { t } from "../i18n.js";
 
 export { publicationOf };
 
-const ORIGINS = { user: t("agents.editor_page.browser"), api: t("agents.editor_page.through_api") };
 
 /** The words of that state ("Draft", "v3 published", "Draft has changes"). */
 export function publicationText({ state, number }) {
@@ -136,8 +136,7 @@ function row(version, graph, hooks) {
   head.append(make("strong", "", t("agents.editor_page.version_number", { number: version.number })));
   if (version.current) head.append(chip(t("agents.editor_page.use"), { tone: "use" }));
   if (hooks.shown === version.number) head.append(chip(hooks.tr("shown")));
-  const origin = version.source_number != null ? t("agents.editor_page.rollback_version_source_number", { source_number: version.source_number }) : t("agents.editor_page.published_word");
-  const meta = make("span", "mg-version__meta", `${when(version.published_at)} · ${origin} ${ORIGINS[version.published_via] ?? version.published_via}`);
+  const meta = make("span", "mg-version__meta", `${when(version.published_at)} · ${publishedBy(version)}`);
   const buttons = make("div", "mg-version__buttons");
   const show = make("button", "button button--ghost button--sm", t("agents.editor_page.show"));
   show.type = "button";

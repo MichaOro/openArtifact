@@ -19,7 +19,7 @@ from openartifact.api.contract import (
     GATED,
     errors,
 )
-from openartifact.api.deps import ServiceDep
+from openartifact.api.deps import IdempotencyKey, ServiceDep, api_key
 from openartifact.api.schemas import DeletedCount
 from openartifact.comments.service import author_of
 from openartifact.engine.flow_schemas import ExecutionFlow
@@ -42,7 +42,8 @@ LIST_DESCRIPTION = (
     "The tasks, each with its ``marks`` (card rules, ADR-071). ``archived``: ``exclude`` (default: the board), ``only`` (the archive) or "
     "``include`` (both). Board order; with ``sort`` ``archived_at`` (the default of ``archived=only``, newest first) or ``title`` and "
     "``order`` ``asc`` / ``desc``. ``limit`` (1 to 500) and ``offset`` page the answer; the header ``X-Total-Count`` has the number of cards "
-    "before paging. One card by id or number is always readable, archived or not."
+    "before paging. ``parent`` keeps the direct children of a card; ``label`` (a name or an id, repeatable) the cards that carry every one "
+    "of the labels (422 for one that is not defined, ADR-098). One card by id or number is always readable, archived or not."
 )
 
 
@@ -61,9 +62,28 @@ async def list_tasks(
     order: Annotated[Literal["asc", "desc"] | None, Query()] = None,
     limit: Annotated[int | None, Query(ge=1, le=500)] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
+    parent: Annotated[
+        str | None, Query(description="Only the direct children of this card (an id or a number).")
+    ] = None,
+    label: Annotated[
+        list[str] | None,
+        Query(
+            description="Only the cards that carry this label (a name or an id); repeat it to ask for cards that carry all of them."
+        ),
+    ] = None,
+    open_questions: Annotated[
+        bool,
+        Query(
+            description="Only the cards that have a question to the user without an answer (ADR-103)."
+        ),
+    ] = False,
 ) -> list[TaskRead]:
-    response.headers["X-Total-Count"] = str(await service.count_cards(archived))
-    return await service.list_all(archived, sort, order, limit, offset)
+    response.headers["X-Total-Count"] = str(
+        await service.count_cards(archived, parent, label, open_questions)
+    )
+    return await service.list_all(
+        archived, sort, order, limit, offset, parent, label, open_questions
+    )
 
 
 @router.post(
@@ -105,7 +125,9 @@ async def get_task(task_id: str, service: ServiceDep) -> TaskRead:
     summary="Create a task",
     responses=errors(409, 422, write=True, body=True),
 )
-async def create_task(payload: TaskCreate, service: ServiceDep) -> TaskRead:
+async def create_task(
+    payload: TaskCreate, service: ServiceDep, idempotency_key: IdempotencyKey = None
+) -> TaskRead:
     """Create a task in the given lane.
 
     ``title`` is required (1-255 chars after trimming), ``body`` is optional, ``status`` is a lane
@@ -114,8 +136,16 @@ async def create_task(payload: TaskCreate, service: ServiceDep) -> TaskRead:
     ``stage_id`` and ``action_id``, default the first ones) says where it starts; ``fields``
     gives it values of the artifact fields (checked now: 422 with one ``Field NAME: ...`` sentence per
     problem; the fields' defaults fill the rest). Publishes ``task.created``.
+
+    The header ``Idempotency-Key`` (1-160 characters) makes a repeated request harmless (ADR-111): the same key with the same body
+    answers with the artifact made the first time and makes none; with another body it is 422. A key is kept for 24 hours.
     """
-    return await service.create(payload, created_by=CreatedBy.USER, actor=author_of("user"))
+    return await service.create(
+        payload,
+        created_by=CreatedBy.USER,
+        actor=author_of("user"),
+        key=api_key("user", idempotency_key),
+    )
 
 
 @router.patch(
@@ -133,6 +163,10 @@ async def update_task(task_id: str, payload: TaskUpdate, service: ServiceDep) ->
     as the field's default). Lane, order, parent, pipeline and fields are locked (409) while
     the artifact is processed. Publishes ``task.moved`` when only lane/order changed, ``task.updated`` for any
     other change (and ``board.resync`` if neighbours had to be renumbered).
+
+    ``labels_add`` and ``labels_remove`` put labels on and take them off (not together with ``labels``, the whole set; a label in both is
+    422); ``archive: true`` archives the card after the other changes. Everything sent is checked first and done together, or not at all
+    (ADR-111).
     """
     return await service.update(task_id, payload, actor=author_of("user"))
 

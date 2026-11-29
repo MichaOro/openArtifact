@@ -29,6 +29,7 @@ from typing import Any, Protocol
 from openartifact.comments.schemas import CommentRead
 from openartifact.engine.artifact_runner import CommentsGateway
 from openartifact.engine.context import BUILT_IN_CARD, ContextError, RunView, card_text, node_key
+from openartifact.engine.error_kinds import kind_for_application_status
 from openartifact.engine.results import NodeResult, failed
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import context_sources as sources
@@ -448,9 +449,12 @@ async def run_context(
     try:  # a node whose list was never saved builds from the sources a new node shows (the setting's default)
         chosen = sources.normalise(sources.DEFAULT_SOURCES if stored is None else stored)
     except ValueError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
     if not chosen:
-        return failed("No source is chosen: add at least one source to build a package from")
+        return failed(
+            "No source is chosen: add at least one source to build a package from",
+            kind="invalid_input",
+        )
     limit = _bounded(config.get("size_limit"), LIMIT_MIN, LIMIT_MAX, LIMIT_DEFAULT)
     item_limit = _bounded(config.get("item_limit"), ITEM_MIN, ITEM_MAX, ITEM_DEFAULT)
     try:
@@ -458,7 +462,12 @@ async def run_context(
             chosen, view=view, cards=cards, comments=comments, item_limit=item_limit
         )
     except (ArtifactError, ContextError) as error:
-        return failed(getattr(error, "message", str(error)))
+        return failed(
+            getattr(error, "message", str(error)),
+            kind=kind_for_application_status(error.status)
+            if isinstance(error, ArtifactError)
+            else "invalid_input",
+        )
     order = [str(e["source"]) for e in chosen]
     package, left_out = assemble(order, found, limit)
     data = {

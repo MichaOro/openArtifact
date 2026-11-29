@@ -4,12 +4,17 @@ The **result contract** (ADR-072): whatever the kind, the run context holds for 
 any of them the same questions: ``success`` (true when the outcome is ``pass``: the engine sets it, a kind does not have to), ``outcome``
 (``pass`` or ``fail``), ``reason``, ``output``, ``data`` (the extras of the kind), ``attempts`` (how many tries it took, 1 without *Retry
 on fail*) and ``duration_ms`` (wall time of the step, waits between tries included). ``exit_code`` stays where a kind has one.
+
+A failed node also names its failure by ``error_kind`` (ADR-112): a keyword of ``engine/error_kinds.py`` that a condition can read as text;
+empty on a success, never empty on a failure (a failure that names none is ``unknown``).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any, Literal
+
+from openartifact.engine.error_kinds import ErrorKind
 
 #: Longest ``reason`` kept; reasons are text for people, never the input of anything.
 REASON_MAX_CHARS = 1000
@@ -34,6 +39,8 @@ class NodeResult:
     detail: dict[str, Any] | None = None
     #: How many tries the node took (*Retry on fail*, ADR-072): the engine sets it; 1 for a node that ran once.
     attempts: int = 1
+    #: Why the node failed, as a keyword of ``engine/error_kinds.py`` (ADR-112): empty on a success; a failure that names none is ``unknown``.
+    error_kind: str = ""
     #: Wall time of the step in milliseconds, all tries and the waits between them: the engine measures it (a kind need not).
     duration_ms: int | None = None
     #: How many bytes of ``output`` the run context keeps for later nodes (the step keeps all); ``None``: the context's own limit for a node
@@ -51,8 +58,12 @@ class NodeResult:
     def __post_init__(self) -> None:
         if self.reason is not None:
             self.reason = self.reason[:REASON_MAX_CHARS]
+        if self.outcome == "fail" and not self.error_kind:
+            self.error_kind = "unknown"
+        elif self.outcome == "pass":
+            self.error_kind = ""
 
 
-def failed(reason: str, **extra: Any) -> NodeResult:
-    """A failed result with a reason (a node that could not even start)."""
-    return NodeResult("fail", reason=reason, **extra)
+def failed(reason: str, *, kind: ErrorKind, **extra: Any) -> NodeResult:
+    """A failed result with a reason and the keyword of its failure (ADR-112); a node that could not even start fails like this."""
+    return NodeResult("fail", reason=reason, error_kind=kind, **extra)

@@ -83,6 +83,11 @@ test("the remembered card is used only while it is still among the options", () 
 test("the server's refusals read in plain words", () => {
   assert.match(m.startErrorText({ code: "stopped", status: 409 }), /emergency stop is on/);
   assert.match(m.startErrorText({ status: 409 }), /being processed/);
+  // the limit of parallel executions is a 409 too, but it says so in the server's words, not "being processed" (ADR-100)
+  assert.equal(
+    m.startErrorText({ code: "parallel_limit", status: 409, message: "The limit of 2 parallel executions is reached (2 are running)." }),
+    "The limit of 2 parallel executions is reached (2 are running).",
+  );
   assert.equal(m.startErrorText({ status: 422, detail: "input 'who' is required" }), "input 'who' is required");
   assert.equal(m.startErrorText({ status: 500, message: "Boom" }), "Boom");
   assert.deepEqual(m.problemLines([" a ", "", "b"]), ["a", "b"]);

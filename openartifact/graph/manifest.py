@@ -126,6 +126,7 @@ class SettingSpec(_Strict):
             "credential",
             "retry",
             "sources",
+            "changes",
             "fields",
             "mapping",
         ]
@@ -152,6 +153,8 @@ class SettingSpec(_Strict):
     check: str | None = None
     group: str | None = None
     references: Literal["context", "all"] | None = None
+    #: What a ``text`` setting names: ``card`` is the number of a card (the editor shows the card's title under the field, ADR-111 add. 1).
+    names: Literal["card"] | None = None
     section: Literal["definition", "behaviour"] | None = None
     level: Literal["core", "optional", "advanced"] | None = None
     inherits: str | None = None
@@ -325,6 +328,9 @@ class NodeManifest(_Strict):
     guardable: bool = False
     #: The node leaves ``output`` and ``data`` in the run context for later nodes (the ``${(Name).output}`` suggestions).
     produces_result: bool = False
+    #: The texts of the node are the configuration of a call or a script (a header, a URL, a body, a command): the publication check also looks for a
+    #: bearer line or a ``password=`` assignment in them (ADR-101). Read by ``graph/preflight.py``; not part of the description the API gives.
+    config_texts: bool = False
     #: The flow panel shows how long a step of this kind took (it is a step that takes time worth showing).
     timed: bool = False
     #: Keys of ``data`` the kind always leaves (dotted paths), offered after ``${(Name).data.``.

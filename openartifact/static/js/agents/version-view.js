@@ -14,6 +14,7 @@ const LIMITS = [
   ["max_iterations", t("agents.editor_page.max_iterations"), "100"],
   ["token_budget", t("agents.editor_page.token_budget"), t("agents.editor_page.no_budget")],
   ["tool_result_chars", t("agents.editor_page.tool_result_limit"), "12000"],
+  ["on_limit", t("agents.editor_page.on_limit"), t("agents.editor_page.on_limit_default")],
   ["retries", t("agents.editor_page.retries"), "3"],
   ["request_timeout_seconds", t("agents.editor_page.request_timeout"), "60 s"],
 ];
@@ -77,7 +78,7 @@ export function limitsView(config, providers = []) {
   const list = el("dl", "ag-facts");
   for (const [key, label, fallback] of LIMITS) {
     const value = config[key] ?? LIMIT_DEFAULTS[key];
-    const shown = value === null || value === undefined ? `default (${fallback})` : key === "provider_id" ? (providers.find((p) => p.id === value)?.name ?? "(deleted provider)") : String(value);
+    const shown = value === null || value === undefined ? `default (${fallback})` : key === "provider_id" ? (providers.find((p) => p.id === value)?.name ?? "(deleted provider)") : key === "on_limit" ? t(`agents.editor_page.on_limit_${value}`) : String(value);
     const row = el("div");
     row.append(el("dt", "", label), el("dd", value === null || value === undefined ? "ag-row__meta" : "", shown));
     list.append(row);

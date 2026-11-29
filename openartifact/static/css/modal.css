@@ -16,6 +16,11 @@
   background: color-mix(in srgb, var(--color-background) 52%, transparent);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
+  /* The proportions of a card-shaped window, held once for every dialog that takes the artifact dialog's shape (the artifact dialog and the reader):
+     width = clamp(base, ratio * height, max) */
+  --dialog-base-w: 34.75rem;
+  --dialog-max-w: 800px;
+  --dialog-ratio: 0.62;
 }
 .modal::backdrop { background: transparent; }
 .modal[open] { display: flex; animation: modal-overlay-in 180ms ease-out; }
@@ -47,7 +52,8 @@ html:has(.modal[open]) { overflow: hidden; }
 /* The declared exceptions (one mechanism, listed in docs/guides/ui-catalog.md; tests/e2e/test_dialog_sizes.py holds the list):
    wide  = still sized by its content, but may grow further (columns, rule builders, tables);
    full  = up to the whole window;
-   artifact = the artifact dialog: a form column and a rail, sized once from its content height. */
+   artifact = the artifact dialog: a form column and a rail, sized once from its content height;
+   reader = the window of one long text (the expand control of a copy button, ADR-096): the artifact dialog's shape up to the screen edge. */
 .modal[data-dialog-size="wide"] .modal__panel { --dialog-cap-w: 64rem; }
 .modal[data-dialog-size="full"] .modal__panel { --dialog-cap-w: 100vw; }
 /* (:where keeps the weight of the plain panel, so .modal__panel--fit below still wins where it must) */
@@ -58,9 +64,6 @@ html:has(.modal[open]) { overflow: hidden; }
   --rail-w: var(--rail-w-collapsed);
   /* the base width of the artifact dialog (form column plus the collapsed rail) and what a saved artifact
      may grow to: width = clamp(base, ratio * height, max) */
-  --dialog-base-w: 34.75rem;
-  --dialog-max-w: 800px;
-  --dialog-ratio: 0.62;
   --form-w: min(calc(var(--dialog-base-w) - var(--rail-w-collapsed)), calc(100vw - 2 * var(--space-4) - var(--rail-w-open)));
   width: calc(var(--form-w) + var(--rail-w));
   min-width: 0;
@@ -72,8 +75,32 @@ html:has(.modal[open]) { overflow: hidden; }
   translate: min(calc(var(--grow) / 2), max(calc((var(--free) - var(--grow)) / 2), 0rem)) 0;
   transition: --rail-w 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+/* rail = a manifest window with the card navigation on the right (templates/components/manifest_modal.html `rail=`): the same collapsible rail as
+   the artifact dialog (task-dialog.css .card-nav), the form column sized by its content. The rail opens wider and the panel grows with it. */
+:where(.modal[data-dialog-size="rail"]) .modal__panel {
+  --dialog-cap-w: 46rem;
+  --rail-w-collapsed: 3.75rem;
+  --rail-w-open: 11rem;
+  --rail-w: var(--rail-w-collapsed);
+  transition: --rail-w 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+:where(.modal[data-dialog-size="rail"]) .modal__panel:has([data-card-nav][data-state="expanded"]) { --rail-w: var(--rail-w-open); }
+.modal__layout--rail { grid-template-columns: minmax(0, 1fr) var(--rail-w); }
+/* reader = one long text (components/reader.js, ADR-096): the shape of the artifact dialog, stretched up to the screen edge; the width follows from the height as
+   for a saved artifact. The body scrolls, header and footer stay. */
+.modal[data-dialog-size="reader"] .modal__panel {
+  --reader-h: calc(100dvh - 2 * var(--space-4));
+  display: flex;
+  flex-direction: column;
+  height: var(--reader-h);
+  min-width: 0;
+  width: min(clamp(var(--dialog-base-w), calc(var(--reader-h) * var(--dialog-ratio)), var(--dialog-max-w)), var(--dialog-room));
+  max-width: none;
+}
 /* Inside a dialog a control keeps a usable width, so a dialog with one select is compact but not a sliver. */
 .modal__panel .field__control { min-width: 16rem; max-width: 100%; }
+/* a combobox takes the width of the box it stands in (the changes of the Artifact node put two side by side), not the minimum width of a field of a window */
+.modal__panel .combobox .field__control { min-width: 0; }
 @media (max-width: 40rem) { .modal__panel .field__control { min-width: 0; } }
 
 .modal__header {
@@ -83,10 +110,16 @@ html:has(.modal[open]) { overflow: hidden; }
   gap: var(--space-3);
   padding: var(--space-5) var(--space-5) var(--space-3);
 }
+.modal__tools {
+  /* the number, the way back and the close button: one flexible icon list (components/header-tools.js), anchored at the right edge */
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
 .modal__number {
   /* the artifact number: present, but quiet; it is looked up, not read */
-  margin: 0 0 0 auto;
-  padding-top: 0.4rem;
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
@@ -149,8 +182,15 @@ html:has(.modal[open]) { overflow: hidden; }
 .modal__panel--fit .task-view,
 .modal__panel--fit .task-form { min-height: 0; }
 .modal__panel--fit .modal__body { flex: 1; min-height: 0; overflow-y: auto; }
-.modal__panel--fit .field:has(textarea) { flex: 1; min-height: 6.5rem; } /* label + the textarea's minimum: when more is needed the body scrolls */
-.modal__panel--fit textarea.field__control { flex: 1; min-height: 4.5rem; }
+/* A field that declares `fill` (templates/components/form_modal.html: the text of a card) takes all the height the window leaves, between the title and the
+   footer (ADR-059 add. 10). The chain is: the field (a column) > the copy host around the textarea (copy-button.js) > the textarea; the preview (markdown-bar.js)
+   takes the same room, with a scrollbar of its own; the Markdown bar and the hint stay right below. When the window is too small the body scrolls. */
+.modal__panel--fit .field--fill { flex: 1 1 auto; min-height: 12rem; } /* label + the field's minimum + the Markdown bar */
+.modal__panel--fit .field--fill > .copy-host { flex: 1 1 0; min-height: 4.5rem; display: flex; flex-direction: column; }
+.modal__panel--fit .field--fill > .copy-host:has(> textarea[hidden]) { flex: 0 0 auto; min-height: 0; margin-bottom: calc(-1 * var(--space-2)); } /* the preview is shown: it takes the room, and the field's gap with it (the text does not jump) */
+.modal__panel--fit textarea.field__control { flex: 1; min-height: 4.5rem; } /* the comment box keeps its small minimum height */
+.modal__panel--fit .field--fill textarea.field__control { flex: 1 1 0; min-height: 4.5rem; }
+.modal__panel--fit .field--fill > .md-preview:not([hidden]) { flex: 1 1 0; min-height: 4.5rem; overflow-y: auto; }
 .task-view__body { min-height: 9rem; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-text-primary); }
 .task-view__warning[hidden] { display: none; }
 .task-view__warning { margin: var(--space-2) 0 0; font-size: 0.8125rem; color: var(--color-text-muted); white-space: pre-line; overflow-wrap: anywhere; }

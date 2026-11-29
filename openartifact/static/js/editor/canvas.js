@@ -224,7 +224,7 @@ export class Canvas {
     this.#drawName(el.querySelector(".ge-node__name"), node);
     el.setAttribute("aria-label", `${type.label}: ${displayName(node)}`);
     const caption = el.querySelector(".ge-node__kind");
-    const text = type.caption(node);
+    const text = type.caption(node, this.nodes);
     caption.textContent = text ?? "";
     caption.hidden = text === null;
     el.querySelectorAll(":scope > .ge-port").forEach((port) => {

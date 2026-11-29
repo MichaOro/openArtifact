@@ -44,10 +44,8 @@ export function secondsBetween(startIso, endIso) {
 /** Duration of an execution summary: the server's, or the elapsed time while it runs. */
 export const executionSeconds = (execution) => execution.duration_seconds ?? secondsBetween(execution.started_at, execution.finished_at);
 
-const ORIGINS = { user: t("common.user"), api: "API", mcp: "MCP", system: t("common.system") };
-
-/** Who started an execution, as a label; an unknown origin is shown as it is. */
-export const originLabel = (startedBy) => ORIGINS[startedBy] ?? String(startedBy ?? "");
+/** Who started an execution, as a label (the one table of components/origin.js, ADR-099). */
+export { originLabel } from "../components/origin.js";
 
 /** "3 executions": the noun is a key of `count.*` (one/other forms). */
 export const plural = (n, noun) => tn(`count.${noun.replace(/ /g, "_")}`, n);

@@ -30,9 +30,12 @@ export class ConfirmDialog extends ActionDialog {
    * @param {string} [options.title] the dialog's heading for this question (else the one of the markup)
    * @param {"danger"|"primary"} [options.tone] the confirming button: red for what removes something (the
    *   default), the accent for a question that only makes something new
+   * @param {boolean} [options.blocked] there is nothing to confirm (a notice that lists what stands in the way): the confirming button is hidden
+   *   and only the closing one is left
    */
-  open({ message, subject = null, note = "", onConfirm, confirmLabel = t("common.delete"), onClose = null, title = null, tone = "danger", items = [] }) {
+  open({ message, subject = null, note = "", onConfirm, confirmLabel = t("common.delete"), onClose = null, title = null, tone = "danger", items = [], blocked = false }) {
     this.action = onConfirm;
+    this.submitButton.hidden = blocked;
     this.submitButton.classList.toggle("button--danger", tone === "danger");
     this.submitButton.classList.toggle("button--primary", tone === "primary");
     if (this.titleEl) this.titleEl.textContent = title ?? this.defaultTitle;

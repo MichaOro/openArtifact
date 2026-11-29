@@ -22,7 +22,7 @@ from openartifact.models import GuardDefinition, GuardVersion
 
 def content_of(row: GuardDefinition) -> dict[str, Any]:
     """What a version holds: the definition with its JSON columns parsed (the keys of the API's ``when``, not of the column)."""
-    return {
+    content: dict[str, Any] = {
         "name": row.name,
         "description": row.description or "",
         "scope_types": json.loads(row.scope_types or "[]"),
@@ -33,6 +33,11 @@ def content_of(row: GuardDefinition) -> dict[str, Any]:
         "escalation": json.loads(row.escalation or "[]"),
         "action_id": row.action_id,
     }
+    if row.fire and row.fire != "every":
+        # only a guard that fires once says so: the content (and its fingerprint) of every guard that fires every time stays what it was,
+        # so no published version looks changed because of this setting
+        content["fire"] = row.fire
+    return content
 
 
 def dump(content: dict[str, Any]) -> str:
@@ -55,6 +60,7 @@ def restore(row: GuardDefinition, content: dict[str, Any]) -> None:
     row.consequence = str(content.get("consequence") or "pause")
     row.fallback = str(content.get("fallback") or "pause")
     row.escalation = json.dumps(content.get("escalation", []))
+    row.fire = str(content.get("fire") or "every")
     row.action_id = content.get("action_id")
 
 

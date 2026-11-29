@@ -18,6 +18,11 @@ FORBIDDEN = re.compile(r"""["'](?:tools|attachment|flow)["']""")
 PORT_COMPARISON = re.compile(r"""(?:source_port|target_port)\s*[!=]==?\s*["']""")
 
 
+#: The parts of an agent request the trace splits its tokens into (card #173, ADR-040 add. 3): one of them is called "tools" like the tool
+#: attachment's port, but it is not a connection. Only this declaration is let through, not the file.
+SPLIT_PARTS_DECLARATION = "export const SPLIT_PARTS"
+
+
 def _files() -> list[Path]:
     return sorted(
         p
@@ -42,6 +47,8 @@ def test_no_editor_file_branches_on_a_kind_of_connection_or_writes_the_tool_port
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
             stripped = line.strip()
             if stripped.startswith(("//", "*", "/*")):
+                continue
+            if stripped.startswith(SPLIT_PARTS_DECLARATION):
                 continue
             if FORBIDDEN.search(line) or PORT_COMPARISON.search(line):
                 leaks.append(f"{relative}:{number}: {stripped[:110]}")

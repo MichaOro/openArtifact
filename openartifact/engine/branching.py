@@ -134,6 +134,7 @@ def evaluate_if(config: dict[str, Any], view: RunView) -> NodeResult:
             "fail",
             output=Ports.ELSE,
             reason=error,
+            error_kind="invalid_input",
             port=Ports.ELSE,
             data={"condition": None, "rows": rows},
         )
@@ -159,6 +160,7 @@ def evaluate_switch(config: dict[str, Any], view: RunView) -> NodeResult:
             "fail",
             output=Ports.ELSE,
             reason=reason,
+            error_kind="invalid_input",
             port=Ports.ELSE,
             data={"value": value, "matched": None, "cases": cases},
         )

@@ -13,6 +13,7 @@ import { icon } from "../components/icons.js";
 import { overrideRow } from "../components/override-row.js";
 import { createControl, settingValue } from "./setting-controls.js";
 import { controllerValue, groupsOf, optionLabel, planSettings, shaped } from "./settings-plan.js";
+import { suggestErrorKinds } from "./error-kind-suggest.js";
 import { typeOf } from "./node-types.js";
 import { t } from "../i18n.js";
 
@@ -159,7 +160,9 @@ export function buildSettings({ node, editor, suggest, skip = [], extras = [], i
   const rowOf = (setting, listed) => {
     if (setting.inherits && inheritance) return overrideOf(setting);
     if (setting.level === "optional") return listed === "added" ? addedRow(setting) : shownRow(setting);
-    return createControl(shape(setting), valueFor(setting), save(setting), suggest).element;
+    const control = createControl(shape(setting), valueFor(setting), save(setting), suggest);
+    suggestErrorKinds(control.input, node, setting);
+    return control.element;
   };
 
   /** A group in Definition folds while unused; a group in any other area is a titled block. */

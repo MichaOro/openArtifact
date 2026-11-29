@@ -29,6 +29,8 @@ class ConsequenceRead(BaseModel):
     label: str
     available: bool
     needs: str | None
+    #: Still accepted for the rules that have it, not offered for a new one (card rules: *Set card as done*).
+    legacy: bool = False
 
 
 class RuleSchemaRead(BaseModel):

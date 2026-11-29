@@ -6,6 +6,7 @@
 import { icon } from "../components/icons.js";
 import { request } from "../http.js";
 import { renderCaption } from "./caption.js";
+import { displayConfig } from "./reference-names.js";
 import { FUNCTIONS, agentNames, switchCaseUsed } from "./view-functions.js";
 import { t } from "../i18n.js";
 import { isAttachmentTarget } from "./edge-kinds.js";
@@ -94,10 +95,12 @@ export class NodeView {
   }
 
   /** The small line under the name: the manifest's template or function, else (null: none) the kind's label when the name differs. */
-  caption(node) {
+  caption(node, nodes = null) {
     const spec = this.ui.caption;
-    if (spec?.template !== undefined) return renderCaption(spec.template, node);
-    if (spec?.fn !== undefined) return FUNCTIONS.caption[spec.fn](node, this);
+    // a reference holds the id of a node; the line under the name shows the node's name (reference-names.js), so the id is never read
+    const shown = nodes ? { ...node, config: displayConfig(node.config, nodes) } : node;
+    if (spec?.template !== undefined) return renderCaption(spec.template, shown);
+    if (spec?.fn !== undefined) return FUNCTIONS.caption[spec.fn](shown, this);
     return this.defaultCaption(node);
   }
 
@@ -106,8 +109,8 @@ export class NodeView {
   }
 
   /** The line under the title in the inspector. */
-  subtitle(node) {
-    return this.caption(node) ?? this.label;
+  subtitle(node, nodes = null) {
+    return this.caption(node, nodes) ?? this.label;
   }
 
   /** Fill the node element; the canvas adds the ports. */

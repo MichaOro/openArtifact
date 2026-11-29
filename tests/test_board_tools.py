@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from openartifact.agents.board_tool_names import RUN_ONLY_TOOLS
 from openartifact.api.board_tools import (
     BOARD_TOOLS,
     BULK_MAX,
@@ -48,8 +49,12 @@ def _by_number(answer: dict[str, Any]) -> dict[int, dict[str, Any]]:
 
 
 def test_the_server_offers_every_board_tool_and_none_that_deletes(api: TestClient) -> None:
+    """Every board tool but the run-only ones: the agent's question to the user (`ask_yes_no`, card #183 part B, ADR-111) is a tool of an
+    agent inside a run, "the MCP server of the application does not offer them, there is no run to end" (`RUN_ONLY_TOOLS`, which came with
+    the tool without this test following). The server must not offer it: a call from outside has no run to end."""
     names = {t["name"] for t in _mcp(api, "tools/list")["result"]["tools"]}
-    assert set(BOARD_TOOLS) <= names
+    assert set(BOARD_TOOLS) - set(RUN_ONLY_TOOLS) <= names
+    assert names.isdisjoint(RUN_ONLY_TOOLS)
     assert set(READ_TOOLS).isdisjoint(WRITE_TOOLS)
     assert not [n for n in names if any(word in n for word in ("delete", "remove", "purge"))]
 
@@ -163,18 +168,36 @@ def test_the_list_pages_filters_and_can_be_brief(api: TestClient) -> None:
     brief = _content(_tool(api, "list_artifacts", brief=True))
     assert sorted(c["number"] for c in brief) == [1, 2, 3]
     brief = sorted(brief, key=lambda c: c["number"])
-    assert set(brief[1]) == {
-        "number",
-        "title",
-        "lane",
-        "lane_id",
-        "parent",
-        "archived",
-        "archived_at",
-        "created_at",
-        "updated_at",
-        "processing",
-    }
+    assert (
+        set(brief[1])
+        == {
+            "number",
+            "title",
+            "lane",
+            "lane_id",
+            "state",
+            "labels",
+            "pinned",  # ADR-108
+            "phase",  # ADR-109 (card #185): what the card's lane means and the progress of a parent
+            "children_total",
+            "children_done",
+            "all_children_done",
+            "children_by_lane",  # ADR-109 addendum 2 (the owner's release of 2026-11-28): where the children of a parent stand
+            "parent",
+            "archived",
+            "archived_at",
+            "created_at",
+            "updated_at",
+            "processing",
+        }
+    )
+    assert brief[0][
+        "children_by_lane"
+    ] == [  # three children, one of them archived above: two in the lane, one in the archive
+        {"lane_id": brief[1]["lane_id"], "lane": "In Progress", "count": 2, "archived": False},
+        {"lane": "Archived", "count": 1, "archived": True},
+    ]
+    assert brief[1]["children_by_lane"] == []
     assert (brief[1]["lane"], brief[1]["parent"], brief[0]["parent"]) == ("In Progress", 1, None)
     children = _content(_tool(api, "list_artifacts", parent="#1", brief=True))
     assert sorted(c["number"] for c in children) == [2, 3]

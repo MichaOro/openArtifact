@@ -2,11 +2,11 @@
 {% from "components/form_modal.html" import dialog_form %}
 {% set ARTIFACT_FIELDS = [
     {"name": "title", "label": t('artifact.title'), "kind": "text", "required": True, "maxlength": 255, "placeholder": t('artifact.title_placeholder')},
-    {"name": "body", "label": t('artifact.body'), "kind": "textarea", "maxlength": 10000, "rows": 5, "hint": t('common.optional'), "placeholder": t('artifact.body_placeholder')},
+    {"name": "body", "label": t('artifact.body'), "kind": "textarea", "fill": True, "maxlength": 10000, "rows": 5, "hint": t('common.optional'), "placeholder": t('artifact.body_placeholder')},
 ] %}
 {% from "components/icons.html" import icon %}
 {% from "components/nav.html" import nav_items %}
-{% call modal("create-task-modal", t('dialog.create_artifact'), subtitle=True, size="artifact", reason="a form column and a rail, sized once from the content height") %}
+{% call modal("create-task-modal", t('dialog.create_artifact'), subtitle=True, origin=True, size="artifact", reason="a form column and a rail, sized once from the content height") %}
 <div class="modal__layout">
 <section class="task-view" data-task-view data-tab="details" hidden>
     <div class="task-tabs" role="tablist" aria-label="{{ t('create_task.artifact_sections') }}" data-tabs>

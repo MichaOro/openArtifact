@@ -30,6 +30,7 @@ should use `/api/v1` and MCP. Open without a token: `/health`, `/login`, `/logou
 | `422` | a field or parameter is invalid (the answer names it) |
 | `404` / `409` | unknown object / the state forbids it (for example an artifact that is being processed) |
 | `429` | more active runs than `OPENARTIFACT_MAX_CONCURRENT_RUNS` (only starting a run) |
+| `409` with `code: parallel_limit` | as many executions run as the personal setting `max_parallel_executions` allows ([ADR-100](../architecture/adr/100-limit-of-parallel-executions.md)); every way of starting one, dry runs count |
 | `503` | more open event streams than `OPENARTIFACT_MAX_SSE_SUBSCRIBERS` (only `/api/events`) |
 
 Errors are JSON `{"detail": "..."}`. The columns "Errors" below list the statuses specific to a route in
@@ -51,10 +52,10 @@ An *artifact* is addressed by `{ref}`: its number (`12`) or its id.
 | DELETE | `/api/v1/lanes/{status}` | Delete a lane: `409` "A lane can only be deleted when it contains no artifacts." while it holds artifacts, and for the last lane; answers the remaining lanes | 404, 409 |
 | GET | `/api/v1/artifact-fields` | The artifact fields every artifact has, each with `artifact_count` (see [Artifact fields](#artifact-fields)) | |
 | PUT | `/api/v1/artifact-fields` | Replace the whole list `{"fields": [...]}`; a removed field takes its values, a change stored values no longer fit is `409` | 409, 422 |
-| GET | `/api/v1/artifacts` | All artifacts in board order, each with `marks` (card rules: `{done, labels: [{text, tone}], colour: {tone, mode}}` or `null`); archived cards as for `/api/tasks` (`archived`, `sort`, `order`, `limit`, `offset`) | 422 |
-| POST | `/api/v1/artifacts` | Create an artifact (`title`, `body`, `status`, `parent_id`, `pipeline_id`, `stage_id`, `action_id`, `fields`); not started; `201` | 422 |
+| GET | `/api/v1/artifacts` | All artifacts in board order, each with `marks` (card rules: `{done, labels: [{text, tone}], colour: {tone, mode, hex?}, format: {title, body}}` or `null`); archived cards as for `/api/tasks` (`archived`, `sort`, `order`, `limit`, `offset`, `parent`, `label`: a name or an id, repeat it for cards that carry all of them, [ADR-098](../architecture/adr/098-card-labels.md)) | 422 |
+| POST | `/api/v1/artifacts` | Create an artifact (`title`, `body`, `status`, `state`, `parent_id`, `pipeline_id`, `stage_id`, `action_id`, `fields`); not started; `201` | 422 |
 | GET | `/api/v1/artifacts/{ref}` | One artifact: `body` as written, `fields`, and `body_resolved` (the body with `${card.title}`, `${card.number}`, `${card.id}` and `${card.<field>}` filled in; `null` when it has none). A create or change also answers `warnings` (a reference that names nothing; saved anyway). The list has `preview` (first words, filled in) instead of `body_resolved` | 404 |
-| PATCH | `/api/v1/artifacts/{ref}` | Change it (partial); `fields` are merged into the stored ones (`null` clears one); lane, order, parent, pipeline, type and parameters are locked while it is processed | 404, 409, 422 |
+| PATCH | `/api/v1/artifacts/{ref}` | Change it (partial; `state`: a state by name or id, [ADR-097](../architecture/adr/097-card-state.md); `labels`: the whole set of labels, each by name or id, `[]` takes them all off, [ADR-098](../architecture/adr/098-card-labels.md)); `fields` are merged into the stored ones (`null` clears one); lane, order, parent, pipeline, type and parameters are locked while it is processed | 404, 409, 422 |
 | DELETE | `/api/v1/artifacts/{ref}` | Delete it (not while it is processed); `204` | 404, 409 |
 | GET | `/api/v1/artifacts/{ref}/run` | State of the run: status, where it is, status of every stage | 404 (never processed) |
 | POST | `/api/v1/graphs/{ref}/dry-run` | As `/api/graphs/{ref}/dry-run`, started as `api`; the **published** version runs unless `version` is `draft` (ADR-089) | 404, 409, 422, 429 |
@@ -71,9 +72,13 @@ An *artifact* is addressed by `{ref}`: its number (`12`) or its id.
 | GET | `/api/v1/artifacts/{ref}/activity` | What changed on the artifact and who did it, newest first, in pages: `limit` 1 to 200 (default 50), `before` = the `next` cursor of the previous page; a delete action on executions is one `run` entry, a comment is a `comment` entry (its id, never its text); executions that still exist are not repeated | 404, 422 |
 | GET | `/api/v1/artifacts/{ref}/comments` | The artifact's comments, oldest first (Markdown text, stored as written; `author`, `author_kind`, `execution_id`) | 404 |
 | POST | `/api/v1/artifacts/{ref}/comments` | Add a comment `{"body", "author"?}` (1 to 65536 characters); `201`. The author is the managed token's name; only the environment token may pass `author`. Publishes `comment.created` | 404, 422 |
-| PATCH | `/api/v1/artifacts/{ref}/comments/{comment_id}` | Change the text `{"body"}`; publishes `comment.updated` | 404, 422 |
-| DELETE | `/api/v1/artifacts/{ref}/comments/{comment_id}` | Delete a comment; `204`; publishes `comment.deleted` | 404 |
+| PATCH | `/api/v1/artifacts/{ref}/comments/{comment_id}` | Change the text `{"body"}`; only the writer (the same author kind and name) may, an answer and a question never (403 `not_editable`); publishes `comment.updated` | 403 `not_editable`, 404, 422 |
+| DELETE | `/api/v1/artifacts/{ref}/comments/{comment_id}` | Delete a comment; only the writer may (the same author kind and name), an answer and a question never (403 `not_deletable`); publishes `comment.deleted` | 403 `not_deletable`, 404, 422 |
+| POST | `/api/v1/artifacts/{ref}/questions/{comment_id}/answer` | Answer a question to the user and carry on (`/api/tasks/{ref}/questions/{comment_id}/answer` is the browser's twin): for a free-text question `{text, pipeline, stage, action, author?}`, an id, a slug or a name, all three required; for a yes/no question (`approval: true`, [ADR-105](../architecture/adr/105-yes-no-question-resumes-the-pipeline.md)) `{decision: "approve" | "reject", text?, author?}` and no pipeline, stage or action (422): the new run goes on after the node that asked, `409 resume_gone` when the published pipeline no longer has it; stores the answer (a comment of the kind `answer`) and starts a NEW run there; the artifact keeps its own pipeline, stage, action, lane and position; nothing is stored when the run cannot start. A guard's question ([ADR-110](../architecture/adr/110-guard-handover-and-questions-are-not-answered-by-tools.md), consequence *Ask the user*) is a yes/no question too: `approve` goes on after the last completed node, `reject` stores the answer and starts nothing (`run` is `null`). A request that the engine made for an agent's HTTP or MCP tool carries the header `X-OpenArtifact-Origin` and is refused: `403 not_answerable_by_tool`. `201` `{comment, run}`; publishes `comment.created`, `task.questions`, `run.updated` ([ADR-103](../architecture/adr/103-questions-to-the-user.md)) | 403 (`not_answerable_by_tool`), 404, 409 (`answered`, `archived`, `already being processed`, `stopped`, `parallel_limit`), 422, 429 |
 | GET | `/api/v1/executions` | The executions of all artifacts: filters and keyset paging, see [integration](integration.md#executions-and-history) | 422 |
+| POST | `/api/v1/executions/{execution_id}/rerun` | Rerun a finished execution ([ADR-099](../architecture/adr/099-origin-names-and-rerun.md)): a new execution of the same artifact with the **published** version, started where the old one started; a dry run stays a dry run; `201` with the run, `started_by: api` | 404, 409 (`running`, `never_published`, `pipeline_gone`, the artifact runs already or is archived, the emergency stop), 422, 429 |
+| POST | `/api/v1/executions/acknowledge` | Mark executions the SYSTEM ended without a stop by a user, the API or MCP (`end_cause`) as seen: `{ids}` or `{all: true}`; `{acknowledged}` counts the ones marked, asking twice marks none ([ADR-106](../architecture/adr/106-uncontrolled-endings.md)); the channel is stored (`api`) | 422 |
+| POST | `/api/v1/executions/{execution_id}/acknowledge` | Acknowledge one such execution; `{acknowledged}` | 404, 409 (`not_uncontrolled`), 422 |
 | GET | `/api/v1/secrets` | Names and dates of the stored credentials, never values | |
 | PUT | `/api/v1/secrets/{name}` | Create (`201`) or replace (`200`) a credential; body `{"value": "..."}` (1 byte to 8 KiB) | 409 (no token or no own secret key), 422 |
 | DELETE | `/api/v1/secrets/{name}` | Delete a credential; `204`; nodes that still use it fail | |
@@ -124,7 +129,7 @@ attachment on or off is not part of a version and acts at once.
 | Method | Path | Purpose | Errors |
 |--------|------|---------|--------|
 | GET | `/api/v1/guards?pipeline_id=` | The library: each definition with `used_by` and its `attachments` (with `pipeline_id`, a pipeline or an action definition: only the guards attached to that graph; `inner=true` adds those attached inside the action definitions the pipeline uses) | 422 |
-| POST | `/api/v1/guards` | Create a definition: `name` (120 characters), `description?`, `scope_types?` (`pipeline`, `stage`, `action`, `definition`, `node`; all five when left out), `trigger` (`{"type": "event", "events"}` or `{"type": "interval", "every_seconds", "for_seconds", "cooldown_seconds"}`), `when` (a condition tree of the `guard` schema), `consequence` (`pause`, `abort`, `continue`, `run_action`), `fallback`, `escalation`, `action_id` (its own action; `run_action` without one makes an empty one); `201` | 422 (`notify`/`handover` not available yet, a guard on a guard, an interval under the minimum, an empty name) |
+| POST | `/api/v1/guards` | Create a definition: `name` (120 characters), `description?`, `scope_types?` (`pipeline`, `stage`, `action`, `definition`, `node`; all five when left out), `trigger` (`{"type": "event", "events"}` or `{"type": "interval", "every_seconds", "for_seconds", "cooldown_seconds"}`), `when` (a condition tree of the `guard` schema), `consequence` (`pause`, `abort`, `continue`, `run_action`, `handover`: ask the user, ADR-110), `fallback`, `escalation`, `action_id` (its own action; `run_action` without one makes an empty one); `201` | 422 (`notify` not available yet, a guard on a guard, an interval under the minimum, an empty name) |
 | GET | `/api/v1/guards/{id}` | One definition | 404 |
 | PATCH | `/api/v1/guards/{id}` | Change the **draft**; a field left out keeps its value; nothing changes for runs until it is published | 404, 422 (also: `scope_types` narrowed below where it is attached) |
 | GET | `/api/v1/guards/{id}/versions` | The published versions, newest first: `number`, `name`, `published_at`, `published_via` (`user`, `api`), `source_number` (a version made by publishing an earlier one again), `current` (the one runs use) | 404 |
@@ -206,10 +211,12 @@ The arrangement of the windows that are YAML manifests, saved as a layer over th
 same routes under `/api/ui-layouts`.
 
 A step read alone (`GET /api/v1/artifacts/{ref}/executions/{id}/steps/{step_id}`) carries `detail` for an agent step:
-the prompts as sent, the inputs, the overrides, every attempt and, per request (`turns`), the tool calls with their
+the prompts as sent, the inputs, the overrides, every attempt and, per request (`turns`), its `tokens`, `prompt_tokens` and `completion_tokens`
+(as the provider reported them), `cached_tokens` (only when it reported them: absent is unknown, not 0) and `split` (an estimate of the prompt by
+part, `fixed`, `tools`, `history`, `results`, each `{chars, tokens}`, the results also `cut`; numbers only, [ADR-040](../architecture/adr/040-agent-tools.md) addendum 3), the tool calls with their
 arguments and results (cut to 16 KiB). A step of a node that was tried again (*Retry on fail*, [ADR-073](../architecture/adr/073-retry-on-fail.md)) has `attempts` (the tries; 1 otherwise, in lists too) and, read alone, `detail.tries`: the failed tries before the last one as `{try, reason, duration_ms}`. Lists carry `detail: null`.
 
-Every step and every node in the run `context` has the result contract ([ADR-072](../architecture/adr/072-result-contract.md)): `success`, `outcome`, `reason`, `output`, `data`, `attempts` and, in the context, `duration_ms`.
+Every step and every node in the run `context` has the result contract ([ADR-072](../architecture/adr/072-result-contract.md)): `success`, `outcome`, `reason`, `output`, `data`, `attempts`, `error_kind` (the keyword of a failure, empty on a success: [ADR-112](../architecture/adr/112-error-kind-of-a-node-result.md)) and, in the context, `duration_ms`. `GET /api/error-kinds` lists the keywords with their meaning.
 
 An agent node's settings are keys of its `config` (`PATCH /api/actions/{id}/nodes/{node_id}`): `agent_id`, `inputs`
 (`name = value` per line) and the overrides `system_prompt_enabled`, `system_prompt`, `user_prompt`, `provider_id`,
@@ -233,15 +240,30 @@ match the integration API where the names match.
 
 | Method | Path | Purpose | Errors |
 |--------|------|---------|--------|
-| GET | `/api/lanes` | The lanes in board order: `[{"status": "in_progress", "key": "in-progress", "title": "Review", "position": 1, "hue": 2, "style": "normal", "artifact_count": 0, "deletable": true}, ...]` | |
+| GET | `/api/lanes` | The lanes in board order: `[{"status": "in_progress", "key": "in-progress", "title": "Review", "position": 1, "hue": 2, "style": "normal", "artifact_count": 0, "deletable": true, "meaning": null}, ...]`; `meaning` is `backlog`, `in_progress` or `done` when a lane rule *Lane meaning* without a condition gives the lane that meaning ([ADR-109](../architecture/adr/109-lane-meaning-and-progress-of-a-parent.md)) | |
 | POST | `/api/lanes` | Add a lane (body `{"title": string}`, same rules as `POST /api/v1/lanes`); `201`; publishes `board.lanes` | 422 |
 | POST | `/api/lanes/order` | Put the lanes in a new order: body `{"lanes": [...]}`, every lane exactly once, each by title, id or `status` key; `position` becomes 0 to n-1, the answer is the lanes, publishes `board.lanes`; the first lane is where a card goes when none is named | 422 |
 | PUT | `/api/lanes/{status}` | Change: body `{"title"?: string, "style"?: "normal"\|"finished"}` (at least one); answers the lanes; publishes `board.lanes` | 404, 422 |
 | DELETE | `/api/lanes/{status}` | Delete an empty lane (not the last); answers the lanes; publishes `board.lanes` | 404, 409 |
+| GET | `/api/board/states` | The card state ([ADR-097](../architecture/adr/097-card-state.md)): `{title, states}`; `title` is what the board calls the field (`Status` unless renamed), each state has `id`, `name`, `tone`, `position`, `is_default`, `show_on_card` (whether the board draws a chip for it on a card; false for a state made now), `artifact_count`, `rule_count`, `deletable` |  |
+| POST | `/api/board/states` | Add a state (`{name, tone?, show_on_card?}`); `201`; publishes `board.states` and `board.resync` | 422 |
+| PUT | `/api/board/states/{state}` | Change a state by name or id: `{name?, tone?, default?: true, show_on_card?}` (at least one) | 404, 422 |
+| DELETE | `/api/board/states/{state}` | Delete a state no card and no rule uses; never the default or the last one | 404, 409 |
+| POST | `/api/board/states/order` | Put the states in a new order: `{"states": [...]}`, every state once, by name or id | 422 |
+| PUT | `/api/board/states/title` | Rename the field: `{"title": string}` (1 to 24 characters) | 422 |
+| GET, POST, PUT, DELETE | `/api/v1/states` (and `/order`, `/title`, `/{state}`) | The same for integrations | as above |
+| GET | `/api/board/labels` | The card labels ([ADR-098](../architecture/adr/098-card-labels.md)): `{labels}`, each with `id`, `name`, `tone`, `position`, `show_on_card` (whether the board draws it on the cards that carry it; false for a label made now), `artifact_count`, `rule_count`, `deletable` (no rule asks for it); a card carries any number of them |  |
+| POST | `/api/board/labels` | Add a label (`{name, tone?, show_on_card?}`; the name 1 to 24 characters, unique ignoring case); `201`; publishes `board.labels` and `board.resync` | 422 |
+| PUT | `/api/board/labels/{label}` | Change a label by name or id: `{name?, tone?, show_on_card?}` (at least one) | 404, 422 |
+| DELETE | `/api/board/labels/{label}` | Delete a label. 409 while a rule asks for it, and while cards carry it unless `?confirm=true` (then it is taken off them) | 404, 409 |
+| POST | `/api/board/labels/order` | Put the labels in a new order: `{"labels": [...]}`, every label once, by name or id | 422 |
+| GET | `/api/board/sort` | The sort rules ([ADR-107](../architecture/adr/107-sort-rules-of-the-lanes.md)): `default` and `lanes` (each with `id`, `name`, `mode`, `criteria`); same as `/api/v1/sort` | |
+| PUT | `/api/board/sort` | Replace the whole set: `{default: {mode, criteria}, lanes: [{lane, mode, criteria}]}`, `lane` by id, title or key; a lane not listed takes the board default; publishes `board.sort` | 422 |
+| GET, POST, PUT, DELETE | `/api/v1/labels` (and `/order`, `/{label}`) | The same for integrations | as above |
 | POST | `/api/tasks/{id}/archive`, `/api/tasks/{id}/unarchive` (also `/api/v1/artifacts/{ref}/...`) | Archive by hand (the card remembers its lane; read-only, every change is 409 `archived`; 409 while processed) / back to the top of its lane (the first lane if that is gone) | 404, 409 |
-| GET / PUT | `/api/lanes/{status}/rules` | The card rules of a lane (`{"rules": [{when, action, name, enabled, params}]}`; actions `set_done`, `archive`, `label`, `colour`; at most 20); PUT replaces them, archives at once; publishes `cards.rules.changed`, `board.lanes`, `board.resync` ([ADR-071](../architecture/adr/071-card-rules.md)) | 404, 422 |
+| GET / PUT | `/api/lanes/{status}/rules` | The card rules of a lane (`{"rules": [{when, action, name, enabled, params}]}`; actions `format`, `archive`, `label`, `colour`, `phase` (`params.phase`: `backlog`, `in_progress`, `done`), `set_state` (`params.state`: a state id), `add_labels` (`params.labels`: 1 to 10 label ids; the last two act when a card enters the lane and are stored changes with a history entry of the actor *Lane rule*; 422 for a state or label that does not exist; [ADR-109](../architecture/adr/109-lane-meaning-and-progress-of-a-parent.md)), and `set_done` for a rule that has it; `colour` takes the tone `custom` with a `hex` (`#RGB` or `#RRGGBB`), `format` takes `title` and `body` with a tone or `custom` + `hex` and the effects `bold`, `italic`, `strikethrough`, `underline`; at most 20); PUT replaces them, archives at once; publishes `cards.rules.changed`, `board.lanes`, `board.resync` ([ADR-071](../architecture/adr/071-card-rules.md)) | 404, 422 |
 | POST | `/api/lanes/{status}/rules/preview` | Body `{"rule": {...}}`: how many cards of the lane the rule hits now (`count`, ten in `cards`); changes nothing | 404, 422 |
-| GET / PUT | `/api/board/rules` | The card rules of the board (actions `archive`, `delete`, `label`, `colour`); `delete` needs a condition, is off until switched on, hits only archived cards and never one with children or a running run | 422 |
+| GET / PUT | `/api/board/rules` | The card rules of the board (actions `archive`, `delete`, `label`, `colour`, `format`); `delete` needs a condition, is off until switched on, hits only archived cards and never one with children or a running run | 422 |
 | POST | `/api/board/rules/preview` | As the lane's, for the board; for `delete` also `spared` (cards it would not delete, with the reason): the dry run of a deletion | 422 |
 | POST | `/api/board/rules/sweep` | Apply archive and delete now (`?dry_run=true`: only say what would happen): `{archive, delete, spared, dry_run}` | 422 |
 | GET | `/api/board/rules/deletions` | The last 100 cards a rule deleted: number, title, lane, rule, time | |
@@ -252,10 +274,10 @@ Only the title changes; artifacts keep their `status` code.
 
 | Method | Path | Purpose | Errors |
 |--------|------|---------|--------|
-| GET | `/api/tasks` | All tasks in board order (lane, then position) with `marks` and `archived_at`; archived cards with `?archived=include\|only` (also `sort=archived_at\|title`, `order`, `limit`, `offset`, header `X-Total-Count`); one card by id or number is always readable | 422 |
+| GET | `/api/tasks` | All tasks in board order (lane, then position) with `marks` and `archived_at`; archived cards with `?archived=include\|only` (also `sort=archived_at\|title`, `order`, `limit`, `offset`, header `X-Total-Count`; `parent`: an id or a number, only its direct children, e.g. its archived children with `archived=only`; `label`: a name or an id, repeatable, only cards that carry all of them, [ADR-098](../architecture/adr/098-card-labels.md)); every card carries `archived_children`, the number of archived cards that have it as parent and `open_questions`, the number of questions to the user without an answer (`open_questions=true` keeps only the cards that have one, [ADR-103](../architecture/adr/103-questions-to-the-user.md)); one card by id or number is always readable. Every card carries `pinned` ([ADR-108](../architecture/adr/108-pinned-cards.md)): pinned cards come first in their lane, then by position; `last_activity` is the newest of its activity, comments and last change (the sort criterion *Last activity*); `phase` is what the card's lane means for it (`backlog`, `in_progress`, `done` or `null`, a derived field of the lane rules; not `marks.done`) and a parent carries `children_total`, `children_done`, `all_children_done` (an archived child counts in the total and is never done; [ADR-109](../architecture/adr/109-lane-meaning-and-progress-of-a-parent.md)) and `children_by_lane` (`[{lane_id, lane, count, archived}]` in the order of the lanes, only lanes that hold a child, the archived ones last) | 422 |
 | POST | `/api/tasks` | Create a task in a lane (`status` is a lane key; left out: the first lane; an unknown key is 422 and lists the valid ones); `201` | 409, 422 |
 | GET | `/api/tasks/{task_id}` | One task | 404 |
-| PATCH | `/api/tasks/{task_id}` | Edit, move to another lane, reorder (`before_id`), set parent, pipeline or `fields` (merged; `null` clears one) | 404, 409, 422 |
+| PATCH | `/api/tasks/{task_id}` | Edit, move to another lane, reorder (`before_id`), set parent, pipeline or `fields` (merged; `null` clears one), `pinned` (`true`: joins the end of the pinned block of its lane; `false`: the top of the unpinned part; a pinned card moved to another lane stays pinned; a `before_id` into the other block is corrected to the nearest place of the card's own block; `null` is 422; an archived card 409 `archived`) | 404, 409, 422 |
 | DELETE | `/api/tasks/{task_id}` | Delete (not while processed); `204` | 404, 409 |
 
 ### Artifact fields
@@ -304,9 +326,13 @@ values together are at most 4 KiB. The refusal for a typo:
 
 ### Executions and history
 
+An execution (list, detail, `/api/v1/executions`, the events) carries `end_cause` (`restart`, `lost`, `crash`: the SYSTEM ended it without a stop by a user, the API or MCP; `null` for every other end) and `acknowledged` ([ADR-106](../architecture/adr/106-uncontrolled-endings.md)); the lists take the filters `end_cause` (`any` or one cause) and `acknowledged` (`true`, `false`). It carries `pipeline_version` (the version of its root graph it ran with: n, `0` for the draft, `null` when not known: runs of before migration 0073) and `pipeline_current_version` (the published version of that graph now, `null` when never published). A rerun asks only when both are known and differ ([ADR-099](../architecture/adr/099-origin-names-and-rerun.md), addendum 1).
+
 | Method | Path | Purpose | Errors |
 |--------|------|---------|--------|
 | GET | `/api/executions` | All artifacts' executions, filters and keyset paging (as `/api/v1/executions`) | 422 |
+| POST | `/api/executions/acknowledge` | The browser's twin of `/api/v1/executions/acknowledge` (`{ids}` or `{all: true}`; the channel is `user`) | 422 |
+| POST | `/api/executions/{execution_id}/acknowledge` | The browser's twin: acknowledge one execution the system ended | 404, 409 (`not_uncontrolled`), 422 |
 | POST | `/api/executions/delete` | Delete the finished executions among `ids` (1 to 500, any artifacts); a running one is skipped: `{deleted, skipped_running}` | 422 |
 | GET | `/api/tasks/{task_id}/executions` | One artifact's executions (newest first, `total`) | 404 |
 | DELETE | `/api/tasks/{task_id}/executions` | Delete every finished execution (a running one stays); answers `{"deleted": n}` | 404 |
@@ -333,8 +359,8 @@ The same four operations as the integration API, for the browser; a comment from
 |--------|------|------|--------|
 | GET | `/api/tasks/{ref}/comments` | The artifact's comments, oldest first | 404 |
 | POST | `/api/tasks/{ref}/comments` | Add `{"body"}`; `201` | 404, 422 |
-| PATCH | `/api/tasks/{ref}/comments/{comment_id}` | Change the text | 404, 422 |
-| DELETE | `/api/tasks/{ref}/comments/{comment_id}` | Delete; `204` | 404 |
+| PATCH | `/api/tasks/{ref}/comments/{comment_id}` | Change the text (only the writer; an answer and a question never: 403 `not_editable`) | 403, 404, 422 |
+| DELETE | `/api/tasks/{ref}/comments/{comment_id}` | Delete a comment (only the writer; an answer and a question never: 403 `not_deletable`) | 403, 404, 422 |
 
 A comment is `{id, task_id, body, author_kind (user, api, mcp, run, system), author, execution_id, created_at, updated_at}`. Who
 writes is decided by the token that made the request, never by the body (see [ADR-055](../architecture/adr/055-comments-on-artifacts.md)).
@@ -374,7 +400,7 @@ is saved at once.
 | GET | `/api/{kind}/{graph_id}/neighbours` | Every node with its predecessors and successors (`?version=published` (default) \| `draft` \| a number; see [Neighbours and position](#neighbours-and-position)) | 404, 422 |
 | GET | `/api/{kind}/{graph_id}/check` | What publishing the draft would run into (ADR-082): `findings` (each `level` `error` or `warning`, `code`, `node_id`, `node_name`, `message`), `errors` and `warnings`; reads only, runs nothing; see [The check before publishing](#the-check-before-publishing) | 404, 422 |
 | GET | `/api/{kind}/{graph_id}/versions` | The published versions, newest first (`current`: the one executions use) | 404 |
-| POST | `/api/{kind}/{graph_id}/publish` | Publish the draft as a new version. Body `{"acknowledge": true}` (optional) publishes although the check found something; without it findings answer `409` with code `findings` and the list in `findings` | 404, 409 (nothing new, or findings), 422 |
+| POST | `/api/{kind}/{graph_id}/publish` | Publish the draft as a new version. Body `{"acknowledge": true}` (optional) publishes although the check found something; without it findings answer `409` with code `findings` and the list in `findings` | 404, 409 (nothing new, findings, or a secret in plain text), 422 |
 | POST | `/api/{kind}/{graph_id}/draft/discard` | Throw the draft away: it is the published version again | 404, 409 (nothing published, or equal) |
 | GET | `/api/node-types` | The kinds of nodes: ports, settings (with `group` and `references` hints for the inspector), links (the editor draws from this); texts in the language of the request (cookie `oa_lang`, else `Accept-Language`) where a translation exists, stored values unchanged | |
 
@@ -388,7 +414,11 @@ node that is not there; `secret_missing`, `card_field_missing`, `input_missing`:
 `placement_no_contract`, `input_not_given`: a required input without a value, `name_ambiguous`, `reference_malformed`) and **warnings** may
 (`node_not_before`: the node is not in front of this one on every path, `node_elsewhere`, `variable_unknown`, `input_unknown`). The browser
 shows the findings in a confirmation window before it publishes; a script publishes over findings with `{"acknowledge": true}`, else it gets
-`409` with `{"detail", "code": "findings", "findings": [...]}`.
+`409` with `{"detail", "code": "findings", "findings": [...]}`. A finding has `blocking` (true for a secret written in plain text: `secret_value_in_text`, the
+value of a stored credential in a text, and `secret_in_plaintext`, a known token shape): publishing over it is refused with `409` and the code
+`secret_in_plaintext`, **also with `acknowledge`**, and a text with a token shape is refused (422) when a setting is saved
+([ADR-102](../architecture/adr/102-secrets-only-through-credentials.md)); a bearer line or a `password=` assignment is the warning
+`secret_assigned_in_plaintext`.
 
 #### Neighbours and position
 
@@ -450,8 +480,12 @@ execution.
 | Tool | Arguments | Purpose |
 |------|-----------|---------|
 | `list_pipelines` | | Pipelines with stages and actions |
-| `list_lanes` | | The current lanes: `name` (what `lane` takes), `id` (a uuid: stable, says nothing, survives a rename; `lane` takes it too), `style`, `artifact_count`, `position`, `deletable`; read only. A card says `lane` (the name) and `lane_id`; an unknown lane is an error that lists the names ([ADR-090](../architecture/adr/090-lane-ids-and-names.md)) |
-| `list_artifacts` | `lane?`, `parent?`, `include_archived?`, `archived?` (`exclude` default, `include`, `only`), `brief?`, `limit?` (1 to 500), `offset?` | Artifacts in board order; `lane`: the name or id of a lane from `list_lanes`; `parent`: a number, only its children. Without paging arguments it answers the whole list as before. With `brief` each card is a short record (`number`, `title`, `lane`, `parent` (a number), `archived`, `archived_at`, `created_at`, `updated_at`, `processing`): the full cards carry the text and are too large for a long list. *Tidy up* |
+| `list_lanes` | | The current lanes: `name` (what `lane` takes), `id` (a uuid: stable, says nothing, survives a rename; `lane` takes it too), `style`, `meaning` (`backlog`, `in_progress`, `done` or `null`), `artifact_count`, `position`, `deletable`; read only. A card says `lane` (the name) and `lane_id`; an unknown lane is an error that lists the names ([ADR-090](../architecture/adr/090-lane-ids-and-names.md)) |
+| `list_labels` | | The labels ([ADR-098](../architecture/adr/098-card-labels.md)): `name` (what `labels` takes), `id`, `tone`, `position`, `artifact_count`, `rule_count`, `deletable`; read only. A card says `labels` (`id`, `name`, `tone` each); `create_artifact` and `update_artifact` take `labels` (names or ids; an undefined one is an error), `list_artifacts` filters by `labels` |
+| `list_states` | | The values of the card state ([ADR-097](../architecture/adr/097-card-state.md)): `title` (what the board calls the field) and `states`, each with `name` (what `state` takes), `id`, `tone`, `position`, `is_default`, `artifact_count`, `rule_count`, `deletable`; read only. A card says `state` (the name) and `state_id`; `create_artifact` and `update_artifact` take `state` |
+| `get_sort_rules` | | The sort rules of the board ([ADR-107](../architecture/adr/107-sort-rules-of-the-lanes.md)): `default` and `lanes` with mode and criteria (title, number, state, labels, updated, created, in_lane, waiting, running, last_activity); read only |
+| `update_artifact` `pinned` | | `pinned: true` pins a card (it stands above the unpinned cards of its lane, at the end of the pinned ones), `false` unpins it; a pinned card moved to another lane stays pinned; `list_artifacts` says `pinned` ([ADR-108](../architecture/adr/108-pinned-cards.md)) |
+| `list_artifacts` | `lane?`, `parent?`, `include_archived?`, `archived?` (`exclude` default, `include`, `only`), `brief?`, `limit?` (1 to 500), `offset?` | Artifacts in board order; `lane`: the name or id of a lane from `list_lanes`; `parent`: a number, only its children; `labels`: names or ids, only the cards that carry all of them. Without paging arguments it answers the whole list as before. With `brief` each card is a short record (`number`, `title`, `lane`, `phase`, `children_total`, `children_done`, `all_children_done`, `children_by_lane`, `parent` (a number), `archived`, `archived_at`, `created_at`, `updated_at`, `processing`): the full cards carry the text and are too large for a long list. *Tidy up* |
 | `count_artifacts` | `lane?`, `archived?` | `{total, lane, archived}`: how many cards there are (how far to page). *Tidy up* |
 | `search_artifacts` | `query`, `lane?`, `archived?`, `limit?` (1 to 200, default 50) | Cards whose title or text contains `query` (ignoring case) or whose number it is: short records plus `match` (`number`, `title`, `body`) and, for a text match, a `snippet`. Titles first. *Tidy up* |
 | `get_artifact` | `artifact` | One artifact; `parent` is its parent's number, `processing` says whether it is being processed now |
@@ -468,6 +502,9 @@ execution.
 | `update_artifact` | `artifact`, `title?`, `body?`, `lane?`, `type?`, `parameters?`, `reset_parameters?` | Change; not while processed; `parameters` are merged, `type: ""` removes the type |
 | `start_processing` | `artifact`, `pipeline?`, `stage?`, `action?` | Start; records `started_by: mcp` |
 | `stop_processing` | `artifact` | Stop |
+| `list_uncontrolled_executions` | `limit?` | The executions the system ended without a stop by the owner that nobody has acknowledged ([ADR-106](../architecture/adr/106-uncontrolled-endings.md)), newest first, with `end_cause`, the reason in `note` and the artifact |
+| `acknowledge_executions` | `executions?`, `all?` | Mark them as seen: their ids (1 to 500) or `all: true`; answers `{acknowledged}`; a write tool |
+| `rerun_execution` | `execution?`, `artifact?`, `number?` | Rerun a finished execution (its id, or the artifact's number and the execution's number): a new execution with the published version, from the same start, the same kind; records `started_by: mcp`; a write tool |
 | `get_stop_switch` | | The emergency stop: `active`, `since`, `available`, `running` |
 | `set_stop_switch` | `active` | Switch the emergency stop on (aborts every running execution, refuses every start) or off; on needs the personal setting *Show the emergency stop* (`stop_unavailable`); a refused start says `stopped: ...` |
 | `get_storage_status` | | The size of the database file and its write-ahead log, free pages, the biggest tables, the data of all executions, the last cleaning pass and the cleaner's interval; read only (ADR-084) |
@@ -477,6 +514,7 @@ execution.
 | `list_activity` | `artifact`, `limit?` (1 to 200, default 50), `before?` | What changed on the artifact and who did it, newest first; `next` goes into `before` |
 | `list_comments` | `artifact`, `limit?` (1 to 500: the newest that many) | The artifact's comments, oldest first; text from outside |
 | `add_comment` | `artifact`, `text`, `author?` | Add a comment under the MCP token's name (`author` counts only for the environment token, else the author is `mcp`) |
+| `list_open_questions` | | The questions to the user that have no answer yet, across the board: `artifact`, `title`, `question_id`, `question`, `approval` (a yes/no question), `author`, `created_at` (text from outside); there is no tool to answer one (ADR-110) |
 | `list_executions` | `artifact`, `limit=20` (1 to 500) | The artifact's executions without steps and the number kept |
 | `list_all_executions` | `status?`, `started_by?`, `pipeline?`, `query?`, `since?`, `until?`, `limit` (1 to 200), `cursor?` | All artifacts' executions with filters; `next_cursor` goes into `cursor`; includes the `summary` |
 | `get_execution` | `artifact`, `execution` | One execution with all steps |
@@ -510,6 +548,7 @@ while a client is disconnected are not replayed: a client that (re)connects relo
 | `task.moved` | the task | lane or position changes |
 | `task.deleted` | `{"id"}` | an artifact is deleted |
 | `board.lanes` | `{"lanes": [...]}` (as `GET /api/lanes`) | a lane was added, renamed, restyled or deleted |
+| `board.states` | `{"title": string, "states": [...]}` (as `GET /api/board/states`) | a state was added, renamed, toned, ordered, made the default or deleted, or the field was renamed |
 | `cards.rules.changed` | `{}` | card rules were saved |
 | `board.updated` | `{"archived": n, "deleted": n}` | a sweep archived or deleted cards (followed by `board.resync`) |
 | `artifact_fields.changed` | `{"fields": [...]}` (as `GET /api/artifact-fields`) | the list of artifact fields was replaced |
@@ -524,5 +563,8 @@ while a client is disconnected are not replayed: a client that (re)connects relo
 | `comment.created` | the comment | a comment was added |
 | `comment.updated` | the comment | its text was changed |
 | `comment.deleted` | `{"id", "task_id"}` | a comment was deleted |
+| `task.questions` | `{"task_id", "open_questions"}` | the number of open questions of a card changed (a question or an answer was added or deleted) |
 | `execution.updated` | `{"task_id", "execution"}` (the summary) | an execution starts and at every status change |
 | `execution.deleted` | `{"task_id", "id"}` | deleted by hand, by retention rules or by the operator's guard |
+| `executions.uncontrolled` | `{"ids"}` | the system ended executions nobody stopped (the recovery after a restart, an internal error): an open page shows the overlay ([ADR-106](../architecture/adr/106-uncontrolled-endings.md)) |
+| `executions.acknowledged` | `{"ids"}` | executions were acknowledged (here, in another tab, by the API or MCP): an open overlay drops them |

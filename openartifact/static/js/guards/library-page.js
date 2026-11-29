@@ -110,6 +110,7 @@ function drawOverview(body, guard, readOnly) {
     list.append(dd);
     fact(list, t("guards.panel.fallback"), t(`guards.consequence.${guard.fallback ?? "pause"}`));
   }
+  if (guard.fire === "once") fact(list, t("guards.panel.fire"), t("guards.panel.fire_once"));
   if (guard.escalation?.length) fact(list, t("guards.panel.escalation"), guard.escalation.map(model.escalationText).join("; "));
   fact(list, t("graph_list.description"), guard.description || "–");
   fact(list, t("guards.panel.used"), model.usedText(guard.used_by));

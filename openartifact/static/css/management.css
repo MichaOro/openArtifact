@@ -52,33 +52,49 @@
 .mg__list[data-view="list"] .mg-card__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin-top: 0; }
 .mg__list[data-view="list"] .mg-card__actions { position: static; }
 .mg__list[data-view="list"] .mg-card__text { display: none; }
-/* The rows of the archive (ADR-069 addendum 13): two lines in a grid, the title at the left and the number at the right on the first line, the lane
-   it came from at the left and the day of archiving at the right under them. The parts are the ones of the card (name, the chip row with the number,
-   facts, date); the foot gives its children to the grid. The tiles of the archive keep the layout of every other page. */
+/* The long row (ADR-069 addendum 13; components/long-row.js): two lines in a grid, the title at the left and the number at the right on the first line,
+   the lane it came from at the left and the day of archiving at the right under them. The parts are the ones of the card (name, the chip row with the
+   number, facts, date); the foot gives its children to the grid. The rows of the archive page and every other list of long rows (the archived children of
+   a card, the accordion of the Grouped board view) are drawn by the same rules; the tiles of the archive keep the layout of every other page. */
 .mg[data-page="archive"] .mg__list[data-view="list"] .mg-card { grid-template-columns: minmax(0, 1fr); }
-.mg[data-page="archive"] .mg__list[data-view="list"] .mg-card__body { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name number" "lane date"; align-items: baseline; gap: var(--space-1) var(--space-4); }
-.mg[data-page="archive"] .mg__list[data-view="list"] .mg-card__foot { display: contents; }
-.mg[data-page="archive"] .mg__list[data-view="list"] .mg-card__name { grid-area: name; text-align: left; }
-.mg[data-page="archive"] .mg__list[data-view="list"] .mg-card__chips { grid-area: number; justify-self: end; flex-wrap: nowrap; }
-.mg[data-page="archive"] .mg__list[data-view="list"] .mg-card__facts { grid-area: lane; justify-self: start; max-width: 100%; }
-.mg[data-page="archive"] .mg__list[data-view="list"] .mg-card__date { grid-area: date; justify-self: end; }
+.mg[data-page="archive"] .mg__list[data-view="list"] .mg-card__body, .long-row .mg-card__body { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name number" "lane date"; align-items: baseline; gap: var(--space-1) var(--space-4); height: auto; }
+.mg[data-page="archive"] .mg__list[data-view="list"] .mg-card__foot, .long-row .mg-card__foot { display: contents; }
+.mg[data-page="archive"] .mg__list[data-view="list"] .mg-card__name, .long-row .mg-card__name { grid-area: name; text-align: left; padding-right: 0; -webkit-line-clamp: 1; }
+.mg[data-page="archive"] .mg__list[data-view="list"] .mg-card__chips, .long-row .mg-card__chips { grid-area: number; justify-self: end; flex-wrap: nowrap; }
+.mg[data-page="archive"] .mg__list[data-view="list"] .mg-card__facts, .long-row .mg-card__facts { grid-area: lane; justify-self: start; max-width: 100%; }
+.mg[data-page="archive"] .mg__list[data-view="list"] .mg-card__date, .long-row .mg-card__date { grid-area: date; justify-self: end; }
 /* on a narrow screen the title may take two lines; every row then has the same height (room for two title lines and the second line), so the
    page size, which measures the first row, stays right */
 @media (max-width: 40rem) {
   .mg[data-page="archive"] .mg__list[data-view="list"] .mg-card__name { -webkit-line-clamp: 2; line-height: 1.25; min-height: 2.5em; align-self: start; }
 }
+/* the frame of a long row outside the management pages: one control that fills the row and, if there is one, a menu button at its right */
+.long-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-width: 0; border: 1px solid transparent; border-radius: var(--radius-md); }
+.long-row:hover, .long-row:focus-within { border-color: var(--glass-border-hover); }
+.long-row__open { display: block; min-width: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.long-row__open:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.long-row__menu { margin-right: var(--space-2); }
+.long-row .mg-card__name { margin: 0; font-size: 0.875rem; }
+.long-row__lane { display: inline-flex; align-items: center; gap: var(--space-1); }
+.long-row__lane::before { content: ""; flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--lane-color, var(--color-accent)); }
+.long-row__run { font-weight: 600; color: var(--color-accent); }
+.long-row__run[data-status="failed"] { color: var(--color-danger); }
+.long-row__run[data-status="stopped"], .long-row__run[data-status="done"] { color: var(--color-text-muted); }
+/* the row that is not a card but a way to more ("+N archived"): quiet, dashed, the same geometry */
+.long-row--muted { background: transparent; border: 1px dashed var(--color-border); color: var(--color-text-muted); }
+.long-row--muted:hover { color: var(--color-text-primary); }
 .mg-chip { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; max-width: 100%; }
 .mg-chip .icon { width: 0.8rem; height: 0.8rem; }
 .mg-tag { padding: 0 var(--space-2); border: 1px solid var(--glass-border); border-radius: var(--radius-pill); font-size: 0.75rem; line-height: 1.4rem; color: var(--color-text-secondary); }
-/* the page size follows the room (ADR-069 addendum 12): with twice or four times the base the page scrolls, and the pager stays at the lower edge of the
-   area, so "Next" is always within reach */
-.mg__pager { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-block: var(--space-1); font-size: 0.8125rem; color: var(--color-text-muted); background: color-mix(in srgb, var(--color-background) 92%, transparent); backdrop-filter: blur(6px); }
+/* the pager has NO background of any kind (ADR-069 addendum 14): every fill is a tint against the gradient of the page. It follows the list and does not
+   stick, so nothing can run under it; the page size follows the room (addendum 12), so the page usually fits and "Next" is in view */
+.mg__pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); font-size: 0.8125rem; color: var(--color-text-muted); background: none; }
 .mg__tools { display: inline-flex; align-items: center; gap: var(--space-3); margin-left: auto; flex: none; }
 .mg__size { display: inline-flex; font-size: 0.8125rem; color: var(--color-text-muted); align-items: center; gap: var(--space-2); }
 .mg__size .field__control { width: auto; min-width: 0; height: 2rem; padding-block: 0; }
 
 /* ── detail panel ─────────────────────────────────────────────────── */
-.mg__panel { display: grid; gap: var(--space-3); align-content: start; padding: var(--space-4); border-radius: var(--radius-md); border: 1px solid var(--glass-border); background: var(--color-glass-card); position: sticky; top: var(--space-4); max-height: calc(100vh - 2 * var(--space-4)); overflow: auto; min-width: 0; }
+.mg__panel { display: grid; gap: var(--space-3); align-content: start; padding: var(--space-4); border-radius: var(--radius-md); border: 1px solid var(--glass-border); background: var(--color-glass-card); position: sticky; top: var(--space-4); max-height: var(--mg-panel-max, calc(100vh - 2 * var(--space-4))); overflow: auto; min-width: 0; }
 .mg__panel[hidden] { display: none; }
 .mg__panel[data-empty="true"] { background: none; border-style: dashed; place-content: center; min-height: 10rem; }
 .mg-panel__placeholder { margin: 0; text-align: center; font-size: 0.875rem; color: var(--color-text-muted); }
@@ -102,6 +118,13 @@
 .mg-uses a { color: var(--color-accent); }
 .mg-uses__kind { color: var(--color-text-muted); font-size: 0.75rem; margin-right: var(--space-2); }
 .mg-prompt { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--glass-border); font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; }
+
+/* the archive's panel is a column that uses the available height: its details text (`mg-section--fill`) takes the rest and scrolls inside */
+.mg[data-page="archive"] .mg__panel:not([data-empty="true"]) { display: flex; flex-direction: column; align-content: normal; }
+.mg[data-page="archive"] .mg__panel > * { flex: none; }
+.mg[data-page="archive"] .mg-panel__body:not([hidden]) { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
+.mg[data-page="archive"] .mg-panel__body > * { flex: none; }
+.mg[data-page="archive"] .mg-section--fill { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
 
 /* on a narrow screen the panel is a sheet that rises from the bottom (the mobile web app) */
 @media (max-width: 52rem) {
@@ -137,6 +160,11 @@
 .ct__text[data-clamped="true"] { display: -webkit-box; -webkit-line-clamp: var(--ct-lines, 6); -webkit-box-orient: vertical; overflow: hidden; }
 /* a text with Markdown has blocks in it, which -webkit-line-clamp does not count reliably: it is cut by the height of its lines instead */
 .ct__text--md[data-clamped="true"] { display: block; -webkit-line-clamp: unset; max-height: calc(var(--ct-lines, 6) * 1.5em); }
+/* fill (ClampedText `fill`): in a column of limited height the text takes what is left and scrolls inside its frame */
+.ct--fill { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; }
+.ct--fill .ct__box { display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; overflow: hidden; }
+.ct--fill .ct__text { flex: 0 1 auto; min-height: 0; }
+.ct--fill .ct__text[data-clamped="true"], .ct--fill .ct__text--md[data-clamped="true"] { display: block; -webkit-line-clamp: unset; max-height: none; overflow: auto; }
 .ct__bar { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .ct__empty { margin: 0; font-size: 0.8125rem; color: var(--color-text-muted); }
 .mg-prompt-switch { display: flex; gap: var(--space-1); }

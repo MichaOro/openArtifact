@@ -4,15 +4,33 @@
  * change came from (own API response, SSE event from any tab, optimistic drag & drop).
  * Both are idempotent, so the same change arriving twice is harmless.
  * Content is always set via textContent (never innerHTML). */
-import { applyMarks } from "./card-marks.js";
+import { applyMarks, applyTone } from "./card-marks.js";
+import { cardChips } from "./card-chips.js";
+import { waitingCount } from "./question-model.js";
 import { cardPreview, previewSegments } from "./body-model.js";
 import { renderBody } from "./references.js";
 import { AlertBar } from "../components/alert-bar.js";
 import { InlineName } from "../components/inline-name.js";
+import { longRow } from "../components/long-row.js";
 import { matches } from "./board-search-model.js";
-import { t, tn } from "../i18n.js";
+import { comparator, describe as describeRule, effectiveCriteria } from "./sort-model.js";
+import { KEYS, readStorage, writeStorage } from "../storage.js";
+import { accordionRows, archivedCount, hasAccordion, isOpen, laneGrouped, listHeight, plan as groupPlan, readOpen, rowLabel, showGroupExpand, writeOpen } from "./grouping-model.js";
+import { isScrollable } from "../components/copy-model.js";
+import { IconList } from "../components/icon-list.js";
+import { landingPosition, positionBetween as pinBetween } from "./pin-model.js";
+import { closeCheck, placesText, progressMode, progressOf, shownIn } from "./progress-model.js";
+import { setProgress } from "../components/progress.js";
+import { defineVariant } from "../components/icon-list-model.js";
+import { icon } from "../components/icons.js";
+import { language, plural, t, tn } from "../i18n.js";
 
 const LANE_NAME_MAX_LENGTH = 40;
+
+/** What stands at the right of the head row of an accordion: a flexible icon list (icon-list.js) whose only entry so far is the expand control. */
+const GROUP_TOOLS = defineVariant({ name: "accordion head", allow: ["expand"], order: { expand: 10 }, attrs: { key: "groupTool" } });
+/** The accordion's list shows this many rows before it scrolls (and the expand control appears). */
+const GROUP_ROWS = 3;
 
 export class Board {
   /**
@@ -34,6 +52,36 @@ export class Board {
     this.reordering = false;
     /** The board search (ADR-091): the plan from board-search-model.js, or null while nothing is typed; `kept` are cards that stay shown. */
     this.filter = null;
+    /** The card state (ADR-097): `{title, states}` from `GET /api/board/states`, or null until it is known. */
+    this.states = null;
+    /** The card labels (ADR-098): `{labels}` from `GET /api/board/labels`, or null until it is known (the chips come with the cards). */
+    this.labels = null;
+    /** The sort rules (ADR-107): `{default, lanes}` from `GET /api/board/sort`, or null until they are known (the lanes keep the positions). */
+    this.sort = null;
+    /** The comparison of a sorted lane by its status, made once per change of the rules, the lanes' names or the definitions. */
+    this.sortCompares = new Map();
+    /** The board view (ADR-095): "classic" or "grouped". Grouped draws a card with a parent as a row in the accordion of its parent. */
+    this.view = "classic";
+    this.progressMode = "both"; // the setting *Parent progress*: how a parent card shows its children (the bar and the number, the bar, the number)
+    /** What the Grouped view makes of the cards now (grouping-model.js `plan`), or null in the classic view. */
+    this.grouping = null;
+    /** What the user chose per accordion, `Map<cardId, open>` (kept in the browser); a card without a choice follows `groupsOpen`. */
+    this.openGroups = readOpen(readStorage(KEYS.boardGroups));
+    /** The personal setting *Accordions*: whether an accordion without a choice of the user is open. */
+    this.groupsOpen = false;
+    /** Called with the task of a card whose children were asked for, and which block to look at: `"active"` (the expand control of its
+     * accordion) or `"archived"` (its "+N archived" row or the link in the classic view). */
+    this.onOpenChildren = null;
+    /** The icon list in the head row of each accordion, by card id, and what watches the size of the lists (the expand control follows it). */
+    this.groupTools = new Map();
+    this.listWatch = typeof ResizeObserver === "function" ? new ResizeObserver((entries) => entries.forEach((entry) => {
+      this.#fitList(entry.target); // a font or a width that changes a row's height changes the three rows too
+      this.#syncExpand(entry.target);
+    })) : null;
+    /** Called with the task of a row of an accordion that was clicked (the card is opened as if its own card had been). */
+    this.onOpenRow = null;
+    /** True while a load adds many cards: the board is arranged once at the end, not after each card. */
+    this.batching = false;
     /** Called after a card was added, changed or removed (the search updates its line and keeps the focus sensible). */
     this.onChange = null;
     /** Called when the card that has the focus is hidden by the search (the search takes the focus so it does not fall to the page). */
@@ -50,6 +98,185 @@ export class Board {
     });
 
     this.alert.onRetry(() => this.load());
+    this.element.addEventListener("click", (event) => this.#groupClick(event));
+  }
+
+  /** The values of the card state and the title of the field (ADR-097): `{title, states}` as the server answers. A change of the values draws the
+   * chips of every card again ("Show on card" of a value may have changed). */
+  setStates(states) {
+    this.states = states;
+    for (const [id, card] of this.cards) this.#renderChips(card, this.tasks.get(id));
+    this.#sortChanged();
+  }
+
+  /** The labels the user defined (ADR-098): the dialog's field and picker read them from here; a change draws the chips of every card again. */
+  setLabels(labels) {
+    this.labels = labels;
+    for (const [id, card] of this.cards) this.#renderChips(card, this.tasks.get(id));
+    this.#sortChanged();
+  }
+
+  /** The sort rules (ADR-107): the board's default and the rule of every lane. A lane with a rule orders its cards by it (a view: the positions stay);
+   * the lanes that are sorted show a small icon with the rule in words. */
+  setSort(sort) {
+    this.sort = sort;
+    this.#sortChanged();
+  }
+
+  /** Whether a lane is ordered by a rule now (its own, or the board's default while the lane takes it). */
+  isSorted(status) {
+    return this.#sortFor(status) !== null;
+  }
+
+  /** The rule of a lane in words ("Status, then Created (descending)"), or null when the lane keeps the positions. */
+  sortSummary(status) {
+    return this.#sortFor(status)?.summary ?? null;
+  }
+
+  /** The comparison and the words of the lane's rule, or null; kept until something it depends on changes. */
+  #sortFor(status) {
+    if (this.sortCompares.has(status)) return this.sortCompares.get(status);
+    const title = this.laneTitle(status).toLowerCase();
+    const own = this.sort?.lanes?.find((lane) => lane.name.toLowerCase() === title) ?? null;
+    const criteria = this.sort ? effectiveCriteria(own, this.sort.default) : null;
+    const made = criteria
+      ? {
+          // "Running now" is live state of this page: a card is running while it is being processed (`locked`)
+          compare: comparator(criteria, { states: this.states?.states ?? [], labels: this.labels?.labels ?? [], isRunning: (card) => this.locked.has(card.id) }, language()),
+          usesRunning: criteria.some((c) => c.key === "running"),
+          summary: describeRule(criteria, {
+            label: (key) => (key === "state" ? this.states?.title || t("nav.state.label") : t(`sort.criterion.${key}`)),
+            descending: t("sort.descending"),
+            then: t("sort.then"),
+          }),
+        }
+      : null;
+    this.sortCompares.set(status, made);
+    return made;
+  }
+
+  /** The rules, the names of the lanes or the definitions changed: order the sorted lanes again and show which lanes are sorted. */
+  #sortChanged() {
+    this.sortCompares.clear();
+    for (const [status, lane] of this.lanes) {
+      const rule = this.#sortFor(status);
+      const mark = lane.section.querySelector("[data-lane-sort]");
+      if (mark) {
+        mark.hidden = rule === null;
+        mark.title = rule ? t("sort.sorted_by", { rule: rule.summary }) : "";
+        mark.setAttribute("aria-label", rule ? t("sort.sorted_by", { rule: rule.summary }) : "");
+      }
+      lane.section.classList.toggle("lane--sorted", rule !== null);
+      this.#resort(lane, rule ? rule.compare : (a, b) => this.#compare(a, b)); // no rule: the positions again
+    }
+  }
+
+  /** The cards of a sorted lane in the order of its rule; only a card that is not where the rule puts it is moved in the page. */
+  #resort(lane, compare) {
+    const cards = [...lane.list.children].filter((c) => this.tasks.has(c.dataset.taskId));
+    const wanted = cards.map((c) => this.tasks.get(c.dataset.taskId)).sort(compare);
+    let at = lane.list.firstElementChild;
+    for (const task of wanted) {
+      const card = this.cards.get(task.id);
+      if (card === at) at = at.nextElementSibling;
+      else lane.list.insertBefore(card, at);
+    }
+  }
+
+  /** The card a dropped card would stand before in a sorted lane (null: the end): where the rule puts it, whatever the pointer says. */
+  ruleReference(status, task) {
+    const rule = this.#sortFor(status);
+    const list = this.lanes.get(status)?.list;
+    if (!rule || !list) return undefined;
+    return [...list.children].find((other) => {
+      const o = this.tasks.get(other.dataset.taskId);
+      return o && o.id !== task.id && rule.compare(task, o) < 0;
+    }) ?? null;
+  }
+
+  /** The chips of a card: its status and its labels as ONE collection, sorted by text, the first few and then a dashed "+k" (`card-chips.js`). Only
+   * the values and labels whose "Show on card" is on take part; the marks of the card rules are drawn apart, after these. */
+  #renderChips(card, task) {
+    const list = card.querySelector(".task-card__tags");
+    if (!list || !task) return;
+    const { shown, more, rest: hidden } = cardChips(task, this.states, this.labels, { locale: language() });
+    const waiting = waitingCount(task); // an open question to the user (ADR-103): its own chip, before the collection
+    list.replaceChildren(
+      ...(waiting === null ? [] : [this.#waitingChip(waiting)]),
+      ...shown.map((chip) => {
+        const item = document.createElement("li");
+        item.className = "card-label card-tag";
+        item.dataset.chipKind = chip.kind;
+        applyTone(item, chip);
+        item.dataset.chipId = chip.id;
+        item.textContent = chip.text;
+        item.title = chip.text;
+        return item;
+      }),
+    );
+    if (more) {
+      const rest = document.createElement("li");
+      rest.className = "card-label card-tag card-tag--more";
+      rest.textContent = `+${more}`;
+      rest.title = hidden.map((chip) => chip.text).join(", ");
+      list.append(rest);
+    }
+    list.hidden = shown.length === 0 && waiting === null;
+  }
+
+  /** The chip of a card with open questions: "waiting for you" in the chip component's own look, with its own tone. */
+  #waitingChip(count) {
+    const chip = document.createElement("li");
+    chip.className = "card-label card-tag";
+    chip.dataset.tone = "yellow";
+    chip.dataset.chipKind = "question";
+    chip.textContent = t("tasks.board.waiting_for_you");
+    chip.title = plural("tasks.board.open_questions", count);
+    return chip;
+  }
+
+  /** The number of open questions of a card changed (`task.questions`, ADR-103): draw its chips again. */
+  setOpenQuestions(id, count) {
+    const task = this.tasks.get(id);
+    if (!task) return;
+    task.open_questions = count;
+    const card = this.cards.get(id);
+    if (card) this.#renderChips(card, task);
+  }
+
+  /** The setting *Parent progress* ("both", "bar" or "number"): how the progress row of a parent card shows its children; the check mark stays in every
+   * mode, and the row keeps its width. */
+  setProgressMode(value) {
+    const next = progressMode(value);
+    if (next === this.progressMode) return;
+    this.progressMode = next;
+    for (const [id, card] of this.cards) this.#renderProgress(card, this.tasks.get(id));
+  }
+
+  /** The board view: "classic" (every card in its lane) or "grouped" (a card with a parent is a row under its parent; ADR-095). */
+  setView(view) {
+    const next = view === "grouped" ? "grouped" : "classic";
+    if (next === this.view) return;
+    this.view = next;
+    this.#refresh();
+  }
+
+  get grouped() {
+    return this.view === "grouped";
+  }
+
+  /** The setting *Accordions* ("open" or "closed"): the state of an accordion the user has not touched. A change of it forgets the choices
+   * made by hand, so it takes effect at once; the first value only says where to start. */
+  setGroupsDefault(value, { first = false } = {}) {
+    const open = value === "open";
+    if (open === this.groupsOpen && !first) return;
+    const changed = open !== this.groupsOpen;
+    this.groupsOpen = open;
+    if (changed && !first) {
+      this.openGroups.clear();
+      writeStorage(KEYS.boardGroups, writeOpen(this.openGroups));
+    }
+    this.#renderGroups();
   }
 
   /** Lane order as shown on screen (left to right). */
@@ -69,32 +296,48 @@ export class Board {
     return this.refilter();
   }
 
+  /** Whether a card is hidden now: by the Grouped view (it is a row under its parent), or by the search. */
+  #isHidden(task) {
+    if (this.grouping?.hidden.has(task.id)) return true;
+    if (!this.filter || this.kept.has(task.id)) return false;
+    return this.grouping ? !this.grouping.shown.has(task.id) : !matches(task, this.filter);
+  }
+
   /** Make a card stay shown while a filter is on (the card the user has just made must not vanish). */
   keepVisible(id) {
     this.kept.add(id);
-    const card = this.cards.get(id);
-    if (card) this.#showOrHide(card, this.tasks.get(id));
-    this.#updateCounts();
+    this.#refresh();
   }
 
-  /** Apply the filter to every card and the lane counts again. */
+  /** Apply the filter to every card and the lane counts again. `shown` counts the cards that match the query themselves, also a card the
+   * Grouped view draws as a row. */
   refilter() {
+    this.#refresh();
     let shown = 0;
-    for (const [id, card] of this.cards) {
-      this.#showOrHide(card, this.tasks.get(id));
-      if (!card.hidden) shown += 1;
+    for (const [id, task] of this.tasks) {
+      if (!this.filter || this.kept.has(id) || matches(task, this.filter)) shown += 1;
     }
-    this.#updateCounts();
     return { shown, total: this.cards.size };
+  }
+
+  /** Arrange the board for the view and the search: which cards are drawn in their lane, the accordions, the lines under the titles and the counts. */
+  #refresh() {
+    if (this.batching) return;
+    const all = [...this.tasks.values()];
+    this.grouping = this.grouped ? groupPlan(all, this.filter ? (task) => this.kept.has(task.id) || matches(task, this.filter) : null) : null;
+    for (const [id, card] of this.cards) this.#showOrHide(card, this.tasks.get(id));
+    this.#renderGroups();
+    this.#updateCounts();
+    this.#renderRelations();
   }
 
   #showOrHide(card, task) {
     const focused = document.activeElement === card; // a card that is hidden loses the focus at once: say so before it is gone
-    card.hidden = Boolean(this.filter && task && !this.kept.has(task.id) && !matches(task, this.filter));
+    card.hidden = Boolean(task && this.#isHidden(task));
     if (focused && card.hidden) this.onFocusLost?.();
   }
 
-  /** Number of artifacts in a lane as shown. */
+  /** Number of artifacts in a lane (the ones the Grouped view draws as rows included). */
   laneCount(status) {
     return this.lanes.get(status)?.list.children.length ?? 0;
   }
@@ -120,7 +363,9 @@ export class Board {
     for (const [status, lane] of this.lanes) if (!shown.has(status)) lane.section.remove();
     this.lanes = shown;
     this.#arrangeLanes();
-    this.#updateCounts();
+    this.#sortChanged(); // a lane that was renamed or added is looked up by its name again
+    for (const [id, card] of this.cards) this.#renderProgress(card, this.tasks.get(id)); // the check mark follows what the lanes mean (ADR-109)
+    this.#refresh(); // the rows name the lane of their card
   }
 
   /** The lanes stand in the order of `this.lanes` (the server's order): a lane that moved is moved in the page, the others stay. */
@@ -152,6 +397,7 @@ export class Board {
       title: nameEl.textContent.trim(),
       hue: section.dataset.laneHue,
       style: section.classList.contains("lane--finished") ? "finished" : "normal",
+      meaning: null, // what the lane means (ADR-109): the lanes of the server say it
     };
     lane.name = new InlineName(nameEl, {
       label: t("dialog.lane_name"),
@@ -162,9 +408,9 @@ export class Board {
     return lane;
   }
 
-  #applyLane(lane, { status, key, title, hue, style }) {
+  #applyLane(lane, { status, key, title, hue, style, meaning = null }) {
     const { section } = lane;
-    Object.assign(lane, { title, hue: String(hue), style });
+    Object.assign(lane, { title, hue: String(hue), style, meaning });
     section.classList.toggle("lane--finished", style === "finished");
     Object.assign(section.dataset, { lane: key, status, laneHue: String(hue) });
     section.setAttribute("aria-labelledby", `lane-${key}-title`);
@@ -178,6 +424,11 @@ export class Board {
     section.querySelector("[data-lane-grip]")?.setAttribute("aria-label", t("lane.move_title", { title }));
     section.querySelector("[data-lane-menu]").setAttribute("aria-label", t("tasks.board.options_lane_title", { title }));
     lane.list.setAttribute("aria-label", t("tasks.board.lane_artifacts", { title }));
+  }
+
+  /** The lanes with what each means (`meaning`: backlog, in_progress, done or null, ADR-109): `{status, title, meaning}` in board order. */
+  laneMeanings() {
+    return this.statuses.map((status) => ({ status, title: this.laneTitle(status), meaning: this.lanes.get(status)?.meaning ?? null }));
   }
 
   /** The lanes as choices for a rule: `{status, title}` in board order. */
@@ -200,8 +451,15 @@ export class Board {
     try {
       const tasks = await this.loadTasks();
       const seen = new Set(tasks.map((t) => t.id));
-      [...this.tasks.keys()].filter((id) => !seen.has(id)).forEach((id) => this.remove(id));
-      tasks.forEach((task) => this.upsert(task));
+      this.batching = true;
+      try {
+        [...this.tasks.keys()].filter((id) => !seen.has(id)).forEach((id) => this.remove(id));
+        tasks.forEach((task) => this.upsert(task));
+      } finally {
+        this.batching = false;
+      }
+      this.#refresh();
+      this.onChange?.();
       this.loaded = true;
       this.#clearError();
     } catch (error) {
@@ -222,16 +480,14 @@ export class Board {
     }
     this.#renderContent(card, task);
 
-    const moved = isNew || previous.status !== task.status || previous.position !== task.position;
+    const moved = isNew || previous.status !== task.status || previous.position !== task.position || Boolean(previous.pinned) !== Boolean(task.pinned) || this.isSorted(task.status);
     // A card that is being dragged is positioned by the drag, not by incoming data.
     if (moved && !card.classList.contains("task-card--placeholder")) {
       this.#place(card, task);
       if (isNew && this.loaded) card.classList.add("task-card--new");
     }
-    this.#showOrHide(card, task);
-    this.#updateCounts();
-    this.#renderRelations();
-    this.onChange?.();
+    this.#refresh();
+    if (!this.batching) this.onChange?.();
     return card;
   }
 
@@ -240,9 +496,14 @@ export class Board {
     this.cards.delete(id);
     this.tasks.delete(id);
     this.kept.delete(id);
-    this.#updateCounts();
-    this.#renderRelations();
-    this.onChange?.();
+    this.#refresh();
+    if (!this.batching) this.onChange?.();
+  }
+
+  /** The parent as the dialogs and the card name it: "#15 Title" (null: none). */
+  parentLabel(task) {
+    const parent = this.parentOf(task);
+    return parent ? rowLabel(parent) : null;
   }
 
   /** Parent task data of a task, or null. */
@@ -294,7 +555,15 @@ export class Board {
 
   /** Sort key for a card that sits at its desired spot in the DOM. */
   positionAround(card) {
-    return Board.positionBetween(this.taskOf(card.previousElementSibling), this.taskOf(card.nextElementSibling));
+    // a neighbour of the other block (pinned / unpinned) does not count: positions are only compared inside a block (ADR-108)
+    return pinBetween(this.taskOf(card.previousElementSibling), this.taskOf(card.nextElementSibling), Boolean(this.taskOf(card)?.pinned));
+  }
+
+  /** Sort key for a card moved into a lane without a place of its own: a pinned card at the end of the pinned block, an unpinned one at the top of
+   * the unpinned part (what the server does, ADR-108). */
+  landingPosition(status, task) {
+    const others = [...this.tasks.values()].filter((other) => other.status === status && other.id !== task.id);
+    return landingPosition(others, Boolean(task.pinned));
   }
 
   /** Sort key that puts a task at the top of a lane. */
@@ -342,6 +611,7 @@ export class Board {
     else this.runs.delete(taskId);
     const card = this.cards.get(taskId);
     if (card) this.#renderRun(card, taskId);
+    this.#renderGroupOf(taskId); // the row of a card drawn under its parent shows the run
   }
 
   /** A card that is being processed cannot be moved or deleted by the user. */
@@ -350,6 +620,10 @@ export class Board {
     else this.locked.delete(taskId);
     const card = this.cards.get(taskId);
     if (card) this.#renderRun(card, taskId);
+    this.#renderGroupOf(taskId);
+    const status = this.tasks.get(taskId)?.status;
+    const rule = status ? this.#sortFor(status) : null;
+    if (rule?.usesRunning) this.#resort(this.lanes.get(status), rule.compare); // a lane sorted by "Running now" follows the runs live
   }
 
   #renderRun(card, taskId) {
@@ -361,11 +635,45 @@ export class Board {
     const locked = this.locked.has(taskId);
     card.classList.toggle("task-card--locked", locked);
     card.querySelector("[data-delete-task]").disabled = locked;
+    this.#renderProgress(card, this.tasks.get(taskId)); // the check mark cannot be used while a run works on the card
+  }
+
+  /** The progress of a parent (a bar and "3 of 5") and the check mark that moves it into a done lane (ADR-109); hidden for a card without children. */
+  #renderProgress(card, task) {
+    const row = card.querySelector("[data-progress]");
+    if (!row || !task) return;
+    const progress = progressOf(task);
+    row.hidden = !progress;
+    if (!progress) return;
+    const places = placesText(task, {
+      inLane: (count, lane) => t("tasks.board.children_in_lane", { count, lane }),
+      archived: (count) => t("tasks.board.children_archived", { count }),
+    });
+    const sentence = t("tasks.board.progress_label", { done: progress.done, total: progress.total });
+    const label = places ? t("tasks.board.progress_places", { progress: sentence, places }) : sentence; // read out too, so the tooltip is not the only way to know
+    const bar = row.querySelector("[data-progress-bar]");
+    setProgress(bar, progress.done, progress.total, label);
+    bar.title = label; // the tooltip of the bar: where the children stand
+    const text = row.querySelector("[data-progress-text]");
+    text.textContent = t("tasks.board.progress", { done: progress.done, total: progress.total });
+    const shown = shownIn(this.progressMode);
+    row.dataset.mode = progressMode(this.progressMode);
+    bar.hidden = !shown.bar;
+    text.classList.toggle("visually-hidden", !shown.number); // bar only: the number stays for a screen reader (the bar's label says it too)
+    if (!shown.bar) text.title = label;
+    const check = closeCheck(task, this.laneMeanings(), { locked: this.locked.has(task.id) });
+    const button = row.querySelector("[data-done-task]");
+    button.hidden = !check.visible;
+    button.disabled = check.blocked !== null;
+    button.setAttribute("aria-label", t("tasks.board.mark_done_title", { title: task.title }));
+    button.title = check.blocked ? t("tasks.board.mark_done_blocked") : t("tasks.board.mark_done");
   }
 
   #renderContent(card, task) {
     this.#renderRun(card, task.id);
+    this.#renderProgress(card, task);
     card.querySelector(".task-card__title").textContent = task.title;
+    this.#renderChips(card, task);
     applyMarks(card, task.marks);
     const body = card.querySelector(".task-card__body");
 
@@ -374,6 +682,12 @@ export class Board {
     body.hidden = !body.textContent;
 
     card.querySelector("[data-delete-task]").setAttribute("aria-label", t("tasks.board.delete_artifact_title", { title: task.title }));
+    const pin = card.querySelector("[data-pin-task]"); // the small pin of a pinned card: a click on it unpins (main.js)
+    if (pin) {
+      pin.hidden = !task.pinned;
+      pin.setAttribute("aria-label", t("tasks.board.unpin_title", { title: task.title }));
+    }
+    card.classList.toggle("task-card--pinned", Boolean(task.pinned));
   }
 
   /** Insert into the lane keeping the server's order: position, then newest first, then id. */
@@ -388,12 +702,16 @@ export class Board {
   }
 
   #compare(a, b) {
+    if (a.status === b.status && Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1; // the pinned block comes first, whatever the order
+    const rule = a.status === b.status ? this.#sortFor(a.status) : null;
+    if (rule) return rule.compare(a, b);
     if (a.position !== b.position) return a.position < b.position ? -1 : 1;
     if (a.created_at !== b.created_at) return a.created_at > b.created_at ? -1 : 1;
     return a.id < b.id ? -1 : 1;
   }
 
-  /** Show "Parent: …" and the number of children on the cards (they depend on other tasks). */
+  /** Show "Parent: #15 …" and, in the classic view, the number of children on the cards (they depend on other tasks). In the grouped view the
+   * accordion says how many children a card has. */
   #renderRelations() {
     const children = new Map();
     for (const t of this.tasks.values()) {
@@ -403,33 +721,194 @@ export class Board {
       const task = this.tasks.get(id);
       const parent = this.parentOf(task);
       const n = children.get(id) ?? 0;
+      const archived = this.grouped ? 0 : archivedCount(task); // the grouped view has them as the last row of the accordion
       const parts = [];
-      if (parent) parts.push(t("tasks.board.parent_title", { title: parent.title }));
-      if (n) parts.push(`${n} sub-artifact${n === 1 ? "" : "s"}`);
+      if (parent) parts.push(document.createTextNode(t("tasks.board.parent_title", { title: rowLabel(parent) })));
+      if (n && !this.grouped) parts.push(document.createTextNode(`${n} sub-artifact${n === 1 ? "" : "s"}`));
+      if (archived) {
+        const link = document.createElement("button");
+        link.type = "button";
+        link.className = "task-card__archived-link";
+        link.dataset.archivedLink = "";
+        link.textContent = t("tasks.board.meta_archived", { count: archived });
+        link.setAttribute("aria-label", t("tasks.board.group_archived_label", { count: archived }));
+        parts.push(link);
+      }
       const meta = card.querySelector(".task-card__meta");
-      meta.textContent = parts.join(" · ");
+      const nodes = [];
+      parts.forEach((part, index) => nodes.push(...(index ? [document.createTextNode(" · "), part] : [part])));
+      meta.replaceChildren(...nodes);
       meta.hidden = parts.length === 0;
     }
   }
 
+  /** The accordion of every card that has children (the grouped view) or none (the classic view). */
+  #renderGroups() {
+    for (const [id, card] of this.cards) this.#renderGroup(card, id);
+  }
+
+  /** The accordion of the parent of a card (its row changed). */
+  #renderGroupOf(taskId) {
+    const parentId = this.tasks.get(taskId)?.parent_id;
+    const card = parentId && this.cards.get(parentId);
+    if (card) this.#renderGroup(card, parentId);
+  }
+
+  #renderGroup(card, id) {
+    const group = card.querySelector("[data-group]");
+    if (!group) return;
+    const task = this.tasks.get(id);
+    const children = this.grouping?.children.get(id) ?? [];
+    group.hidden = !this.grouping || !task || !hasAccordion(task, children);
+    if (group.hidden) return;
+    const rows = this.grouping.rows.get(id) ?? [];
+    const open = isOpen(this.openGroups, id, Boolean(this.filter), rows.length, this.groupsOpen);
+    const toggle = group.querySelector("[data-group-toggle]");
+    const list = group.querySelector("[data-group-list]");
+    toggle.setAttribute("aria-expanded", String(open));
+    const label = t("tasks.board.group_toggle", { count: children.length });
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
+    group.querySelector("[data-group-count]").textContent = this.filter ? `${rows.length}/${children.length}` : String(children.length);
+    list.hidden = !open;
+    this.#groupTools(group, id);
+    if (!open) {
+      list.replaceChildren();
+      this.groupTools.get(id)?.set("expand", false); // closed: the accordion itself is the way to the children
+      return;
+    }
+    const focused = document.activeElement?.closest?.("[data-group-row]")?.dataset.groupRow; // a row that is drawn again keeps the focus
+    list.replaceChildren(
+      ...accordionRows(task, rows, Boolean(this.filter)).map((row) => (row.kind === "child" ? this.#groupRow(row.task) : this.#archivedRow(task, row.count))),
+    );
+    if (focused) list.querySelector(`[data-group-row="${CSS.escape(focused)}"]`)?.focus();
+    this.#fitList(list);
+    this.listWatch?.observe(list);
+    this.#syncExpand(list);
+  }
+
+  /** The head row of an accordion has its icon list (made once): the expand control that opens the window with all the children. */
+  #groupTools(group, id) {
+    if (this.groupTools.get(id)?.row?.isConnected) return;
+    const row = group.querySelector("[data-group-tools]");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "icon-button icon-button--quiet icon-button--xs task-card__group-expand";
+    button.dataset.groupExpand = "";
+    button.append(icon("expand"));
+    button.addEventListener("pointerdown", (event) => event.stopPropagation()); // not the start of a drag of the card
+    const list = new IconList(row, GROUP_TOOLS);
+    list.add({ key: "expand", element: button, label: t("tasks.board.group_expand") });
+    this.groupTools.set(id, list);
+  }
+
+  /** The list is as high as three of its rows (and the gaps), not as a number of pixels: it scrolls from the fourth row on at any font size. */
+  #fitList(list) {
+    const first = list.firstElementChild;
+    const height = first?.getBoundingClientRect().height ?? 0;
+    if (!height) return; // not laid out now (the card is hidden by the search): the last measure, or the CSS fallback, stands
+    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+    list.style.setProperty("--group-list-max", `${listHeight(height, gap, GROUP_ROWS)}px`);
+  }
+
+  /** Show the expand control while the accordion is open and its list has a scrollbar (the "+N archived" row is a row of the list). */
+  #syncExpand(list) {
+    const card = list.closest(".task-card");
+    const tools = card && this.groupTools.get(card.dataset.taskId);
+    if (!tools) return;
+    const open = !list.hidden;
+    tools.set("expand", showGroupExpand({ open, scrolls: open && isScrollable(list.scrollHeight, list.clientHeight) }));
+  }
+
+  /** What a row of the board says about the run of its card: its state (a span for a row), or null when it has none. */
+  runNote(task) {
+    const run = this.runs.get(task.id);
+    if (!run) return null;
+    const note = document.createElement("span");
+    note.className = "long-row__run";
+    note.dataset.status = run.status;
+    note.textContent = run.status;
+    note.title = `${run.stage_name ?? run.pipeline_name} · ${run.status}`;
+    return note;
+  }
+
+  /** The children of a card that are on the board now. */
+  childrenOf(parentId) {
+    return [...this.tasks.values()].filter((task) => task.parent_id === parentId);
+  }
+
+  /** The last row of an accordion: "+N archived", which opens the list of the archived children of the card (a long row, quiet and dashed). */
+  #archivedRow(task, count) {
+    return longRow({
+      title: t("tasks.board.group_archived", { count }),
+      label: t("tasks.board.group_archived_label", { count }),
+      muted: true,
+      bordered: true,
+      data: { archivedRow: task.id },
+    });
+  }
+
+  /** One row of an accordion, the long row of the lists (components/long-row.js): the title, the number, the lane of the card and the state of its run. */
+  #groupRow(task) {
+    return longRow({
+      title: task.title,
+      number: task.number,
+      lane: this.laneTitle(task.status),
+      laneHue: this.laneHue(task.status),
+      note: this.runNote(task),
+      bordered: true,
+      data: { groupRow: task.id },
+    });
+  }
+
+  /** A click on the toggle of an accordion or on one of its rows (not on the card around them). */
+  #groupClick(event) {
+    const toggle = event.target.closest("[data-group-toggle]");
+    const row = event.target.closest("[data-group-row]");
+    const archived = event.target.closest("[data-archived-row], [data-archived-link]");
+    const expand = event.target.closest("[data-group-expand]");
+    if (!toggle && !row && !archived && !expand) return;
+    event.stopImmediatePropagation(); // the card around it would open as well
+    if (archived || expand) {
+      const task = this.tasks.get((archived ?? expand).closest(".task-card")?.dataset.taskId);
+      if (task) this.onOpenChildren?.(task, { focus: archived ? "archived" : "active" });
+      return;
+    }
+    if (row) {
+      const task = this.tasks.get(row.dataset.groupRow);
+      if (task) this.onOpenRow?.(task);
+      return;
+    }
+    const id = toggle.closest(".task-card")?.dataset.taskId;
+    if (!id) return;
+    const now = isOpen(this.openGroups, id, false, 0, this.groupsOpen);
+    this.openGroups.set(id, !now);
+    writeStorage(KEYS.boardGroups, writeOpen(this.openGroups));
+    this.#renderGroup(this.cards.get(id), id);
+  }
+
   #updateCounts() {
-    this.lanes.forEach(({ section, list, count }) => {
-      const n = list.children.length;
+    const inAccordions = (status) => (this.grouping ? laneGrouped([...this.tasks.values()], this.grouping.hidden, status) : 0);
+    this.lanes.forEach(({ section, list, count }, status) => {
+      const total = [...list.children].filter((card) => !this.grouping?.hidden.has(card.dataset.taskId)).length; // the cards the lane draws
+      const grouped = inAccordions(status);
+      const note = grouped ? t("board.grouped.lane_count", { count: grouped }) : "";
       if (!this.filter) {
-        count.textContent = String(n);
-        count.setAttribute("aria-label", tn("count.artifact", n));
-        count.removeAttribute("title");
+        count.textContent = String(total);
+        count.setAttribute("aria-label", [tn("count.artifact", total), note].filter(Boolean).join(", "));
+        if (note) count.title = note;
+        else count.removeAttribute("title");
         section.querySelector("[data-lane-nomatch]")?.setAttribute("hidden", "");
         section.classList.remove("lane--nomatch");
         return;
       }
       const shown = [...list.children].filter((card) => !card.hidden).length; // while a search is on the badge says how many of the lane match
-      count.textContent = `${shown}/${n}`;
-      const text = t("board.search.lane_count", { shown, total: n });
+      count.textContent = `${shown}/${total}`;
+      const text = [t("board.search.lane_count", { shown, total }), note].filter(Boolean).join(", ");
       count.setAttribute("aria-label", text);
       count.title = text;
       const none = section.querySelector("[data-lane-nomatch]");
-      const empty = n > 0 && shown === 0;
+      const empty = total > 0 && shown === 0;
       if (none) none.hidden = !empty;
       section.classList.toggle("lane--nomatch", empty);
     });

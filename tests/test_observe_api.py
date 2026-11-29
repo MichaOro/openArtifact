@@ -241,7 +241,8 @@ def test_the_mcp_tools_read_set_publish_release_and_observe_again(api: TestClien
     assert not failed and state["state"]["observing"] is True and state["state"]["days"] == 2
     failed, state = mcp_call(api, "release_observe_block", pipeline=pipeline["id"])
     assert not failed and state["state"]["released"] is True
-    assert [e["by"] for e in state["state"]["events"]] == ["api", "mcp", "mcp"]
+    # the publication that switched the mode on came in through MCP too: its record names that door (it said "api" before ADR-099)
+    assert [e["by"] for e in state["state"]["events"]] == ["mcp", "mcp", "mcp"]
     failed, started = mcp_call(
         api, "start_processing", artifact=str(other["number"]), pipeline=pipeline["id"]
     )

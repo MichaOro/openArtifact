@@ -26,6 +26,8 @@ DELETE /api/actions/{graph_id} -> -
 DELETE /api/actions/{graph_id}/edges/{edge_id} -> -
 DELETE /api/actions/{graph_id}/nodes/{node_id} -> -
 DELETE /api/agents/{ref} -> -
+DELETE /api/board/labels/{label} -> LabelsRead
+DELETE /api/board/states/{state} -> StatesRead
 DELETE /api/credentials/{ref} -> -
 DELETE /api/guard-attachments/{attachment_id} -> -
 DELETE /api/guards/{guard_id} -> -
@@ -47,10 +49,12 @@ DELETE /api/v1/artifacts/{ref}/comments/{comment_id} -> -
 DELETE /api/v1/artifacts/{ref}/executions/{execution_id} -> -
 DELETE /api/v1/guard-attachments/{attachment_id} -> -
 DELETE /api/v1/guards/{guard_id} -> -
+DELETE /api/v1/labels/{label} -> LabelsRead
 DELETE /api/v1/lanes/{status} -> LaneRead[]
 DELETE /api/v1/providers/{ref} -> -
 DELETE /api/v1/providers/{ref}/models/{model_id} -> -
 DELETE /api/v1/secrets/{name} -> -
+DELETE /api/v1/states/{state} -> StatesRead
 DELETE /api/v1/ui-layouts/{kind}/{name} -> LayoutRead
 GET /api/actions -> GraphListRead[]
 GET /api/actions/{action_id}/placements -> DryRunTarget[]
@@ -68,13 +72,17 @@ GET /api/agents/{ref}/uses -> AgentUse[]
 GET /api/agents/{ref}/versions -> VersionRead[]
 GET /api/agents/{ref}/versions/{number} -> VersionRead
 GET /api/artifact-fields -> ArtifactFieldsRead
+GET /api/board/labels -> LabelsRead
 GET /api/board/rules -> RulesAnswer
 GET /api/board/rules/deletions -> DeletionRead[]
+GET /api/board/sort -> SortRead
+GET /api/board/states -> StatesRead
 GET /api/credentials -> CredentialRead[]
 GET /api/credentials/types -> inline {'items': {'additionalProperties': True, 'type': 'object'}, 'type': 'array', 'title': 'Response Credential Types Api Credentials Types Get'}
 GET /api/credentials/{ref} -> CredentialRead
 GET /api/credentials/{ref}/events -> CredentialEventRead[]
 GET /api/credentials/{ref}/uses -> CredentialUse[]
+GET /api/error-kinds -> ErrorKindRead[]
 GET /api/events -> -
 GET /api/executions -> ExecutionsPage
 GET /api/forms -> FormRead[]
@@ -152,6 +160,7 @@ GET /api/v1/guards -> GuardDefinitionRead[]
 GET /api/v1/guards/{guard_id} -> GuardDefinitionRead
 GET /api/v1/guards/{guard_id}/versions -> GuardVersionRead[]
 GET /api/v1/guards/{guard_id}/versions/{number} -> GuardVersionDetail
+GET /api/v1/labels -> LabelsRead
 GET /api/v1/lanes -> LaneRead[]
 GET /api/v1/pipelines -> PipelineChainRead[]
 GET /api/v1/pipelines/{ref}/neighbours -> GraphNeighbours
@@ -164,6 +173,8 @@ GET /api/v1/settings/retention -> RulesRead
 GET /api/v1/settings/run-limits -> RunLimitsRead
 GET /api/v1/settings/stop -> StopState
 GET /api/v1/settings/storage -> StorageStatusRead
+GET /api/v1/sort -> SortRead
+GET /api/v1/states -> StatesRead
 GET /api/v1/ui-layouts/{kind}/{name} -> LayoutRead
 GET /api/v1/ui-layouts/{kind}/{name}/export -> -
 GET /health -> HealthRead
@@ -197,14 +208,21 @@ POST /api/agents/{ref}/draft/discard -> AgentDetail
 POST /api/agents/{ref}/preview -> PreviewRead
 POST /api/agents/{ref}/publish -> PublishResult
 POST /api/agents/{ref}/versions/{number}/republish -> PublishResult
+POST /api/board/labels -> LabelsRead
+POST /api/board/labels/order -> LabelsRead
 POST /api/board/rules/preview -> CardPreviewRead
 POST /api/board/rules/sweep -> SweepRead
+POST /api/board/states -> StatesRead
+POST /api/board/states/order -> StatesRead
 POST /api/credentials/external -> CredentialRead
 POST /api/credentials/internal -> CredentialCreated
 POST /api/credentials/{ref}/revoke -> CredentialRead
 POST /api/credentials/{ref}/rotate -> CredentialCreated
 POST /api/credentials/{ref}/test -> CredentialRead
+POST /api/executions/acknowledge -> ExecutionsAcknowledged
 POST /api/executions/delete -> ExecutionsDeleted
+POST /api/executions/{execution_id}/acknowledge -> ExecutionsAcknowledged
+POST /api/executions/{execution_id}/rerun -> RunRead
 POST /api/graphs/{ref}/dry-run -> RunRead
 POST /api/graphs/{ref}/dry-run/check -> DryRunProblems
 POST /api/guard-attachments -> AttachmentRead
@@ -235,6 +253,7 @@ POST /api/settings/storage/preview -> StoragePlanRead
 POST /api/settings/storage/shrink -> ShrinkRead
 POST /api/tasks -> TaskRead
 POST /api/tasks/{ref}/comments -> CommentRead
+POST /api/tasks/{ref}/questions/{comment_id}/answer -> AnswerRead
 POST /api/tasks/{task_id}/archive -> TaskRead
 POST /api/tasks/{task_id}/dry-run/check -> DryRunProblems
 POST /api/tasks/{task_id}/run -> RunRead
@@ -248,16 +267,22 @@ POST /api/v1/agents/{ref}/versions/{number}/republish -> PublishResult
 POST /api/v1/artifacts -> TaskRead
 POST /api/v1/artifacts/{ref}/archive -> TaskRead
 POST /api/v1/artifacts/{ref}/comments -> CommentRead
+POST /api/v1/artifacts/{ref}/questions/{comment_id}/answer -> AnswerRead
 POST /api/v1/artifacts/{ref}/run -> RunRead
 POST /api/v1/artifacts/{ref}/run/stop -> RunRead
 POST /api/v1/artifacts/{ref}/unarchive -> TaskRead
+POST /api/v1/executions/acknowledge -> ExecutionsAcknowledged
+POST /api/v1/executions/{execution_id}/acknowledge -> ExecutionsAcknowledged
 POST /api/v1/executions/{execution_id}/heartbeat -> HeartbeatRead
+POST /api/v1/executions/{execution_id}/rerun -> RunRead
 POST /api/v1/graphs/{ref}/dry-run -> RunRead
 POST /api/v1/guard-attachments -> AttachmentRead
 POST /api/v1/guards -> GuardDefinitionRead
 POST /api/v1/guards/{guard_id}/draft/discard -> GuardDefinitionRead
 POST /api/v1/guards/{guard_id}/publish -> PublishedGuard
 POST /api/v1/guards/{guard_id}/versions/{number}/republish -> PublishedGuard
+POST /api/v1/labels -> LabelsRead
+POST /api/v1/labels/order -> LabelsRead
 POST /api/v1/lanes -> LaneRead[]
 POST /api/v1/lanes/order -> LaneRead[]
 POST /api/v1/pipelines/{ref}/observe/again -> ObserveRead
@@ -271,9 +296,15 @@ POST /api/v1/settings/retention/preview -> RulesPreview
 POST /api/v1/settings/storage/clean -> StorageReportRead
 POST /api/v1/settings/storage/preview -> StoragePlanRead
 POST /api/v1/settings/storage/shrink -> ShrinkRead
+POST /api/v1/states -> StatesRead
+POST /api/v1/states/order -> StatesRead
 PUT /api/agents/{ref}/draft -> AgentDetail
 PUT /api/artifact-fields -> ArtifactFieldsRead
+PUT /api/board/labels/{label} -> LabelsRead
 PUT /api/board/rules -> RulesAnswer
+PUT /api/board/sort -> SortRead
+PUT /api/board/states/title -> StatesRead
+PUT /api/board/states/{state} -> StatesRead
 PUT /api/credentials/{ref}/enabled -> CredentialRead
 PUT /api/guard-attachments/{attachment_id}/enabled -> AttachmentRead
 PUT /api/lanes/{status} -> LaneRead[]
@@ -288,6 +319,7 @@ PUT /api/ui-layouts/{kind}/{name} -> LayoutRead
 PUT /api/v1/agents/{ref}/draft -> AgentDetail
 PUT /api/v1/artifact-fields -> ArtifactFieldsRead
 PUT /api/v1/guard-attachments/{attachment_id}/enabled -> AttachmentRead
+PUT /api/v1/labels/{label} -> LabelsRead
 PUT /api/v1/lanes/{status} -> LaneRead[]
 PUT /api/v1/pipelines/{ref}/observe -> ObserveRead
 PUT /api/v1/secrets/{name} -> SecretRead
@@ -295,6 +327,9 @@ PUT /api/v1/settings/personal -> PersonalSettingsRead
 PUT /api/v1/settings/retention -> RulesSaved
 PUT /api/v1/settings/run-limits -> RunLimitsRead
 PUT /api/v1/settings/stop -> StopState
+PUT /api/v1/sort -> SortRead
+PUT /api/v1/states/title -> StatesRead
+PUT /api/v1/states/{state} -> StatesRead
 PUT /api/v1/ui-layouts/{kind}/{name} -> LayoutRead
 """.splitlines()
 

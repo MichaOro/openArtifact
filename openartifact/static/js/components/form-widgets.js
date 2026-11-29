@@ -12,6 +12,8 @@
  * and returns {el, control?}: `control` is the element the label belongs to (an input, a select); without it the
  * widget is a group the label names (role="group", aria-labelledby). */
 import { icon } from "./icons.js";
+import { MarkdownBar } from "./markdown-bar.js";
+import { renderMarkdown } from "./markdown.js";
 import { t } from "../i18n.js";
 import { canReset, defaultOf, isOn, onValueOf, shown, switched, textAfterBlur, toStored, zeroHintShown } from "./limit-model.js";
 import { createSwitch, Switch } from "./switch.js";
@@ -236,3 +238,22 @@ registerWidget("optional-number", (ctx) => {
 });
 
 registerWidget("readonly", (ctx) => ({ el: make("p", "fv-readonly", ctx.value === undefined || ctx.value === null ? "" : String(ctx.value)), control: null }));
+
+/** A text shown as Markdown, read only (the question of the answer window, ADR-103). */
+registerWidget("markdown-view", (ctx) => {
+  const box = make("div", "fv-markdown");
+  box.dataset.markdownView = ctx.field.key;
+  box.append(renderMarkdown(String(ctx.value ?? "")));
+  return { el: box, control: null };
+});
+
+/** A long text written as Markdown: the textarea with the Markdown bar of the comment box, one component for every editor of a long text. */
+registerWidget("markdown-editor", (ctx) => {
+  const area = Object.assign(make("textarea", "field__control"), { value: ctx.value ?? "", rows: ctx.field.config?.rows ?? 6 });
+  if (ctx.field.placeholder) area.placeholder = ctx.field.placeholder;
+  area.addEventListener("input", () => ctx.set(area.value));
+  const wrap = make("div", "fv-markdown-editor");
+  wrap.append(area);
+  new MarkdownBar(area, { hint: null });
+  return { ...controlOf(ctx, area), el: wrap };
+});

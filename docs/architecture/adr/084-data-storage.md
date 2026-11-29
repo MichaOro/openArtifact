@@ -27,8 +27,8 @@ set; only purely technical data, which nobody can reach, may be cleaned without 
   *Visible* (UI, API or MCP reach it): `agents`, `agent_versions`, `app_settings`, `artifact_fields`, `credentials` (and `external_credentials`,
   `internal_credentials`), `credential_events` (the history of a credential), `internal_tokens` (listed on the credentials page), `secrets` (the names),
   `executions`, `pipeline_runs`, `run_stages`, `run_node_results` (the steps), `graphs`, `graph_nodes`, `graph_edges`, `graph_versions`, `guard_definitions`,
-  `guard_attachments`, `guard_versions`, `lanes`, `llm_providers`, `llm_models`, `tasks`, `task_comments`, `task_activity`. *Technical*: `alembic_version` and
-  `task_number_seq` (one row each, nothing grows), the write-ahead log file and free pages of the database file.
+  `guard_attachments`, `guard_versions`, `lanes`, `llm_providers`, `llm_models`, `tasks`, `task_comments`, `task_activity`, and since the states, labels and pins: `card_states`, `card_labels`, `task_labels`. *Technical*: `alembic_version` and
+  `task_number_seq` (one row each, nothing grows), `create_requests` (the idempotency keys of ADR-111, removed by themselves after their window), the write-ahead log file and free pages of the database file.
   The only technical data that grows is therefore the log and the free pages; the pass deals with them (see below). **Visible data is removed only by the
   user's limits and rules. Cards, comments and the activity are never removed by any of this.**
 - **One plan is the preview and the pass.** `plan()` computes, for the user's policy: (1) executions beyond the number kept per artifact (the newest and a

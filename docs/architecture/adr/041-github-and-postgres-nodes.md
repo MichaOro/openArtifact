@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-040](040-agent-tools.md), [ADR-012](012-workflow-definition-editor.md), [ADR-020](020-sqlite-stays-postgres-as-data-source.md)  
-**Amended by:** —  
+**Amended by:** [ADR-104](104-github-node-writes-behind-a-switch-per-group.md) (writing behind a switch per group, every operation built)  
 **Implemented in:** migration `0036_github_and_postgres_nodes`; `graph/node_types.py` (`GithubType`, `PostgresType`, `PostgresToolType`), `engine/github_runner.py`, `engine/postgres_runner.py`, `engine/executors.py` (`_github`, `_postgres`), `agents/local_tools.py` (`build_postgres_tool`); the editor (`static/js/editor/node-types.js`, `templates/components/icons.html`)
 
 ## 1. Title

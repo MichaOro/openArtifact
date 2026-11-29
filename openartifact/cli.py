@@ -11,11 +11,17 @@ import uvicorn
 from uvicorn.config import LOG_LEVELS
 
 from openartifact.config import get_settings
+from openartifact.start_check import problem
 
 
 def main() -> None:
     """Start uvicorn with the application; Ctrl+C or SIGTERM ends it gracefully."""
     settings = get_settings()
+    # a taken port and a database that is not at the revision of the code are said as a sentence, before anything starts (ADR-101)
+    message = problem(settings)
+    if message:
+        sys.stderr.write(f"OpenArtifact cannot start: {message}\n")
+        sys.exit(2)
     level = settings.log_level.lower()
 
     config = uvicorn.Config(

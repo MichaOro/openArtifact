@@ -207,3 +207,27 @@ def test_the_mcp_tools_write_under_the_name_of_the_mcp_token(api: TestClient) ->
         assert refused["isError"] and why in refused["content"][0]["text"]
     missing = _mcp(api, ADMIN, "list_comments", artifact="404")
     assert missing["isError"] and "Artifact not found" in missing["content"][0]["text"]
+
+
+def test_a_token_edits_the_comments_it_wrote_and_no_other_writers(api: TestClient) -> None:
+    """Only the writer may change a comment (ADR-055 addendum): the same author kind and name. Another token and the administrative token
+    are other writers; the list says what the asking token may edit."""
+    task = make_task(api)
+    bot, other = _token(api, "bot-one"), _token(api, "bot-two")
+    base = f"/api/v1/artifacts/{task['number']}/comments"
+    mine = api.post(base, headers=bot, json={"body": "first"}).json()
+    assert mine["editable"] is True
+    changed = api.patch(f"{base}/{mine['id']}", headers=bot, json={"body": "second"})
+    assert changed.status_code == 200
+    assert (changed.json()["body"], changed.json()["editable"]) == ("second", True)
+    for who, headers in (("another token", other), ("the administrative token", ADMIN)):
+        refused = api.patch(f"{base}/{mine['id']}", headers=headers, json={"body": "taken over"})
+        assert refused.status_code == 403, who
+        assert refused.json()["detail"] == "You can only edit your own comments"
+        assert refused.json()["code"] == "not_editable"
+    # the list says, per asking token, what it may edit
+    seen_by_bot = {c["id"]: c["editable"] for c in api.get(base, headers=bot).json()}
+    seen_by_other = {c["id"]: c["editable"] for c in api.get(base, headers=other).json()}
+    assert seen_by_bot == {mine["id"]: True}
+    assert seen_by_other == {mine["id"]: False}
+    assert api.get(base, headers=bot).json()[0]["body"] == "second"

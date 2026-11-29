@@ -16,7 +16,7 @@ Thank you for your interest in OpenArtifact. This guide covers setup, the checks
 
 ```bash
 uv sync --all-extras                      # installs uv.lock, as CI does; or, not locked: pip install -e ".[dev]"
-printf 'OPENARTIFACT_DATA_DIR=./.data\nOPENARTIFACT_HOST=127.0.0.1\n' > .env   # /data is not writable on a workstation; the host defaults to 0.0.0.0
+printf 'OPENARTIFACT_DATA_DIR=./.data\n' > .env   # /data is not writable on a workstation; the host defaults to 127.0.0.1
 uv run alembic upgrade head               # create the database
 uv run openartifact                       # http://localhost:2909
 ```
@@ -63,7 +63,8 @@ The file is empty today and should stay so: quarantine is a short waiting room, 
 
 For every contribution that touches the interface, from a person or an automated tool alike: **every control and every
 section of a window or page is a reusable component** from the catalog (add a missing one there first, never a
-feature-specific copy); **every window and overlay that asks for something is a form manifest** (`ui/forms/<name>.yaml` drawn by
+feature-specific copy; the **size and look of a shared control belong to the component**, for example `Checkbox` `size: "md"`, and are
+never restyled at the place that uses it); **every window and overlay that asks for something is a form manifest** (`ui/forms/<name>.yaml` drawn by
 `FormView`, with the layout handle, [ADR-065](../docs/architecture/adr/065-every-window-is-a-form-manifest.md); a handmade one is a named
 exception listed in `tests/test_window_rule.py`); **windows are sized by their content** (as wide as necessary, as narrow as possible, two columns
 where there is room instead of an endless column); a window that saves carries its name in its title; colours only as

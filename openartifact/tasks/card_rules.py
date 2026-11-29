@@ -25,11 +25,22 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Annotated, Any, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -53,8 +64,115 @@ ENTERED_LANE = ("lane", "created", "unarchived")
 #: Activity that is no sign of life of the card (the sweeper's own entry).
 NOT_ACTIVITY = ("archived",)
 SCHEMAS: dict[str, RuleSchema] = {"lane": LANE, "board": BOARD}
-ACTIONS = ("set_done", "archive", "delete", "label", "colour")
+ACTIONS = (
+    "set_done",
+    "archive",
+    "delete",
+    "label",
+    "colour",
+    "format",
+    "phase",
+    "set_state",
+    "add_labels",
+)
+#: What a lane can mean (the ``phase`` action, ADR-109): the usual columns of a board. A card in a lane that means ``done`` is finished.
+PHASES = ("backlog", "in_progress", "done")
+#: The most labels one ``add_labels`` rule names.
+MAX_RULE_LABELS = 10
+#: The actions that change a card for good when it enters the lane (ADR-109); the others only say how a card is drawn or hidden.
+ON_ENTRY = ("set_state", "add_labels")
+#: The tone of a ``colour`` rule that is a colour of the owner's own: ``params.hex`` carries it (ADR-071, addendum).
+CUSTOM = "custom"
+_HEX = re.compile(r"#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
+#: The effects of a ``format`` rule on the title and on the body of a card.
+FORMAT_PARTS = ("title", "body")
+FORMAT_EFFECTS = ("bold", "italic", "strikethrough", "underline")
 _CHUNK = 500
+
+
+def normalise_hex(value: Any) -> str:
+    """``#RGB`` or ``#RRGGBB`` (the ``#`` may be left out) as upper-case ``#RRGGBB``; ``ValueError`` with the reason otherwise."""
+    match = _HEX.fullmatch(value.strip()) if isinstance(value, str) else None
+    if match is None:
+        raise ValueError("a colour is written as #RGB or #RRGGBB (for example #2E7D32)")
+    digits = match.group(1).upper()
+    if len(digits) == 3:
+        digits = "".join(c * 2 for c in digits)
+    return f"#{digits}"
+
+
+def tone_and_colour(
+    tone: str | None,
+    hex_value: str | None,
+    *,
+    tones: Sequence[str],
+    current: tuple[str, str | None] = ("neutral", None),
+) -> tuple[str, str | None]:
+    """The tone and the colour of a status value or a label (ADR-097 / ADR-098 addenda): one of ``tones``, or ``custom`` with a hex colour.
+
+    ``current`` is what the row has now (a new row: neutral). A hex colour only goes with the tone ``custom``; ``custom`` needs one (the row's own
+    colour when it has it). ``ValueError`` with the plain reason otherwise.
+    """
+    chosen = current[0] if tone is None else tone
+    if chosen == CUSTOM:
+        if hex_value is None and current[0] == CUSTOM:
+            return CUSTOM, current[1]
+        if hex_value is None:
+            raise ValueError("the tone 'custom' needs a hex colour (for example #2E7D32)")
+        return CUSTOM, normalise_hex(hex_value)
+    if chosen not in tones:
+        raise ValueError(f"The tone is one of {', '.join((*tones, CUSTOM))}.")
+    if hex_value is not None:
+        raise ValueError("a hex colour needs the tone 'custom'")
+    return chosen, None
+
+
+def _colour_choice(params: Mapping[str, Any], where: str, *, optional: bool) -> dict[str, str]:
+    """``{tone}`` or ``{tone: custom, hex}`` of a ``colour`` rule or of one part of a ``format`` rule (nothing when it is left as it is)."""
+    tone = params.get("tone")
+    if tone is None and optional:
+        if params.get("hex") is not None:
+            raise ValueError(f"{where}: a hex colour needs the tone 'custom'")
+        return {}
+    if tone == CUSTOM:
+        try:
+            return {"tone": CUSTOM, "hex": normalise_hex(params.get("hex"))}
+        except ValueError as error:
+            raise ValueError(f"{where}: {error}") from None
+    if tone not in TONES:
+        raise ValueError(f"{where}: tone is one of {', '.join((*TONES, CUSTOM))}")
+    if params.get("hex") is not None:
+        raise ValueError(f"{where}: a hex colour needs the tone 'custom'")
+    return {"tone": tone}
+
+
+def _format_params(params: Mapping[str, Any]) -> dict[str, Any]:
+    """The settings of a ``format`` rule: for ``title`` and ``body`` a ``tone`` (or custom ``hex``) and the effects that are on."""
+    extra = set(params) - set(FORMAT_PARTS)
+    if extra:
+        raise ValueError(
+            f"format: unknown setting {sorted(extra)[0]!r}: use {', '.join(FORMAT_PARTS)}"
+        )
+    result: dict[str, Any] = {}
+    for part in FORMAT_PARTS:
+        given = params.get(part) or {}
+        if not isinstance(given, Mapping):
+            raise ValueError(f"format: {part} is a group of settings")
+        unknown = set(given) - {"tone", "hex", *FORMAT_EFFECTS}
+        if unknown:
+            raise ValueError(f"format: {part}: unknown setting {sorted(unknown)[0]!r}")
+        entry: dict[str, Any] = _colour_choice(given, f"format {part}", optional=True)
+        for effect in FORMAT_EFFECTS:
+            flag = given.get(effect, False)
+            if not isinstance(flag, bool):
+                raise ValueError(f"format {part}: {effect} is true or false")
+            if flag:
+                entry[effect] = True
+        if entry:
+            result[part] = entry
+    if not result:
+        raise ValueError("format: choose a colour or an effect for the title or the body")
+    return result
 
 
 class Condition(tree.ConditionBase):
@@ -129,13 +247,36 @@ class Rule(BaseModel):
             extra = set(params) - {"text", "tone"}
             self.params = {"text": text.strip(), "tone": params["tone"]}
         elif action == "colour":
-            if params.get("tone") not in TONES:
-                raise ValueError(f"colour: tone is one of {', '.join(TONES)}")
+            chosen = _colour_choice(params, "colour", optional=False)
             mode = params.get("mode", "fill")
             if mode not in MODES:
                 raise ValueError(f"colour: mode is one of {', '.join(MODES)}")
-            extra = set(params) - {"tone", "mode"}
-            self.params = {"tone": params["tone"], "mode": mode}
+            extra = set(params) - {"tone", "hex", "mode"}
+            self.params = {**chosen, "mode": mode}
+        elif action == "format":
+            extra = set()
+            self.params = _format_params(params)
+        elif action == "phase":
+            if params.get("phase") not in PHASES:
+                raise ValueError(f"phase: the lane means one of {', '.join(PHASES)}")
+            extra = set(params) - {"phase"}
+            self.params = {"phase": params["phase"]}
+        elif action == "set_state":
+            state = params.get("state")
+            if not isinstance(state, str) or not state.strip():
+                raise ValueError("set_state: name the state (its id)")
+            extra = set(params) - {"state"}
+            self.params = {"state": state.strip()}
+        elif action == "add_labels":
+            given = params.get("labels")
+            if (
+                not isinstance(given, list)
+                or not 1 <= len(given) <= MAX_RULE_LABELS
+                or not all(isinstance(x, str) and x.strip() for x in given)
+            ):
+                raise ValueError(f"add_labels: name 1 to {MAX_RULE_LABELS} labels (their ids)")
+            extra = set(params) - {"labels"}
+            self.params = {"labels": list(dict.fromkeys(x.strip() for x in given))}
         else:
             extra = set(params)
             self.params = {}
@@ -185,14 +326,43 @@ class LabelMark(BaseModel):
 class ColourMark(BaseModel):
     tone: str
     mode: str = "fill"
+    #: Only for the tone ``custom``: the colour as ``#RRGGBB``.
+    hex: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_hex(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get("hex") is None:
+            data.pop("hex", None)  # a tone has no hex: the mark stays {tone, mode} as it was
+        return data
+
+
+class TextFormat(BaseModel):
+    """How the title or the body of a card is drawn: a colour (a tone, or ``custom`` with its ``hex``) and the effects that are on."""
+
+    tone: str | None = None
+    hex: str | None = None
+    bold: bool = False
+    italic: bool = False
+    strikethrough: bool = False
+    underline: bool = False
+
+
+class FormatMark(BaseModel):
+    title: TextFormat | None = None
+    body: TextFormat | None = None
 
 
 class CardMarks(BaseModel):
     """What the rules say about a card right now (derived when it is read, not stored)."""
 
     done: bool = False
+    #: What the card's lane means for it (ADR-109): ``backlog``, ``in_progress`` or ``done``; ``null`` when no ``phase`` rule holds. It is not
+    #: ``done``: that mark only draws a card struck through and stays what it was.
+    phase: str | None = None
     labels: list[LabelMark] = Field(default_factory=list)
     colour: ColourMark | None = None
+    format: FormatMark | None = None
 
 
 def check_place(rules: Sequence[Rule], scope: str) -> None:
@@ -268,6 +438,22 @@ async def set_lane_finished(session: AsyncSession, lane: str, finished: bool) ->
     await _store(session, stored)
 
 
+def lane_meaning(rules: Sequence[Rule]) -> str | None:
+    """What a lane means (ADR-109): the phase of its first rule that is on and has no condition (the whole lane), or ``None``.
+    A ``phase`` rule with a condition names the phase of some cards only; it never makes a lane a done lane."""
+    for rule in rules:
+        if rule.action == "phase" and rule.enabled and tree.group_is_empty(rule.when):
+            return str(rule.params["phase"])
+    return None
+
+
+async def lane_meanings(session: AsyncSession) -> dict[str, str]:
+    """The meaning of every lane that has one, by lane key (see :func:`lane_meaning`)."""
+    stored = await load_rules(session)
+    found = {lane: lane_meaning(rules) for lane, rules in stored.lanes.items()}
+    return {lane: meaning for lane, meaning in found.items() if meaning is not None}
+
+
 async def finished_lanes(session: AsyncSession) -> set[str]:
     """The lanes that have the unconditional *done* rule (what ``LaneRead.style`` ``finished`` says)."""
     stored = await load_rules(session)
@@ -286,6 +472,51 @@ def _chunks(ids: Sequence[str]) -> Iterable[Sequence[str]]:
         yield ids[start : start + _CHUNK]
 
 
+async def moments(
+    session: AsyncSession, tasks: Sequence[Task]
+) -> dict[str, tuple[datetime, datetime]]:
+    """Per card: when it entered its lane (its last move, or its creation, or the moment it was taken out of the archive) and the moment of its last
+    activity (the newest of its activity, comments and last change, as the fact *time since the last activity* counts it). The first is the value of
+    *Time in the lane*, the second of *Last activity*, which the sort criteria of those names read (ADR-107, ADR-108). Two grouped queries per chunk,
+    however many cards there are."""
+    ids = [t.id for t in tasks]
+    entered: dict[str, datetime] = {}
+    active: dict[str, datetime] = {}
+    for chunk in _chunks(ids):
+        rows = await session.execute(
+            select(TaskActivity.task_id, TaskActivity.kind, func.max(TaskActivity.created_at))
+            .where(TaskActivity.task_id.in_(chunk))
+            .group_by(TaskActivity.task_id, TaskActivity.kind)
+        )
+        for task_id, kind, moment in rows:
+            moment = _aware(moment)
+            if kind in ENTERED_LANE:
+                entered[task_id] = max(entered.get(task_id, moment), moment)
+            if kind not in NOT_ACTIVITY:
+                active[task_id] = max(active.get(task_id, moment), moment)
+        comments = await session.execute(
+            select(TaskComment.task_id, func.max(TaskComment.created_at))
+            .where(TaskComment.task_id.in_(chunk))
+            .group_by(TaskComment.task_id)
+        )
+        for task_id, moment in comments:
+            moment = _aware(moment)
+            active[task_id] = max(active.get(task_id, moment), moment)
+    found: dict[str, tuple[datetime, datetime]] = {}
+    for task in tasks:
+        created = _aware(task.created_at)
+        found[task.id] = (
+            max(entered.get(task.id, created), created),
+            max(active.get(task.id, created), _aware(task.updated_at), created),
+        )
+    return found
+
+
+async def lane_since(session: AsyncSession, tasks: Sequence[Task]) -> dict[str, datetime]:
+    """When each card entered its lane (see :func:`moments`)."""
+    return {task_id: since for task_id, (since, _) in (await moments(session, tasks)).items()}
+
+
 def _as_text(value: Any) -> str | None:
     if value is None:
         return None
@@ -294,10 +525,31 @@ def _as_text(value: Any) -> str | None:
     return str(value)
 
 
+def uses_field(rules: CardRules | Rule, key: str) -> bool:
+    """Whether a rule that is on (or this one rule) tests the card field ``key``: the facts that cost a query are only read for it."""
+    if isinstance(rules, Rule):
+        return rules.enabled and key in tree.fields_of(rules.when)
+    every = [*rules.board, *(rule for lane in rules.lanes.values() for rule in lane)]
+    return any(r.enabled and key in tree.fields_of(r.when) for r in every)
+
+
 async def load_facts(
-    session: AsyncSession, tasks: Sequence[Task], now: datetime
+    session: AsyncSession,
+    tasks: Sequence[Task],
+    now: datetime,
+    *,
+    labels: bool = False,
+    phase: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """The facts every condition reads, per task id; three grouped queries however many cards there are.
+
+    ``phase`` adds the fact ``phase`` (what the card's lane means, ADR-109: ``backlog``, ``in_progress`` or ``done``; a card in a lane that means
+    nothing has no such fact, so a condition on it never holds) from the rules, which are one setting read once; callers ask for it only while a
+    rule tests it (:func:`uses_field`). It is the meaning of the LANE and not the phase mark of the card: a rule that names the phase of some cards
+    must not depend on itself.
+
+    ``labels`` adds the fact ``label`` (the ids of the labels a card carries, ADR-098) with one more grouped query; callers ask for it only while a
+    rule tests labels (:func:`uses_field`), so nothing is queried for it otherwise.
 
     *Time in the lane* counts from the card's last move (or its creation); *time since the last activity* from the newest of its
     activity, comments and last change; *time since archived* only exists for an archived card (a condition on it never holds for
@@ -330,6 +582,14 @@ async def load_facts(
         for task_id, moment in comments:
             moment = _aware(moment)
             active[task_id] = max(active.get(task_id, moment), moment)
+    carried: dict[str, list[str]] = {}
+    if labels:
+        from openartifact.tasks import (
+            labels as card_labels,
+        )  # imported here: labels.py reads the rules from this module
+
+        carried = await card_labels.label_ids_by_task(session, ids)
+    meanings = await lane_meanings(session) if phase else {}
     facts: dict[str, dict[str, Any]] = {}
     for task in tasks:
         created = _aware(task.created_at)
@@ -337,6 +597,7 @@ async def load_facts(
         latest = max(active.get(task.id, created), _aware(task.updated_at), created)
         found: dict[str, Any] = {
             "lane": task.status,
+            "state": task.state_id,
             "in_lane": max((now - since).total_seconds(), 0.0),
             "idle": max((now - latest).total_seconds(), 0.0),
             "age": max((now - created).total_seconds(), 0.0),
@@ -344,6 +605,10 @@ async def load_facts(
             "body": task.body or "",
             "has_parent": "yes" if task.parent_id else "no",
         }
+        if labels:
+            found["label"] = carried.get(task.id, [])
+        if (meaning := meanings.get(task.status)) is not None:
+            found["phase"] = meaning
         if task.archived_at is not None:
             found["archived_for"] = max((now - _aware(task.archived_at)).total_seconds(), 0.0)
         try:
@@ -373,18 +638,26 @@ def marks_of(
     marks = CardMarks()
     seen: set[tuple[str, str]] = set()
     for rule in rules.for_card(lane):
-        if rule.action not in ("set_done", "label", "colour") or not holds(rule, facts):
+        if rule.action not in ("set_done", "label", "colour", "format", "phase") or not holds(
+            rule, facts
+        ):
             continue
-        if rule.action == "set_done":
+        if rule.action == "phase":
+            if marks.phase is None:  # the first rule that holds names it
+                marks.phase = rule.params["phase"]
+        elif rule.action == "set_done":
             marks.done = True
         elif rule.action == "label":
             key = (rule.params["text"], rule.params["tone"])
             if key not in seen:
                 seen.add(key)
                 marks.labels.append(LabelMark(text=key[0], tone=key[1]))
-        elif marks.colour is None:
-            marks.colour = ColourMark(tone=rule.params["tone"], mode=rule.params["mode"])
-    if not (marks.done or marks.labels or marks.colour):
+        elif rule.action == "colour":
+            if marks.colour is None:
+                marks.colour = ColourMark(**rule.params)
+        elif marks.format is None:  # the first rule that formats wins, like the first colour
+            marks.format = FormatMark(**rule.params)
+    if not (marks.done or marks.phase or marks.labels or marks.colour or marks.format):
         return None
     return marks
 
@@ -398,12 +671,56 @@ async def marks_for(
     rules = await load_rules(session)
     if not rules.any_on():
         return {}
-    facts = await load_facts(session, tasks, now or datetime.now(UTC))
+    facts = await load_facts(
+        session,
+        tasks,
+        now or datetime.now(UTC),
+        labels=uses_field(rules, "label"),
+        phase=uses_field(rules, "phase"),
+    )
     found: dict[str, CardMarks] = {}
     for task in tasks:
         marks = marks_of(task.status, rules, facts[task.id], archived=task.archived_at is not None)
         if marks is not None:
             found[task.id] = marks
+    return found
+
+
+@dataclass
+class Progress:
+    """What a parent knows of its direct children (ADR-109): how many are ``done`` of ``total``, and where they stand: ``lanes`` (lane key ->
+    children there) and ``archived`` (the archived ones, in no lane of the board)."""
+
+    done: int = 0
+    total: int = 0
+    lanes: dict[str, int] = field(default_factory=dict)
+    archived: int = 0
+
+
+async def progress(session: AsyncSession, parent_ids: Sequence[str]) -> dict[str, Progress]:
+    """Per parent that has children: its :class:`Progress` over its direct children (ADR-109). A child is done while its own marks say its phase is
+    ``done`` (it stands in a lane that means done); an archived child is never done (archiving says "not worked on any more", not "finished"), but
+    it counts in the total, so a parent with an archived child is never complete. The count per lane comes from the same pass. Two queries per
+    chunk and one grouped pass over the children."""
+    found: dict[str, Progress] = {}
+    for chunk in _chunks(list(parent_ids)):
+        children = list(
+            await session.scalars(
+                select(Task).where(Task.parent_id.in_(chunk), Task.technical.is_(False))
+            )
+        )
+        if not children:
+            continue
+        marks = await marks_for(session, [c for c in children if c.archived_at is None])
+        for child in children:
+            known = found.setdefault(child.parent_id or "", Progress())
+            known.total += 1
+            if child.archived_at is not None:
+                known.archived += 1
+                continue
+            known.lanes[child.status] = known.lanes.get(child.status, 0) + 1
+            if (mark := marks.get(child.id)) is not None and mark.phase == "done":
+                known.done += 1
     return found
 
 

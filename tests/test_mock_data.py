@@ -229,13 +229,17 @@ def test_the_last_result_is_the_newest_real_one_and_never_a_dry_step(api: TestCl
     action = _definition(api, "code", language="sh", code="echo first", read_only=True)
     _use(api, pipeline, action)
     url = f"{graph_url(action)}/nodes/{action['node']['id']}/last-result"
-    assert api.get(url).json() == {
-        "found": False,
-        "outcome": "pass",
-        "output": "",
-        "reason": "",
-        "data": {},
-    }
+    assert (
+        api.get(url).json()
+        == {
+            "found": False,
+            "outcome": "pass",
+            "output": "",
+            "reason": "",
+            "error_kind": "",  # the keyword of a failure (ADR-112, card #188): the last result is the shape of a mock, which may name it
+            "data": {},
+        }
+    )
     _start(api, pipeline, task)
     wait_for_run(api, task, "done")
     again = make_task(api)

@@ -48,8 +48,18 @@ class Comments:
     async def comments(self, ref: str, newest: int | None = None) -> list[CommentRead]:
         return self.all if newest is None else self.all[-newest:]
 
-    async def add(self, ref: str, body: str, author: Any) -> CommentRead:
+    async def add(
+        self,
+        ref: str,
+        body: str,
+        author: Any,
+        kind: str = "comment",
+        resume: dict[str, Any] | None = None,
+    ) -> CommentRead:
         raise AssertionError("the Build Context node never writes")
+
+    async def resume_of(self, ref: str, comment_id: str) -> dict[str, Any] | None:
+        raise AssertionError("the Build Context node never reads a resume")
 
 
 class Cards:

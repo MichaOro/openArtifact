@@ -77,3 +77,20 @@ test("every function the descriptions of the kinds name exists in the editor's r
   };
   for (const [group, names] of Object.entries(server)) assert.deepEqual(Object.keys(FUNCTIONS[group]).sort(), [...names].sort(), group);
 });
+
+test("the GitHub card says (off) for a write whose switch is off, and names the repository or the account", () => {
+  const description = JSON.parse(readFileSync(new URL("../fixtures/node-types.json", import.meta.url), "utf8"));
+  const { template } = description.find((k) => k.kind === "github").ui.caption;
+  const pr = { operation: "Create pull request", repository: "acme/tool" };
+  assert.equal(renderCaption(template, node(pr)), "Create pull request (off) · acme/tool");
+  assert.equal(renderCaption(template, node({ ...pr, allow_pull_requests: true })), "Create pull request · acme/tool");
+  // the switch of another group does not count
+  assert.equal(renderCaption(template, node({ ...pr, allow_files: true })), "Create pull request (off) · acme/tool");
+  assert.equal(renderCaption(template, node({ operation: "Delete file", repository: "acme/tool" })), "Delete file (off) · acme/tool");
+  assert.equal(renderCaption(template, node({ operation: "Get license", repository: "acme/tool" })), "Get license · acme/tool");
+  assert.equal(renderCaption(template, node({ operation: "List user repositories", account: "octo" })), "List user repositories · octo");
+  assert.equal(renderCaption(template, node({})), "Get repository · no repository yet");
+  const invite = { operation: "Invite user", repository: "acme/tool", account: "newbie" };
+  assert.equal(renderCaption(template, node(invite)), "Invite user (off) · acme/tool → newbie");
+  assert.equal(renderCaption(template, node({ ...invite, allow_invitations: true })), "Invite user · acme/tool → newbie");
+});

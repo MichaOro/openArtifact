@@ -135,8 +135,22 @@ def test_the_schemas_endpoint_describes_lane_and_board_rules(client: TestClient)
     schemas = {s["purpose"]: s for s in client.get("/api/rules/schemas").json()}
     lane = {c["key"] for c in schemas["lane"]["consequences"]}
     board = {c["key"] for c in schemas["board"]["consequences"]}
-    assert lane == {"set_done", "archive", "label", "colour"}
-    assert board == {"archive", "delete", "label", "colour"}  # set_done only on a lane
+    # a lane also says what it means and what it gives a card that comes in (ADR-109, card #185): three actions only a lane has
+    assert lane == {
+        "set_done",
+        "archive",
+        "label",
+        "colour",
+        "format",
+        "phase",
+        "set_state",
+        "add_labels",
+    }
+    assert board == {"archive", "delete", "label", "colour", "format"}  # set_done only on a lane
+    legacy = {c["key"] for c in schemas["lane"]["consequences"] if c["legacy"]}
+    assert legacy == {"set_done"}, (
+        "Format replaces it for new rules (ADR-071 addendum); old rules keep working"
+    )
     assert not schemas["lane"]["planned"]
     fields = {f["key"] for f in schemas["board"]["fields"]}
     assert {
@@ -304,25 +318,37 @@ def test_a_rule_that_is_off_says_nothing(client: TestClient) -> None:
 
 
 def test_the_marks_of_many_cards_take_a_few_grouped_queries(client: TestClient) -> None:
+    """The number of queries does not grow with the number of cards. It used to be checked against a fixed bound (15), a stand-in for that
+    claim: the bound was reached by features that came later (pinned cards, the meaning of a lane, the progress of a parent: a few grouped
+    queries each), and it failed at the base before card #185 without anything having become per-card. The claim itself is tested: the same
+    read of the board with six times the cards takes exactly as many queries."""
     from sqlalchemy import event
 
     from openartifact import database
 
-    for n in range(60):
-        card(client, f"C{n}")
     put_board(client, rule("label", when("idle", "at_least", 3600), text="Old", tone="red"))
-    statements: list[str] = []
     sync = database._engine.sync_engine  # type: ignore[union-attr]
 
-    def count(conn: Any, cursor: Any, statement: str, *rest: Any) -> None:
-        statements.append(statement)
+    def queries_for_reading_the_board(expected_cards: int) -> int:
+        statements: list[str] = []
 
-    event.listen(sync, "before_cursor_execute", count)
-    try:
-        assert len(visible(client)) == 60
-    finally:
-        event.remove(sync, "before_cursor_execute", count)
-    assert len(statements) < 15, "not one set of queries per card"
+        def count(conn: Any, cursor: Any, statement: str, *rest: Any) -> None:
+            statements.append(statement)
+
+        event.listen(sync, "before_cursor_execute", count)
+        try:
+            assert len(visible(client)) == expected_cards
+        finally:
+            event.remove(sync, "before_cursor_execute", count)
+        return len(statements)
+
+    for n in range(10):
+        card(client, f"C{n}")
+    few = queries_for_reading_the_board(10)
+    for n in range(10, 60):
+        card(client, f"C{n}")
+    many = queries_for_reading_the_board(60)
+    assert many == few, f"{few} queries for 10 cards, {many} for 60: a set of queries per card"
 
 
 # ── archive ───────────────────────────────────────────────────────────
@@ -680,3 +706,55 @@ def test_migration_0058_adds_the_lane_it_was_archived_from(
     with sqlite3.connect(path) as conn:
         columns = [r[1] for r in conn.execute("PRAGMA table_info(tasks)")]
         assert not {"archived_at", "archived_from_status"} & set(columns)
+
+
+# ── archived children (ADR-095 add.1) ─────────────────────────────────
+
+
+def test_a_card_counts_its_archived_direct_children_and_archiving_or_restoring_changes_it(
+    client: TestClient,
+) -> None:
+    epic = card(client, "Epic")
+    work = card(client, "Work package", parent_id=epic["id"])
+    task = card(client, "Task", parent_id=work["id"])  # a grandchild of the epic
+    other = card(client, "Other", parent_id=epic["id"])
+    assert visible(client)["Epic"]["archived_children"] == 0
+    client.post(f"/api/tasks/{other['id']}/archive").raise_for_status()
+    client.post(f"/api/tasks/{task['id']}/archive").raise_for_status()
+    board = visible(client)
+    assert board["Epic"]["archived_children"] == 1  # the direct child only, not the grandchild
+    assert board["Work package"]["archived_children"] == 1
+    assert client.get(f"/api/tasks/{epic['id']}").json()["archived_children"] == 1
+    assert client.get(f"/api/tasks/{epic['number']}").json()["archived_children"] == 1
+    back = client.post(f"/api/tasks/{other['id']}/unarchive")
+    assert back.json()["archived_children"] == 0  # the card read after a save carries it as well
+    assert visible(client)["Epic"]["archived_children"] == 0
+    assert client.get(f"/api/tasks/{work['id']}").json()["archived_children"] == 1
+
+
+def test_the_archive_list_can_be_asked_for_the_children_of_one_card(client: TestClient) -> None:
+    epic, other_epic = card(client, "Epic"), card(client, "Other epic")
+    first = card(client, "First", parent_id=epic["id"])
+    second = card(client, "Second", parent_id=epic["id"])
+    stranger = card(client, "Stranger", parent_id=other_epic["id"])
+    live = card(client, "Live", parent_id=epic["id"])  # on the board: not an archived child
+    for archived in (first, second, stranger):
+        client.post(f"/api/tasks/{archived['id']}/archive").raise_for_status()
+    for ref in (
+        epic["id"],
+        str(epic["number"]),
+        f"#{epic['number']}",
+    ):  # by id, by number, with the hash
+        answer = client.get("/api/tasks", params={"archived": "only", "parent": ref})
+        assert [t["title"] for t in answer.json()] == ["Second", "First"], (
+            ref
+        )  # the newest archived first
+        assert answer.headers["X-Total-Count"] == "2", ref  # the header counts the filtered list
+    listed = client.get("/api/tasks", params={"archived": "only", "parent": epic["id"]}).json()
+    assert live["id"] not in {t["id"] for t in listed}
+    nobody = client.get("/api/tasks", params={"archived": "only", "parent": "999999"})
+    assert (
+        nobody.json() == [] and nobody.headers["X-Total-Count"] == "0"
+    )  # no such card: no children
+    v1 = client.get("/api/v1/artifacts", params={"archived": "only", "parent": epic["id"]})
+    assert [t["title"] for t in v1.json()] == ["Second", "First"]

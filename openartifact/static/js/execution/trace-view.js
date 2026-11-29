@@ -8,7 +8,7 @@
  *   `state` is kept by the caller between draws: {extra, query, kind, open: Map(turn -> boolean), paused}. */
 import { icon } from "../components/icons.js";
 import { formatDuration } from "../tasks/history-format.js";
-import { arrange, groupCalls, matches, startsOpen, summarize } from "./trace-model.js";
+import { arrange, cachedSummary, groupCalls, matches, splitParts, startsOpen, summarize } from "./trace-model.js";
 import { t } from "../i18n.js";
 
 const el = (tag, className = "", text = null) => {
@@ -19,6 +19,7 @@ const el = (tag, className = "", text = null) => {
 };
 
 const clock = (value) => (value == null ? "" : new Date(value).toLocaleTimeString(undefined, { hour12: false }));
+const number = (value) => Number(value).toLocaleString();
 const seconds = (ms) => (ms == null ? "" : formatDuration(ms / 1000));
 const GLYPH = { ok: "check", failed: "x" };
 
@@ -57,8 +58,22 @@ function events(round, model) {
   const rows = [];
   const request = event("model", round.state === "failed" && !round.calls.length ? "failed" : "", clock(round.startedAt));
   request.title.append(el("strong", "", t("execution.trace.model_request")));
-  const meta = [model, round.tokens != null ? t("execution.live_rounds.tokens", { count: round.tokens }) : ""].filter(Boolean).join(" · ");
+  const meta = [
+    model,
+    round.tokens != null ? t("execution.live_rounds.tokens", { count: round.tokens }) : "",
+    round.cachedTokens != null ? t("execution.trace.cached", { count: number(round.cachedTokens) }) : "", // only when the provider said so
+  ].filter(Boolean).join(" · ");
   if (meta) detail(request.item, meta);
+  const parts = splitParts(round);
+  if (parts.length) {
+    // what the prompt of this request consisted of: an ESTIMATE from the messages sent ("~"), next to the provider's own numbers above
+    const text = parts.map((p) => {
+      const cut = p.cut ? ` (${t("execution.trace.part_cut", { count: p.cut })})` : "";
+      return `${t(`execution.trace.part_${p.part}`, { count: `~${number(p.tokens)}` })}${cut}`;
+    });
+    const line = detail(request.item, t("execution.trace.split", { parts: text.join(" · ") }));
+    line.dataset.traceSplit = "";
+  }
   if (round.state === "running" && !round.calls.length) detail(request.item, t("execution.trace.waiting"), "trace__meta trace__waiting");
   rows.push(request.item);
   if (round.text) {
@@ -172,6 +187,10 @@ export function traceView({ rounds, totals = {}, model = "", live, state, handle
   const facts = [t("execution.live_rounds.rounds", { count: sum.rounds }), t("execution.live_rounds.calls", { count: sum.calls })];
   if (sum.failed) facts.push(t("execution.live_rounds.failed_calls", { count: sum.failed }));
   if (sum.tokens != null) facts.push(t("execution.live_rounds.tokens", { count: sum.tokens }));
+  const { cached, share } = cachedSummary(rounds);
+  if (cached != null) {
+    facts.push(share != null ? t("execution.trace.cached_total", { count: number(cached), percent: share }) : t("execution.trace.cached", { count: number(cached) }));
+  }
   if (sum.ms != null) facts.push(seconds(sum.ms));
   root.append(el("p", "live-rounds__facts trace__facts", facts.join(" · ")));
 

@@ -1,45 +1,114 @@
 /* What a card looks like because of the rules (ADR-071): the server derives `marks` for every card
- * (`{done, labels: [{text, tone}], colour: {tone, mode} | null}`) and this draws them, on the board's card, in the card
- * dialog and in the previews of the rules editor. Nothing here is stored on the card: the marks follow the rules. */
+ * (`{done, labels: [{text, tone}], colour: {tone, mode, hex?} | null, format: {title, body} | null}`) and this draws them, on the board's card, in the card
+ * dialog and in the previews of the rules editor. Nothing here is stored on the card: the marks follow the rules.
+ *
+ * A custom colour (`tone: "custom"`, `hex`) and the colour of a format are set as CSS custom properties (`style.setProperty`: the page has no inline style
+ * attributes); the effects (bold, italic, strikethrough, underline) are the words of `data-fmt`, drawn by the stylesheet. */
+
+import { chipInk, normaliseHex } from "../components/colour-model.js";
+import { surfaceColour } from "../components/colour-field.js";
 
 export const TONES = ["green", "red", "yellow", "blue", "neutral"];
+/** The tone of a colour of the owner's own: it comes with its hex. */
+export const CUSTOM = "custom";
+export const EFFECTS = ["bold", "italic", "strikethrough", "underline"];
 
 /** The marks a single rule would give a card (for the preview of that rule); `archive` is drawn as a dashed outline. */
 export function marksOfRule(rule) {
   const params = rule.params ?? {};
+  const none = { done: false, labels: [], colour: null, format: null };
   switch (rule.action) {
     case "set_done":
-      return { done: true, labels: [], colour: null };
+      return { ...none, done: true };
     case "label":
-      return { done: false, labels: [{ text: params.text || "…", tone: params.tone || "neutral" }], colour: null };
+      return { ...none, labels: [{ text: params.text || "…", tone: params.tone || "neutral" }] };
     case "colour":
-      return { done: false, labels: [], colour: { tone: params.tone || "neutral", mode: params.mode || "fill" } };
+      return { ...none, colour: { tone: params.tone || "neutral", mode: params.mode || "fill", ...(params.tone === CUSTOM ? { hex: params.hex ?? "" } : {}) } };
+    case "format":
+      return { ...none, format: { title: params.title ?? null, body: params.body ?? null } };
     case "archive":
-      return { done: false, labels: [], colour: null, archived: true };
+      return { ...none, archived: true };
     default:
-      return { done: false, labels: [], colour: null };
+      return none;
+  }
+}
+
+/** Whether a rule names a colour of its own that is no colour (the dialog keeps Save off until it is written as #RGB or #RRGGBB). */
+export function hasBadColour(rule) {
+  const bad = (choice) => choice?.tone === CUSTOM && normaliseHex(choice.hex) === null;
+  const params = rule.params ?? {};
+  if (rule.action === "colour") return bad(params);
+  return rule.action === "format" && (bad(params.title) || bad(params.body));
+}
+
+/** The colour of a tone or of a custom choice as a CSS value: the theme's variable for a tone, the hex for a custom one (null: nothing to draw). */
+export function cssColour({ tone, hex } = {}) {
+  if (tone === CUSTOM) return /^#[0-9A-Fa-f]{6}$/.test(hex ?? "") ? hex : null;
+  return tone ? `var(--card-tone-${tone})` : null;
+}
+
+/** The frame or tint of the rules' colour on an element: its tone as `data-colour-*`, a custom colour as the property `--card-tone`. */
+export function applyColour(element, colour) {
+  if (colour) {
+    element.dataset.colourTone = colour.tone;
+    element.dataset.colourMode = colour.mode;
+    const own = colour.tone === CUSTOM ? cssColour(colour) : null;
+    if (own) element.style.setProperty("--card-tone", own);
+    else element.style.removeProperty("--card-tone");
+  } else {
+    delete element.dataset.colourTone;
+    delete element.dataset.colourMode;
+    element.style.removeProperty("--card-tone");
+  }
+}
+
+/** The format of one piece of text (the title or the body of a card): its colour and the effects that are on. `part` is `{tone?, hex?, bold?, …}` or null. */
+export function applyFormat(element, part) {
+  if (!element) return;
+  const effects = EFFECTS.filter((effect) => part?.[effect]);
+  if (effects.length) element.dataset.fmt = effects.join(" ");
+  else delete element.dataset.fmt;
+  const colour = part ? cssColour(part) : null;
+  if (colour) {
+    element.dataset.fmtColour = "";
+    element.style.setProperty("--fmt-colour", colour);
+  } else {
+    delete element.dataset.fmtColour;
+    element.style.removeProperty("--fmt-colour");
   }
 }
 
 /**
- * Draw `marks` on a card element made from the board's card template (it has `.task-card__title` and
+ * Draw `marks` on a card element made from the board's card template (it has `.task-card__title`, `.task-card__body` and
  * `.task-card__labels`).
  * @param {HTMLElement} card
- * @param {{done?: boolean, labels?: {text: string, tone: string}[], colour?: {tone: string, mode: string} | null, archived?: boolean} | null | undefined} marks
+ * @param {{done?: boolean, labels?: {text: string, tone: string}[], colour?: {tone: string, mode: string, hex?: string} | null, format?: {title?: object | null, body?: object | null} | null, archived?: boolean} | null | undefined} marks
  */
 export function applyMarks(card, marks) {
   const m = marks ?? {};
   card.classList.toggle("task-card--done", Boolean(m.done));
   card.classList.toggle("task-card--archived", Boolean(m.archived));
-  if (m.colour) {
-    card.dataset.colourTone = m.colour.tone;
-    card.dataset.colourMode = m.colour.mode;
-  } else {
-    delete card.dataset.colourTone;
-    delete card.dataset.colourMode;
-  }
+  applyColour(card, m.colour);
+  applyFormat(card.querySelector(".task-card__title"), m.format?.title);
+  applyFormat(card.querySelector(".task-card__body"), m.format?.body);
   const list = card.querySelector(".task-card__labels");
   if (list) drawLabels(list, m.labels ?? []);
+}
+
+/** The tone of a status value or a label on an element (a chip, a dot, a rail field): its tone as `data-tone` and, for a colour of the owner's own, the
+ * properties `--card-tone` (the colour) and `--card-tone-ink` (the text colour that reads on the chip's soft fill); the other tones come from the
+ * stylesheet. `hex` is only taken while the tone is `custom`. */
+export function applyTone(element, { tone, hex } = {}) {
+  element.dataset.tone = tone ?? "";
+  const own = tone === CUSTOM ? normaliseHex(hex) : null;
+  if (!own) {
+    element.style.removeProperty("--card-tone");
+    element.style.removeProperty("--card-tone-ink");
+    return;
+  }
+  element.style.setProperty("--card-tone", own);
+  const surface = typeof getComputedStyle === "function" && document.body ? surfaceColour(document.body) : "#FFFFFF"; // the page the chip's soft fill lies on
+  element.style.setProperty("--card-tone-ink", chipInk(own, surface) ?? "");
 }
 
 /** The label chips of a card in `list` (hidden while there are none). */

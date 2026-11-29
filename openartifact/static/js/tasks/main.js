@@ -1,18 +1,24 @@
 /* Entry point: wires board, modals, drag & drop and live updates together. */
 import { CollapsibleNav } from "../components/collapsible-nav.js";
 import { LanePicker } from "../components/lane-picker.js";
+import { parentChoices, parentSearch } from "./parent-picker-model.js";
 import { Modal } from "../components/modal.js";
 import { ReferencePicker } from "../components/reference-picker.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
 import { KEYS } from "../storage.js";
-import { archiveTask, createTask, deleteTask, getTask, listRuns, listTasks, placeTask, updateTask } from "./api.js";
+import { archiveTask, createTask, deleteTask, getPersonalSettings, getTask, listRuns, listTasks, placeTask, updateTask } from "./api.js";
 import { needsFullBody } from "./body-model.js";
 import { Board } from "./board.js";
+import { positionBetween as pinBetween } from "./pin-model.js";
+import { closeCheck } from "./progress-model.js";
 import { ArtifactDialog } from "./artifact-dialog.js";
 import { CardDragController } from "./dnd.js";
 import { ProcessingPanel } from "./processing.js";
 import { connectEvents } from "./events.js";
 import { CommentsTab } from "./comments-tab.js";
+import { AnswerWindow } from "./answer-window.js";
+import { ApprovalWindow } from "./approval-window.js";
+import { isApproval } from "./question-model.js";
 import { HistoryTab } from "./history-tab.js";
 import { FormDialog } from "../components/form-dialog.js";
 import { LaneControls, listLanes, reorderLanes } from "./lanes.js";
@@ -23,7 +29,14 @@ import { FieldsEditor } from "../artifact-fields/fields-editor.js";
 import { ActionMenu } from "../components/action-menu.js";
 import { FieldRail } from "./field-rail.js";
 import { ArchiveView } from "./archive-view.js";
+import { ChildrenOverlay } from "./children-overlay.js";
 import { BoardSearch } from "./board-search.js";
+import { listStates } from "./state-api.js";
+import { listLabels } from "./label-api.js";
+import { listSort } from "./sort-api.js";
+import { LabelPicker } from "./label-picker.js";
+import { carriedIds, pickerItems, toggled } from "./label-model.js";
+import { stateChoices } from "./state-model.js";
 import { t, tn } from "../i18n.js";
 
 const board = new Board({ loadTasks: listTasks, renameLane: (status, title) => laneControls.rename(status, title) });
@@ -45,7 +58,7 @@ async function moveTaskTo(task, { status = task.status, beforeId, position } = {
   const laneChanged = status !== task.status;
   if (!laneChanged && beforeId === undefined) return true;
   const previous = task;
-  board.upsert({ ...task, status, position: position ?? board.topPosition(status) });
+  board.upsert({ ...task, status, position: position ?? board.landingPosition(status, task) });
   board.announce(
     laneChanged
       ? t("tasks.main.title_moved_lanetitle", { title: task.title, laneTitle: board.laneTitle(status) })
@@ -65,11 +78,12 @@ async function moveTaskTo(task, { status = task.status, beforeId, position } = {
   }
 }
 
+const rulesDialog = new CardRulesDialog(new Modal(document.getElementById("card-rules-modal")), { onSaved: () => board.load() });
 const laneControls = new LaneControls({
   board,
   addDialog: new FormDialog(new Modal(document.getElementById("add-lane-modal"))),
   confirm: new ConfirmDialog(new Modal(document.getElementById("delete-lane-modal"))),
-  settings: new CardRulesDialog(new Modal(document.getElementById("card-rules-modal")), { onSaved: () => board.load() }),
+  settings: rulesDialog,
   onLanes: (lanes) => showLanes(lanes),
 });
 
@@ -98,10 +112,44 @@ const comments = new CommentsTab({
   badge: document.querySelector("[data-comments-count]"),
   confirm: new ConfirmDialog(new Modal(document.getElementById("delete-comment-modal"))),
   onChange: () => history.refresh(), // the History tab shows the first words of a comment, read live
+  onReply: (question) => {
+    if (!question || !artifactDialog.editing) return;
+    // an open question: the answer window (ADR-103), or for a yes/no question the small window with Reject and Approve (ADR-105)
+    (isApproval(question) ? approvalWindow : answerWindow).open(artifactDialog.editing, question);
+  },
 });
+
+/** The window that answers a question to the user and carries on in another pipeline (ADR-103): the answer shows up as a comment (the event), the new run as an execution. */
+const answerWindow = new AnswerWindow({
+  modal: new Modal(document.getElementById("answer-modal")),
+  confirm: (options) => deleteDialog.open(options), // the question before the window's layout is reset (the shared confirm dialog)
+});
+
+/** The window that decides a yes/no question (ADR-105): the decision shows up as a comment (the event), the new run as an execution. */
+const approvalWindow = new ApprovalWindow({
+  modal: new Modal(document.getElementById("approval-modal")),
+  confirm: (options) => deleteDialog.open(options),
+});
+
+/** The labels the user defined (ADR-098): kept on the board for the dialog, the rail's field and the open picker follow. */
+function showLabelList(labels) {
+  board.setLabels(labels);
+  if (artifactDialog.modal.isOpen) artifactDialog.showLabels();
+  labelPicker.update(pickerItems(labels, artifactDialog.currentLabelIds()));
+}
+
+/** Show the card state everywhere: the chips of the cards, and the rail's field of the open dialog (ADR-097). */
+function showStates(states) {
+  board.setStates(states);
+  if (artifactDialog.modal.isOpen) artifactDialog.showState();
+}
+
+const labelPicker = new LabelPicker(document.getElementById("create-task-modal"));
 
 const artifactDialog = new ArtifactDialog({
   modal: new Modal(document.getElementById("create-task-modal")),
+  states: () => board.states,
+  labels: () => board.labels,
   createTask: async (payload) => {
     const task = await createTask(payload);
     board.keepVisible(task.id); // a card the user has just made must not vanish behind the search
@@ -138,7 +186,7 @@ function showTask(task, { follow = false } = {}) {
     task,
     board.laneTitle(task.status),
     board.laneHue(task.status),
-    board.parentOf(task)?.title ?? null,
+    board.parentLabel(task),
     trail.length > 0,
   );
   artifactDialog.subtitle.disabled = board.locked.has(task.id);
@@ -188,7 +236,7 @@ function confirmDelete(task) {
 new CardDragController({ board, onDrop: (task, placement) => moveTaskTo(task, placement) });
 
 // Right-hand navigation of the task dialog (Lane, Parent, Delete): collapsed by default.
-const cardNavRoot = document.querySelector("[data-card-nav]");
+const cardNavRoot = document.getElementById("card-nav"); // not [data-card-nav]: the window that answers a question has a rail too
 const cardNav = new CollapsibleNav(cardNavRoot, cardNavRoot.querySelector("[data-card-nav-toggle]"), KEYS.cardNav, {
   expand: t("create_task.expand_artifact_details"),
   collapse: t("tasks.main.collapse_artifact_details"),
@@ -220,11 +268,40 @@ const archive = new ArchiveView({
   onError: (message) => board.showError(message),
 });
 
+// All the children of a card (ADR-095 add.4): the expand control of its accordion, its "+N archived" row, or the link on its card in the classic
+// view. A row of a card on the board opens that card; a row of an archived one shows the archive and opens it there, and the card's window has
+// "Back to board" until it is closed.
+const childrenOverlay = new ChildrenOverlay({
+  modal: new Modal(document.getElementById("children-overlay-modal")),
+  activeChildren: (parent) => board.childrenOf(parent.id),
+  laneHue: (status) => board.laneHue(status),
+  laneTitle: (status) => board.laneTitle(status),
+  runNote: (task) => board.runNote(task),
+  onRestored: (task) => {
+    board.upsert(task);
+    board.announce(t("archive.restored", { title: task.title }));
+  },
+  onError: (message) => board.showError(message),
+  onPickActive: (task) => {
+    childrenOverlay.close();
+    showTask(task);
+  },
+  onPickArchived: (task) => {
+    childrenOverlay.close();
+    showArchive(true);
+    showArchived(task);
+    artifactDialog.setOrigin(t("archived_children.back_to_board"), () => {
+      artifactDialog.modal.close();
+      showArchive(false);
+    });
+  },
+});
+
 /** An archived card in the same window as a card of the board, read only; its rail offers "Remove from archive" (ADR-071). */
 async function showArchived(task) {
   processing.show(task.id);
   trail.length = 0;
-  artifactDialog.openView(task, task.archived_from_lane ?? "–", board.laneHue(task.archived_from_status), board.parentOf(task)?.title ?? null, false, { readOnly: true });
+  artifactDialog.openView(task, task.archived_from_lane ?? "–", board.laneHue(task.archived_from_status), board.parentLabel(task), false, { readOnly: true });
   fieldRail.show(task);
   fieldRail.setLocked(true);
 }
@@ -246,9 +323,9 @@ document.querySelector("[data-board-menu]")?.addEventListener("click", (event) =
     event.currentTarget,
     [
       { label: t("index.artifact_fields"), icon: "tag", onSelect: () => fieldsEditor.open(artifactFields) },
-      { label: t("common.settings"), icon: "settings", onSelect: () => laneControls.settings.open({ kind: "board" }, board.laneChoices()) },
       { label: laneReorder.on ? t("index.stop_reorder_lanes") : t("index.reorder_lanes"), icon: "grip", onSelect: () => laneReorder.set(!laneReorder.on) },
       { label: archive.visible ? t("index.hide_archive") : t("index.show_archive"), icon: "inbox", onSelect: () => showArchive(!archive.visible) },
+      { label: t("common.settings"), icon: "settings", onSelect: () => laneControls.settings.open({ kind: "board" }, board.laneChoices()) },
     ],
     t("tasks.main.board"),
   );
@@ -319,7 +396,7 @@ async function setParent(id, parentId) {
   if (!task || board.locked.has(id) || (task.parent_id ?? null) === parentId) return;
   const previous = task;
   board.upsert({ ...task, parent_id: parentId });
-  artifactDialog.setParent(board.parentOf(board.tasks.get(id))?.title ?? null);
+  artifactDialog.setParent(board.parentLabel(board.tasks.get(id)));
   try {
     board.upsert(await updateTask(id, { parent_id: parentId }));
   } catch (error) {
@@ -327,7 +404,7 @@ async function setParent(id, parentId) {
       board.remove(id);
     } else {
       board.upsert(previous);
-      artifactDialog.setParent(board.parentOf(previous)?.title ?? null);
+      artifactDialog.setParent(board.parentLabel(previous));
       board.showError(t("tasks.main.parent_change_failed", { title: task.title, why: error.status === 422 ? t("tasks.main.would_create_loop") : t("tasks.main.please_try_again") }));
     }
   }
@@ -337,23 +414,84 @@ cardNavRoot.querySelector('[data-card-field="parent"]').addEventListener("click"
   const task = editing && board.tasks.get(editing.id);
   if (!task || board.locked.has(task.id)) return;
   const blocked = board.descendantIds(task.id);
-  const items = [
-    { value: "", label: t("tasks.main.no_parent"), selected: !task.parent_id },
-    ...board
-      .inBoardOrder()
-      .filter((t) => t.id !== task.id && !blocked.has(t.id))
-      .map((t) => ({ value: t.id, label: t.title, hue: board.laneHue(t.status), selected: t.id === task.parent_id })),
-  ];
+  const items = parentChoices({
+    cards: board.inBoardOrder(),
+    selfId: task.id,
+    blocked,
+    currentParentId: task.parent_id,
+    noParentLabel: t("tasks.main.no_parent"),
+    hueOf: (card) => board.laneHue(card.status),
+  });
   lanePicker.toggle({
     trigger: event.currentTarget,
     items,
     caption: t("tasks.main.parent"),
     placement: "left",
+    search: parentSearch(t("tasks.main.parent_search"), t("tasks.main.parent_search_empty")), // the matching of the board search (ADR-091)
     onSelect: (value) => setParent(task.id, value || null),
   });
 });
 artifactDialog.subtitle.addEventListener("click", (event) => {
   if (!board.locked.has(artifactDialog.editing?.id)) pickLane(event.currentTarget, "below", "chips");
+});
+/** Give the card in the dialog another set of labels (ADR-098): optimistic like the state, put back when the server refuses; a card that is being
+ * created only remembers the choice. */
+async function setCardLabels(ids) {
+  const editing = artifactDialog.editing;
+  if (!editing) {
+    artifactDialog.setLabelIds(ids);
+    return labelPicker.update(pickerItems(board.labels, ids));
+  }
+  const task = board.tasks.get(editing.id) ?? editing;
+  const previous = carriedIds(task);
+  artifactDialog.setLabelIds(ids);
+  labelPicker.update(pickerItems(board.labels, ids));
+  try {
+    const saved = await updateTask(task.id, { labels: ids });
+    board.upsert(saved);
+    artifactDialog.setLabelIds(carriedIds(saved));
+  } catch (error) {
+    if (error.status === 404) return board.remove(task.id);
+    artifactDialog.setLabelIds(previous);
+    labelPicker.update(pickerItems(board.labels, previous));
+    board.showError(t("tasks.main.labels_change_failed", { title: task.title }));
+  }
+}
+cardNavRoot.querySelector('[data-card-field="labels"]').addEventListener("click", (event) => {
+  labelPicker.toggle({
+    trigger: event.currentTarget,
+    items: pickerItems(board.labels, artifactDialog.currentLabelIds()),
+    caption: t("nav.labels.label"),
+    onToggle: (id) => setCardLabels(toggled(artifactDialog.currentLabelIds(), id)),
+  });
+});
+/** Give the card in the dialog another state (ADR-097): optimistic like the parent, put back when the server refuses; a card that is being
+ * created only remembers the choice. */
+async function setCardState(stateId) {
+  const editing = artifactDialog.editing;
+  if (!editing) return artifactDialog.setState(stateId);
+  const task = board.tasks.get(editing.id) ?? editing;
+  if (task.state_id === stateId) return;
+  const previous = task.state_id;
+  artifactDialog.setState(stateId);
+  board.upsert({ ...task, state_id: stateId });
+  try {
+    board.upsert(await updateTask(task.id, { state: stateId }));
+  } catch (error) {
+    if (error.status === 404) return board.remove(task.id);
+    board.upsert({ ...task, state_id: previous });
+    artifactDialog.setState(previous);
+    board.showError(t("tasks.main.state_change_failed", { title: task.title }));
+  }
+}
+cardNavRoot.querySelector('[data-card-field="state"]').addEventListener("click", (event) => {
+  lanePicker.toggle({
+    trigger: event.currentTarget,
+    items: stateChoices(board.states, artifactDialog.currentStateId()),
+    caption: board.states?.title || t("nav.state.label"),
+    placement: "left",
+    onSelect: (value) => setCardState(value),
+  });
 });
 cardNavRoot.querySelector('[data-card-field="lane"]').addEventListener("click", (event) => {
   if (!board.locked.has(artifactDialog.editing?.id)) pickLane(event.currentTarget, "left");
@@ -371,6 +509,25 @@ cardNavRoot.querySelector('[data-card-action="archive"]').addEventListener("clic
     if (error.status === 404) board.remove(task.id);
     else board.showError(t("tasks.main.archive_failed", { title: task.title }));
   }
+});
+/** Pin a card (it joins the end of the pinned block of its lane) or unpin it (it goes to the top of the unpinned part), ADR-108. */
+async function setPinned(task, pinned) {
+  const current = board.tasks.get(task.id) ?? task;
+  if (Boolean(current.pinned) === pinned) return;
+  try {
+    const saved = await updateTask(current.id, { pinned });
+    board.upsert(saved);
+    if (artifactDialog.editing?.id === saved.id) artifactDialog.setPinned(saved.pinned);
+    board.announce(pinned ? t("tasks.main.pinned_title", { title: current.title }) : t("tasks.main.unpinned_title", { title: current.title }));
+  } catch (error) {
+    if (error.status === 404) board.remove(current.id);
+    else board.showError(t("tasks.main.pin_failed", { title: current.title }));
+  }
+}
+cardNavRoot.querySelector('[data-card-action="pin"]').addEventListener("click", () => {
+  const task = artifactDialog.editing;
+  if (!task || artifactDialog.readOnly || artifactDialog.busy) return;
+  setPinned(task, !(board.tasks.get(task.id) ?? task).pinned);
 });
 cardNavRoot.querySelector('[data-card-action="unarchive"]').addEventListener("click", async () => {
   const task = artifactDialog.editing;
@@ -395,11 +552,32 @@ board.element.addEventListener("click", (event) => {
   const card = event.target.closest(".task-card");
   const task = board.taskOf(card);
   if (!task) return;
-  if (event.target.closest("[data-delete-task]")) {
+  if (event.target.closest("[data-pin-task]")) setPinned(task, false); // the small pin of a pinned card unpins it
+  else if (event.target.closest("[data-done-task]")) markDone(task, event.target.closest("[data-done-task]")); // the check mark of a parent whose children are all done (ADR-109)
+  else if (event.target.closest("[data-delete-task]")) {
     if (!board.locked.has(task.id)) confirmDelete(task);
   }
   else showTask(task); // click anywhere else on the card opens it
 });
+
+/** The menu of the check mark when the board has several done lanes: which one the parent goes to. */
+const doneMenu = new ActionMenu();
+
+/** The check mark of a parent whose children are all done (ADR-109): one click moves it into the done lane (a small menu to choose when there are several).
+ * Nothing makes a parent done by itself; this is the user's click, and it is a move like any other (the rules of the lane apply). */
+function markDone(task, trigger) {
+  const check = closeCheck(task, board.laneMeanings(), { locked: board.locked.has(task.id) });
+  if (!check.visible || check.blocked) return;
+  const go = (status) => moveTaskTo(task, { status });
+  if (check.targets.length === 1) go(check.targets[0].status);
+  else doneMenu.toggle(trigger, check.targets.map((lane) => ({ label: lane.title, onSelect: () => go(lane.status) })), t("tasks.board.mark_done_menu"));
+}
+
+/** The progress of a parent follows its children: a child that arrived, moved or went is a reason to read its parent again (ADR-109). */
+function refreshParent(id) {
+  if (!id || !board.tasks.has(id)) return;
+  getTask(id).then((task) => board.upsert(task)).catch(() => {});
+}
 
 /** Keyboard reorder inside the lane: -1 = one place up, +1 = one place down. A card the board search hides is not a place: the card passes the next
  * VISIBLE one, and its position is taken between the neighbours in the whole lane so the order stays right for the hidden ones. */
@@ -409,18 +587,19 @@ function reorder(task, direction) {
   const i = siblings.indexOf(card);
   const taskAt = (n) => board.taskOf(siblings[n]);
   const visible = (n) => siblings[n] && !siblings[n].hidden;
+  const sameBlock = (n) => Boolean(taskAt(n)?.pinned) === Boolean(task.pinned); // a card does not leave its block (pinned / unpinned, ADR-108)
   if (direction < 0) {
     let up = i - 1;
     while (up >= 0 && !visible(up)) up -= 1;
-    if (up < 0) return Promise.resolve(true);
-    return moveTaskTo(task, { beforeId: siblings[up].dataset.taskId, position: Board.positionBetween(taskAt(up - 1), taskAt(up)) });
+    if (up < 0 || !sameBlock(up)) return Promise.resolve(true);
+    return moveTaskTo(task, { beforeId: siblings[up].dataset.taskId, position: pinBetween(taskAt(up - 1), taskAt(up), task.pinned) });
   }
   let down = i + 1;
   while (down < siblings.length && !visible(down)) down += 1;
-  if (down >= siblings.length) return Promise.resolve(true);
+  if (down >= siblings.length || !sameBlock(down)) return Promise.resolve(true);
   return moveTaskTo(task, {
     beforeId: siblings[down + 1]?.dataset.taskId ?? null,
-    position: Board.positionBetween(taskAt(down), taskAt(down + 1)),
+    position: pinBetween(taskAt(down), taskAt(down + 1), task.pinned),
   });
 }
 
@@ -462,6 +641,9 @@ connectEvents({
   onOpen: () => {
     board.load(); // first connect and every reconnect: resync
     listLanes().then(showLanes).catch(() => {});
+    listStates().then(showStates).catch(() => {});
+    listLabels().then(showLabelList).catch(() => {});
+    listSort().then((sort) => board.setSort(sort)).catch(() => {});
     listFields().then(showFields).catch(() => {});
     listRuns().then((runs) => processing.setRuns(runs)).catch(() => {});
     history.load(); // missed events are not replayed
@@ -469,6 +651,7 @@ connectEvents({
   },
   onEvent: (type, data) => {
     archive.handleEvent(type);
+    childrenOverlay.handleEvent(type);
     if ((type === "task.updated" || type === "task.moved" || type === "task.created") && data.archived_at) {
       board.remove(data.id); // an archived card is not on the board
       if (artifactDialog.editing?.id === data.id && !artifactDialog.readOnly) artifactDialog.modal.close(); // the read-only window is where an archived card is looked at
@@ -479,10 +662,20 @@ connectEvents({
       if (type === "comment.deleted") history.handleEvent(type, data); // its entry in the timeline becomes "deleted a comment"
     } else if (type === "task.deleted") {
       if (artifactDialog.readOnly && artifactDialog.editing?.id === data.id) artifactDialog.modal.close();
+      if (!board.tasks.has(data.id)) board.load(); // an archived card is gone: the count of archived cards of its parent changes
+      const parent = board.tasks.get(data.id)?.parent_id;
       board.remove(data.id);
+      refreshParent(parent);
       processing.remove(data.id);
     }
     else if (type === "board.lanes") showLanes(data.lanes);
+    else if (type === "task.questions") board.setOpenQuestions(data.task_id, data.open_questions); // the "waiting for you" chip follows (ADR-103)
+    else if (type === "board.states") showStates(data);
+    else if (type === "board.labels") showLabelList(data);
+    else if (type === "board.sort") {
+      board.setSort(data);
+      rulesDialog.sortChanged(data); // the open settings (the board's or a lane's) show the same rules
+    } // the lanes order their cards by the new rules at once (ADR-107)
     else if (type === "artifact_fields.changed") {
       showFields(data);
       board.load(); // the first words of a card come from its fields
@@ -492,6 +685,9 @@ connectEvents({
     else if (type === "board.resync") board.load(); // positions changed, or the rules: marks, archived and deleted cards (board.updated and cards.rules.changed are always followed by it: one load)
     else if (type === "settings.changed") {
       if (data.personal) {
+        board.setView(data.personal.board_view); // classic or grouped: the cards are drawn again, nothing is reloaded for it
+        board.setGroupsDefault(data.personal.board_groups_open); // a change forgets the accordions opened or closed by hand
+        board.setProgressMode(data.personal.board_progress); // the progress row of the parents follows at once, in this window and the others
         board.load(); // marked or not: the server sends the cards the other way now
         const open = artifactDialog.editing;
         if (open && artifactDialog.mode === "view") loadFullBody(open.id);
@@ -500,6 +696,7 @@ connectEvents({
     else {
       if (artifactDialog.readOnly && artifactDialog.editing?.id === data.id) artifactDialog.modal.close(); // it left the archive (here or elsewhere)
       board.upsert(data); // task.created / task.updated / task.moved
+      refreshParent(data.parent_id);
       artifactDialog.refreshView(data);
       if (artifactDialog.mode === "view" && artifactDialog.editing?.id === data.id) fieldRail.show(data);
     }
@@ -508,7 +705,21 @@ connectEvents({
 
 // `/?artifact=12` opens that artifact once the board has loaded (the global execution list links here).
 const wanted = new URLSearchParams(window.location.search).get("artifact");
-board.load().then(() => {
+/** The board view of the personal settings (ADR-095); a failing read leaves the classic view. */
+async function applyBoardView() {
+  try {
+    const personal = await getPersonalSettings();
+    board.setGroupsDefault(personal.board_groups_open, { first: true });
+    board.setProgressMode(personal.board_progress);
+    board.setView(personal.board_view);
+  } catch {
+    // the classic view
+  }
+}
+board.onOpenRow = (task) => showTask(task); // a row of an accordion opens its card like the card itself
+board.onOpenChildren = (task, options) => childrenOverlay.open(task, options); // the expand control, "+N archived" or the link of a card
+
+applyBoardView().then(() => listStates().then(showStates).catch(() => {})).then(() => listLabels().then(showLabelList).catch(() => {})).then(() => listSort().then((sort) => board.setSort(sort)).catch(() => {})).then(() => board.load()).then(() => {
   // do not depend on the event stream for the first paint
   const task = wanted && [...board.tasks.values()].find((t) => String(t.number) === wanted.replace(/^#/, ""));
   if (task) showTask(task);

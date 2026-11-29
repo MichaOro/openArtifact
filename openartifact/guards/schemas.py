@@ -157,6 +157,7 @@ class GuardDefinitionWrite(BaseModel):
     consequence: str | None = None
     fallback: Literal["pause", "abort", "continue"] | None = None
     escalation: list[EscalationStep] | None = Field(default=None, max_length=MAX_ESCALATION_STEPS)
+    fire: Literal["every", "once"] | None = None
     action_id: str | None = Field(default=None, max_length=36)
 
     @field_validator("name")
@@ -229,6 +230,8 @@ class GuardDefinitionRead(BaseModel):
     consequence: str
     fallback: str
     escalation: list[dict[str, Any]]
+    #: ``every`` (every time its condition holds and the escalation allows) or ``once`` (only the first time in a run)
+    fire: str = "every"
     action_id: str | None
     #: How many places it is attached to (it cannot be deleted while used)
     used_by: int

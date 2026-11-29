@@ -3,11 +3,12 @@ four tabs, "Remove from archive" puts a card back on top of its lane, and a card
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from playwright.sync_api import expect
+from playwright.sync_api import Locator, expect
 
 from tests.e2e.helpers import Board, Dialog, eventually
 
@@ -292,3 +293,63 @@ def test_archive_rows_do_not_overlap_at_a_narrow_width(board: Board) -> None:
         )
         assert not overlap, f"{a} and {b} overlap: {m}"
     assert m["number"]["r"] <= m["row"]["r"] + 1 and m["date"]["r"] <= m["row"]["r"] + 1
+
+
+# ── the text of the preview: scrolls and uses the height of the window ───────────────────────────────
+
+
+def _open_archived(board: Board, task: dict[str, Any]) -> Locator:
+    _archive(board, task)
+    board.open()
+    _menu(board, "Show archive")
+    archive = board.page.locator("[data-archive-view]")
+    archive.locator(".mg-card").first.click()
+    panel = archive.locator(".mg__panel")
+    expect(panel.locator("[data-clamped]")).to_be_visible()
+    return panel
+
+
+def test_a_long_text_in_the_preview_scrolls_inside_and_the_panel_uses_the_height_of_the_window(
+    board: Board,
+) -> None:
+    board.page.set_viewport_size({"width": 1400, "height": 760})
+    lines = [f"Line {n}: the text of the archived card goes on and on" for n in range(1, 80)]
+    task = board.create("Long text", body="\n\n".join(lines))
+    panel = _open_archived(board, task)
+    text = panel.locator("[data-clamped]")
+    # it scrolls: more text than room, and the last line can be reached
+    metrics = text.evaluate(
+        "e => ({scroll: e.scrollHeight, client: e.clientHeight, overflow: getComputedStyle(e).overflowY})"
+    )
+    assert metrics["scroll"] > metrics["client"] + 50, metrics
+    assert metrics["overflow"] == "auto", metrics
+    text.evaluate("e => { e.scrollTop = e.scrollHeight; }")
+    assert text.evaluate("e => e.scrollTop") > 0
+    assert text.evaluate("e => e.scrollTop + e.clientHeight >= e.scrollHeight - 2")
+    expect(text).to_contain_text("Line 79")
+    # the panel uses the height that is there: its bottom edge is near the bottom of the window, nothing is cut off
+    box = panel.bounding_box()
+    assert box is not None
+    assert 760 - 80 <= box["y"] + box["height"] <= 760, box
+    assert panel.evaluate(
+        "e => e.scrollHeight <= e.clientHeight + 1"
+    )  # the panel itself does not scroll: the text does
+    # the button and Copy are there while the text scrolls and the foot of the panel stays in sight
+    expect(panel.get_by_role("button", name="Show more")).to_be_visible()
+    expect(panel.get_by_role("button", name=re.compile("Copy"))).to_be_visible()
+    expect(panel.get_by_role("button", name="Remove from archive")).to_be_in_viewport()
+
+
+def test_a_short_text_in_the_preview_does_not_scroll_and_has_no_show_more(board: Board) -> None:
+    board.page.set_viewport_size({"width": 1400, "height": 900})
+    task = board.create("Short text", body="Just two lines.\n\nThat is all.")
+    panel = _open_archived(board, task)
+    text = panel.locator("[data-clamped]")
+    metrics = text.evaluate("e => ({scroll: e.scrollHeight, client: e.clientHeight})")
+    assert metrics["scroll"] <= metrics["client"] + 1, metrics
+    expect(
+        panel.get_by_role("button", name="Show more")
+    ).to_be_hidden()  # exactly when the text scrolls
+    box = panel.bounding_box()
+    assert box is not None
+    assert box["height"] < 560, box  # not stretched to the window: as tall as its content

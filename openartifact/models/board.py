@@ -1,4 +1,4 @@
-"""The board: artifacts (``Task``), their lanes, the number counter and the artifact fields every artifact has."""
+"""The board: artifacts (``Task``), their lanes, the values of the card state, the card labels, the number counter and the artifact fields every artifact has."""
 
 from __future__ import annotations
 
@@ -66,6 +66,9 @@ class Task(Base):
     )
     number: Mapped[int] = mapped_column(Integer, nullable=True)
     position: Mapped[float] = mapped_column(Float, default=0.0)
+    #: Pinned (migration 0078, ADR-108): the card stands in the first block of its lane, above every unpinned card, whatever the lane's order; the pinned
+    #: cards are ordered among themselves by ``position``.
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     parent_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True, default=None
     )
@@ -85,6 +88,14 @@ class Task(Base):
     #: The lane key the card was in when it was archived (no foreign key: the lane may be gone when it comes back).
     archived_from_status: Mapped[str | None] = mapped_column(
         String(32), nullable=True, default=None
+    )
+    #: The card's state (migration 0070, ADR-097): one of ``card_states``, never the lane (``status`` is the lane's key). Set by the
+    #: application for every card; the column is nullable only because SQLite adds a column with a foreign key that way.
+    state_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("card_states.id"),
+        nullable=True,
+        default=None,
     )
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(
@@ -118,6 +129,62 @@ class Lane(Base):
     )
 
 
+class CardState(Base):
+    """A value of the card state (migration 0070, ADR-097): what a card is in, apart from its lane. The values are the user's own and mean
+    nothing to the application (open, closed, MVP, a repository); exactly one is the default, which a new card gets.
+
+    ``name`` is unique ignoring case. ``tone`` is one of the semantic tones of the card rules. The id never changes and survives a rename;
+    rules and cards point at it.
+    """
+
+    __tablename__ = "card_states"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    name: Mapped[str] = mapped_column(String(40, collation="NOCASE"))
+    tone: Mapped[str] = mapped_column(String(16), default="neutral", server_default="neutral")
+    #: The colour of one's own as ``#RRGGBB`` while ``tone`` is ``custom`` (migration 0077); ``None`` otherwise.
+    colour: Mapped[str | None] = mapped_column(String(7), nullable=True, default=None)
+    position: Mapped[int] = mapped_column(Integer)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    #: Whether the board draws a chip for this value on a card (migration 0072); off for every value made from then on.
+    show_on_card: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+
+class CardLabel(Base):
+    """A label the user defined (migration 0071, ADR-098): a short word a card can carry, any number of them. It means nothing to the application.
+
+    ``name`` is unique ignoring case (1 to 24 characters, like a mark of a rule). ``tone`` is one of the semantic tones of the card rules. The id never
+    changes and survives a rename; the cards and the rules point at it.
+    """
+
+    __tablename__ = "card_labels"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    name: Mapped[str] = mapped_column(String(24, collation="NOCASE"))
+    tone: Mapped[str] = mapped_column(String(16), default="neutral", server_default="neutral")
+    #: The colour of one's own as ``#RRGGBB`` while ``tone`` is ``custom`` (migration 0077); ``None`` otherwise.
+    colour: Mapped[str | None] = mapped_column(String(7), nullable=True, default=None)
+    position: Mapped[int] = mapped_column(Integer)
+    #: Whether the board draws this label as a chip on the cards that carry it (migration 0072); off for every label made from then on.
+    show_on_card: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+
+class TaskLabel(Base):
+    """A card carries a label (migration 0071): one row per pair; both sides cascade (a deleted card or label takes its rows with it)."""
+
+    __tablename__ = "task_labels"
+    __table_args__ = (Index("ix_task_labels_label_id", "label_id"),)
+
+    task_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True
+    )
+    label_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("card_labels.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+Index("ux_card_labels_name", CardLabel.name, unique=True)
+Index("ux_card_states_name", CardState.name, unique=True)
 Index("ux_lanes_title", Lane.title, unique=True)
 Index("ux_lanes_uuid", Lane.uuid, unique=True)
 
@@ -164,10 +231,18 @@ class TaskComment(Base):
         author_kind: ``user`` (the browser), ``api``, ``mcp``, ``run`` (a pipeline node) or ``system``.
         author: Who, as a name (at most 64 characters): "You", the name of a managed token, a node's name.
         execution_id: For ``run``: the execution that wrote it (no foreign key: the history may be pruned).
+        kind: ``comment`` (the default), ``question`` (asks the user, ADR-103) or ``answer`` (migration 0074).
+        answers_id: For an ``answer``: the id of the question it answers (no foreign key). A question is open while no answer points at it.
+        resume: For a question of the Artifact node's *Ask yes or no* (ADR-105, migration 0075): JSON text with where it was asked and the results of the
+            earlier nodes that later nodes refer to; ``None`` for every other comment. Never shown.
+        decision: For the answer to such a question: ``approved`` or ``rejected``; ``None`` otherwise.
     """
 
     __tablename__ = "task_comments"
-    __table_args__ = (Index("ix_task_comments_task_created", "task_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_task_comments_task_created", "task_id", "created_at"),
+        Index("ix_task_comments_answers_id", "answers_id"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     task_id: Mapped[str] = mapped_column(String(36), ForeignKey("tasks.id", ondelete="CASCADE"))
@@ -175,6 +250,10 @@ class TaskComment(Base):
     author_kind: Mapped[str] = mapped_column(String(16))
     author: Mapped[str] = mapped_column(String(64))
     execution_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    kind: Mapped[str] = mapped_column(String(16), default="comment", server_default="comment")
+    answers_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    resume: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    decision: Mapped[str | None] = mapped_column(String(16), nullable=True, default=None)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
@@ -202,4 +281,26 @@ class TaskActivity(Base):
     actor_name: Mapped[str] = mapped_column(String(64))
     execution_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
     data: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+
+class CreateRequest(Base):
+    """A request that created an artifact, by its idempotency key (ADR-111, migration 0079): the same key again gives the same artifact
+    instead of a second one, for a time (:data:`openartifact.tasks.idempotency.WINDOW`).
+
+    Attributes:
+        key: The caller's key, with where it came from in front (``api:``, ``mcp:``, ``run:``), so two ways in cannot meet.
+        digest: SHA-256 of the request as JSON: the same key with another request is refused, not answered with the first artifact.
+        task_id: The artifact it made; ``None`` once that artifact is deleted (``ON DELETE SET NULL``).
+        created_at: When; rows older than the window are removed when the next key is stored.
+    """
+
+    __tablename__ = "create_requests"
+    __table_args__ = (Index("ix_create_requests_created", "created_at"),)
+
+    key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    digest: Mapped[str] = mapped_column(String(64))
+    task_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))

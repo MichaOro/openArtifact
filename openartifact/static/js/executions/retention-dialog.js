@@ -8,6 +8,8 @@ import { RuleList } from "../components/rule-list.js";
 import * as listModel from "../components/rule-list-model.js";
 import { InlineName } from "../components/inline-name.js";
 import { icon } from "../components/icons.js";
+import { addBackButton } from "../components/header-tools.js";
+import { originLabel } from "../components/origin.js";
 import * as model from "../components/rule-model.js";
 import { request } from "../http.js";
 import { t, tn } from "../i18n.js";
@@ -36,7 +38,7 @@ const SCHEMA = {
       key: "started_by",
       label: t("executions.started_by"),
       kind: "choice",
-      options: [{ value: "user", label: t("common.user") }, { value: "api", label: "API" }, { value: "mcp", label: "MCP" }, { value: "system", label: t("common.system") }],
+      options: ["user", "api", "mcp", "system"].map((value) => ({ value, label: originLabel(value) })),
       operators: [{ key: "is", label: t("executions.retention_dialog.is") }, { key: "is_not", label: t("executions.retention_dialog.not") }],
     },
     { key: "age", label: t("executions.retention_dialog.age"), kind: "duration", operators: [{ key: "older_than", label: t("executions.retention_dialog.older_than") }] },
@@ -151,11 +153,13 @@ export class RetentionDialog extends ActionDialog {
     this.titleParts = [sep, name];
     this.title.classList.add("rl-title");
     this.title.replaceChildren(lead);
-    this.back = Object.assign(document.createElement("button"), { type: "button", className: "button button--ghost button--sm rl-back", hidden: true });
+    this.back = addBackButton(this.root, {
+      label: t("components.rule_list.rules"),
+      ariaLabel: t("components.rule_list.back_to_rules"),
+      icon: icon("chevron-left"),
+      className: "rl-back",
+    });
     this.back.dataset.back = "";
-    this.back.setAttribute("aria-label", t("components.rule_list.back_to_rules"));
-    this.back.append(icon("chevron-left"), Object.assign(document.createElement("span"), { textContent: t("components.rule_list.rules") }));
-    header.insertBefore(this.back, header.querySelector("[data-modal-close]"));
     this.back.addEventListener("click", () => this.#showList());
   }
 

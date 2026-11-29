@@ -164,6 +164,29 @@ def _github_number(value: str) -> None:
         raise SettingError("A number is a whole number such as 42")
 
 
+def _github_account(value: str) -> None:
+    _not_secret(value)
+    text = value.strip()
+    if text and "${" not in text and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", text):
+        raise SettingError("An organization or user is a GitHub name such as octo-org")
+
+
+def _github_id(value: str) -> None:
+    _not_secret(value)
+    text = value.strip()
+    if text and "${" not in text and not re.fullmatch(r"[0-9]{1,19}", text):
+        raise SettingError("An ID is a whole number such as 42")
+
+
+def _github_release(value: str) -> None:
+    _not_secret(value)
+    text = value.strip()
+    if text and "${" not in text and text != "latest" and not re.fullmatch(r"[0-9]{1,19}", text):
+        raise SettingError(
+            "A release ID is a whole number such as 42 (Get release also takes latest)"
+        )
+
+
 def _file_path(value: str) -> None:
     _not_secret(value)
     if ".." in value.replace("\\", "/").split("/"):
@@ -222,6 +245,9 @@ VALIDATORS: dict[str, Callable[[str], None]] = {
     "not_secret": _not_secret,
     "repository": _repository,
     "github_number": _github_number,
+    "github_account": _github_account,
+    "github_id": _github_id,
+    "github_release": _github_release,
     "file_path": _file_path,
     "sql_query": _sql_query,
     "query_values": _query_values,

@@ -30,7 +30,7 @@ from openartifact.credentials.refs import (
     parse_name_lines,
 )
 from openartifact.credentials.store import SecretResolveError
-from openartifact.engine.artifact_runner import CommentsGateway, run_artifact
+from openartifact.engine.artifact_runner import ArtifactsGateway, CommentsGateway, run_artifact
 from openartifact.engine.branching import evaluate_if, evaluate_switch
 from openartifact.engine.code_runner import CodeLimits, run_code
 from openartifact.engine.context import RunView
@@ -90,7 +90,10 @@ class Limits:
     publish: Callable[[str, dict[str, Any]], object] | None = None
     #: The board tools an agent's OpenArtifact MCP Tool node calls (``api/board_tools.py``, ADR-079): gives the tools when a run
     #: needs them (the services do not exist yet when the engine is made); ``None``: such a node fails before its first request.
-    board: Callable[[], object] | None = None
+    board: Callable[..., object] | None = None
+    #: The artifacts as the Artifact node changes them (``tasks/node_gateway.py``, ADR-111): gives the gateway when a node needs it
+    #: (the artifact service comes after the engine); ``None``: the node's artifact operations fail.
+    artifacts: Callable[[], ArtifactsGateway] | None = None
 
     @classmethod
     def from_settings(
@@ -101,7 +104,8 @@ class Limits:
         credential_settings: Callable[[str], Awaitable[dict[str, str]]] | None = None,
         publish: Callable[[str, dict[str, Any]], object] | None = None,
         cards: CardsGateway | None = None,
-        board: Callable[[], object] | None = None,
+        board: Callable[..., object] | None = None,
+        artifacts: Callable[[], ArtifactsGateway] | None = None,
     ) -> Limits:
         return cls(
             settings.code_nodes_enabled,
@@ -126,6 +130,7 @@ class Limits:
             },
             publish=publish,
             board=board,
+            artifacts=artifacts,
         )
 
 
@@ -190,12 +195,12 @@ async def _with_secrets(
     try:
         values = await _resolve(names, limits)
     except SecretResolveError as error:
-        return failed(str(error))
+        return failed(str(error), kind="credentials_missing")
     with masked_in_logs(values.values()):
         try:
             result = await run(values)
         except Exception as error:  # the text of an exception may hold a URL or an echoed value
-            result = failed(f"The node failed ({type(error).__name__})")
+            result = failed(f"The node failed ({type(error).__name__})", kind="unknown")
         return _masked(result, values)
 
 
@@ -210,14 +215,14 @@ def node_output_limit(config: dict[str, Any], instance_limit: int) -> int:
 
 async def _code(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:
     if not limits.code_nodes_enabled:
-        return failed(CODE_DISABLED_REASON)
+        return failed(CODE_DISABLED_REASON, kind="permission_denied")
     if limits.code_blocked_in_open_mode:
-        return failed(OPEN_MODE_CODE_REASON)
+        return failed(OPEN_MODE_CODE_REASON, kind="permission_denied")
     config = node["config"]
     try:
         names = parse_name_lines(str(config.get("secrets") or ""))
     except SecretReferenceError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
 
     async def run(values: dict[str, str]) -> NodeResult:
         return await run_code(
@@ -256,7 +261,7 @@ async def _http(node: dict[str, Any], limits: Limits, view: RunView | None = Non
     try:
         names = names_in(*(str(config.get(k) or "") for k in ("url", "headers", "body")))
     except SecretReferenceError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
 
     async def run(values: dict[str, str]) -> NodeResult:
         return await run_http(
@@ -279,11 +284,11 @@ async def _postgres(
     config = node["config"]
     secret = str(config.get("secret") or "").strip()
     if not secret:
-        return failed("No secret with the connection URL is set")
+        return failed("No secret with the connection URL is set", kind="credentials_missing")
     try:
         names = parse_name_lines(secret)
     except SecretReferenceError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
 
     async def run(values: dict[str, str]) -> NodeResult:
         return await run_postgres(
@@ -310,7 +315,7 @@ async def _github(node: dict[str, Any], limits: Limits, view: RunView | None = N
     try:
         names = parse_name_lines(secret) if secret else []
     except SecretReferenceError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
 
     # the address of the GitHub server is kept with the credential, not in the node (a value stored in an older node is not used)
     base = (
@@ -335,13 +340,16 @@ async def _github(node: dict[str, Any], limits: Limits, view: RunView | None = N
 async def _artifact(
     node: dict[str, Any], limits: Limits, view: RunView | None = None
 ) -> NodeResult:
-    """Read or write the comments of the run's own artifact (``engine/artifact_runner.py``, ADR-055); no secret."""
+    """Read or write the comments of the run's own artifact (ADR-055), or create, change, archive or delete an artifact (ADR-111)
+    (``engine/artifact_runner.py``); no secret."""
     return await run_artifact(
         node["config"],
         node_name=str(node["name"]),
         view=view or RunView(),
         gateway=limits.comments,
         author_factory=Author,
+        artifacts=limits.artifacts() if limits.artifacts else None,
+        node_id=str(node.get("id") or ""),
     )
 
 
@@ -411,7 +419,7 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
     try:
         names = ([name] if name else []) + agent_tools.secret_names(tools)
     except SecretReferenceError as error:
-        return failed(str(error))
+        return failed(str(error), kind="invalid_input")
     run_view = view or RunView()
 
     async def run(values: dict[str, str]) -> NodeResult:
@@ -423,6 +431,7 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
             view=run_view,
             handovers=handovers,
             dry_run=run_view.dry_run,
+            agent_name=str(node.get("name") or "") or None,
         )
         result = await run_agent_node(
             node,

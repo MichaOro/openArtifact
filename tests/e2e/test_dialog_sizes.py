@@ -26,6 +26,8 @@ EXCEPTIONS = {
     "retention-modal": "wide",
     "card-rules-modal": "wide",
     "version-modal": "wide",
+    "reader-modal": "reader",  # the whole text of a block that scrolls (ADR-096): the artifact dialog's shape
+    "answer-modal": "rail",  # a form column and the card navigation on the right (ADR-103 add.): the shared start target rail
 }
 
 #: Measure every dialog of a page: open it, read the panel's width and whether it scrolls sideways, close it.
@@ -123,7 +125,16 @@ def test_no_dialog_without_an_exception_is_wider_than_the_cap(
     for row in rows:
         if row["size"] == "artifact":
             continue
-        cap = (64 if row["size"] == "wide" else 40) * rem
+        if (
+            row["size"] == "reader"
+        ):  # its own shape: the artifact dialog's proportions, 800 px at the most (modal.css --dialog-max-w)
+            assert row["width"] <= 800 + 1 and row["right"] <= row["viewport"], (
+                row["page"],
+                row["id"],
+                row["width"],
+            )
+            continue
+        cap = {"wide": 64, "rail": 46}.get(row["size"], 40) * rem
         assert row["width"] <= cap + 1, (row["page"], row["id"], row["width"], cap)
         if not row["size"]:
             assert row["width"] >= 20 * rem - 1, (row["id"], "readable: at least 20 rem")

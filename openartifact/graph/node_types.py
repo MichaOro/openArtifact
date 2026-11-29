@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from openartifact.graph import context_sources, field_schema
+from openartifact.graph import artifact_changes, context_sources, field_schema
 from openartifact.graph.manifest import (
     NODES_DIR,
     PortSpec,
@@ -28,6 +28,7 @@ from openartifact.graph.manifest import (
     menu_groups,
     read_all,
 )
+from openartifact.graph.secret_scan import shapes as token_shapes
 from openartifact.graph.validators import (
     VALIDATORS,
     SettingError,
@@ -206,6 +207,8 @@ class Setting:
     #: What the editor may suggest while the user types ``${``: ``"context"`` (node results and
     #: variables) or ``"all"`` (and secret names). ``None``: the text takes no references.
     references: str | None = None
+    #: What a ``text`` names (``"card"``: the number of a card); the editor shows what it points at under the field. ``None``: plain text.
+    names: str | None = None
     #: Where the setting goes in the node's dialog (ADR-053): ``"definition"`` (what the node is, the left
     #: column) or ``"behaviour"`` (how it runs: timeouts, limits, failure handling; the right column).
     section: str = "definition"
@@ -264,6 +267,8 @@ class Setting:
             }
         if self.type == "sources":
             data.update(context_sources.describe())
+        if self.type == "changes":
+            data.update(artifact_changes.describe())
         if self.type == "fields":
             data.update(field_schema.describe(self.field_extra))
         if self.type == "mapping":
@@ -278,6 +283,8 @@ class Setting:
             data["group"] = self.group
         if self.references is not None:
             data["references"] = self.references
+        if self.names is not None:
+            data["names"] = self.names
         data["section"] = self.section
         data["level"] = self.level
         data["inherits"] = self.inherits
@@ -341,17 +348,28 @@ class Setting:
                 return context_sources.normalise(value)
             except ValueError as error:
                 raise SettingError(str(error)) from error
+        if self.type == "changes":
+            try:
+                changes = artifact_changes.normalise(value)
+            except ValueError as error:
+                raise SettingError(str(error)) from error
+            refuse_token(self.label, *artifact_changes.texts_of(changes))
+            return changes
         if self.type == "fields":
             try:
-                return field_schema.normalise(
+                fields = field_schema.normalise(
                     value,
                     self.field_extra,
                     field_schema.RESERVED_NAMES.get(self.field_reserved or "", ()),
                 )
             except ValueError as error:
                 raise SettingError(str(error)) from error
+            refuse_token(self.label, *_texts_of(fields))
+            return fields
         if self.type == "mapping":
-            return self._mapping(value)
+            mapped = self._mapping(value)
+            refuse_token(self.label, *mapped.values())
+            return mapped
         if self.type == "size":
             low, high = self.minimum or 0, self.maximum
             if not _whole(value) or value < low or (high is not None and value > high):
@@ -376,9 +394,33 @@ class Setting:
             raise SettingError(f"'{self.key}' is too long")
         if self.type == "text" and ("\n" in value or "\r" in value):
             raise SettingError(f"'{self.key}' is a single line")
+        refuse_token(self.label, value)
         if self.check is not None:
             self.check(value)
         return value
+
+
+def refuse_token(label: str, *texts: str) -> None:
+    """A setting never holds a secret written in plain text (ADR-102): a text with the shape of a known token (GitHub, sk-…, AWS, Slack,
+    Google, a private key) is refused when it is saved, so it cannot even be in a draft. The message names the setting and the kind,
+    never the text; the way out is the credential store (``${secret:NAME}`` or a credential field)."""
+    for text in texts:
+        for kind in token_shapes(text):
+            raise SettingError(
+                f"'{label}' looks like {kind} written in plain text: keep it in the credential store (Settings, Credentials) "
+                "and refer to it with ${secret:NAME} or a credential field"
+            )
+
+
+def _texts_of(value: Any) -> list[str]:
+    """Every text in a setting value, however deep (the default of an input, the value of an output)."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [t for item in value.values() for t in _texts_of(item)]
+    if isinstance(value, list | tuple):
+        return [t for item in value for t in _texts_of(item)]
+    return []
 
 
 def _whole(value: Any) -> bool:
@@ -442,6 +484,7 @@ class NodeType:
         tool: bool = False,
         guardable: bool = False,
         produces_result: bool = False,
+        config_texts: bool = False,
         timed: bool = False,
         result_data: tuple[str, ...] = (),
         variables: dict[str, str] | None = None,
@@ -460,6 +503,8 @@ class NodeType:
         self.produces_result = (
             produces_result  # leaves output/data for later nodes (the reference suggestions)
         )
+        #: Its texts configure a call or a script: the publication check looks for assigned secrets in them too (ADR-101).
+        self.config_texts = config_texts
         self.timed = timed  # the flow panel shows how long a step took
         self.result_data = result_data  # keys of `data` it always leaves
         self.variables = variables  # the setting it sets run variables from
@@ -747,6 +792,7 @@ def load(directory: Any = NODES_DIR) -> list[NodeType]:
             tool=manifest.tool,
             guardable=manifest.guardable,
             produces_result=manifest.produces_result,
+            config_texts=manifest.config_texts,
             timed=manifest.timed,
             result_data=tuple(manifest.result_data),
             variables=manifest.variables.model_dump() if manifest.variables else None,

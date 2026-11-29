@@ -78,7 +78,9 @@ class ObserveService:
                         "draft_has_other_changes",
                     )
                 if await publishing.would_change(session, graph):
-                    await publishing.publish(session, graph, "api")
+                    await publishing.publish(
+                        session, graph, by
+                    )  # the door: user, api or mcp (shown as "Published by")
                     self._bus.publish("graph.contract_changed", {"graph_id": graph.id})
             await session.commit()
             return await self._read(session, graph)

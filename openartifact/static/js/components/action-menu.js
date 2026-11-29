@@ -44,7 +44,7 @@ export class ActionMenu {
   /**
    * Open under `trigger`, or close if it is already open for it.
    * @param {HTMLElement} trigger
-   * @param {{label: string, icon: string, onSelect: () => void, disabledReason?: string, danger?: boolean}[]} items
+   * @param {{label: string, icon?: string, onSelect: () => void, disabledReason?: string, danger?: boolean}[]} items
    *   `disabledReason` set: the entry is disabled and shows that text as its hint; `danger`: it deletes
    *   something and is drawn in the destructive colour (is-danger); `tag`: a quiet word after the label ("Soon")
    * @param {string} label what assistive technology calls the menu
@@ -90,7 +90,8 @@ export class ActionMenu {
     button.setAttribute("role", "menuitem");
     const text = document.createElement("span");
     text.textContent = label;
-    button.append(icon(iconName), text);
+    if (iconName) button.append(icon(iconName));
+    button.append(text);
     if (tag) button.append(Object.assign(document.createElement("span"), { className: "tag", textContent: tag }));
     if (shortcut) {
       const key = document.createElement("kbd");

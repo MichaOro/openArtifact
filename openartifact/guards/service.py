@@ -491,7 +491,7 @@ class GuardService:
     @staticmethod
     def _apply(row: GuardDefinition, data: GuardDefinitionWrite) -> None:
         given = data.model_dump(exclude_unset=True)
-        for key in ("name", "description", "consequence", "fallback", "action_id"):
+        for key in ("name", "description", "consequence", "fallback", "fire", "action_id"):
             if key in given and (given[key] is not None or key == "action_id"):
                 setattr(row, key, given[key])
         if data.scope_types is not None:
@@ -508,6 +508,7 @@ class GuardService:
         row.scope_types = row.scope_types or json.dumps(list(SCOPES))
         row.consequence = row.consequence or "pause"
         row.fallback = row.fallback or "pause"
+        row.fire = row.fire or "every"
         row.condition = row.condition or json.dumps({"type": "group", "mode": "all", "items": []})
         row.escalation = row.escalation or "[]"
 

@@ -52,6 +52,8 @@ VISIBLE_TABLES = frozenset(
         "agents",
         "app_settings",
         "artifact_fields",
+        "card_labels",  # the labels of the board (ADR-097)
+        "card_states",  # the states of the cards (ADR-097)
         "credential_events",  # the history of a credential
         "credentials",
         "executions",
@@ -74,11 +76,13 @@ VISIBLE_TABLES = frozenset(
         "secrets",  # the names, listed by the API and by MCP
         "task_activity",
         "task_comments",
+        "task_labels",  # the labels of a card
         "tasks",
     }
 )
-#: Tables nobody can reach: bookkeeping of the application itself. Nothing in them grows (one row each).
-TECHNICAL_TABLES = frozenset({"alembic_version", "task_number_seq"})
+#: Tables nobody can reach: bookkeeping of the application itself. Nothing in them grows (one row each), except ``create_requests`` (the
+#: idempotency keys of ADR-111): a row goes when the next key is stored once it is older than the window, so it never outgrows a few days.
+TECHNICAL_TABLES = frozenset({"alembic_version", "task_number_seq", "create_requests"})
 
 #: The author of the executions deleted by the limit *Executions kept per artifact*.
 STORAGE_LIMIT = Author("system", "storage limit")

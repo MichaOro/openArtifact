@@ -45,6 +45,10 @@ class TaskCreate(BaseModel):
     body: Body = None
     #: Lane key (the service checks it against the lanes); ``null`` or left out: the first lane.
     status: str | None = None
+    #: The card's state (ADR-097) by name or id (``null`` or left out: the default state).
+    state: str | None = None
+    #: The labels the card carries (ADR-098), each by name or id; left out: none. A name that is not defined is refused (422), never made.
+    labels: list[str] | None = None
     #: Parent artifact (the new one becomes its child).
     parent_id: str | None = None
     #: Pipeline to start with; the stage and action default to the first ones of the pipeline.
@@ -68,6 +72,13 @@ class TaskUpdate(BaseModel):
     title: Title | None = None
     body: Body = None
     status: str | None = None
+    #: The card's state (ADR-097) by name or id; cannot be null (there is always one).
+    state: str | None = None
+    #: The whole set of labels the card carries (ADR-098), each by name or id: it replaces what the card had (``[]`` takes them all off); cannot be null.
+    labels: list[str] | None = None
+    #: Pin the card (``true``: it joins the end of the pinned block of its lane) or unpin it (``false``: it goes to the top of the unpinned part); cannot be
+    #: null. A pinned card moved to another lane stays pinned, at the end of that lane's pinned block (ADR-108).
+    pinned: bool | None = None
     #: Position inside the (target) lane: put the task before this task. ``null`` = at the end.
     before_id: str | None = None
     #: Parent artifact. ``null`` removes the parent.
@@ -78,15 +89,40 @@ class TaskUpdate(BaseModel):
     action_id: str | None = None
     #: Field values to set; the others stay (``null`` as a value clears one: it reads as the default).
     fields: dict[str, Any] | None = None
+    #: Labels to put on the card (by name or id) on top of the ones it has (ADR-111); not together with ``labels``.
+    labels_add: list[str] | None = None
+    #: Labels to take off the card (by name or id; one it does not carry is no error); not together with ``labels``, and no label may be in both lists.
+    labels_remove: list[str] | None = None
+    #: ``true``: archive the card after the other changes, in the same transaction (ADR-111). A card a run works on is archived when that run
+    #: ends, if the run itself asks. ``false`` is no change: an archived card is taken out with ``unarchive``.
+    archive: bool | None = None
 
     @model_validator(mode="after")
     def _check_fields(self) -> TaskUpdate:
         sent = self.model_fields_set
         if not sent:
             raise ValueError("At least one field to change is required")
-        for name in ("title", "status", "fields"):
+        for name in (
+            "title",
+            "status",
+            "state",
+            "labels",
+            "fields",
+            "pinned",
+            "labels_add",
+            "labels_remove",
+            "archive",
+        ):
             if name in sent and getattr(self, name) is None:
                 raise ValueError(f"{name} must not be null")
+        if "labels" in sent and sent & {"labels_add", "labels_remove"}:
+            raise ValueError(
+                "Give either labels (the whole set) or labels_add/labels_remove, not both"
+            )
+        if self.archive is False:
+            raise ValueError(
+                "archive can only be true; take a card out of the archive with unarchive"
+            )
         return self
 
 
@@ -160,6 +196,25 @@ class DryRunTarget(BaseModel):
     action_id: str
 
 
+class CardLabelRef(BaseModel):
+    """A label as a card shows it (ADR-098): by id and name, with its tone."""
+
+    id: str
+    name: str
+    tone: str
+    #: ``#RRGGBB`` while the tone is ``custom`` (ADR-098 add.), else ``null``.
+    hex: str | None = None
+
+
+class ChildLane(BaseModel):
+    """The children of a parent in one lane (ADR-109, addendum 2); the archived ones are an entry of their own (``archived``, no lane id)."""
+
+    lane_id: str | None = None
+    lane: str
+    count: int
+    archived: bool = False
+
+
 class TaskRead(BaseModel):
     """A task as returned by the API."""
 
@@ -171,6 +226,8 @@ class TaskRead(BaseModel):
     body: str | None
     status: str
     position: float
+    #: Pinned (ADR-108): the card stands above the unpinned ones of its lane; ``position`` orders the pinned cards among themselves.
+    pinned: bool = False
     parent_id: str | None
     pipeline_id: str | None
     stage_id: str | None
@@ -190,9 +247,36 @@ class TaskRead(BaseModel):
     #: The lane the card is in, by name and by id (ADR-090): ``status`` stays the storage key the web page uses; after a rename it says nothing.
     lane_name: str | None = None
     lane_id: str | None = None
+    #: The card's state by id and by name (ADR-097); the name is what the user gave the value and changes with a rename, the id does not.
+    state_id: str | None = None
+    state_name: str | None = None
+    #: The labels the card carries (ADR-098), in the order of the label list: stored on the card (not derived like ``marks``).
+    labels: list[CardLabelRef] = Field(default_factory=list)
+    #: How many archived cards have this card as their parent (direct children only; an archived card keeps its parent link, ADR-071).
+    #: Derived when the card is read; the board lists only cards that are not archived, so this is how it knows there are some (ADR-095 add.1).
+    archived_children: int = 0
+    #: How many questions to the user (comments of the kind ``question``, ADR-103) have no answer yet; derived when the card is read.
+    open_questions: int = 0
+    #: When the card entered its lane (its last move, or its creation; ADR-107): what the sort criterion *Time in the lane* reads. Derived when the
+    #: card is read, with one grouped query for every card of a list.
+    lane_since: UtcDateTime | None = None
+    #: The newest of the card's activity, comments and last change (ADR-108): what the sort criterion *Last activity* reads, the moment the card
+    #: rule fact "time since the last activity" counts from. Derived when the card is read, with the same grouped pass as ``lane_since``.
+    last_activity: UtcDateTime | None = None
     #: What the card rules say about the card right now (derived when it is read, never stored): ``{"done": bool, "labels":
     #: [{"text", "tone"}], "colour": {"tone", "mode"} | null}``; ``null`` when no rule says anything.
     marks: CardMarks | None = None
+    #: What the card's lane means for it (ADR-109): ``backlog``, ``in_progress`` or ``done``; ``null`` when no lane rule says. ``done`` is the
+    #: finished card (the parent's progress counts it); it is not ``marks.done``, which only draws a card struck through. Derived when the card is read.
+    phase: str | None = None
+    #: The progress of a parent (ADR-109): its direct children, how many of them are done (stand in a lane that means done; an archived child
+    #: never is) and whether all of them are (at least one child). ``0`` and ``false`` for a card without children.
+    children_total: int = 0
+    children_done: int = 0
+    all_children_done: bool = False
+    #: Where the children of a parent stand (ADR-109, addendum 2): the lanes that hold at least one of them, in the order of the lanes, with their
+    #: count; the archived children as an own last entry (``archived`` true, no lane). Empty for a card without children. The same grouped pass as the progress.
+    children_by_lane: list[ChildLane] = Field(default_factory=list)
     #: The body with its ``${card.x}`` references filled in (title, number, id and the field values); ``null`` when
     #: the body holds nothing to fill in. A convenience: ``body`` stays the original and ``fields`` the values, so a
     #: consumer may fill in itself. Set on a single artifact and in the events of a change, not in the list.
@@ -234,6 +318,9 @@ class LaneRead(BaseModel):
     artifact_count: int
     #: Whether the lane could be deleted now: it holds no artifacts and is not the last lane.
     deletable: bool
+    #: What the lane means (ADR-109): ``backlog``, ``in_progress`` or ``done`` (a lane rule *Lane meaning* without a condition); ``null`` when it
+    #: means nothing. A card in a ``done`` lane is finished.
+    meaning: str | None = None
 
 
 class LaneWrite(BaseModel):
@@ -259,3 +346,179 @@ class LaneUpdate(BaseModel):
 
     title: str | None = None
     style: str | None = None
+
+
+class StateRead(BaseModel):
+    """A value of the card state (ADR-097)."""
+
+    #: The id (a uuid): never changes, says nothing, survives a rename; rules and cards point at it.
+    id: str
+    name: str
+    #: One of the semantic tones (green, red, yellow, blue, neutral) or ``custom`` (then ``hex`` is the colour).
+    tone: str
+    hex: str | None = None
+    position: int
+    #: The value a new card gets; exactly one.
+    is_default: bool
+    #: Whether the board draws a chip for this value on a card (default off for a value that is made now).
+    show_on_card: bool = False
+    #: How many cards have it, and how many rules ask for it (by a *State is ...* condition).
+    artifact_count: int
+    rule_count: int
+    #: Whether it could be deleted now: not the default and used by no card and no rule.
+    deletable: bool
+
+
+class StatesRead(BaseModel):
+    """The title of the field (``Status`` unless renamed) and its values in order."""
+
+    title: str
+    states: list[StateRead]
+
+
+class StateWrite(BaseModel):
+    """Payload for adding a value."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    tone: str | None = None
+    #: The colour of one's own as ``#RGB`` / ``#RRGGBB``: only with the tone ``custom``, which needs it.
+    hex: str | None = None
+    show_on_card: bool = False
+
+
+class StateUpdate(BaseModel):
+    """Payload for changing a value: ``name``, ``tone``, ``default`` (true: it becomes the default), ``show_on_card``, or a combination (at least one)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+    tone: str | None = None
+    hex: str | None = None
+    default: bool | None = None
+    show_on_card: bool | None = None
+
+
+class StateOrder(BaseModel):
+    """Payload for putting the values in a new order: every value exactly once, by name or id."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    states: list[str] = Field(min_length=1)
+
+
+class StateTitle(BaseModel):
+    """Payload for renaming the field."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+
+
+class LabelRead(BaseModel):
+    """A label of the board (ADR-098)."""
+
+    #: The id (a uuid): never changes, says nothing, survives a rename; cards and rules point at it.
+    id: str
+    name: str
+    #: One of the semantic tones (green, red, yellow, blue, neutral) or ``custom`` (then ``hex`` is the colour).
+    tone: str
+    hex: str | None = None
+    position: int
+    #: Whether the board draws it as a chip on the cards that carry it (default off for a label that is made now).
+    show_on_card: bool = False
+    #: How many cards carry it, and how many rules ask for it (by a *Has label ...* condition).
+    artifact_count: int
+    rule_count: int
+    #: Whether it could be deleted now: no rule asks for it (the cards that carry it lose it, after the user confirmed).
+    deletable: bool
+
+
+class LabelsRead(BaseModel):
+    """The labels in order."""
+
+    labels: list[LabelRead]
+
+
+class LabelWrite(BaseModel):
+    """Payload for adding a label."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    tone: str | None = None
+    #: The colour of one's own as ``#RGB`` / ``#RRGGBB``: only with the tone ``custom``, which needs it.
+    hex: str | None = None
+    show_on_card: bool = False
+
+
+class LabelUpdate(BaseModel):
+    """Payload for changing a label: ``name``, ``tone``, ``show_on_card``, or a combination (at least one)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+    tone: str | None = None
+    hex: str | None = None
+    show_on_card: bool | None = None
+
+
+class LabelOrder(BaseModel):
+    """Payload for putting the labels in a new order: every label exactly once, by name or id."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    labels: list[str] = Field(min_length=1)
+
+
+class SortCriterion(BaseModel):
+    """One criterion of a sort rule (ADR-107): ``key`` (title, number, state, labels, updated, created, in_lane, waiting, running, last_activity, phase), ``direction`` (asc or desc) and,
+    for ``state``, ``labels`` and ``phase`` only, ``order``: the ids of the values first to last (what ascending means for them)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    direction: str = "asc"
+    order: list[str] | None = None
+
+
+class SortRule(BaseModel):
+    """How the cards of a lane (or the board's default) are ordered: ``mode`` is ``manual`` (the position the user gave by dragging), ``rule`` (the
+    ``criteria`` in order, a tie falls to the next) or, for a lane only, ``default`` (what the board's default says). The criteria are kept in
+    every mode, so switching back to ``rule`` finds them again."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: str = "manual"
+    criteria: list[SortCriterion] = Field(default_factory=list)
+
+
+class LaneSortRead(SortRule):
+    """The rule of one lane: its id (a uuid) and its title."""
+
+    id: str
+    name: str
+
+
+class SortRead(BaseModel):
+    """The board's default rule and the rule of every lane, in the order of the lanes (ADR-107)."""
+
+    default: SortRule
+    lanes: list[LaneSortRead]
+
+
+class LaneSortWrite(SortRule):
+    """A lane's rule in a request: the lane by its id, its title or its key."""
+
+    lane: str
+
+
+class SortWrite(BaseModel):
+    """The whole set of rules to store: the default and the lanes that have a rule of their own or ``manual``; a lane that is not listed takes the
+    board's default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    default: SortRule = Field(default_factory=SortRule)
+    lanes: list[LaneSortWrite] = Field(default_factory=list)

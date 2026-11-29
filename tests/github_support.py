@@ -126,6 +126,66 @@ COMMENTS = [
         "reactions": {"total_count": 0},
     },
 ]
+LICENSE_TEXT = "Apache License\nVersion 2.0, January 2004\n"
+
+
+def release(id_: int, **more: Any) -> dict[str, Any]:
+    return {
+        "url": f"https://api.example/releases/{id_}",
+        "assets_url": "x",
+        "upload_url": "x",
+        "id": id_,
+        "node_id": f"RE_{id_}",
+        "tag_name": f"v1.{id_}.0",
+        "target_commitish": "main",
+        "name": f"Release {id_}",
+        "draft": False,
+        "prerelease": False,
+        "author": USER,
+        "assets": [],
+        "created_at": "2026-11-06T10:00:00Z",
+        "published_at": "2026-11-06T11:00:00Z",
+        "html_url": f"https://github.example/acme/tool/releases/tag/v1.{id_}.0",
+        "body": f"Notes of {id_}",
+        **more,
+    }
+
+
+def review(id_: int, **more: Any) -> dict[str, Any]:
+    return {
+        "id": id_,
+        "node_id": f"PRR_{id_}",
+        "user": USER,
+        "body": f"Review {id_}",
+        "state": "COMMENTED",
+        "commit_id": "abc123",
+        "submitted_at": "2026-11-07T10:00:00Z",
+        "html_url": f"https://github.example/acme/tool/pull/9#pullrequestreview-{id_}",
+        "_links": {"html": {"href": "x"}},
+        **more,
+    }
+
+
+def written(path: str, sha: str = "n1") -> dict[str, Any]:
+    """What the contents API answers to a file write."""
+    return {
+        "content": {
+            "name": path.rsplit("/", 1)[-1],
+            "path": path,
+            "sha": sha,
+            "size": 3,
+            "html_url": f"https://github.example/acme/tool/blob/main/{path}",
+            "git_url": "x",
+        },
+        "commit": {
+            "sha": "c0ffee",
+            "html_url": "https://github.example/acme/tool/commit/c0ffee",
+            "message": "m",
+            "author": {"name": "octo"},
+        },
+    }
+
+
 DIFF = "diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-old\n+new\n"
 
 
@@ -188,17 +248,65 @@ def _route(request: Request) -> tuple[int, Any, dict[str, str]]:
         return 200, [{"filler": "x" * 200}] * 3000, {}
     if path == "/repos/acme/many/issues":
         return 200, [issue(n, body="y" * 20000) for n in range(1, 41)], {}
+    per_page = int(query.get("per_page", "30"))
+    if path in ("/orgs/acme/repos", "/users/octo/repos") and request.method == "GET":
+        return 200, [REPO, {**REPO, "full_name": "acme/other", "name": "other"}][:per_page], {}
     if not path.startswith("/repos/acme/tool"):
         return 404, {"message": "Not Found"}, {}
     rest = path.removeprefix("/repos/acme/tool")
-    if request.method == "POST":
-        if rest == "/issues/7/comments":
-            made = {**COMMENTS[0], "id": 201, "body": request.json()["body"]}
-            return 201, made, {}
-        return 404, {"message": "Not Found"}, {}
+    if request.method != "GET":
+        return _write(request, rest)
     if rest == "":
         return 200, REPO, {}
-    per_page = int(query.get("per_page", "30"))
+    if rest == "/license":
+        return (
+            200,
+            {
+                "name": "LICENSE",
+                "path": "LICENSE",
+                "sha": "l1",
+                "html_url": "https://github.example/acme/tool/blob/main/LICENSE",
+                "encoding": "base64",
+                "content": base64.encodebytes(LICENSE_TEXT.encode()).decode(),
+                "license": {
+                    "key": "apache-2.0",
+                    "name": "Apache License 2.0",
+                    "spdx_id": "Apache-2.0",
+                },
+                "_links": {"self": "x"},
+            },
+            {},
+        )
+    if rest == "/community/profile":
+        return (
+            200,
+            {
+                "health_percentage": 71,
+                "description": "A tool",
+                "documentation": None,
+                "files": {
+                    "readme": {"url": "x"},
+                    "license": {"url": "x"},
+                    "contributing": None,
+                    "code_of_conduct": None,
+                },
+                "updated_at": "2026-11-05T00:00:00Z",
+                "content_reports_enabled": False,
+            },
+            {},
+        )
+    if rest == "/traffic/popular/paths":
+        return 200, [{"path": "/acme/tool", "title": "acme/tool", "count": 30, "uniques": 9}], {}
+    if rest == "/traffic/popular/referrers":
+        return 200, [{"referrer": "Google", "count": 4, "uniques": 3}], {}
+    if rest == "/releases":
+        return 200, [release(5), release(4)][:per_page], {}
+    if rest in ("/releases/5", "/releases/latest"):
+        return 200, release(5), {}
+    if rest == "/pulls/9/reviews":
+        return 200, [review(77), review(78, state="APPROVED")][:per_page], {}
+    if rest == "/pulls/9/reviews/77":
+        return 200, review(77), {}
     if rest == "/issues":
         everything = [issue(1), issue(2, state="closed"), issue(3, pull_request={"url": "x"})]
         wanted = [i for i in everything if query.get("state", "open") in ("all", i["state"])]
@@ -302,6 +410,105 @@ def _route(request: Request) -> tuple[int, Any, dict[str, str]]:
     return 404, {"message": "Not Found"}, {}
 
 
+def _write(request: Request, rest: str) -> tuple[int, Any, dict[str, str]]:
+    """The fake's answers to the operations that change something (an echo of what was sent)."""
+    method = request.method
+    sent = request.json() if request.body else {}
+    if (method, rest) == ("POST", "/issues/7/comments"):
+        return 201, {**COMMENTS[0], "id": 201, "body": sent["body"]}, {}
+    if (method, rest) == ("POST", "/issues"):
+        labels = [{**LABEL, "name": n} for n in sent.get("labels", [])]
+        return 201, issue(12, title=sent["title"], body=sent["body"], labels=labels), {}
+    if (method, rest) == ("PATCH", "/issues/7"):
+        return 200, issue(7, **{k: v for k, v in sent.items() if k in ("title", "body")}), {}
+    if (method, rest) == ("PUT", "/issues/7/lock"):
+        return 204, None, {}
+    if (method, rest) == ("POST", "/pulls"):
+        if sent.get("head") == "nothing-new":
+            return (
+                422,
+                {
+                    "message": "Validation Failed",
+                    "errors": [
+                        {
+                            "resource": "PullRequest",
+                            "code": "custom",
+                            "message": "No commits between main and nothing-new",
+                        }
+                    ],
+                },
+                {},
+            )
+        head = {"ref": sent["head"], "sha": "abc123"}
+        return (
+            201,
+            pull(21, title=sent["title"], body=sent["body"], draft=sent["draft"], head=head),
+            {},
+        )
+    if (method, rest) == ("PATCH", "/pulls/9"):
+        changed = {k: v for k, v in sent.items() if k in ("title", "body")}
+        base = {"ref": sent["base"], "sha": "def456"} if "base" in sent else {"ref": "main"}
+        return 200, pull(9, base=base, **changed), {}
+    if (method, rest) == ("POST", "/pulls/9/reviews"):
+        state = {
+            "COMMENT": "COMMENTED",
+            "APPROVE": "APPROVED",
+            "REQUEST_CHANGES": "CHANGES_REQUESTED",
+        }
+        return 200, review(80, state=state[sent["event"]], body=sent.get("body", "")), {}
+    if (method, rest) == ("PUT", "/pulls/9/reviews/77"):
+        return 200, review(77, body=sent["body"]), {}
+    if (method, rest) == ("POST", "/releases"):
+        made = release(
+            6,
+            tag_name=sent["tag_name"],
+            name=sent["name"],
+            draft=sent["draft"],
+            prerelease=sent["prerelease"],
+        )
+        return 201, made, {}
+    if (method, rest) == ("PATCH", "/releases/5"):
+        return (
+            200,
+            release(5, **{k: v for k, v in sent.items() if k in ("tag_name", "name", "body")}),
+            {},
+        )
+    if (method, rest) == ("DELETE", "/releases/5"):
+        return 204, None, {}
+    if (method, rest) == ("PUT", "/collaborators/newbie"):
+        invitation = {
+            "id": 31,
+            "node_id": "RI_31",
+            "repository": REPO,
+            "invitee": {**USER, "login": "newbie"},
+            "inviter": USER,
+            "permissions": {
+                "pull": "read",
+                "triage": "triage",
+                "push": "write",
+                "maintain": "maintain",
+            }[sent["permission"]],
+            "created_at": "2026-11-08T10:00:00Z",
+            "url": "https://api.example/invitations/31",
+            "html_url": "https://github.example/acme/tool/invitations",
+        }
+        return 201, invitation, {}
+    if (method, rest) == ("PUT", "/collaborators/octo"):
+        return 204, None, {}  # already a collaborator
+    if rest.startswith("/contents/"):
+        path = rest.removeprefix("/contents/")
+        exists = path == "docs/README.md"
+        if method == "PUT" and exists and sent.get("sha") != "f1":
+            return 409, {"message": "docs/README.md does not match f1"}, {}
+        if method == "PUT" and not exists and "sha" in sent:
+            return 404, {"message": "Not Found"}, {}
+        if method == "PUT":
+            return (200 if exists else 201), written(path), {}
+        if method == "DELETE" and exists and sent.get("sha") == "f1":
+            return 200, {"content": None, "commit": written(path)["commit"]}, {}
+    return 404, {"message": "Not Found"}, {}
+
+
 class _Handler(BaseHTTPRequestHandler):
     server: Any
 
@@ -311,7 +518,10 @@ class _Handler(BaseHTTPRequestHandler):
         request = Request(self.command, self.path, dict(self.headers.items()), body)
         self.server.state.hits.append(request)
         status, payload, headers = _route(request)
-        raw = payload.encode() if isinstance(payload, str) else json.dumps(payload).encode()
+        if payload is None:  # 204: no body
+            raw = b""
+        else:
+            raw = payload.encode() if isinstance(payload, str) else json.dumps(payload).encode()
         self.send_response(status)
         content_type = headers.pop("Content-Type", "application/json")
         self.send_header("Content-Type", content_type)
@@ -321,7 +531,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
-    do_GET = do_POST = _answer  # noqa: N815
+    do_GET = do_POST = do_PATCH = do_PUT = do_DELETE = _answer  # noqa: N815
 
     def log_message(self, *args: Any) -> None:
         pass

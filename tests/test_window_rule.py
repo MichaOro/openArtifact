@@ -14,6 +14,8 @@ TEMPLATES = Path(__file__).resolve().parent.parent / "openartifact" / "templates
 #: Windows whose fields are a manifest: the id of the dialog -> the form (``ui/forms/<form>.yaml``) or "nodes" (the settings of a
 #: node kind, ``graph/nodes/*.yaml``, ADR-053/054).
 MANIFEST_WINDOWS = {
+    "answer-modal": "answer",  # the window that answers a question to the user (ADR-103)
+    "approval-modal": "approval",  # the window that decides a yes/no question (ADR-105)
     "agent-modal": "agent",  # the window of the agents list
     "credential-modal": "credential",
     "graph-modal": "action",  # the window of the pipeline list and of the action list (form: pipeline or action)
@@ -29,6 +31,9 @@ EXCEPTIONS = {
     "leave-modal": "a question (the shared leave component)",
     "token-modal": "shows a token once, no fields to fill in",
     "version-modal": "displays a published version of an agent, read-only",
+    "children-overlay-modal": "displays the children of a card as rows to open, no fields (ADR-095 add.4)",
+    "reader-modal": "displays one long text as large as the window allows, read-only (ADR-096)",
+    "uncontrolled-modal": "displays the executions the system ended as rows to open, rerun or acknowledge, no fields (ADR-106)",
     # one choice or one name (binding rule 3: the name is the title)
     "guard-attach-modal": "a picker: attach an existing guard or make a new one",
     "new-modal": "a name dialog (the name goes into the title when it is migrated)",

@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
+from openartifact.guards import condition_text
 from openartifact.guards.schemas import EscalationStep, GuardGroup
 from openartifact.rules import tree
 
@@ -103,6 +104,12 @@ class Hooks(Protocol):
 
     async def persist(self, state: str) -> None:
         """Store the guard state of the run (counters) with the execution."""
+        ...
+
+    async def ask_user(self, guard: Mapping[str, Any], text: str) -> str:
+        """The consequence ``handover`` (ADR-110): write the yes/no question ``text`` on the card with where the run goes on after an approval.
+        Returns what became of it: ``asked``, ``dry_run`` (a dry run asks nothing), ``open`` (a question of this run is still unanswered),
+        ``nothing_follows`` (the guard fired where nothing is left to run) or ``unsupported`` (inside a called pipeline)."""
         ...
 
 
@@ -202,7 +209,7 @@ def describe_facts(facts: Mapping[str, Any]) -> str:
     for key, words in (("idle", "without progress"), ("elapsed", "in the scope")):
         seconds = facts.get(key)
         if isinstance(seconds, int | float) and seconds >= 1:
-            amount = f"{round(seconds / 60)} min" if seconds >= 120 else f"{int(seconds)} s"
+            amount = condition_text.span(seconds)
             parts.append(f"{amount} {words}")
     if facts.get("errors"):
         parts.append(f"{facts['errors']} errors")
@@ -221,6 +228,11 @@ class _Guard:
     data: dict[str, Any]
     when: GuardGroup
     steps: list[EscalationStep]
+
+    @property
+    def once(self) -> bool:
+        """The guard fires only the first time in a run (its setting ``fire``)."""
+        return self.data.get("fire") == "once"
 
     @property
     def id(self) -> str:
@@ -266,6 +278,8 @@ class Monitor:
                 logger.warning("Guard %s is not valid and does not watch", data.get("id"))
         self.scopes: dict[str, Scope] = {}
         self.counts: dict[str, Count] = {}
+        #: The guards (by attachment) that have fired in this run; a guard that fires ``once`` does not fire again.
+        self._fired_once: set[str] = set()
         self.firings: list[dict[str, Any]] = []
         self.progress_at = now()
         self.heartbeat: dict[str, Any] | None = None
@@ -488,6 +502,8 @@ class Monitor:
                 return None
             if self.enabled is not None and not await self.enabled(guard.id):
                 return None
+            if guard.once and guard.id in self._fired_once:
+                return None
             if count.runs >= self.settings.max_firings:
                 if not count.capped:
                     count.capped = True
@@ -501,6 +517,7 @@ class Monitor:
             )
             return None
         count.runs += 1
+        self._fired_once.add(guard.id)
         count.last_fired_runs, count.last_fired_at = scope.runs, at
         facts["guard.runs"] = count.runs
         return facts
@@ -512,7 +529,7 @@ class Monitor:
         consequence = str(guard.data["consequence"])
         reason = f"{guard.name} fired at {scope.label}: {describe_facts(facts)}"
         handler = CONSEQUENCES.get(consequence)
-        if handler is None:  # declared but not built (notify, handover): never stops the run
+        if handler is None:  # declared but not built (notify): never stops the run
             await self._record(guard, scope, event, facts, "unavailable", consequence)
             return CONTINUE
         try:
@@ -632,8 +649,40 @@ async def _run_action(
     return verdict, f"its action failed{': ' + detail if detail else ''}; {fallback}"
 
 
-#: What a consequence does. ``notify`` and ``handover`` are declared in ``rules/catalog.py`` (``available: False``)
-#: and get their entry here when they exist (cards #93 and #95).
+async def _handover(
+    monitor: Monitor, guard: _Guard, facts: Mapping[str, Any], reason: str
+) -> tuple[Verdict, str | None]:
+    """Ask the user whether to go on (ADR-110): the run is paused as ``pause`` does, and a yes/no question stands on the card, worded from
+    the facts that made the guard fire. No action, no logic: the guard only asks. Where the run cannot be taken up again after an approval
+    (nothing follows, or it is inside a called pipeline) it does what the position allows and says so."""
+    where = reason.partition(" fired at ")[2] or reason
+    place, _, now_facts = where.rpartition(
+        ": "
+    )  # the label of the scope, then the facts (``describe_facts`` has no colon)
+    why = condition_text.describe(guard.when, facts)
+    text = (
+        f'Guard "{guard.name}" stopped the run at {place}: {why}. Now: {now_facts}. Go on?'
+        if why and place
+        else f'Guard "{guard.name}" stopped the run at {where}. Go on?'
+    )
+    asked = await monitor.hooks.ask_user(guard.data, text)
+    if asked == "nothing_follows":
+        return CONTINUE, "nothing follows here: there is nothing to ask about"
+    if asked == "unsupported":
+        return (
+            Verdict("pause", f"Paused by guard {reason}"),
+            "inside a called pipeline the run cannot go on after an answer: paused without a question",
+        )
+    if asked == "dry_run":
+        return Verdict(
+            "pause", f"Paused by guard {reason} (dry run: would have asked the user)"
+        ), "would ask the user"
+    detail = "a question of this run is still open" if asked == "open" else "asked the user"
+    return Verdict("pause", f"Stopped by guard {reason}: waiting for your answer"), detail
+
+
+#: What a consequence does. ``notify`` is declared in ``rules/catalog.py`` (``available: False``) and gets its entry here when it
+#: exists (card #93).
 CONSEQUENCES: dict[
     str,
     Callable[[Monitor, _Guard, Mapping[str, Any], str], Awaitable[tuple[Verdict, str | None]]],
@@ -642,4 +691,5 @@ CONSEQUENCES: dict[
     "abort": _abort,
     "continue": _continue,
     "run_action": _run_action,
+    "handover": _handover,
 }

@@ -6,6 +6,7 @@
  *
  *   const box = new Checkbox({ label: "Required", checked: true, onChange: (on) => ... });   parent.append(box.element);
  *   box.input   box.checked = false   box.labelHidden = true   (the text stays for assistive technology)
+ *   new Checkbox({ ..., size: "md" })   the one medium size (`--check-md`) of the boxes that sit in a form row (Required of a field, Show on card)
  *   class DangerCheckbox extends Checkbox { static variant = "danger"; }
  */
 
@@ -15,14 +16,15 @@ export class Checkbox {
 
   /**
    * @param {{label?: string, checked?: boolean, disabled?: boolean, labelHidden?: boolean, name?: string, ariaLabel?: string,
-   *   className?: string, inputClass?: string, onChange?: (checked: boolean) => void}} [options]
+   *   className?: string, inputClass?: string, size?: "" | "md", onChange?: (checked: boolean) => void}} [options]
    *   `labelHidden`: the text is there for assistive technology only (the column head says it); `className`/`inputClass`: extra classes
-   *   of the label and of the native input (a stylesheet or a test finds the box by them)
+   *   of the label and of the native input (a stylesheet or a test finds the box by them); `size`: "" (the base size of a list) or "md"
+   *   (the medium size of a form row): the size is a property of this component, never of the place that uses it
    */
-  constructor({ label = "", checked = false, disabled = false, labelHidden = false, name = "", ariaLabel = "", className = "", inputClass = "", onChange = null } = {}) {
+  constructor({ label = "", checked = false, disabled = false, labelHidden = false, name = "", ariaLabel = "", className = "", inputClass = "", size = "", onChange = null } = {}) {
     const variant = this.constructor.variant;
     this.element = document.createElement("label");
-    this.element.className = ["ck", variant ? `ck--${variant}` : "", className].filter(Boolean).join(" ");
+    this.element.className = ["ck", variant ? `ck--${variant}` : "", size ? `ck--${size}` : "", className].filter(Boolean).join(" ");
     this.input = document.createElement("input");
     this.input.type = "checkbox";
     this.input.className = ["check", "ck__input", inputClass].filter(Boolean).join(" ");

@@ -24,6 +24,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import MCPError
 
 from openartifact.agents.tool_config import ToolConfigError, check_endpoint, parse_tool_names
+from openartifact.comments.origin import mark_tool_origin
 from openartifact.engine.http_runner import AddressRefusedError, vetted_addresses
 
 #: The most pages of ``tools/list`` read; a server whose list does not end gives what was read by then.
@@ -269,7 +270,10 @@ async def open_mcp(
     if not url:
         raise McpToolError("The MCP Client Tool has no endpoint")
     timeout = float(config.get("timeout_seconds") or 60)
-    sent = {**(headers or {}), **({"Authorization": f"Bearer {token}"} if token else {})}
+    # every request of the tool carries the marker of an agent's tool: a question to the user is not answered through it (ADR-110)
+    sent = mark_tool_origin(
+        {**(headers or {}), **({"Authorization": f"Bearer {token}"} if token else {})}
+    )
     transport = GuardedTransport(allow_private)
     try:
         async with _connected(url, sent, timeout, transport, config, read_only) as server:

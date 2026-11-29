@@ -33,6 +33,7 @@ from openartifact.api.forms import router as forms_router
 from openartifact.api.graphs import actions_router, node_types_router, pipelines_router
 from openartifact.api.guards import build_guards_router
 from openartifact.api.hardening import BodyLimit, CrossSiteGuard, HostCheck, SecurityHeaders
+from openartifact.api.labels import build_labels_router
 from openartifact.api.lanes import router as lanes_router
 from openartifact.api.mcp import build_mcp
 from openartifact.api.observe import build_observe_router
@@ -42,6 +43,8 @@ from openartifact.api.rules import router as rules_router
 from openartifact.api.runs import router as runs_router
 from openartifact.api.secrets import router as secrets_router
 from openartifact.api.settings import build_settings_router
+from openartifact.api.sort import build_sort_router
+from openartifact.api.states import build_states_router
 from openartifact.api.tasks import router as tasks_router
 from openartifact.api.ui_layouts import build_ui_layouts_router
 from openartifact.api.v1 import router as v1_router
@@ -68,6 +71,7 @@ from openartifact.guards.service import GuardService
 from openartifact.logging_config import configure_logging
 from openartifact.oidc import Oidc
 from openartifact.security import AccessGate, TokenProtected, require_api_token
+from openartifact.tasks.node_gateway import NodeArtifacts
 from openartifact.tasks.service import ArtifactService
 from openartifact.version import __version__
 from openartifact.web.navigation import build_registry
@@ -133,6 +137,9 @@ def _create_app(settings: Settings) -> FastAPI:
 
         try:
             await app.state.engine.recover()  # no run survives a restart as "running"
+            await (
+                app.state.engine.refresh_parallel_limit()
+            )  # the user's limit of parallel executions (ADR-100)
         except OperationalError:
             logger.warning("Run recovery skipped: the database is not migrated yet")
 
@@ -213,13 +220,20 @@ def _create_app(settings: Settings) -> FastAPI:
             credential_settings=app.state.credentials.settings_of,
             publish=publish,
             cards=SqlCardsGateway(database.new_session),
-            # the board tools of an agent node (ADR-079): made when a run asks, the services come after the engine
-            board=lambda: BoardTools(
+            # the board tools of an agent node (ADR-079): made when a run asks, the services come after the engine; the run and the
+            # agent are the engine's, never the caller's (ADR-111)
+            board=lambda run=None, agent=None: BoardTools(
                 app.state.artifacts,
                 app.state.artifact_fields,
                 app.state.comments,
                 app.state.activity,
                 channel="run",
+                run=run,
+                agent=agent,
+            ),
+            # what the Artifact node does to artifacts (ADR-111), through the same service as the API and MCP
+            artifacts=lambda: NodeArtifacts(
+                app.state.artifacts, app.state.artifact_fields, settings.public_url
             ),
         ),
         history_default_keep=settings.execution_history_default_keep,
@@ -318,6 +332,9 @@ def _create_app(settings: Settings) -> FastAPI:
     app.include_router(api_router)
     app.include_router(tasks_router)
     app.include_router(lanes_router)
+    app.include_router(build_states_router("/api/board/states", ["states"], gated=True))
+    app.include_router(build_sort_router("/api/board/sort", ["sort"], gated=True))
+    app.include_router(build_labels_router("/api/board/labels", ["labels"], gated=True))
     app.include_router(card_rules_router)
     app.include_router(artifact_fields_router)
     app.include_router(executions_router)

@@ -218,6 +218,9 @@ Tools (39; all go through the same service as the browser and the REST API; argu
 | `update_artifact(artifact, title?, body?, lane?)` | Change title, body or lane |
 | `start_processing(artifact, pipeline?, stage?, action?)` | Start |
 | `stop_processing(artifact)` | Stop |
+| `list_uncontrolled_executions(limit?)` | The executions the system ended without a stop by a user, the API or MCP that nobody has acknowledged (`end_cause` `restart`, `lost`, `crash`) |
+| `acknowledge_executions(executions?, all?)` | Mark them as seen: their ids, or `all` |
+| `rerun_execution(execution?, artifact?, number?)` | Rerun a finished execution: a new execution with the published version, started where the old one started |
 | `get_processing_status(artifact)` | Run state, or `never processed` |
 | `get_processing_results(artifact)` | Steps inside action definitions with output, exit code, reason |
 | `list_activity(artifact, limit?, before?)` | What changed on the artifact and who did it, newest first |
@@ -226,6 +229,7 @@ Tools (39; all go through the same service as the browser and the REST API; argu
 | `heartbeat(execution_id, note?)` | Say that a running execution still makes progress |
 | `list_comments(artifact, limit?)` | The artifact's comments, oldest first |
 | `add_comment(artifact, text, author?)` | Add a comment; written under the name of your token |
+| `list_open_questions()` | The questions to the user that nobody has answered, across the board |
 | `list_executions(artifact, limit?)` | The artifact's executions without steps |
 | `list_all_executions(status?, started_by?, pipeline?, query?, since?, until?, limit?, cursor?)` | All executions with the filters and keyset paging above |
 | `get_execution(artifact, execution)` | One execution with all steps |

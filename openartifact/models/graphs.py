@@ -67,7 +67,7 @@ class GraphVersion(Base):
 
     ``number`` counts per graph from 1 and is never reused. ``content`` is the JSON of what ``graph_of`` returns (nodes, edges, name,
     kind). ``fingerprint`` hashes the parts that decide what runs. ``source_number`` is set when the version was made by publishing an
-    earlier one again (a rollback). ``published_via`` is ``user`` (the browser) or ``api``.
+    earlier one again (a rollback). ``published_via`` is the door: ``user`` (the browser), ``api`` or ``mcp`` (shown as "Published by", ADR-099).
     """
 
     __tablename__ = "graph_versions"

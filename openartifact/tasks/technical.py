@@ -13,6 +13,7 @@ from sqlalchemy import ColumnElement, Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.models import Graph, Lane, Task
+from openartifact.tasks import states
 from openartifact.tasks.repository import TaskRepository
 
 
@@ -43,6 +44,7 @@ async def card_of_graph(session: AsyncSession, graph: Graph) -> Task:
         number=await repo._next_number(),
         title=f"Dry runs of {graph.name}",
         status=lane,
+        state_id=await states.default_state_id(session),
         position=0.0,
         pipeline_id=graph.id,
         created_by="user",

@@ -89,8 +89,9 @@ One registry (`CONSEQUENCES` in `guards/monitor.py`, declared with labels and av
   `guard_firing`, `guard_name`); its On Pass continues, its On Error does the guard's `fallback` (pause, abort or
   continue). Its steps are not steps of the execution and not progress, what it does to the copy is not kept, and it is
   never watched by a guard.
-- `notify` (MVP 25, card #93) and `handover` (MVP 27, card #95) are declared `available: false`: shown disabled with what
-  they need, refused with 422, and a stored one never stops a run. They plug in at the registry.
+- `notify` (MVP 25, card #93) is declared `available: false`: shown disabled with what it needs, refused with 422, and a stored
+  one never stops a run. It plugs in at the registry. `handover` was built later (card #187, [ADR-110](110-guard-handover-and-questions-are-not-answered-by-tools.md)):
+  *Ask the user* pauses the run and asks the user a yes/no question.
 
 ### 2.6 Progress and heartbeat
 
@@ -128,7 +129,7 @@ has a live preview: how many running scopes the condition holds for now, with th
   guard one task per active scope.
 - An event guard with `run_action` blocks the flow for as long as its action runs (bounded by the timeout).
 - ~~Guard templates (Stall, Runtime, Health) ship as JSON in `guards/templates/`~~ **Removed (2026-11-27), see the last addendum.**
-- `notify` and `handover` wait for cards #93 and #95.
+- `notify` waits for card #93; `handover` is built (ADR-110).
 
 ## 4. Addendum 2026-11-24: the guard library (definitions and attachments)
 
@@ -298,3 +299,8 @@ changed by the user and shipped fixed content; a guard is made blank.**
 - The conditions the templates held are plain definitions and can be written in the editor or posted to `POST /api/guards` (see the examples in
   the guide). A user-defined template (a definition saved as a starting point) may come with the JSON import layer; it is not built.
 
+**Addendum (2026-11-28): the consequence `handover` is built (card #187).** *Ask the user* pauses the run like `pause` and writes a yes/no question on the card; an approval
+starts a new run that goes on after the last completed node, a rejection starts nothing. See [ADR-110](110-guard-handover-and-questions-are-not-answered-by-tools.md).
+
+**Addendum (2026-11-28): the setting `fire`.** A guard fires every time (`every`, the default) or only the first time in a run (`once`): the column `guard_definitions.fire`
+(migration 0081), part of the draft and of a published version, in the form as *Firing*. The rule is per run. See ADR-110 addendum 1.

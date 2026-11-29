@@ -15,8 +15,9 @@ export class HistoryDetail {
    * @param {HTMLElement} options.root the detail section
    * @param {() => void} options.onBack
    * @param {(execution: object) => void} options.onDelete
+   * @param {(execution: object) => void} [options.onRerun] the Rerun button (ADR-099); without it the detail has none
    */
-  constructor({ root, onBack, onDelete }) {
+  constructor({ root, onBack, onDelete, onRerun = null }) {
     this.root = root;
     this.heading = root.querySelector("[data-detail-heading]");
     this.facts = root.querySelector("[data-detail-facts]");
@@ -26,6 +27,8 @@ export class HistoryDetail {
     this.contextHost = root.querySelector("[data-detail-context]");
     this.stepTemplate = document.getElementById("history-step-template");
     this.deleteButton = root.querySelector("[data-detail-delete]");
+    this.rerunButton = root.querySelector("[data-detail-rerun]");
+    this.rerunOffered = onRerun !== null; // the tab turns it off for an archived (read-only) artifact
     this.flowLink = root.querySelector("[data-detail-flow]");
     this.taskNumber = null; // set by the tab: the flow page's URL names the artifact by its number
     this.execution = null;
@@ -35,6 +38,9 @@ export class HistoryDetail {
     root.querySelector("[data-detail-back]").addEventListener("click", () => onBack());
     this.deleteButton.addEventListener("click", () => {
       if (this.deleteButton.getAttribute("aria-disabled") !== "true") onDelete(this.execution);
+    });
+    this.rerunButton?.addEventListener("click", () => {
+      if (this.rerunButton.getAttribute("aria-disabled") !== "true") onRerun?.(this.execution);
     });
   }
 
@@ -86,6 +92,11 @@ export class HistoryDetail {
     const running = execution.status === "running";
     this.deleteButton.setAttribute("aria-disabled", String(running));
     this.deleteButton.title = running ? t("tasks.history_detail.stop_first") : "";
+    if (this.rerunButton) {
+      this.rerunButton.hidden = !this.rerunOffered;
+      this.rerunButton.setAttribute("aria-disabled", String(running));
+      this.rerunButton.title = running ? t("tasks.history_detail.stop_first") : t("tasks.rerun.button");
+    }
     this.flowLink.href = this.flowHref(execution);
     this.note.textContent = execution.note ?? "";
     this.note.hidden = !execution.note;

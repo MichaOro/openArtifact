@@ -16,6 +16,7 @@ from typing import Any
 from mcp.server import MCPServer
 
 from openartifact.activity.service import ActivityService
+from openartifact.agents.board_tool_names import RUN_ONLY_TOOLS
 from openartifact.agents.providers import ProviderService
 from openartifact.agents.service import AgentService
 from openartifact.api.board_tools import BOARD_TOOLS, BoardTools, McpError, guarded, named
@@ -34,6 +35,7 @@ INSTRUCTIONS = (
     "OpenArtifact is a Kanban board whose cards (artifacts) are processed by pipelines. "
     "The board has user-defined lanes (they can be added, renamed and deleted); list_lanes shows the "
     "current ones: the name to give as ``lane`` (or its id); a lane's name is its meaning, there are no fixed lanes. "
+    "Every card also has one state (list_states: the user's own values such as Open or MVP, given as ``state`` by name or id) and any number of labels (list_labels: the user's own words such as Needs review, given as ``labels`` by name or id). "
     "Use list_pipelines to see the pipelines with their stages and actions, create_artifact to add a "
     "card (optionally with a parent and the pipeline it starts with), start_processing to run it "
     "through its pipeline and get_processing_status to follow it. Artifacts are addressed by number. "
@@ -70,6 +72,8 @@ def build_mcp(
     # The board tools are one set shared with the agent tool node (``api/board_tools.py``): every one is registered here.
     board = BoardTools(service, artifact_fields, comments, activity, channel="mcp")
     for tool_name in BOARD_TOOLS:
+        if tool_name in RUN_ONLY_TOOLS:  # only an agent inside a run asks the user (ADR-111)
+            continue
         mcp.tool(name=tool_name)(getattr(board, tool_name))
 
     @mcp.tool()
@@ -134,7 +138,8 @@ def build_mcp(
             pipeline: str | None = None, action_definition: str | None = None
         ) -> list[dict[str, Any]]:
             """The guard library (ADR-060): each definition with its trigger (an event of the scope or an interval),
-            its condition (``when``), its consequence (pause, abort, continue, run_action), its escalation steps, the
+            its condition (``when``), its consequence (pause, abort, continue, run_action, handover), its escalation steps, ``fire`` (every time or only
+            the first time in a run), the
             scope types it may watch (pipeline, stage, action of a pipeline; definition, node of an action
             definition), and its ``attachments``: where it watches (``scope_type``, ``scope_id``, ``scope_name``),
             the graph that holds the scope (``graph_id``, ``holder_kind`` pipeline or action, ``holder_name``) and

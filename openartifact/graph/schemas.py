@@ -275,6 +275,8 @@ class LastResult(BaseModel):
     outcome: Literal["pass", "fail"] = "pass"
     output: str = ""
     reason: str = ""
+    #: Why the node failed in that run (ADR-112); empty for a pass.
+    error_kind: str = ""
     data: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -288,6 +290,10 @@ class FindingRead(BaseModel):
     node_id: str | None = Field(description="The node it is about.")
     node_name: str = Field(description="The name the editor shows for that node.")
     message: str = Field(description="What is wrong, in plain words.")
+    blocking: bool = Field(
+        default=False,
+        description="True for a secret written in plain text (ADR-102): the publication is refused even when the caller acknowledges the findings.",
+    )
 
 
 class PublishCheck(BaseModel):

@@ -6,7 +6,8 @@
 import { attachCopy } from "../components/copy-button.js";
 import { FormDialog } from "../components/form-dialog.js";
 import { Tabs } from "../components/tabs.js";
-import { drawLabels } from "./card-marks.js";
+import { headerTools } from "../components/header-tools.js";
+import { applyColour, applyFormat, applyTone, drawLabels } from "./card-marks.js";
 import { ResolvedLegend } from "../components/resolved-legend.js";
 import { bodySegments, bodyText, rememberWarnings, warningsFor } from "./body-model.js";
 import { MarkdownBar } from "../components/markdown-bar.js";
@@ -32,9 +33,17 @@ export class ArtifactDialog extends FormDialog {
    * @param {() => void} options.onBack the Back button was pressed
    * @param {import("./history-tab.js").HistoryTab} options.history the History tab; follows the artifact shown
    * @param {import("./comments-tab.js").CommentsTab} options.comments the Comments tab; follows the artifact shown
+   * @param {() => object|null} [options.states] the card state as the board knows it (`{title, states}`, ADR-097), for the rail's field
+   * @param {() => object|null} [options.labels] the labels as the board knows them (`{labels}`, ADR-098), for the rail's field
    */
-  constructor({ modal, createTask, updateTask, onSaved, onGone, findByNumber, onReference, onBack, history, comments }) {
+  constructor({ modal, createTask, updateTask, onSaved, onGone, findByNumber, onReference, onBack, history, comments, states = () => null, labels = () => null }) {
     super(modal);
+    this.labels = labels;
+    /** The labels chosen for a card that is being created (ids). */
+    this.labelChoice = [];
+    this.states = states;
+    /** The state chosen for a card that is being created (an id); null: the default. */
+    this.stateChoice = null;
     this.createTask = createTask;
     this.updateTask = updateTask;
     this.onSaved = onSaved;
@@ -52,6 +61,8 @@ export class ArtifactDialog extends FormDialog {
     this.bodyInput = this.fields.get("body").control;
     this.bodyBar = new MarkdownBar(this.bodyInput, { renderText: (piece) => renderReferences(piece, this.findByNumber) }); // Markdown (ADR-077)
     this.numberLabel = root.querySelector("[data-modal-number]");
+    /** The right edge of the header, from the close button to the left: the way back, the number (header-tools.js, a flexible icon list). */
+    this.tools = headerTools(root);
     this.subtitle = root.querySelector("[data-modal-subtitle]");
     this.cardNav = root.querySelector("[data-card-nav]");
     this.laneField = root.querySelector('[data-card-field="lane"]');
@@ -59,26 +70,29 @@ export class ArtifactDialog extends FormDialog {
     this.laneTitle = "";
     this.parentField = root.querySelector('[data-card-field="parent"]');
     this.parentValue = root.querySelector("[data-parent-value]");
+    this.stateField = root.querySelector('[data-card-field="state"]');
+    this.stateValue = root.querySelector("[data-state-value]");
+    this.labelsField = root.querySelector('[data-card-field="labels"]');
+    this.labelsValue = root.querySelector("[data-labels-value]");
     this.panel = root.querySelector(".modal__panel");
     /** Height of the saved artifact's content without any limit; measured when it is opened. */
     this.fittedHeight = 0;
     this.view = root.querySelector("[data-task-view]");
     this.viewTitle = root.querySelector("[data-view-title]");
     this.viewBody = root.querySelector("[data-view-body]");
-    this.viewPanel = this.viewTitle.parentElement; // taken before the copy button wraps the title
-    // the whole title and body in one click: the read-only view copies the text as written (Markdown source), the fields their current value
-    this.copies = [
-      attachCopy(this.viewTitle, () => this.editing?.title ?? ""),
-      attachCopy(this.viewBody, () => this.editing?.body ?? ""),
-      attachCopy(this.titleInput),
-      attachCopy(this.bodyInput),
-    ];
+    this.viewPanel = this.viewTitle.parentElement;
+    // the whole body in one click: the read-only view copies the text as written (Markdown source), the field its current value; the title has
+    // no copy button (the owner removed it, ADR-096)
+    this.copies = [attachCopy(this.viewBody, () => this.editing?.body ?? ""), attachCopy(this.bodyInput)];
     this.viewLabels = root.querySelector("[data-view-labels]");
     this.viewWarning = root.querySelector("[data-view-warning]");
     this.warned = null; // the notes of the last save, for the artifact they belong to
     /** An archived card is shown read only (ADR-071): the same window, nothing in it can change the card. */
     this.readOnly = false;
     this.backButton = root.querySelector("[data-view-back]");
+    /** The button before the close button that leads back to where the card was asked for from (the board, for an archived card; ADR-095 add.1). */
+    this.originButton = root.querySelector("[data-modal-origin]");
+    this.origin = null;
     this.history = history;
     this.comments = comments;
     /** The tab last used: kept while the page lives (not stored). Edit mode hides the tabs and keeps it. */
@@ -87,7 +101,9 @@ export class ArtifactDialog extends FormDialog {
     root.addEventListener("close", () => {
       this.history.hide();
       this.comments.hide();
+      this.setOrigin(null);
     });
+    this.originButton?.addEventListener("click", () => this.origin?.());
 
     root.querySelector("[data-view-edit]").addEventListener("click", () => this.startEdit());
     this.#applyReadOnly();
@@ -115,6 +131,26 @@ export class ArtifactDialog extends FormDialog {
     if (entry("archive")) entry("archive").style.visibility = on ? "hidden" : "";
     if (entry("delete")) entry("delete").hidden = on;
     if (entry("unarchive")) entry("unarchive").hidden = !on;
+    const pin = this.cardNav?.querySelector('[data-card-action="pin"]');
+    if (pin) pin.disabled = on; // an archived card is read only: the server answers 409 `archived`
+  }
+
+  /** The rail's "Pin card" / "Unpin card" entry for the card shown (ADR-108): its words follow the card's pin; it is not there for a card that is being created. */
+  showPin() {
+    const pin = this.cardNav?.querySelector('[data-card-action="pin"]');
+    if (!pin) return;
+    const pinned = Boolean(this.editing?.pinned);
+    const key = pinned ? "nav.unpin" : "nav.pin";
+    pin.closest("li").hidden = !this.editing;
+    pin.dataset.pinned = String(pinned);
+    pin.title = t(`${key}.tooltip`);
+    pin.querySelector(".nav-link__label").textContent = t(`${key}.label`);
+  }
+
+  /** The card shown was pinned or unpinned (the caller saved it). */
+  setPinned(pinned) {
+    if (this.editing) this.editing = { ...this.editing, pinned };
+    this.showPin();
   }
 
   /** Open in create mode for a lane. The draft is kept if the user dismissed the dialog earlier. */
@@ -123,11 +159,16 @@ export class ArtifactDialog extends FormDialog {
     this.readOnly = false;
     this.#applyReadOnly();
     this.status = status;
+    this.stateChoice = null;
+    this.labelChoice = [];
     this.mode = "create";
     this.#present(t("dialog.create_artifact"));
     this.#unfit();
     this.#showNumber(null);
     this.setLane(status, laneTitle, hue);
+    this.showState();
+    this.showLabels();
+    this.showPin();
     this.modal.open();
   }
 
@@ -135,12 +176,16 @@ export class ArtifactDialog extends FormDialog {
    * `readOnly` (an archived card): the rail's fields and the Edit, Run, comment and Delete controls are off, and
    * "Remove from archive" takes the place of Delete. */
   openView(task, laneTitle, hue, parentTitle = null, canGoBack = false, { readOnly = false } = {}) {
+    this.setOrigin(null); // a way in that is not the one that asks for a way back
     this.readOnly = readOnly;
     this.#applyReadOnly();
     this.editing = task;
     this.backButton.hidden = !canGoBack;
     this.setLane(task.status, laneTitle, hue);
     this.setParent(parentTitle);
+    this.showState();
+    this.showLabels();
+    this.showPin();
     this.#showNumber(task.number);
     this.#showView();
     if (!this.modal.isOpen) this.modal.open();
@@ -150,6 +195,15 @@ export class ArtifactDialog extends FormDialog {
     this.view.dataset.tab = this.tab;
     this.history.show(task);
     this.comments.show(task);
+  }
+
+  /** Show a button before the close button with `label` that runs `go` (the way back to where the card was asked for from), or none (`null`).
+   * It is dropped when the window closes and when another card is opened. */
+  setOrigin(label, go = null) {
+    this.origin = label ? go : null;
+    if (!this.originButton) return;
+    this.originButton.textContent = label ?? "";
+    this.tools.set("origin", Boolean(label));
   }
 
   /** Switch to a tab from code (a link in another tab); what selecting it by hand does follows. */
@@ -169,10 +223,12 @@ export class ArtifactDialog extends FormDialog {
     if (this.mode !== "view" || this.editing?.id !== task.id) return;
     this.editing = task;
     this.#showView();
+    this.showLabels();
+    this.showPin();
   }
 
   /** Switch from the read-only view to the form. */
-  /** The fields are set without an input event: the copy buttons of title and body look again at what they hold. */
+  /** The fields are set without an input event: the copy button of the body looks again at what it holds. */
   setValues(values) {
     super.setValues(values);
     for (const copy of this.copies ?? []) copy.refresh();
@@ -229,7 +285,7 @@ export class ArtifactDialog extends FormDialog {
   }
 
   async #create({ title, body }) {
-    this.onSaved(await this.createTask({ title, body, status: this.status })); // the fields' defaults fill the rest
+    this.onSaved(await this.createTask({ title, body, status: this.status, ...(this.stateChoice ? { state: this.stateChoice } : {}), ...(this.labelChoice.length ? { labels: this.labelChoice } : {}) })); // the fields' defaults fill the rest
   }
 
   async #save(values) {
@@ -299,8 +355,8 @@ export class ArtifactDialog extends FormDialog {
     this.viewTitle.classList.toggle("task-view__title--done", Boolean(task.marks?.done)); // the rules of the lane and the board (ADR-071)
     drawLabels(this.viewLabels, task.marks?.labels ?? []);
     const panel = this.viewPanel; // the colour of the rules frames the details, as it does the card on the board
-    if (task.marks?.colour) Object.assign(panel.dataset, { colourTone: task.marks.colour.tone, colourMode: task.marks.colour.mode });
-    else delete panel.dataset.colourTone, delete panel.dataset.colourMode;
+    applyColour(panel, task.marks?.colour);
+    applyFormat(this.viewTitle, task.marks?.format?.title); // the format of the title follows the card into its dialog; the body is Markdown and keeps its own look
 
     const segments = bodySegments(task); // only while the personal setting marks resolved references
     this.viewBody.replaceChildren(renderBody(bodyText(task), this.findByNumber, { segments })); // Markdown, with the links and marks inside (ADR-077)
@@ -309,9 +365,9 @@ export class ArtifactDialog extends FormDialog {
     const notes = warningsFor(this.warned, task);
     this.viewWarning.hidden = notes.length === 0;
     this.viewWarning.textContent = notes.length ? [t("tasks.body.saved_with_notes"), ...notes].join("\n") : "";
-    // the copy buttons of the read-only title and body look at the new text NOW, not when the observer's microtask runs: they reserve room at the
+    // the copy button of the read-only body looks at the new text NOW, not when the observer's microtask runs: it reserves room at the
     // right (`.has-copy`), which changes how the text wraps, and the dialog is measured right after this (#fit)
-    for (const copy of this.copies.slice(0, 2)) copy.refresh();
+    this.copies[0].refresh();
   }
 
   /** The legend in the foot of the rail (next to its expand button), made once. */
@@ -326,7 +382,7 @@ export class ArtifactDialog extends FormDialog {
   /** The artifact number in the header (only for saved artifacts). */
   #showNumber(number) {
     if (!this.numberLabel) return;
-    this.numberLabel.hidden = number == null;
+    this.tools.set("number", number != null);
     this.numberLabel.textContent = number == null ? "" : `#${number}`;
     this.numberLabel.title = t("tasks.artifact_dialog.artifact_number_reference_as_number", { number });
   }
@@ -335,6 +391,56 @@ export class ArtifactDialog extends FormDialog {
   setParent(parentTitle) {
     if (this.parentValue) this.parentValue.textContent = parentTitle ?? t("tasks.artifact_dialog.none");
     this.parentField?.setAttribute("aria-label", t("tasks.artifact_dialog.parent_change", { parent: parentTitle ?? t("common.none") }));
+  }
+
+  /** The id of the state shown: the card's, the one chosen for a new card, or the default. */
+  currentStateId() {
+    const states = this.states();
+    return this.editing?.state_id ?? this.stateChoice ?? states?.states.find((s) => s.is_default)?.id ?? null;
+  }
+
+  /** Show the state in the rail's field: its name as the value, the title of the field (the owner's word, not translated) as the label. */
+  showState() {
+    const states = this.states();
+    if (!this.stateField || !states) return;
+    const state = states.states.find((s) => s.id === this.currentStateId());
+    const title = states.title?.trim() || t("nav.state.label");
+    const key = this.stateField.querySelector(".card-nav__key");
+    if (key) key.textContent = title;
+    if (this.stateValue) this.stateValue.textContent = state?.name ?? t("tasks.artifact_dialog.none");
+    applyTone(this.stateField, { tone: state?.tone, hex: state?.hex });
+    this.stateField.setAttribute("aria-label", t("tasks.artifact_dialog.state_change", { title, state: state?.name ?? t("common.none") }));
+  }
+
+  /** Remember the state chosen for a card that is being created, or the new state of the card being edited (the caller saved it). */
+  setState(stateId) {
+    if (this.editing) this.editing = { ...this.editing, state_id: stateId };
+    else this.stateChoice = stateId;
+    this.showState();
+  }
+
+  /** The ids of the labels the card shown carries: the card's own, or the choice made for a card that is being created. */
+  currentLabelIds() {
+    return this.editing ? (this.editing.labels ?? []).map((l) => l.id) : this.labelChoice;
+  }
+
+  /** Show the labels in the rail's field: the names of the ones the card carries (the names come from the board's list, so a rename shows at once). */
+  showLabels() {
+    const defined = this.labels();
+    if (!this.labelsField || !defined) return;
+    const ids = new Set(this.currentLabelIds());
+    const names = defined.labels.filter((l) => ids.has(l.id)).map((l) => l.name);
+    const text = names.length ? names.join(", ") : t("tasks.artifact_dialog.none");
+    if (this.labelsValue) this.labelsValue.textContent = text;
+    this.labelsField.setAttribute("aria-label", t("tasks.artifact_dialog.labels_change", { labels: names.length ? names.join(", ") : t("common.none") }));
+  }
+
+  /** Remember the labels chosen for a card that is being created, or the new labels of the card being edited (the caller saved them). */
+  setLabelIds(ids) {
+    const defined = this.labels()?.labels ?? [];
+    if (this.editing) this.editing = { ...this.editing, labels: defined.filter((l) => ids.includes(l.id)).map(({ id, name, tone, hex }) => ({ id, name, tone, hex })) };
+    else this.labelChoice = ids;
+    this.showLabels();
   }
 
   /** Lane of the task being edited, or the target lane of a new task. */

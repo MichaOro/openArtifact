@@ -18,10 +18,14 @@ The indexes and constraints declared here are the ones the migrations create; ``
 from openartifact.models.agents import Agent, AgentVersion, LlmModel, LlmProvider
 from openartifact.models.board import (
     ArtifactField,
+    CardLabel,
+    CardState,
+    CreateRequest,
     Lane,
     Task,
     TaskActivity,
     TaskComment,
+    TaskLabel,
     TaskNumberSeq,
 )
 from openartifact.models.credentials import (
@@ -52,6 +56,9 @@ __all__ = [
     "AgentVersion",
     "AppSetting",
     "ArtifactField",
+    "CardLabel",
+    "CardState",
+    "CreateRequest",
     "CreatedBy",
     "Credential",
     "CredentialEvent",
@@ -83,5 +90,6 @@ __all__ = [
     "Task",
     "TaskActivity",
     "TaskComment",
+    "TaskLabel",
     "TaskNumberSeq",
 ]

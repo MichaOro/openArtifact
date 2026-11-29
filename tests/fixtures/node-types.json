@@ -1967,6 +1967,24 @@
     "inherits": "agent"
    },
    {
+    "key": "on_limit",
+    "label": "On limit",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "options": [
+     "wrap_up",
+     "fail"
+    ],
+    "help": "What a reached limit does. Wrap up writes the answer from what the agent found; Fail ends the step with the error kind budget_tokens, budget_time, iterations_limit or stalled.",
+    "group": "Execution limits",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
     "key": "tool_result_chars",
     "label": "Tool result limit",
     "type": "integer",
@@ -2277,14 +2295,8 @@
      "Review",
      "User"
     ],
-    "disabled_options": [
-     "Organization",
-     "Release",
-     "Review",
-     "User"
-    ],
     "line": "kind",
-    "help": "What the node works on. A greyed entry is not built yet.",
+    "help": "What the node works on.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -2337,32 +2349,6 @@
      "Get pull request diff": "Get PR diff",
      "List pull request files": "List PR files"
     },
-    "disabled_options": [
-     "Get license",
-     "Get profile",
-     "List popular paths",
-     "List referrers",
-     "Create issue",
-     "Edit issue",
-     "Lock issue",
-     "Create pull request",
-     "Update pull request",
-     "Create file",
-     "Edit file",
-     "Delete file",
-     "List organization repositories",
-     "Create release",
-     "Get release",
-     "List releases",
-     "Update release",
-     "Delete release",
-     "Create review",
-     "Get review",
-     "List reviews",
-     "Update review",
-     "List user repositories",
-     "Invite user"
-    ],
     "options_by": {
      "setting": "resource",
      "map": {
@@ -2419,7 +2405,7 @@
      }
     },
     "line": "kind",
-    "help": "What the node does with the resource. A greyed entry is not built yet.",
+    "help": "What the node does with the resource.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -2432,10 +2418,100 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Get repository",
+      "List issues",
+      "List pull requests",
+      "Get license",
+      "Get profile",
+      "List popular paths",
+      "List referrers",
+      "Get issue",
+      "List comments",
+      "Create comment",
+      "Create issue",
+      "Edit issue",
+      "Lock issue",
+      "Get pull request",
+      "Get pull request diff",
+      "List pull request files",
+      "Create pull request",
+      "Update pull request",
+      "Get file",
+      "Create file",
+      "Edit file",
+      "Delete file",
+      "Create release",
+      "Get release",
+      "List releases",
+      "Update release",
+      "Delete release",
+      "Create review",
+      "Get review",
+      "List reviews",
+      "Update review",
+      "Invite user"
+     ]
+    },
     "max_length": 200,
     "placeholder": "owner/name",
-    "help": "owner/name, for every operation. May hold ${node...} or ${var...}.",
+    "help": "owner/name, for every operation on a repository. May hold ${node...} or ${var...}.",
     "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "account",
+    "label": "Organization or user",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "List organization repositories",
+      "List user repositories",
+      "Invite user"
+     ]
+    },
+    "max_length": 100,
+    "placeholder": "octo-org",
+    "help": "The GitHub name: whose repositories are listed, or who is invited. May hold ${node...} or ${var...}.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "permission",
+    "label": "Permission",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "pull",
+    "stored_in": "config",
+    "options": [
+     "pull",
+     "triage",
+     "push",
+     "maintain"
+    ],
+    "option_labels": {
+     "pull": "read",
+     "push": "write"
+    },
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Invite user"
+     ]
+    },
+    "help": "What the invited person may do in the repository. Admin is not offered.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -2454,13 +2530,65 @@
       "Get issue",
       "List comments",
       "Create comment",
+      "Edit issue",
+      "Lock issue",
       "Get pull request",
       "Get pull request diff",
-      "List pull request files"
+      "List pull request files",
+      "Update pull request",
+      "Create review",
+      "Get review",
+      "List reviews",
+      "Update review"
      ]
     },
     "max_length": 40,
-    "help": "The number of the issue or pull request (get, comments, files, diff).",
+    "help": "The number of the issue or pull request.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "review_id",
+    "label": "Review ID",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Get review",
+      "Update review"
+     ]
+    },
+    "max_length": 40,
+    "help": "The ID of the review (List reviews shows it).",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "release_id",
+    "label": "Release ID",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Get release",
+      "Update release",
+      "Delete release"
+     ]
+    },
+    "max_length": 40,
+    "help": "The ID of the release (List releases shows it). Get release also takes latest.",
     "references": "context",
     "section": "definition",
     "level": "core",
@@ -2477,12 +2605,15 @@
     "shown_when": {
      "setting": "operation",
      "values": [
-      "Get file"
+      "Get file",
+      "Create file",
+      "Edit file",
+      "Delete file"
      ]
     },
     "max_length": 500,
     "placeholder": "docs/README.md",
-    "help": "Get file: the path in the repository (a folder lists its files).",
+    "help": "The path in the repository. Get file on a folder lists its files.",
     "references": "context",
     "section": "definition",
     "level": "core",
@@ -2499,11 +2630,15 @@
     "shown_when": {
      "setting": "operation",
      "values": [
-      "Get file"
+      "Get file",
+      "Create file",
+      "Edit file",
+      "Delete file",
+      "Create release"
      ]
     },
     "max_length": 200,
-    "help": "Get file: empty is the default branch.",
+    "help": "Get file: what is read; a file write: the branch; Create release: where the tag starts. Empty: the default branch.",
     "references": "context",
     "section": "definition",
     "level": "optional",
@@ -2548,10 +2683,181 @@
       "List issues",
       "List pull requests",
       "List pull request files",
-      "List comments"
+      "List comments",
+      "List organization repositories",
+      "List releases",
+      "List reviews",
+      "List user repositories"
      ]
     },
     "help": "The most items a list returns (one page, the newest first).",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "title",
+    "label": "Title",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create issue",
+      "Edit issue",
+      "Create pull request",
+      "Update pull request"
+     ]
+    },
+    "max_length": 256,
+    "help": "The title, may hold ${node...} or ${var...}; no secrets. Empty when editing leaves it as it is.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "head",
+    "label": "Head branch",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create pull request"
+     ]
+    },
+    "line": "branches",
+    "max_length": 255,
+    "placeholder": "feature or owner:feature",
+    "help": "The branch with the changes.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "base",
+    "label": "Base branch",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create pull request",
+      "Update pull request"
+     ]
+    },
+    "line": "branches",
+    "max_length": 255,
+    "placeholder": "main",
+    "help": "The branch the changes are meant for. Update pull request leaves it as it is when empty.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "tag",
+    "label": "Tag",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create release",
+      "Update release"
+     ]
+    },
+    "line": "release",
+    "max_length": 255,
+    "placeholder": "v1.2.0",
+    "help": "The tag of the release; Create release makes it when it does not exist.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "release_name",
+    "label": "Release name",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create release",
+      "Update release"
+     ]
+    },
+    "line": "release",
+    "max_length": 255,
+    "help": "The name shown on GitHub. Empty when creating is the tag.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "review_event",
+    "label": "Review",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "Comment",
+    "stored_in": "config",
+    "options": [
+     "Comment",
+     "Approve",
+     "Request changes"
+    ],
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create review"
+     ]
+    },
+    "help": "What the review says about the pull request. It never merges.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "lock_reason",
+    "label": "Reason",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "resolved",
+    "stored_in": "config",
+    "options": [
+     "resolved",
+     "off-topic",
+     "too heated",
+     "spam"
+    ],
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Lock issue"
+     ]
+    },
+    "help": "Why the conversation is locked.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -2578,6 +2884,142 @@
     "inherits": null
    },
    {
+    "key": "body",
+    "label": "Text",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create issue",
+      "Edit issue",
+      "Create pull request",
+      "Update pull request",
+      "Create review",
+      "Update review",
+      "Create release",
+      "Update release"
+     ]
+    },
+    "max_length": 20000,
+    "help": "The text, may hold ${node...} or ${var...}; no secrets. Empty when editing leaves it as it is.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "labels",
+    "label": "Labels",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create issue",
+      "Edit issue"
+     ]
+    },
+    "max_length": 2000,
+    "help": "One label per line; they replace the labels of the issue. Empty leaves them as they are.",
+    "references": "context",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "file_content",
+    "label": "File content",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create file",
+      "Edit file"
+     ]
+    },
+    "max_length": 100000,
+    "help": "The whole new text of the file, may hold ${node...} or ${var...}; no secrets.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "commit_message",
+    "label": "Commit message",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create file",
+      "Edit file",
+      "Delete file"
+     ]
+    },
+    "max_length": 500,
+    "help": "The message of the commit the change makes.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "draft",
+    "label": "Draft",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create pull request",
+      "Create release"
+     ]
+    },
+    "line": "flags",
+    "help": "Create it as a draft.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "prerelease",
+    "label": "Pre-release",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create release"
+     ]
+    },
+    "line": "flags",
+    "help": "Mark the release as a pre-release.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
     "key": "allow_comments",
     "label": "Allow comments",
     "type": "switch",
@@ -2591,7 +3033,129 @@
       "Create comment"
      ]
     },
-    "help": "Create comment writes to GitHub: it only runs when this is on. Every other operation reads.",
+    "help": "Create comment writes to GitHub; it only runs when this is on.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "allow_issues",
+    "label": "Allow issues",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create issue",
+      "Edit issue",
+      "Lock issue"
+     ]
+    },
+    "help": "Creating, editing and locking issues writes to GitHub; it only runs when this is on.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "allow_pull_requests",
+    "label": "Allow pull requests",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create pull request",
+      "Update pull request"
+     ]
+    },
+    "help": "Creating and updating pull requests writes to GitHub; it only runs when this is on. Nothing here merges or closes.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "allow_reviews",
+    "label": "Allow reviews",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create review",
+      "Update review"
+     ]
+    },
+    "help": "Creating and updating reviews writes to GitHub; it only runs when this is on.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "allow_files",
+    "label": "Allow files",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create file",
+      "Edit file",
+      "Delete file"
+     ]
+    },
+    "help": "Creating, editing and deleting files makes commits on GitHub; it only runs when this is on.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "allow_releases",
+    "label": "Allow releases",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create release",
+      "Update release",
+      "Delete release"
+     ]
+    },
+    "help": "Creating, updating and deleting releases writes to GitHub; it only runs when this is on.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "allow_invitations",
+    "label": "Allow invitations",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Invite user"
+     ]
+    },
+    "help": "Invite user gives a person access to the repository; it only runs when this is on.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -2676,7 +3240,7 @@
    "icon": "github",
    "color": "github",
    "caption": {
-    "template": "{operation|default:Get repository}{?operation=Create comment&!allow_comments: (off)} · {repository|trim|short|default:no repository yet}"
+    "template": "{operation|default:Get repository}{?operation=Create comment&!allow_comments: (off)}{?operation=Create issue&!allow_issues: (off)}{?operation=Edit issue&!allow_issues: (off)}{?operation=Lock issue&!allow_issues: (off)}{?operation=Create pull request&!allow_pull_requests: (off)}{?operation=Update pull request&!allow_pull_requests: (off)}{?operation=Create review&!allow_reviews: (off)}{?operation=Update review&!allow_reviews: (off)}{?operation=Create file&!allow_files: (off)}{?operation=Edit file&!allow_files: (off)}{?operation=Delete file&!allow_files: (off)}{?operation=Create release&!allow_releases: (off)}{?operation=Update release&!allow_releases: (off)}{?operation=Delete release&!allow_releases: (off)}{?operation=Invite user&!allow_invitations: (off)} · {repository|trim|short}{?repository&account: → }{account|trim|short}{?!repository&!account:no repository yet}"
    },
    "hint": "This node is for connecting to and working with GitHub, the remote."
   }
@@ -4371,6 +4935,24 @@
   ],
   "settings": [
    {
+    "key": "resource",
+    "label": "Resource",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "Comment",
+    "stored_in": "config",
+    "options": [
+     "Comment",
+     "Artifact"
+    ],
+    "line": "kind",
+    "help": "What the node works on: the comments of the run's own card, or a card itself.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
     "key": "operation",
     "label": "Operation",
     "type": "select",
@@ -4380,9 +4962,271 @@
     "stored_in": "config",
     "options": [
      "Get comments",
-     "Add comment"
+     "Add comment",
+     "Ask the user",
+     "Ask yes or no",
+     "Create artifact",
+     "Update artifact",
+     "Archive artifact",
+     "Delete artifact"
     ],
-    "help": "Get comments reads the newest comments of this run's artifact (output: a transcript; data.comments: the list). Add comment writes one under this node's name; no other artifact is ever touched.",
+    "option_labels": {
+     "Create artifact": "Create",
+     "Update artifact": "Update",
+     "Archive artifact": "Archive",
+     "Delete artifact": "Delete"
+    },
+    "options_by": {
+     "setting": "resource",
+     "map": {
+      "Comment": [
+       "Get comments",
+       "Add comment",
+       "Ask the user",
+       "Ask yes or no"
+      ],
+      "Artifact": [
+       "Create artifact",
+       "Update artifact",
+       "Archive artifact",
+       "Delete artifact"
+      ]
+     }
+    },
+    "line": "kind",
+    "help": "Comments: read the newest, write one, ask the user, or ask yes or no (the run ends, the answer starts a new one). Artifact: create a card, update or archive this card or another one, delete this card.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "target",
+    "label": "Artifact",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "This artifact",
+    "stored_in": "config",
+    "options": [
+     "This artifact",
+     "Another artifact"
+    ],
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Update artifact",
+      "Archive artifact"
+     ]
+    },
+    "help": "The card of this run, or another card. Another card can be updated and archived, never deleted; one another run works on refuses.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "target_card",
+    "label": "Card number",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "target",
+     "values": [
+      "Another artifact"
+     ]
+    },
+    "max_length": 200,
+    "placeholder": "${node.Create.data.number}",
+    "help": "The number of the other card, for example 42, or the number a node before made: ${node.NAME.data.number}.",
+    "references": "context",
+    "names": "card",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "changes",
+    "label": "Changes",
+    "type": "changes",
+    "minimum": null,
+    "maximum": null,
+    "default": [],
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Create artifact",
+      "Update artifact"
+     ]
+    },
+    "changes": [
+     {
+      "key": "title",
+      "label": "Set title",
+      "help": "The card's new title (one line).",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true
+     },
+     {
+      "key": "body",
+      "label": "Set text",
+      "help": "The card's new text (Markdown); empty clears it.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true
+     },
+     {
+      "key": "lane",
+      "label": "Move to lane",
+      "help": "A lane by its name; the card goes to its top.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true,
+      "suggest": "lanes"
+     },
+     {
+      "key": "state",
+      "label": "Set state",
+      "help": "A state by its name.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true,
+      "suggest": "states"
+     },
+     {
+      "key": "add_label",
+      "label": "Add label",
+      "help": "A label by its name; the others stay.",
+      "value": true,
+      "field": false,
+      "repeat": true,
+      "on_create": true,
+      "suggest": "labels"
+     },
+     {
+      "key": "remove_label",
+      "label": "Remove label",
+      "help": "A label by its name; one the card does not carry is no error.",
+      "value": true,
+      "field": false,
+      "repeat": true,
+      "on_create": false,
+      "suggest": "labels"
+     },
+     {
+      "key": "parent",
+      "label": "Set parent",
+      "help": "The number of the parent card, for example 42 or ${node.NAME.data.number}.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true
+     },
+     {
+      "key": "no_parent",
+      "label": "Remove parent",
+      "help": "Takes the card out of its parent.",
+      "value": false,
+      "field": false,
+      "repeat": false,
+      "on_create": false
+     },
+     {
+      "key": "pipeline",
+      "label": "Set pipeline",
+      "help": "Where the card starts next time, by name; it starts at the first stage and action unless they are set too. A run never changes where it is.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true,
+      "suggest": "pipelines"
+     },
+     {
+      "key": "stage",
+      "label": "Set stage",
+      "help": "A stage of the pipeline, by name.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true,
+      "suggest": "stages"
+     },
+     {
+      "key": "action",
+      "label": "Set action",
+      "help": "An action of the stage, by name.",
+      "value": true,
+      "field": false,
+      "repeat": false,
+      "on_create": true,
+      "suggest": "actions"
+     },
+     {
+      "key": "field",
+      "label": "Set field",
+      "help": "An artifact field by its name and the value; an empty value clears it.",
+      "value": true,
+      "field": true,
+      "repeat": true,
+      "on_create": true
+     },
+     {
+      "key": "pin",
+      "label": "Pin",
+      "help": "Pins the card at the top of its lane.",
+      "value": false,
+      "field": false,
+      "repeat": false,
+      "on_create": true
+     },
+     {
+      "key": "unpin",
+      "label": "Unpin",
+      "help": "Takes the pin off.",
+      "value": false,
+      "field": false,
+      "repeat": false,
+      "on_create": false
+     },
+     {
+      "key": "archive",
+      "label": "Archive",
+      "help": "Archives the card after the other changes. The card of this run is archived when the run ends.",
+      "value": false,
+      "field": false,
+      "repeat": false,
+      "on_create": false
+     }
+    ],
+    "max_changes": 40,
+    "help": "What is changed, all in one go: everything is checked first, and a value that does not fit changes nothing. Values may hold ${node...}, ${var...} or ${card...}.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "allow_delete",
+    "label": "Allow deleting",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Delete artifact"
+     ]
+    },
+    "help": "Delete removes the card of this run with its history when the run ends; there is no bin. Off: the node fails and nothing is deleted.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -4395,7 +5239,13 @@
     "maximum": 100,
     "default": 20,
     "stored_in": "config",
-    "help": "Get comments: how many of the newest comments are read (oldest of them first).",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Get comments"
+     ]
+    },
+    "help": "How many of the newest comments are read (oldest of them first).",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -4408,7 +5258,13 @@
     "maximum": 4000,
     "default": 800,
     "stored_in": "config",
-    "help": "Get comments: a longer comment is cut to this length (with a mark), so one long comment does not fill the run context.",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Get comments"
+     ]
+    },
+    "help": "A longer comment is cut to this length (with a mark), so one long comment does not fill the run context.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -4421,7 +5277,13 @@
     "maximum": 4000,
     "default": 3500,
     "stored_in": "config",
-    "help": "Get comments: the transcript is at most this long; older comments are left out first, and the output says how many. A node's output is limited to 4 KiB.",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Get comments"
+     ]
+    },
+    "help": "The transcript is at most this long; older comments are left out first, and the output says how many. A node's output is limited to 4 KiB.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -4434,8 +5296,16 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Add comment",
+      "Ask the user",
+      "Ask yes or no"
+     ]
+    },
     "max_length": 20000,
-    "help": "Add comment: the text (plain text, line breaks are kept). May hold ${node...}, ${var...} or ${card...}; no secrets.",
+    "help": "The text (Markdown, line breaks are kept). May hold ${node...}, ${var...} or ${card...}, for example the question an agent worked out: ${node.NAME.data.question}; no secrets.",
     "references": "context",
     "section": "definition",
     "level": "core",
@@ -4498,7 +5368,10 @@
   "timed": true,
   "result_data": [
    "comments",
-   "count"
+   "count",
+   "number",
+   "title",
+   "url"
   ],
   "variables": null,
   "behaviour": "flow",
@@ -4512,8 +5385,9 @@
    "icon": "message",
    "color": "artifact",
    "caption": {
-    "template": "{operation|default:Get comments}"
-   }
+    "template": "{operation|default:Get comments}{?operation=Delete artifact&!allow_delete: (off)}{?operation=Update artifact&target=Another artifact: · another card}{?operation=Archive artifact&target=Another artifact: · another card}"
+   },
+   "hint": "This node works on the artifacts of the board itself - the comments of the run's own card, or a card's lane, state, labels, parent, start, fields, pin and archive, and new cards."
   }
  },
  {
