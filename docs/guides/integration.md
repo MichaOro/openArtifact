@@ -32,7 +32,7 @@ signature, never the token. Over HTTPS (see [Reverse proxy](reverse-proxy.md)) i
 `__Host-oa_session`. *Sign out* in the header forgets the cookie in that browser.
 
 - A wrong token costs half a second. There is no rate limit beyond that yet.
-- Changing the token or the secret key ends every session. There is no per-session revocation yet. Changing the secret key additionally makes every stored credential unreadable; rotating the token does not ([Operate the Docker deployment](operations.md#token-rotation-and-key-rotation)).
+- Changing the token or the secret key ends every session; a sign-out ends its session on the server, and the operator ends any one at `/api/sessions`. Changing the secret key without the old one in `OPENARTIFACT_SECRET_KEYS_PREVIOUS` additionally makes every stored credential unreadable; rotating the token does not ([Operate the Docker deployment](operations.md#token-rotation-and-key-rotation)).
 - Swagger UI at `/api/docs` is behind the same gate; its *Authorize* button takes the token. It loads its scripts from `cdn.jsdelivr.net` and stays empty without internet access; `/openapi.json` works anyway.
 
 ## 3. Call the integration API

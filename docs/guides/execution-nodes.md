@@ -3,8 +3,8 @@
 The nodes that do work inside an action definition (see [Concepts](concepts.md)). You add them in the
 action editor with the "+" menu and set them in the node's settings (a double click on the node opens them in an overlay); every setting is saved as you type or leave
 the field. This guide is the reference for what each node does, what it returns, what limits it has and how a
-failure is routed. Read [Security](security.md) before you let anyone other than yourself edit actions: a Code
-node runs arbitrary code with the application's rights.
+failure is routed. Read [Security](security.md) before you let anyone other than yourself edit actions: an Execute
+Command node runs arbitrary code, in a container per job ([ADR-113](../architecture/adr/113-execution-runtime-with-a-container-per-job.md)), with the secrets it names.
 
 Settings of the application that affect the nodes are in the [configuration reference](configuration.md).
 
@@ -323,10 +323,10 @@ at once. The pipelines list shows the chip *Observing* (*Beobachtet*) or *Starts
 ## Execute Command node
 
 Runs shell or Python text stored in the node. It was called *Code* before ADR-075: the kind is still `code` in stored actions and in the
-API (old actions run unchanged), only the name people read changed, because it is not a sandbox but a command run as the application's user.
+API (old actions run unchanged), only the name people read changed. Since ADR-113 every run is a job in a container of its own (see *How it runs*).
 **It is off by default**: set `OPENARTIFACT_CODE_NODES_ENABLED=true` to switch it on. While it is off a node fails with a message that names the
-switch, the editor marks the kind *Switched off* and says so in the node's window, and existing nodes stay editable. A real Code node with a
-sandbox is a later card (#133).
+switch, the editor marks the kind *Switched off* and says so in the node's window, and existing nodes stay editable. A Code node
+for custom Python or JavaScript would run on the same runtime and policy.
 
 | Setting | Values | Default |
 |---------|--------|---------|
@@ -335,18 +335,25 @@ sandbox is a later card (#133).
 | Secrets | one secret name per line, up to 32 | none |
 | Timeout (seconds) | 1 to 600 | 30 |
 | Output limit | optional: a size (B, KiB, MiB) from 1 KiB to 64 MiB; never above `OPENARTIFACT_CODE_OUTPUT_LIMIT_BYTES` | the limit of the instance (64 KiB) |
+| Network access | off or on; on needs `OPENARTIFACT_CODE_NETWORK_ALLOWED` and a network the runner offers (`OPENARTIFACT_RUNNER_NETWORK`), else the node fails | off: the job has no network interface |
+| Workspace | the name of a directory the operator gave the runner (`OPENARTIFACT_RUNNER_WORKSPACES`), mounted at `/workspace`; never a path | none |
+| Workspace access | read only, or read and write (refused when the workspace is read only) | read only |
 
-**How it runs.** The code is written to a new private directory (mode 0700) under the system temporary
-directory and run as a child process of the application: `sh script.sh`, or the application's own Python
-interpreter in isolated mode (`python -I script.py`: no `PYTHON*` variables, no user site directory). The
-working directory and `HOME` are that directory, which is deleted afterwards. Standard input is empty. The
-child leads its own process group, so a timeout or a stopped run ends everything it started.
+**How it runs.** With the default runtime (`OPENARTIFACT_CODE_RUNTIME=sandbox`) the application sends the job (code, run
+context, the values of the listed secrets) to the runner service ([deploy/README.md](../../deploy/README.md#the-runner-execute-command-adr-113)), which starts a
+container of its own for it: a random user (uid 200000 to 299999), a read-only root, no capabilities, no network unless
+granted, an init as PID 1, cgroup limits, no Docker log. Inside, the code and `context.json` are written to the private tmpfs
+`/job`, which is the working directory and `HOME`, and run as `sh script.sh` or `python -I script.py`. Standard input is
+empty. The container is removed when the code ends, the timeout passes or the run is stopped, and with it every process the
+code started, also one that left its process group. Without a reachable runner the node fails ("The sandbox runner is not
+reachable"); it never runs the code in the application. `OPENARTIFACT_CODE_RUNTIME=unsandboxed` (development only) runs the
+code as a child process of the application in a private temporary directory instead, with the limits below as rlimits.
 
 The shell is the image's `sh`; the image is a slim Python image, so do not rely on tools such as `curl` or
 `git` being present. Python's standard library is.
 
-**Environment.** Exactly `PATH`, `LANG`, `HOME`, the secrets the node lists (each as a variable of its name)
-and one random marker variable `OPENARTIFACT_CODE_RUN` that the application uses to clean up leftovers. No
+**Environment.** Exactly `PATH`, `LANG`, `HOME` and the secrets the node lists (each as a variable of its name); the
+unsandboxed runtime adds one random marker variable `OPENARTIFACT_CODE_RUN` that it uses to clean up leftovers. No
 application setting reaches the process: not the API token, not the secret key. The names `PATH`, `HOME`,
 `LANG` and anything starting with `OPENARTIFACT_` cannot be used as secret names in a node.
 
@@ -369,27 +376,27 @@ kept for the protocol line. A step keeps at most 256 KiB of output, and all outp
 at most 1 MiB; beyond that the oldest outputs are replaced by `[output removed: the results of this execution
 are limited]`.
 
-**Limits.** Applied by a small wrapper before the code starts; if a limit cannot be applied the node fails
-instead of running unlimited.
+**Limits.** In the sandbox they are limits of the job's container: memory (without swap), processes and CPUs as cgroup
+limits (`OPENARTIFACT_CODE_CPU_LIMIT`, default 1), file size, open files and CPU time as ulimits; an exceeded memory limit
+fails the node with "Memory limit of N MiB exceeded". In the unsandboxed runtime a small wrapper applies them as rlimits
+before the code starts; if a limit cannot be applied the node fails instead of running unlimited.
 
 | Limit | Value | Setting |
 |-------|-------|---------|
-| Wall time | the node's timeout; then SIGTERM, 2 s later SIGKILL of the whole group; reason "Timeout after N s" | Timeout |
+| Wall time | the node's timeout; then the job's container is killed and removed (unsandboxed: SIGTERM, 2 s later SIGKILL of the whole group); reason "Timeout after N s" | Timeout |
 | CPU time | timeout + 5 s (`RLIMIT_CPU`) | - |
-| Address space | 512 MiB (`RLIMIT_AS`) | `OPENARTIFACT_CODE_MEMORY_LIMIT_MB` |
-| Processes and threads added | 64 (`RLIMIT_NPROC`; counted per user) | `OPENARTIFACT_CODE_PROCESS_LIMIT` |
+| Memory | 512 MiB (sandbox: the container's memory, no swap; unsandboxed: `RLIMIT_AS`) | `OPENARTIFACT_CODE_MEMORY_LIMIT_MB` |
+| Processes and threads | 64 (sandbox: the container's pids limit; unsandboxed: added, `RLIMIT_NPROC`, counted per user) | `OPENARTIFACT_CODE_PROCESS_LIMIT` |
 | File size written | 64 MiB (`RLIMIT_FSIZE`) | `OPENARTIFACT_CODE_FILE_SIZE_LIMIT_MB` |
 | Open files | 256 (`RLIMIT_NOFILE`) | `OPENARTIFACT_CODE_OPEN_FILES_LIMIT` |
 | Core files | none | - |
 
-Runtimes that reserve a lot of address space (Java, Node.js, Go) need a higher memory limit. The limits are
-Linux resource limits, not a container: where the `resource` module is missing (not Linux) the code runs
-without them and the result's reason says so.
+In the unsandboxed runtime the limits are Linux resource limits of one process (per user for processes): where the
+`resource` module is missing (not Linux) the code runs without them and the result's reason says so.
 
-**What the limits do not do.** There is no network isolation (the code can reach every address the application
-can, including internal services that HTTP nodes refuse), no file system isolation (it reads and writes what
-the application's user can read and write) and it runs as the application's own user. Memory and process
-limits are per process and per user, not a control group. Details and the consequences are in
+**What the sandbox does not do.** A job with network access reaches what the runner's network reaches; a job with a
+read-write workspace changes it for later jobs; a job can print or send the secrets it was given. The unsandboxed runtime
+has no isolation at all: the code reaches the database, the network and the application's processes. Details are in
 [Security](security.md).
 
 **Switches.** `OPENARTIFACT_CODE_NODES_ENABLED=false` makes every Execute Command node fail with "Execute Command nodes are

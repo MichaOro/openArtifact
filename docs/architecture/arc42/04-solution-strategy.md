@@ -12,10 +12,10 @@
 | Migration | Alembic | [ADR-005](../adr/005-database-persistence.md) |
 | API | REST + OpenAPI + SSE for live updates | [ADR-006](../adr/006-api-design.md), [ADR-011](../adr/011-board-interactions-sse-and-pointer-dnd.md) |
 | Deployment | Docker + Docker Compose | [ADR-007](../adr/007-docker-distribution.md) |
-| Access and hardening | One token, signed sessions, request hardening | [ADR-016](../adr/016-access-protection-integration-api-and-mcp.md), [ADR-017](../adr/017-request-hardening-and-signed-sessions.md) |
+| Access and hardening | One token, server-side sessions, request hardening | [ADR-016](../adr/016-access-protection-integration-api-and-mcp.md), [ADR-017](../adr/017-request-hardening-and-signed-sessions.md) |
 | Execution | In-process `asyncio` run engine | [ADR-013](../adr/013-execution-engine-and-runs.md), [ADR-018](../adr/018-typed-runs-one-error-one-persistence-rule.md) |
 | Execution nodes | Executor registry: Code and HTTP nodes; settings as JSON `config` | [ADR-021](../adr/021-execution-nodes-as-executors.md), [ADR-022](../adr/022-node-settings-as-json-config.md) |
-| Safety of execution nodes | Resource-limited child processes, SSRF guard; no sandbox | [ADR-023](../adr/023-safety-model-of-execution-nodes.md) |
+| Safety of execution nodes | A container per job through the runner service (Execute Command, its tool, a future Code Node), SSRF guard | [ADR-023](../adr/023-safety-model-of-execution-nodes.md), [ADR-113](../adr/113-execution-runtime-with-a-container-per-job.md) |
 | Credentials | `secrets` table, AES-256-GCM, references `${secret:NAME}`, masking by value | [ADR-024](../adr/024-credential-store.md) |
 | History | `executions` and `run_node_results`, retention per artifact, origin `started_by`, replayed flow, global list with keyset paging | [ADR-025](../adr/025-execution-history-and-retention.md), [ADR-026](../adr/026-origin-of-a-run-started-by.md), [ADR-027](../adr/027-execution-flow-by-replay-over-the-frozen-snapshot.md), [ADR-028](../adr/028-global-executions-page-and-keyset-paging.md) |
 | Accessibility | Known scope and limits | [ADR-030](../adr/030-accessibility-scope.md) |
@@ -59,7 +59,7 @@ This is the one place that says what exists. The bootstrap work packages (WP-00 
 | Artifact model (cards, numbers, parents, pipeline target, `created_by`) | Built | [5.1](05-building-block-view/05.01-domain-model.md) |
 | Pipelines and action definitions as graphs, canvas editor, node kinds as a registry | Built | ADR-012, ADR-014, ADR-015 |
 | Run engine: start, stop, jump, sub-pipelines, timer node, recovery on restart | Built | ADR-013, ADR-018 |
-| Execute Command node (`sh`, `python`), resource limits, leftover cleanup | Built; no sandbox, needs an API token (or an explicit development switch) | ADR-021, ADR-023 |
+| Execute Command node (`sh`, `python`), a container per job with network and workspace grants | Built; sandbox by default (`unsandboxed` for development), needs an API token (or an explicit development switch) | ADR-021, ADR-023, ADR-113 |
 | HTTP node with SSRF guard | Built | ADR-021, ADR-023 |
 | Run context: variables and node results of a run, `${node...}` / `${var...}` / `${card...}` references | Built | ADR-033 |
 | If and Switch nodes (a rule per Switch case), Edit Fields node, editor suggestions for references | Built | ADR-034, ADR-039 |
@@ -81,7 +81,7 @@ This is the one place that says what exists. The bootstrap work packages (WP-00 
 | Node versions, a colour chosen per lane (a lane takes its colour from its place on the board), priorities, tags, due dates, assignees | Not built | |
 | Third-party extensions (manifest, contract version, pages) | Not built | ADR-014 §3.5 |
 | Keyboard creation of graph connections, screen-reader use of the editor | Not built; known limitation | ADR-030, chapter 11 |
-| Rate limiting, per-session revocation, key rotation for secrets | Not built | chapter 11 |
+| Rate limiting | Not built (the proxy's job); per-session revocation (`/api/sessions`) and key rotation (`openartifact rekey`) are built | chapter 11 |
 
 ## 4.4 Frontend Status
 

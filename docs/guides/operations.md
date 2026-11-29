@@ -110,8 +110,8 @@ in the ring.
 
 Back up first ([below](#backup)). The application only migrates forward on start.
 
-> **Execute Command nodes are off by default** (ADR-075). The node that used to be called *Code* (shell or Python as the
-> application's user, no sandbox) now needs `OPENARTIFACT_CODE_NODES_ENABLED=true` in `deploy/.env`. An installation that
+> **Execute Command nodes are off by default** (ADR-075). The node that used to be called *Code* (shell or Python; since
+> ADR-113 in a container per job through the `runner` service) now needs `OPENARTIFACT_CODE_NODES_ENABLED=true` in `deploy/.env`. An installation that
 > used Code nodes and updates without it keeps its actions, but every such node fails with "Execute Command nodes are
 > switched off on this instance" until the variable is set and the container restarted. The stored data does not change. Older migrations
 do have a `downgrade()`, but it loses data on purpose (for example Code and HTTP nodes, all stored
@@ -232,31 +232,33 @@ of mounting the volume by hand: the name differs with the project name.
 ## The container
 
 The container runs as an unprivileged user (UID 1000) on a read-only root file system; only `/data` and a
-tmpfs `/tmp` are writable. All Linux capabilities are dropped, `no-new-privileges` is set, and the container
+sized tmpfs `/tmp` (`noexec`) are writable; an init is PID 1. All Linux capabilities are dropped, `no-new-privileges` is set, and the container
 is limited to 256 processes and 1 GiB of memory. The published address is `127.0.0.1` unless you change
 `OPENARTIFACT_BIND`. These flags are the reference hardening; if you start the image with `docker run`,
 pass the same ones (see [deploy/README.md](../../deploy/README.md)). Raise a limit only with a reason.
 
 ### Execute Command nodes in the container
 
-Execute Command nodes run inside this container as children of the application, as the same unprivileged user, so
-they see what the application sees: `/data` (the database), the network, and `/tmp`. They are bounded by
-`OPENARTIFACT_CODE_*` limits (address space 512 MiB, 64 added processes, 64 MiB per file, 256 files, the
-node's timeout) and are hardened against reading the parent's environment, but are no sandbox
-([Execution nodes](execution-nodes.md), [Security](security.md)). The limits interact:
+Execute Command nodes do **not** run in this container ([ADR-113](../architecture/adr/113-execution-runtime-with-a-container-per-job.md)). With the default runtime
+(`OPENARTIFACT_CODE_RUNTIME=sandbox`) the application hands each job to the `runner` service ([deploy/README.md](../../deploy/README.md#the-runner-execute-command-adr-113)),
+which starts a container of its own per job from the same image: no `/data`, no network unless granted, a random user, its
+own `/job` tmpfs, an init as PID 1, removed when the job ends, times out or its run is stopped. Without a reachable runner
+the node fails (`oa ps` shows whether `runner` is healthy; `oa logs runner` names each job, never its secrets). The limits
+interact:
 
-- `mem_limit: 1g` is for the whole container; the Code memory limit (512 MiB) is address space of one
-  process. `/tmp` is a tmpfs and counts against the container memory; Code directories and the process
-  registry live there. Several parallel Execute Command nodes can still exhaust the container: lower
-  `OPENARTIFACT_MAX_CONCURRENT_RUNS` or the memory limit of Execute Command nodes rather than raising `mem_limit` blindly.
-- `pids_limit: 256` applies to the container in addition to `OPENARTIFACT_CODE_PROCESS_LIMIT` (64, counted per user).
-- Runtimes that reserve a lot of address space (Java, Node.js, Go) need a higher
-  `OPENARTIFACT_CODE_MEMORY_LIMIT_MB` and then a higher `mem_limit`.
+- The `OPENARTIFACT_CODE_*` limits are the cgroup and ulimit limits of **one job's** container (memory 512 MiB without swap,
+  64 processes, 1 CPU, 64 MiB per file, 256 files, the node's timeout); the runner lowers each to its own ceiling
+  (`OPENARTIFACT_RUNNER_*_MAX*`) and runs at most `OPENARTIFACT_RUNNER_MAX_PARALLEL` (4) jobs at a time; a further one waits
+  up to its timeout for a place.
+- The jobs' memory is not part of the application's `mem_limit`: size the host for the application plus
+  `MAX_PARALLEL × CODE_MEMORY_LIMIT_MB`.
+- Runtimes that reserve a lot of address space (Java, Node.js, Go) are not in the image.
 
-Safety switches, from strongest to weakest: `OPENARTIFACT_CODE_NODES_ENABLED` unset or `false`, the default (no Execute Command node runs; set `true` to switch them on);
-no token (open mode refuses Execute Command nodes unless `OPENARTIFACT_CODE_NODES_WITHOUT_TOKEN=true`, for local
-development only); the limits above. Whoever may edit pipelines and holds the token may run code with the
-rights of the application: treat the token like shell access to the container.
+Safety switches, from strongest to weakest: `OPENARTIFACT_CODE_NODES_ENABLED` unset or `false`, the default (no Execute Command
+node runs); no token (open mode refuses Execute Command nodes unless `OPENARTIFACT_CODE_NODES_WITHOUT_TOKEN=true`, for local
+development only); no network for jobs (`OPENARTIFACT_CODE_NETWORK_ALLOWED`, `OPENARTIFACT_RUNNER_NETWORK`); no workspaces
+(`OPENARTIFACT_RUNNER_WORKSPACES`). `OPENARTIFACT_CODE_RUNTIME=unsandboxed` runs the code as a child of the application with
+its rights (database, network, processes): development only, the start warns.
 
 ## Database size and history retention
 
