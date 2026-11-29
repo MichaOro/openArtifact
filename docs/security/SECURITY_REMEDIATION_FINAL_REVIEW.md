@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Untersuchter Stand | Branch `security/remediation`, Commit `0bbd6c1` (Basis `integration/core-pipeline` @ `70d8969`) |
+| Untersuchter Stand | Branch `security/remediation`, Commit `d298a6a` (Basis `integration/core-pipeline` @ `70d8969`, dazu deren Stand `d08c56a` gemergt) |
 | Ausgangsberichte | [SECURITY_AUDIT_2026-11-28.md](SECURITY_AUDIT_2026-11-28.md), [SECURITY_AUDIT_REVIEW_2026-11-28.md](SECURITY_AUDIT_REVIEW_2026-11-28.md) |
 | Auftrag | [SECURITY_REMEDIATION_MANDATE.md](SECURITY_REMEDIATION_MANDATE.md); Verlauf und Entscheidungen: [SECURITY_REMEDIATION_STATUS.md](SECURITY_REMEDIATION_STATUS.md) |
 | Architektur | [ADR-113](../architecture/adr/113-execution-runtime-with-a-container-per-job.md) |
@@ -21,8 +21,8 @@ Konfiguration mehr, Sessions liegen auf dem Server, Security-Events werden gesch
 Backup und Restore sind geprüfte Kommandos.
 
 Offen bleiben bewusst akzeptierte Restrisiken (Abschnitt 8) und Einstellungen des GitHub-Repositorys, die außerhalb des
-Codes liegen und beim Eigentümer liegen (SA-06). Der Compose-Verbund mit Docker-Socket konnte in dieser Sitzung lokal nicht
-gestartet werden; er ist als CI-Schritt eingebaut (`NEEDS_VALIDATION` bis zum ersten CI-Lauf).
+Codes liegen und beim Eigentümer liegen (SA-06). Der Compose-Verbund mit Docker-Socket durfte in dieser Sitzung lokal nicht
+gestartet werden; die CI von PR #12 hat ihn gestartet und den Job-Nachweis erbracht (Abschnitt 4).
 
 ## 2. Ursprüngliche Findings und finaler Status
 
@@ -92,23 +92,24 @@ Fallback im Code-Tool (R-7). Akzeptiert: R-1 (Editor-Recht, Abschnitt 8).
 | Volle Python-Suite einschließlich `tests/sandbox` gegen echte Container (`OA_TEST_SANDBOX_IMAGE=openartifact:sandbox-test`, `pytest -n 3`, Commit `0bbd6c1`) | Lauf auf `5a91818`: 3555 bestanden, 10 fehlgeschlagen, 2 übersprungen (31 min). 7 davon vorbestehend (unten), 3 Regressionen dieses Branches (Reihenfolge der Einstellungen, ein Test, der sich auf den entfernten unsicheren Fallback verließ, die Modularitätsregel für die Policy), behoben in `0bbd6c1` und mit den betroffenen 8 Dateien erneut geprüft: 238 bestanden |
 | Coverage (`coverage run` mit `patch = subprocess`, über alle xdist-Worker) | **95 %** (23 574 Anweisungen, 6 716 Zweige; Schwelle 95 % erreicht) |
 | Baseline `70d8969` (vor der Remediation) | 3329 bestanden, 7 fehlgeschlagen, 2 übersprungen |
-| Browser-Tests (E2E) | FINAL_E2E |
+| Browser-Tests (E2E, `pytest -m e2e`, auf `d298a6a`) | **955 bestanden**, 0 fehlgeschlagen (34 min) |
 | `ruff check .`, `ruff format --check .` | sauber |
-| `mypy openartifact` | sauber; `mypy .`: 47 Fehler, alle vorbestehend in Testdateien der Basis (dieselbe Zahl wie auf `70d8969`), keiner neu |
+| `mypy openartifact`, `mypy .` | auf `0bbd6c1`: `openartifact` sauber, `.` 47 vorbestehende Fehler in Testdateien der Basis; nach dem Merge der Integrationslinie (`d298a6a`, deren Commit `21cc960` diese Fehler behebt): **`mypy .` sauber** (592 Dateien), ebenso in der CI |
 | Docker-Build (gehashtes Build-Backend), `tools/smoke_container.sh` | bestanden |
-| Compose-Verbund (`tools/smoke_compose.sh`) | lokal nicht ausgeführt (die Sitzung erlaubte keinen Start mit Docker-Socket); CI-Schritt eingebaut: `NEEDS_VALIDATION` |
+| CI von PR #12, Job „Docker build, smoke test, sandbox boundaries“ (Lauf 46212920942) | Image gebaut; Container-Smoke bestanden; **`tests/sandbox`: 32 bestanden** gegen das CI-Image (`OA_REQUIRE_SANDBOX=1`); **Compose-Smoke bestanden** mit der ausgelieferten `docker-compose.yml` (App + Runner mit Docker-Socket): der Job sah `uid 238336`, keine Datenbank, `/data` nicht lesbar, nur `lo`, das Secret im Job (29 Zeichen) und maskiert im Ergebnis; `code.run` mit `runtime: sandbox` als Security-Event. Lokal durfte der Verbund nicht gestartet werden |
+| CI von PR #12: Ruff, mypy strict, JavaScript/Links, pip-audit | bestanden |
 | Socket über read-only Volume, Rechte 0660/Gruppe 1000 | geprüft mit zwei Containern ohne Docker-Socket |
 | `pip-audit` 2.10.1 gegen `uv.lock` | keine bekannten Schwachstellen (Lauf vom 2026-11-28; die Abhängigkeiten sind seither unverändert) |
 | Link-Prüfung der Doku | 0 Fehler |
 
-Die 7 vorbestehenden Fehlschläge (`test_artifact_fields::test_mcp_lists_the_fields_…`, `test_data_storage::test_every_table_is_classified_…`,
+Die 7 Fehlschläge der Basis (`test_artifact_fields::test_mcp_lists_the_fields_…`, `test_data_storage::test_every_table_is_classified_…`,
 `test_edge_kinds::test_no_editor_file_branches_…`, `test_navigation_modularity::test_the_shipped_sidebar_and_rail`,
 `test_tasks::test_create_task_returns_201_with_all_fields`, `test_web::test_no_hex_colors_outside_tokens`,
-`test_web::test_task_dialog_has_collapsed_card_navigation_with_delete`) sind Produkt- und Vertragstests der Integrationslinie
-(neue Kartenfelder, Pin-Aktion, geänderte Meldung, eine Hex-Farbe, eine JS-Konstante, drei nicht eingeordnete Board-Tabellen).
-Sie haben keinen Sicherheitsbezug und wurden nicht verändert: das Mandat verbietet Änderungen an nicht betroffenen
-Produktfunktionen, und die Integrationslinie wird parallel weiterentwickelt. Ebenso die vorbestehenden mypy-Fehler in
-Testdateien der Basis.
+`test_web::test_task_dialog_has_collapsed_card_navigation_with_delete`) waren Produkt- und Vertragstests der Integrationslinie
+ohne Sicherheitsbezug und wurden von diesem Branch nicht verändert. Während der Arbeit hat die Integrationslinie sie selbst
+behoben (`d08c56a`); nach dem Merge (`d298a6a`, ein Konflikt in der Tabellen-Einordnung von `engine/storage.py`, beide Seiten
+übernommen) bestehen sie: 244 bestanden über die 8 betroffenen Dateien. Der volle Lauf auf `d298a6a` ist der pytest-Job der CI
+von PR #12.
 
 ## 5. Architekturänderungen
 
@@ -128,7 +129,7 @@ Testdateien der Basis.
 | Szenario | Bewertung |
 |---|---|
 | Ein Eigentümer, Token, TLS-Proxy, Execute Command aus | einsetzbar |
-| Wie oben, Execute Command an, Sandbox (Compose mit Runner) | einsetzbar, sobald der Compose-Smoke-Test der CI einmal grün war; Restrisiken Abschnitt 8 |
+| Wie oben, Execute Command an, Sandbox (Compose mit Runner) | einsetzbar (Compose-Smoke der CI grün); Restrisiken Abschnitt 8 |
 | Execute Command mit Netz- oder Schreib-Workspace-Freigabe | einsetzbar mit Bewusstsein: der Job erreicht, was freigegeben ist |
 | Verwaltete Tokens bei Integrationen | einsetzbar; ein Token ist ein Editor (kann Secrets in Knoten verwenden), aber kein Verwalter |
 | OIDC mit mehreren Personen | einsetzbar mit Warnungen: alle Angemeldeten haben dieselben Rechte; Sessions, Widerruf und Zuordnung vorhanden |
@@ -139,8 +140,7 @@ Testdateien der Basis.
 
 ## 7. Bekannte Einschränkungen
 
-- Der Compose-Verbund wurde in dieser Sitzung nicht gestartet; der Runner ist im Prozess gegen echte Container getestet, die
-  Socket-Rechte mit zwei Containern geprüft. Der CI-Schritt `tools/smoke_compose.sh` ist der ausstehende Nachweis.
+- Der Compose-Verbund wurde lokal nicht gestartet (nicht erlaubt in dieser Sitzung); belegt ist er durch die CI (Abschnitt 4).
 - GitHub-Einstellungen (Eigentümer):
   `gh api -X PUT repos/MichaOro/openArtifact/vulnerability-alerts`,
   `gh api -X PUT repos/MichaOro/openArtifact/automated-security-fixes`,
@@ -167,6 +167,7 @@ Testdateien der Basis.
 
 Für den unterstützten Betrieb (ein Eigentümer, Token, TLS-Proxy, Compose mit Runner) sind die kritischen und hohen Befunde
 beider Berichte behoben und mit Negativtests belegt; kein neuer hoher Befund ist bekannt. Die gemeinsame Runtime für Execute
-Command, das Execute Command Tool und eine künftige Code Node besitzt pro Job eine eigene, getestete Grenze. Bis zum ersten
-grünen Compose-Smoke-Test der CI und bis zu den Repository-Einstellungen des Eigentümers ist der Stand **sicherer als zu
-Beginn, aber nicht vollständig abgenommen**: diese beiden Punkte sind die offenen Nachweise.
+Command, das Execute Command Tool und eine künftige Code Node besitzt pro Job eine eigene, getestete Grenze, belegt lokal und
+in der CI mit der ausgelieferten Compose-Datei. Offen sind die bewusst akzeptierten Restrisiken (Abschnitt 8) und die
+Repository-Einstellungen, die nur der Eigentümer setzen kann (Abschnitt 7); ohne sie fehlt den Gates der CI die Verbindlichkeit
+auf `main`.

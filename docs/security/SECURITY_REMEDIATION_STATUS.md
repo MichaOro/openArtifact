@@ -57,12 +57,12 @@ und ADRs sind englisch und werden in ihrer Sprache fortgeschrieben.
 | WP-01 | Sichere Defaults und kleine Korrekturen | SA-04, SA-08, SA-09, SA-10, SA-12, SA-13, N-05, SA-14 | — | erledigt (`7b363da`) |
 | WP-02 | Zugriffsarten und Credential-Verwaltung | SA-02, N-04 | — | erledigt |
 | WP-03 | ADR-113 und Runtime-Abstraktion mit zentraler Policy | SA-01 | — | erledigt |
-| WP-04 | Sandbox-Runner: Container pro Job | SA-01, N-01, N-02, N-03 | WP-03 | erledigt; Compose-Verbund lokal nicht gestartet (siehe Risiken) |
+| WP-04 | Sandbox-Runner: Container pro Job | SA-01, N-01, N-02, N-03 | WP-03 | erledigt; Compose-Verbund in der CI von PR #12 bestanden |
 | WP-05 | Sessions und OIDC | SA-03, SA-17 | WP-02 | erledigt |
 | WP-06 | Security-Events | SA-05 | WP-02, WP-05 | erledigt |
 | WP-07 | Supply Chain und CI | SA-06 | WP-04 | erledigt im Repository; Repository-Einstellungen beim Eigentümer |
 | WP-08 | Recovery und weitere Härtung | SA-07, SA-15, SA-16, SA-11 | — | erledigt |
-| WP-09 | Dokumentation, volle Test Session, finaler Review, PR | alle | alle | erledigt bis auf den CI-Nachweis des Compose-Verbunds und die Repository-Einstellungen |
+| WP-09 | Dokumentation, volle Test Session, finaler Review, PR | alle | alle | erledigt (PR #12); Repository-Einstellungen beim Eigentümer |
 
 Abnahmekriterien stehen in den Abschnitten der WPs unten.
 
@@ -151,7 +151,7 @@ read-only gemountete Volume (zwei Container ohne Docker-Socket, 2026-11-29).
 ### WP-03/04 — Runtime und Container pro Job (erledigt)
 
 Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-container-per-job.md). Abnahme gegen echte Container
-(`tests/sandbox`, 35 Tests) und ohne Docker (`tests/test_runtime*.py`, 69 Tests):
+(`tests/sandbox`, 32 Tests) und ohne Docker (`tests/test_runtime*.py`, 69 Tests):
 
 | ADR-Kriterium | Test |
 |---|---|
@@ -177,6 +177,8 @@ Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-contain
 | 2026-11-29 | WP-03/04 | `OA_TEST_SANDBOX_IMAGE=openartifact:sandbox-test pytest -n 3` über 26 betroffene Dateien inkl. `tests/sandbox` | 603 bestanden (nach Anpassung zweier Default-Verträge) |
 | 2026-11-29 | WP-03/04 | `ruff check .`, `ruff format --check .`, `mypy openartifact tests/test_runtime*.py tests/sandbox` | sauber |
 | 2026-11-29 | WP-09 final | `coverage run` (`patch = subprocess`) `-m pytest -n 3` über die ganze Suite inkl. `tests/sandbox` auf `5a91818` | 3555 bestanden, 10 fehlgeschlagen (7 vorbestehend, 3 Regressionen → behoben in `0bbd6c1`, 238 bestanden), 2 übersprungen; Coverage 95 % |
+| 2026-11-29 | WP-09 final | `pytest -m e2e` auf `d298a6a` (nach Merge der Integrationslinie) | 955 bestanden, 0 fehlgeschlagen (34 min) |
+| 2026-11-29 | WP-09 final | CI PR #12 (Lauf 46212920942): Docker-Job | Image, Container-Smoke, `tests/sandbox` 32 bestanden, Compose-Smoke bestanden |
 | 2026-11-29 | WP-09 final | `mypy .` | 47 Fehler, alle vorbestehend (Basis 47) |
 | 2026-11-29 | WP-06 | `pytest -n 3` über 21 Dateien (logging, lifespan, exception_handlers, credentials, secrets, security, sso, operator_routes, openapi, providers, run_limits, stop_switch, execution_nodes, local_tools, code_runner, access, mcp, import_structure, secret_exposure, comments) + `tests/test_security_events.py` | 459 bestanden (nach Ergänzung des OpenAPI-Vertrags) |
 | 2026-11-29 | WP-05 | `pytest -n 3` über security, sso, access, web, i18n, lifespan, app, operator_routes, openapi, comments, mcp, data_storage, sqlite_node, migrations, import_structure, navigation | 278 + 98 bestanden; 4 fehlgeschlagen = vorbestehend (`test_web` ×2, `test_data_storage`, `test_navigation_modularity`) |
@@ -221,7 +223,7 @@ Schwere; die Job-Grenze und die Container-Definition hielten. Behandlung der Bef
 
 | Risiko | Stand |
 |---|---|
-| Der Compose-Verbund (App + Runner + Docker-Socket) wurde lokal nicht gestartet: die Sitzung hat den Start mit gemountetem Docker-Socket nicht erlaubt | Runner im Prozess gegen echte Container getestet; CI-Smoke (WP-07) startet den Verbund; der Betreiber muss den Verbund einmal starten |
+| Der Compose-Verbund (App + Runner + Docker-Socket) durfte lokal nicht gestartet werden | erledigt durch die CI von PR #12: Compose-Smoke bestanden (Lauf 46212920942) |
 | Ein Job mit Netz-Freigabe erreicht alles, was das benannte Docker-Netz erreicht | doppelte Freigabe (Betreiber + Knoten), Default aus; dokumentiert |
 | Kernel-Exploit gegen die Container-Grenze | außerhalb des Bedrohungsmodells; gVisor als spätere Runtime des Runners möglich |
 
