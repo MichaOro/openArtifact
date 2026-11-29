@@ -32,7 +32,7 @@ def _one_ended(api: httpx.Client, database: Path, title: str = "Item") -> dict[s
     api.post(
         f"/api/pipelines/{pipeline['id']}/publish", json={"acknowledge": True}
     ).raise_for_status()
-    task = api.post("/api/tasks", json={"title": title}).json()
+    task: dict[str, Any] = api.post("/api/tasks", json={"title": title}).json()
     run_started(api, task, pipeline)
     _ended_by_the_system(database, executions(api, task)[0]["id"])
     return task

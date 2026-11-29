@@ -328,7 +328,8 @@ def test_mcp_lists_the_fields_and_creates_and_updates_artifacts_with_values(
     error, text = mcp_call(secured, "update_artifact", artifact=str(made["number"]))
     assert (
         error
-        and "Give a title, a body, a lane, a state, labels, pinned or fields to change" in text
+        and "Give a title, a body, a lane, a state, labels, pinned, fields, a parent, a pipeline or archive to change"
+        in text
     )
 
 

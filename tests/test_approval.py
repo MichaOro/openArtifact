@@ -101,7 +101,7 @@ def _review_definition(api: TestClient) -> dict[str, Any]:
     return definition
 
 
-def _review_pipeline(api: TestClient) -> dict[str, Any]:
+def _review_pipeline(api: Any) -> dict[str, Any]:
     """Two stages: the review action, then a second stage that writes a comment (the chain goes on after the action that asked)."""
     pipeline = build_pipeline(api, stages=2, name="Review pipeline")
     link(api, pipeline, pipeline["stages"][0][1], _review_definition(api))

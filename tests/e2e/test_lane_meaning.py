@@ -224,7 +224,7 @@ PERSONAL = "/api/settings/personal"
 
 def _edges(board: Board) -> dict[str, float]:
     """Left and right edges of the progress row, of its last visible element and of the expanded accordion of child cards, and the bar's width."""
-    return board.card("Epic").evaluate(
+    edges: dict[str, float] = board.card("Epic").evaluate(
         """card => {
             const box = el => el.getBoundingClientRect();
             const row = card.querySelector('[data-progress]');
@@ -238,6 +238,7 @@ def _edges(board: Board) -> dict[str, float]:
             };
         }"""
     )
+    return edges
 
 
 def _grouped_family(board: Board, done: int) -> None:

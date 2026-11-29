@@ -151,7 +151,8 @@ def test_a_rule_state_is_colours_the_cards_in_that_state(board: Board) -> None:
 
 
 def _names(dialog: Any) -> list[str]:
-    return dialog.locator(".st-row .st-row__name").all_inner_texts()
+    names: list[str] = dialog.locator(".st-row .st-row__name").all_inner_texts()
+    return names
 
 
 def test_show_on_card_decides_which_values_get_a_chip_the_default_included(board: Board) -> None:

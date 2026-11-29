@@ -4,7 +4,7 @@ started and keeps its kind (a dry run stays one); the old execution is never cha
 from __future__ import annotations
 
 import json
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from typing import Any
 
 import pytest
@@ -54,6 +54,10 @@ def _run(api: TestClient, pipeline: dict[str, Any], task: dict[str, Any], **body
     assert response.status_code == 201, response.text
 
 
+def _ran_as(dry_run: bool) -> Callable[[dict[str, Any]], bool]:
+    return lambda run: bool(run["dry_run"] is dry_run)
+
+
 def _rerun(api: TestClient, execution: dict[str, Any], url: str = "/api/executions") -> Any:
     return api.post(f"{url}/{execution['id']}/rerun")
 
@@ -99,7 +103,7 @@ def test_a_dry_run_reruns_as_a_dry_run_and_a_real_run_as_a_real_one(api: TestCli
         (old,) = _executions(api, task)
         assert old["dry_run"] is expected
         assert _rerun(api, old).status_code == 201
-        wait_for_run(api, task, "done", where=lambda run, kind=expected: run["dry_run"] is kind)
+        wait_for_run(api, task, "done", where=_ran_as(expected))
         newest, _ = _executions(api, task)
         assert (newest["number"], newest["dry_run"]) == (2, expected), "the kind is kept"
 

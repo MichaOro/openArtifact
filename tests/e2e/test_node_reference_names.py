@@ -9,17 +9,8 @@ from typing import Any
 import httpx
 from playwright.sync_api import Page, expect
 
-from tests.e2e.helpers import (
-    build_definition,
-    build_pipeline,
-    connect,
-    execution_of,
-    flow_url,
-    kind_of,
-    link,
-    node,
-    run_started,
-)
+from tests.e2e.helpers import execution_of, flow_url, run_started
+from tests.helpers import build_definition, build_pipeline, connect, kind_of, link, node
 
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}")
 

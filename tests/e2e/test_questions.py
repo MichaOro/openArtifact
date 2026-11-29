@@ -210,7 +210,7 @@ def test_the_rail_of_the_answer_window_collapses_and_opens_again_and_changing_th
 
 def _foot_geometry(rail: Any) -> dict[str, float]:
     """Where the toggle of a rail sits: its bottom edge against the bottom edge of the rail, and the gap to the last entry above it."""
-    return rail.evaluate(
+    geometry: dict[str, float] = rail.evaluate(
         """rail => {
             const toggle = rail.querySelector('[data-card-nav-toggle]').getBoundingClientRect();
             const box = rail.getBoundingClientRect();
@@ -220,6 +220,7 @@ def _foot_geometry(rail: Any) -> dict[str, float]:
             return {toRailBottom: box.bottom - toggle.bottom, gapToLastEntry: toggle.top - last, railHeight: box.height};
         }"""
     )
+    return geometry
 
 
 def test_the_toggle_of_the_rail_sits_at_the_bottom_of_the_rail_in_the_answer_window_as_in_the_artifact_dialog(

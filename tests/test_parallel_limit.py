@@ -132,14 +132,15 @@ def test_two_starts_at_the_limit_minus_one_do_not_both_get_in(api: TestClient) -
     assert _run(api, tasks[0], pipeline).status_code == 201  # one slot of two is taken
     engine = api.app.state.engine  # type: ignore[attr-defined]
 
-    async def race() -> list[Any]:
+    async def race() -> tuple[Any, ...]:
         return await asyncio.gather(
             engine.start(tasks[1]["id"], pipeline["id"]),
             engine.start(tasks[2]["id"], pipeline["id"]),
             return_exceptions=True,
         )
 
-    results = api.portal.call(race)  # type: ignore[attr-defined]
+    assert api.portal is not None
+    results = api.portal.call(race)
     started = [r for r in results if not isinstance(r, BaseException)]
     refused = [r for r in results if isinstance(r, BaseException)]
     assert len(started) == 1 and len(refused) == 1

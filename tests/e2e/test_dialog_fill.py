@@ -65,7 +65,7 @@ def test_the_text_field_reaches_down_to_the_footer(board: Board, height: int) ->
 
 def test_the_text_field_grows_with_the_window(board: Board) -> None:
     """A taller window gives the field more height: at 1200 it is clearly taller than at 700."""
-    sizes = {}
+    sizes: dict[int, float] = {}
     for height in HEIGHTS:
         board.page.set_viewport_size({"width": 1312, "height": height})
         if not sizes:
@@ -146,7 +146,7 @@ def test_the_fill_holds_with_the_rail_open_or_closed(board: Board, rail: str) ->
 
 def test_the_comment_box_does_not_fill_the_window(board: Board) -> None:
     """Only a field that declares `fill` takes the height: the comment box stays small at any window height."""
-    heights = {}
+    heights: dict[int, float] = {}
     for height in (700, 1200):
         board.page.set_viewport_size({"width": 1312, "height": height})
         if not heights:
