@@ -26,6 +26,8 @@ passed `${card/repository}` to the GitHub tool and got a 404. A value was pasted
   `reference ${card.x} was not resolved` (`detail.prompt_warnings`, and in the step's note), and a tool call whose arguments still hold a context reference
   (`${card/...}`, `${card.x}`, `${var.x}`, ...) is refused with that reason; the tool does not run. A `${secret:NAME}` the model wrote in an argument is
   not refused: it stays literal text on purpose (an existing rule of the HTTP tool), the step only warns when a prompt still holds one.
+  Tools whose arguments are data that stay in the run (the answer format and the Hand Over Tool, `Tool.data_only`) are not checked: their text is
+  never read for `${...}` (ADR-080), so a text that looks like a reference is kept (addendum 2026-11-30, after the full suite found the regression).
 - The body shown on the board (`body_resolved`, ADR-064 addendum) keeps its one level: it is a display and leaves a name it does not know as written.
 
 **Open work.** References are resolved through card fields in `RunView.render` for every text that goes through it, but the WARNING at the step and the refusal of a tool call with an unresolved reference exist only for the agent node today; the other nodes pass an unresolved `${card.x}` on as text.
