@@ -277,3 +277,28 @@ def test_a_restore_ends_every_session_of_the_backup_and_names_the_active_tokens(
     with TestClient(_create_app(settings)) as client:
         client.cookies.set("oa_session", cookie)
         assert client.get("/api/tasks").status_code == 401
+
+
+def test_the_command_runs_a_maintenance_command_and_ignores_other_arguments(
+    monkeypatch: pytest.MonkeyPatch, migrated_settings: Settings
+) -> None:
+    """The full CI run found that the arguments of whatever called main (pytest's, there) were taken as a command."""
+    from openartifact import cli
+
+    monkeypatch.setattr(cli, "get_settings", lambda: migrated_settings)
+    monkeypatch.setattr(cli, "problem", lambda _: "stop here")
+    monkeypatch.setattr(sys, "argv", ["openartifact", "-v", "--tb=short"])
+    with pytest.raises(SystemExit) as stopped:
+        cli.main()
+    assert stopped.value.code == 2  # the start check, not the usage of the maintenance commands
+    ran: list[tuple[str, list[str]]] = []
+
+    def fake(command: str, args: list[str], settings: Settings) -> int:
+        ran.append((command, args))
+        return 0
+
+    monkeypatch.setattr(maintenance, "main", fake)
+    monkeypatch.setattr(sys, "argv", ["openartifact", "backup", "-"])
+    with pytest.raises(SystemExit) as done:
+        cli.main()
+    assert (done.value.code, ran) == (0, [("backup", ["-"])])

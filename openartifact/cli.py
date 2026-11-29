@@ -18,7 +18,8 @@ def main() -> None:
     """Start uvicorn with the application; Ctrl+C or SIGTERM ends it gracefully. ``rekey``, ``backup`` and ``restore`` are
     the maintenance commands (``openartifact/maintenance.py``)."""
     settings = get_settings()
-    if len(sys.argv) > 1:
+    # only the maintenance commands change what the command does; any other argument is ignored, as it always was
+    if len(sys.argv) > 1 and sys.argv[1] in ("rekey", "backup", "restore"):
         from openartifact import maintenance
 
         sys.exit(maintenance.main(sys.argv[1], sys.argv[2:], settings))
