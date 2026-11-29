@@ -30,6 +30,14 @@ passed `${card/repository}` to the GitHub tool and got a 404. A value was pasted
 
 **Open work.** References are resolved through card fields in `RunView.render` for every text that goes through it, but the WARNING at the step and the refusal of a tool call with an unresolved reference exist only for the agent node today; the other nodes pass an unresolved `${card.x}` on as text.
 
+**Checked in a browser and per node (follow-up).** `tests/test_nested_card_references_nodes.py` runs a field that holds `${card.repository}`, named by
+`${card.prompt}` in the setting, through the HTTP node (URL path and query, header, body: what the fake server receives), the GitHub node (repository and
+number: the route the fake GitHub receives), the Artifact node (the comment written), Set, If, Switch, SQLite (the bound value), the inputs an action node maps
+and the outputs an action hands back; each resolves through, and a circle or a depth beyond five fails the node with the message above and sends nothing.
+The Execute Command node does not resolve through on purpose: its script is not a text with references, it reads the run's context as data, where the field
+stands as written. A name written in the setting itself that the card does not have fails the node; only a name *inside a field* stays as text (the open work
+above, pinned by a test for the HTTP node).
+
 **Consequences.** A run whose card text held `${card.x}` for a name the card does not have now shows a warning instead of nothing; it still runs.
 A body that holds `${card.body}` and is read through `${card.text}` fails with the circle named.
 
@@ -47,6 +55,12 @@ used the list.
   as a value, and elsewhere only as `${secret:NAME}`.
 - The agent's own page uses the same `suggestReferences` for its two prompts; its source is one trigger-like entry with the inputs declared on the page.
 - No second list, no copy of the sources: the other reference fields (conditions, Set, HTTP, GitHub, the Artifact node, input mappings) already had it.
+
+**What the list offers, clicked through (follow-up).** `tests/e2e/test_reference_lists.py` types `${` into the fields in a browser. A group is drawn only when
+it has a candidate: the card always, `input.` when the Trigger declares an input, `var.` when a Set or Execute Command node declares a variable, a node as
+`(Name).` when it leaves a result, `secret:` only in a field with `references: all` (HTTP request and its tool) and only when a secret is stored. An HTTP node
+straight after the Trigger therefore shows `card.` alone, and `${node:` shows nothing, until an earlier node, an input or a variable exists; with them it
+offers every group, in URL, headers and body alike. No field was found where the list offers less or more than its renderer accepts.
 
 **Consequences.** The names of the agent's declared inputs are offered on the agent's page, not yet in the node's prompt override (the node does not hold
 the agent's input list; a later change can pass it through `source.inputsOf`).

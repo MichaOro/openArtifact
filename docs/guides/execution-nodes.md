@@ -197,6 +197,9 @@ something refers to it, at most 5 levels deep, and the result may not pass 64 Ki
 field holds that cannot be resolved (a name the card does not have) stays as written: the agent step lists it as a
 warning (`reference ${card.x} was not resolved`), and a tool call whose arguments still hold a reference is refused with
 that reason instead of being sent ([ADR-114](../architecture/adr/114-nested-references-suggestions-and-artifact-navigation.md)).
+Every node that renders references reads through (HTTP, GitHub, Artifact, Set, If, Switch, SQLite, Postgres, an action's inputs and outputs,
+the HTTP tool); the other nodes pass an unresolved name inside a field on as text, without a warning. An Execute Command script is no
+text with references: it reads `card` in `context.json` as the card holds it, with a field's own `${card.x}` as written.
 
 The editor offers all of it first in the picker, in the group **Card of this run**, and shows what a text becomes with a
 real card: *Preview with card* at the top of the settings (remembered per browser, `?card=` in the address) puts the
