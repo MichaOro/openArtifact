@@ -264,8 +264,10 @@ def _on_edge(page: Page, fraction: float = 0.3) -> None:
 
 
 def _saved_edge(page: Page, api: httpx.Client, pipeline: dict[str, Any]) -> None:
-    """Wait until the drawn connection is the one the server saved: a new line gets its id with the server's answer and is
-    drawn again then, and a selection made on the line before that redraw is lost (a flake of the CI's slow runner)."""
+    """Wait until the server has the drawn connection, then click it. The editor draws a new line only after the server's
+    answer, with the saved id (there is no provisional id), so this wait does not close a redraw gap. It was added after a
+    flake of the CI's slow runner (a click on the line did not select it); the cause of that flake is NOT established: 26
+    throttled local runs without this wait could not reproduce it. Keep the wait until a cause is found."""
     eventually(
         lambda: (
             page.locator(".ge-edge").first.get_attribute("data-edge-id")
