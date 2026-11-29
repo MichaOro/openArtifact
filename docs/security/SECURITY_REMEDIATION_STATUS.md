@@ -62,7 +62,7 @@ und ADRs sind englisch und werden in ihrer Sprache fortgeschrieben.
 | WP-06 | Security-Events | SA-05 | WP-02, WP-05 | erledigt |
 | WP-07 | Supply Chain und CI | SA-06 | WP-04 | erledigt im Repository; Repository-Einstellungen beim Eigentümer |
 | WP-08 | Recovery und weitere Härtung | SA-07, SA-15, SA-16, SA-11 | — | erledigt |
-| WP-09 | Dokumentation, volle Test Session, finaler Review, PR | alle | alle | offen |
+| WP-09 | Dokumentation, volle Test Session, finaler Review, PR | alle | alle | erledigt bis auf den CI-Nachweis des Compose-Verbunds und die Repository-Einstellungen |
 
 Abnahmekriterien stehen in den Abschnitten der WPs unten.
 
@@ -176,6 +176,8 @@ Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-contain
 | 2026-11-29 | WP-01 | betroffene Testdateien (security, host_guard, config, openapi, exception_handlers, http_runner, local_tools, web, sso, mcp, lifespan) | grün bis auf den vorbestehenden `test_web`-Fehler |
 | 2026-11-29 | WP-03/04 | `OA_TEST_SANDBOX_IMAGE=openartifact:sandbox-test pytest -n 3` über 26 betroffene Dateien inkl. `tests/sandbox` | 603 bestanden (nach Anpassung zweier Default-Verträge) |
 | 2026-11-29 | WP-03/04 | `ruff check .`, `ruff format --check .`, `mypy openartifact tests/test_runtime*.py tests/sandbox` | sauber |
+| 2026-11-29 | WP-09 final | `coverage run` (`patch = subprocess`) `-m pytest -n 3` über die ganze Suite inkl. `tests/sandbox` auf `5a91818` | 3555 bestanden, 10 fehlgeschlagen (7 vorbestehend, 3 Regressionen → behoben in `0bbd6c1`, 238 bestanden), 2 übersprungen; Coverage 95 % |
+| 2026-11-29 | WP-09 final | `mypy .` | 47 Fehler, alle vorbestehend (Basis 47) |
 | 2026-11-29 | WP-06 | `pytest -n 3` über 21 Dateien (logging, lifespan, exception_handlers, credentials, secrets, security, sso, operator_routes, openapi, providers, run_limits, stop_switch, execution_nodes, local_tools, code_runner, access, mcp, import_structure, secret_exposure, comments) + `tests/test_security_events.py` | 459 bestanden (nach Ergänzung des OpenAPI-Vertrags) |
 | 2026-11-29 | WP-05 | `pytest -n 3` über security, sso, access, web, i18n, lifespan, app, operator_routes, openapi, comments, mcp, data_storage, sqlite_node, migrations, import_structure, navigation | 278 + 98 bestanden; 4 fehlgeschlagen = vorbestehend (`test_web` ×2, `test_data_storage`, `test_navigation_modularity`) |
 | 2026-11-29 | WP-02 | `pytest -n 3` über 22 Dateien (credentials, secrets, providers, mcp, settings, access, security, migrations, sso, exposure, sqlite, …) + `tests/test_operator_routes.py` | 504 bestanden; 1 fehlgeschlagen = vorbestehender `test_data_storage`-Fehler |
@@ -225,4 +227,4 @@ Schwere; die Job-Grenze und die Container-Definition hielten. Behandlung der Bef
 
 ## Nächste Schritte
 
-WP-09 (Altfehler, Doku, volle Test Session, finaler Review, PR).
+Nach dem PR: CI-Ergebnis des Compose-Smoke-Tests abwarten; Eigentümer: Repository-Einstellungen (finaler Review §7).

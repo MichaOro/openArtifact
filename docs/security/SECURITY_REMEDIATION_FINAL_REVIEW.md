@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Untersuchter Stand | Branch `security/remediation`, Commit `REVIEW_COMMIT` (Basis `integration/core-pipeline` @ `70d8969`) |
+| Untersuchter Stand | Branch `security/remediation`, Commit `0bbd6c1` (Basis `integration/core-pipeline` @ `70d8969`) |
 | Ausgangsberichte | [SECURITY_AUDIT_2026-11-28.md](SECURITY_AUDIT_2026-11-28.md), [SECURITY_AUDIT_REVIEW_2026-11-28.md](SECURITY_AUDIT_REVIEW_2026-11-28.md) |
 | Auftrag | [SECURITY_REMEDIATION_MANDATE.md](SECURITY_REMEDIATION_MANDATE.md); Verlauf und Entscheidungen: [SECURITY_REMEDIATION_STATUS.md](SECURITY_REMEDIATION_STATUS.md) |
 | Architektur | [ADR-113](../architecture/adr/113-execution-runtime-with-a-container-per-job.md) |
@@ -89,12 +89,12 @@ Fallback im Code-Tool (R-7). Akzeptiert: R-1 (Editor-Recht, Abschnitt 8).
 
 | Prüfung | Ergebnis |
 |---|---|
-| Volle Python-Suite einschließlich `tests/sandbox` gegen echte Container (`OA_TEST_SANDBOX_IMAGE=openartifact:sandbox-test`, `pytest -n 3`, Commit `REVIEW_COMMIT`) | FINAL_SUITE |
-| Coverage (`coverage run` mit `patch = subprocess`, über alle xdist-Worker) | FINAL_COVERAGE |
+| Volle Python-Suite einschließlich `tests/sandbox` gegen echte Container (`OA_TEST_SANDBOX_IMAGE=openartifact:sandbox-test`, `pytest -n 3`, Commit `0bbd6c1`) | Lauf auf `5a91818`: 3555 bestanden, 10 fehlgeschlagen, 2 übersprungen (31 min). 7 davon vorbestehend (unten), 3 Regressionen dieses Branches (Reihenfolge der Einstellungen, ein Test, der sich auf den entfernten unsicheren Fallback verließ, die Modularitätsregel für die Policy), behoben in `0bbd6c1` und mit den betroffenen 8 Dateien erneut geprüft: 238 bestanden |
+| Coverage (`coverage run` mit `patch = subprocess`, über alle xdist-Worker) | **95 %** (23 574 Anweisungen, 6 716 Zweige; Schwelle 95 % erreicht) |
 | Baseline `70d8969` (vor der Remediation) | 3329 bestanden, 7 fehlgeschlagen, 2 übersprungen |
 | Browser-Tests (E2E) | FINAL_E2E |
 | `ruff check .`, `ruff format --check .` | sauber |
-| `mypy openartifact` | sauber; `mypy .` FINAL_MYPY |
+| `mypy openartifact` | sauber; `mypy .`: 47 Fehler, alle vorbestehend in Testdateien der Basis (dieselbe Zahl wie auf `70d8969`), keiner neu |
 | Docker-Build (gehashtes Build-Backend), `tools/smoke_container.sh` | bestanden |
 | Compose-Verbund (`tools/smoke_compose.sh`) | lokal nicht ausgeführt (die Sitzung erlaubte keinen Start mit Docker-Socket); CI-Schritt eingebaut: `NEEDS_VALIDATION` |
 | Socket über read-only Volume, Rechte 0660/Gruppe 1000 | geprüft mit zwei Containern ohne Docker-Socket |
