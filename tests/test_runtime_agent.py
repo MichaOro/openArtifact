@@ -333,3 +333,24 @@ async def test_an_agent_job_runs_the_code_it_carries_as_a_random_user_with_the_t
     definition = docker.definitions[0]
     assert definition["HostConfig"]["Binds"] == ["tools-vol:/tools:ro"]
     assert 200_000 <= int(definition["User"].split(":")[0]) <= 299_999
+
+
+async def test_a_missing_image_is_said_as_such_not_as_a_container_that_could_not_be_made() -> None:
+    from tests.test_runtime_flow import FakeDocker
+
+    class NoImage(FakeDocker):
+        async def create(self, definition: dict[str, Any]) -> str:
+            from openartifact.runtime.docker_api import DockerError
+
+            raise DockerError("Docker answered 404 No such image: openartifact-agent:test", 404)
+
+    runner = Runner(_settings(), docker=NoImage())  # type: ignore[arg-type]
+    outcome = await runner.run(_request())
+    assert outcome.error_kind == "unavailable"
+    assert outcome.error is not None
+    assert "openartifact-agent:test is not on this Docker host" in outcome.error
+    # any other refusal of the daemon keeps the general message
+    other = FakeDocker()
+    other.fail = "create"
+    again = await Runner(_settings(), docker=other).run(_request())  # type: ignore[arg-type]
+    assert again.error == "The job's container could not be created"

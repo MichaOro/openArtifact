@@ -438,6 +438,14 @@ class Runner:
             container = await self.docker.create(definition)
         except DockerError as error:
             logger.warning("Job %s: the container could not be created (%s)", request.job_id, error)
+            if (
+                error.status == 404
+            ):  # no such image: the runner pulls nothing, so say where it is missing
+                return refusal(
+                    f"The job's image {definition['Image']} is not on this Docker host "
+                    "(the runner pulls nothing: compose has a service that does)",
+                    "unavailable",
+                )
             return refusal("The job's container could not be created", "unavailable")
         self._live.add(container)
         started = time.monotonic()
