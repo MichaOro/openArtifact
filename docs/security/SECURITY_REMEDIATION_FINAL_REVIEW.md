@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Untersuchter Stand | Branch `security/remediation`, Commit `d298a6a` (Basis `integration/core-pipeline` @ `70d8969`, dazu deren Stand `d08c56a` gemergt) |
+| Untersuchter Stand | Branch `security/remediation`, Commit `84fefa9` (Basis `integration/core-pipeline` @ `70d8969`, dazu deren Stand `d08c56a` gemergt) |
 | Ausgangsberichte | [SECURITY_AUDIT_2026-11-28.md](SECURITY_AUDIT_2026-11-28.md), [SECURITY_AUDIT_REVIEW_2026-11-28.md](SECURITY_AUDIT_REVIEW_2026-11-28.md) |
 | Auftrag | [SECURITY_REMEDIATION_MANDATE.md](SECURITY_REMEDIATION_MANDATE.md); Verlauf und Entscheidungen: [SECURITY_REMEDIATION_STATUS.md](SECURITY_REMEDIATION_STATUS.md) |
 | Architektur | [ADR-113](../architecture/adr/113-execution-runtime-with-a-container-per-job.md) |
@@ -99,6 +99,7 @@ Fallback im Code-Tool (R-7). Akzeptiert: R-1 (Editor-Recht, Abschnitt 8).
 | CI von PR #12, Job „Docker build, smoke test, sandbox boundaries“ (Lauf 46212920942) | Image gebaut; Container-Smoke bestanden; **`tests/sandbox`: 32 bestanden** gegen das CI-Image (`OA_REQUIRE_SANDBOX=1`); **Compose-Smoke bestanden** mit der ausgelieferten `docker-compose.yml` (App + Runner mit Docker-Socket): der Job sah `uid 238336`, keine Datenbank, `/data` nicht lesbar, nur `lo`, das Secret im Job (29 Zeichen) und maskiert im Ergebnis; `code.run` mit `runtime: sandbox` als Security-Event. Lokal durfte der Verbund nicht gestartet werden |
 | CI von PR #12: Ruff, mypy strict, JavaScript/Links, pip-audit | bestanden |
 | CI von PR #12: pytest seriell mit Coverage (Lauf 46212920942, `d298a6a`) | 3532 bestanden, **1 fehlgeschlagen**, 34 übersprungen (1 h 31 min): `test_start_check::test_the_command_exits_with_2_…`. Ursache: die neue CLI deutete die Argumente des Aufrufers (in der CI die von pytest) als Wartungsbefehl; lokal unter xdist nicht sichtbar. Behoben in `4626178` (nur `rekey`, `backup`, `restore` verzweigen), Test für genau diesen Fall; der Folgelauf der CI ist das Ergebnis |
+| **CI von PR #12: pytest seriell mit Coverage (Lauf 46220155834, `84fefa9`)** | **3534 bestanden, 0 fehlgeschlagen**, 34 übersprungen (1 h 28 min); **Coverage 95 %** (Schwelle der CI 95 %). Die 34 übersprungenen sind die 32 Tests in `tests/sandbox` (sie laufen im Docker-Job gegen das Image) und 2 vorbestehende |
 | Socket über read-only Volume, Rechte 0660/Gruppe 1000 | geprüft mit zwei Containern ohne Docker-Socket |
 | `pip-audit` 2.10.1 gegen `uv.lock` | keine bekannten Schwachstellen (Lauf vom 2026-11-28; die Abhängigkeiten sind seither unverändert) |
 | Link-Prüfung der Doku | 0 Fehler |
