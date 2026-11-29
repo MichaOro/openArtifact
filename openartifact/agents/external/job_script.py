@@ -163,6 +163,11 @@ def check_order(order: Any) -> dict[str, Any]:
         or not all(isinstance(a, str) for a in cli["argv"])
     ):
         raise StopError(EXIT_ORDER, "order", "The order names no command")
+    probe = cli.get("version_argv")
+    if probe is not None and (
+        not isinstance(probe, list) or not probe or not all(isinstance(a, str) for a in probe)
+    ):
+        raise StopError(EXIT_ORDER, "order", "The order's version command is not usable")
     git = order.get("git")
     if git is not None:
         if not isinstance(git, dict) or not isinstance(git.get("askpass"), str):
@@ -209,6 +214,19 @@ def clone(order: dict[str, Any], token: str) -> str:
     return target
 
 
+def say_version(argv: list[str], env: dict[str, str], cwd: str) -> None:
+    """Run the CLI's own ``--version`` (without the model key) and say its first line: a CLI whose events carry no version needs it."""
+    started = time.monotonic()
+    try:
+        done = subprocess.run(
+            argv, env=env, cwd=cwd, capture_output=True, text=True, timeout=30, check=False
+        )
+        text = (done.stdout.strip().splitlines() or [""])[0][:100]
+    except (OSError, subprocess.TimeoutExpired):
+        text = ""
+    step("version", bool(text), started, version=text or None)
+
+
 def run_cli(order: dict[str, Any], key: str, cwd: str) -> tuple[int, str | None]:
     """Start the CLI; relay its output. The exit status, and its last JSON line of the type the order names."""
     cli, started = order["cli"], time.monotonic()
@@ -217,6 +235,8 @@ def run_cli(order: dict[str, Any], key: str, cwd: str) -> tuple[int, str | None]
         step("cli", False, started, error="not_installed", command=command[0])
         raise StopError(EXIT_CLI_MISSING, "cli", "The CLI is not installed: install it first")
     env = {**base_environment(), **{str(k): str(v) for k, v in dict(cli.get("env") or {}).items()}}
+    if cli.get("version_argv"):
+        say_version(cli["version_argv"], env, cwd)  # before the key is put in the environment
     if key and cli.get("key_env"):
         env[str(cli["key_env"])] = key  # the one place the model key goes
     echo = (order.get("echo_last") or {}).get("type")

@@ -42,10 +42,10 @@ for name in found["entries"]:
     except (OSError, ValueError):
         pass
     binary = None
-    program = os.path.join(home, "current", "claude")
-    if name == "claude-code" and os.access(program, os.X_OK):
+    program = os.path.join(home, "current", {"claude-code": "claude", "opencode": "opencode"}.get(name, "-"))
+    if name in ("claude-code", "opencode") and os.access(program, os.X_OK):
         env = {"PATH": "/usr/bin:/bin", "HOME": "/job", "DISABLE_AUTOUPDATER": "1", "DISABLE_UPDATES": "1",
-               "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+               "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1"}
         try:
             done = subprocess.run([program, "--version"], env=env, capture_output=True, text=True, timeout=30, check=False)
             binary = done.stdout.strip()[:100] or None
@@ -74,7 +74,7 @@ class CliStatus:
     active: str | None = None
     previous: str | None = None
     versions: tuple[str, ...] = ()
-    #: What ``claude --version`` printed when the job ran it; ``None`` when there is nothing to run.
+    #: What the CLI's ``--version`` printed when the job ran it; ``None`` when there is nothing to run.
     binary_version: str | None = None
     updated_at: str | None = None
 

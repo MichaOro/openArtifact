@@ -5,7 +5,7 @@ else: a request cannot bring code of its own into that kind of job. The file the
 import the application (the job's image has none of it), and it is also imported by the application and the runner for its constants
 and for :func:`orders_problem`.
 
-What it does for ``INSTALL_VERSION`` of ``INSTALL_CLI`` (only Claude Code today):
+What it does for ``INSTALL_VERSION`` of ``INSTALL_CLI`` (Claude Code; OpenCode is below):
 
 1. a **fixed version** only (``2.1.326``), never a channel (``stable``, ``latest``): two channels pointed at different versions in S0;
 2. downloads the version's manifest and its detached GPG signature from :data:`DOWNLOAD_BASE`, and checks the signature with ``gpgv``
@@ -16,6 +16,12 @@ What it does for ``INSTALL_VERSION`` of ``INSTALL_CLI`` (only Claude Code today)
 5. keeps the version that was active as ``previous`` (rollback) and deletes older ones, and writes ``status.json``.
 
 A running job keeps the version it started with: it resolved the pointer when it began, and a switch only changes later jobs.
+
+**OpenCode** (``INSTALL_CLI=opencode``) has no signed manifest: its releases (github.com/anomalyco/opencode) carry no signature and no
+checksum file for the CLI. So the SHA256 and the size of every archive of every installable version are **constants of this file**
+(:data:`OPENCODE_PINS`): only a pinned version can be installed, and an archive that differs by a single byte is refused. The archive
+(``opencode-linux-<arch>.tar.gz``) holds one file, the binary (glibc, no Node), which is extracted from the stream (a member of
+another name or type is refused) to ``/tools/opencode/versions/<version>/opencode``. Pointer, lock, rollback and status are the same.
 """
 
 from __future__ import annotations
@@ -31,6 +37,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import urllib.error
@@ -40,11 +47,32 @@ from pathlib import Path
 from typing import Any
 
 CLI = "claude-code"
+OPENCODE = "opencode"
+#: The CLIs this installer can install, and the name of the file each one's binary has in ``versions/<version>/``.
+BINARY_NAMES = {CLI: "claude", OPENCODE: "opencode"}
 DOWNLOAD_BASE = "https://downloads.claude.ai/claude-code-releases"
 #: The fingerprint of the key that signs the manifests (https://downloads.claude.ai/keys/claude-code.asc, checked when it was added).
 KEY_FINGERPRINT = "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
 #: Where the agent image keeps the public key (``openartifact/runtime/keys/claude-code.asc`` of the repository).
 KEY_PATH = Path("/usr/share/openartifact/keys/claude-code.asc")
+#: Where OpenCode's release archives are (``<base>/v<version>/opencode-linux-<arch>.tar.gz``); github.com/sst/opencode redirects here.
+OPENCODE_DOWNLOAD_BASE = "https://github.com/anomalyco/opencode/releases/download"
+#: The installable versions of OpenCode: the SHA256 and the size of each archive, copied from the release page's own asset digests
+#: (checked against a download on 2026-11-30). A new version is installable only after a commit adds its line here.
+OPENCODE_PINS: dict[str, dict[str, tuple[str, int]]] = {
+    "1.19.6": {
+        "linux-x64": (
+            "47734e08968b30cc22a0bffb6d9feeed76ad4aa743213a12122040392d09a057",
+            79862500,
+        ),
+        "linux-arm64": (
+            "5b68c1f4c5e75b4134e664cc8f36d634d64208d4fcfe5bcf3b48bab699c2dbac",
+            78729407,
+        ),
+    },
+}
+#: The extracted binary of OpenCode is about 216 MB; this is the most a stream may unpack to.
+MAX_OPENCODE_BINARY_BYTES = 600 * 1024 * 1024
 TOOLS = Path("/tools")
 #: The last line of stdout of a good run: this mark and the status as JSON.
 RESULT_MARK = "OA-INSTALL-RESULT "
@@ -76,8 +104,9 @@ def orders_problem(env: Mapping[str, str]) -> str | None:
     extra = sorted(set(env) - set(ORDER_NAMES))
     if extra:
         return f"An install job takes {', '.join(ORDER_NAMES)}, not {extra[0][:32]}"
-    if env.get("INSTALL_CLI") != CLI:
-        return f"Only {CLI} can be installed"
+    cli = env.get("INSTALL_CLI")
+    if cli not in BINARY_NAMES:
+        return f"Only {' and '.join(BINARY_NAMES)} can be installed"
     action = env.get("INSTALL_ACTION")
     if action not in ACTIONS:
         return "INSTALL_ACTION is install or rollback"
@@ -86,6 +115,10 @@ def orders_problem(env: Mapping[str, str]) -> str | None:
         return "An install needs a fixed version"
     if version is not None and VERSION_PATTERN.fullmatch(version) is None:
         return "Only a fixed version such as 2.1.326 can be installed, never a channel or a path"
+    if cli == OPENCODE and version is not None and version not in OPENCODE_PINS:
+        return (
+            f"OpenCode {version} is not a pinned version (installable: {', '.join(OPENCODE_PINS)})"
+        )
     return None
 
 
@@ -230,12 +263,12 @@ def _pointer(home: Path, name: str) -> str | None:
     return target.rsplit("/", 1)[-1]
 
 
-def read_status(tools: Path = TOOLS) -> dict[str, Any]:
+def read_status(tools: Path = TOOLS, cli: str = CLI) -> dict[str, Any]:
     """The status file of the CLI, or an empty status when nothing was installed."""
     try:
-        data = json.loads((tools / CLI / "status.json").read_text())
+        data = json.loads((tools / cli / "status.json").read_text())
     except (OSError, ValueError):
-        return {"cli": CLI, "active": None, "previous": None, "installed": [], "updated_at": None}
+        return {"cli": cli, "active": None, "previous": None, "installed": [], "updated_at": None}
     return data if isinstance(data, dict) else {}
 
 
@@ -259,11 +292,11 @@ def _entry(home: Path, version: str, *, installed_at: str | None = None) -> dict
 
 def _publish_status(home: Path, active: str | None, previous: str | None) -> dict[str, Any]:
     versions = sorted(
-        (p.name for p in (home / "versions").iterdir() if (p / "claude").exists()),
+        (p.name for p in (home / "versions").iterdir() if (p / BINARY_NAMES[home.name]).exists()),
         key=lambda v: tuple(int(n) for n in v.split(".")),
     )
     status = {
-        "cli": CLI,
+        "cli": home.name,
         "active": active,
         "previous": previous,
         "installed": [_entry(home, v) for v in versions],
@@ -360,24 +393,129 @@ def install(
             os.replace(staging, target)
         finally:
             shutil.rmtree(staging, ignore_errors=True)
-        # the switch: the one atomic step; everything above only added a directory nobody points at
-        new_previous = active if active not in (None, version) else previous
-        _point(home, "previous", new_previous)
-        _point(home, "current", version)
-        for old in (home / "versions").iterdir():
-            if old.name not in (version, new_previous):
-                shutil.rmtree(old, ignore_errors=True)
-        return _publish_status(home, version, new_previous)
+        return _switch(home, version, active, previous)
 
 
-def rollback(tools: Path = TOOLS) -> dict[str, Any]:
+def _switch(home: Path, version: str, active: str | None, previous: str | None) -> dict[str, Any]:
+    """The one atomic step: everything before it only added a directory nobody points at. Older versions go, the status is written."""
+    new_previous = active if active not in (None, version) else previous
+    _point(home, "previous", new_previous)
+    _point(home, "current", version)
+    for old in (home / "versions").iterdir():
+        if old.name not in (version, new_previous):
+            shutil.rmtree(old, ignore_errors=True)
+    return _publish_status(home, version, new_previous)
+
+
+def install_opencode(
+    version: str,
+    *,
+    tools: Path = TOOLS,
+    base_url: str = OPENCODE_DOWNLOAD_BASE,
+    pins: Mapping[str, Mapping[str, tuple[str, int]]] | None = None,
+    machine: str | None = None,
+) -> dict[str, Any]:
+    """Install OpenCode ``version`` (only one of :data:`OPENCODE_PINS`) and make it the active one; the status.
+
+    The archive is read once: its SHA256 and size must be the pinned ones (nothing is unpacked before that), then the one member
+    ``opencode`` is copied out of it. :class:`InstallError` when anything does not check out.
+    """
+    pinned = OPENCODE_PINS if pins is None else pins
+    if VERSION_PATTERN.fullmatch(version) is None:
+        raise InstallError(
+            "Only a fixed version such as 1.19.6 can be installed, never a channel or a path"
+        )
+    if version not in pinned:
+        raise InstallError(
+            f"OpenCode {version} is not a pinned version (installable: {', '.join(pinned)})"
+        )
+    plat = platform_key(machine)
+    if plat not in pinned[version]:
+        raise InstallError(f"There is no pinned build of OpenCode {version} for {plat}")
+    want, size = pinned[version][plat]
+    home = tools / OPENCODE
+    with _locked(home):
+        (home / "versions").mkdir(mode=0o755, exist_ok=True)
+        active, previous = _pointer(home, "current"), _pointer(home, "previous")
+        target = home / "versions" / version
+        if active == version and (target / "opencode").exists():
+            meta = json.loads((target / "MANIFEST.json").read_text())
+            if _sha256_of(target / "opencode") == meta["checksum"]:
+                return _publish_status(home, active, previous)
+        staging = home / "versions" / f".{version}.part"
+        shutil.rmtree(staging, ignore_errors=True)
+        staging.mkdir(mode=0o755)
+        try:
+            archive = staging / "archive.tar.gz"
+            digest, written = hashlib.sha256(), 0
+            try:
+                with (
+                    _open(f"{base_url}/v{version}/opencode-{plat}.tar.gz") as response,
+                    archive.open("wb") as out,
+                ):
+                    while block := response.read(1 << 20):
+                        written += len(block)
+                        if written > size:
+                            break
+                        digest.update(block)
+                        out.write(block)
+            except (urllib.error.URLError, OSError) as error:
+                raise InstallError(
+                    f"The archive cannot be fetched ({type(error).__name__})"
+                ) from None
+            if written != size:
+                raise InstallError(f"The archive has a size other than the pinned {size} bytes")
+            if digest.hexdigest() != want:
+                raise InstallError("The archive's SHA256 does not match the pinned one")
+            binary = _extract_opencode(archive, staging / "opencode")
+            archive.unlink()
+            (staging / "MANIFEST.json").write_text(
+                json.dumps(
+                    {
+                        "version": version,
+                        "platform": plat,
+                        "checksum": _sha256_of(binary),
+                        "archive_sha256": want,
+                        "size": binary.stat().st_size,
+                        "installed_at": _now(),
+                    }
+                )
+            )
+            shutil.rmtree(target, ignore_errors=True)
+            os.replace(staging, target)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+        return _switch(home, version, active, previous)
+
+
+def _extract_opencode(archive: Path, destination: Path) -> Path:
+    """Copy the one member ``opencode`` of the verified archive to ``destination`` (executable); nothing else is unpacked."""
+    try:
+        with tarfile.open(archive, "r:gz") as bundle:
+            members = bundle.getmembers()
+            if [m.name for m in members] != ["opencode"] or not members[0].isreg():
+                raise InstallError("The archive does not hold exactly the file opencode")
+            if members[0].size > MAX_OPENCODE_BINARY_BYTES:
+                raise InstallError("The binary in the archive is larger than expected")
+            source = bundle.extractfile(members[0])
+            if source is None:
+                raise InstallError("The archive does not hold exactly the file opencode")
+            with source, destination.open("wb") as out:
+                shutil.copyfileobj(source, out)
+    except (tarfile.TarError, OSError, EOFError) as error:
+        raise InstallError(f"The archive cannot be unpacked ({type(error).__name__})") from None
+    os.chmod(destination, 0o755)
+    return destination
+
+
+def rollback(tools: Path = TOOLS, cli: str = CLI) -> dict[str, Any]:
     """Make the previous version the active one (and the active one the previous: a second call goes forward again)."""
-    home = tools / CLI
+    home = tools / cli
     if not home.is_dir():
         raise InstallError("There is no previous version to go back to")
     with _locked(home):
         active, previous = _pointer(home, "current"), _pointer(home, "previous")
-        if previous is None or not (home / "versions" / previous / "claude").exists():
+        if previous is None or not (home / "versions" / previous / BINARY_NAMES[cli]).exists():
             raise InstallError("There is no previous version to go back to")
         _point(home, "previous", active)
         _point(home, "current", previous)
@@ -397,7 +535,11 @@ def main(env: Mapping[str, str] | None = None, **settings: Any) -> int:
         return 1
     try:
         if orders["INSTALL_ACTION"] == "rollback":
-            status = rollback(**{k: v for k, v in settings.items() if k == "tools"})
+            status = rollback(
+                cli=orders["INSTALL_CLI"], **{k: v for k, v in settings.items() if k == "tools"}
+            )
+        elif orders["INSTALL_CLI"] == OPENCODE:
+            status = install_opencode(orders["INSTALL_VERSION"], **settings)
         else:
             status = install(orders["INSTALL_VERSION"], **settings)
     except InstallError as error:

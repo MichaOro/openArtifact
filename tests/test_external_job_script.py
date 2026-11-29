@@ -195,6 +195,34 @@ def test_a_missing_cli_is_said_and_ends_the_job_with_its_own_status(
     assert '"error":"not_installed"' in out
 
 
+def test_the_cli_s_own_version_is_said_and_the_probe_never_sees_the_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    probe = tmp_path / "version"
+    probe.write_text(f'#!/bin/sh\nenv > "{tmp_path}/probe.env"\necho 9.8.7\necho second line\n')
+    probe.chmod(0o755)
+    order = _order(tmp_path, git=None)
+    order["cli"]["version_argv"] = [str(probe), "--version"]
+    code, out = _run(tmp_path, order, monkeypatch, capfd)
+    assert code == 0
+    steps = [json.loads(x[len("OA-STEP ") :]) for x in out.splitlines() if x.startswith("OA-STEP ")]
+    seen = next(x for x in steps if x["step"] == "version")
+    assert seen["ok"] is True and seen["version"] == "9.8.7"
+    assert KEY not in (tmp_path / "probe.env").read_text()
+    assert _environment(tmp_path)["ANTHROPIC_API_KEY"] == KEY  # the CLI itself still gets it
+
+
+def test_a_version_command_that_is_not_a_list_of_words_is_refused_before_anything_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    order = _order(tmp_path, git=None)
+    order["cli"]["version_argv"] = "opencode --version"
+    code, out = _run(tmp_path, order, monkeypatch, capfd)
+    assert code == job_script.EXIT_ORDER
+    assert "version command is not usable" in out
+    assert not (tmp_path / "fake.argv").exists()
+
+
 # ── the order is checked ─────────────────────────────────────────────
 
 
