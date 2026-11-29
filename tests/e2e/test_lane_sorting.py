@@ -22,7 +22,10 @@ def test_a_rule_orders_a_lane_live_and_a_drag_inside_it_is_refused(board: Board)
         board.create(title, "backlog")
     board.create("Elsewhere", "in_progress")
     board.open()
-    assert board.titles("backlog") == ["Bravo", "Alpha", "Charlie"], "manual: the newest on top"
+    # manual: the newest on top (read once the board has drawn its cards; an immediate read could see the lane empty)
+    expect(board.lane("backlog").locator(".task-card__title")).to_have_text(
+        ["Bravo", "Alpha", "Charlie"]
+    )
 
     dialog = _sorting(board.page)
     dialog.locator('[data-sort-item="board"]').click()
@@ -65,7 +68,8 @@ def test_manual_order_gives_the_drag_back_and_a_lane_can_have_its_own_rule(board
         },
     ).raise_for_status()
     board.open()
-    assert board.titles("backlog") == ["One", "Two", "Three"], "the board default applies"
+    # the board default applies (read once the board has drawn its cards)
+    expect(board.lane("backlog").locator(".task-card__title")).to_have_text(["One", "Two", "Three"])
 
     dialog = _sorting(board.page)
     dialog.locator("[data-sort-item]").filter(has_text="Backlog").click()
