@@ -180,6 +180,7 @@ Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-contain
 | 2026-11-29 | WP-09 final | `pytest -m e2e` auf `d298a6a` (nach Merge der Integrationslinie) | 955 bestanden, 0 fehlgeschlagen (34 min) |
 | 2026-11-29 | WP-09 final | CI PR #12 (Lauf 46212920942): Docker-Job | Image, Container-Smoke, `tests/sandbox` 32 bestanden, Compose-Smoke bestanden |
 | 2026-11-29 | WP-09 final | CI PR #12 (Lauf 46220155834, `84fefa9`): pytest seriell mit Coverage | 3534 bestanden, 0 fehlgeschlagen, 34 übersprungen; Coverage 95 % |
+| 2026-11-29 | WP-09 final | CI PR #12 (Lauf 46220155834): alle 7 Checks | bestanden (inkl. Browser-Tests und Docker/Sandbox/Compose) |
 | 2026-11-29 | WP-09 final | `mypy .` | 47 Fehler, alle vorbestehend (Basis 47) |
 | 2026-11-29 | WP-06 | `pytest -n 3` über 21 Dateien (logging, lifespan, exception_handlers, credentials, secrets, security, sso, operator_routes, openapi, providers, run_limits, stop_switch, execution_nodes, local_tools, code_runner, access, mcp, import_structure, secret_exposure, comments) + `tests/test_security_events.py` | 459 bestanden (nach Ergänzung des OpenAPI-Vertrags) |
 | 2026-11-29 | WP-05 | `pytest -n 3` über security, sso, access, web, i18n, lifespan, app, operator_routes, openapi, comments, mcp, data_storage, sqlite_node, migrations, import_structure, navigation | 278 + 98 bestanden; 4 fehlgeschlagen = vorbestehend (`test_web` ×2, `test_data_storage`, `test_navigation_modularity`) |
