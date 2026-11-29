@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     #: Signs the session cookie and, through a derived key, encrypts the stored credentials. At least 32
     #: characters as soon as a token is set (``python -c "import secrets; print(secrets.token_hex(32))"``).
     secret_key: str = DEFAULT_SECRET_KEY
+    #: Secret keys before the current one, comma separated, newest first (SA-07): stored credentials written with one of them stay
+    #: readable until ``openartifact rekey`` has written them again with ``secret_key``. Cookies and sessions use the current key.
+    secret_keys_previous: str = ""
     #: The one access token (at least 32 characters): the whole application asks for it, as a bearer
     #: header or through the sign-in page. Empty: the pages and the browser API are open, and the
     #: integration API (``/api/v1``) and the MCP server (``/mcp``) refuse everything (401).
@@ -190,6 +193,14 @@ class Settings(BaseSettings):
     def allowed_host_list(self) -> list[str]:
         """The ``allowed_hosts`` setting as a list of lower-case patterns."""
         return [h.strip().lower() for h in self.allowed_hosts.split(",") if h.strip()]
+
+    @property
+    def secret_key_ring(self) -> list[str]:
+        """The keys that open stored credentials: the current one first, then the previous ones."""
+        return [
+            self.secret_key,
+            *[k.strip() for k in self.secret_keys_previous.split(",") if k.strip()],
+        ]
 
     @property
     def effective_host_list(self) -> list[str]:

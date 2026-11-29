@@ -5,15 +5,18 @@ the session cookie and the key that encrypts secrets are different keys. Every v
 96-bit nonce; the secret's name is the associated data, so a ciphertext copied to another row (another
 name) does not decrypt. The stored form is ``version byte | nonce | ciphertext + tag``.
 
-Limits: whoever has the secret key and the database can read every secret; a changed secret key makes
-every stored secret unreadable (there is no re-encryption and no key rotation); the process holds the
-derived key and the decrypted values in memory while it uses them. The values are not protected against
-a Code node, which runs with the rights of the application and can read what the application can.
+Key rotation (SA-07): ``OPENARTIFACT_SECRET_KEY`` is the key every value is written with; the keys before it stay readable while
+they are listed in ``OPENARTIFACT_SECRET_KEYS_PREVIOUS`` (:func:`decrypt_any` tries them in order: GCM tells a wrong key apart),
+and ``openartifact rekey`` writes every value again with the current key, after which the old ones can be dropped.
+
+Limits: whoever has the secret key and the database can read every secret; the process holds the derived key and the decrypted
+values in memory while it uses them. Code of the sandbox runtime (ADR-113) reaches neither the database nor the key.
 """
 
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
@@ -57,3 +60,15 @@ def decrypt(secret_key: str, name: str, blob: bytes) -> str:
         )
     except (InvalidTag, UnicodeDecodeError) as error:
         raise SecretUnreadableError from error
+
+
+def decrypt_any(keys: Sequence[str], name: str, blob: bytes) -> tuple[str, int]:
+    """The value and the index of the key that opened it (0: the current one); :class:`SecretUnreadableError` if none does."""
+    for index, key in enumerate(keys):
+        if not key:
+            continue
+        try:
+            return decrypt(key, name, blob), index
+        except SecretUnreadableError:
+            continue
+    raise SecretUnreadableError

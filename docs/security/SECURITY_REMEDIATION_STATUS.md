@@ -61,7 +61,7 @@ und ADRs sind englisch und werden in ihrer Sprache fortgeschrieben.
 | WP-05 | Sessions und OIDC | SA-03, SA-17 | WP-02 | erledigt |
 | WP-06 | Security-Events | SA-05 | WP-02, WP-05 | erledigt |
 | WP-07 | Supply Chain und CI | SA-06 | WP-04 | erledigt im Repository; Repository-Einstellungen beim Eigentümer |
-| WP-08 | Recovery und weitere Härtung | SA-07, SA-15, SA-16, SA-11 | — | offen |
+| WP-08 | Recovery und weitere Härtung | SA-07, SA-15, SA-16, SA-11 | — | erledigt |
 | WP-09 | Dokumentation, volle Test Session, finaler Review, PR | alle | alle | offen |
 
 Abnahmekriterien stehen in den Abschnitten der WPs unten.
@@ -139,6 +139,15 @@ Vertrauensgrenze: dokumentiert in `docs/guides/operations.md` („Security event
 Geprüft: Socket mit `user: 0:1000` hat Modus 0660 und Gruppe 1000; die Anwendung (UID 1000) verbindet sich auch über das
 read-only gemountete Volume (zwei Container ohne Docker-Socket, 2026-11-29).
 
+### WP-08 — Recovery und weitere Härtung (erledigt)
+
+| Finding | Maßnahme | Nachweis |
+|---|---|---|
+| SA-07 | Schlüsselring `OPENARTIFACT_SECRET_KEYS_PREVIOUS` (`crypto.decrypt_any`), `openartifact rekey` unter der Sperre des Datenverzeichnisses | `tests/test_maintenance.py::test_a_new_key_with_the_old_one_listed_…`, `…::test_rekey_writes_every_value_…`, `…::test_rekey_names_a_value_no_key_opens_…`, `…::test_rekey_does_not_run_beside_the_application` (Sperre aus einem zweiten Prozess) |
+| SA-15 | `openartifact backup TARGET\|-` (Backup-API + `integrity_check`, `-` nach stdout) und `openartifact restore FILE` (Integrität, OpenArtifact-Schema, bekannte Revision, nur bei gestoppter App, atomar) | `…::test_a_backup_while_writes_go_on_restores_into_a_fresh_directory_…` (paralleler Schreiber, Credential lesbar, App startet), `…_to_stdout_leaves_nothing_…`, `…_no_sound_database_…` (auch leere Datei, beim Test gefundener Fehler), `…_newer_version_is_refused`, `…_does_not_run_beside_the_application` |
+| SA-16 | allgemeiner MCP-Knoten: Einstellung *Read tools only* (streng: nur Tools mit `readOnlyHint: true`); Default aus | `tests/test_mcp_tool.py::test_read_only_offers_only_…`, `…::test_an_mcp_client_tool_node_with_read_tools_only_…` |
+| SA-11 | keine Änderung des Run-Defaults (0 = ohne Zeitlimit) | Entscheidung E-10 |
+
 ### WP-03/04 — Runtime und Container pro Job (erledigt)
 
 Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-container-per-job.md). Abnahme gegen echte Container
@@ -182,6 +191,8 @@ Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-contain
 | E-5 | Runtime: Container pro Job über einen Runner-Dienst (ADR-113, Option D) | einzige Option, die G2 bis G5 mit Standard-Docker-Mitteln ohne gelockerte Profile erreicht |
 | E-6 | Der lokale Kindprozess bleibt als `OPENARTIFACT_CODE_RUNTIME=unsandboxed` (Entwicklung, Tests der Engine, Browser-Tests) | Bestandstests prüfen das Knotenverhalten; Grenzen prüft `tests/sandbox`; Startwarnung |
 | E-7 | Tests im Open Mode setzen `allowed_hosts="testserver"` (Test-Host des Starlette-Clients) | der neue Default lehnt fremde Hosts korrekt ab; die Tests des Defaults setzen keine Liste |
+| E-9 | SA-16: *Read tools only* ist standardmäßig aus | ein Default an würde bestehende Agenten mit schreibenden MCP-Tools ohne Hinweis ändern; der Schalter ist sichtbar, die Doku empfiehlt ihn |
+| E-10 | SA-11: das Run-Zeitlimit bleibt Default 0 | eine Produktentscheidung des Eigentümers (lange Läufe); die Arbeit selbst ist begrenzt: Job-Timeout ≤ 600 s, Agent-Grenzen, Schrittlimit 1000 |
 | E-8 | Sprache: neue Sicherheitsdokumente und ADR-113 deutsch, bestehende Guides englisch fortgeschrieben | Mandat vs. Konvention des Repositorys |
 
 ## Abweichungen vom Plan
@@ -198,4 +209,4 @@ Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-contain
 
 ## Nächste Schritte
 
-WP-08 (Recovery und weitere Härtung).
+WP-09 (Altfehler, Doku, volle Test Session, finaler Review, PR).

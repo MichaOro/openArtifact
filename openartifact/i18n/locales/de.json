@@ -3008,5 +3008,7 @@
  "nodes.code_tool.settings.workspace_access.label": "Workspace-Zugriff",
  "nodes.code_tool.settings.workspace_access.help": "Schreiben wird abgelehnt, wenn der Betreiber den Workspace nur lesbar freigegeben hat.",
  "nodes.code_tool.settings.workspace_access.options.read": "Nur lesen",
- "nodes.code_tool.settings.workspace_access.options.write": "Lesen und schreiben"
+ "nodes.code_tool.settings.workspace_access.options.write": "Lesen und schreiben",
+ "nodes.mcp_tool.settings.read_only.label": "Nur Lese-Tools",
+ "nodes.mcp_tool.settings.read_only.help": "An: der Agent bekommt nur die Tools, die der Server als nur lesend kennzeichnet; ein Tool ohne diese Kennzeichnung wird zurückgehalten, als eines, das etwas ändern kann."
 }

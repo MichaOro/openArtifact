@@ -218,3 +218,45 @@ async def test_an_embedded_resource_is_read_as_the_text_it_holds() -> None:
     assert text.splitlines()[:3] == ["successfully downloaded text file", "# Title", "Body"]
     assert "[binary resource repo://logo.png image/png]" in text
     assert "[resource]" not in text
+
+
+# ── Read tools only (SA-16, security remediation WP-08) ─────────────────────────────────────────
+
+
+async def test_read_only_offers_only_the_tools_the_server_marks_as_read_only_in_strict_mode(
+    endpoint: str,
+) -> None:
+    """The review found that the read-only filter let through every tool without a mark (``explode`` here)."""
+    async with open_mcp(_config(endpoint), TOKEN, allow_private=True, read_only=True) as lenient:
+        assert [t.name for t in lenient.tools] == ["get_issue", "list_issues", "explode"]
+    async with open_mcp(
+        _config(endpoint), TOKEN, allow_private=True, read_only=True, strict=True
+    ) as strict:
+        assert [t.name for t in strict.tools] == ["get_issue", "list_issues"]
+
+
+async def test_an_mcp_client_tool_node_with_read_tools_only_gives_the_agent_no_tool_that_may_write(
+    endpoint: str,
+) -> None:
+    from openartifact.agents.tools import ToolContext, open_toolbox
+
+    frozen = {
+        "kind": "mcp_tool",
+        "name": "Issues",
+        "tool_name": "issues",
+        "node_id": "n1",
+        "config": {
+            **_config(endpoint),
+            "read_only": True,
+            "allow_private": True,
+            "secret": "MCP_TOKEN",
+        },
+    }
+    async with open_toolbox([frozen], ToolContext({"MCP_TOKEN": TOKEN}, True)) as box:
+        offered = [schema["function"]["name"] for schema in box.schemas()]
+    assert offered == ["get_issue", "list_issues"]
+    async with open_toolbox(
+        [{**frozen, "config": {**frozen["config"], "read_only": False}}],
+        ToolContext({"MCP_TOKEN": TOKEN}, True),
+    ) as box:
+        assert len(box.schemas()) == 4  # off: as before, every tool

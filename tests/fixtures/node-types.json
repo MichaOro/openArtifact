@@ -3800,6 +3800,19 @@
     "inherits": null
    },
    {
+    "key": "read_only",
+    "label": "Read tools only",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "help": "On: the agent gets only the tools the server marks as read only; a tool without that mark is held back as one that may change something.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
     "key": "tools_mode",
     "label": "Tools to include",
     "type": "select",

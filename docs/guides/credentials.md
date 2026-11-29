@@ -90,21 +90,20 @@ least 8 characters) and any value that follows a secret-looking name.
   stolen database file or backup alone is not enough, and a stolen key alone is not enough either. Keep the key
   out of the backup of the data volume (the operations guide describes the backup of the database).
 - The process holds the derived key and the decrypted values in memory while it uses them.
-- The values are not protected against an Execute Command node: it runs with the application's rights.
+- Code of the sandbox runtime (ADR-113) reaches neither the database nor the key; a node gets the values of the secrets it
+  names, as environment variables of its own job only. In the `unsandboxed` runtime an Execute Command node runs with the
+  application's rights and can read the database.
 
 ## Key rotation and what changes break
 
-There is **no re-encryption and no key rotation**. If you change `OPENARTIFACT_SECRET_KEY`:
-
-- every stored secret becomes unreadable: nodes that use one fail with "Secret NAME cannot be read: the secret
-  key changed";
-- every browser session ends (the key also signs the cookie).
-
-To rotate, set the new key, restart, then store every secret again (`PUT` each name; the old rows are
-replaced). Do it in one maintenance step; between the two moments the nodes fail. Rotating only the API token
-signs browsers out but leaves the secrets intact. Restoring a database backup together with a *different*
-key has the same effect as a rotation. Losing the key loses the secrets: there is no recovery, only entering
-them again.
+The secret key can be rotated without entering the values again (SA-07, WP-08): put the new key into
+`OPENARTIFACT_SECRET_KEY`, the old one into `OPENARTIFACT_SECRET_KEYS_PREVIOUS`, restart, then run `openartifact rekey` while the
+application is stopped; it writes every value again with the new key and names any value no key opens. Then remove the old
+key. The steps are in the [operations guide](operations.md#token-rotation-and-key-rotation). A new key always ends every
+browser session (it binds them). Without the old key in the ring, a changed key makes every stored secret unreadable: nodes
+that use one fail with "Secret NAME cannot be read: the secret key changed". Restoring a database backup together with a
+*different* key has the same effect. Rotating only the API token signs browsers out and leaves the secrets intact. Losing
+the key loses the secrets: there is no recovery, only entering them again.
 
 ## Managed credentials (the Credentials page)
 

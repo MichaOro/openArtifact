@@ -83,12 +83,17 @@ The old environment token stops working at step 2, immediately. **Managed tokens
 under *Credentials* (`oa_…`, ADR-051) is checked against its own stored hash and survives a new environment token and a new
 secret key. After a leak, also revoke the managed tokens under *Credentials* (or `POST /api/credentials/{name}/revoke`).
 
-**Do not rotate `OPENARTIFACT_SECRET_KEY` once credentials are stored.** The credential store encrypts
-with a key derived from it. A different secret key signs every browser out *and makes every stored
-credential unreadable*: nodes that use one fail with "Secret NAME cannot be read: the secret key changed".
-There is no re-encryption and no migration of the old key. If you must change it, list the credentials
-first (`GET /api/v1/secrets`), change the key, and store every value again with `PUT /api/v1/secrets/{name}`
-([Credentials](credentials.md)). Keep the backup of the database together with the key that belongs to it.
+**Rotate the secret key** (SA-07): it encrypts the stored credentials (through a derived key) and binds the sessions.
+
+1. Put the new key into `OPENARTIFACT_SECRET_KEY` and the old one into `OPENARTIFACT_SECRET_KEYS_PREVIOUS` (comma separated,
+   newest first), then `oa up -d`. Every stored credential stays readable; every browser signs in again.
+2. `oa exec openartifact openartifact rekey` is refused while the application runs: stop it (`oa stop openartifact`), run
+   `oa run --rm --no-deps --entrypoint openartifact openartifact rekey`, start it again. Every value is written again with the
+   new key; the command names a value no key opens and leaves it as it is (exit status 1).
+3. Remove `OPENARTIFACT_SECRET_KEYS_PREVIOUS` and `oa up -d`.
+
+A backup holds the values encrypted with the key of its time: keep that key with it, or rekey after a restore with the old key
+in the ring.
 
 ## Everyday commands
 
@@ -186,61 +191,36 @@ session); check `credential.*` and `secret.*` events for changes you did not mak
 
 ## Backup
 
-The database runs in WAL mode, so copying `openartifact.db` while the application runs can lose committed
-changes that still sit in `openartifact.db-wal`. Use SQLite's backup API, which gives a consistent file
-without stopping anything:
+`openartifact backup` copies the database with SQLite's backup API (consistent while the application runs, also during
+writes) and checks the copy with `PRAGMA integrity_check`. With `-` it writes to stdout, so no copy is left on the data volume:
 
 ```bash
-oa exec openartifact python -c 'import sqlite3; d = sqlite3.connect("/data/backup.db"); sqlite3.connect("/data/openartifact.db").backup(d); d.close()'
-oa cp openartifact:/data/backup.db ./openartifact-$(date +%F).db
-oa exec openartifact rm /data/backup.db
+oa exec -T openartifact openartifact backup - > ./openartifact-$(date +%F).db
 ```
 
-The result is one self-contained SQLite file. Keep it away from the volume it protects, and treat it like
-the data it holds: **it contains the stored credentials, encrypted, and the executions' step outputs in
-clear text**. `deploy/.env` (token, secret key) is not part of it: store it separately, **but keep the
-`OPENARTIFACT_SECRET_KEY` that belongs to the backup**: without exactly that key the credentials in the
-file are unreadable. Check the file once in a while:
-
-```bash
-python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("pragma integrity_check").fetchone())' openartifact-2026-11-22.db
-```
-
-Schedule it with cron or a systemd timer on the host, and test a restore (below) on a copy before you need it.
+(`-T`: no terminal, the bytes go through unchanged.) Natively: `openartifact backup /path/to/new-file.db`; it refuses to
+overwrite a file. Treat the file like the data it holds: **it contains the stored credentials, encrypted, and the executions'
+step outputs in clear text**. `deploy/.env` (token, secret key) is not part of it: store it separately, **but keep the
+`OPENARTIFACT_SECRET_KEY` that belongs to the backup**: without that key (or a key ring that contains it) the credentials in the
+file are unreadable. Encrypting the file at rest is the job of the backup tool that stores it. Schedule it with cron or a
+systemd timer on the host. `tests/test_maintenance.py` takes a backup while another connection writes, restores it into a
+fresh directory, reads a credential with the same key and starts the application on it.
 
 ## Restore
 
-Restoring replaces the whole database with the backup; changes since the backup are lost. The backup
-file must come from the same or an older version of the application (the start migrates it forward).
+`openartifact restore FILE` replaces the database with a backup while the application is stopped (it refuses while the data
+directory is in use). The file must pass the integrity check, hold an OpenArtifact schema and be at a revision this version
+knows: a backup of a newer version is refused, an older one is migrated forward at the next start. Changes since the backup
+are lost.
 
 ```bash
-oa down                                  # stops the container, the volume stays
-oa run --rm --no-deps -v "$PWD":/backup:ro --entrypoint sh openartifact -c \
-  'rm -f /data/openartifact.db-wal /data/openartifact.db-shm && cp /backup/openartifact-2026-11-22.db /data/openartifact.db'
-oa up -d
-oa ps
+oa down                                                     # stops the application, the volume stays
+oa run --rm --no-deps -v "$PWD":/backup:ro --entrypoint openartifact openartifact restore /backup/openartifact-2026-11-22.db
+oa up -d && oa ps
 ```
 
-The first command stops the application so nothing writes during the copy. The second one starts a
-throw-away container with the same volume and the backup folder mounted read-only, deletes any leftover
-`-wal` and `-shm` files (they belong to the old database and would corrupt the restored one) and copies the
-backup in. `oa up -d` starts the application, which migrates the file to the current schema.
-
-To restore into a fresh installation, run the first start (`oa up -d`), then `oa down` and the steps above,
-with the same `OPENARTIFACT_SECRET_KEY` as the one that wrote the backup.
-
-After the start, check that the data is there and intact:
-
-```bash
-oa exec openartifact python -c 'import sqlite3; print(sqlite3.connect("/data/openartifact.db").execute("pragma integrity_check").fetchone())'   # ('ok',)
-curl -H "Authorization: Bearer <token>" http://localhost:2909/api/v1/secrets      # names are listed; a node that uses one still runs
-```
-
-The copy-and-remove-`-wal` logic was verified with a SQLite database in WAL mode: a backup taken with the
-backup API while the database was open contained exactly the committed state at that moment, and the
-restored file passed `integrity_check`. The compose commands themselves are not run against a live volume
-by this documentation; try them first on a throwaway project (`oa -p restore-test ...` with its own volume
-and `OPENARTIFACT_PUBLISHED_PORT` set to a free port).
+The restore removes the old `-wal` and `-shm` files (they belong to the replaced database) and puts the backup in place in one
+rename. To restore into a fresh installation, use the same `OPENARTIFACT_SECRET_KEY` as the one that wrote the backup.
 
 ## The volume
 

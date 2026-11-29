@@ -15,8 +15,13 @@ from openartifact.start_check import problem
 
 
 def main() -> None:
-    """Start uvicorn with the application; Ctrl+C or SIGTERM ends it gracefully."""
+    """Start uvicorn with the application; Ctrl+C or SIGTERM ends it gracefully. ``rekey``, ``backup`` and ``restore`` are
+    the maintenance commands (``openartifact/maintenance.py``)."""
     settings = get_settings()
+    if len(sys.argv) > 1:
+        from openartifact import maintenance
+
+        sys.exit(maintenance.main(sys.argv[1], sys.argv[2:], settings))
     # a taken port and a database that is not at the revision of the code are said as a sentence, before anything starts (ADR-101)
     message = problem(settings)
     if message:

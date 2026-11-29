@@ -11,6 +11,8 @@ menu:
   order: 1
 effect:
   default: mixed
+  flag: read_only
+  flag_true: read
 ports:
   outputs:
   - name: tool
@@ -49,6 +51,14 @@ settings:
   stored_in: config
   check: secret_name
 - use: allow_private
+- key: read_only
+  label: Read tools only
+  type: switch
+  default: false
+  level: optional
+  help: 'On: the agent gets only the tools the server marks as read only; a tool without that mark is held back as one that may
+    change something.'
+  stored_in: config
 - key: tools_mode
   label: Tools to include
   type: select
