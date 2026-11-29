@@ -56,7 +56,9 @@ def test_an_icon_dragged_inside_a_collapsed_lane_changes_the_order_at_once_and_o
     board.page.reload()
     expect(board.page.locator(".lane")).to_have_count(3)
     expect(board.lane("backlog")).to_have_class(COLLAPSED)
-    assert _order(board) == ["A", "C", "B"], "the order is kept after a reload"
+    # the order is kept after a reload; the icons are drawn once the board has loaded its cards (an immediate read can see
+    # the strip still empty: a timing flake seen in the combined run)
+    eventually(lambda: _order(board), ["A", "C", "B"], page=board.page)
 
 
 def test_the_icons_and_the_cards_are_one_order_in_both_directions(board: Board) -> None:
