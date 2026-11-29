@@ -340,3 +340,43 @@ async def test_no_runner_is_a_failed_job_never_a_local_run(tmp_path: Path) -> No
     outcome = await SandboxRuntime(tmp_path / "missing.sock").run(_job())
     assert outcome.error_kind == "unavailable"
     assert outcome == JobOutcome(error=outcome.error, error_kind="unavailable")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "site=/srv/site:rw;sub=/srv/site/sub:rw:uid=1000",  # a job on site could swap sub for a symlink to anywhere
+        "sub=/srv/site/sub:ro;site=/srv/site:rw",
+        "a=/srv/x:ro;b=/srv/x:rw",
+        "docker=/var/run:rw",
+        "sock=/var/lib/docker/volumes:ro",
+        "etc=/etc:ro",
+        "proc=/proc/1:ro",
+    ],
+)
+def test_overlapping_workspaces_and_system_directories_are_refused(text: str) -> None:
+    """The independent review: Docker resolves a symlink in a bind source, so one workspace may not lie in another."""
+    with pytest.raises(ValueError, match=r"overlap|directory of the system"):
+        parse_workspaces(text)
+
+
+async def test_beyond_its_places_and_queue_the_runner_refuses_before_reading(
+    tmp_path: Path,
+) -> None:
+    from openartifact.runtime import runner as runner_module
+
+    path = Path("/tmp") / f"oa-q-{tmp_path.name[-20:]}.sock"
+    runner = Runner(_settings(socket=path, max_parallel=1))
+    runner._connections = 1 + runner_module.MAX_WAITING  # as if that many were served or waiting
+    server = await asyncio.start_unix_server(runner.handle, path=str(path))
+    try:
+        reader, writer = await asyncio.open_unix_connection(str(path))
+        answer = JobOutcome.model_validate_json(await reader.readline())
+        writer.close()
+    finally:
+        server.close()
+        path.unlink(missing_ok=True)
+    assert (answer.error_kind, answer.error) == (
+        "unavailable",
+        "The runner has too many jobs waiting; try again later",
+    )

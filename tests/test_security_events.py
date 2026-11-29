@@ -224,3 +224,24 @@ def test_a_detail_holds_only_short_names_numbers_and_booleans() -> None:
     )
     assert len(detail["text"]) == 120 and detail["n"] == 3 and detail["ok"] is True
     assert isinstance(detail["nested"], str) and len(detail) == 16
+
+
+def test_a_flood_of_anonymous_refusals_does_not_hide_a_known_tokens_refusal(
+    secured: TestClient,
+) -> None:
+    """The independent review: one shared budget let anyone push a managed token's 403 out of the table."""
+    token = secured.post(
+        "/api/credentials/internal",
+        headers=ADMIN,
+        json={"type": "api_access_token", "name": "CI_T", "description": ""},
+    ).json()["token"]
+    for _ in range(REFUSALS_PER_MINUTE + 5):
+        secured.get("/api/tasks", headers={"Authorization": "Bearer nope"})
+    assert (
+        secured.delete(
+            "/api/credentials/CI_T", headers={"Authorization": f"Bearer {token}"}
+        ).status_code
+        == 403
+    )
+    found = [(e["action"], e["actor"]) for e in _events(secured, limit=500)]
+    assert ("credential.delete", "token:CI_T") in found

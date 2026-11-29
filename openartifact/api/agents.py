@@ -316,6 +316,7 @@ def build_providers_router(
         name=f"{tag}check_provider",
         summary="Test a saved provider",
         responses=errors(404, 422, write=True),
+        dependencies=OPERATOR,
     )
     async def check_provider(ref: str, providers: ProvidersDep) -> CheckResult:
         """Run the connection test again; the outcome is kept with the provider (``check_ok``)."""
@@ -327,6 +328,7 @@ def build_providers_router(
         name=f"{tag}refresh_provider_models",
         summary="Fetch the model list of a provider again",
         responses=errors(404, 409, 422, 502, write=True),
+        dependencies=OPERATOR,
     )
     async def refresh_models(ref: str, providers: ProvidersDep) -> ProviderRead:
         """New models are added switched off; a model the provider no longer lists stays and is
@@ -340,6 +342,7 @@ def build_providers_router(
         name=f"{tag}add_provider_model",
         summary="Define a model by hand",
         responses=errors(404, 409, 422, write=True, body=True),
+        dependencies=OPERATOR,
     )
     async def add_model(ref: str, payload: ModelCreate, providers: ProvidersDep) -> ProviderRead:
         """For an OpenAI-compatible provider (409 for OpenRouter, whose models come from its list)."""
@@ -351,6 +354,7 @@ def build_providers_router(
         name=f"{tag}update_provider_model",
         summary="Switch a model on or off",
         responses=errors(404, 422, write=True, body=True),
+        dependencies=OPERATOR,
     )
     async def update_model(
         ref: str, model_id: str, payload: ModelUpdate, providers: ProvidersDep
@@ -365,6 +369,7 @@ def build_providers_router(
         name=f"{tag}delete_provider_model",
         summary="Delete a model defined by hand",
         responses=errors(404, 409, 422, write=True),
+        dependencies=OPERATOR,
     )
     async def delete_model(ref: str, model_id: str, providers: ProvidersDep) -> Response:
         """409 for a model of the provider's own list (switch it off instead) and while a

@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import sqlite3
@@ -97,6 +98,8 @@ def backup(settings: Settings, target: str) -> Path | None:
     )
     if not to_stdout and path.exists():
         raise MaintenanceError(f"{path} exists: give a new file")
+    if not to_stdout:  # readable by its owner only: it holds the data, the encrypted credentials and the token hashes
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
     try:
         reader = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
         writer = sqlite3.connect(path)
@@ -139,6 +142,28 @@ def restore(settings: Settings, source: Path) -> str | None:
     with process_lock.hold(settings.data_dir):
         staged = target.with_name(f".{target.name}.restoring")
         shutil.copyfile(source, staged)
+        os.chmod(staged, 0o600)
+        # the sessions of the backup's time end: a sign-out or a revocation made after the backup must not come back
+        connection = sqlite3.connect(staged)
+        try:
+            with contextlib.suppress(
+                sqlite3.OperationalError
+            ):  # a backup from before migration 0083 has no sessions
+                connection.execute(
+                    "UPDATE browser_sessions SET revoked_at = datetime('now') WHERE revoked_at IS NULL"
+                )
+            tokens = 0
+            with contextlib.suppress(sqlite3.OperationalError):
+                tokens = connection.execute(
+                    "SELECT count(*) FROM internal_credentials WHERE revoked_at IS NULL"
+                ).fetchone()[0]
+            connection.commit()
+        finally:
+            connection.close()
+        if tokens:
+            _say(
+                f"{tokens} managed token(s) of the backup are active again: revoke under Credentials what was revoked since"
+            )
         for suffix in ("-wal", "-shm"):
             Path(f"{target}{suffix}").unlink(missing_ok=True)
         os.replace(staged, target)

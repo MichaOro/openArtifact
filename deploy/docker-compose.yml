@@ -86,7 +86,8 @@ services:
     security_opt:
       - no-new-privileges:true
     pids_limit: 64
-    mem_limit: 256m
+    # up to max_parallel + 16 connections, each with a request of up to 4 MiB
+    mem_limit: 512m
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; s = socket.socket(socket.AF_UNIX); s.connect('/run/openartifact-runner/runner.sock')"]
       interval: 30s

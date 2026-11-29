@@ -235,3 +235,12 @@ async def test_a_body_that_is_not_json_gets_the_value_as_it_is(server: int) -> N
     )
     await tool.run({"city": "x", "lang": "de", "text": 'a "b"'})
     assert _Handler.hits[-1][3] == b'say=a "b"'
+
+
+def test_the_code_tool_has_no_default_limits_to_fall_back_on() -> None:
+    """A Limits() of its own would run the code switched on and unsandboxed (the independent review): it is refused."""
+    from openartifact.agents.tools import ToolContext as Context
+
+    frozen = {"node_id": "c1", "kind": "code_tool", "tool_name": "x", "config": {"code": "echo hi"}}
+    with pytest.raises(ValueError, match="needs the limits of the run"):
+        build_code_tool(frozen, Context({}, False, limits=None))

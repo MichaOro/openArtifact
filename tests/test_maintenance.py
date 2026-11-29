@@ -247,3 +247,33 @@ def test_a_backup_does_not_overwrite_a_file(migrated_settings: Settings, tmp_pat
 def test_the_command_line_names_its_usage(capsys: pytest.CaptureFixture[str]) -> None:
     assert maintenance.main("nope", [], bare_settings()) == 2
     assert "usage: openartifact" in capsys.readouterr().err
+
+
+def test_a_backup_file_is_readable_by_its_owner_only(
+    migrated_settings: Settings, tmp_path: Path
+) -> None:
+    target = tmp_path / "b.db"
+    maintenance.backup(migrated_settings, str(target))
+    assert target.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_restore_ends_every_session_of_the_backup_and_names_the_active_tokens(
+    migrated_settings: Settings, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The independent review: a sign-out or a revocation made after the backup must not come back with it."""
+    settings = _settings(migrated_settings, secret_key=OLD_KEY)
+    with TestClient(_create_app(settings), follow_redirects=False) as client:
+        cookie = client.post("/login", data={"token": TOKEN, "next": "/"}).cookies["oa_session"]
+        made = client.post(
+            "/api/credentials/internal",
+            headers={"Authorization": f"Bearer {TOKEN}"},
+            json={"type": "api_access_token", "name": "CI_T", "description": ""},
+        )
+        assert made.status_code == 201
+    backup_file = tmp_path / "b.db"
+    maintenance.backup(settings, str(backup_file))
+    maintenance.restore(settings, backup_file)
+    assert "1 managed token(s) of the backup are active again" in capsys.readouterr().err
+    with TestClient(_create_app(settings)) as client:
+        client.cookies.set("oa_session", cookie)
+        assert client.get("/api/tasks").status_code == 401

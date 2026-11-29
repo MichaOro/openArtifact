@@ -76,16 +76,22 @@ class SecurityLog:
         self._window = 0
         self._refusals = 0
         self._written = 0
+        #: Refusals not stored since the last summary; the next stored event of nobody known says how many.
+        self._dropped = 0
 
-    def _counts(self, outcome: Outcome) -> bool:
-        """Whether a refusal still goes into the table this minute."""
-        if outcome != "refused":
+    def _counts(self, outcome: Outcome, who: str) -> bool:
+        """Whether a refusal still goes into the table this minute. Only refusals of nobody known (a wrong token, a failed
+        sign-in) share the budget: a refusal of a known actor (a managed token's 403) is always stored."""
+        if outcome != "refused" or who != "anonymous":
             return True
         minute = int(time.time() // 60)
         if minute != self._window:
             self._window, self._refusals = minute, 0
         self._refusals += 1
-        return self._refusals <= REFUSALS_PER_MINUTE
+        if self._refusals > REFUSALS_PER_MINUTE:
+            self._dropped += 1
+            return False
+        return True
 
     async def record(
         self,
@@ -119,8 +125,13 @@ class SecurityLog:
                 ensure_ascii=False,
             ),
         )
-        if not self._counts(outcome):
+        if not self._counts(outcome, row.actor):
             return
+        if self._dropped and row.actor == "anonymous":
+            dropped, self._dropped = self._dropped, 0
+            await self.record(
+                "events.suppressed", "ok", "", {"refusals_not_stored": dropped}, who="system"
+            )
         try:
             async with self._session() as session:
                 session.add(row)

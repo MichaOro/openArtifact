@@ -203,7 +203,11 @@ def build_code_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
         operator_limits,
     )
 
-    limits = context.limits if isinstance(context.limits, Limits) else Limits()
+    if not isinstance(
+        context.limits, Limits
+    ):  # never a default: Limits() would run the code unsandboxed and switched on
+        raise ValueError("The Execute Command Tool needs the limits of the run")
+    limits = context.limits
     if not limits.code_nodes_enabled:
         raise ValueError(CODE_DISABLED_REASON)
     if limits.code_blocked_in_open_mode:

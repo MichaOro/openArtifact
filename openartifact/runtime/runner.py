@@ -60,6 +60,23 @@ JOB_UID_RANGE = (200_000, 299_999)
 RESERVED_ENV = frozenset({"PATH", "HOME", "LANG"})
 RESERVED_ENV_PREFIX = "OPENARTIFACT_"
 SIGNAL_MARK = "OPENARTIFACT_SIGNAL:"
+#: Directories no workspace may be or lie in: the system's, the Docker daemon's and its socket's.
+SYSTEM_PATHS = (
+    "/proc",
+    "/sys",
+    "/dev",
+    "/run",
+    "/var/run",
+    "/etc",
+    "/boot",
+    "/var/lib/docker",
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/lib",
+)
+#: Connections beyond the places that may wait for one; any more are refused at once (each may hold a 4 MiB request).
+MAX_WAITING = 16
 
 
 @dataclass(frozen=True)
@@ -102,6 +119,17 @@ def parse_workspaces(text: str) -> dict[str, Workspace]:
             uid = int(value)
         if name in found:
             raise ValueError(f"Workspace {name} is named twice")
+        for other in found.values():  # a job on one would change what the other mounts (a symlink swapped in, Docker resolves it)
+            if (
+                pure == PurePosixPath(other.path)
+                or pure.is_relative_to(other.path)
+                or PurePosixPath(other.path).is_relative_to(pure)
+            ):
+                raise ValueError(
+                    f"Workspaces {other.name} and {name} overlap: give each its own directory"
+                )
+        if any(pure == PurePosixPath(p) or pure.is_relative_to(p) for p in SYSTEM_PATHS):
+            raise ValueError(f"The path of workspace {name} is a directory of the system")
         found[name] = Workspace(name, str(pure), "write" if mode == "rw" else "read", uid)
     return found
 
@@ -274,6 +302,8 @@ class Runner:
         self.docker = docker or DockerClient(settings.docker_socket)
         self._slots = asyncio.Semaphore(settings.max_parallel)
         self._live: set[str] = set()
+        #: Connections being served or waiting; beyond ``max_parallel + MAX_WAITING`` a connection is refused before it is read.
+        self._connections = 0
         self._server: asyncio.AbstractServer | None = None
         self._sweeper: asyncio.Task[None] | None = None
 
@@ -454,8 +484,14 @@ class Runner:
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         """One connection: a request line, then the outcome; the end of the connection ends the job."""
+        self._connections += 1
         try:
-            outcome = await self._serve_one(reader)
+            if self._connections > self.settings.max_parallel + MAX_WAITING:
+                outcome = refusal(
+                    "The runner has too many jobs waiting; try again later", "unavailable"
+                )
+            else:
+                outcome = await self._serve_one(reader)
             writer.write(outcome.model_dump_json().encode("utf-8") + b"\n")
             with contextlib.suppress(ConnectionError):
                 await writer.drain()
@@ -464,6 +500,7 @@ class Runner:
         except Exception:  # one connection must never end the runner
             logger.exception("A connection failed")
         finally:
+            self._connections -= 1
             writer.close()
             with contextlib.suppress(Exception):
                 await writer.wait_closed()

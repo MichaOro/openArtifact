@@ -374,6 +374,7 @@ def build_settings_router(
         description=PERSONAL
         + " A field that is left out keeps its value. Publishes ``settings.changed``.",
         responses=errors(409, 422, write=True, body=True),
+        dependencies=OPERATOR,
     )
     async def put_personal(
         payload: PersonalSettingsWrite, request: Request, session: SessionDep, service: ServiceDep

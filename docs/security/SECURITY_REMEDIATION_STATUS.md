@@ -193,7 +193,23 @@ Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-contain
 | E-7 | Tests im Open Mode setzen `allowed_hosts="testserver"` (Test-Host des Starlette-Clients) | der neue Default lehnt fremde Hosts korrekt ab; die Tests des Defaults setzen keine Liste |
 | E-9 | SA-16: *Read tools only* ist standardmäßig aus | ein Default an würde bestehende Agenten mit schreibenden MCP-Tools ohne Hinweis ändern; der Schalter ist sichtbar, die Doku empfiehlt ihn |
 | E-10 | SA-11: das Run-Zeitlimit bleibt Default 0 | eine Produktentscheidung des Eigentümers (lange Läufe); die Arbeit selbst ist begrenzt: Job-Timeout ≤ 600 s, Agent-Grenzen, Schrittlimit 1000 |
+| E-11 | Der Notstopp (`PUT /api/settings/stop`) bleibt für verwaltete Tokens erreichbar | ein Notschalter soll von Integrationen und Agenten gesetzt werden können; jede Betätigung ist ein Security-Event |
 | E-8 | Sprache: neue Sicherheitsdokumente und ADR-113 deutsch, bestehende Guides englisch fortgeschrieben | Mandat vs. Konvention des Repositorys |
+
+## Unabhängiges Review des eigenen Diffs (2026-11-29)
+
+Ein frischer Agent ohne Kenntnis meiner Schlussfolgerungen hat `70d8969..1ca9527` read-only geprüft. Kein Befund hoher
+Schwere; die Job-Grenze und die Container-Definition hielten. Behandlung der Befunde:
+
+| # | Befund | Behandlung |
+|---|---|---|
+| R-1 | Ein verwaltetes Token, das Pipelines bearbeitet, kann Secrets über Knoten versenden und Netz/Workspace-Freigaben anfordern | bekannt (E-3), Doku in `credentials.md` um Netz/Workspace und kodierte Ausgabe ergänzt; Restrisiko |
+| R-2 | Runner ohne Grenze wartender Verbindungen; 256 MiB | behoben: höchstens `max_parallel + 16` Verbindungen, darüber sofortige Ablehnung; `mem_limit` 512 MiB; Test `test_beyond_its_places_and_queue_…` |
+| R-3 | Verschachtelte Workspaces erlauben einen Symlink-Tausch der Bind-Quelle | behoben: überlappende Pfade und Systempfade (`/run`, `/var/run`, `/var/lib/docker`, `/etc`, …) werden beim Start abgelehnt; Test `test_overlapping_workspaces_and_system_directories_are_refused` |
+| R-4 | Restore bringt widerrufene Sessions zurück; Backup-Datei mit umask-Rechten | behoben: Restore widerruft alle Sessions der Sicherung und nennt aktive Tokens; Backup und Restore mit 0600; Tests in `test_maintenance.py` |
+| R-5 | Anonyme Flut verdrängt die gespeicherte Ablehnung eines bekannten Tokens | behoben: nur Ablehnungen ohne bekannten Handelnden teilen das Budget; unterdrückte werden als `events.suppressed` gezählt; Test `test_a_flood_of_anonymous_refusals_does_not_hide_…` |
+| R-6 | Provider-Modelle und persönliche Einstellungen (u. a. `max_parallel_executions`) nicht nur für den Betreiber | behoben: `require_operator` und Audit-Eintrag; 6 weitere Fälle in `test_operator_routes.py`. Der Notstopp bleibt bewusst für Tokens offen (E-11) |
+| R-7 | Execute Command Tool fiel ohne Limits auf `Limits()` zurück (eingeschaltet, unsandboxed) | behoben: ohne die Limits des Laufs wird abgelehnt; Test `test_the_code_tool_has_no_default_limits_to_fall_back_on` |
 
 ## Abweichungen vom Plan
 

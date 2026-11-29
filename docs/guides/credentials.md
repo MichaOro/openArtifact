@@ -135,7 +135,10 @@ switching, rotating, revoking, testing and deleting credentials, storing and del
 (clean, shrink) answer `403` to a managed token; only the environment token and a signed-in browser may. The emergency stop
 stays open to every token. A leaked integration token therefore cannot make a second token that outlives its revocation.
 What stays: a token that may edit pipelines may use stored secrets in its nodes (`${secret:NAME}`, an Execute Command node's
-secret list), and so may send a value to an address it chooses; give tokens to programs you would let edit your pipelines.
+secret list), and so may send a value to an address it chooses, or encode it so that the masking does not recognise it. It may
+also ask for the network and the workspaces the operator offers jobs (an Execute Command node's *Network access* and
+*Workspace*). Give tokens to programs you would let edit your pipelines; a program that only needs to read or start runs is
+still an editor today (there are no narrower roles).
 
 **A changed address needs the value again:** when an external credential's address (`base_url`) changes, the value must be
 given in the same change, or the change is refused (`422`). Otherwise the next connection test or node would send the stored
