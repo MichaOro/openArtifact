@@ -5,7 +5,7 @@
  * What is drawn follows lane-header-model.js: the configured elements (the board's default and the lane's own choice, both from the settings) and the
  * room. Short of room, ALL configured elements go together into ONE popup behind the fold icon; only the context menu stays outside; the title keeps at
  * least its first four characters and the ellipsis (that minimum is reserved first, then the menu, then the rest decides). A collapsed lane has only
- * its expand arrow (whatever is configured) and the menu. The width is measured, never assumed: the header is fitted again whenever it is resized, a
+ * its card count, its expand arrow (whatever is configured) and the menu. The width is measured, never assumed: the header is fitted again whenever it is resized, a
  * title or a count changes. */
 import { ActionMenu } from "../components/action-menu.js";
 import { IconList } from "../components/icon-list.js";

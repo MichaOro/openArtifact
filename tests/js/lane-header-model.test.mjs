@@ -32,9 +32,9 @@ test("only the configured elements exist; the sort mark also needs a sorted lane
   assert.deepEqual(configured({ shown: { count: false, sort: false, add: false, collapse: false }, sorted: true, collapsed: false }), []);
 });
 
-test("a collapsed lane always has its expand arrow, even when the element was switched off afterwards, and nothing else", () => {
-  assert.deepEqual(configured({ shown: { ...ALL, collapse: false }, sorted: true, collapsed: true }), ["collapse"]);
-  assert.deepEqual(configured({ shown: ALL, sorted: true, collapsed: true }), ["collapse"]);
+test("a collapsed lane always has its expand arrow and its count, even when the elements were switched off, and nothing else", () => {
+  assert.deepEqual(configured({ shown: { ...ALL, collapse: false, count: false }, sorted: true, collapsed: true }), ["count", "collapse"]);
+  assert.deepEqual(configured({ shown: ALL, sorted: true, collapsed: true }), ["count", "collapse"]);
 });
 
 const room = { title: 60, elements: [28, 32, 32], fold: 32, menu: 32, gap: 8 };

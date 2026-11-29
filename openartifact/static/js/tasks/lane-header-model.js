@@ -27,12 +27,12 @@ export function resolve(own = {}, fallback = {}) {
 
 /**
  * The elements that exist in the header at all: the ones that are configured (the sort mark also needs a sorted lane). A collapsed lane has
- * only its expand arrow, whatever is configured: it can never get stuck.
+ * its expand arrow and the card count, whatever is configured: it can never get stuck, and the strip always says how many cards the lane holds.
  * @param {{shown: Record<string, boolean>, sorted: boolean, collapsed: boolean}} state
  * @returns {string[]} keys in the order they are drawn
  */
 export function configured({ shown, sorted, collapsed }) {
-  if (collapsed) return ["collapse"];
+  if (collapsed) return ["count", "collapse"];
   return ELEMENTS.filter((key) => shown[key] && (key !== "sort" || sorted));
 }
 

@@ -82,6 +82,21 @@ def test_a_lane_folds_to_equal_icons_with_the_numbers_and_unfolds_again(board: B
     expect(lane.locator("[data-lane-collapse]")).to_have_attribute("aria-expanded", "true")
 
 
+def test_a_collapsed_lane_shows_the_number_of_its_cards(board: Board) -> None:
+    for title in ("One", "Two", "Three"):
+        board.create(title, "backlog")
+    board.open()
+    lane = _collapse(board, "backlog")
+    count = lane.locator(".lane__count")
+    expect(count).to_be_visible()
+    expect(count).to_have_text("3")
+    assert lane.locator(ICONS).count() == 3
+    box_count, box_icon = count.bounding_box(), lane.locator(ICONS).first.bounding_box()
+    assert box_count and box_icon and box_count["y"] < box_icon["y"], (
+        "the count stands above the card icons"
+    )
+
+
 def test_every_lane_folds_on_its_own_and_the_state_is_the_lanes_on_the_server(board: Board) -> None:
     board.create("A", "backlog")
     board.create("B", "done")
