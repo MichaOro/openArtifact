@@ -3,6 +3,8 @@ next node can use, Archive and Delete wait for the end of the run, a dry run cha
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -44,8 +46,41 @@ def _one(
     return step
 
 
+def _steps_at_the_end(
+    client: Any, task: dict[str, Any], status: str, start: Callable[[], None]
+) -> list[dict[str, Any]]:
+    """The steps of a run that deletes its own card when it ends, read from the event that ends it: the card goes right after the run (ADR-111) and
+    takes the run with it, so what the API answers afterwards depends on how fast the deletion is. The event carries the run as it ended."""
+    bus = client.app.state.event_bus
+    queue = bus.subscribe()  # before the run starts: nothing can slip in between
+
+    async def ended() -> dict[str, Any]:
+        async with asyncio.timeout(10):
+            while True:
+                event = await queue.get()
+                if event is None:
+                    raise AssertionError("the event stream ended")
+                if (
+                    event.type == "run.updated"
+                    and event.data["task_id"] == task["id"]
+                    and event.data["status"] == status
+                ):
+                    return dict(event.data)
+
+    try:
+        start()
+        run = client.portal.call(ended)
+    finally:
+        bus.unsubscribe(queue)
+    return [r for r in run["node_results"] if r["kind"] == "artifact"]
+
+
 def _chain(
-    client: TestClient, task: dict[str, Any], *configs: dict[str, Any], status: str = "done"
+    client: TestClient,
+    task: dict[str, Any],
+    *configs: dict[str, Any],
+    status: str = "done",
+    at_the_end: bool = False,
 ) -> list[dict[str, Any]]:
     """Run several Artifact nodes one after the other (each named by its ``name``) on ``task``; their steps."""
     action = post(client, "/api/actions", name="Several")
@@ -68,6 +103,8 @@ def _chain(
     connect(client, action, previous, port, output, "pass")
     pipeline = build_pipeline(client, stages=1)
     _use(client, pipeline, action)
+    if at_the_end:
+        return _steps_at_the_end(client, task, status, lambda: _start(client, pipeline, task))
     _start(client, pipeline, task)
     return _steps(client, task, status)
 
@@ -224,6 +261,7 @@ def test_delete_needs_its_switch_and_then_every_later_operation_on_the_card_is_r
             "changes": [{"change": "title", "value": "x"}],
         },
         status="failed",
+        at_the_end=True,
     )
     assert [s["outcome"] for s in steps] == ["pass", "fail"]
     assert "deleted" in steps[1]["reason"]

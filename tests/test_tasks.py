@@ -74,6 +74,21 @@ def test_create_task_returns_201_with_all_fields(client: TestClient) -> None:
             "body_resolved_segments",  # the marked text, only filled while the personal setting marks resolved references
             "preview_segments",
             "warnings",
+            # added with the states, the sort rules, the questions, the pins and the progress of a parent: ADR-097 (state_id, state_name, labels),
+            # ADR-107 (last_activity, lane_since), ADR-103 (open_questions, archived_children), ADR-108 (pinned), ADR-109 (phase, children_*)
+            "state_id",
+            "state_name",
+            "labels",
+            "last_activity",
+            "lane_since",
+            "open_questions",
+            "archived_children",
+            "pinned",
+            "phase",
+            "children_total",
+            "children_done",
+            "all_children_done",
+            "children_by_lane",
         }
     )
     # a body without a reference has nothing filled in; the three are the references' part of the contract (ADR-064)

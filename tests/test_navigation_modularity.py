@@ -94,11 +94,12 @@ def test_the_shipped_sidebar_and_rail() -> None:
     assert (
         [i.key for i in rail["actions"]]
         == [
+            "pin",
             "archive",
             "delete",
             "unarchive",
         ]
-    )  # the archive action was added (ADR-071 UI); "Remove from archive" in the read-only dialog of an archived card (ADR-071 addendum 4)
+    )  # Pin card leads the commands (ADR-108, web/navigation.py); the archive action was added (ADR-071 UI); "Remove from archive" in the read-only dialog of an archived card (ADR-071 addendum 4)
 
 
 @pytest.mark.parametrize(

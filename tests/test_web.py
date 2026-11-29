@@ -190,6 +190,21 @@ def test_design_tokens_define_mandatory_colors() -> None:
         assert value in css, value
 
 
+#: The scripts that handle the owner's own colours as DATA, not as styling: a status value and a label may have a colour of one's own, stored as hex text
+#: (ADR-071 "Custom colours (the owner's decision)", ADR-097 / ADR-098 addendum 5): the colour field and its model (black and white for the contrast, the
+#: white of the page when no background is found), the colour the field starts with, the rule editor and the marks of a card. Any other script stays checked.
+COLOUR_DATA_SCRIPTS = frozenset(
+    {
+        "colour-field.js",
+        "colour-model.js",
+        "rule-editor.js",
+        "tone-choice.js",
+        "card-marks.js",
+        "card-rules-schema.js",
+    }
+)
+
+
 def test_no_hex_colors_outside_tokens() -> None:
     """Raw colour values are only allowed in tokens.css (ui-catalog, binding rule "No colour in a component").
 
@@ -207,6 +222,8 @@ def test_no_hex_colors_outside_tokens() -> None:
             continue
         assert not colour.search(f.read_text()), (f.name, colour.search(f.read_text()))
     for f in (base / "static" / "js").rglob("*.js"):
+        if f.name in COLOUR_DATA_SCRIPTS:
+            continue
         assert not re.search(r"#[0-9a-fA-F]{6}\b", f.read_text()), f.name
 
 
@@ -325,7 +342,8 @@ def test_task_dialog_has_collapsed_card_navigation_with_delete(client: TestClien
     assert html.count('data-card-action="archive"') == 1
     # "Remove from archive" is in the rail too: only the read-only window of an archived card shows it, in the place of Delete
     assert html.count('data-card-action="unarchive"') == 1
-    assert html.count("data-card-action=") == 4  # run (footer), archive, delete, unarchive
+    assert html.count('data-card-action="pin"') == 1  # Pin card / Unpin card (ADR-108)
+    assert html.count("data-card-action=") == 5  # run (footer), pin, archive, delete, unarchive
     assert "collapsible-nav.js" in client.get("/static/js/tasks/main.js").text
     assert client.get("/static/js/components/collapsible-nav.js").status_code == 200
 
