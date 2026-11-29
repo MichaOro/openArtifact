@@ -18,6 +18,7 @@ from alembic import command
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.engine import context
+from openartifact.tasks.schemas import BODY_MAX_LENGTH
 from tests.agent_support import HEADERS as AGENT_HEADERS
 from tests.agent_support import SECURE, FakeLlm, fake_llm, make_agent, make_provider
 from tests.helpers import alembic_config
@@ -350,11 +351,12 @@ def test_a_body_with_quotes_dollar_signs_and_braces_is_not_interpreted_again(
     assert _asked(llm) == BODY  # `${not.a.reference}` and the braces came through as text, once
 
 
-def test_the_longest_body_the_api_allows_reaches_the_model_whole(
+def test_a_long_body_far_beyond_the_old_limit_reaches_the_model_whole(
     api: TestClient, llm: FakeLlm
 ) -> None:
     line = 'quote " and ${not.a.reference} and $ {{x}} \n'
-    body = (line * 400)[:10000]  # the API holds a body to 10,000 characters
+    # a body far longer than the old API limit, still below the cap of a run (40 KiB)
+    body = (line * 600)[:25000]
     task = _task(api, body=body)
     agent = make_agent(api, user_prompt="${input.b}", inputs=[{"name": "b", "required": True}])
     _run(api, _flow(api, agent, "b = ${card.body}"), task)
@@ -362,8 +364,46 @@ def test_the_longest_body_the_api_allows_reaches_the_model_whole(
 
 
 def test_a_body_beyond_the_limit_of_the_api_is_refused_when_it_is_saved(api: TestClient) -> None:
-    response = api.post("/api/tasks", json={"title": EPIC, "body": "x" * 10001})
-    assert response.status_code == 422 and "at most 10000 characters" in response.text
+    response = api.post("/api/tasks", json={"title": EPIC, "body": "x" * (BODY_MAX_LENGTH + 1)})
+    assert response.status_code == 422 and f"at most {BODY_MAX_LENGTH} characters" in response.text
+
+
+def test_the_limit_of_a_body_is_100000_characters_by_the_owners_decision() -> None:
+    """Long audit specs were cut at 10,000 characters; the owner raised the limit to 100,000."""
+    assert BODY_MAX_LENGTH == 100_000
+
+
+def test_a_body_of_the_full_limit_is_saved_read_back_whole_and_updated(api: TestClient) -> None:
+    body = ("Spec line with umlauts äöü and ${not.a.reference}\n" * 3000)[:100_000].rstrip()
+    # exactly 100,000 characters, as the owner's long specs need
+    body += "x" * (100_000 - len(body))
+    assert len(body) == 100_000 and body == body.strip()
+    task = _task(api, body=body)
+    read = api.get(f"/api/tasks/{task['id']}")
+    assert read.status_code == 200 and read.json()["body"] == body  # nothing cut
+    assert read.json()["body_resolved"] in (None, body)  # resolving the long body does not fail
+    listed = next(t for t in api.get("/api/tasks").json() if t["id"] == task["id"])
+    assert listed["id"] == task["id"]  # the board lists a card with a long body
+    changed = body[:-1] + "!"
+    patched = api.patch(f"/api/tasks/{task['id']}", json={"body": changed})
+    assert patched.status_code == 200, patched.text
+    assert api.get(f"/api/tasks/{task['id']}").json()["body"] == changed
+
+
+def test_a_body_beyond_the_limit_is_refused_when_it_is_updated(api: TestClient) -> None:
+    task = _task(api)
+    response = api.patch(f"/api/tasks/{task['id']}", json={"body": "x" * (BODY_MAX_LENGTH + 1)})
+    assert response.status_code == 422 and f"at most {BODY_MAX_LENGTH} characters" in response.text
+    assert (
+        api.get(f"/api/tasks/{task['id']}").json()["body"] == BODY
+    )  # the refused update changed nothing
+
+
+def test_the_create_dialog_offers_the_body_limit_of_the_schema(api: TestClient) -> None:
+    """The rendered page carries the number of BODY_MAX_LENGTH, not a second copy that could drift."""
+    page = api.get("/")
+    assert page.status_code == 200
+    assert f'maxlength="{BODY_MAX_LENGTH}"' in page.text
 
 
 def test_a_card_too_large_for_a_run_is_refused_at_the_start_and_never_cut(

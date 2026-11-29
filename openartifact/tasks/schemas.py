@@ -20,7 +20,7 @@ from openartifact.schemas_common import UtcDateTime
 from openartifact.tasks.card_rules import CardMarks
 
 TITLE_MAX_LENGTH = 255
-BODY_MAX_LENGTH = 10_000
+BODY_MAX_LENGTH = 100_000  # was 10,000: long audit specs were cut off (owner decision, 2026-11-29)
 
 
 def _blank_to_none(value: str | None) -> str | None:
