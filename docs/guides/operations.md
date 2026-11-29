@@ -76,7 +76,7 @@ The token and the secret key are different secrets with different consequences. 
 
 1. `openssl rand -hex 32`, put the result into `OPENARTIFACT_API_TOKEN` in `deploy/.env`.
 2. `oa up -d` (recreates the container with the new environment; a plain restart does not re-read `deploy/.env`).
-3. Every browser session ends (the cookie signature covers the token) and must sign in again; update every
+3. Every browser session ends (a session is bound to the token) and must sign in again; update every
    script, agent and MCP client that sends the old token.
 
 The old environment token stops working at step 2, immediately. **Managed tokens are not touched by this:** a token made

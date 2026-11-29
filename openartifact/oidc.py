@@ -321,9 +321,12 @@ class Oidc:
 
     def allowed(self, who: Identity) -> bool:
         emails, users, groups = self._settings.oidc_allowed
+        by_name = (
+            not self._settings.oidc_users_by_subject_only
+        )  # SA-17: a user name may be changeable at the provider
         return bool(
             (who.email and who.email.lower() in emails)
-            or (who.username and who.username in users)
+            or (by_name and who.username and who.username in users)
             or who.subject in users
             or set(who.groups) & set(groups)
         )

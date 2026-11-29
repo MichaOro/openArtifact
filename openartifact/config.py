@@ -86,6 +86,13 @@ class Settings(BaseSettings):
     #: The public address of this application (``https://oa.example.org``) when the redirect address
     #: cannot be taken from the request; empty: the request's own.
     public_url: str = ""
+    #: The longest a browser session lasts (days) and how long it may stay unused (minutes; 0: no idle limit). A session is
+    #: kept on the server (WP-05): a sign-out ends it, the operator can end any one (``/api/sessions``).
+    session_max_days: int = Field(default=30, ge=1, le=365)
+    session_idle_minutes: int = Field(default=7 * 24 * 60, ge=0, le=365 * 24 * 60)
+    #: SSO: match ``OPENARTIFACT_OIDC_ALLOWED_USERS`` against the subject (``sub``) only, not the user name. Some providers let a
+    #: person change their own ``preferred_username`` (SA-17); the subject is stable.
+    oidc_users_by_subject_only: bool = False
     #: How long the old token of an internal credential still works after a rotation (seconds); a rotation may
     #: name another time (0: it ends at once). ADR-051.
     credentials_rotation_grace_seconds: int = Field(default=3600, ge=0, le=30 * 24 * 3600)

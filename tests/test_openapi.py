@@ -39,6 +39,8 @@ DELETE /api/pipelines/{graph_id}/nodes/{node_id} -> -
 DELETE /api/providers/{ref} -> -
 DELETE /api/providers/{ref}/models/{model_id} -> -
 DELETE /api/secrets/{name} -> -
+DELETE /api/sessions -> -
+DELETE /api/sessions/{session_id} -> -
 DELETE /api/tasks/{ref}/comments/{comment_id} -> -
 DELETE /api/tasks/{task_id} -> -
 DELETE /api/tasks/{task_id}/executions -> DeletedCount
@@ -118,6 +120,7 @@ GET /api/runs -> RunRead[]
 GET /api/runs/{task_id}/results -> NodeResultRead[]
 GET /api/secrets -> SecretRead[]
 GET /api/secrets/{name}/uses -> SecretUse[]
+GET /api/sessions -> SessionRead[]
 GET /api/settings/personal -> PersonalSettingsRead
 GET /api/settings/retention -> RulesRead
 GET /api/settings/run-limits -> RunLimitsRead

@@ -48,10 +48,22 @@ nodes. Several of these are listed in arc42 chapter 11.
   and a nonce; the ID token must be signed with an asymmetric algorithm by the provider's published key and match
   issuer, audience and expiry. The provider's discovery document must keep its token, key and userinfo endpoints on
   the issuer's origin, so the client secret cannot be sent elsewhere. The API token keeps working for scripts and MCP.
-- The cookie holds `<issued-at>.<HMAC-SHA256>` signed with the secret key over the time and the token, never
-  the token itself; valid for 30 days; `HttpOnly`, `SameSite=Strict`, `Secure` (and named `__Host-oa_session`)
-  over HTTPS. Changing the token or the secret key ends every session. Logging out clears the cookie in that
-  browser only; there is no server-side revocation.
+- **Sessions are kept on the server** (security remediation WP-05, migration 0083). The cookie holds a random secret, never
+  the token; the database keeps only its SHA-256 with the session's kind (token or SSO), the SSO subject, user name, e-mail and
+  groups, the browser's User-Agent and its times. A session lets a browser in while it is not revoked, younger than
+  `OPENARTIFACT_SESSION_MAX_DAYS` (30) and used within `OPENARTIFACT_SESSION_IDLE_MINUTES` (7 days; 0: no idle limit). It is
+  bound to the token and the secret key: changing either ends every session. **Signing out ends the session on the server**, so
+  a copy of the cookie stops working too. An SSO session is checked against `OPENARTIFACT_OIDC_ALLOWED_*` at every request: a
+  person taken off the list is out at the next request (a lock at the provider is not seen: there is no refresh). The operator
+  lists the active sessions (`GET /api/sessions`) and ends one (`DELETE /api/sessions/{id}`) or all others
+  (`DELETE /api/sessions`). The cookie is `HttpOnly`, `SameSite=Strict`, `Secure` (and named `__Host-oa_session`) over HTTPS.
+  Every browser signs in once more after the upgrade to migration 0083.
+- **Who a request is** (`security.access`): the environment token (`admin`), a signed-in browser (`session`), a managed token
+  (`managed`) or nobody in open mode (`open`). Only `admin` and `session` manage credentials, secrets, LLM providers and the
+  instance's limits, retention and storage; a managed token gets `403` there ([Credentials](credentials.md)).
+- SSO matches `OPENARTIFACT_OIDC_ALLOWED_USERS` against the user name and the subject. With providers where people can
+  change their own user name, set `OPENARTIFACT_OIDC_USERS_BY_SUBJECT_ONLY=true` and list subjects (`sub`), or list verified
+  e-mail addresses or groups instead (SA-17).
 - **Without a token the application is open** (pages and browser API); `/api/v1` and `/mcp` still refuse
   everything. Open mode is for a local, single-user try-out on a loopback address. In open mode **Execute Command nodes are
   refused** (unless `OPENARTIFACT_CODE_NODES_WITHOUT_TOKEN=true`, a switch for local development) and

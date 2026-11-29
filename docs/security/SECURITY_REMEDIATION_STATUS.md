@@ -58,7 +58,7 @@ und ADRs sind englisch und werden in ihrer Sprache fortgeschrieben.
 | WP-02 | Zugriffsarten und Credential-Verwaltung | SA-02, N-04 | — | erledigt |
 | WP-03 | ADR-113 und Runtime-Abstraktion mit zentraler Policy | SA-01 | — | erledigt |
 | WP-04 | Sandbox-Runner: Container pro Job | SA-01, N-01, N-02, N-03 | WP-03 | erledigt; Compose-Verbund lokal nicht gestartet (siehe Risiken) |
-| WP-05 | Sessions und OIDC | SA-03, SA-17 | WP-02 | offen |
+| WP-05 | Sessions und OIDC | SA-03, SA-17 | WP-02 | erledigt |
 | WP-06 | Security-Events | SA-05 | WP-02, WP-05 | offen |
 | WP-07 | Supply Chain und CI | SA-06 | WP-04 | offen |
 | WP-08 | Recovery und weitere Härtung | SA-07, SA-15, SA-16, SA-11 | — | offen |
@@ -92,6 +92,21 @@ clean/shrink. Offen für Tokens bleiben Nutzung, Lesen und der Notstopp. Migrati
 | Jede Credential-Änderung nennt den Handelnden; die Historie enthält keinen Wert | `…::test_every_change_of_a_credential_names_who_made_it` |
 | N-04: eine geänderte Adresse verlangt den Wert neu | `…::test_a_changed_address_needs_the_value_again` |
 
+### WP-05 — Serverseitige Sessions und OIDC (erledigt)
+
+Migration 0083 (`browser_sessions`, dazu `security_events` für WP-06). Das Cookie trägt ein Zufallsgeheimnis, die DB dessen
+SHA-256; die HMAC-Cookies (`session_value`, `session_valid`) sind entfernt. Bindung an Token und Secret Key bleibt.
+
+| Kriterium | Nachweis |
+|---|---|
+| Ein kopiertes Cookie gilt nach dem Logout nicht mehr | `tests/test_security.py::test_a_copied_cookie_stops_working_after_the_sign_out` |
+| Höchstdauer und Leerlauf beenden die Session; neues Token oder neuer Schlüssel beendet alle | `…::test_a_session_ends_after_its_longest_age_and_when_it_was_idle_too_long`, `…::test_a_new_token_or_secret_key_ends_every_session` |
+| Altes Cookie-Format und fremde Werte werden abgelehnt; jede Anmeldung erzeugt eine neue Session; nur Hashes gespeichert | `…::test_a_cookie_that_is_no_session_of_this_server_is_refused`, `…::test_every_sign_in_makes_a_new_session_…` |
+| Betreiber listet und beendet Sessions; verwaltetes Token nicht | `…::test_the_operator_lists_and_ends_sessions_and_a_managed_token_may_not` |
+| Wer von der SSO-Liste genommen wird, verliert die Session beim nächsten Request; ohne SSO-Konfiguration gilt keine SSO-Session | `tests/test_sso.py::test_a_person_taken_off_the_list_loses_the_session_…`, `…::test_an_sso_session_is_refused_when_sso_is_no_longer_configured` |
+| Der Handelnde einer SSO-Session ist `session:<sub>` | `tests/test_sso.py::test_what_an_sso_session_changes_names_the_subject` |
+| SA-17: `OPENARTIFACT_OIDC_USERS_BY_SUBJECT_ONLY` lässt nur `sub` gelten | `tests/test_sso.py::test_the_user_list_may_be_matched_against_the_subject_only` |
+
 ### WP-03/04 — Runtime und Container pro Job (erledigt)
 
 Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-container-per-job.md). Abnahme gegen echte Container
@@ -120,6 +135,7 @@ Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-contain
 | 2026-11-29 | WP-01 | betroffene Testdateien (security, host_guard, config, openapi, exception_handlers, http_runner, local_tools, web, sso, mcp, lifespan) | grün bis auf den vorbestehenden `test_web`-Fehler |
 | 2026-11-29 | WP-03/04 | `OA_TEST_SANDBOX_IMAGE=openartifact:sandbox-test pytest -n 3` über 26 betroffene Dateien inkl. `tests/sandbox` | 603 bestanden (nach Anpassung zweier Default-Verträge) |
 | 2026-11-29 | WP-03/04 | `ruff check .`, `ruff format --check .`, `mypy openartifact tests/test_runtime*.py tests/sandbox` | sauber |
+| 2026-11-29 | WP-05 | `pytest -n 3` über security, sso, access, web, i18n, lifespan, app, operator_routes, openapi, comments, mcp, data_storage, sqlite_node, migrations, import_structure, navigation | 278 + 98 bestanden; 4 fehlgeschlagen = vorbestehend (`test_web` ×2, `test_data_storage`, `test_navigation_modularity`) |
 | 2026-11-29 | WP-02 | `pytest -n 3` über 22 Dateien (credentials, secrets, providers, mcp, settings, access, security, migrations, sso, exposure, sqlite, …) + `tests/test_operator_routes.py` | 504 bestanden; 1 fehlgeschlagen = vorbestehender `test_data_storage`-Fehler |
 
 ## Entscheidungen
@@ -149,4 +165,4 @@ Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-contain
 
 ## Nächste Schritte
 
-WP-05 (Sessions, OIDC).
+WP-06 (Security-Events).

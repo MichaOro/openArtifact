@@ -41,7 +41,9 @@ from openartifact.engine.results import NodeResult, failed
 #: What the node keeps of a result (the run context holds 64 KiB in all).
 RESULT_LIMIT_BYTES = 48 * 1024
 #: The floor: tables and columns that are never readable, whatever a data source or a node says.
-FLOOR_TABLE = re.compile(r"secret|credential|token|provider|setting|password", re.IGNORECASE)
+FLOOR_TABLE = re.compile(
+    r"secret|credential|token|provider|setting|password|session|security", re.IGNORECASE
+)
 FLOOR_COLUMN = re.compile(
     r"password|secret|api_?key|private_?key|token_hash|_hash$|^hash$", re.IGNORECASE
 )

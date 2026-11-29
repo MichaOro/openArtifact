@@ -48,6 +48,7 @@ from openartifact.api.routes import router as api_router
 from openartifact.api.rules import router as rules_router
 from openartifact.api.runs import router as runs_router
 from openartifact.api.secrets import router as secrets_router
+from openartifact.api.sessions import router as sessions_router
 from openartifact.api.settings import build_settings_router
 from openartifact.api.sort import build_sort_router
 from openartifact.api.states import build_states_router
@@ -77,6 +78,7 @@ from openartifact.guards.service import GuardService
 from openartifact.logging_config import configure_logging
 from openartifact.oidc import Oidc
 from openartifact.security import AccessGate, TokenProtected, require_api_token
+from openartifact.sessions import SessionService
 from openartifact.tasks.node_gateway import NodeArtifacts
 from openartifact.tasks.service import ArtifactService
 from openartifact.version import __version__
@@ -278,6 +280,10 @@ def _create_app(settings: Settings) -> FastAPI:
     )
     app.state.settings = settings
     app.state.oidc = Oidc(settings) if settings.oidc_enabled else None
+    #: Browser sessions kept on the server (WP-05); an SSO session is checked against the list of who may sign in at every use.
+    app.state.sessions = SessionService(
+        database.new_session, settings, app.state.oidc.allowed if app.state.oidc else None
+    )
     # Added innermost first: a request meets the headers, the host check, the body limit and the
     # cross-site guard before the access gate.
     app.add_middleware(AccessGate, settings=settings)
@@ -370,6 +376,7 @@ def _create_app(settings: Settings) -> FastAPI:
     )
     app.include_router(secrets_router)
     app.include_router(credentials_router)
+    app.include_router(sessions_router)
     app.include_router(v1_router)
     for router in agent_routers([Depends(require_api_token)]):
         app.include_router(router)
