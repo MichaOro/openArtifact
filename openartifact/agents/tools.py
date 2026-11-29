@@ -25,6 +25,7 @@ from typing import Any
 from openartifact.agents.mcp_client import McpToolError, open_mcp
 from openartifact.agents.tool_config import default_tool_name
 from openartifact.credentials.refs import mask_text
+from openartifact.engine.context import unresolved_references
 from openartifact.models import NodeKind
 
 TOOL_RESULT_LIMIT_BYTES = 16 * 1024
@@ -233,6 +234,12 @@ class Toolbox:
             return record("Error: the arguments are not valid JSON", True)
         if not isinstance(parsed, dict):
             return record("Error: the arguments are not a JSON object", True)
+        if left := unresolved_references(arguments, secrets=False):
+            return record(
+                f"Error: the arguments hold a reference that was not resolved ({', '.join(left[:3])}): "
+                "the call was not made. Use the real value, not the reference.",
+                True,
+            )
         if self._dry_run and tool.writes:
             return record(
                 f"Dry run: {name} was not executed, it changes something. Go on as if it had worked.",

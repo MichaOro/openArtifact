@@ -132,3 +132,4 @@ relevant, nothing replaces it). **Relations** are written on both sides.
 - ADR-001 to ADR-016 are written in the long form of the template (drivers and options), later ones partly in the
   short form. Old ADRs are not rewritten.
 - Quarantine of unused code is part of [ADR-014](014-building-blocks-and-extension-points.md) §3.6, not a separate ADR.
+| [114](114-nested-references-suggestions-and-artifact-navigation.md) | **Nested references, shared reference suggestions and one artifact navigation (card #209):** a card field that holds `${card.x}` is resolved through (depth 5, circle error, 64 KiB, never a secret), an unresolved reference is a step warning and a refused tool call; the agent prompt fields use the editor's one suggestion list; the right bar of the artifact dialog is one component set for the detail and the create dialog; pin state shown on the bar and in the header |

@@ -73,6 +73,10 @@ BUILT_IN_CARD = ("title", "body", "text", "number", "id")
 VARS_LIMIT_BYTES = 32 * 1024
 MAX_VARS = 100
 MAX_DEPTH = 3
+#: How deep a field of the artifact may point at another field that points at another (card #209): more is an error, not a long walk.
+REFERENCE_DEPTH_LIMIT = 5
+#: The most a rendered text may grow to when fields are resolved through (bytes); more is an error, nothing is cut silently.
+RENDER_LIMIT_BYTES = 64 * 1024
 TRUNCATED_MARK = "[output truncated]"
 REMOVED_OUTPUT = "[output removed: the context is limited]"
 #: Kinds of nodes that have no result of their own (no key in the context, no reference to them): the kinds whose manifest says
@@ -135,6 +139,8 @@ CANDIDATE = re.compile(r"\$\{((?:(?:node|var|card|input)\.|node:|\()[^}\r\n]{0,4
 _ANY = re.compile(
     r"\$\{(?:secret:([^}\r\n]{0,80})|((?:(?:node|var|card|input)\.|node:|\()[^}\r\n]{0,400}))\}"
 )
+_NESTED_CARD = "${card."
+_CARD_ONLY = re.compile(r"\$\{card\.([a-z][a-z0-9_]{0,31})\}")
 _FIELDS = "output, exit_code, outcome, reason, success, attempts, duration_ms, error_kind, data"
 SYNTAX_HINT = (
     "use ${(Node name).output}, ${node:ID.output}, ${node.NAME.output}, ${node.NAME.exit_code}, ${node.NAME.outcome}, ${node.NAME.reason}, "
@@ -458,6 +464,18 @@ class Reference:
     node_id: str = ""  # the id of a node named by ``${node:ID...}`` (ADR-082)
 
 
+#: What still reads like a reference after rendering: one that was not resolved (a ``${secret:...}`` that a field held, a card field
+#: that does not exist, a malformed spelling such as ``${card/repository}``). Plain ``${HOME}`` is not one.
+_LEFTOVER = re.compile(r"\$\{(?:secret:|(?:node|var|card|input)[./:]|\()[^}\r\n]{0,200}\}")
+
+
+def unresolved_references(text: str, *, secrets: bool = True) -> list[str]:
+    """The references that ``text`` still holds after rendering, in order and without repeats (card #209). With ``secrets`` false a
+    ``${secret:NAME}`` is not counted (text the model wrote for a tool stays literal on purpose, ADR-102)."""
+    found = (m[0] for m in _LEFTOVER.finditer(text))
+    return list(dict.fromkeys(r for r in found if secrets or not r.startswith("${secret:")))
+
+
 def parse(body: str) -> Reference:
     """The reference that ``body`` (the text inside ``${...}``) spells; :class:`ContextError` if malformed."""
     if match := _VAR_REFERENCE.fullmatch(body):
@@ -629,11 +647,43 @@ class RunView:
                     value = (
                         "" if ref.kind in ("card", "input") and found is None else _render(found)
                     )
+                    if ref.kind == "card" and _NESTED_CARD in value:
+                        value = self._through(value, (ref.name,))
                 except ContextError as error:
                     raise ContextError(f"{match[0]}: {error}") from error
             return quote(value, safe="") if percent_encode else value
 
         return _ANY.sub(put, text)
+
+    def _through(self, text: str, way: tuple[str, ...]) -> str:
+        """The text of a card field with the ``${card.NAME}`` it holds resolved too (card #209): through the fields as far as
+        :data:`REFERENCE_DEPTH_LIMIT`, a circle and a result beyond :data:`RENDER_LIMIT_BYTES` are errors. Only card fields are read
+        through: a ``${secret:...}`` in one stays as written (ADR-102) and so does what is not resolvable (the step warns of it)."""
+
+        def put(match: re.Match[str]) -> str:
+            name = match[1]
+            if name in way:
+                shown = " -> ".join(f"${{card.{n}}}" for n in (*way, name))
+                raise ContextError(f"circular reference: {shown}")
+            if name != "text" and name not in self.context.card:
+                return match[0]
+            if len(way) >= REFERENCE_DEPTH_LIMIT:
+                shown = " -> ".join(f"${{card.{n}}}" for n in (*way, name))
+                raise ContextError(
+                    f"fields refer to fields deeper than {REFERENCE_DEPTH_LIMIT} levels: {shown}"
+                )
+            found = resolve(Reference("card", name), self.context, self.index)
+            value = "" if found is None else _render(found)
+            if _NESTED_CARD in value:
+                value = self._through(value, (*way, name))
+            return value
+
+        done = _CARD_ONLY.sub(put, text)
+        if len(done.encode("utf-8")) > RENDER_LIMIT_BYTES:
+            raise ContextError(
+                f"the fields resolved through make a text longer than {RENDER_LIMIT_BYTES // 1024} KiB: {' -> '.join(f'${{card.{n}}}' for n in way)}"
+            )
+        return done
 
     def dumps(self) -> str:
         return self.context.dumps()
