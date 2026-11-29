@@ -6,7 +6,6 @@
 - **Relates to:** [ADR-064](064-the-card-is-a-source-of-the-run.md) (the card as a source), [ADR-102](102-secrets-only-through-credentials.md) (no secret in a text),
   [ADR-089](089-card-less-dry-run-and-action-by-itself.md), [ADR-040](040-agent-tools.md) (the tool loop)
 - **Implemented in:** `engine/context.py` (`RunView._through`, `unresolved_references`), `agents/tools.py`, `agents/runtime.py`, `agents/loop.py` (section 1); `graph/nodes/agent.yaml`, `editor/reference-completion.js`, `agents/editor-page.js` (2); `web/navigation.py`, `templates/components/nav.html`, `task-dialog.css` (3, 5); `components.css`, `header-tools.js`, `tasks/pin-model.js`, `tasks/artifact-dialog.js` (4); tests `tests/test_nested_references.py`, `tests/js/reference-completion.test.mjs`, `tests/e2e/test_dialog.py`
-  tests `tests/test_nested_references.py`
 
 Card #209 joins five defects. This ADR is one record with a section per defect.
 
@@ -28,6 +27,8 @@ passed `${card/repository}` to the GitHub tool and got a 404. A value was pasted
   (`${card/...}`, `${card.x}`, `${var.x}`, ...) is refused with that reason; the tool does not run. A `${secret:NAME}` the model wrote in an argument is
   not refused: it stays literal text on purpose (an existing rule of the HTTP tool), the step only warns when a prompt still holds one.
 - The body shown on the board (`body_resolved`, ADR-064 addendum) keeps its one level: it is a display and leaves a name it does not know as written.
+
+**Open work.** References are resolved through card fields in `RunView.render` for every text that goes through it, but the WARNING at the step and the refusal of a tool call with an unresolved reference exist only for the agent node today; the other nodes pass an unresolved `${card.x}` on as text.
 
 **Consequences.** A run whose card text held `${card.x}` for a name the card does not have now shows a warning instead of nothing; it still runs.
 A body that holds `${card.body}` and is read through `${card.text}` fails with the circle named.

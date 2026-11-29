@@ -1,10 +1,10 @@
 """Prompts and their inputs: the one place that fills ``${input.NAME}`` (pure functions, no database).
 
-An agent declares inputs; its prompts use them as ``${input.NAME}`` and may read a field of the card as ``${card.NAME}`` (ADR-064): a prompt
-never reads nodes or variables of a run, so an agent does not depend on the nodes of a pipeline. The agent node
-maps each input to a text that may hold the run context's references (``${node...}``, ``${var...}``,
-``${card...}``), one ``name = value`` per line. Secrets are no source: ``${secret:...}`` is refused in
-prompts and in mappings.
+An agent declares inputs; its prompts use them as ``${input.NAME}`` and may read a field of the card as ``${card.NAME}`` (ADR-064). A prompt
+never reads nodes, variables or secrets of a run, so an agent does not depend on the nodes of a pipeline: ``prompt_problems`` REFUSES
+``${node...}``, ``${var...}``, ``${(...)`` and ``${secret:...}`` in a prompt (``_FOREIGN``). The agent node maps each input to a text
+that may hold the run context's references (``${node...}``, ``${var...}``, ``${card...}``), one ``name = value`` per line; that is where
+anything else reaches the prompt. Secrets are no source there either: ``${secret:...}`` is refused in mappings, too.
 
 Order of a run: the mapping is resolved against the run context, the values are checked against the
 declared types, then the prompts are filled in one pass (a value that contains ``${input.x}`` stays

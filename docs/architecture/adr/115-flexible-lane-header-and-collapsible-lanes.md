@@ -38,15 +38,15 @@ The card is cut after "Sobald ausreichend Platz vorhanden ist, kön…". Derived
 - **State.** `lanes.collapsed` (migration 0084, a column with a default, added in place: no rebuild). `PUT /api/lanes/{status}` takes `collapsed` (a strict boolean, alone or with title and style),
   `GET /api/lanes` returns it; the change publishes `board.lanes` like every lane change, so other devices follow. Folding is a view: no card is written, no card event is sent.
   Other places considered: the browser's storage (per device: refused by the owner), `app_settings` rows like the sort rules (a second place for a property of one lane).
-- **Strip.** `lane--collapsed`: the header shows the turned name and the expand arrow, the cards give way to a vertical list of number icons (`.lane__strip`). The icons are the cards the lane
-  draws now, in the lane's order (pinned first, sorted lanes as sorted); a card the search or the Grouped view hides is not an icon. The grid gets one track per lane
+- **Strip.** `lane--collapsed`: the header shows the expand arrow, the turned name and the card count, the cards give way to a vertical list of number icons (`.lane__strip`). The icons are the cards the lane
+  draws now, in the lane's order (pinned first, sorted lanes as sorted); a card the search or the Grouped view hides is not an icon (but see the lines below: it still counts for them). The grid gets one track per lane
   (`lane-collapse-model.js` `trackList`): `--lane-track` (the board's own width) or `--lane-collapsed-width`. The other lanes take the room.
 - **Icon.** Catalog component `card-id-icon` (a button, `components/card-id-icon.js`, `forms.css`): it opens the card as a click on the card does (`board.onOpenRow`), the tooltip is `#12 Title`.
   `card-id-model.js` (pure) gives the lines: `idRows(1001)` is `1` over `001`, `123456` is `123` over `456`, `1234567` is `1`, `234`, `567`. The `#` stands in the first column of every line that
   has digits and the digits are right-aligned in three columns, for one line as for many: the icons read alike, and a one-line `#7` is the same picture as the last line of `#1007`.
-  A shorter number of a lane with many lines leaves its first lines empty and keeps the right edge. Every icon of a lane has the lines of the lane's highest number: the size changes only when a lane gets its first number with four digits.
+  A shorter number of a lane with many lines leaves its first lines empty and keeps the right edge. Every icon of a lane has the lines of the highest number of ALL the cards of the lane, also those a search or the Grouped view hides (`board.js` `#renderStrips` computes the layout over every card the lane holds, not only the drawn ones): a search or a grouping never changes the lines, so nothing jumps. The size changes only when a lane gets its first number with four digits.
 - **Drag and drop.** A card dropped on the strip of a collapsed lane joins the lane at its end (or where the sort rule puts it); the lane's hidden list takes part in the drag as before. Tested.
-- **Not done:** the context menu and the add button are not usable while a lane is folded (unfold it first).
+- **The count in the strip.** A folded lane always shows its card count (it is not a configurable element there: the setting only hides it in the expanded header, the strip says how many cards the lane holds, as the card asks). **Not offered:** the add button while a lane is folded (unfold it first). The lane's context menu is visible and usable in the strip (measured in the review).
 
 ## 5. The configurable header (step 2)
 
@@ -58,7 +58,7 @@ The card is cut after "Sobald ausreichend Platz vorhanden ist, kön…". Derived
 - **Settings.** A new area *Lane header* in the board's settings (the default: a select per element, *Shown* or *Hidden*) and in a lane's settings (the override: *Board default (shown|hidden)*, *Shown*, *Hidden*), changed on the spot like *Sorting*, the same
   `board.lane_header` event keeps both in step. Two columns of fields. The area is built from the shared field and select components; no new pattern.
 - **Nothing gets lost.** The configuration is the DIRECT visibility. What the header does not show directly (switched off, or folded away for lack of room) is offered by the lane's context menu: *Add artifact* and *Collapse the lane*. The count is information
-  only; the sorting is in the lane's settings; a collapsed lane always shows its expand arrow in the strip, whatever the setting, so it cannot get stuck (a hidden arrow only means the header has no way to collapse an expanded lane).
+  only; the sorting is in the lane's settings; a collapsed lane always shows its expand arrow and its count in the strip, whatever the setting, so it cannot get stuck (a hidden arrow only means the header has no way to collapse an expanded lane).
 - **One flexible list.** The header's icons are one `IconList` (`components/icon-list.js`; the brief names `status-bar-model.js`, which in this repository is `icon-list-model.js`, the model every flexible icon list uses): fixed order, only active entries drawn, no gap, anchored at the right, shared hover.
   Not done in this step: the load of the page draws every element until the configuration has arrived (a short moment for a lane that hides something).
 
@@ -75,6 +75,7 @@ The card is cut after "Sobald ausreichend Platz vorhanden ist, kön…". Derived
 
 ## 7. Not verified, not done
 
+- Known exception: in the narrowest case (`bare`: not even the fold icon fits beside the reserved title and the menu) the title may fall below four characters, because the room is then given to the menu and the CSS ellipsis cuts the title; covered by the JS model test (`fitMode` returns `bare`) only, not by a browser test.
 - Verified in the Chromium of the browser tests only: no real look at other viewport sizes, no touch, no Firefox/Safari. The fold decision was tested by setting the lane width (`--lane-track`) from 12 to 40 rem, not by resizing the window.
 - A lane whose header hides something draws every element for a moment at the load of the page (the configuration arrives with the first request).
 - The title's ellipsis is the CSS one; a literal ".." instead of the single ellipsis character was not built.

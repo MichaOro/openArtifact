@@ -1,5 +1,5 @@
 """Collapsible lanes in the browser (card #213, ADR-115): a lane folds to a narrow strip of equal card icons with the numbers, the choice
-stays in the browser, the size follows the highest number of the lane, from four digits the number has several lines, an icon opens its card,
+is stored on the server with the lane, the size follows the highest number of the lane, from four digits the number has several lines, an icon opens its card,
 and a card can be dropped onto a collapsed lane. Nothing of this changes a card."""
 
 from __future__ import annotations
