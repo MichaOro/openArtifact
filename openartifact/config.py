@@ -180,6 +180,16 @@ class Settings(BaseSettings):
     #: CPUs a job may use (a cgroup limit of its container; the sandbox only).
     code_cpu_limit: float = Field(default=1.0, gt=0, le=64)
 
+    # ── External coding agents (ADR-116) ────────────────────────────
+    #: Whether a job of an external coding agent (and the install job of its CLI) may ask for network access: the model server and
+    #: the CLI's download need it. A switch of its own, separate from ``code_network_allowed``; the runner must offer the agent
+    #: network too (``OPENARTIFACT_RUNNER_AGENT_NETWORK``). Off: the commands of ``openartifact external`` say so and do nothing.
+    external_agents_network_allowed: bool = False
+    #: The version of Claude Code that ``openartifact external install claude-code`` installs: a fixed version, never a channel.
+    external_claude_code_version: str = Field(
+        default="2.1.326", pattern=r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$"
+    )
+
     # ── Logging ─────────────────────────────────────────────────────
     #: Python log level name, case-insensitive (``DEBUG``, ``INFO``, ``WARNING``, ``ERROR``, ``CRITICAL``).
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"

@@ -20,6 +20,8 @@ class Job:
     #: The values of the job's secrets by name (the environment variables of the code); resolved by the application.
     env: Mapping[str, str] = field(default_factory=dict)
     node_id: str = ""
+    #: The key of an agent job's workspace (a card, a run; ADR-116); ``None`` for every other job.
+    workspace_key: str | None = None
 
 
 class ExecutionRuntime(Protocol):

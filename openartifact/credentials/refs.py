@@ -147,6 +147,20 @@ def forms_of(value: str) -> list[str]:
     return sorted((f for f in forms if f), key=len, reverse=True)
 
 
+#: The user names a git server is given with a token as HTTP Basic (``x-access-token`` for GitHub, ``oauth2`` for GitLab).
+GIT_USERNAMES = ("x-access-token", "oauth2", "git")
+
+
+def git_header_values(token: str) -> list[str]:
+    """What to mask for a git token: the token and ``user:token`` for each user name git may send it with.
+
+    git sends the token as ``Authorization: Basic base64(user:token)``. That is not a form of the token: unless the user name's
+    length is a multiple of three characters (with the colon), the Base64 of the pair does not contain the token's own Base64. The
+    pairs are masked in all the forms of :func:`forms_of`, so the header, with or without padding, goes with them.
+    """
+    return [token, *(f"{user}:{token}" for user in GIT_USERNAMES)]
+
+
 def mask_text(text: str, values: Iterable[str]) -> str:
     """``text`` with every form of every value replaced by ``***``."""
     forms = sorted({f for value in values for f in forms_of(value)}, key=len, reverse=True)

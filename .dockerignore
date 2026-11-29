@@ -9,6 +9,7 @@
 !alembic/
 !alembic.ini
 !scripts/docker-entrypoint.sh
+!scripts/oa-git-askpass
 
 # Caches inside the allowed folders, and secrets wherever they sit.
 **/__pycache__

@@ -9,7 +9,8 @@
 #   2. Strict type checking (mypy)
 #   3. Test execution + coverage
 #   4. Browser tests (Playwright, headless Chromium)
-#   5. Docker image build + smoke test, run as deployed (read-only, no capabilities, token)
+#   5. Docker image build (application and agent image) + smoke test, run as deployed (read-only, no capabilities, token),
+#      sandbox boundaries of jobs and of external agents' jobs (ADR-113, ADR-116)
 #
 # Beside the Python stages: a JavaScript syntax check and a Markdown link check (job "static").
 #
@@ -287,6 +288,18 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # The agent image of external coding agents (ADR-116): the same Dockerfile, the stage "agent" (git, gpgv; no application code).
+      - name: Build agent image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: ./Dockerfile
+          target: agent
+          load: true
+          tags: openartifact-agent:test
+          cache-from: type=gha,scope=agent
+          cache-to: type=gha,mode=max,scope=agent
+
       # Runs the image like deploy/docker-compose.yml: read-only root, tmpfs /tmp, no capabilities,
       # no-new-privileges, a throw-away token and key. Imports every module, waits for /health,
       # expects 401 on /api/tasks without the token and 200 with it.
@@ -313,10 +326,12 @@ jobs:
       - name: Sandbox boundary tests (ADR-113)
         env:
           OA_TEST_SANDBOX_IMAGE: openartifact:test
+          OA_TEST_AGENT_IMAGE: openartifact-agent:test
           OA_REQUIRE_SANDBOX: "1"
         run: |
           uv run --no-sync python -m pytest tests/sandbox -v --tb=short -p no:cacheprovider
 
-      # The compose file as shipped: the application and the runner service with the Docker socket, a job through the API.
-      - name: Compose smoke test (application + runner)
-        run: tools/smoke_compose.sh openartifact:test
+      # The compose file as shipped: the application and the runner service with the Docker socket, a job through the API, and the
+      # agent-image service, the tools volume and the agents network (openartifact external status).
+      - name: Compose smoke test (application + runner + external agents)
+        run: tools/smoke_compose.sh openartifact:test openartifact-agent:test

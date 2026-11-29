@@ -37,6 +37,9 @@ class OperatorLimits:
     output_bytes: int = 65536
     #: Whether a node may ask for network access (``OPENARTIFACT_CODE_NETWORK_ALLOWED``); the runner must offer a network too.
     network_allowed: bool = False
+    #: Whether an external agent's job may ask for network access (``OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED``, ADR-116); it
+    #: is a switch of its own: the one of code nodes does not open the network of agents and the other way round.
+    external_network_allowed: bool = False
 
 
 @dataclass(frozen=True)
@@ -49,11 +52,44 @@ class Profile:
     max_timeout: int = 600
     #: Whether the node has an output limit of its own (``output_limit_bytes``).
     own_output_limit: bool = False
+    #: Where the job runs (:data:`~openartifact.runtime.protocol.JobKind`). Only ``code`` takes a language and a workspace of the node.
+    job_kind: Literal["code", "agent", "install"] = "code"
+    #: The least a job of this kind gets of each limit (the operator's own may be higher; the runner's ceilings still apply): the CLI
+    #: needs more memory and a longer output than a command does.
+    floor_memory_mb: int = 0
+    floor_processes: int = 0
+    floor_file_mb: int = 0
+    floor_open_files: int = 0
+    floor_output_bytes: int = 0
 
 
 PROFILES: dict[str, Profile] = {
     "code": Profile("code", "sh", 30, own_output_limit=True),
     "code_tool": Profile("code_tool", "python", 30),
+    # an external coding agent (ADR-116): the job script is the application's own, written in Python
+    "external_agent": Profile(
+        "external_agent",
+        "python",
+        900,
+        max_timeout=3600,
+        job_kind="agent",
+        floor_memory_mb=1536,
+        floor_processes=256,
+        floor_file_mb=256,
+        floor_open_files=1024,
+        floor_output_bytes=1_048_576,
+    ),
+    # the install job: the runner runs its own installer; the binary is 400 MB, so one file may be that large
+    "external_install": Profile(
+        "external_install",
+        "python",
+        300,
+        max_timeout=900,
+        job_kind="install",
+        floor_memory_mb=512,
+        floor_file_mb=1024,
+        floor_output_bytes=65536,
+    ),
 }
 
 
@@ -67,6 +103,7 @@ class ExecutionPolicy:
     network: bool
     workspace: WorkspaceRequest | None
     secret_names: tuple[str, ...]
+    job_kind: Literal["code", "agent", "install"] = "code"
 
 
 def _integer(value: Any, default: int) -> int:
@@ -83,7 +120,13 @@ def policy_for(
     profile = PROFILES.get(kind)
     if profile is None:
         raise PolicyError(f"A {kind} node cannot run code", "invalid_input")
-    language = str(config.get("language") or profile.default_language)
+    external = profile.job_kind != "code"
+    # the job script of an external kind is the application's own: the node does not choose a language
+    language = (
+        profile.default_language
+        if external
+        else str(config.get("language") or profile.default_language)
+    )
     if language not in LANGUAGES:
         raise PolicyError(f"The language '{language[:20]}' cannot run here", "invalid_input")
     timeout = _integer(config.get("timeout_seconds"), profile.default_timeout)
@@ -91,19 +134,25 @@ def policy_for(
         raise PolicyError(
             f"The timeout must be 1 to {profile.max_timeout} seconds", "invalid_input"
         )
-    output = operator.output_bytes
+    output = max(operator.output_bytes, profile.floor_output_bytes)
     own = config.get("output_limit_bytes") if profile.own_output_limit else None
     if isinstance(own, int) and not isinstance(own, bool) and own > 0:
         output = min(own, operator.output_bytes)
     network = config.get("network") is True
-    if network and not operator.network_allowed:
+    if network and not (
+        operator.external_network_allowed if external else operator.network_allowed
+    ):
+        setting = (
+            "OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED"
+            if external
+            else "OPENARTIFACT_CODE_NETWORK_ALLOWED"
+        )
         raise PolicyError(
-            "This node asks for network access, which the instance does not allow "
-            "(OPENARTIFACT_CODE_NETWORK_ALLOWED)",
+            f"This node asks for network access, which the instance does not allow ({setting})",
             "permission_denied",
         )
     workspace = None
-    name = str(config.get("workspace") or "").strip()
+    name = "" if external else str(config.get("workspace") or "").strip()
     if name:
         if WORKSPACE_NAME.fullmatch(name) is None:
             raise PolicyError(
@@ -122,14 +171,15 @@ def policy_for(
         language=language,
         limits=JobLimits(
             timeout_seconds=timeout,
-            memory_mb=operator.memory_mb,
-            processes=operator.processes,
+            memory_mb=max(operator.memory_mb, profile.floor_memory_mb),
+            processes=max(operator.processes, profile.floor_processes),
             cpus=float(operator.cpus),
-            file_mb=operator.file_mb,
-            open_files=operator.open_files,
+            file_mb=max(operator.file_mb, profile.floor_file_mb),
+            open_files=max(operator.open_files, profile.floor_open_files),
             output_bytes=max(1, output),
         ),
         network=network,
         workspace=workspace,
         secret_names=tuple(secret_names),
+        job_kind=profile.job_kind,
     )

@@ -1,0 +1,136 @@
+"""What an adapter of an external coding-agent CLI is, and what every adapter returns (ADR-116).
+
+An adapter does two things and nothing else: from a task (a prompt, a model, options) it **builds** the job (the program, its
+order, the environment and the limits), and from the job's outcome it **parses** the result. It never starts anything itself; the
+runner does. Secrets are not part of the task: they are handed to :meth:`CliAdapter.build` and leave it only as the job's
+environment, which reaches the job over stdin (ADR-113).
+"""
+
+from __future__ import annotations
+
+import functools
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Protocol
+
+from openartifact.agents.external import job_script
+from openartifact.runtime.protocol import JobOutcome
+
+#: The names of the job's secrets in its environment: what ``job_script`` reads.
+MODEL_KEY_ENV = "AGENT_MODEL_KEY"
+GIT_TOKEN_ENV = "AGENT_GIT_TOKEN"
+#: Where the tools volume is mounted in an agent job, and the CLI a pointer of the installer leads to.
+TOOLS_ROOT = "/tools"
+REPOSITORY_DIRECTORY = "/workspace/repo"
+WORKSPACE_DIRECTORY = "/workspace"
+BRANCH_PREFIX = "openartifact/run-"
+URL_PATTERN = re.compile(r"https?://[A-Za-z0-9._-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~%/-]*)?")
+
+
+class AdapterError(ValueError):
+    """The task cannot be turned into a job; the message is safe to show."""
+
+
+@dataclass(frozen=True)
+class GitTarget:
+    """A repository to clone, and the new branch the run works on. The token is not here: it is a secret."""
+
+    url: str
+    base: str = "main"
+    branch: str = ""
+    user_name: str = "OpenArtifact"
+    user_email: str = "agent@openartifact.invalid"
+    commit_message: str = "Changes by an external coding agent"
+    push: bool = True
+    username: str = "x-access-token"
+
+
+@dataclass(frozen=True)
+class AgentTask:
+    """What to run: the prompt, the model and the options that are not secret."""
+
+    prompt: str
+    model: str | None = None
+    max_turns: int = 20
+    #: ``--bare``: no hooks, MCP servers, plugins or CLAUDE.md of the repository. The safe default: a repository's own settings run
+    #: with the model key in the environment. Off only for a repository the operator trusts (ADR-116).
+    bare: bool = True
+    #: The model server (a gateway); ``None``: the CLI's own default.
+    base_url: str | None = None
+    git: GitTarget | None = None
+    #: The hard time limit of the job in seconds (the runner has a ceiling of its own).
+    timeout_seconds: int = 900
+
+
+@dataclass(frozen=True)
+class JobSpec:
+    """The job an adapter builds: the policy settings, the program, the order (the run context) and the environment."""
+
+    config: Mapping[str, Any]
+    code: str
+    context_json: str
+    #: ``AGENT_MODEL_KEY`` and ``AGENT_GIT_TOKEN``: the values of the secrets by their names in the job.
+    env: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class GitResult:
+    """What the job did with the repository."""
+
+    branch: str
+    base: str | None = None
+    pushed: bool = False
+    commit: str | None = None
+    changed_files: tuple[str, ...] = ()
+    diffstat: str = ""
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
+class AgentResult:
+    """How an external agent's run ended: small, the same for every CLI. ``is_error`` is the CLI's own verdict (its result event),
+    not the exit status of the job; a run that printed no verdict is an error with ``error`` saying why."""
+
+    text: str = ""
+    is_error: bool = True
+    subtype: str | None = None
+    num_turns: int | None = None
+    cost_usd: float | None = None
+    usage: Mapping[str, Any] = field(default_factory=dict)
+    cli_version: str | None = None
+    model: str | None = None
+    permission_denials: tuple[str, ...] = ()
+    git: GitResult | None = None
+    exit_code: int | None = None
+    duration: float = 0.0
+    #: Why there is no verdict (the job did not run, timed out, the CLI is not installed ...); ``None`` when the CLI gave one.
+    error: str | None = None
+    error_kind: str | None = None
+    timed_out: bool = False
+
+
+class CliAdapter(Protocol):
+    """One CLI. ``name`` is the name of its directory in the tools volume and of its install order."""
+
+    name: str
+
+    def build(
+        self, task: AgentTask, *, model_key: str, git_token: str | None = None
+    ) -> JobSpec: ...
+
+    def parse(self, outcome: JobOutcome) -> AgentResult: ...
+
+
+def check_url(url: str, what: str) -> str:
+    """``url`` as it is when it is a plain address without credentials; :class:`AdapterError` otherwise."""
+    if URL_PATTERN.fullmatch(url) is None or "@" in url:
+        raise AdapterError(f"The {what} is not a plain address without credentials")
+    return url
+
+
+@functools.cache
+def job_program() -> str:
+    """The text of the job script: the program of every agent job, read from the application's own file."""
+    return Path(job_script.__file__).read_text(encoding="utf-8")
