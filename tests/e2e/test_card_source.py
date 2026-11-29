@@ -15,7 +15,7 @@ from playwright.sync_api import Page, expect
 from tests.agent_support import API_KEY, HEADERS, TOKEN, FakeLlm, fake_llm
 from tests.e2e.conftest import _serve
 from tests.e2e.helpers import add_setting, eventually, pick_node
-from tests.helpers import build_pipeline, graph_url, wait_until
+from tests.helpers import build_pipeline, graph_url, kind_of, wait_until
 
 BODY = 'First line\nSecond "line" with ${not.a.reference}'
 
@@ -391,6 +391,52 @@ def test_the_overridden_prompt_of_an_agent_node_offers_the_card_and_the_inputs_a
     area.fill("Task: ${card.epic")
     area.press("Enter")
     expect(area).to_have_value("Task: ${card.epic_url}")
+
+
+@pytest.mark.parametrize(
+    ("setting", "key"),
+    [("User prompt · Agent: ", "user_prompt"), ("System prompt", "system_prompt")],
+)
+def test_both_overridden_prompts_offer_the_card_and_the_inputs_select_a_suggestion_and_close_on_escape(
+    signed_in: Page, card_url: str, api: httpx.Client, llm: FakeLlm, setting: str, key: str
+) -> None:
+    """Card #209: in the pipeline editor the prompts an agent node overrides (not the agent's own page) offer the card fields and the inputs of the
+    trigger, never node results, variables or secrets; a suggestion is inserted; Escape closes the popover."""
+    _provider(api, llm)
+    api.put("/api/artifact-fields", json={"fields": FIELDS}).raise_for_status()
+    agent = _agent(api, [{"name": "topic", "required": True}], "${input.topic}")
+    action = api.post("/api/actions", json={"name": "Answer"}).json()
+    api.patch(
+        f"{graph_url(action)}/nodes/{kind_of(api, action, 'trigger')['id']}",
+        json={"config": {"inputs": [{"name": "topic", "type": "text", "required": False}]}},
+    ).raise_for_status()  # the trigger of the action declares an input
+    page = signed_in
+    inspector = _open_agent_node(page, card_url, action, agent)
+    add_setting(page, setting)
+    area = inspector.locator(f'.ov[data-setting="{key}"] textarea')
+    area.click()
+    menu = page.locator(".popover--suggest")
+
+    area.fill("Hello ${")
+    expect(menu).to_be_visible()
+    expect(menu).to_contain_text("Card of this run")
+    expect(menu.locator("[role=option]")).to_have_count(
+        2
+    )  # the card and the inputs: no other group
+    for foreign in ("node:", "var.", "secret."):
+        expect(menu).not_to_contain_text(foreign)
+    area.fill("Hello ${input.")
+    expect(menu).to_contain_text("input.topic")
+    for foreign in ("node:", "var.", "secret."):
+        expect(menu).not_to_contain_text(foreign)
+    page.keyboard.press("Escape")
+    expect(menu).to_be_hidden()
+
+    area.fill("Hello ${card.epic")
+    expect(menu).to_contain_text("card.epic_url")
+    area.press("Enter")
+    expect(area).to_have_value("Hello ${card.epic_url}")
+    expect(menu).to_be_hidden()
 
 
 def test_a_field_deleted_after_it_was_mapped_is_named_in_the_dialog(
