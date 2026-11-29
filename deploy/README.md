@@ -81,6 +81,41 @@ Workspaces are host directories a job sees under `/workspace`, named by the oper
 OpenArtifact on the same Docker host needs its own `OPENARTIFACT_RUNNER_SCOPE`. Rootless Docker: set
 `OPENARTIFACT_DOCKER_SOCKET`. CI runs this compose file as shipped (`tools/smoke_compose.sh`).
 
+## External coding agents (ADR-116)
+
+A coding-agent CLI (Claude Code first) runs in a job of the runner too, never on the host and never in the application's container.
+Compose brings everything it needs; the user wires nothing:
+
+| Part | What it is |
+|------|------------|
+| service `agent-image` | pulls the **agent image** (the same pinned Python base plus git, `gpgv` and CA certificates; no Node; about 317 MB, 79 MB compressed) and **ends at once** (`entrypoint: ["true"]`, `restart: "no"`): `docker compose up` shows it as `Exited (0)`, which is not a failure. The runner pulls nothing, so this service is how the image arrives |
+| volume `agent-tools` | the CLIs, installed by an install job (a fixed version, SHA256 and the release signature checked). Mounted **read-only** in agent jobs, **read-write** in the install job only. Named by `OPENARTIFACT_AGENT_TOOLS_VOLUME` (default `openartifact-agent-tools`) |
+| network `agents` | the one network agent jobs may join, with `com.docker.network.bridge.enable_icc: "false"`: two jobs cannot reach each other by address. Named by `OPENARTIFACT_AGENT_NETWORK` (default `openartifact-agents`). It needs a free address pool: on a host that already has many Docker networks the creation can fail |
+| `runner` settings | `OPENARTIFACT_RUNNER_AGENT_IMAGE`, `_TOOLS_VOLUME`, `_AGENT_NETWORK` point at those; `OPENARTIFACT_RUNNER_AGENT_TIMEOUT_MAX_SECONDS` (default 1800) is the hard time limit of an agent job |
+
+A job gets the agent network only when its request asks **and** the operator allows it with
+`OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED=true` in `deploy/.env` (a switch of its own: `OPENARTIFACT_CODE_NETWORK_ALLOWED`
+does not open it) **and** the runner offers the network. The model server and the CLI's download need it.
+
+Commands for the operator, inside the application container:
+
+```bash
+docker compose -f deploy/docker-compose.yml build                     # builds the application and the agent image
+docker compose -f deploy/docker-compose.yml up -d
+docker compose -f deploy/docker-compose.yml exec openartifact openartifact external status
+docker compose -f deploy/docker-compose.yml exec openartifact openartifact external install claude-code
+docker compose -f deploy/docker-compose.yml exec openartifact openartifact external ping claude-code --secret MODEL_KEY
+```
+
+`MODEL_KEY` is the NAME of a credential stored under Credentials (an Anthropic API key, or the key of a gateway with
+`--base-url`); it is read by name and never typed on the command line.
+
+**What this does not protect against (read before you use it):** `enable_icc: false` separates the jobs from each other, but a job on
+that network can still reach services of the **Docker host** (on the network's gateway address, also `sshd`) and the **internet**. The
+model key is in the environment of the CLI process and the agent can read it and send it away. Until a network filter or a model
+proxy exists, use external agents **only on repositories you trust**. The subscription of Claude.ai is not a supported way to sign
+in (Anthropic's terms); use an API key. See [ADR-116](../docs/architecture/adr/116-external-coding-agents-through-the-runner.md).
+
 ## Where to read on
 
 | Topic | Document |
