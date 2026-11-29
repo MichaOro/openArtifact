@@ -58,6 +58,7 @@ settings:
   help: One secret name per line, available as environment variables.
   stored_in: config
   check: secret_names
+- use: parameters
 - key: network
   label: Network access
   type: switch
@@ -89,7 +90,6 @@ settings:
   level: advanced
   help: Write is refused when the operator gave the workspace read only.
   stored_in: config
-- use: parameters
 - key: timeout_seconds
   label: Timeout (seconds)
   type: integer

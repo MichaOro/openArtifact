@@ -39,8 +39,9 @@ on:
       - "tools/**"
       - "quarantine.json"
       - ".github/**"
+  # pull requests into main and into an integration branch (the remediation's base): the checks run where the work is merged
   pull_request:
-    branches: [main]
+    branches: [main, "integration/**"]
     paths:
       - "openartifact/**"
       - "tests/**"

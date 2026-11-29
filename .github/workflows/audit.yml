@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
   # every pull request and every push to main: a vulnerability published since the last change of the lock counts too
   pull_request:
-    branches: [main]
+    branches: [main, "integration/**"]
   push:
     branches: [main]
 

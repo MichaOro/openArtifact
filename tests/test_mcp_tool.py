@@ -240,23 +240,24 @@ async def test_an_mcp_client_tool_node_with_read_tools_only_gives_the_agent_no_t
 ) -> None:
     from openartifact.agents.tools import ToolContext, open_toolbox
 
-    frozen = {
+    config: dict[str, Any] = {
+        **_config(endpoint),
+        "read_only": True,
+        "allow_private": True,
+        "secret": "MCP_TOKEN",
+    }
+    frozen: dict[str, Any] = {
         "kind": "mcp_tool",
         "name": "Issues",
         "tool_name": "issues",
         "node_id": "n1",
-        "config": {
-            **_config(endpoint),
-            "read_only": True,
-            "allow_private": True,
-            "secret": "MCP_TOKEN",
-        },
+        "config": config,
     }
     async with open_toolbox([frozen], ToolContext({"MCP_TOKEN": TOKEN}, True)) as box:
         offered = [schema["function"]["name"] for schema in box.schemas()]
     assert offered == ["get_issue", "list_issues"]
     async with open_toolbox(
-        [{**frozen, "config": {**frozen["config"], "read_only": False}}],
+        [{**frozen, "config": {**config, "read_only": False}}],
         ToolContext({"MCP_TOKEN": TOKEN}, True),
     ) as box:
         assert len(box.schemas()) == 4  # off: as before, every tool

@@ -619,6 +619,21 @@
     "inherits": null
    },
    {
+    "key": "sets_variables",
+    "label": "Sets variables",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 2000,
+    "placeholder": "ticket_priority",
+    "help": "Optional: the variables this code sets, one per line, as in \"vars\". They feed the suggestions; a difference is noted in the step and does not fail the node.",
+    "section": "definition",
+    "level": "advanced",
+    "inherits": null
+   },
+   {
     "key": "network",
     "label": "Network access",
     "type": "switch",
@@ -663,21 +678,6 @@
      "write": "Read and write"
     },
     "help": "Write is refused when the operator gave the workspace read only.",
-    "section": "definition",
-    "level": "advanced",
-    "inherits": null
-   },
-   {
-    "key": "sets_variables",
-    "label": "Sets variables",
-    "type": "lines",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 2000,
-    "placeholder": "ticket_priority",
-    "help": "Optional: the variables this code sets, one per line, as in \"vars\". They feed the suggestions; a difference is noted in the step and does not fail the node.",
     "section": "definition",
     "level": "advanced",
     "inherits": null
@@ -4440,6 +4440,21 @@
     "inherits": null
    },
    {
+    "key": "parameters",
+    "label": "Parameters",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 5000,
+    "placeholder": "city: The city to look up",
+    "help": "One 'name: description' per line; the model fills them. Names: lowercase letters, digits and _.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
     "key": "network",
     "label": "Network access",
     "type": "switch",
@@ -4486,21 +4501,6 @@
     "help": "Write is refused when the operator gave the workspace read only.",
     "section": "definition",
     "level": "advanced",
-    "inherits": null
-   },
-   {
-    "key": "parameters",
-    "label": "Parameters",
-    "type": "lines",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 5000,
-    "placeholder": "city: The city to look up",
-    "help": "One 'name: description' per line; the model fills them. Names: lowercase letters, digits and _.",
-    "section": "definition",
-    "level": "core",
     "inherits": null
    },
    {
