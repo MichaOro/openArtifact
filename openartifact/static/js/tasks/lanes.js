@@ -62,9 +62,19 @@ export class LaneControls {
     const { status } = button.closest("[data-lane]").dataset;
     const title = this.board.laneTitle(status);
     const disabledReason = deleteBlockedReason(this.board.laneCount(status), this.board.statuses.length);
+    const lane = this.board.lanes.get(status);
+    // what the header does not show directly (switched off, or too narrow) is still reachable from here: nothing gets lost
+    const missing = [];
+    if (!this.board.headerShows(status, "add")) {
+      missing.push({ label: t("lane.add_artifact"), icon: "plus", onSelect: () => lane.section.querySelector("[data-create-task]").click() });
+    }
+    if (!this.board.headerShows(status, "collapse")) {
+      missing.push({ label: t("lane.collapse"), icon: "chevrons-left", onSelect: () => this.board.toggleCollapse(status) });
+    }
     this.menu.toggle(
       button,
       [
+        ...missing,
         { label: t("graph_list.rename"), icon: "pencil", onSelect: () => this.board.editLaneName(status) },
         { label: t("common.settings"), icon: "settings", onSelect: () => this.#openSettings(status) },
         { label: t("common.delete"), icon: "trash", danger: true, disabledReason, onSelect: () => this.#confirmDelete(status, title) },

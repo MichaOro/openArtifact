@@ -25,6 +25,7 @@ from openartifact.api.deps import FieldsDep, IdempotencyKey, ServiceDep, api_key
 from openartifact.api.executions import LIST_DESCRIPTION
 from openartifact.api.guards import build_guards_router, build_heartbeat_router
 from openartifact.api.labels import build_labels_router
+from openartifact.api.lane_header import build_lane_header_router
 from openartifact.api.lanes import (
     CREATE_DESCRIPTION,
     DELETE_DESCRIPTION,
@@ -87,6 +88,7 @@ router.include_router(build_heartbeat_router("", ["integration API"]))
 router.include_router(build_observe_router("", ["integration API"], "api"))
 router.include_router(build_states_router("/states", ["integration API"]))
 router.include_router(build_sort_router("/sort", ["integration API"]))
+router.include_router(build_lane_header_router("/lane-header", ["integration API"]))
 router.include_router(build_labels_router("/labels", ["integration API"]))
 
 

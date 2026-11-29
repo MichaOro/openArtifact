@@ -76,6 +76,7 @@ GET /api/agents/{ref}/versions -> VersionRead[]
 GET /api/agents/{ref}/versions/{number} -> VersionRead
 GET /api/artifact-fields -> ArtifactFieldsRead
 GET /api/board/labels -> LabelsRead
+GET /api/board/lane-header -> LaneHeaderRead
 GET /api/board/rules -> RulesAnswer
 GET /api/board/rules/deletions -> DeletionRead[]
 GET /api/board/sort -> SortRead
@@ -166,6 +167,7 @@ GET /api/v1/guards/{guard_id} -> GuardDefinitionRead
 GET /api/v1/guards/{guard_id}/versions -> GuardVersionRead[]
 GET /api/v1/guards/{guard_id}/versions/{number} -> GuardVersionDetail
 GET /api/v1/labels -> LabelsRead
+GET /api/v1/lane-header -> LaneHeaderRead
 GET /api/v1/lanes -> LaneRead[]
 GET /api/v1/pipelines -> PipelineChainRead[]
 GET /api/v1/pipelines/{ref}/neighbours -> GraphNeighbours
@@ -306,6 +308,7 @@ POST /api/v1/states/order -> StatesRead
 PUT /api/agents/{ref}/draft -> AgentDetail
 PUT /api/artifact-fields -> ArtifactFieldsRead
 PUT /api/board/labels/{label} -> LabelsRead
+PUT /api/board/lane-header -> LaneHeaderRead
 PUT /api/board/rules -> RulesAnswer
 PUT /api/board/sort -> SortRead
 PUT /api/board/states/title -> StatesRead
@@ -325,6 +328,7 @@ PUT /api/v1/agents/{ref}/draft -> AgentDetail
 PUT /api/v1/artifact-fields -> ArtifactFieldsRead
 PUT /api/v1/guard-attachments/{attachment_id}/enabled -> AttachmentRead
 PUT /api/v1/labels/{label} -> LabelsRead
+PUT /api/v1/lane-header -> LaneHeaderRead
 PUT /api/v1/lanes/{status} -> LaneRead[]
 PUT /api/v1/pipelines/{ref}/observe -> ObserveRead
 PUT /api/v1/secrets/{name} -> SecretRead

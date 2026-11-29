@@ -513,6 +513,59 @@ class SortRead(BaseModel):
     lanes: list[LaneSortRead]
 
 
+class LaneHeaderShow(BaseModel):
+    """What a lane header shows (ADR-115): ``count`` (the number of cards), ``sort`` (the mark of a sorted lane), ``add`` (the plus) and ``collapse``
+    (the arrow that folds the lane). Every element is shown unless it was switched off. The lane's context menu is not configurable: it is always there."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    count: StrictBool = True
+    sort: StrictBool = True
+    add: StrictBool = True
+    collapse: StrictBool = True
+
+
+class LaneHeaderOverride(BaseModel):
+    """A lane's own choices: an element that is ``None`` is not decided by the lane, it follows the board's default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    count: StrictBool | None = None
+    sort: StrictBool | None = None
+    add: StrictBool | None = None
+    collapse: StrictBool | None = None
+
+
+class LaneHeaderLaneRead(LaneHeaderOverride):
+    """The choices of one lane (its id, its title) and what its header shows after the board's default and these choices."""
+
+    id: str
+    name: str
+    shown: LaneHeaderShow
+
+
+class LaneHeaderRead(BaseModel):
+    """The board's default and the choices of every lane, in the order of the lanes (ADR-115)."""
+
+    default: LaneHeaderShow
+    lanes: list[LaneHeaderLaneRead]
+
+
+class LaneHeaderLaneWrite(LaneHeaderOverride):
+    """A lane's choices in a request: the lane by its id, its title or its key."""
+
+    lane: str
+
+
+class LaneHeaderWrite(BaseModel):
+    """The whole set to store: the default and the lanes that decide something themselves; a lane that is not listed follows the default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    default: LaneHeaderShow = Field(default_factory=LaneHeaderShow)
+    lanes: list[LaneHeaderLaneWrite] = Field(default_factory=list)
+
+
 class LaneSortWrite(SortRule):
     """A lane's rule in a request: the lane by its id, its title or its key."""
 

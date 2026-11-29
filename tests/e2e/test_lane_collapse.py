@@ -53,8 +53,7 @@ def _snapshot(board: Board) -> list[tuple[Any, ...]]:
 
 
 def test_a_lane_folds_to_equal_icons_with_the_numbers_and_unfolds_again(board: Board) -> None:
-    for title in ("One", "Two", "Three"):
-        board.create(title, "backlog")
+    numbers = [board.create(title, "backlog")["number"] for title in ("One", "Two", "Three")]
     board.create("Elsewhere", "in_progress")
     board.open()
     wide = board.lane("in_progress").bounding_box()
@@ -64,7 +63,9 @@ def test_a_lane_folds_to_equal_icons_with_the_numbers_and_unfolds_again(board: B
     lane = _collapse(board, "backlog")
     expect(lane.locator(".lane__cards")).to_be_hidden()
     expect(lane.locator(ICONS)).to_have_count(3)
-    assert _texts(lane.locator(ICONS)) == ["#3", "#2", "#1"], "the order of the lane, newest on top"
+    assert _texts(lane.locator(ICONS)) == [f"#{n}" for n in reversed(numbers)], (
+        "the order of the lane, newest on top"
+    )
     assert len(set(_widths(lane))) == 1 and len(set(_heights(lane))) == 1, (
         "all icons of a lane are equally big"
     )

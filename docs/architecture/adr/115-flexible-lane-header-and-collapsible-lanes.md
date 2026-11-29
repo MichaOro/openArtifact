@@ -5,7 +5,7 @@
 **Supersedes:** —
 **Superseded by:** —
 **Amends:** [ADR-107](107-sort-rules-of-the-lanes.md) (the mark of a sorted lane becomes one configurable header element), [ADR-092](092-reorder-the-lanes.md) (the header's icons are one flexible list)
-**Implemented in:** step 1 (collapse): `alembic/versions/0084_lane_collapsed.py`, `models/board.py` (`Lane.collapsed`), `tasks/lanes.py`, `tasks/schemas.py`, `static/js/components/card-id-model.js`, `card-id-icon.js`, `static/js/tasks/lane-collapse-model.js`, `board.js`, `templates/components/lane.html`
+**Implemented in:** step 2 (header): `tasks/lane_header.py`, `api/lane_header.py`, `tasks/schemas.py`, `tasks/service.py`, `static/js/tasks/lane-header-model.js`, `lane-header.js`, `header-pane.js`, `lane-header-api.js`, `card-rules-dialog.js`; step 1 (collapse): `alembic/versions/0084_lane_collapsed.py`, `models/board.py` (`Lane.collapsed`), `tasks/lanes.py`, `tasks/schemas.py`, `static/js/components/card-id-model.js`, `card-id-icon.js`, `static/js/tasks/lane-collapse-model.js`, `board.js`, `templates/components/lane.html`
 **Affected chapters:** guides [UI catalog](../../guides/ui-catalog.md), [API reference](../../guides/api-reference.md)
 
 ## 1. Context
@@ -47,3 +47,17 @@ The card is cut after "Sobald ausreichend Platz vorhanden ist, kön…". Derived
   A shorter number of a lane with many lines leaves its first lines empty and keeps the right edge. Every icon of a lane has the lines of the lane's highest number: the size changes only when a lane gets its first number with four digits.
 - **Drag and drop.** A card dropped on the strip of a collapsed lane joins the lane at its end (or where the sort rule puts it); the lane's hidden list takes part in the drag as before. Tested.
 - **Not done:** the context menu and the add button are not usable while a lane is folded (unfold it first).
+
+## 5. The configurable header (step 2)
+
+- **Elements.** The card count, the sort mark (shown for a sorted lane), *Add* and the collapse arrow. The lane's context menu is not configurable and always there. Today's header had the count, the sort mark, *Add* and the menu (the grip belongs
+  to the reorganize mode); no other icon has been added since. The context menu is the icon that opens the lane's menu (Rename, Settings, Delete): the owner calls it the settings icon.
+- **Default and override, like the sort rules (ADR-107).** One JSON row in `app_settings` (`board.lane_header`, no migration): `default` (all four elements, shown unless switched off) and, keyed by the lane's uuid, the choices a lane made
+  itself; a lane that decides nothing follows the default, so a change of the default reaches every lane without a choice of its own for that element. `GET`/`PUT /api/board/lane-header` and `/api/v1/lane-header`, the event `board.lane_header`,
+  422 for an unknown lane, a lane named twice, a value that is not a boolean and an element that does not exist (the menu). Everything is shown until the owner switches something off.
+- **Settings.** A new area *Lane header* in the board's settings (the default: a select per element, *Shown* or *Hidden*) and in a lane's settings (the override: *Board default (shown|hidden)*, *Shown*, *Hidden*), changed on the spot like *Sorting*, the same
+  `board.lane_header` event keeps both in step. Two columns of fields. The area is built from the shared field and select components; no new pattern.
+- **Nothing gets lost.** The configuration is the DIRECT visibility. What the header does not show directly (switched off, or folded away for lack of room) is offered by the lane's context menu: *Add artifact* and *Collapse the lane*. The count is information
+  only; the sorting is in the lane's settings; a collapsed lane always shows its expand arrow in the strip, whatever the setting, so it cannot get stuck (a hidden arrow only means the header has no way to collapse an expanded lane).
+- **One flexible list.** The header's icons are one `IconList` (`components/icon-list.js`; the brief names `status-bar-model.js`, which in this repository is `icon-list-model.js`, the model every flexible icon list uses): fixed order, only active entries drawn, no gap, anchored at the right, shared hover.
+  Not done in this step: the load of the page draws every element until the configuration has arrived (a short moment for a lane that hides something).

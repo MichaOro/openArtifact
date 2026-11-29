@@ -337,7 +337,8 @@
 .lane--collapsed { align-items: center; padding-inline: var(--space-2); }
 .lane--collapsed .lane__collapse .icon { transform: rotate(180deg); }
 .lane--collapsed .lane__header { flex-direction: column; padding: 0; gap: var(--space-2); }
-.lane--collapsed .lane__header > :not(.lane__title):not(.lane__collapse) { display: none; }
+.lane__tools { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+.lane--collapsed .lane__tools { flex-direction: column; }
 .lane--collapsed .lane__title { flex: 0 1 auto; writing-mode: vertical-rl; max-height: 9rem; }
 .lane--collapsed .lane__cards,
 .lane--collapsed .empty-state,
@@ -1336,7 +1337,10 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .uncontrolled__facts { min-width: 0; max-width: 15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Sorting of the lanes (ADR-107): the area in the board's settings and the mark in the lane header. */
-.lane__sort[hidden] { display: none; }
+.lane__sort[hidden], .lane__tools [hidden] { display: none; }
+/* The "Lane header" area of the settings: a field per element, two columns where there is room (ADR-115) */
+.lh-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin-top: var(--space-3); }
+@media (max-width: 40rem) { .lh-grid { grid-template-columns: 1fr; } }
 .so-layout { display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr); gap: var(--space-4); margin-top: var(--space-3); }
 [data-lane-sorting] { display: flex; flex-direction: column; gap: var(--space-3); } /* the sorting of one lane: the same editor, under its intro (lane-sort.js) */
 .so-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }

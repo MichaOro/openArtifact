@@ -10,6 +10,7 @@
         <button type="button" class="task-tab" role="tab" id="cr-tab-states" data-tab="states" aria-controls="cr-panel-states" aria-selected="false" data-cr-tab-states>{{ t('nav.state.label') }}</button>
         <button type="button" class="task-tab" role="tab" id="cr-tab-labels" data-tab="labels" aria-controls="cr-panel-labels" aria-selected="false" data-cr-tab-labels>{{ t('nav.labels.label') }}</button>
         <button type="button" class="task-tab" role="tab" id="cr-tab-sorting" data-tab="sorting" aria-controls="cr-panel-sorting" aria-selected="false" data-cr-tab-sorting>{{ t('cards_rules.area_sorting') }}</button>
+        <button type="button" class="task-tab" role="tab" id="cr-tab-header" data-tab="header" aria-controls="cr-panel-header" aria-selected="false">{{ t('lane_header.area') }}</button>
     </div>
     <div class="modal__body" role="tabpanel" id="cr-panel-rules" aria-labelledby="cr-tab-rules">
         <div class="rl-view" data-view="list">
@@ -43,6 +44,7 @@
         <div data-sorting></div>
         <div data-lane-sorting hidden></div>
     </div>
+    <div class="modal__body" role="tabpanel" id="cr-panel-header" aria-labelledby="cr-tab-header" data-lane-header hidden></div>
     <footer class="modal__footer">
         <button type="button" class="button button--ghost" data-cancel>{{ t('common.cancel') }}</button>
         <button type="submit" class="button button--primary" data-submit>

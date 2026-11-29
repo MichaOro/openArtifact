@@ -21,6 +21,8 @@ import { IconList } from "../components/icon-list.js";
 import { layoutOf } from "../components/card-id-model.js";
 import { syncCardIcons } from "../components/card-id-icon.js";
 import { collapsedOf, trackList } from "./lane-collapse-model.js";
+import { LaneHeader } from "./lane-header.js";
+import { resolve } from "./lane-header-model.js";
 import { landingPosition, positionBetween as pinBetween } from "./pin-model.js";
 import { closeCheck, placesText, progressMode, progressOf, shownIn } from "./progress-model.js";
 import { setProgress } from "../components/progress.js";
@@ -63,6 +65,8 @@ export class Board {
     this.labels = null;
     /** The lanes folded to a strip of number icons (card #213, ADR-115), by key: the state is the lane's own on the server (every device shows the same). */
     this.collapsed = new Set();
+    /** What the lane headers show (ADR-115): `{default, lanes}` from `GET /api/board/lane-header`, or null until it is known (every element is shown then). */
+    this.headerConfig = null;
     /** The sort rules (ADR-107): `{default, lanes}` from `GET /api/board/sort`, or null until they are known (the lanes keep the positions). */
     this.sort = null;
     /** The comparison of a sorted lane by its status, made once per change of the rules, the lanes' names or the definitions. */
@@ -117,6 +121,23 @@ export class Board {
     this.#applyCollapse();
   }
 
+  /** What the lane headers show (ADR-115): the board's default and the choices of every lane, as the server answers. A lane shows what it chose itself
+   * and, for the rest, the default; every element is shown while nothing is known or switched off. */
+  setHeaderConfig(config) {
+    this.headerConfig = config;
+    for (const lane of this.lanes.values()) lane.header.update({ shown: this.#shownFor(lane) });
+  }
+
+  #shownFor(lane) {
+    const own = this.headerConfig?.lanes.find((item) => item.id === lane.id) ?? null;
+    return resolve(own ?? {}, this.headerConfig?.default ?? {});
+  }
+
+  /** Whether an element of a lane's header (`count`, `sort`, `add`, `collapse`) is directly in the header now. */
+  headerShows(status, key) {
+    return this.lanes.get(status)?.header.isDirect(key) ?? false;
+  }
+
   /** Whether a lane is folded to its strip. */
   isCollapsed(status) {
     return this.collapsed.has(status);
@@ -147,6 +168,7 @@ export class Board {
       const folded = this.collapsed.has(status);
       lane.section.classList.toggle("lane--collapsed", folded);
       lane.strip.hidden = !folded;
+      lane.header.update({ collapsed: folded });
       lane.name.element.inert = folded; // the name is only read in a strip: no renaming by a click that was meant for the strip
       const button = lane.section.querySelector("[data-lane-collapse]");
       button.setAttribute("aria-expanded", String(!folded));
@@ -236,8 +258,8 @@ export class Board {
     for (const [status, lane] of this.lanes) {
       const rule = this.#sortFor(status);
       const mark = lane.section.querySelector("[data-lane-sort]");
+      lane.header.update({ sorted: rule !== null });
       if (mark) {
-        mark.hidden = rule === null;
         mark.title = rule ? t("sort.sorted_by", { rule: rule.summary }) : "";
         mark.setAttribute("aria-label", rule ? t("sort.sorted_by", { rule: rule.summary }) : "");
       }
@@ -438,6 +460,7 @@ export class Board {
     }
     for (const [status, lane] of this.lanes) if (!shown.has(status)) lane.section.remove();
     this.lanes = shown;
+    for (const lane of shown.values()) lane.header.update({ shown: this.#shownFor(lane) }); // the id is known now
     this.collapsed = collapsedOf(lanes);
     this.#arrangeLanes();
     this.#applyCollapse();
@@ -473,6 +496,8 @@ export class Board {
       list: section.querySelector(".lane__cards"),
       count: section.querySelector(".lane__count"),
       strip: section.querySelector("[data-lane-strip]"),
+      header: new LaneHeader(section),
+      id: null, // the lane's uuid, from the server's lanes (the settings of the header name a lane by it)
       title: nameEl.textContent.trim(),
       hue: section.dataset.laneHue,
       style: section.classList.contains("lane--finished") ? "finished" : "normal",
@@ -487,9 +512,9 @@ export class Board {
     return lane;
   }
 
-  #applyLane(lane, { status, key, title, hue, style, meaning = null }) {
+  #applyLane(lane, { id = null, status, key, title, hue, style, meaning = null }) {
     const { section } = lane;
-    Object.assign(lane, { title, hue: String(hue), style, meaning });
+    Object.assign(lane, { id, title, hue: String(hue), style, meaning });
     section.classList.toggle("lane--finished", style === "finished");
     Object.assign(section.dataset, { lane: key, status, laneHue: String(hue) });
     section.setAttribute("aria-labelledby", `lane-${key}-title`);
