@@ -598,7 +598,7 @@
     "default": "",
     "stored_in": "config",
     "max_length": 20000,
-    "help": "Not a sandbox: it runs as the application's user, and the text is stored as it is (no secrets here, no ${...}). The run context is context.json; a last line {\"ok\": true, \"vars\": {\"name\": \"value\"}} sets variables.",
+    "help": "Runs in a container of its own, without the application's data or network; stored as it is (no secrets, no ${...}). context.json is the run; a last line {\"ok\": true, \"vars\": {...}} sets variables.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -614,6 +614,55 @@
     "max_length": 2000,
     "placeholder": "API_KEY",
     "help": "One secret name per line; each is an environment variable of that name, like $API_KEY. A missing secret fails the node.",
+    "section": "definition",
+    "level": "advanced",
+    "inherits": null
+   },
+   {
+    "key": "network",
+    "label": "Network access",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "help": "Off: the code has no network interface at all. On: it joins the network the operator gives jobs; the instance must allow it (OPENARTIFACT_CODE_NETWORK_ALLOWED), else the node fails.",
+    "section": "definition",
+    "level": "advanced",
+    "inherits": null
+   },
+   {
+    "key": "workspace",
+    "label": "Workspace",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 32,
+    "placeholder": "repo",
+    "help": "Optional: the name of a directory the operator gave the runner (OPENARTIFACT_RUNNER_WORKSPACES); it is /workspace in the job. A name, never a path.",
+    "section": "definition",
+    "level": "advanced",
+    "inherits": null
+   },
+   {
+    "key": "workspace_access",
+    "label": "Workspace access",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "read",
+    "stored_in": "config",
+    "options": [
+     "read",
+     "write"
+    ],
+    "option_labels": {
+     "read": "Read only",
+     "write": "Read and write"
+    },
+    "help": "Write is refused when the operator gave the workspace read only.",
     "section": "definition",
     "level": "advanced",
     "inherits": null
@@ -4357,7 +4406,7 @@
     "default": "",
     "stored_in": "config",
     "max_length": 20000,
-    "help": "The model's arguments are 'input' in context.json; what the code prints is the answer. Not a sandbox: it runs as the application's user.",
+    "help": "The model's arguments are 'input' in context.json; what the code prints is the answer. It runs in a container of its own, like an Execute Command node (ADR-113).",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -4375,6 +4424,55 @@
     "help": "One secret name per line, available as environment variables.",
     "section": "definition",
     "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "network",
+    "label": "Network access",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "help": "Off: the code has no network interface at all. On: it joins the network the operator gives jobs; the instance must allow it (OPENARTIFACT_CODE_NETWORK_ALLOWED), else the node fails.",
+    "section": "definition",
+    "level": "advanced",
+    "inherits": null
+   },
+   {
+    "key": "workspace",
+    "label": "Workspace",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 32,
+    "placeholder": "repo",
+    "help": "Optional: the name of a directory the operator gave the runner (OPENARTIFACT_RUNNER_WORKSPACES); it is /workspace in the job. A name, never a path.",
+    "section": "definition",
+    "level": "advanced",
+    "inherits": null
+   },
+   {
+    "key": "workspace_access",
+    "label": "Workspace access",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "read",
+    "stored_in": "config",
+    "options": [
+     "read",
+     "write"
+    ],
+    "option_labels": {
+     "read": "Read only",
+     "write": "Read and write"
+    },
+    "help": "Write is refused when the operator gave the workspace read only.",
+    "section": "definition",
+    "level": "advanced",
     "inherits": null
    },
    {

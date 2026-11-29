@@ -214,14 +214,33 @@ _NODE = {"config": {"language": "sh", "code": "echo ran", "timeout_seconds": 5}}
 async def test_code_nodes_in_open_mode_need_the_opt_in(
     changes: dict[str, object], runs: bool
 ) -> None:
-    limits = Limits.from_settings(
-        bare_settings(code_nodes_enabled=True, **changes)
-    )  # off by default (ADR-075)
+    limits = Limits.from_settings(  # off by default (ADR-075); run as a child here, the gate is what is tested
+        bare_settings(code_nodes_enabled=True, code_runtime="unsandboxed", **changes)
+    )
     result = await _code(_NODE, limits)
     if runs:
         assert (result.outcome, result.output.strip()) == ("pass", "ran")
     else:
         assert (result.outcome, result.reason, result.output) == ("fail", _OPEN, "")
+
+
+async def test_the_default_runtime_is_the_sandbox_and_without_a_runner_nothing_runs(
+    tmp_path: Path,
+) -> None:
+    """ADR-113, fail closed: no runner at the socket means a failed node, never the code as a child of the application."""
+    marker = tmp_path / "ran"
+    settings = bare_settings(
+        code_nodes_enabled=True, api_token="t" * 40, code_runner_socket=tmp_path / "no-runner.sock"
+    )
+    assert settings.code_runtime == "sandbox"
+    limits = Limits.from_settings(settings)
+    node = {"config": {"language": "sh", "code": f"touch {marker}", "timeout_seconds": 5}}
+    result = await _code(node, limits)
+    assert (result.outcome, result.error_kind) == ("fail", "unavailable")
+    assert result.reason is not None and result.reason.startswith(
+        "The sandbox runner is not reachable"
+    )
+    assert not marker.exists()
 
 
 def test_building_the_limits_does_not_log(caplog: pytest.LogCaptureFixture) -> None:

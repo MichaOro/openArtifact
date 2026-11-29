@@ -51,6 +51,8 @@ from typing import Any
 from openartifact.engine import code_registry
 from openartifact.engine.context import ContextError, check_vars
 from openartifact.engine.results import NodeResult, failed
+from openartifact.runtime.base import ExecutionRuntime, Job
+from openartifact.runtime.protocol import JobOutcome, StreamOutput, refusal
 from openartifact.security import protect_process_memory
 
 try:
@@ -66,7 +68,7 @@ EXIT_POLL_SECONDS = 0.02
 #: How long to wait for the pipes to close after the process ended (a background child may hold them).
 DRAIN_SECONDS = 1.0
 #: The tail of stdout always kept, so the last line (the result protocol) survives truncation.
-TAIL_BYTES = 8192
+TAIL_BYTES = 8192  # the same as runtime.protocol.TAIL_BYTES
 MAX_DATA_JSON_CHARS = 16384
 TRUNCATED_MARK = "[output truncated]"
 #: CPU time a process may use beyond the wall-clock timeout before the kernel ends it.
@@ -188,9 +190,9 @@ def _kill_group(pid: int, sig: int) -> None:
         os.killpg(pid, sig)
 
 
-def _protocol(tail: bytes) -> dict[str, Any] | None:
+def _protocol(tail: str) -> dict[str, Any] | None:
     """The result protocol: the last non-empty line of stdout is a JSON object with a boolean ``ok``."""
-    lines = [line for line in tail.decode("utf-8", errors="replace").splitlines() if line.strip()]
+    lines = [line for line in tail.splitlines() if line.strip()]
     if not lines:
         return None
     try:
@@ -202,18 +204,23 @@ def _protocol(tail: bytes) -> dict[str, Any] | None:
     return None
 
 
-def _combine(stdout: _Stream, stderr: _Stream) -> str:
-    out = stdout.text()
-    err = stderr.text()
+def _text(stream: StreamOutput) -> str:
+    return f"{stream.head}\n{TRUNCATED_MARK}" if stream.cut else stream.head
+
+
+def _combine(stdout: StreamOutput, stderr: StreamOutput) -> str:
+    out = _text(stdout)
+    err = _text(stderr)
     if not err:
         return out
     return f"{out}{'' if out.endswith(chr(10)) or not out else chr(10)}[stderr]\n{err}"
 
 
-def _noted(result: NodeResult) -> NodeResult:
-    """Say in the reason that no limits could be applied (only where the platform has none)."""
-    if resource is None:
-        result.reason = f"{result.reason}. {NO_LIMITS_NOTE}" if result.reason else NO_LIMITS_NOTE
+def _noted(result: NodeResult, note: str | None) -> NodeResult:
+    """Say in the reason what the runtime noted (only the local one does: no limits could be applied on this platform)."""
+    if note:
+        result.reason = f"{result.reason}. {note}" if result.reason else note
+        result.__post_init__()
     return result
 
 
@@ -254,19 +261,135 @@ async def run_code(
     node_id: str = "",
     context_json: str | None = None,
 ) -> NodeResult:
-    """Run ``code`` (``sh`` or ``python``) and return how it ended.
+    """Run ``code`` (``sh`` or ``python``) as a child of this process and return how it ended: the local runtime, no isolation.
 
     Passes on exit code 0 (unless the result protocol says ``ok: false``). Fails on any other exit
     code, on a timeout ("Timeout after N s"), on a resource limit that stops it and when the code is
     empty. ``context_json`` becomes the read-only file ``context.json`` in the working directory
     (a temporary file: it is removed with the directory). ``env`` (the secrets the node asked for) is
-    added to the environment. The child and everything it started are killed on a timeout and when
-    this task is cancelled.
+    added to the environment. The child and everything in its process group are killed on a timeout and when
+    this task is cancelled; a process that leaves the group is not (ADR-113: only the sandbox ends it).
     """
+    limits = limits or CodeLimits()
     if not code.strip():
         return failed("The code is empty", kind="invalid_input")
+    outcome = await _run_process(
+        language,
+        code,
+        timeout_seconds,
+        output_limit_bytes,
+        env=env or {},
+        limits=limits,
+        node_id=node_id,
+        context_json=context_json,
+    )
+    return interpret(outcome, timeout_seconds, limits.memory_mb, limits.file_mb)
+
+
+def interpret(
+    outcome: JobOutcome, timeout_seconds: int, memory_mb: int, file_mb: int
+) -> NodeResult:
+    """The node result of a job's outcome, the same for every runtime (ADR-113): exit code, result protocol, error kinds."""
+    if outcome.error is not None:
+        return failed(outcome.error, kind=outcome.error_kind or "unknown")
+    output = _combine(outcome.stdout, outcome.stderr)
+    limits = CodeLimits(memory_mb=memory_mb, file_mb=file_mb)
+    if outcome.timed_out:
+        return _noted(
+            NodeResult(
+                "fail",
+                exit_code=outcome.exit_code,
+                output=output,
+                reason=f"Timeout after {timeout_seconds} s",
+                error_kind="timeout",
+                duration=outcome.duration,
+            ),
+            outcome.note,
+        )
+    code_returned = -outcome.signal if outcome.signal else outcome.exit_code
+    if code_returned is None:
+        return failed("The code did not report how it ended", kind="unknown")
+    report = _protocol(outcome.stdout.tail)
+    reason = report.get("reason") if report else None
+    data = report.get("data") if report else None
+    if not isinstance(reason, str):
+        reason = None
+    if not isinstance(data, dict) or len(json.dumps(data)) > MAX_DATA_JSON_CHARS:
+        data = None
+    if outcome.out_of_memory:
+        reason = f"Memory limit of {memory_mb} MiB exceeded"
+    if code_returned != 0:
+        if reason is None:
+            reason = _exit_reason(code_returned, output, limits)
+        return _noted(
+            NodeResult(
+                "fail",
+                code_returned,
+                output,
+                reason,
+                data,
+                outcome.duration,
+                error_kind="script_failed",
+            ),
+            outcome.note,
+        )
+    if report is not None and report["ok"] is False:
+        return _noted(
+            NodeResult(
+                "fail",
+                0,
+                output,
+                reason or "The code reported ok: false",
+                data,
+                outcome.duration,
+                error_kind="script_failed",
+            ),
+            outcome.note,
+        )
+    variables = None
+    if report is not None and "vars" in report:
+        try:
+            variables = check_vars(report["vars"])
+        except ContextError as error:
+            return _noted(
+                NodeResult(
+                    "fail",
+                    0,
+                    output,
+                    f"Invalid vars: {error}",
+                    data,
+                    outcome.duration,
+                    error_kind="invalid_input",
+                ),
+                outcome.note,
+            )
+    result = NodeResult("pass", 0, output, None, data, outcome.duration)
+    result.variables = variables
+    return _noted(result, outcome.note)
+
+
+def _stream_output(stream: _Stream) -> StreamOutput:
+    return StreamOutput(
+        head=stream.head.decode("utf-8", errors="replace"),
+        tail=stream.tail.decode("utf-8", errors="replace"),
+        cut=stream.cut,
+    )
+
+
+async def _run_process(
+    language: str,
+    code: str,
+    timeout_seconds: int,
+    output_limit_bytes: int,
+    *,
+    env: Mapping[str, str],
+    limits: CodeLimits,
+    node_id: str,
+    context_json: str | None,
+) -> JobOutcome:
+    """Start the code as a child of this process and collect how it ended (the raw outcome, not yet a node result)."""
     started = time.monotonic()
-    limits = limits or CodeLimits()
+    note = NO_LIMITS_NOTE if resource is None else None
     protect_process_memory()  # before the first child exists: it must not read our /proc/<pid>/environ
     directory = tempfile.mkdtemp(prefix=code_registry.DIRECTORY_PREFIX)  # mode 0700
     process: asyncio.subprocess.Process | None = None
@@ -291,14 +414,14 @@ async def run_code(
             process = await asyncio.create_subprocess_exec(
                 *argv,
                 cwd=directory,
-                env=_environment(directory, env or {}, marker),
+                env=_environment(directory, env, marker),
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 start_new_session=True,
             )
         except OSError:
-            return failed("The process could not be started", kind="unknown")
+            return refusal("The process could not be started", "unknown")
         assert process.stdout is not None and process.stderr is not None
         entry = code_registry.record(process.pid, node_id, marker, directory)
         stdout, stderr = _Stream(output_limit_bytes), _Stream(output_limit_bytes)
@@ -319,81 +442,23 @@ async def run_code(
         for task in pending:
             task.cancel()
         duration = time.monotonic() - started
-        output = _combine(stdout, stderr)
-        if timed_out:
-            return _noted(
-                NodeResult(
-                    "fail",
-                    exit_code=process.returncode,
-                    output=output,
-                    reason=f"Timeout after {timeout_seconds} s",
-                    error_kind="timeout",
-                    duration=duration,
-                )
-            )
         code_returned = process.returncode
-        assert code_returned is not None
         if (
-            resource is not None
+            not timed_out
+            and resource is not None
             and code_returned == LIMIT_FAILED_CODE
             and stderr.text().startswith(LIMIT_FAILED_MARK)
         ):
             detail = stderr.text().splitlines()[0][len(LIMIT_FAILED_MARK) :].strip()
-            return failed(
-                f"The resource limits could not be applied ({detail[:200]})", kind="unknown"
-            )
-        report = _protocol(stdout.tail)
-        reason = report.get("reason") if report else None
-        data = report.get("data") if report else None
-        if not isinstance(reason, str):
-            reason = None
-        if not isinstance(data, dict) or len(json.dumps(data)) > MAX_DATA_JSON_CHARS:
-            data = None
-        if code_returned != 0:
-            if reason is None:
-                reason = _exit_reason(code_returned, output, limits)
-            return _noted(
-                NodeResult(
-                    "fail",
-                    code_returned,
-                    output,
-                    reason,
-                    data,
-                    duration,
-                    error_kind="script_failed",
-                )
-            )
-        if report is not None and report["ok"] is False:
-            return _noted(
-                NodeResult(
-                    "fail",
-                    0,
-                    output,
-                    reason or "The code reported ok: false",
-                    data,
-                    duration,
-                    error_kind="script_failed",
-                )
-            )
-        variables = None
-        if report is not None and "vars" in report:
-            try:
-                variables = check_vars(report["vars"])
-            except ContextError as error:
-                return _noted(
-                    NodeResult(
-                        "fail",
-                        0,
-                        output,
-                        f"Invalid vars: {error}",
-                        data,
-                        duration,
-                        error_kind="invalid_input",
-                    )
-                )
-        result = NodeResult("pass", 0, output, None, data, duration)
-        result.variables = variables
-        return _noted(result)
+            return refusal(f"The resource limits could not be applied ({detail[:200]})", "unknown")
+        return JobOutcome(
+            exit_code=code_returned,
+            stdout=_stream_output(stdout),
+            stderr=_stream_output(stderr),
+            timed_out=timed_out,
+            duration=duration,
+            note=note,
+        )
     finally:
         # also on cancellation (the run was stopped): nothing of the node may stay alive
         code_registry.forget(entry)
@@ -405,3 +470,40 @@ async def run_code(
         for task in readers:
             task.cancel()
         shutil.rmtree(directory, ignore_errors=True)
+
+
+class LocalRuntime:
+    """The code as a child of the application (``OPENARTIFACT_CODE_RUNTIME=unsandboxed``): rlimits and a process group, no
+    isolation. It reaches the database, the network and every process of the application's user; for development and tests only
+    (ADR-113, section 6.5)."""
+
+    name = "unsandboxed"
+
+    async def run(self, job: Job) -> JobOutcome:
+        limits = job.policy.limits
+        if job.policy.network or job.policy.workspace is not None:
+            return refusal(
+                "Network and workspace grants need the sandbox runtime (OPENARTIFACT_CODE_RUNTIME=sandbox)",
+                "permission_denied",
+            )
+        return await _run_process(
+            job.policy.language,
+            job.code,
+            limits.timeout_seconds,
+            limits.output_bytes,
+            env=job.env,
+            limits=CodeLimits(
+                limits.memory_mb, limits.processes, limits.file_mb, limits.open_files
+            ),
+            node_id=job.node_id,
+            context_json=job.context_json,
+        )
+
+
+async def execute(job: Job, runtime: ExecutionRuntime) -> NodeResult:
+    """Run one job on ``runtime`` and interpret its outcome: the one path of Execute Command, its tool and a Code Node."""
+    if not job.code.strip():
+        return failed("The code is empty", kind="invalid_input")
+    limits = job.policy.limits
+    outcome = await runtime.run(job)
+    return interpret(outcome, limits.timeout_seconds, limits.memory_mb, limits.file_mb)

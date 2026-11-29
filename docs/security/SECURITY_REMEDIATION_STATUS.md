@@ -1,0 +1,136 @@
+# Security Remediation — Status
+
+Arbeitsstand des Auftrags aus [SECURITY_REMEDIATION_MANDATE.md](SECURITY_REMEDIATION_MANDATE.md). Diese Datei ist die
+Übergabestelle: Wer die Arbeit fortsetzt, beginnt hier.
+
+## Gesamtziel
+
+Die Findings aus [SECURITY_AUDIT_2026-11-28.md](SECURITY_AUDIT_2026-11-28.md) (SA-01 bis SA-17) und
+[SECURITY_AUDIT_REVIEW_2026-11-28.md](SECURITY_AUDIT_REVIEW_2026-11-28.md) (N-01 bis N-05) sind behoben oder begründet als
+Restrisiko festgehalten. Kern ist eine gemeinsame Ausführungs-Runtime für Execute Command, das Execute Command Tool und die
+künftige Code Node mit einer Sicherheitsgrenze **pro Job**.
+
+## Grundlage
+
+| | |
+|---|---|
+| Arbeitsbranch | `security/remediation` (Worktree `.claude/worktrees/security-remediation`) |
+| Abgezweigt von | `integration/core-pipeline` @ `70d8969` (lokal = remote; 125 Commits vor `main` @ `0a5a9a8`; enthält den Audit-Commit `a7ad995`) |
+| Audit-Commit | `a7ad995` (`feat/github-node-writes`) |
+| Abstand Audit → Basis | 196 Dateien unter `openartifact/` geändert; in den Sicherheits-Kernmodulen nur Fehlerarten (`error_kind`) und der Herkunftsmarker von Tool-Anfragen (ADR-110). Kein Finding ist dadurch behoben |
+
+Sprache: Die Sicherheitsberichte, diese Datei und ADR-113 sind auf Deutsch (Vorgabe des Mandats). Die bestehenden Guides
+und ADRs sind englisch und werden in ihrer Sprache fortgeschrieben.
+
+## Finding-Matrix (Ausgangslage auf `70d8969`)
+
+| ID | Kurzbeschreibung | Komponente | Status auf der Basis | Maßnahme | WP |
+|---|---|---|---|---|---|
+| SA-01 | Execute Command ohne Isolationsgrenze | `engine/code_runner.py`, `engine/executors.py`, `agents/local_tools.py` | offen (Code unverändert) | Runtime mit Container pro Job | WP-03/04 |
+| N-01 | Abgelöste Prozesse überleben Ende, Timeout, Abbruch | `engine/code_runner.py`, `engine/code_registry.py` | offen | Ende des Job-Containers beendet den PID-Namespace | WP-04 |
+| N-02 | Keine Isolation zwischen parallelen Jobs | `engine/code_runner.py` | offen | eigener Container, eigene UID, eigenes tmpfs pro Job | WP-04 |
+| N-03 | Credential Store gegenüber Code keine Grenze | Code-Runner + DB | offen | Job hat keinen Zugriff auf `/data` und das App-Netz | WP-04 |
+| SA-02 | Verwaltete Tokens = Administrator | `security.py`, `api/credentials.py`, `api/secrets.py`, `api/settings.py`, Provider-API | offen | Zugriffsart je Request; Verwaltung nur für Betreiber | WP-02 |
+| N-04 | Gespeicherter Wert folgt geänderter Adresse | `credentials/service.py` | offen | geänderte Adresse verlangt den Wert neu | WP-02 |
+| SA-04 | DNS-Rebinding im Open Mode | `config.py`, `api/hardening.py` | offen | Loopback-Liste als Default ohne Token | WP-01 |
+| SA-08 | 500 ohne Security-Header | `app.py` | offen | Header außen um die App | WP-01 |
+| SA-09 | 422-Schema widerspricht dem Verhalten | `api/contract.py` | offen | eigenes Fehlermodell für 422 | WP-01 |
+| SA-10 | Kein Rate Limit; schwaches Token akzeptiert | `config.py`, `web/routes.py` | offen | Startprüfung auf Entropie (Rate Limit: Proxy, begründet) | WP-01 |
+| SA-12 | SSRF-Randbereiche | `engine/http_runner.py` | offen | eingebettete IPv4 prüfen, Bereiche und Metadaten ergänzen | WP-01 |
+| N-05 | `..` in Pfadparametern des HTTP-Tools | `agents/local_tools.py` | offen | Punktsegmente ablehnen | WP-01 |
+| SA-13 | Kein Init, `/tmp` ohne Größe, `latest` | `deploy/docker-compose.yml` | offen | `init: true`, tmpfs-Größe; Tag dokumentiert | WP-01 |
+| SA-14 | Doku-Widersprüche | `docs/guides/*` | offen | korrigieren | WP-01/09 |
+| SA-03 | Sessions ohne Widerruf, ohne Identität | `security.py`, `web/routes.py` | offen | serverseitige Sessions | WP-05 |
+| SA-17 | OIDC-Allowlist über veränderliche Claims | `oidc.py` | offen | Doku und Option nur `sub` | WP-05 |
+| SA-05 | Kein Security Audit Trail | mehrere | offen | Security-Events (Tabelle + strukturierte Logzeile) | WP-06 |
+| SA-06 | Supply Chain, CI-Gates | `.github/` | offen | SHA-Pins, Audit pro PR, Release-Gate, Sandbox-Tests in CI | WP-07 |
+| SA-07 | Keine Key-Rotation | `credentials/crypto.py` | offen | Schlüsselring + `rekey` | WP-08 |
+| SA-15 | Backup/Restore ungetestet | `operations.md` | offen | `backup`-Kommando + Test | WP-08 |
+| SA-16 | Agent/MCP: Read-only nur für GitHub-MCP | `agents/tools.py`, `agents/mcp_client.py` | offen | Read-only-Schalter für jeden MCP-Knoten | WP-08 |
+| SA-11 | Run-Zeitlimit Default 0 | `engine/limits.py` | offen | Produktentscheidung; Job-Zeitlimit greift unabhängig | WP-08 |
+
+## Work Packages
+
+| WP | Titel | Findings | Abhängigkeit | Status |
+|---|---|---|---|---|
+| WP-00 | Bestandsaufnahme, Baseline, Matrix | alle | — | erledigt (Baseline-Lauf siehe Test Sessions) |
+| WP-01 | Sichere Defaults und kleine Korrekturen | SA-04, SA-08, SA-09, SA-10, SA-12, SA-13, N-05, SA-14 | — | erledigt (`7b363da`) |
+| WP-02 | Zugriffsarten und Credential-Verwaltung | SA-02, N-04 | — | offen |
+| WP-03 | ADR-113 und Runtime-Abstraktion mit zentraler Policy | SA-01 | — | erledigt |
+| WP-04 | Sandbox-Runner: Container pro Job | SA-01, N-01, N-02, N-03 | WP-03 | erledigt; Compose-Verbund lokal nicht gestartet (siehe Risiken) |
+| WP-05 | Sessions und OIDC | SA-03, SA-17 | WP-02 | offen |
+| WP-06 | Security-Events | SA-05 | WP-02, WP-05 | offen |
+| WP-07 | Supply Chain und CI | SA-06 | WP-04 | offen |
+| WP-08 | Recovery und weitere Härtung | SA-07, SA-15, SA-16, SA-11 | — | offen |
+| WP-09 | Dokumentation, volle Test Session, finaler Review, PR | alle | alle | offen |
+
+Abnahmekriterien stehen in den Abschnitten der WPs unten.
+
+### WP-01 — Sichere Defaults (erledigt)
+
+| Kriterium | Nachweis |
+|---|---|
+| Der reproduzierte Rebinding-Request (Host = Origin = fremde Domain) wird im Open Mode für Lesen und Schreiben mit 400 abgelehnt; Loopback-Namen mit jedem Port, IPv4 und IPv6 werden bedient | `tests/test_security.py::test_open_mode_refuses_a_rebound_page_for_reading_and_writing`, `…_answers_to_the_loopback_names_with_any_port`, `…_refuses_every_other_host` |
+| Eine unbehandelte 500 trägt CSP, XFO, nosniff, auch im Debug-Modus | `tests/test_exception_handlers.py::test_an_unexpected_error_carries_the_security_headers` |
+| Beide 422-Formen entsprechen dem deklarierten Modell | `tests/test_openapi.py::test_both_shapes_of_a_422_match_the_declared_model` |
+| Eingebettete IPv4 (kompatibel, übersetzt, lokales NAT64), Site-Local und zwei weitere Metadaten-Adressen werden abgewiesen | `tests/test_http_runner.py::test_the_forms_python_calls_global_are_refused_by_the_address_they_carry`, `…_more_metadata_addresses_…` |
+| Ein Wert `..` im URL-Pfad (HTTP-Knoten, HTTP-Tool) wird abgelehnt, ohne Anfrage | `tests/test_http_runner.py::test_a_value_of_the_run_cannot_climb_out_of_the_path_of_the_url`, `tests/test_local_tools.py::test_a_parameter_cannot_climb_out_of_the_path_the_author_wrote` |
+| Schwaches Token oder schwacher Schlüssel und leere Hostliste mit Token werden beim Start gemeldet | `tests/test_config.py::test_a_token_or_key_of_few_different_characters_is_reported_as_weak`, `…_the_start_warns` |
+
+### WP-03/04 — Runtime und Container pro Job (erledigt)
+
+Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-container-per-job.md). Abnahme gegen echte Container
+(`tests/sandbox`, 35 Tests) und ohne Docker (`tests/test_runtime*.py`, 69 Tests):
+
+| ADR-Kriterium | Test |
+|---|---|
+| AC-1/2 kein `/data`, keine DB, kein Docker-Socket, keine fremden Prozesse, Signal an die App unmöglich | `test_a_job_sees_no_application_data_…`, `test_a_job_that_signals_pid_1_only_ends_itself` |
+| AC-3 kein Netz ohne Freigabe; mit Freigabe nur das benannte Netz | `test_without_network_a_job_reaches_no_address_not_even_the_host`, `test_with_the_grant_a_job_joins_the_named_network_…`, `test_a_job_that_asks_for_network_is_refused_…` |
+| AC-4 parallele Jobs lesen weder Secrets noch Dateien noch Prozesse des anderen | `test_two_parallel_jobs_cannot_read_each_others_…`, `test_a_job_finds_nothing_of_an_earlier_job` |
+| AC-5 `setsid`-Daemon überlebt weder Ende noch Timeout noch Abbruch; mehrere Abbrüche gleichzeitig | `test_a_detached_daemon_does_not_outlive_…` (3), `test_several_jobs_cancelled_at_once_leave_no_container` |
+| AC-6 verwaiste Container nach Runner-Absturz und nach Fristablauf werden entfernt | `test_the_next_runner_removes_what_a_crashed_runner_left_behind`, `test_a_container_past_its_deadline_is_removed_by_the_sweep` |
+| AC-7 Speicher- und Prozessgrenze pro Job | `test_the_memory_limit_ends_a_job_and_says_so`, `test_a_fork_bomb_runs_into_the_process_limit_of_its_own_job` |
+| AC-8 Workspace nur per Name, höchstens im freigegebenen Modus; Symlink nach außen löst im Job auf | `test_a_workspace_is_mounted_by_its_name_only_…`, `test_a_workspace_cannot_be_named_by_a_path` |
+| AC-9 Secret nicht in der Container-Definition, Docker-Log aus | `test_a_secret_is_in_the_job_but_not_in_its_container_definition_or_the_log` |
+| AC-10 kaputte oder zu große Anfrage erzeugt keinen Container | `test_a_broken_or_too_large_request_is_refused_without_a_container` |
+| Ende-zu-Ende über die Engine: N-03-Kette endet am ersten Schritt; Secret maskiert; nicht gelistetes Secret fehlt | `tests/sandbox/test_engine_sandbox.py` |
+| Fail closed ohne Runner | `tests/test_code_runner.py::test_the_default_runtime_is_the_sandbox_and_without_a_runner_nothing_runs` |
+
+## Test Sessions
+
+| Datum | WP | Befehl | Ergebnis |
+|---|---|---|---|
+| 2026-11-29 | WP-00 Baseline `70d8969` | `pytest -n 3` (ohne e2e) | 3329 bestanden, **7 fehlgeschlagen**, 2 übersprungen, 17 min. Vorbestehend: `test_artifact_fields::test_mcp_lists_the_fields_…`, `test_data_storage::test_every_table_is_classified_…`, `test_edge_kinds::test_no_editor_file_branches_…`, `test_navigation_modularity::test_the_shipped_sidebar_and_rail`, `test_tasks::test_create_task_returns_201_with_all_fields`, `test_web::test_no_hex_colors_outside_tokens`, `test_web::test_task_dialog_has_collapsed_card_navigation_with_delete` |
+| 2026-11-29 | WP-00 | `mypy .` | 47 Fehler in 16 Testdateien (Basis), 0 in `openartifact/` |
+| 2026-11-29 | WP-01 | betroffene Testdateien (security, host_guard, config, openapi, exception_handlers, http_runner, local_tools, web, sso, mcp, lifespan) | grün bis auf den vorbestehenden `test_web`-Fehler |
+| 2026-11-29 | WP-03/04 | `OA_TEST_SANDBOX_IMAGE=openartifact:sandbox-test pytest -n 3` über 26 betroffene Dateien inkl. `tests/sandbox` | 603 bestanden (nach Anpassung zweier Default-Verträge) |
+| 2026-11-29 | WP-03/04 | `ruff check .`, `ruff format --check .`, `mypy openartifact tests/test_runtime*.py tests/sandbox` | sauber |
+
+## Entscheidungen
+
+| # | Entscheidung | Begründung |
+|---|---|---|
+| E-1 | Basis ist `integration/core-pipeline` @ `70d8969`, nicht `main` | Mandat §3: der lokale Entwicklungsstand ist maßgeblich |
+| E-2 | Verwalten von Credentials, Secrets, Providern und Einstellungen nur für den Betreiber (Umgebungs-Token oder Browser-Session); verwaltete Tokens nutzen | Mandat §4.2; Least Privilege |
+| E-3 | Ein Token, das Pipelines bearbeiten darf, kann Secrets in Knoten verwenden und damit versenden. Das bleibt so und wird als Eigenschaft der Editor-Rolle dokumentiert | Ein Rechte-Niveau für Editoren (Single-User-Modell); eine Trennung würde Rollen auf Graph-Ebene verlangen |
+| E-4 | SA-10: schwache Tokens werden gemeldet, nicht abgelehnt; kein IP-Rate-Limit in der App | Ablehnung bräche laufende Installationen ohne Sicherheitsgewinn bei 128-Bit-Tokens; IP-Limits hinter einem Proxy sind fehleranfällig (Proxy-Limit dokumentiert) |
+| E-5 | Runtime: Container pro Job über einen Runner-Dienst (ADR-113, Option D) | einzige Option, die G2 bis G5 mit Standard-Docker-Mitteln ohne gelockerte Profile erreicht |
+| E-6 | Der lokale Kindprozess bleibt als `OPENARTIFACT_CODE_RUNTIME=unsandboxed` (Entwicklung, Tests der Engine, Browser-Tests) | Bestandstests prüfen das Knotenverhalten; Grenzen prüft `tests/sandbox`; Startwarnung |
+| E-7 | Tests im Open Mode setzen `allowed_hosts="testserver"` (Test-Host des Starlette-Clients) | der neue Default lehnt fremde Hosts korrekt ab; die Tests des Defaults setzen keine Liste |
+| E-8 | Sprache: neue Sicherheitsdokumente und ADR-113 deutsch, bestehende Guides englisch fortgeschrieben | Mandat vs. Konvention des Repositorys |
+
+## Abweichungen vom Plan
+
+—
+
+## Offene Risiken
+
+| Risiko | Stand |
+|---|---|
+| Der Compose-Verbund (App + Runner + Docker-Socket) wurde lokal nicht gestartet: die Sitzung hat den Start mit gemountetem Docker-Socket nicht erlaubt | Runner im Prozess gegen echte Container getestet; CI-Smoke (WP-07) startet den Verbund; der Betreiber muss den Verbund einmal starten |
+| Ein Job mit Netz-Freigabe erreicht alles, was das benannte Docker-Netz erreicht | doppelte Freigabe (Betreiber + Knoten), Default aus; dokumentiert |
+| Kernel-Exploit gegen die Container-Grenze | außerhalb des Bedrohungsmodells; gVisor als spätere Runtime des Runners möglich |
+
+## Nächste Schritte
+
+WP-02 (Zugriffsarten, Credential-Verwaltung).

@@ -37,7 +37,9 @@ COPY alembic.ini ./
 COPY alembic/ alembic/
 COPY --chmod=755 scripts/docker-entrypoint.sh scripts/docker-entrypoint.sh
 
-RUN mkdir -p /data && chown openartifact:openartifact /data
+# /data is private to the application's user: a job of the sandbox runs from this image as another user and sees an empty,
+# closed directory (ADR-113). A new volume takes this mode; an existing one keeps its own.
+RUN mkdir -p /data && chown openartifact:openartifact /data && chmod 0700 /data
 
 ENV PYTHONDONTWRITEBYTECODE=1
 

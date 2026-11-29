@@ -130,6 +130,11 @@ def _create_app(settings: Settings) -> FastAPI:
                 )
         for warning in settings.security_warnings():
             logger.warning(warning)
+        if settings.code_nodes_enabled and settings.code_runtime == "unsandboxed":
+            logger.warning(
+                "OPENARTIFACT_CODE_RUNTIME is unsandboxed: Execute Command runs as a child of the application, with its "
+                "rights over the database, the network and its processes (ADR-113); use it for development only"
+            )
 
         # ── Database initialization ──────────────────────────
         try:

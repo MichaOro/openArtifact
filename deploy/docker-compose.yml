@@ -19,10 +19,15 @@
 # 2909). OPENARTIFACT_PORT (also read from deploy/.env) is the port the application listens on inside
 # the container; the mapping and the health check follow it.
 #
-# Memory: the container limit (mem_limit, 1g) must stay clearly above what one Execute Command node may use
-# (OPENARTIFACT_CODE_MEMORY_LIMIT_MB, default 512, an address-space limit per process): the application
-# needs about 150-250 MB itself, so an Execute Command node at its limit plus the application fits, whereas equal
-# values would let the kernel OOM-kill the whole container instead of just the node. Raise both together.
+# Execute Command (ADR-113): every job runs in a container of its own, started by the "runner" service below; the
+# application only talks to the runner through a socket on the volume "runner-socket". Job containers get no network, no
+# volume of the application, their own user, memory, process and CPU limits (OPENARTIFACT_CODE_*_LIMIT*), and end with the
+# job. The runner is the one service with the Docker socket: it has no network, no capabilities, a read-only root and none
+# of deploy/.env; it builds every job container itself and takes nothing from a request but the job. Workspaces (host
+# directories a job may see under /workspace) and a network for jobs are the runner's settings:
+#   OPENARTIFACT_RUNNER_WORKSPACES=repo=/srv/git/repo:ro;site=/srv/site:rw:uid=1000
+#   OPENARTIFACT_RUNNER_NETWORK=openartifact-jobs   (a Docker network you create; also set OPENARTIFACT_CODE_NETWORK_ALLOWED=true)
+# A second OpenArtifact on the same Docker host needs its own OPENARTIFACT_RUNNER_SCOPE.
 
 services:
   openartifact:
@@ -34,7 +39,10 @@ services:
       - "${OPENARTIFACT_BIND:-127.0.0.1}:${OPENARTIFACT_PUBLISHED_PORT:-2909}:${OPENARTIFACT_PORT:-2909}"
     volumes:
       - openartifact-data:/data
+      - runner-socket:/run/openartifact-runner:ro  # only the runner can put a socket here
     env_file: .env
+    depends_on:
+      - runner
     restart: unless-stopped
     # A small init as PID 1: it reaps every process that ends inside the container and hands SIGTERM on (SA-13).
     init: true
@@ -55,5 +63,37 @@ services:
       retries: 3
       start_period: 30s
 
+  runner:
+    image: ghcr.io/michaoro/openartifact:${OPENARTIFACT_TAG:-latest}
+    entrypoint: ["python", "-I", "-m", "openartifact.runtime.runner"]
+    # root for the Docker socket (it belongs to root), group 1000 so that the socket it makes is the application's
+    user: "0:1000"
+    environment:
+      OPENARTIFACT_RUNNER_IMAGE: ghcr.io/michaoro/openartifact:${OPENARTIFACT_TAG:-latest}
+      OPENARTIFACT_RUNNER_SCOPE: ${OPENARTIFACT_RUNNER_SCOPE:-openartifact}
+      OPENARTIFACT_RUNNER_MAX_PARALLEL: ${OPENARTIFACT_RUNNER_MAX_PARALLEL:-4}
+      OPENARTIFACT_RUNNER_NETWORK: ${OPENARTIFACT_RUNNER_NETWORK:-}
+      OPENARTIFACT_RUNNER_WORKSPACES: ${OPENARTIFACT_RUNNER_WORKSPACES:-}
+    volumes:
+      - ${OPENARTIFACT_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+      - runner-socket:/run/openartifact-runner
+    network_mode: none
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s = socket.socket(socket.AF_UNIX); s.connect('/run/openartifact-runner/runner.sock')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
 volumes:
   openartifact-data:
+  runner-socket:

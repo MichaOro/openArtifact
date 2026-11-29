@@ -51,8 +51,8 @@ settings:
   type: code
   default: ''
   max_length: 20000
-  help: 'Not a sandbox: it runs as the application''s user, and the text is stored as it is (no secrets here, no ${...}). The run
-    context is context.json; a last line {"ok": true, "vars": {"name": "value"}} sets variables.'
+  help: 'Runs in a container of its own, without the application''s data or network; stored as it is (no secrets, no ${...}). context.json
+    is the run; a last line {"ok": true, "vars": {...}} sets variables.'
   stored_in: config
 - key: secrets
   label: Secrets
@@ -65,6 +65,37 @@ settings:
   stored_in: config
   check: secret_names
   level: advanced
+- key: network
+  label: Network access
+  type: switch
+  default: false
+  level: advanced
+  help: 'Off: the code has no network interface at all. On: it joins the network the operator gives jobs; the instance must allow
+    it (OPENARTIFACT_CODE_NETWORK_ALLOWED), else the node fails.'
+  stored_in: config
+- key: workspace
+  label: Workspace
+  type: text
+  default: ''
+  max_length: 32
+  placeholder: repo
+  level: advanced
+  help: 'Optional: the name of a directory the operator gave the runner (OPENARTIFACT_RUNNER_WORKSPACES); it is /workspace in
+    the job. A name, never a path.'
+  stored_in: config
+- key: workspace_access
+  label: Workspace access
+  type: select
+  default: read
+  options:
+  - read
+  - write
+  option_labels:
+    read: Read only
+    write: Read and write
+  level: advanced
+  help: Write is refused when the operator gave the workspace read only.
+  stored_in: config
 - key: sets_variables
   label: Sets variables
   type: lines

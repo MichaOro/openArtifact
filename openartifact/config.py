@@ -124,7 +124,7 @@ class Settings(BaseSettings):
 
     # ── Code and HTTP nodes ─────────────────────────────────────────
     #: Whether Execute Command nodes (kind ``code``: shell or Python text) and the Execute Command Tool of agents run.
-    #: They run as a child of the application with the application's own rights (no sandbox), so the default is OFF
+    #: They run in a container per job through the runner (``code_runtime``, ADR-113); the default stays OFF
     #: (ADR-075): a node then fails with a message that names this switch. Switch on with ``OPENARTIFACT_CODE_NODES_ENABLED=true``.
     code_nodes_enabled: bool = False
     #: Execute Command nodes in *open mode* (no ``api_token``). Off by default: without a token everyone who reaches
@@ -156,6 +156,17 @@ class Settings(BaseSettings):
     code_file_size_limit_mb: int = Field(default=64, ge=1, le=10240)
     #: Open files of a Code node's process (``RLIMIT_NOFILE``).
     code_open_files_limit: int = Field(default=256, ge=16, le=65536)
+    #: Where Execute Command runs (ADR-113). ``sandbox``: every job in a container of its own, through the runner
+    #: (``OPENARTIFACT_CODE_RUNNER_SOCKET``); without a runner the node fails, it never falls back. ``unsandboxed``: as a child of
+    #: the application with its rights, for development and tests only (the start warns).
+    code_runtime: Literal["sandbox", "unsandboxed"] = "sandbox"
+    #: The runner's socket (the volume the application shares with the runner in compose).
+    code_runner_socket: Path = Path("/run/openartifact-runner/runner.sock")
+    #: Whether an Execute Command node may ask for network access at all; the runner must offer a network too
+    #: (``OPENARTIFACT_RUNNER_NETWORK``). Off: no job has a network interface.
+    code_network_allowed: bool = False
+    #: CPUs a job may use (a cgroup limit of its container; the sandbox only).
+    code_cpu_limit: float = Field(default=1.0, gt=0, le=64)
 
     # ── Logging ─────────────────────────────────────────────────────
     #: Python log level name, case-insensitive (``DEBUG``, ``INFO``, ``WARNING``, ``ERROR``, ``CRITICAL``).
