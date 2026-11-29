@@ -50,7 +50,10 @@ def test_a_label_can_have_a_custom_colour_and_its_chip_wears_it(board: Board) ->
         ],
         [("custom", "#C0392B")],
     )
-    # the row keeps its width: the colour field is part of the row, not wider than the dialog
+    # the row keeps its width: the colour field is part of the row, not wider than the dialog. The list is drawn again when the save is answered:
+    # the boxes are read once the row and the window are on the page again (a box of an element not drawn yet is None)
+    expect(row).to_be_visible()
+    expect(dialog).to_be_visible()
     box, panel = row.bounding_box(), dialog.bounding_box()
     assert box and panel and box["x"] + box["width"] <= panel["x"] + panel["width"]
     board.page.keyboard.press("Escape")
