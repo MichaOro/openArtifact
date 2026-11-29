@@ -57,6 +57,7 @@ from openartifact.models import (
     LlmProvider,
     Secret,
 )
+from openartifact.security import actor
 
 logger = logging.getLogger(__name__)
 
@@ -281,6 +282,7 @@ class CredentialService:
                 name=credential.name,
                 action=action,
                 detail=detail[:300],
+                actor=actor()[:160],
             )
         )
 
@@ -549,6 +551,20 @@ class CredentialService:
             settings = json.loads(meta.settings)
             changed = False
             value = clean.pop("value", None)
+            moved = [
+                field.name
+                for field in found.fields
+                if not field.secret
+                and field.name.endswith("url")
+                and field.name in fields
+                and clean.get(field.name, "") != settings.get(field.name, "")
+            ]
+            if moved and value is None:
+                # N-04: the stored value would be sent to the new address by the next test or node without anyone giving it
+                raise ArtifactError(
+                    422,
+                    f"Field {moved[0]}: a changed address needs the value again (it is not sent to an address it was not given for)",
+                )
             if value is not None:
                 await self._backends[credential.backend or BACKEND].put(name, value)
                 changed = True

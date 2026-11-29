@@ -55,7 +55,7 @@ und ADRs sind englisch und werden in ihrer Sprache fortgeschrieben.
 |---|---|---|---|---|
 | WP-00 | Bestandsaufnahme, Baseline, Matrix | alle | — | erledigt (Baseline-Lauf siehe Test Sessions) |
 | WP-01 | Sichere Defaults und kleine Korrekturen | SA-04, SA-08, SA-09, SA-10, SA-12, SA-13, N-05, SA-14 | — | erledigt (`7b363da`) |
-| WP-02 | Zugriffsarten und Credential-Verwaltung | SA-02, N-04 | — | offen |
+| WP-02 | Zugriffsarten und Credential-Verwaltung | SA-02, N-04 | — | erledigt |
 | WP-03 | ADR-113 und Runtime-Abstraktion mit zentraler Policy | SA-01 | — | erledigt |
 | WP-04 | Sandbox-Runner: Container pro Job | SA-01, N-01, N-02, N-03 | WP-03 | erledigt; Compose-Verbund lokal nicht gestartet (siehe Risiken) |
 | WP-05 | Sessions und OIDC | SA-03, SA-17 | WP-02 | offen |
@@ -76,6 +76,21 @@ Abnahmekriterien stehen in den Abschnitten der WPs unten.
 | Eingebettete IPv4 (kompatibel, übersetzt, lokales NAT64), Site-Local und zwei weitere Metadaten-Adressen werden abgewiesen | `tests/test_http_runner.py::test_the_forms_python_calls_global_are_refused_by_the_address_they_carry`, `…_more_metadata_addresses_…` |
 | Ein Wert `..` im URL-Pfad (HTTP-Knoten, HTTP-Tool) wird abgelehnt, ohne Anfrage | `tests/test_http_runner.py::test_a_value_of_the_run_cannot_climb_out_of_the_path_of_the_url`, `tests/test_local_tools.py::test_a_parameter_cannot_climb_out_of_the_path_the_author_wrote` |
 | Schwaches Token oder schwacher Schlüssel und leere Hostliste mit Token werden beim Start gemeldet | `tests/test_config.py::test_a_token_or_key_of_few_different_characters_is_reported_as_weak`, `…_the_start_warns` |
+
+### WP-02 — Zugriffsarten und Credential-Verwaltung (erledigt)
+
+`security.access` (`admin`, `session`, `managed`, `open`) wird von den Gates gesetzt; `require_operator` lehnt bei konfiguriertem
+Token alles außer `admin` und `session` ab (fail closed, wenn kein Gate lief). Geschützt: alle schreibenden Credential-Routen,
+Secrets schreiben/löschen (`/api`, `/api/v1`), Provider anlegen/ändern/testen/löschen, Run-Limits, Retention, Storage
+clean/shrink. Offen für Tokens bleiben Nutzung, Lesen und der Notstopp. Migration 0082: `credential_events.actor`.
+
+| Kriterium | Nachweis |
+|---|---|
+| Ein verwaltetes Token erhält auf jeder der 19 Verwaltungsrouten 403 mit der Meldung von `require_operator`, und nichts ändert sich | `tests/test_operator_routes.py::test_a_managed_token_is_refused_on_every_route_…` (19 Fälle) |
+| Der Angriff des Reviews (Token erzeugt Token, das den Widerruf überlebt) endet beim ersten Schritt | `…::test_the_attack_of_the_review_ends_at_its_first_step` |
+| Betreiber per Token und per Browser-Session dürfen verwalten; ein verwaltetes Token nutzt die Anwendung weiter | `…::test_the_operator_by_token_and_by_browser_session_may_manage`, `…::test_a_managed_token_still_uses_the_application` |
+| Jede Credential-Änderung nennt den Handelnden; die Historie enthält keinen Wert | `…::test_every_change_of_a_credential_names_who_made_it` |
+| N-04: eine geänderte Adresse verlangt den Wert neu | `…::test_a_changed_address_needs_the_value_again` |
 
 ### WP-03/04 — Runtime und Container pro Job (erledigt)
 
@@ -105,6 +120,7 @@ Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-contain
 | 2026-11-29 | WP-01 | betroffene Testdateien (security, host_guard, config, openapi, exception_handlers, http_runner, local_tools, web, sso, mcp, lifespan) | grün bis auf den vorbestehenden `test_web`-Fehler |
 | 2026-11-29 | WP-03/04 | `OA_TEST_SANDBOX_IMAGE=openartifact:sandbox-test pytest -n 3` über 26 betroffene Dateien inkl. `tests/sandbox` | 603 bestanden (nach Anpassung zweier Default-Verträge) |
 | 2026-11-29 | WP-03/04 | `ruff check .`, `ruff format --check .`, `mypy openartifact tests/test_runtime*.py tests/sandbox` | sauber |
+| 2026-11-29 | WP-02 | `pytest -n 3` über 22 Dateien (credentials, secrets, providers, mcp, settings, access, security, migrations, sso, exposure, sqlite, …) + `tests/test_operator_routes.py` | 504 bestanden; 1 fehlgeschlagen = vorbestehender `test_data_storage`-Fehler |
 
 ## Entscheidungen
 
@@ -121,7 +137,7 @@ Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-contain
 
 ## Abweichungen vom Plan
 
-—
+- Zwei Links im ursprünglichen Audit zeigten auf `103-github-node-writes-…`; auf der Integrationslinie heißt das ADR inzwischen 104. Nur das Linkziel wurde korrigiert (sonst scheitert die Link-Prüfung der CI), der Text blieb historisch.
 
 ## Offene Risiken
 
@@ -133,4 +149,4 @@ Entscheidung: [ADR-113](../architecture/adr/113-execution-runtime-with-a-contain
 
 ## Nächste Schritte
 
-WP-02 (Zugriffsarten, Credential-Verwaltung).
+WP-05 (Sessions, OIDC).

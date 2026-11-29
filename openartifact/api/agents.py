@@ -34,6 +34,10 @@ from openartifact.agents.schemas import (
 )
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import AgentsDep, ProvidersDep
+from openartifact.security import require_operator
+
+#: The dependency of the routes only the operator may use (SA-02): a managed token gets 403.
+OPERATOR = [Depends(require_operator)]
 
 DRAFT_DESCRIPTION = (
     "Replace the draft. ``user_prompt`` and ``system_prompt`` take only ``${input.NAME}`` "
@@ -248,6 +252,7 @@ def build_providers_router(
         summary="Test a provider without saving it",
         description=PROVIDER_DESCRIPTION,
         responses=errors(422, write=True, body=True),
+        dependencies=OPERATOR,
     )
     async def test_provider(payload: ProviderWrite, providers: ProvidersDep) -> CheckResult:
         return await providers.test(payload)
@@ -260,6 +265,7 @@ def build_providers_router(
         summary="Create a provider",
         description=PROVIDER_DESCRIPTION,
         responses=errors(409, 422, write=True, body=True),
+        dependencies=OPERATOR,
     )
     async def create_provider(payload: ProviderWrite, providers: ProvidersDep) -> ProviderRead:
         return await providers.create(payload)
@@ -280,6 +286,7 @@ def build_providers_router(
         name=f"{tag}update_provider",
         summary="Change a provider",
         responses=errors(404, 409, 422, write=True, body=True),
+        dependencies=OPERATOR,
     )
     async def update_provider(
         ref: str, payload: ProviderUpdate, providers: ProvidersDep
@@ -295,6 +302,7 @@ def build_providers_router(
         name=f"{tag}delete_provider",
         summary="Delete a provider",
         responses=errors(404, 409, 422, write=True),
+        dependencies=OPERATOR,
     )
     async def delete_provider(ref: str, providers: ProvidersDep) -> Response:
         """Delete a provider with its models; 409 while an agent's draft, any of its published

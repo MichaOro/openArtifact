@@ -129,10 +129,24 @@ them again.
   nodes and providers ("Secret NAME is switched off"). *Used by* counts the nodes and LLM providers that refer to it
   (not other places such as an MCP server's own configuration); deleting asks first and names them.
 
+**What a managed token may do** (security remediation WP-02): it uses the application like the operator (the board, pipelines,
+runs, agents, `/api/v1`, `/mcp` for an MCP token), but it does **not manage** access or configuration. Making, changing,
+switching, rotating, revoking, testing and deleting credentials, storing and deleting secrets (`/api/secrets`,
+`/api/v1/secrets`), setting up, changing, testing and deleting LLM providers, and changing run limits, retention and storage
+(clean, shrink) answer `403` to a managed token; only the environment token and a signed-in browser may. The emergency stop
+stays open to every token. A leaked integration token therefore cannot make a second token that outlives its revocation.
+What stays: a token that may edit pipelines may use stored secrets in its nodes (`${secret:NAME}`, an Execute Command node's
+secret list), and so may send a value to an address it chooses; give tokens to programs you would let edit your pipelines.
+
+**A changed address needs the value again:** when an external credential's address (`base_url`) changes, the value must be
+given in the same change, or the change is refused (`422`). Otherwise the next connection test or node would send the stored
+value to an address it was never given for (N-04).
+
 The name of an internal credential is also **who the token is**: a comment written through the API or MCP with it carries that name as
 author (see [ADR-055](../architecture/adr/055-comments-on-artifacts.md)), so give every agent or script its own token.
 
-Every change (created, rotated, revoked, enabled, disabled, tested, deleted) leaves an entry without any value or hash in
+Every change (created, rotated, revoked, enabled, disabled, tested, deleted) names its actor (`admin`, `session`,
+`session:<sso subject>`, `token:<name>` or `open`; empty for entries before migration 0082) and leaves an entry without any value or hash in
 `GET /api/credentials/{id}/events`.
 
 ## What is not built

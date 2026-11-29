@@ -22,7 +22,7 @@ import secrets
 import sys
 import time
 from contextvars import ContextVar
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import Depends, HTTPException, Request, status
@@ -80,6 +80,40 @@ def token_error(configured: str, header: str | None) -> str | None:
 principal: ContextVar[str | None] = ContextVar("principal", default=None)
 #: The principal of the environment (administrative) token: the only one that may name an author itself.
 ADMIN = "\0admin"
+
+Access = Literal["admin", "session", "managed", "open"]
+#: How the current request got in (SA-02): ``admin`` the environment token, ``session`` a signed-in browser (the token's sign-in
+#: or SSO), ``managed`` a managed token (ADR-051), ``open`` no token is configured. Set by the gates only; ``None`` means no gate
+#: ran, which :func:`require_operator` refuses whenever a token is configured.
+access: ContextVar[Access | None] = ContextVar("access", default=None)
+#: The SSO subject of a signed-in browser, when the session knows it (WP-05); the actor of what it does.
+session_identity: ContextVar[str | None] = ContextVar("session_identity", default=None)
+
+
+def actor() -> str:
+    """Who makes the current request, as the audit trail names it: ``admin``, ``session`` (``session:<sso subject>``),
+    ``token:<name>`` or ``open``; ``unknown`` when no gate ran."""
+    kind = access.get()
+    if kind == "managed":
+        return f"token:{principal.get() or '?'}"
+    if kind == "session":
+        identity = session_identity.get()
+        return f"session:{identity}" if identity else "session"
+    return kind or "unknown"
+
+
+async def require_operator(request: Request) -> None:
+    """Dependency of the routes that manage access and configuration (credentials, secrets, providers, instance settings):
+    only the operator may use them, i.e. the environment token or a signed-in browser. A managed token is an integration's
+    credential: it may use the application, not hand out credentials or change where they go (SA-02, N-04). Open mode
+    (no token configured) has no operator to tell apart and stays open, as everything else is."""
+    if not request.app.state.settings.api_token:
+        return
+    if access.get() not in ("admin", "session"):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Only the operator (the environment token or a signed-in browser) may do this; a managed token may not",
+        )
 
 
 async def managed_token_name(app: object, header: str | None, scope: str) -> str | None:
@@ -179,6 +213,7 @@ async def require_api_token(
     if message is not None and managed is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, message, headers=CHALLENGE)
     principal.set(who(settings, header, managed))
+    access.set("managed" if message is not None else "admin")
 
 
 class AccessGate:
@@ -194,6 +229,7 @@ class AccessGate:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] not in ("http", "websocket") or not self.settings.api_token:
+            access.set("open" if not self.settings.api_token else None)
             await self.app(scope, receive, send)
             return
         path = scope["path"]
@@ -214,6 +250,12 @@ class AccessGate:
         if is_authorized(self.settings, header, cookies.get(name)) or managed is not None:
             # only a bearer header makes a principal: a session cookie is the browser
             principal.set(who(self.settings, header, managed))
+            if token_error(self.settings.api_token, header) is None:
+                access.set("admin")
+            elif managed is not None:
+                access.set("managed")
+            else:
+                access.set("session")
             await self.app(scope, receive, send)
             return
         if (
@@ -255,6 +297,7 @@ class TokenProtected:
                 await unauthorized(message)(scope, receive, send)
                 return
             principal.set(who(self.settings, text, managed))
+            access.set("managed" if message is not None else "admin")
         await self.app(scope, receive, send)
 
 

@@ -33,6 +33,7 @@ from openartifact.models import (
     Secret,
 )
 from openartifact.schemas_common import UtcDateTime
+from openartifact.security import actor
 
 MAX_VALUE_BYTES = 8 * 1024
 NOT_CONFIGURED = "Set OPENARTIFACT_API_TOKEN and OPENARTIFACT_SECRET_KEY first"
@@ -154,6 +155,7 @@ class SecretStore:
                         name=name,
                         action="deleted",
                         detail="through the secrets API",
+                        actor=actor()[:160],
                     )
                 )
                 await session.execute(

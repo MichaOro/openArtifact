@@ -14,6 +14,10 @@ from fastapi import APIRouter, Depends, Request, Response, status
 
 from openartifact.api.contract import GATED, errors
 from openartifact.credentials.store import SecretRead, SecretStore, SecretUse, SecretWrite
+from openartifact.security import require_operator
+
+#: The dependency of the routes only the operator may use (SA-02): a managed token gets 403.
+OPERATOR = [Depends(require_operator)]
 
 router = APIRouter(prefix="/api/secrets", tags=["secrets"], responses=GATED)
 
@@ -37,6 +41,7 @@ async def list_secrets(store: StoreDep) -> list[SecretRead]:
     response_model=SecretRead,
     summary="Create or replace a secret",
     responses=errors(409, 422, write=True, body=True),
+    dependencies=OPERATOR,
 )
 async def put_secret(
     name: str, payload: SecretWrite, store: StoreDep, response: Response
@@ -53,6 +58,7 @@ async def put_secret(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a secret",
     responses=errors(404, 422, write=True),
+    dependencies=OPERATOR,
 )
 async def delete_secret(name: str, store: StoreDep) -> Response:
     await store.delete(name)
