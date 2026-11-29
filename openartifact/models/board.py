@@ -227,7 +227,7 @@ class TaskComment(Base):
     """A comment on an artifact (ADR-055, migration 0041): plain text, written by a person, a script, an agent or a run.
 
     Attributes:
-        body: The text (at most 64 KiB), shown with its line breaks, never as markup.
+        body: The text (at most 100,000 characters), shown with its line breaks, never as markup.
         author_kind: ``user`` (the browser), ``api``, ``mcp``, ``run`` (a pipeline node) or ``system``.
         author: Who, as a name (at most 64 characters): "You", the name of a managed token, a node's name.
         execution_id: For ``run``: the execution that wrote it (no foreign key: the history may be pruned).

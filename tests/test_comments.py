@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from openartifact.app import _create_app
+from openartifact.comments.schemas import BODY_MAX_LENGTH
 from openartifact.config import Settings
 from tests.helpers import make_task
 
@@ -68,8 +69,8 @@ def test_empty_too_long_and_unknown_input_is_refused(client: TestClient) -> None
     task = make_task(client)
     url = f"/api/tasks/{task['id']}/comments"
     assert client.post(url, json={"body": "  \n "}).status_code == 422
-    assert client.post(url, json={"body": "x" * 65537}).status_code == 422
-    assert client.post(url, json={"body": "x" * 65536}).status_code == 201
+    assert client.post(url, json={"body": "x" * (BODY_MAX_LENGTH + 1)}).status_code == 422
+    assert client.post(url, json={"body": "x" * BODY_MAX_LENGTH}).status_code == 201
     assert client.post(url, json={"body": "ok", "colour": "red"}).status_code == 422
     assert client.post("/api/tasks/nope/comments", json={"body": "a"}).status_code == 404
     assert client.get("/api/tasks/99/comments").status_code == 404
@@ -201,7 +202,7 @@ def test_the_mcp_tools_write_under_the_name_of_the_mcp_token(api: TestClient) ->
     for arguments, why in (
         ({"text": " "}, "cannot be empty"),
         ({"text": "a", "author": "x" * 65}, "author is 1 to 64"),
-        ({"text": "x" * 65537}, "at most 65536"),
+        ({"text": "x" * (BODY_MAX_LENGTH + 1)}, f"at most {BODY_MAX_LENGTH}"),
     ):
         refused = _mcp(api, ADMIN, "add_comment", artifact=task["id"], **arguments)
         assert refused["isError"] and why in refused["content"][0]["text"]
@@ -231,3 +232,25 @@ def test_a_token_edits_the_comments_it_wrote_and_no_other_writers(api: TestClien
     assert seen_by_bot == {mine["id"]: True}
     assert seen_by_other == {mine["id"]: False}
     assert api.get(base, headers=bot).json()[0]["body"] == "second"
+
+
+def test_the_limit_of_a_comment_is_100000_characters_by_the_owners_decision() -> None:
+    assert BODY_MAX_LENGTH == 100_000
+
+
+def test_the_comment_panel_offers_the_limit_of_the_schema(client: TestClient) -> None:
+    """The rendered page carries the number of BODY_MAX_LENGTH, not a second copy that could drift (it was 65536 twice)."""
+    page = client.get("/")
+    assert page.status_code == 200
+    assert f'id="comment-input" rows="3" maxlength="{BODY_MAX_LENGTH}"' in page.text
+
+
+def test_a_comment_of_the_full_limit_is_saved_and_read_back_whole(client: TestClient) -> None:
+    task = make_task(client)
+    url = f"/api/tasks/{task['id']}/comments"
+    # umlauts and a reference that must stay text, repeated beyond the limit and cut to it exactly
+    text = ("ä${card.title} " * 7000)[:BODY_MAX_LENGTH]
+    assert len(text) == BODY_MAX_LENGTH
+    made = client.post(url, json={"body": text})
+    assert made.status_code == 201
+    assert [c["body"] for c in client.get(url).json()] == [text]

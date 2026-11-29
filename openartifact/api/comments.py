@@ -22,7 +22,7 @@ LIST_DESCRIPTION = (
     "``api``, ``mcp``, ``run`` (a pipeline node, with its ``execution_id``) or ``system``, ``author`` the name."
 )
 ADD_DESCRIPTION = (
-    "Add a comment (plain text, 1 to 65536 characters, line breaks are kept). It is written under the name of the "
+    "Add a comment (plain text, 1 to 100000 characters, line breaks are kept). It is written under the name of the "
     "managed token that made the request and cannot be changed by the caller; only the administrative token may pass "
     "``author`` (1 to 64 characters), else the author is the channel's name. Publishes ``comment.created``."
 )
