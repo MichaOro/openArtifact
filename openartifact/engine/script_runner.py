@@ -10,7 +10,8 @@ The script is untrusted and its result is checked here, never in the container: 
   :data:`MAX_TOTAL_BYTES` together, each path relative and inside the run's work folder.
 
 The checked files are on :attr:`NodeResult.files` (the seam for the work folder of an execution, card #232, which is not built); the run
-context gets only their paths, sizes and checksums in ``data["files"]``.
+context gets only their paths, sizes and checksums in ``data["files"]``. The step's ``detail`` shows each file's path, size, checksum and a
+shortened excerpt (:func:`files_detail`) until that folder exists.
 """
 
 from __future__ import annotations
@@ -46,6 +47,9 @@ MAX_PATH_DEPTH = 8
 PATH_PUNCTUATION = frozenset("._- ")
 #: The most ``data`` may be as JSON text: the run context that carries it is limited to 64 KiB for all nodes together.
 MAX_DATA_JSON_CHARS = 16384
+#: What the step shows of each file (the step's detail, never the run context) and of all files together, in characters.
+DETAIL_EXCERPT_CHARS = 2048
+DETAIL_TOTAL_CHARS = 64 * 1024
 RESULT_KEYS = frozenset({"output", "data", "files"})
 #: The exit code the host of the script uses when it, and not the script, failed.
 HOST_FAILED_CODE = 70
@@ -192,6 +196,34 @@ def parse_result(raw: Any) -> ScriptResult:
     return ScriptResult(output, data, check_files(raw.get("files")))
 
 
+def files_detail(files: list[ResultFile]) -> dict[str, Any] | None:
+    """What the step shows of the files (until the work folder of card #232 exists): path, size, checksum and a shortened excerpt of each.
+
+    Only the step's ``detail`` holds it: the run context gets the listing without the text. The excerpts are cut to
+    :data:`DETAIL_EXCERPT_CHARS` each and :data:`DETAIL_TOTAL_CHARS` together, and a cut says how long the text is. ``None``: no files.
+    """
+    if not files:
+        return None
+    left = DETAIL_TOTAL_CHARS
+    shown: list[dict[str, Any]] = []
+    for item in files:
+        raw = item.content.encode("utf-8")
+        take = min(DETAIL_EXCERPT_CHARS, left)
+        excerpt = item.content[:take]
+        left -= len(excerpt)
+        if len(excerpt) < len(item.content):
+            excerpt += f"\n[shortened, {len(item.content)} characters in total]"
+        shown.append(
+            {
+                "path": item.path,
+                "size": len(raw),
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "excerpt": excerpt,
+            }
+        )
+    return {"files": shown}
+
+
 def _envelope(outcome: JobOutcome) -> dict[str, Any] | None:
     """What the host wrote as the end of the script: ``{"ok": true, "result": ...}`` or ``{"ok": false, "error": ...}``; ``None``: none."""
     if outcome.result is None:
@@ -320,6 +352,7 @@ def interpret_script(outcome: JobOutcome, timeout_seconds: int, memory_mb: int) 
     output = printed if checked.output is None else checked.output
     result = NodeResult("pass", 0, output, None, data, outcome.duration)
     result.files = checked.files
+    result.detail = files_detail(checked.files)
     return _noted(result, outcome.note)
 
 

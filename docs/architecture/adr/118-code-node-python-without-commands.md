@@ -101,7 +101,8 @@ asks: it names no image, no path, no mount and no option. The runner builds the 
 
 - The checked files are on **`NodeResult.files`** (a list of `ResultFile(path, content)`, both checked). The engine's runner holds that object when the step ends; whoever builds the work folder takes the files there.
 - The run context gets **`data["files"]`**: for each file its `path`, `size` (bytes) and `sha256`, never the content, so a later node can ask `${(Code).data.files.0.path}` and the context stays within its 64 KiB.
-- **Not built:** no table, no folder, no copy to the card, no storage of the content. Today the content lives as long as the result object; after the step only the listing is kept (in the step's `data`). The next
+- The step's **`detail`** shows, for each file, `path`, `size`, `sha256` and a shortened `excerpt` of the text (at most 2048 characters each and 64 Ki characters together; a cut says `[shortened, N characters in total]`), so the owner can see what a script made until the folder exists. The excerpt is on the step only (the stored detail is also cut to the step limit like any detail); neither `data` nor the run context holds a file's text, so the 64 KiB of the context and the rule above stay as they are.
+- **Not built:** no table, no folder, no copy to the card, no storage of the full content (the step keeps only the shortened excerpt above). Today the content lives as long as the result object; after the step only the listing is kept (in the step's `data`). The next
   step is a consumer of `NodeResult.files` in the engine's runner (where `_record` stores the step), and a decision where the content lives; this ADR does not make it.
 
 ### 2.8 The interface

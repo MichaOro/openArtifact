@@ -382,7 +382,7 @@ names (letters and digits of any language, `.`, `_`, `-`, space), at most 200 ch
 that differ only in case. A result that breaks one of these fails the node (`result_invalid`) with the part and the reason, and keeps no file.
 
 **Where the files are.** They are on the node's result in the engine (`NodeResult.files`), the place a later work folder of an execution (card #232) takes them from. **That folder is not built:**
-nothing stores the content today. The run context holds only the listing, `${(Code).data.files}`: for each file `path`, `size` in bytes and `sha256`.
+nothing stores the full content today. The run context holds only the listing, `${(Code).data.files}`: for each file `path`, `size` in bytes and `sha256`. The step's detail (the *Files made* block of the step) also shows a shortened excerpt of each file (2048 characters at most each, with a note of the full length when cut).
 
 **Failures.** An exception in the script fails the node with `script_failed` and the reason `The script raised KeyError: 'x' (line 4)`; the output shows the lines of the script, never a stack of the application.
 A timeout is `timeout`, a result that does not follow the contract is `result_invalid`, a script that ended without a result line is `result_missing`, no runner is `unavailable`. See [error kinds](#error-kinds).

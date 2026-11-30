@@ -2,7 +2,7 @@
  * is text (textContent, never innerHTML): output, reasons and data come from what ran. The markup is
  * the #history-step-template (templates/components/history_step_template.html). */
 import { agentFacts } from "../agents/model.js";
-import { detailView } from "../agents/view.js";
+import { block, detailView, el } from "../agents/view.js";
 import { attachCopy } from "../components/copy-button.js";
 import { icon } from "../components/icons.js";
 import { skipMarker } from "../components/skip-marker.js";
@@ -201,10 +201,12 @@ function fillTries(details, step, open, loadDetail) {
 /** The block of an agent step: what was sent and every attempt, loaded when it is opened. */
 function fillAgent(details, step, open, loadDetail) {
   if (!details) return; // a page with an older template
-  const present = step.kind === "agent" && Boolean(loadDetail);
+  const files = step.kind === "script" && Array.isArray(step.data?.files) && step.data.files.length > 0; // a Code node's files (ADR-118)
+  const present = (step.kind === "agent" || files) && Boolean(loadDetail);
   details.hidden = !present;
   if (!present) return;
   details.dataset.key = `${step.id}:agent`;
+  details.querySelector("summary").textContent = files ? t("history_step.files_made") : t("history_step.request_prompts_inputs_attempts");
   const body = details.querySelector("[data-step-agent-body]");
   let loaded = false;
   const load = async () => {
@@ -212,7 +214,8 @@ function fillAgent(details, step, open, loadDetail) {
     loaded = true;
     body.textContent = t("execution.flow_panel.loading");
     try {
-      body.replaceChildren(detailView((await loadDetail(step)).detail));
+      const detail = (await loadDetail(step)).detail;
+      body.replaceChildren(files ? filesView(detail) : detailView(detail));
     } catch {
       loaded = false;
       body.textContent = t("tasks.history_step.request_could_not_be_loaded");
@@ -221,6 +224,18 @@ function fillAgent(details, step, open, loadDetail) {
   details.addEventListener("toggle", () => details.open && load());
   details.open = open.has(details.dataset.key);
   if (details.open) load();
+}
+
+/** The files a Code node made, as its step's detail holds them: path, size and checksum, then a shortened excerpt (text only, never markup). */
+export function filesView(detail) {
+  const wrap = el("div", "ag-detail");
+  const files = detail?.files ?? [];
+  if (!files.length) wrap.append(el("p", "ag-facts", t("agents.view.step_kept_no_detail")));
+  for (const file of files) {
+    wrap.append(el("p", "ag-facts", t("history_step.file_facts", { path: file.path, size: formatBytes(file.size), sha: String(file.sha256).slice(0, 12) })));
+    wrap.append(block(file.path, file.excerpt ?? ""));
+  }
+  return wrap;
 }
 
 function fillBlock(details, key, text, open, present) {

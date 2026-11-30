@@ -909,6 +909,8 @@
  "history.show": "Show",
  "history.this_execution_has_no_steps": "This execution has no steps.",
  "history_step.request_prompts_inputs_attempts": "Request (prompts, inputs, attempts)",
+ "history_step.files_made": "Files made",
+ "history_step.file_facts": "{path} · {size} · sha256 {sha}…",
  "history_step.the_output_was_cut_off_only": "The output was cut off: only the beginning is kept.",
  "http.could_not_reach_server_please": "Could not reach the server. Please check your connection and try again.",
  "http.please_check_your_input": "Please check your input.",

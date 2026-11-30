@@ -18,12 +18,15 @@ from openartifact.engine.context import RunContext, RunView
 from openartifact.engine.executors import EXECUTORS, Limits
 from openartifact.engine.results import ResultFile
 from openartifact.engine.script_runner import (
+    DETAIL_EXCERPT_CHARS,
+    DETAIL_TOTAL_CHARS,
     MAX_FILE_BYTES,
     MAX_FILES,
     MAX_TOTAL_BYTES,
     ScriptResultError,
     check_files,
     check_path,
+    files_detail,
     interpret_script,
     parse_result,
 )
@@ -1203,3 +1206,88 @@ def test_the_agents_code_tool_is_not_touched(client: TestClient) -> None:
     types = {t["kind"]: t for t in client.get("/api/node-types").json()}
     keys = [s["key"] for s in types["code_tool"]["settings"]]
     assert "language" in keys and "secrets" in keys
+
+
+# ── what the step shows of the files (until the work folder of card #232 exists) ──
+
+
+def test_the_step_detail_shows_path_size_checksum_and_an_excerpt_of_each_file() -> None:
+    import hashlib
+
+    outcome = _outcome({"files": [{"path": "r/a.md", "content": "Hi ä\nline two"}]})
+    result = interpret_script(outcome, 30, 256)
+    raw = "Hi ä\nline two".encode()
+    assert result.detail == {
+        "files": [
+            {
+                "path": "r/a.md",
+                "size": len(raw),
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "excerpt": "Hi ä\nline two",
+            }
+        ]
+    }
+
+
+def test_a_long_file_is_shown_cut_and_says_how_long_it_is() -> None:
+    content = "x" * (DETAIL_EXCERPT_CHARS + 500)
+    detail = files_detail([ResultFile("big.txt", content)])
+    assert detail is not None
+    shown = detail["files"][0]
+    assert shown["excerpt"] == (
+        "x" * DETAIL_EXCERPT_CHARS + f"\n[shortened, {len(content)} characters in total]"
+    )
+    assert shown["size"] == len(content), "the size is the file's, not the excerpt's"
+
+
+def test_a_file_of_exactly_the_excerpt_length_is_not_marked() -> None:
+    detail = files_detail([ResultFile("a.txt", "y" * DETAIL_EXCERPT_CHARS)])
+    assert detail is not None and detail["files"][0]["excerpt"] == "y" * DETAIL_EXCERPT_CHARS
+
+
+def test_many_files_together_stay_within_the_total_and_each_one_is_still_listed() -> None:
+    files = [ResultFile(f"f{i}.txt", "z" * 5000) for i in range(MAX_FILES)]
+    detail = files_detail(files)
+    assert detail is not None
+    shown = detail["files"]
+    assert [f["path"] for f in shown] == [f.path for f in files]
+    assert all(f["size"] == 5000 and len(f["sha256"]) == 64 for f in shown)
+    text = sum(len(f["excerpt"].split("\n[shortened")[0]) for f in shown)
+    assert text <= DETAIL_TOTAL_CHARS
+    assert len(json.dumps(detail)) < 256 * 1024, "well under the step limit of a stored step"
+    assert shown[-1]["excerpt"] == "\n[shortened, 5000 characters in total]", "no budget left"
+    assert text == DETAIL_TOTAL_CHARS
+
+
+def test_the_file_contents_are_not_in_the_data_of_the_run_context() -> None:
+    result = interpret_script(
+        _outcome({"data": {"n": 1}, "files": [{"path": "a.md", "content": "SECRET-LOOKING TEXT"}]}),
+        30,
+        256,
+    )
+    assert result.data is not None
+    assert "SECRET-LOOKING TEXT" not in json.dumps(result.data)
+    assert set(result.data["files"][0]) == {"path", "size", "sha256"}
+    assert "SECRET-LOOKING TEXT" not in result.output
+
+
+def test_a_result_without_files_has_no_detail() -> None:
+    assert interpret_script(_outcome({"output": "x"}), 30, 256).detail is None
+    assert interpret_script(_outcome({"files": []}), 30, 256).detail is None
+    assert files_detail([]) is None
+
+
+def test_a_failed_script_has_no_detail() -> None:
+    bad = _outcome({"files": [{"path": "/abs", "content": "x"}]})
+    result = interpret_script(bad, 30, 256)
+    assert result.outcome == "fail" and result.error_kind == "result_invalid"
+    assert result.detail is None
+
+
+def test_the_stored_step_cuts_the_detail_to_the_step_limit_like_any_other_detail() -> None:
+    from openartifact.engine.storage import cut_detail
+
+    detail = files_detail([ResultFile("a.txt", "q" * DETAIL_EXCERPT_CHARS)])
+    cut, count = cut_detail(detail, 100)
+    assert count == 1 and cut["files"][0]["path"] == "a.txt"
+    assert cut["files"][0]["excerpt"].startswith("q" * 100 + "\n[truncated: ")

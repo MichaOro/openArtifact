@@ -1009,6 +1009,8 @@
  "history.show": "Anzeigen",
  "history.this_execution_has_no_steps": "Diese Ausführung hat keine Schritte.",
  "history_step.request_prompts_inputs_attempts": "Anfrage (Prompts, Eingaben, Versuche)",
+ "history_step.files_made": "Erzeugte Dateien",
+ "history_step.file_facts": "{path} · {size} · sha256 {sha}…",
  "history_step.the_output_was_cut_off_only": "Die Ausgabe wurde abgeschnitten: Nur der Anfang bleibt erhalten.",
  "http.could_not_reach_server_please": "Der Server ist nicht erreichbar. Bitte prüfe die Verbindung und versuche es erneut.",
  "http.please_check_your_input": "Bitte prüfe deine Eingabe.",
