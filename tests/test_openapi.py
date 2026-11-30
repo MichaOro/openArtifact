@@ -140,6 +140,7 @@ GET /api/tasks/{task_id}/executions/{execution_id}/context -> RunContextRead
 GET /api/tasks/{task_id}/executions/{execution_id}/flow -> ExecutionFlow
 GET /api/tasks/{task_id}/executions/{execution_id}/position -> ExecutionPosition
 GET /api/tasks/{task_id}/executions/{execution_id}/steps/{step_id} -> ExecutionStepRead
+GET /api/tasks/{task_id}/needed-fields -> NeededFieldRead[]
 GET /api/ui-layouts/{kind}/{name} -> LayoutRead
 GET /api/ui-layouts/{kind}/{name}/export -> -
 GET /api/v1/actions/{ref}/neighbours -> GraphNeighbours

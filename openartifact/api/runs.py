@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter
 
 from openartifact.api.contract import GATED, errors
@@ -15,6 +17,7 @@ from openartifact.tasks.schemas import (
     DryRunProblems,
     DryRunStart,
     DryRunTarget,
+    NeededFieldRead,
     RunStart,
 )
 
@@ -65,6 +68,21 @@ async def start_run(task_id: str, service: ServiceDep, payload: RunStart | None 
         version=body.version or ("draft" if body.dry_run else None),
         definition_id=body.definition_id,
     )
+
+
+@router.get(
+    "/tasks/{task_id}/needed-fields",
+    response_model=list[NeededFieldRead],
+    summary="Get the card fields a pipeline needs",
+    responses=errors(404, 422),
+)
+async def needed_fields(
+    task_id: str, engine: EngineDep, pipeline_id: str, version: str | None = None
+) -> list[dict[str, Any]]:
+    """The card fields the pipeline's settings point at (``${card.NAME}`` in the repository of an external agent, for now), each with
+    whether it is required, whether the artifact has the field and whether this card has a value. A start is refused while a required
+    one is empty (422, ``code: needed_fields``). Reads only."""
+    return await engine.card_needs(task_id, pipeline_id, version)
 
 
 @router.post(

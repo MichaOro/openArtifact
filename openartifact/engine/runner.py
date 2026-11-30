@@ -32,7 +32,7 @@ from openartifact.activity import recorder as activity
 from openartifact.artifact_fields.service import card_of
 from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
-from openartifact.engine import code_registry, dry_run, stop_switch
+from openartifact.engine import code_registry, dry_run, needed_fields, stop_switch
 from openartifact.engine import resume as resume_block
 from openartifact.engine.chain import edge_from, locate, pipeline_chain
 from openartifact.engine.context import (
@@ -731,6 +731,17 @@ class RunEngine:
                 check_card(card)  # a card too large for a run is refused here, not cut
             except ContextError as error:
                 raise ArtifactError(422, str(error)) from error
+            needed = needed_fields.needed_fields(snapshot)
+            if not dry_run and (found := needed_fields.check(needed, card)):
+                # a run that would fail at its first node for a missing repository is not started (ADR-116, addendum 3); a dry run clones nothing
+                raise ArtifactError(
+                    422,
+                    "\n".join(message for _name, message in found),
+                    needed_fields.CODE,
+                    {"fields": [name for name, _message in found]},
+                )
+            if needed:  # read once, here: the run's card is a copy too, so every node of the run sees the same values
+                snapshot["needed_fields"] = needed_fields.values_of(needed, card)
             start_context = (
                 RunContext({"card": dict(card), "inputs": start_inputs})
                 if start_inputs and action_id is None
@@ -890,6 +901,25 @@ class RunEngine:
                         if finding.level == "error" and not (given and inputs is not None):
                             found.append(f"{finding.node_name}: {finding.message}")
             return found
+
+    async def card_needs(
+        self, task_id: str, pipeline_id: str, version: str | None = None
+    ) -> list[dict[str, Any]]:
+        """The card fields the pipeline needs, with what this card has for each (``engine/needed_fields.py``): the answer of the card dialog's
+        rail, built from the same snapshot a start would freeze. Reads only."""
+        async with self._session() as session:
+            task = await session.get(Task, task_id)
+            if task is None:
+                raise ArtifactError(404, "Artifact not found")
+            try:
+                snapshot = await build_snapshot(
+                    session, await load_pipeline(session, pipeline_id), draft=version == "draft"
+                )
+            except (TargetError, NestingError) as error:
+                raise ArtifactError(422, str(error)) from error
+            return needed_fields.report(
+                needed_fields.needed_fields(snapshot), await card_of(session, task)
+            )
 
     @staticmethod
     def _entry_inputs(
