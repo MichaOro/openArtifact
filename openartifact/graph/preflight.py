@@ -22,6 +22,7 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact.agents.tool_config import http_tool_problem
 from openartifact.artifact_fields.service import field_specs
 from openartifact.engine.context import (
     BUILT_IN_CARD,
@@ -230,6 +231,13 @@ class _Checker:
                         node,
                         f"the field '{key}' looks like {kind} written in plain text: keep it in the credential store and refer to it with ${{secret:NAME}}",
                     )
+
+    def check_agent_tool(self, node: Mapping[str, Any]) -> None:
+        """An HTTP Request Tool that writes or signs in is refused at run time (ADR-117): the check says so before, with the same text."""
+        if str(node["kind"]) == NodeKind.HTTP_TOOL and (
+            problem := http_tool_problem(node.get("config") or {})
+        ):
+            self.add("error", "http_tool_writes", node, problem)
 
     # ── what a node's settings refer to ──────────────────────────────
 
@@ -442,6 +450,7 @@ async def check(
     for node in content["nodes"]:
         checker.check_node(node)
         checker.check_plaintext(node)
+        checker.check_agent_tool(node)
         checker.check_mapping(node)
     found = sorted(checker.findings, key=lambda f: (f.level != "error", f.node_name, f.code))
     mocks = sum(1 for n in content["nodes"] if (n.get("mock") or {}).get("enabled"))

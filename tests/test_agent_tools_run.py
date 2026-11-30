@@ -37,7 +37,7 @@ from tests.helpers import (
 from tests.mcp_support import CALLS as MCP_CALLS
 from tests.mcp_support import TOKEN as MCP_TOKEN
 from tests.mcp_support import mcp_server
-from tests.test_http_runner import _Handler, server
+from tests.test_http_runner import server
 
 __all__ = ["server"]  # the fixture of the HTTP node tests, used by name
 
@@ -275,36 +275,38 @@ def test_a_tool_on_a_private_address_needs_its_own_switch(
 # ── a run with an HTTP Request Tool ──────────────────────────────────
 
 
-def test_a_secret_a_tool_sends_is_masked_in_the_history(
-    api: TestClient, llm: FakeLlm, server: int
+def test_an_http_tool_stored_with_a_write_is_refused_at_the_run_and_the_model_is_not_asked(
+    api: TestClient, llm: FakeLlm
 ) -> None:
+    """ADR-117: an agent's HTTP tool only reads. One stored before (a POST with a body and a secret) is not changed and not deleted, it is
+    refused with a clear message before the model is asked, and the check of the pipeline says the same."""
     make_provider(api, llm)
     put_secret(api, "SERVICE_KEY", "svc-very-secret-value")
     agent = make_agent(api)
     echo = {
         "tool_name": "echo",
-        "method": "POST",
-        "url": f"http://127.0.0.1:{server}/echo",
-        "body": "key=${secret:SERVICE_KEY} said={text}",
+        "url": "http://127.0.0.1:9/echo",
         "parameters": "text: What to say",
         "allow_private": True,
     }
     pipeline = tool_flow(api, agent, [("http_tool", "Echo", echo)])
-    llm.script = [
-        (200, tool_answer(("c1", "echo", {"text": "hi ${secret:SERVICE_KEY}"}))),
-        (200, completion("Done")),
-    ]
-    _, read = run_and_step(api, pipeline, "done")
-    sent = _Handler.hits[-1][3]
-    assert (
-        sent == b"key=svc-very-secret-value said=hi ${secret:SERVICE_KEY}"
-    )  # the model's text stays literal
-    (call,) = read["detail"]["turns"][0]["tool_calls"]
-    assert call["result"] == "HTTP 200\nkey=*** said=hi ${secret:SERVICE_KEY}"
-    assert (
-        llm.completions()[1]["json"]["messages"][-1]["content"] == call["result"]
-    )  # the model gets it masked too
-    assert "svc-very-secret-value" not in json.dumps(read)
+    settings = api.app.state.settings  # type: ignore[attr-defined]
+    with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
+        db.execute(
+            "UPDATE graph_nodes SET config = json_set(config, '$.method', 'POST', '$.body', ?) WHERE id = ?",
+            ("key=${secret:SERVICE_KEY} said={text}", pipeline["tools"][0]["id"]),
+        )
+    step, _ = run_and_step(api, pipeline, "failed")
+    assert step["reason"] == (
+        "Tool Echo: This HTTP tool writes or signs in: an agent may not do that. "
+        "Use the HTTP node, or change the tool (Method POST, Body, a secret reference)"
+    )
+    assert llm.completions() == []
+    with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
+        (config,) = db.execute(
+            "SELECT config FROM graph_nodes WHERE id = ?", (pipeline["tools"][0]["id"],)
+        ).fetchone()
+    assert json.loads(config)["method"] == "POST"  # neither changed nor deleted
 
 
 def test_the_run_tells_the_event_bus_which_tool_node_works_and_the_step_and_flow_keep_its_state(

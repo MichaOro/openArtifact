@@ -88,6 +88,8 @@ class SettingRead(BaseModel):
     section: str = "definition"
     level: str = "core"
     inherits: str | None = None
+    #: Shown but locked for this kind (ADR-117), with a tooltip in the editor.
+    locked: bool | None = None
 
 
 class ErrorKindRead(BaseModel):

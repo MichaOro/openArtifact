@@ -37,33 +37,46 @@ settings:
   help: Tells the model what the tool does and when to use it. Name the parameters it needs below.
   stored_in: config
 - use: method
+  options:
+  - GET
+  - HEAD
+  - POST
+  - PUT
+  - PATCH
+  - DELETE
+  disabled_options:
+  - POST
+  - PUT
+  - PATCH
+  - DELETE
+  locked: true
+  help: An agent's tool only reads (GET, HEAD). Writing and signed-in requests belong in the HTTP node.
 - key: url
   label: URL
   type: text
   default: ''
   placeholder: https://wttr.in/{city}?format=3
-  help: '{name} is a parameter the model fills (percent-encoded here). ${secret:NAME} and ${var.name} work as in
-    the HTTP node, not in the scheme or host.'
+  help: '{name} is a parameter the model fills (percent-encoded here). ${var.name} works as in the HTTP node, not in
+    the scheme or host. No ${secret:NAME}: an agent''s request is never signed in.'
   stored_in: config
-  check: url
-  references: all
+  check: tool_url
+  references: context
 - key: headers
   label: Headers
   type: lines
   default: ''
-  placeholder: 'Authorization: Bearer ${secret:API_TOKEN}'
+  help: An agent's tool sends no headers of its own. Signed-in requests belong in the HTTP node.
   stored_in: config
-  check: text_references
-  references: all
+  check: tool_read_only_text
+  locked: true
 - key: body
   label: Body
   type: lines
   default: ''
-  help: '{name} is replaced by the model''s value (escaped for a JSON string when the body is JSON), ${...} as in
-    the HTTP node.'
+  help: An agent's tool sends no body. Writing requests belong in the HTTP node.
   stored_in: config
-  check: text_references
-  references: all
+  check: tool_read_only_text
+  locked: true
 - use: parameters
 - use: allow_private
 - use: timeout_seconds

@@ -222,6 +222,9 @@ class Setting:
     #: A ``fields`` setting: the one more text each field carries (``"default"`` of an input, ``"value"`` of an output; ADR-083).
     field_extra: str | None = None
     field_reserved: str | None = None
+    #: The setting is shown but not usable for this kind (ADR-117): the value a rule of the kind refuses stays visible, with a tooltip that says
+    #: where it belongs (a select's ``disabled_options`` are the ones it refuses). The server refuses the value; the editor locks the control.
+    locked: bool = False
 
     def __post_init__(self) -> None:
         if self.section not in SECTIONS:
@@ -289,6 +292,8 @@ class Setting:
         data["section"] = self.section
         data["level"] = self.level
         data["inherits"] = self.inherits
+        if self.locked:
+            data["locked"] = True
         return data
 
     def _mapping(self, value: Any) -> dict[str, str]:
@@ -386,6 +391,11 @@ class Setting:
         if self.type == "select":
             if value not in (self.options or ()):
                 raise SettingError(f"'{self.key}' must be one of: {', '.join(self.options or ())}")
+            if value in (self.disabled_options or ()) and self.locked:
+                raise SettingError(
+                    f"'{self.key}': {value} is not for an agent's tool, which only reads. "
+                    "Writing and signed-in requests belong in the HTTP node"
+                )
             if value in (self.disabled_options or ()):
                 raise SettingError(f"'{self.key}': '{value}' is not available yet")
             return value

@@ -164,6 +164,8 @@ class SettingSpec(_Strict):
     field_reserved: Literal["agent_data"] | None = None
     #: Fields only the first copy of a repeated block has (a help text is said once, not five times).
     first: dict[str, Any] | None = None
+    #: Shown but locked for this kind (ADR-117): the editor draws it greyed with a tooltip, the server refuses what the kind may not hold.
+    locked: bool | None = None
 
     @model_validator(mode="after")
     def _complete(self) -> SettingSpec:

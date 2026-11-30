@@ -72,6 +72,24 @@ def _url(value: str) -> None:
         raise SettingError(str(error)) from error
 
 
+def _tool_url(value: str) -> None:
+    """The URL of an agent's HTTP tool: the URL rules, and no secret in it (an agent's request is never signed in, ADR-117)."""
+    _url(value)
+    if tool_config.http_tool_problem({"url": value}):
+        raise SettingError(
+            f"{tool_config.HTTP_TOOL_REFUSAL}: the URL may not hold a ${{secret:NAME}} reference"
+        )
+
+
+def _tool_read_only_text(value: str) -> None:
+    """Headers and a body are not set on an agent's HTTP tool (ADR-117): an empty text is the only value."""
+    if value.strip():
+        raise SettingError(
+            "An agent's HTTP tool only reads: it has no headers and no body. "
+            "Writing and signed-in requests belong in the HTTP node"
+        )
+
+
 def _text_references(value: str) -> None:
     names_in(value)
 
@@ -235,6 +253,8 @@ VALIDATORS: dict[str, Callable[[str], None]] = {
     "status_spec": _status_spec,
     "text_references": _references(_text_references),
     "url": _references(_url),
+    "tool_url": _references(_tool_url),
+    "tool_read_only_text": _tool_read_only_text,
     "secret_names": _references(_secret_names),
     "secret_name": _references(_secret_name),
     "variable_names": _variable_names,
