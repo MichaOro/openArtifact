@@ -10,7 +10,7 @@
 (`evaluate_switch`), `engine/limits.py`, `engine/runner.py` (`_Walk.limits`, the time limit in `_execute`), `engine/flow.py`
 (`MAX_ACTIONS`), `graph/node_types.py` (`SetType`, `switch_case_used`, the case settings), `graph/repository.py`,
 `api/settings.py`, `models/settings.py`; `static/js/editor/node-types.js` (`SetView`, `switchCaseUsed`),
-`reference-completion.js`, `static/js/settings/run-limits-page.js`  
+`reference-completion.js`, `static/js/settings/run-limits-page.js` (now `run-limits-panel.js`)  
 **Affected chapters:** [04](../arc42/04-solution-strategy.md), [05.03](../arc42/05-building-block-view/05.03-backend-components.md), [11](../arc42/11-risks-and-technical-debt.md); guides [execution nodes](../../guides/execution-nodes.md), [API reference](../../guides/api-reference.md), [configuration](../../guides/configuration.md)
 
 ## 1. Title
@@ -44,7 +44,7 @@ area that now exists (*Settings*, ADR-037).
   reads them when it starts and keeps them in its snapshot (`snapshot["limits"]`); snapshots of before have none and get
   the defaults. The step limit counts actions and the nodes of their definitions as before; the time limit cancels the
   walk like a stop (the running node is ended) and fails the execution with the reason. `GET`/`PUT
-  /api/settings/run-limits` and the same under `/api/v1`; event `settings.changed`; page *Settings > Run limits*. The
+  /api/settings/run-limits` and the same under `/api/v1`; event `settings.changed`; page *Settings > Run limits* (since the addendum below: the *Execution* tab of *Settings > Personal*). The
   number of runs at the same time stays an operator setting (`OPENARTIFACT_MAX_CONCURRENT_RUNS`), shown read-only.
 - The flow replay's bound is now the highest step limit (`MAX_STEPS_MAX`): one constant instead of a copy of the
   engine's.
@@ -56,3 +56,13 @@ area that now exists (*Settings*, ADR-037).
 - The time limit ends a long node from the outside; the nodes' own limits (Code, HTTP, Agent) stay in force.
 - Not built: Switch "all matching outputs", per-pipeline limits. Tool calling and tool nodes for agents followed in
   ADR-040.
+
+## Addendum (2026-11-30): the run limits are a tab of Settings > Personal
+
+The sub-menu entry *Run limits* and its page are gone. The two numbers (steps per execution, time limit per execution) with their explicit
+Save and the read-only line with the operator's `OPENARTIFACT_MAX_CONCURRENT_RUNS` are the third tab **Execution** (`#execution`)
+of *Settings > Personal*, after *Data storage* and before *Runtimes*. It is a hand-written panel (`settings/run-limits-panel.js`), not a
+form-view section, because the form view saves every change at once while the two limits are one request with their own Save. The API
+(`GET`/`PUT /api/settings/run-limits`, `settings.changed` with `run_limits`, the operator rule for the `PUT`) is unchanged. The old address
+`/settings/run-limits` answers `303` to `/settings/personal#execution`. The reasons of a failed execution now say
+*(Settings > Personal > Execution)*; executions that failed earlier keep the old wording in their stored reason.
