@@ -308,6 +308,7 @@ def test_every_button_of_the_main_pages_comes_from_the_catalog_and_is_readable(
         "/settings/providers",
         "/settings/credentials",
         "/settings/run-limits",
+        "/settings/personal#runtimes",
     ):
         page.goto(base_url + path)
         _theme(page, theme)

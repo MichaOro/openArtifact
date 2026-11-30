@@ -13,9 +13,11 @@ import {
   keyless,
   openRouterSecret,
   providersOf,
+  reasonText,
   runtimeChoices,
   runtimeOf,
   stateText,
+  stateTone,
   suggestionsOf,
 } from "../../openartifact/static/js/agents/runtime-model.js";
 
@@ -95,4 +97,13 @@ test("an agent in a list names its external runtime", () => {
   const chips = agentChips({ active: true, runtime: "opencode", published_number: 1, draft_changed: false });
   assert.deepEqual(chips[1], ["OpenCode", ""]);
   assert.equal(agentChips({ active: true, runtime: "internal", published_number: 1, draft_changed: false }).length, 2);
+});
+
+test("the state badge has a tone and a reason is told in the user's language, the server's own text when unknown", () => {
+  assert.equal(stateTone({ state: "not_installed" }), "neutral");
+  assert.equal(stateTone({ state: "update_available" }), "yellow");
+  assert.equal(stateTone({ state: "up_to_date" }), "green");
+  assert.equal(reasonText({ reason: null, reason_code: null }), null);
+  assert.match(reasonText({ reason: "x", reason_code: "network_off" }), /OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED/);
+  assert.equal(reasonText({ reason: "the server's words", reason_code: "other" }), "the server's words");
 });

@@ -58,6 +58,18 @@ export function stateText(row) {
   return t("settings.runtimes.state_up_to_date", { installed: row.installed });
 }
 
+/** The tone of the state badge (the shared `card-label` tones): not installed is neutral, an update is yellow, up to date is green. */
+export function stateTone(row) {
+  return { not_installed: "neutral", update_available: "yellow" }[row.state] ?? "green";
+}
+
+/** The reason an install is not possible, in the user's language and naming the setting; the server's own text for a reason this page does not know. */
+export function reasonText(row) {
+  if (!row.reason) return null;
+  const known = ["not_sandbox", "network_off", "runner_unreachable", "tools_unreadable"];
+  return known.includes(row.reason_code) ? t(`settings.runtimes.reason_${row.reason_code}`) : row.reason;
+}
+
 /** What the install button of a row says and whether it can be pressed: enabled when the installed version differs from the pinned one. */
 export function installButton(row) {
   if (row.installing) return { label: t("settings.runtimes.installing"), disabled: true };

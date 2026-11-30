@@ -8,6 +8,7 @@ import { request } from "../http.js";
 import { t } from "../i18n.js";
 import { connectEvents } from "../tasks/events.js";
 import { Tabs } from "../components/tabs.js";
+import { RuntimesPanel } from "./runtimes-panel.js";
 import { StoragePanel } from "./storage-panel.js";
 
 const URL = "/api/settings/personal";
@@ -17,7 +18,7 @@ const errorLine = root.querySelector("[data-form-error]");
 const banner = new AlertBar();
 const NUMBER_PAUSE_MS = 700;
 const storage = new StoragePanel(document.querySelector("[data-storage-panel]"));
-const TABS = ["general", "storage"];
+const TABS = ["general", "storage", "runtimes"];
 /** `#database` was a tab of its own once: a link to it opens the storage tab, where the database now is. */
 const fromHash = () => {
   const name = location.hash.slice(1) === "database" ? "storage" : location.hash.slice(1);
@@ -27,6 +28,15 @@ const fromHash = () => {
 const tabs = new Tabs(document.querySelector("[data-st-tabs]"), (name) => history.replaceState(null, "", `#${name}`));
 tabs.select(fromHash(), { notify: false });
 window.addEventListener("hashchange", () => tabs.select(fromHash(), { notify: false }));
+/** The Runtimes tab is the operator's: it shows once the status could be read, and is gone again for an answer 403 (`#runtimes` then opens General). */
+const runtimes = new RuntimesPanel(document.querySelector("[data-runtimes-panel]"), {
+  banner,
+  onAvailable: (available) => {
+    tabs.setVisible("runtimes", available);
+    if (available) tabs.select(fromHash(), { notify: false });
+  },
+});
+runtimes.load();
 /** One form per tab of the page: the manifest names the tab of each section; the values are shared. */
 let forms = [];
 let context = {};
@@ -114,9 +124,10 @@ load();
 
 connectEvents({
   onClosed: () => {},
-  onOpen: () => forms.length && load(), // a reconnect: events may have been missed (the first load is already on its way)
+  onOpen: () => forms.length && (load(), runtimes.load()), // a reconnect: events may have been missed (the first load is already on its way)
   onEvent: (type, data) => {
     if (type === "settings.changed" && data.personal && !saving) show(data.personal);
+    if (type === "settings.changed" && data.runtimes) runtimes.show(data.runtimes); // an install in this or another tab
     if (type === "storage.cleaned") storage.refresh(); // a pass of the background cleaner
   },
 });

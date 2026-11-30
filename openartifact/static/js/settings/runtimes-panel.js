@@ -1,0 +1,119 @@
+/* Settings > Personal > Runtimes (ADR-116, addendum 2): one row per external runtime with its state and the buttons that install the
+ * pinned version or go back to the previous one. The server decides everything (GET /api/settings/runtimes); the row only shows it:
+ * the install button is on while the installed version differs from the pinned one, off ("Up to date: X") when they are equal, and a
+ * row that cannot install says why (a line under the row and the button's tooltip, which a keyboard reaches: aria-disabled keeps
+ * the focus). The outcome of an order is the page's alert bar. Only the operator may read the status: for anyone else the tab is
+ * hidden (`onAvailable(false)`, answer 403), never a panel that fails. */
+import { AlertBar } from "../components/alert-bar.js";
+import { attachTip } from "../components/info-tip.js";
+import { installRuntime, rollbackRuntime, runtimeStatuses } from "../agents/api.js";
+import { installButton, reasonText, stateText, stateTone } from "../agents/runtime-model.js";
+import { el } from "../agents/view.js";
+import { t } from "../i18n.js";
+
+const SUCCESS_MS = 6000;
+
+/** A button that is off but stays focusable (aria-disabled), so its reason can be read as a tooltip; a button off for no reason is `disabled`. */
+function setOff(button, off, why) {
+  if (!off) return;
+  if (why) {
+    button.setAttribute("aria-disabled", "true");
+    attachTip(button, why);
+  } else button.disabled = true;
+}
+
+export class RuntimesPanel {
+  /**
+   * @param {HTMLElement} root the tab panel with `[data-runtime-list]`
+   * @param {{banner: AlertBar, onAvailable: (available: boolean) => void}} options
+   */
+  constructor(root, { banner, onAvailable }) {
+    this.root = root;
+    this.list = root.querySelector("[data-runtime-list]");
+    this.banner = banner;
+    this.onAvailable = onAvailable;
+    this.rows = [];
+    this.available = false;
+  }
+
+  async load() {
+    try {
+      this.rows = await runtimeStatuses();
+    } catch (problem) {
+      // only the operator may read it (403): the page has nothing to say to anyone else; another failure leaves the tab as it was
+      if (problem.status === 403) this.#available(false);
+      return;
+    }
+    this.#available(true);
+    this.#draw();
+  }
+
+  /** The rows another tab or another place reports (`settings.changed`); nothing while the tab is not for this user. */
+  show(rows) {
+    if (!this.available) return;
+    this.rows = rows;
+    this.#draw();
+  }
+
+  #available(on) {
+    const changed = this.available !== on;
+    this.available = on;
+    if (changed || !on) this.onAvailable(on);
+  }
+
+  #draw() {
+    this.list.replaceChildren(...this.rows.map((row) => this.#row(row)));
+  }
+
+  #row(row) {
+    const item = el("li", "st-row");
+    item.dataset.runtime = row.runtime;
+    const name = el("span", "st-row__name", row.label);
+    name.append(" ", el("span", "field__hint", t("settings.runtimes.pinned", { version: row.pinned })));
+    const badge = el("span", "card-label", stateText(row));
+    badge.dataset.tone = stateTone(row);
+    badge.dataset.state = row.state;
+    const why = reasonText(row);
+    const main = installButton(row);
+    const install = el("button", "button button--primary button--sm", main.label);
+    install.type = "button";
+    install.dataset.install = row.runtime;
+    if (row.installing) {
+      // busy: aria-disabled like every off button that has something to say, and it says it is working
+      install.setAttribute("aria-busy", "true");
+      install.setAttribute("aria-disabled", "true");
+    } else setOff(install, main.disabled, why);
+    install.addEventListener("click", () => !main.disabled && this.#order(row, installRuntime));
+    item.append(name, badge, install);
+    if (row.previous) {
+      const back = el("button", "button button--ghost button--sm", t("settings.runtimes.back_to", { version: row.previous }));
+      back.type = "button";
+      back.dataset.rollback = row.runtime;
+      const off = !row.can_rollback || row.installing;
+      setOff(back, off, !row.can_rollback && !row.installing ? why : null);
+      back.addEventListener("click", () => !off && this.#order(row, rollbackRuntime));
+      item.append(back);
+    }
+    if (why) {
+      const note = el("p", "field__help st-row__note", why);
+      note.dataset.reason = row.runtime;
+      item.append(note);
+    }
+    return item;
+  }
+
+  async #order(row, send) {
+    this.rows = this.rows.map((r) => (r.runtime === row.runtime ? { ...r, installing: true } : r));
+    this.#draw();
+    try {
+      const done = await send(row.runtime);
+      this.rows = this.rows.map((r) => (r.runtime === row.runtime ? done.runtime : r));
+      this.#draw();
+      if (done.ok) this.banner.show(t("settings.runtimes.done", { version: done.runtime.installed }), { tone: "info", autoHide: SUCCESS_MS });
+      else this.banner.show(t("settings.runtimes.failed", { error: done.error }));
+    } catch (problem) {
+      this.banner.show(problem.status === 409 ? t("settings.runtimes.busy") : t("settings.runtimes.failed", { error: problem.detail?.message ?? problem.detail ?? problem.message }));
+      await this.load();
+    }
+  }
+}

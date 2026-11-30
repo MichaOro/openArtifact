@@ -67,7 +67,7 @@ async def runner_reachable(socket: Path) -> bool:
 def not_installed_message(cli: str) -> str:
     """What a run says when its CLI is not in the tools volume: where to install it."""
     label = {"claude-code": "Claude Code", "opencode": "OpenCode"}.get(cli, cli)
-    return f"{label} is not installed yet. Install it in Settings, Run limits (Runtimes)"
+    return f"{label} is not installed yet. Install it in Settings, Personal (Runtimes)"
 
 
 @dataclass(frozen=True)

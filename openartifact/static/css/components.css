@@ -1307,7 +1307,8 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .st-title__name { font-weight: 600; }
 .st-rows, .lb-rows { list-style: none; margin: var(--space-3) 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .st-row, .lb-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: var(--glass-bg); }
-.st-row__colour, .lb-row__colour { flex: 1 1 100%; }
+.st-row__colour, .lb-row__colour, .st-row__note { flex: 1 1 100%; }
+.st-row__note { margin: 0; }
 .st-row__dot, .lb-row__dot { flex: none; width: 0.625rem; height: 0.625rem; border-radius: var(--radius-pill); background: var(--card-tone, var(--color-text-muted)); }
 .st-row__name, .lb-row__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-row select.st-row__tone, .lb-row select.lb-row__tone { flex: none; width: 11rem; min-width: 0; }

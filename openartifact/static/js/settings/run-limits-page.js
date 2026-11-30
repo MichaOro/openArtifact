@@ -3,7 +3,6 @@ import { AlertBar } from "../components/alert-bar.js";
 import { request } from "../http.js";
 import { connectEvents } from "../tasks/events.js";
 import { t } from "../i18n.js";
-import { RuntimesSection } from "./runtimes-section.js";
 
 const form = document.querySelector("[data-run-limits]");
 const submit = form.querySelector("[data-submit]");
@@ -70,8 +69,6 @@ form.addEventListener("submit", async (event) => {
 });
 banner.onRetry(load);
 load();
-const runtimes = new RuntimesSection(document.querySelector("[data-runtimes]"));
-runtimes.load();
 
 connectEvents({
   onClosed: () => {},
@@ -79,6 +76,5 @@ connectEvents({
   onEvent: (type, data) => {
     // another tab changed them: show the new values unless this form has changes of its own
     if (type === "settings.changed" && data.run_limits && submit.disabled) show(data.run_limits);
-    if (type === "settings.changed" && data.runtimes) runtimes.show(data.runtimes); // an install in this or another tab
   },
 });

@@ -189,7 +189,7 @@ async def test_a_cli_that_is_not_installed_points_to_the_settings_page() -> None
     assert result.outcome == "fail"
     assert (
         result.reason
-        == "Claude Code is not installed yet. Install it in Settings, Run limits (Runtimes)"
+        == "Claude Code is not installed yet. Install it in Settings, Personal (Runtimes)"
     )
     assert (result.data or {})["runtime"] == "claude_code"
 

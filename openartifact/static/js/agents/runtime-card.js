@@ -226,7 +226,7 @@ export class RuntimeCard {
     if (text) {
       const item = el("li", "");
       const link = el("a", "", t("agents.runtime.settings_link"));
-      link.href = "/settings/run-limits";
+      link.href = "/settings/personal#runtimes";
       item.append(document.createTextNode(`${text} `), link);
       this.notice.append(item);
     }

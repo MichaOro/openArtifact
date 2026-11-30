@@ -139,14 +139,14 @@ def test_no_tab_has_an_element_lying_over_another_or_out_of_its_card(
         )
 
 
-def test_there_are_two_tabs_the_tab_is_in_the_address_and_an_old_database_link_opens_the_data_storage_tab(
+def test_there_are_three_tabs_the_tab_is_in_the_address_and_an_old_database_link_opens_the_data_storage_tab(
     page: Page, base_url: str
 ) -> None:
     page.goto(f"{base_url}/settings/personal")
     tabs = page.get_by_role("tablist").first
     expect(tabs.get_by_role("tab")).to_have_text(
-        ["General", "Data storage"]
-    )  # the Database tab is gone: it is part of Data storage
+        ["General", "Data storage", "Runtimes"]
+    )  # the Database tab is gone: it is part of Data storage; Runtimes is the operator's (this session is)
     expect(tabs.get_by_role("tab", name="General")).to_have_attribute("aria-selected", "true")
     page.get_by_role("tab", name="Data storage").click()
     assert page.url.endswith("#storage")

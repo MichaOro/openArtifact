@@ -1,4 +1,4 @@
-"""In the browser: the Runtimes section of Settings > Run limits and the runtime of an agent (ADR-116, addendum 2).
+"""In the browser: the Runtimes tab of Settings > Personal and the runtime of an agent (ADR-116, addendum 2).
 
 The test server has no runner (``OPENARTIFACT_CODE_RUNTIME=unsandboxed``), so the page's own answer is "cannot install here, and why". The
 buttons that need a runner are tested against a faked ``/api/settings/runtimes``: the page only shows what the server says, and the
@@ -62,9 +62,9 @@ def test_without_a_runner_the_rows_say_why_nothing_can_be_installed(
     signed_in: Page, agents_url: str
 ) -> None:
     page = signed_in
-    page.goto(f"{agents_url}/settings/run-limits")
-    section = page.locator("[data-runtimes]")
-    expect(section.get_by_role("heading", name="Runtimes")).to_be_visible()
+    page.goto(f"{agents_url}/settings/personal#runtimes")
+    section = page.locator("[data-runtimes-panel]")
+    expect(page.get_by_role("tab", name="Runtimes")).to_have_attribute("aria-selected", "true")
     expect(section.locator("[data-runtime]")).to_have_count(2)
     claude = section.locator('[data-runtime="claude_code"]')
     expect(claude).to_contain_text("Not installed")
@@ -93,7 +93,7 @@ def test_the_install_button_follows_the_pinned_version_and_the_outcome_is_shown(
         ],
         on_post=lambda url: {"ok": True, "error": None, "runtime": done},
     )
-    page.goto(f"{agents_url}/settings/run-limits")
+    page.goto(f"{agents_url}/settings/personal#runtimes")
     claude = page.locator('[data-runtime="claude_code"]')
     install = claude.locator("[data-install]")
     expect(install).to_have_text("Install")
@@ -103,7 +103,7 @@ def test_the_install_button_follows_the_pinned_version_and_the_outcome_is_shown(
     )
     expect(page.locator('[data-runtime="opencode"] [data-install]')).to_be_disabled()
     install.click()
-    expect(claude.locator("[data-outcome]")).to_have_text("Done: version 2.1.326 is in use.")
+    expect(page.locator("[data-alert]")).to_contain_text("Done: version 2.1.326 is in use.")
     assert posts == ["claude_code/install"]
     expect(install).to_have_text("Up to date: 2.1.326")
     expect(install).to_be_disabled()
@@ -118,12 +118,12 @@ def test_an_older_installed_version_offers_the_update_and_a_failed_install_shows
     old = _row("claude_code", installed="2.1.300", state="update_available")
     failure = {"ok": False, "error": "The signature of the manifest does not match", "runtime": old}
     _fake(page, [old, _row("opencode")], on_post=lambda url: failure)
-    page.goto(f"{agents_url}/settings/run-limits")
+    page.goto(f"{agents_url}/settings/personal#runtimes")
     claude = page.locator('[data-runtime="claude_code"]')
     expect(claude).to_contain_text("Installed 2.1.300, update available: 2.1.326")
     expect(claude.locator("[data-install]")).to_have_text("Update to 2.1.326")
     claude.locator("[data-install]").click()
-    expect(claude.locator("[data-outcome]")).to_have_text(
+    expect(page.locator("[data-alert]")).to_contain_text(
         "Failed: The signature of the manifest does not match"
     )
     expect(claude.locator("[data-install]")).to_have_text("Update to 2.1.326")
@@ -135,12 +135,110 @@ def test_a_row_that_cannot_install_names_the_setting_and_its_button_is_off(
     page = signed_in
     blocked = {"can_install": False, "reason": "network off", "reason_code": "network_off"}
     _fake(page, [_row("claude_code", **blocked), _row("opencode", **blocked)])
-    page.goto(f"{agents_url}/settings/run-limits")
+    page.goto(f"{agents_url}/settings/personal#runtimes")
     claude = page.locator('[data-runtime="claude_code"]')
     expect(claude.locator("[data-install]")).to_be_disabled()
     expect(claude.locator("[data-reason]")).to_contain_text(
         "OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED=true"
     )
+
+
+def test_the_runtimes_tab_is_the_third_tab_of_the_personal_page_and_run_limits_has_no_section(
+    signed_in: Page, agents_url: str
+) -> None:
+    page = signed_in
+    _fake(page, [_row("claude_code"), _row("opencode")])
+    page.goto(f"{agents_url}/settings/personal")
+    tabs = page.locator("[data-st-tabs]").get_by_role("tab")
+    expect(tabs).to_have_text(["General", "Data storage", "Runtimes"])
+    expect(tabs.nth(0)).to_have_attribute("aria-selected", "true")
+    tabs.nth(1).focus()
+    page.keyboard.press("ArrowRight")  # the keys of the shared tabs reach it
+    expect(tabs.nth(2)).to_have_attribute("aria-selected", "true")
+    assert page.url.endswith("#runtimes")
+    expect(page.locator("[data-runtime]")).to_have_count(2)
+    page.reload()  # the address opens the same tab again
+    expect(page.get_by_role("tab", name="Runtimes")).to_have_attribute("aria-selected", "true")
+    expect(page.locator("#st-panel-runtimes")).to_be_visible()
+    page.goto(f"{agents_url}/settings/run-limits")
+    expect(page.locator("[data-run-limits]")).to_be_visible()
+    expect(page.locator("[data-runtime-list]")).to_have_count(0)
+    expect(page.get_by_text("Runtimes")).to_have_count(0)
+
+
+def test_someone_who_may_not_read_the_runtimes_has_no_tab_and_the_page_still_works(
+    signed_in: Page, agents_url: str
+) -> None:
+    page = signed_in
+    page.route(
+        "**/api/settings/runtimes**",
+        lambda route: route.fulfill(status=403, json={"detail": "Forbidden"}),
+    )
+    page.goto(f"{agents_url}/settings/personal#runtimes")  # a link to the tab opens General
+    expect(page.locator("[data-st-tabs]").get_by_role("tab")).to_have_text(
+        ["General", "Data storage"]
+    )
+    expect(page.get_by_role("tab", name="General")).to_have_attribute("aria-selected", "true")
+    expect(page.get_by_label("Mark resolved references")).to_be_visible()
+    expect(page.locator("#st-panel-runtimes")).to_be_hidden()
+
+
+def test_a_row_with_a_reason_keeps_a_tooltip_on_its_focusable_disabled_button(
+    signed_in: Page, agents_url: str
+) -> None:
+    page = signed_in
+    blocked = {"can_install": False, "reason": "network off", "reason_code": "network_off"}
+    _fake(
+        page,
+        [
+            _row("claude_code", **blocked),
+            _row("opencode", installed="1.19.6", state="up_to_date", can_install=False),
+        ],
+    )
+    page.goto(f"{agents_url}/settings/personal#runtimes")
+    claude = page.locator('[data-runtime="claude_code"]')
+    install = claude.locator("[data-install]")
+    expect(install).to_have_attribute("aria-disabled", "true")
+    install.focus()  # still focusable, and the keyboard focus shows the reason
+    expect(page.get_by_role("tooltip")).to_contain_text("The network for agents is off")
+    expect(claude.locator("[data-reason]")).to_contain_text("The network for agents is off")
+    expect(claude.locator(".card-label")).to_have_attribute("data-state", "not_installed")
+    # an up-to-date row is off without a reason: a plain disabled button, no tooltip, no line
+    done = page.locator('[data-runtime="opencode"]')
+    expect(done.locator("[data-install]")).to_be_disabled()
+    expect(done.locator("[data-reason]")).to_have_count(0)
+    expect(done.locator(".card-label")).to_have_attribute("data-state", "up_to_date")
+    expect(done.locator(".card-label")).to_have_text("Installed 1.19.6")
+
+
+def test_while_an_install_runs_the_row_is_busy_and_a_second_order_says_busy(
+    signed_in: Page, agents_url: str
+) -> None:
+    page = signed_in
+    held: list[Route] = []
+    row = _row("claude_code")
+
+    def handle(route: Route) -> None:
+        if route.request.method == "GET":
+            route.fulfill(json=[row, _row("opencode")])
+        elif route.request.url.endswith("/claude_code/install"):
+            held.append(route)  # the install is on its way until the test answers it
+        else:
+            route.fulfill(status=409, json={"detail": "busy"})
+
+    page.route("**/api/settings/runtimes**", handle)
+    page.goto(f"{agents_url}/settings/personal#runtimes")
+    claude = page.locator('[data-runtime="claude_code"]')
+    claude.locator("[data-install]").click()
+    install = claude.locator("[data-install]")
+    expect(install).to_have_text("Installing...")
+    expect(install).to_have_attribute("aria-busy", "true")
+    expect(install).to_have_attribute("aria-disabled", "true")
+    page.locator('[data-runtime="opencode"] [data-install]').click()
+    expect(page.locator("[data-alert]")).to_contain_text("Another install is running")
+    expect(claude.locator("[data-install]")).to_have_text("Install")  # the row is read again
+    assert len(held) == 1
+    held[0].abort()
 
 
 def test_an_agent_with_the_runtime_claude_code_is_saved_without_the_settings_of_the_internal_one(
@@ -168,7 +266,7 @@ def test_an_agent_with_the_runtime_claude_code_is_saved_without_the_settings_of_
     notice = editor.locator("[data-runtime-notice]")
     expect(notice).to_contain_text("Claude Code is not installed yet.")
     expect(notice.get_by_role("link", name="Install it in Settings")).to_have_attribute(
-        "href", "/settings/run-limits"
+        "href", "/settings/personal#runtimes"
     )
     editor.get_by_label("Provider", exact=True).select_option("anthropic")
     editor.get_by_role("combobox", name="Model", exact=True).fill("sonnet")

@@ -7,10 +7,11 @@
 {% block content %}
 {{ alert(t('settings.personal_page.personal_could_not_be')) }}
 <div class="st-page" data-personal-settings novalidate>
-    {# Tabs (components/tabs.js); the active one is kept in the address (#general, #storage; the old #database opens the storage tab). #}
+    {# Tabs (components/tabs.js); the active one is kept in the address (#general, #storage, #runtimes, which only the operator has; the old #database opens the storage tab). #}
     <div class="tab-bar st-tabs" role="tablist" aria-label="{{ t('page.personal') }}" data-st-tabs>
         <button type="button" class="task-tab" role="tab" id="st-tab-general" data-tab="general" aria-controls="st-panel-general" aria-selected="true">{{ icon("user") }}<span>{{ t('settings.personal_page.tab_general') }}</span></button>
         <button type="button" class="task-tab" role="tab" id="st-tab-storage" data-tab="storage" aria-controls="st-panel-storage" aria-selected="false">{{ icon("settings") }}<span>{{ t('settings.personal_page.tab_storage') }}</span></button>
+        <button type="button" class="task-tab" role="tab" id="st-tab-runtimes" data-tab="runtimes" aria-controls="st-panel-runtimes" aria-selected="false" hidden>{{ icon("code") }}<span>{{ t('settings.personal_page.tab_runtimes') }}</span></button>
     </div>
     <div class="st-card glass">
         <section role="tabpanel" id="st-panel-general" aria-labelledby="st-tab-general" class="st-panel">
@@ -36,6 +37,10 @@
                     <button type="button" class="button button--ghost" data-storage-shrink>{{ t('storage.shrink') }}</button>
                 </div>
             </div>
+        </section>
+        <section role="tabpanel" id="st-panel-runtimes" aria-labelledby="st-tab-runtimes" class="st-panel" data-runtimes-panel hidden>
+            <p class="st-intro">{{ t('settings.runtimes.lead') }}</p>
+            <ul class="st-rows" data-runtime-list></ul>
         </section>
         <p class="form-error" role="alert" hidden data-form-error></p>
         <div class="st-actions">
