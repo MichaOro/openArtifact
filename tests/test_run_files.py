@@ -21,6 +21,7 @@ from openartifact.runtime.base import Job
 from openartifact.runtime.protocol import JobOutcome
 from tests.helpers import make_task, post, run_of, wait_for_run, wait_until
 from tests.script_support import ScriptedRuntime, chain, script_outcome, use_runtime
+from tests.test_approval import api  # noqa: F401  (a client with a token: a question needs one)
 
 
 async def _rows_async(client: TestClient) -> list[RunFile]:
@@ -325,3 +326,48 @@ def test_deleting_the_execution_takes_its_files_with_it_by_cascade(
         deleted = client.delete(f"/api/tasks/{task['id']}/executions/{execution['id']}")
         assert deleted.status_code in (200, 204), deleted.text
         assert _files_in_database(migrated_settings) == []
+
+
+# ── a question to a person ends the execution: its files do not survive it ──────────────────────────
+
+
+def test_a_question_ends_the_execution_and_the_files_with_it_the_answer_run_says_so_clearly(
+    api: TestClient,  # noqa: F811
+) -> None:
+    from tests.test_approval import _comments, _decide
+
+    runtime = ScriptedRuntime()
+    use_runtime(api, runtime)
+    pipeline, _, (script, _ask, _after) = chain(
+        api,
+        [
+            ("script", {"code": "result = 1"}),
+            ("artifact", {"operation": "Ask yes or no", "text": "Go on?"}),
+            (
+                "artifact",
+                lambda made: {
+                    "operation": "Add comment",
+                    "text": f"read: ${{node:{made[0]['id']}.file:hello.txt}}",
+                },
+            ),
+        ],
+    )
+    runtime.answers[script["id"]] = script_outcome(
+        {"files": [{"path": "hello.txt", "content": "Hello"}]}
+    )
+    task = make_task(api)
+    post(api, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+    first = wait_for_run(api, task, "done")
+    assert "Waiting for the answer" in (first["note"] or "")
+    assert _rows(api) == [], "the asking run is an execution that ended: its files are gone"
+    (question,) = [c for c in _comments(api, task) if c["kind"] == "question"]
+    assert _decide(api, task, question, decision="approve").status_code == 201
+    second = wait_for_run(api, task, "failed", lambda r: r["execution_id"] != first["execution_id"])
+    step = next(
+        r for r in second["node_results"] if r["kind"] == "artifact" and r["outcome"] == "fail"
+    )
+    assert step["error_kind"] == "invalid_input"
+    assert 'returned no file "hello.txt": it has none in this execution' in step["reason"]
+    assert "which a question to a person also does" in step["reason"]
+    assert [c["body"] for c in _comments(api, task) if c["kind"] == "comment"] == []
+    assert _rows(api) == []
