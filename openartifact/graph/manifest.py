@@ -347,6 +347,8 @@ class NodeManifest(_Strict):
     timed: bool = False
     #: Keys of ``data`` the kind always leaves (dotted paths), offered after ``${(Name).data.``.
     result_data: list[str] = Field(default_factory=list)
+    #: The keys of ``data`` (dotted paths) that are lists (card #237): the editor offers the list, its length and its first item for them.
+    result_lists: list[str] = Field(default_factory=list)
     #: The run variables the node sets, read from one of its settings (offered as ``${var.name}``).
     variables: VariablesSpec | None = None
     links_to: Literal["pipeline", "action"] | None = None

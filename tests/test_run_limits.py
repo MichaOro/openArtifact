@@ -64,6 +64,21 @@ def test_limits_are_changed_field_by_field_within_their_bounds(
     assert client.get(URL).json()["max_steps"] == 50
 
 
+def test_the_list_limit_has_its_default_and_bounds_and_an_older_snapshot_gets_the_default(
+    client: TestClient,
+) -> None:
+    limits = client.get(URL).json()
+    assert limits["list_max_items"] == 200 and limits["list_max_items_bounds"] == [1, 1000]
+    assert client.put(URL, json={"list_max_items": 50}).json()["list_max_items"] == 50
+    assert client.get(URL).json()["max_steps"] == 1000  # the others are kept
+    for body in ({"list_max_items": 0}, {"list_max_items": 1001}, {"list_max_items": "many"}):
+        assert client.put(URL, json=body).status_code == 422, body
+    assert client.get(URL).json()["list_max_items"] == 50
+    older = {"limits": {"max_steps": 20, "time_limit_minutes": 3}}  # a snapshot of before card #237
+    assert RunLimits.of_snapshot(older) == RunLimits(20, 3, 200)
+    assert RunLimits.of_snapshot({"limits": {"list_max_items": 7}}).list_max_items == 7
+
+
 def test_the_integration_api_has_them_too(migrated_settings: Settings) -> None:
     token = "limits-token-" + "x" * 24
     settings = migrated_settings.model_copy(update={"api_token": token, "secret_key": "k" * 40})
@@ -107,7 +122,11 @@ def test_an_execution_keeps_the_limits_it_started_with(client: TestClient) -> No
     settings = client.app.state.settings  # type: ignore[attr-defined]
     with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
         (text,) = db.execute("SELECT snapshot FROM pipeline_runs").fetchone()
-    assert json.loads(text)["limits"] == {"max_steps": 500, "time_limit_minutes": 0}
+    assert json.loads(text)["limits"] == {
+        "max_steps": 500,
+        "time_limit_minutes": 0,
+        "list_max_items": 200,  # card #237: frozen with the others
+    }
     client.post(f"/api/tasks/{task['id']}/run/stop")
 
 

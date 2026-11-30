@@ -1746,8 +1746,10 @@ class RunEngine:
         With ``view`` it is a guard's own action (ADR-060): it reads and writes that view's context, its steps are not
         recorded and count against a limit of their own, not the run's."""
         record = view is None
-        run_view = view or RunView(
-            walk.context, walk.index, walk.task_id, walk.execution_id, walk.dry_run
+        run_view = replace(
+            view
+            or RunView(walk.context, walk.index, walk.task_id, walk.execution_id, walk.dry_run),
+            list_max_items=walk.limits.list_max_items,  # the limit the execution froze (card #237)
         )
         nodes = {n["id"]: n for n in definition["nodes"]}
         current = next(n for n in definition["nodes"] if n["kind"] == NodeKind.TRIGGER)

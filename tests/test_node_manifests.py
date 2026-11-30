@@ -391,6 +391,8 @@ RESULT_KINDS = {
     "if",
     "switch",
     "timer",
+    "split_list",
+    "join_list",
 }
 
 
@@ -422,6 +424,15 @@ def test_the_kinds_that_leave_a_result_for_later_nodes_say_so() -> None:
             assert node.describe()["produces_result"], (
                 f"{kind.value} is a step but leaves no result"
             )
+
+
+def test_the_list_kinds_say_which_keys_of_their_data_are_lists() -> None:
+    """``result_lists`` (card #237) names the keys of ``data`` that are lists, each also one of the keys the kind leaves."""
+    split = node_type(NodeKind("split_list")).describe()
+    assert split["result_lists"] == ["items"] and "items" in split["result_data"]
+    assert node_type(NodeKind("join_list")).describe()["result_lists"] == []
+    for kind, node in NODE_TYPES.items():
+        assert set(node.result_lists) <= set(node.result_data), kind.value
 
 
 def test_result_data_and_variables_are_declared_by_the_kind_not_by_the_editor() -> None:

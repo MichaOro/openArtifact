@@ -494,6 +494,7 @@ class NodeType:
         former_settings: tuple[str, ...] = (),
         timed: bool = False,
         result_data: tuple[str, ...] = (),
+        result_lists: tuple[str, ...] = (),
         variables: dict[str, str] | None = None,
         reference_keys: tuple[str, ...] = (),
         menu: dict[str, Any] | None = None,
@@ -516,6 +517,7 @@ class NodeType:
         self.former_settings = former_settings
         self.timed = timed  # the flow panel shows how long a step took
         self.result_data = result_data  # keys of `data` it always leaves
+        self.result_lists = result_lists  # those of them that are lists (card #237)
         self.variables = variables  # the setting it sets run variables from
         self.scopes = scopes
         #: The kinds of action definition it may be used in (``pipeline`` and/or ``guard``, ADR-067) and the right it needs
@@ -632,6 +634,7 @@ class NodeType:
             "produces_result": self.produces_result,
             "timed": self.timed,
             "result_data": list(self.result_data),
+            "result_lists": list(self.result_lists),
             "variables": self.variables,
             "settings": [s.describe() for s in self.settings],
             "links_to": self.links_to.value if self.links_to else None,
@@ -812,6 +815,7 @@ def load(directory: Any = NODES_DIR) -> list[NodeType]:
             former_settings=tuple(manifest.former_settings),
             timed=manifest.timed,
             result_data=tuple(manifest.result_data),
+            result_lists=tuple(manifest.result_lists),
             variables=manifest.variables.model_dump() if manifest.variables else None,
             reference_keys=tuple(manifest.reference_keys),
             menu=menu,

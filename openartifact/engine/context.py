@@ -7,6 +7,7 @@ read both through references in their settings::
     ${node.NAME.output}  ${node.NAME.exit_code}  ${node.NAME.outcome}  ${node.NAME.reason}
     ${node.NAME.success} ${node.NAME.attempts}   ${node.NAME.duration_ms}   ${node.NAME.error_kind}
     ${node.NAME.data}    ${node.NAME.data.key.sub.0}    ${var.name}    ${card.name}
+    ${node.NAME.data.list.0}  (an item of a list, counted from 0)    ${node.NAME.data.list.length}  (its number of items)
 
 ``success``, ``attempts`` and ``duration_ms`` are part of the result contract every node keeps (ADR-072, ``engine/results.py``): ``success`` is
 ``true`` or ``false`` (it reads as that text in a condition: ``is true``), ``attempts`` a whole number, ``duration_ms`` milliseconds.
@@ -59,6 +60,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from openartifact.credentials.refs import in_scheme_or_host
+from openartifact.engine.limits import LIST_MAX_ITEMS_DEFAULT
 from openartifact.graph import field_schema
 
 if TYPE_CHECKING:
@@ -518,6 +520,10 @@ def _walk(value: Any, path: tuple[str, ...], where: str) -> Any:
             value = value[segment]
         elif isinstance(value, list) and segment.isdigit() and int(segment) < len(value):
             value = value[int(segment)]
+        elif isinstance(value, list) and segment == "length":
+            value = len(
+                value
+            )  # the number of items of a list (card #237); the key of an object named so wins above
         else:
             raise ContextError(f"{where} has no '{segment}'")
     return value
@@ -620,6 +626,8 @@ class RunView:
     execution_id: str | None = None
     #: The run is a dry run (ADR-086): what writes is skipped, a timer does not wait.
     dry_run: bool = False
+    #: The most items of a list a list node takes in (``RunLimits.list_max_items``, frozen with the execution); the runner sets it.
+    list_max_items: int = LIST_MAX_ITEMS_DEFAULT
 
     def render(
         self,

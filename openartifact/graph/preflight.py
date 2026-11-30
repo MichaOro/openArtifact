@@ -142,6 +142,30 @@ def _declared(graph: Mapping[str, Any] | None, kind: str, key: str) -> list[dict
     return []
 
 
+#: The settings of the list nodes that name the text they read, by kind (card #237): empty is an error, it cannot work.
+_LIST_SOURCES = {"split_list": "source", "join_list": "list"}
+
+
+def _list_fields(target: Mapping[str, Any]) -> set[str] | None:
+    """The keys of ``data`` that are lists in the result of ``target``; ``None`` when the check cannot tell (a kind that does not declare
+    what its data holds, an agent without an answer format). An agent says it by the types of its answer format, a kind by ``result_lists``."""
+    config = target.get("config") or {}
+    if target["kind"] == NodeKind.AGENT:
+        fields = config.get("answer_format")
+        if not isinstance(fields, list) or not fields:
+            return None
+        return {
+            str(f["name"]) for f in fields if isinstance(f, Mapping) and f.get("type") == "list"
+        }
+    try:
+        node_type = NODE_TYPES[NodeKind(str(target["kind"]))]
+    except (KeyError, ValueError):
+        return None
+    if not node_type.result_data:
+        return None
+    return set(node_type.result_lists)
+
+
 def _variables_set(nodes: list[Mapping[str, Any]]) -> set[str] | None:
     """The variables the Edit Fields nodes of a graph set; ``None`` when a script or another node may set more (the check cannot tell)."""
     names: set[str] = set()
@@ -252,6 +276,53 @@ class _Checker:
                     self.add("error", "reference_malformed", node, f"{shown}: {problem}")
                 else:
                     self.check_reference(node, shown, ref, before)
+                    self.check_list_reference(node, shown, ref, whole=False)
+        if (
+            node["kind"] == NodeKind.JOIN_LIST
+        ):  # the list of a Join List is read as a list (card #237)
+            joined = str((node.get("config") or {}).get("list") or "").strip()
+            for shown, ref, _ in references_in(joined):
+                if ref is not None and shown == joined:
+                    self.check_list_reference(node, shown, ref, whole=True)
+
+    def check_list_source(self, node: Mapping[str, Any]) -> None:
+        """Split List and Join List: the text to split and the list to join must be set (card #237). The error is the check's own so that the
+        user reads it before the run says it."""
+        key = _LIST_SOURCES.get(str(node["kind"]))
+        if key is None:
+            return
+        if not str((node.get("config") or {}).get(key) or "").strip():
+            what = "the text to split" if key == "source" else "the list to join"
+            self.add(
+                "error", "list_source_empty", node, f"{what} is not set: fill the field '{key}'"
+            )
+
+    def check_list_reference(
+        self, node: Mapping[str, Any], shown: str, ref: Reference, whole: bool
+    ) -> None:
+        """A reference that is read as a list points at a field the node leaves as something else: an error (``not_a_list``). It is read as a
+        list when it is ``data.NAME.length`` or, with ``whole`` (the list of a Join List, which is only that reference), ``data.NAME``. Only what
+        the check can tell is judged: an agent with an answer format, a kind that declares ``result_lists``; anything else is let through."""
+        if ref.field != "data" or not ref.path:
+            return
+        if not (len(ref.path) == 2 and ref.path[1] == "length") and not (
+            whole and len(ref.path) == 1
+        ):
+            return
+        target = self.by_id.get(ref.node_id) if ref.node_id else None
+        if target is None and not ref.node_id:
+            found = self.by_key.get(ref.name, [])
+            target = found[0] if len(found) == 1 else None
+        lists = _list_fields(target) if target is not None else None
+        if target is None or lists is None or ref.path[0] in lists:
+            return
+        self.add(
+            "error",
+            "not_a_list",
+            node,
+            f"{shown}: '{ref.path[0]}' of '{_label(target)}' is not a list"
+            + (f" (its lists: {', '.join(sorted(lists))})" if lists else ""),
+        )
 
     def check_reference(
         self, node: Mapping[str, Any], shown: str, ref: Reference, before: set[str]
@@ -449,6 +520,7 @@ async def check(
     checker = _Checker(content, definitions, fields, secrets, elsewhere, secret_values)
     for node in content["nodes"]:
         checker.check_node(node)
+        checker.check_list_source(node)
         checker.check_plaintext(node)
         checker.check_agent_tool(node)
         checker.check_mapping(node)

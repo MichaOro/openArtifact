@@ -35,11 +35,12 @@ from openartifact.engine import external_runner
 from openartifact.engine.artifact_runner import ArtifactsGateway, CommentsGateway, run_artifact
 from openartifact.engine.branching import evaluate_if, evaluate_switch
 from openartifact.engine.code_runner import CodeLimits, LocalRuntime, execute
-from openartifact.engine.context import RunView
+from openartifact.engine.context import ContextError, RunView
 from openartifact.engine.context_builder import CardsGateway, run_context
 from openartifact.engine.fields import run_set
 from openartifact.engine.github_runner import run_github
 from openartifact.engine.http_runner import run_http
+from openartifact.engine.lists import ListError, join_items, parse_list, unescape
 from openartifact.engine.postgres_runner import run_postgres
 from openartifact.engine.results import NodeResult, failed
 from openartifact.engine.script_runner import (
@@ -453,6 +454,76 @@ async def _set(node: dict[str, Any], limits: Limits, view: RunView | None = None
     return run_set(node["config"], view or RunView())
 
 
+def _number(config: Mapping[str, Any], key: str, default: int) -> int:
+    """A whole-number setting; the default for one that is not set."""
+    value = config.get(key)
+    if value in (None, ""):
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise ListError(f"the setting '{key}' is not a whole number") from None
+
+
+async def _split_list(
+    node: dict[str, Any], limits: Limits, view: RunView | None = None
+) -> NodeResult:
+    """Split List: the text of ``source`` as a list in ``data.items`` (``engine/lists.py``, card #237); no secret is involved."""
+    view = view or RunView()
+    config = node["config"]
+    source = str(config.get("source") or "")
+    if not source.strip():
+        return failed("No source is set: say which text to split", kind="invalid_input")
+    try:
+        text = view.render(source)
+        items = parse_list(text, str(config.get("mode") or "auto"), max_items=view.list_max_items)
+    except ContextError as error:
+        return failed(f"Field 'source': {error}", kind="invalid_input")
+    except ListError as error:
+        return failed(str(error), kind=error.kind)
+    return NodeResult(
+        "pass",
+        output=f"{len(items)} item" + ("" if len(items) == 1 else "s"),
+        data={"items": items, "count": len(items)},
+    )
+
+
+async def _join_list(
+    node: dict[str, Any], limits: Limits, view: RunView | None = None
+) -> NodeResult:
+    """Join List: a list as one text, every item cut and fenced as asked (``engine/lists.py``, card #237); no secret is involved."""
+    view = view or RunView()
+    config = node["config"]
+    source = str(config.get("list") or "")
+    if not source.strip():
+        return failed("No list is set: say which list to join", kind="invalid_input")
+    try:
+        text = view.render(source)
+        items = parse_list(text, "auto", max_items=view.list_max_items)
+        size_limit = _number(config, "size_limit", 16 * 1024)
+        joined = join_items(
+            items,
+            field=str(config.get("field") or "").strip(),
+            prefix=unescape(str(config.get("prefix") or "")),
+            separator=unescape(str(config.get("separator", "\\n") or "")),
+            item_limit=_number(config, "item_limit", 8 * 1024),
+            size_limit=size_limit,
+            on_overflow=str(config.get("on_overflow") or "fail"),
+            fence=str(config.get("fence") or "untrusted"),
+        )
+    except ContextError as error:
+        return failed(f"Field 'list': {error}", kind="invalid_input")
+    except ListError as error:
+        return failed(str(error), kind=error.kind)
+    return NodeResult(
+        "pass",
+        output=joined.text,
+        data={"count": joined.count, "size_bytes": joined.size_bytes, "cut": joined.cut},
+        reason="The text was cut (marked …[cut])" if joined.cut else None,
+        keep_bytes=size_limit,
+    )
+
+
 def _agent_events(limits: Limits, view: RunView) -> Callable[[str, dict[str, Any]], None] | None:
     """What an agent node tells the application while it runs, with the artifact and the execution: ``agent.tool_call`` (a call of a
     tool node started or ended: the flow page shows the node working) and ``agent.turn`` (a request started or ended, with the start
@@ -565,3 +636,5 @@ register_executor(NodeKind.SQLITE, _sqlite)
 register_executor(NodeKind.GITHUB, _github)
 register_executor(NodeKind.ARTIFACT, _artifact)
 register_executor(NodeKind.CONTEXT, _context)
+register_executor(NodeKind.SPLIT_LIST, _split_list)
+register_executor(NodeKind.JOIN_LIST, _join_list)

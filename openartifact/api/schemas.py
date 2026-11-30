@@ -130,6 +130,8 @@ class NodeTypeRead(BaseModel):
     produces_result: bool = False
     timed: bool = False
     result_data: list[str] = []
+    #: The keys of ``data`` that are lists (card #237).
+    result_lists: list[str] = []
     variables: dict[str, str] | None = None
     #: How the kind connects and is drawn (``plain``, ``flow``, ``stage``, ``action``, ``pipeline``, ``output``, ``tool``, ``switch``).
     behaviour: str = "plain"

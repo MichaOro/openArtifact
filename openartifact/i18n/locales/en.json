@@ -2170,6 +2170,7 @@
  "error_kinds.budget_time": "Time limit reached",
  "error_kinds.iterations_limit": "Round limit reached",
  "error_kinds.stalled": "No progress",
+ "error_kinds.limit_reached": "Limit reached",
  "error_kinds.unknown": "Unknown",
  "editor.reference_completion.error_kind": "keyword of the failure",
  "editor.error_kind_suggest.label": "Error kinds",

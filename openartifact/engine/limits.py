@@ -4,7 +4,7 @@ The values are settings users change on *Settings > Personal > Execution* (rows 
 never set has its default, which is what the engine did before: 1000 steps, no time limit. An execution reads
 them once, when it starts, and keeps them in its snapshot (``snapshot["limits"]``): changing a limit affects the
 executions that start afterwards, never a running one. A snapshot of before ADR-039 has no limits and gets the
-defaults.
+defaults. ``list_max_items`` (card #237) is the most items of a list a list node takes in.
 """
 
 from __future__ import annotations
@@ -22,7 +22,13 @@ from openartifact.schemas_common import UtcDateTime
 
 MAX_STEPS_DEFAULT, MAX_STEPS_MIN, MAX_STEPS_MAX = 1000, 10, 100_000
 TIME_LIMIT_DEFAULT, TIME_LIMIT_MIN, TIME_LIMIT_MAX = 0, 0, 7 * 24 * 60
-_KEYS = {"max_steps": "run.max_steps", "time_limit_minutes": "run.time_limit_minutes"}
+#: The most items of a list the list nodes take in (Split List, Join List; card #237, ADR-120).
+LIST_MAX_ITEMS_DEFAULT, LIST_MAX_ITEMS_MIN, LIST_MAX_ITEMS_MAX = 200, 1, 1000
+_KEYS = {
+    "max_steps": "run.max_steps",
+    "time_limit_minutes": "run.time_limit_minutes",
+    "list_max_items": "run.list_max_items",
+}
 
 
 @dataclass(frozen=True)
@@ -31,6 +37,8 @@ class RunLimits:
 
     max_steps: int = MAX_STEPS_DEFAULT
     time_limit_minutes: int = TIME_LIMIT_DEFAULT
+    #: How many items a list may have (card #237); an older snapshot has none and gets the default.
+    list_max_items: int = LIST_MAX_ITEMS_DEFAULT
 
     def to_data(self) -> dict[str, int]:
         return asdict(self)
@@ -44,6 +52,7 @@ class RunLimits:
         return cls(
             int(data.get("max_steps", MAX_STEPS_DEFAULT)),
             int(data.get("time_limit_minutes", TIME_LIMIT_DEFAULT)),
+            int(data.get("list_max_items", LIST_MAX_ITEMS_DEFAULT)),
         )
 
 
@@ -54,6 +63,7 @@ class RunLimitsWrite(BaseModel):
 
     max_steps: int | None = Field(default=None, ge=MAX_STEPS_MIN, le=MAX_STEPS_MAX)
     time_limit_minutes: int | None = Field(default=None, ge=TIME_LIMIT_MIN, le=TIME_LIMIT_MAX)
+    list_max_items: int | None = Field(default=None, ge=LIST_MAX_ITEMS_MIN, le=LIST_MAX_ITEMS_MAX)
 
 
 class RunLimitsRead(BaseModel):
@@ -62,8 +72,10 @@ class RunLimitsRead(BaseModel):
 
     max_steps: int
     time_limit_minutes: int
+    list_max_items: int
     max_steps_bounds: tuple[int, int] = (MAX_STEPS_MIN, MAX_STEPS_MAX)
     time_limit_bounds: tuple[int, int] = (TIME_LIMIT_MIN, TIME_LIMIT_MAX)
+    list_max_items_bounds: tuple[int, int] = (LIST_MAX_ITEMS_MIN, LIST_MAX_ITEMS_MAX)
     max_concurrent_runs: int
     updated_at: UtcDateTime | None
 
