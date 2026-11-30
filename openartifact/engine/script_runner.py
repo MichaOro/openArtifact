@@ -19,7 +19,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -31,20 +30,18 @@ from openartifact.engine.code_runner import (
     _noted,
     _text,
 )
-from openartifact.engine.results import NodeResult, ResultFile, failed
+from openartifact.engine.results import FileLimits, NodeResult, ResultFile, failed
+from openartifact.runtime import file_paths
 from openartifact.runtime.base import ExecutionRuntime, Job
 from openartifact.runtime.protocol import JobOutcome
 
 logger = logging.getLogger(__name__)
 
-MAX_FILES = 50
-MAX_FILE_BYTES = 1024 * 1024
-MAX_TOTAL_BYTES = 5 * 1024 * 1024
-MAX_PATH_CHARS = 200
-MAX_SEGMENT_CHARS = 100
-MAX_PATH_DEPTH = 8
-#: What of a segment's characters is allowed besides letters and digits (of any language: Prüfbericht.md is a good name).
-PATH_PUNCTUATION = frozenset("._- ")
+#: The defaults of the limits of a node's files (the instance sets them, ``OPENARTIFACT_RUN_FILES_*``): see :class:`FileLimits`.
+DEFAULT_FILE_LIMITS = FileLimits()
+MAX_FILES = DEFAULT_FILE_LIMITS.max_files
+MAX_FILE_BYTES = DEFAULT_FILE_LIMITS.max_file_bytes
+MAX_TOTAL_BYTES = DEFAULT_FILE_LIMITS.max_node_bytes
 #: The most ``data`` may be as JSON text: the run context that carries it is limited to 64 KiB for all nodes together.
 MAX_DATA_JSON_CHARS = 16384
 RESULT_KEYS = frozenset({"output", "data", "files"})
@@ -71,57 +68,28 @@ class ScriptResult:
 
 
 def check_path(path: Any) -> str:
-    """The path of a file as the script gave it, or :class:`ScriptResultError`: relative, plain segments, no ``..``, limited in length."""
-    if not isinstance(path, str) or not path:
-        raise ScriptResultError("A file needs a path that is text")
-    if len(path) > MAX_PATH_CHARS:
-        raise ScriptResultError(
-            f"The path '{path[:40]}...' is longer than {MAX_PATH_CHARS} characters"
-        )
-    shown = path[:80]
-    if path.startswith("/") or path.startswith("\\") or (len(path) > 1 and path[1] == ":"):
-        raise ScriptResultError(
-            f"The path '{shown}' is absolute: a file's path is relative to the work folder"
-        )
-    if "\\" in path:
-        raise ScriptResultError(f"The path '{shown}' holds a backslash: use / between folders")
-    segments = path.split("/")
-    if len(segments) > MAX_PATH_DEPTH:
-        raise ScriptResultError(
-            f"The path '{shown}' is nested deeper than {MAX_PATH_DEPTH} folders"
-        )
-    for segment in segments:
-        if segment in ("", ".", ".."):
-            raise ScriptResultError(
-                f"The path '{shown}' has an empty, '.' or '..' part: only plain names are allowed"
-            )
-        if len(segment) > MAX_SEGMENT_CHARS:
-            raise ScriptResultError(
-                f"A part of the path '{shown}' is longer than {MAX_SEGMENT_CHARS} characters"
-            )
-        if segment != segment.lstrip(" ").rstrip(" .") or segment != unicodedata.normalize(
-            "NFC", segment
-        ):
-            raise ScriptResultError(
-                f"A part of the path '{shown}' starts with a space or ends with a space or a dot, or is not in normalised form"
-            )
-        for char in segment:
-            if not (char.isalnum() or char in PATH_PUNCTUATION):
-                raise ScriptResultError(
-                    f"The path '{shown}' holds a character that is not allowed (letters, digits, . _ - and space are)"
-                )
-    return path
+    """The path of a file as the script gave it, or :class:`ScriptResultError`: relative, plain segments, no ``..``, limited in length
+    (the rules are ``runtime/file_paths.py``, the same ones that check the paths of input files)."""
+    try:
+        return file_paths.check_path(path)
+    except file_paths.FilePathError as error:
+        raise ScriptResultError(str(error)) from None
 
 
-def check_files(raw: Any) -> list[ResultFile]:
+def _mib(count: int) -> str:
+    """A total limit as the messages name it: whole MiB, and KiB below one MiB."""
+    return f"{count // (1024 * 1024)} MiB" if count >= 1024 * 1024 else f"{count // 1024} KiB"
+
+
+def check_files(raw: Any, limits: FileLimits = DEFAULT_FILE_LIMITS) -> list[ResultFile]:
     """The files of a result, checked: a list of ``{"path", "content"}``; :class:`ScriptResultError` names the first thing wrong."""
     if raw is None:
         return []
     if not isinstance(raw, list):
         raise ScriptResultError("'files' must be a list of {path, content}")
-    if len(raw) > MAX_FILES:
+    if len(raw) > limits.max_files:
         raise ScriptResultError(
-            f"A result may have at most {MAX_FILES} files (this one has {len(raw)})"
+            f"A result may have at most {limits.max_files} files (this one has {len(raw)})"
         )
     found: list[ResultFile] = []
     seen: dict[str, str] = {}
@@ -143,14 +111,14 @@ def check_files(raw: Any) -> list[ResultFile]:
             size = len(content.encode("utf-8"))
         except UnicodeEncodeError:
             raise ScriptResultError(f"The content of '{path}' is not valid Unicode text") from None
-        if size > MAX_FILE_BYTES:
+        if size > limits.max_file_bytes:
             raise ScriptResultError(
-                f"The file '{path}' is {size} bytes, more than the {MAX_FILE_BYTES // 1024} KiB a file may have"
+                f"The file '{path}' is {size} bytes, more than the {limits.max_file_bytes // 1024} KiB a file may have"
             )
         total += size
-        if total > MAX_TOTAL_BYTES:
+        if total > limits.max_node_bytes:
             raise ScriptResultError(
-                f"The files together are more than the {MAX_TOTAL_BYTES // (1024 * 1024)} MiB a result may have"
+                f"The files together are more than the {_mib(limits.max_node_bytes)} a result may have"
             )
         folded = path.casefold()
         if folded in seen:
@@ -165,7 +133,7 @@ def check_files(raw: Any) -> list[ResultFile]:
     return found
 
 
-def parse_result(raw: Any) -> ScriptResult:
+def parse_result(raw: Any, limits: FileLimits = DEFAULT_FILE_LIMITS) -> ScriptResult:
     """The contract: an object with ``output``, ``data`` and ``files`` (all optional), nothing else."""
     if raw is None:
         return ScriptResult(None, {}, [])
@@ -190,7 +158,7 @@ def parse_result(raw: Any) -> ScriptResult:
         raise ScriptResultError(
             f"'data' is longer than {MAX_DATA_JSON_CHARS} characters as JSON: put long text in a file or in 'output'"
         )
-    return ScriptResult(output, data, check_files(raw.get("files")))
+    return ScriptResult(output, data, check_files(raw.get("files"), limits))
 
 
 def files_detail(files: list[ResultFile]) -> dict[str, Any] | None:
@@ -239,7 +207,12 @@ def _error_reason(error: Any) -> str:
     )
 
 
-def interpret_script(outcome: JobOutcome, timeout_seconds: int, memory_mb: int) -> NodeResult:
+def interpret_script(
+    outcome: JobOutcome,
+    timeout_seconds: int,
+    memory_mb: int,
+    files: FileLimits = DEFAULT_FILE_LIMITS,
+) -> NodeResult:
     """The node result of a script job's outcome."""
     if outcome.error is not None:
         return failed(outcome.error, kind=outcome.error_kind or "unknown")
@@ -311,7 +284,7 @@ def interpret_script(outcome: JobOutcome, timeout_seconds: int, memory_mb: int) 
             error_kind="result_invalid",
         )
     try:
-        checked = parse_result(envelope.get("result"))
+        checked = parse_result(envelope.get("result"), files)
     except ScriptResultError as error:
         return NodeResult(
             "fail",
@@ -343,13 +316,14 @@ async def execute_script(
     runtime: ExecutionRuntime,
     output_limit: int,
     audit: Callable[..., Awaitable[None]] | None = None,
+    files: FileLimits = DEFAULT_FILE_LIMITS,
 ) -> NodeResult:
     """Run one script job on ``runtime`` and interpret its outcome. The sandbox only: another runtime refuses it."""
     if not job.code.strip():
         return failed("The code is empty", kind="invalid_input")
     limits = job.policy.limits
     outcome = await runtime.run(job)
-    result = interpret_script(outcome, limits.timeout_seconds, limits.memory_mb)
+    result = interpret_script(outcome, limits.timeout_seconds, limits.memory_mb, files)
     if result.outcome == "pass":
         result.output = _cut(result.output, output_limit)
     if audit is not None:

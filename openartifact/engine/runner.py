@@ -32,7 +32,7 @@ from openartifact.activity import recorder as activity
 from openartifact.artifact_fields.service import card_of
 from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
-from openartifact.engine import code_registry, dry_run, needed_fields, stop_switch
+from openartifact.engine import code_registry, dry_run, needed_fields, run_files, stop_switch
 from openartifact.engine import resume as resume_block
 from openartifact.engine.chain import edge_from, locate, pipeline_chain
 from openartifact.engine.context import (
@@ -45,6 +45,7 @@ from openartifact.engine.context import (
     build_outputs,
     check_card,
     depends_on_skipped,
+    file_references,
 )
 from openartifact.engine.error_kinds import kind_for_application_status
 from openartifact.engine.executors import EXECUTORS, Limits
@@ -230,6 +231,8 @@ class _Walk:
     #: The error kind (ADR-112) of the node that failed last in this walk: the kind an action takes when it ends as failed, and a failed step
     #: that has no result of its own (an Output reached by its fail input).
     last_error_kind: str = ""
+    #: Which nodes of the frozen pipeline read files of which (``run_files.file_users``), worked out when the first node made files.
+    file_users: dict[str, set[str]] | None = None
 
     def step(self) -> None:
         """Count a step; actions and the nodes of their definitions count against the same limit, so a
@@ -1161,6 +1164,10 @@ class RunEngine:
                 )
             )
             uncontrolled.extend(orphans)
+            # the files of executions that ended without the application removing them (ADR-119): a crash in between, an older version
+            swept = await run_files.sweep(session)
+            if swept:
+                logger.info("Removed %d file(s) left by executions that had ended", swept)
             await session.commit()
         if uncontrolled:
             # the system ended executions nobody stopped: an open page shows them at once (ADR-106)
@@ -1449,10 +1456,23 @@ class RunEngine:
                 execution_id, None
             )  # a question of a node that did not end well is not asked
             self._asked_executions.discard(execution_id)
+            await self._drop_files(
+                execution_id
+            )  # the execution is over, however it ended (ADR-119)
             # a stopped run must not remove the bookkeeping of the run that replaced it
             self._release(task_id)
             if task_id not in self._stopping:  # stop() does it after it has closed the run
                 await self._apply_end(task_id, execution_id)
+
+    async def _drop_files(self, execution_id: str) -> None:
+        """Remove the files of an execution that has ended. Closing the execution does it already (``ExecutionHistory.close``); this is the second
+        hand for a run whose row is gone, and never fails the end of a run."""
+        try:
+            async with self._session() as session:
+                await run_files.remove(session, execution_id)
+                await session.commit()
+        except Exception:
+            logger.exception("The files of execution %s could not be removed", execution_id)
 
     async def _walk(
         self,
@@ -1669,7 +1689,12 @@ class RunEngine:
                 )  # a dry run's own values for the entry action, used once
                 walk.entry_inputs = None
             else:
-                bound = bind_inputs(node, definition["name"], declared_in, view)
+                bound = bind_inputs(
+                    node,
+                    definition["name"],
+                    declared_in,
+                    await self._view_with_files(walk, view, node),
+                )
         except ContextError as error:
             if walk.observed and depends_on_skipped(str(error)):
                 raise _not_observable(node["name"]) from error
@@ -1839,7 +1864,8 @@ class RunEngine:
                 if record and passed:
                     try:  # what the action hands back (ADR-083): worked out where it ends, inside its own inputs
                         walk.outputs = build_outputs(
-                            _declared(definition, NodeKind.OUTPUT, "outputs"), run_view
+                            _declared(definition, NodeKind.OUTPUT, "outputs"),
+                            await self._view_with_files(walk, run_view, current),
                         )
                     except ContextError as error:
                         if walk.observed and depends_on_skipped(str(error)):
@@ -1880,8 +1906,9 @@ class RunEngine:
                 runner = (
                     dry_run.skipped
                 )  # what writes is not run; the step says what it would have done (ADR-086)
+            node_view = await self._view_with_files(walk, run_view, current) if record else run_view
             result, earlier = await tried(
-                partial(runner, current, self._limits, run_view),
+                partial(runner, current, self._limits, node_view),
                 lambda r: (r.reason or "The node failed") if r.outcome == "fail" else None,
                 retry_of(current)
                 if executor.by_outcome and not mock_used
@@ -1893,6 +1920,8 @@ class RunEngine:
             result.duration_ms = int(
                 (time.monotonic() - timer) * 1000
             )  # the result contract (ADR-072)
+            if record:
+                result = await self._keep_files(walk, current, result)
             if (
                 record
                 and result.outcome == "pass"
@@ -1966,6 +1995,50 @@ class RunEngine:
                 )
             if run_view.context is not walk.context:
                 run_view.context.record(current, result, port)
+
+    async def _view_with_files(
+        self, walk: _Walk, view: RunView, node: Mapping[str, Any]
+    ) -> RunView:
+        """``view`` with the files the settings of ``node`` refer to (``${node:ID.file:PATH}``, ADR-119) loaded from the carrier; the view itself
+        when the node refers to none or the walk has no execution. A file that is damaged ends the run with that reason."""
+        wanted = file_references(node.get("config"))
+        if not wanted or walk.execution_id is None:
+            return view
+        try:
+            async with self._session() as session:
+                files = await run_files.load(session, walk.execution_id, wanted)
+        except run_files.FileStoreError as error:
+            raise _RunFailedError(str(error)) from error
+        return replace(view, files=files, mark_files=str(node["kind"]) == NodeKind.AGENT)
+
+    async def _keep_files(
+        self, walk: _Walk, node: Mapping[str, Any], result: NodeResult
+    ) -> NodeResult:
+        """Take the files a passing node returned into the carrier of the execution (a node that ran before is replaced by its newest result),
+        and say in the step when nothing in the action uses them (ADR-119). A result that would pass the execution's limit fails."""
+        if walk.execution_id is None or result.outcome != "pass":
+            return result
+        if not result.files and str(node["kind"]) != NodeKind.SCRIPT:
+            return result
+        try:
+            async with self._session() as session:
+                await run_files.keep(
+                    session,
+                    walk.execution_id,
+                    str(node["id"]),
+                    walk.seq + 1,
+                    result.files,
+                    self._limits.files,
+                )
+                await session.commit()
+        except run_files.FileStoreError as error:
+            return failed(str(error), kind="result_invalid", duration=result.duration)
+        if result.files:
+            if walk.file_users is None:
+                walk.file_users = run_files.file_users(run_files.graphs_of_snapshot(walk.snapshot))
+            if not walk.file_users.get(str(node["id"])):
+                result.reason = run_files.unused_note(result.files)
+        return result
 
     async def _ask_yes_or_no(
         self, walk: _Walk, definition_id: str, node: dict[str, Any], result: NodeResult

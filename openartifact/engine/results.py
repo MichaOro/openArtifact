@@ -21,12 +21,25 @@ REASON_MAX_CHARS = 1000
 
 
 @dataclass(frozen=True)
+class FileLimits:
+    """What the files of a node and of an execution may be (ADR-119); the defaults are the instance's (``OPENARTIFACT_RUN_FILES_*``)."""
+
+    #: Files in one result, bytes of one file, bytes of all files of one node, bytes of all files of one execution.
+    max_files: int = 50
+    max_file_bytes: int = 1024 * 1024
+    max_node_bytes: int = 5 * 1024 * 1024
+    max_execution_bytes: int = 50 * 1024 * 1024
+    #: The bytes of the input files one Code node may open.
+    max_input_bytes: int = 2 * 1024 * 1024
+
+
+@dataclass(frozen=True)
 class ResultFile:
     """A text file a node made (ADR-118): a path inside the run's working folder and its content, both already checked by the application.
 
-    This is the **seam for the work folder of an execution** (card #232): the engine hands the files of a result to whoever takes them in.
-    Nothing stores them today: they live as long as the result object, never in the run context (which is limited to 64 KiB) and never
-    in a table of their own; the context holds only their paths and sizes (``data["files"]``)."""
+    The engine's runner takes the files of a result into the carrier of the execution (``engine/run_files.py``, ADR-119), where later nodes
+    read them for as long as the execution runs. They are never in the run context (limited to 64 KiB); the context holds only their paths,
+    sizes and checksums (``data["files"]``)."""
 
     path: str
     content: str

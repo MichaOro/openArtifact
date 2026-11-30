@@ -41,7 +41,7 @@ from openartifact.engine.fields import run_set
 from openartifact.engine.github_runner import run_github
 from openartifact.engine.http_runner import run_http
 from openartifact.engine.postgres_runner import run_postgres
-from openartifact.engine.results import NodeResult, failed
+from openartifact.engine.results import FileLimits, NodeResult, failed
 from openartifact.engine.script_runner import (
     SCRIPT_REQUIRES_RUNNER,
     SCRIPTS_DISABLED_REASON,
@@ -117,6 +117,8 @@ class Limits:
     #: The board tools an agent's OpenArtifact MCP node calls (``api/board_tools.py``, ADR-079): gives the tools when a run
     #: needs them (the services do not exist yet when the engine is made); ``None``: such a node fails before its first request.
     board: Callable[..., object] | None = None
+    #: The limits of the files a Code node returns and of the input files it opens (ADR-119).
+    files: FileLimits = field(default_factory=FileLimits)
     #: The artifacts as the Artifact node changes them (``tasks/node_gateway.py``, ADR-111): gives the gateway when a node needs it
     #: (the artifact service comes after the engine); ``None``: the node's artifact operations fail.
     artifacts: Callable[[], ArtifactsGateway] | None = None
@@ -166,6 +168,13 @@ class Limits:
             else LocalRuntime(),
             audit=audit,
             artifacts=artifacts,
+            files=FileLimits(
+                settings.run_files_max_count,
+                settings.run_files_max_file_bytes,
+                settings.run_files_max_node_bytes,
+                settings.run_files_max_execution_bytes,
+                settings.script_input_max_bytes,
+            ),
         )
 
 
@@ -301,7 +310,9 @@ async def _script(node: dict[str, Any], limits: Limits, view: RunView | None = N
         {},
         str(node.get("id") or ""),
     )
-    return await execute_script(job, limits.runtime, policy.limits.output_bytes, limits.audit)
+    return await execute_script(
+        job, limits.runtime, policy.limits.output_bytes, limits.audit, limits.files
+    )
 
 
 def _note_variables(result: NodeResult, config: dict[str, Any]) -> NodeResult:

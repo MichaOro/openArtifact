@@ -11,6 +11,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
 )
@@ -202,3 +203,31 @@ class RunNodeResult(Base):
     error_kind: Mapped[str] = mapped_column(String(24), default="", server_default="")
     started_at: Mapped[datetime] = mapped_column()
     finished_at: Mapped[datetime] = mapped_column()
+
+
+class RunFile(Base):
+    """A text file a node made, kept for the later nodes of the execution that made it (ADR-119); gone when the execution ends.
+
+    ``content`` is the text as UTF-8 compressed with zlib, a blob that is never run, never read as anything but text and never encrypted
+    (ADR-119 section 3). ``size`` is the length of the text in bytes before compressing, ``sha256`` its checksum. A node's files belong
+    to its latest step (``seq``): a node that runs again replaces them. The rows go when the execution ends (``engine/run_files.py``),
+    at the start of the application for those a crash left, and with the execution (``ON DELETE CASCADE``).
+    """
+
+    __tablename__ = "run_files"
+    __table_args__ = (
+        Index("ux_run_files_execution_node_path", "execution_id", "node_id", "path", unique=True),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    execution_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("executions.id", ondelete="CASCADE")
+    )
+    node_id: Mapped[str] = mapped_column(String(36))
+    #: The step of the execution that made the file (``run_node_results.seq``).
+    seq: Mapped[int] = mapped_column(Integer)
+    path: Mapped[str] = mapped_column(String(255))
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column()

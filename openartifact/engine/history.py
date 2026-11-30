@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from openartifact.activity.recorder import record
 from openartifact.activity.schemas import ActivityRead
 from openartifact.comments.schemas import Author
-from openartifact.engine import retention
+from openartifact.engine import retention, run_files
 from openartifact.engine.context import RunContext
 from openartifact.engine.schemas import ExecutionRead
 from openartifact.events import EventBus
@@ -164,8 +164,11 @@ class ExecutionHistory:
         execution.note = run.note
         if execution.status == RunStatus.RUNNING:
             execution.finished_at = None
-        elif execution.finished_at is None:
-            execution.finished_at = utcnow()
+        else:
+            if execution.finished_at is None:
+                execution.finished_at = utcnow()
+            # the files its nodes made lived for this execution only: it ended (done, failed, stopped, a question, a restart) (ADR-119)
+            await run_files.remove(session, execution.id)
         try:
             labels = labels_of(json.loads(run.snapshot))
         except (ValueError, KeyError):

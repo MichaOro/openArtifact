@@ -48,7 +48,7 @@ from openartifact.models.enums import (
 )
 from openartifact.models.graphs import Graph, GraphEdge, GraphNode, GraphVersion
 from openartifact.models.guards import GuardAttachment, GuardDefinition, GuardVersion
-from openartifact.models.runs import Execution, PipelineRun, RunNodeResult, RunStage
+from openartifact.models.runs import Execution, PipelineRun, RunFile, RunNodeResult, RunStage
 from openartifact.models.security import BrowserSession, SecurityEvent
 from openartifact.models.settings import AppSetting
 
@@ -83,6 +83,7 @@ __all__ = [
     "NodeKind",
     "PipelineRun",
     "ProviderKind",
+    "RunFile",
     "RunNodeResult",
     "RunStage",
     "RunStatus",

@@ -184,6 +184,18 @@ class Settings(BaseSettings):
     #: CPUs a job may use (a cgroup limit of its container; the sandbox only).
     code_cpu_limit: float = Field(default=1.0, gt=0, le=64)
 
+    # ── Files of an execution (ADR-119) ─────────────────────────────
+    #: The limits of the text files a Code node returns and keeps for the later nodes of its execution: files in one result, bytes of one
+    #: file, bytes of all files of one node, bytes of all files of one execution, and the bytes of the input files one Code node may
+    #: open (the request to the runner is bounded to 4 MiB, so this one cannot be raised above 2 MiB).
+    run_files_max_count: int = Field(default=50, ge=1, le=200)
+    run_files_max_file_bytes: int = Field(default=1024 * 1024, ge=1024, le=4 * 1024 * 1024)
+    run_files_max_node_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=16 * 1024 * 1024)
+    run_files_max_execution_bytes: int = Field(
+        default=50 * 1024 * 1024, ge=1024, le=1024 * 1024 * 1024
+    )
+    script_input_max_bytes: int = Field(default=2 * 1024 * 1024, ge=1024, le=2 * 1024 * 1024)
+
     # ── External coding agents (ADR-116) ────────────────────────────
     #: Whether a job of an external coding agent (and the install job of its CLI) may ask for network access: the model server and
     #: the CLI's download need it. A switch of its own, separate from ``code_network_allowed``; the runner must offer the agent
