@@ -38,6 +38,18 @@ const PARAMS = {
     detail: (params, { states }) => states?.states?.find((s) => s.id === params?.state)?.name ?? "",
     problem: (params, { states }) => (states && !states.states.some((s) => s.id === params?.state) ? t("cards_rules.state_missing") : null),
   },
+  clear_state: {
+    defaults: {},
+    params: () => [],
+    detail: () => t("cards_rules.detail.state_reset"),
+    problem: () => null,
+  },
+  clear_labels: {
+    defaults: {},
+    params: () => [],
+    detail: () => t("cards_rules.detail.labels_clear"),
+    problem: () => null,
+  },
   add_labels: {
     defaults: { labels: [] },
     params: ({ labels }) => [{ key: "labels", kind: "choices", label: t("cards_rules.param.labels"), empty: t("cards_rules.no_labels_defined"), options: (labels?.labels ?? []).map((l) => ({ value: l.id, label: l.name })) }],
@@ -143,7 +155,7 @@ export function setChoices(schema, { states, labels }) {
   const board = { states, labels };
   for (const action of schema.actions) {
     const spec = PARAMS[action.key];
-    if (!spec || !(action.key === "set_state" || action.key === "add_labels")) continue;
+    if (!spec || !["set_state", "clear_state", "add_labels", "clear_labels"].includes(action.key)) continue;
     action.params = spec.params(board);
     action.detail = (params) => spec.detail(params, board);
     action.problem = (params) => spec.problem(params, board);

@@ -83,3 +83,14 @@ The owner released three things the verification found missing:
   records of the MCP tools carry it too.
 - **The setting *Parent progress*** (a personal setting like *Board view* and *Accordions*, in the same section of the Settings page: `board_progress`): `both` (the bar and the number, the default as it was), `bar` (the
   number stays in the page for a screen reader, visually hidden) or `number`. The check mark stays in every variant and the row keeps its width. A change reaches the other windows through `settings.changed`.
+
+## 6. Addendum 3 (2026-11-30): two more entry actions that take away
+
+Two lane actions join `set_state` and `add_labels` (`ON_ENTRY`); they take **no parameters** (a parameter is refused as unknown):
+
+- **`clear_state` *Reset the state*:** the card gets the default value of the states. A card always has one state (ADR-097), so "remove" means "back to the default"; the history entry reads `{"from": <name>, "to": <default>}`
+  and a card that already has the default gets none. When a `set_state` rule holds on the same lane too, the one that names a state wins.
+- **`clear_labels` *Clear all labels*:** every label is taken off the card (history `{"added": [], "removed": [...]}`). It runs **before** `add_labels` on the same lane, whatever the order of the rules, so both together
+  *replace* the labels of the card.
+
+`add_labels` stays as it is (no second action with the same effect). The rules are stored changes like the other two: at one place (`tasks/lane_entry.py`), with the actor *Lane rule*, ids only, a deleted state or label does nothing.

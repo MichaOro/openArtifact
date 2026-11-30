@@ -175,6 +175,23 @@ async def add_labels(session: AsyncSession, task: Task, label_ids: Iterable[str]
     return added
 
 
+async def remove_labels(session: AsyncSession, task: Task, label_ids: Iterable[str]) -> list[str]:
+    """Remove the labels with these ids from the card (a label that is not defined any more is skipped). Returns the names removed."""
+    have = {ref.id: ref.name for ref in (await labels_of(session, [task.id])).get(task.id, [])}
+    removed: list[str] = []
+    for label_id in label_ids:
+        if label_id in have:
+            await session.execute(
+                delete(TaskLabel).where(
+                    TaskLabel.task_id == task.id, TaskLabel.label_id == label_id
+                )
+            )
+            removed.append(have[label_id])
+    if removed:
+        await session.flush()
+    return removed
+
+
 async def tasks_with_all(session: AsyncSession, label_ids: list[str]) -> set[str]:
     """The ids of the cards that carry every one of ``label_ids`` (an empty list: the empty set; the caller does not ask without a label)."""
     holders: set[str] | None = None
