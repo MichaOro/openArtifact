@@ -191,6 +191,8 @@ function showTask(task, { follow = false } = {}) {
   else if (!follow && !artifactDialog.modal.isOpen) trail.length = 0;
   fieldRail.show(task); // before the dialog is sized: the rail's fields are part of the height it needs
   fieldRail.setLocked(board.locked.has(task.id));
+  neededRail.show(task);
+  neededRail.setLocked(board.locked.has(task.id));
   artifactDialog.openView(
     task,
     board.laneTitle(task.status),
@@ -217,6 +219,8 @@ let artifactFields = [];
 function showFields(read) {
   artifactFields = read.fields;
   fieldRail.setFields(read.fields);
+  neededRail.setFields(read.fields);
+  processing.refreshNeeds(); // a field was added or removed: what the pipeline needs may now exist, or no longer
 }
 
 const deleteDialog = new ConfirmDialog(new Modal(document.getElementById("delete-task-modal")));
@@ -252,8 +256,25 @@ const fieldRail = new FieldRail({
   rail: cardNavRoot,
   nav: cardNav,
   save: (id, values) => updateTask(id, { fields: values }),
-  onSaved: (task) => board.upsert(task),
+  onSaved: (task) => {
+    board.upsert(task);
+    neededRail.show(task);
+    processing.refreshNeeds(); // what the card has for the fields the pipeline needs changed: Start follows
+  },
   onLayout: () => artifactDialog.refit(), // the dialog grows with its navigation, as it does with its text
+});
+// The same fields again, only those the selected pipeline needs, between Pipeline and Stage (ADR-116, addendum 3); drawn while it needs one.
+const neededRail = new FieldRail({
+  rail: cardNavRoot,
+  nav: cardNav,
+  group: "needed",
+  save: (id, values) => updateTask(id, { fields: values }),
+  onSaved: (task) => {
+    board.upsert(task);
+    fieldRail.show(task);
+    processing.refreshNeeds();
+  },
+  onLayout: () => artifactDialog.refit(),
 });
 
 // The board's menu next to "Add lane": the artifact fields every artifact has.
@@ -311,6 +332,8 @@ async function showArchived(task) {
   artifactDialog.openView(task, task.archived_from_lane ?? "–", board.laneHue(task.archived_from_status), board.parentLabel(task), false, { readOnly: true });
   fieldRail.show(task);
   fieldRail.setLocked(true);
+  neededRail.show(task);
+  neededRail.setLocked(true);
 }
 /** Reorder the lanes (ADR-092): the board's menu switches it; a failed save draws the lanes the server has. */
 const laneReorder = new LaneReorder({
@@ -355,9 +378,11 @@ const processing = new ProcessingPanel({
     if (artifactDialog.editing?.id === taskId && !artifactDialog.readOnly) {
       artifactDialog.subtitle.disabled = locked;
       fieldRail.setLocked(locked);
+      neededRail.setLocked(locked);
     }
   },
   onError: (message) => board.showError(message),
+  onNeeds: (needs) => neededRail.setNeeds(needs),
 });
 processing.onRun = (taskId, run) => board.setRun(taskId, run);
 
@@ -709,7 +734,11 @@ connectEvents({
       board.upsert(data); // task.created / task.updated / task.moved
       refreshParent(data.parent_id);
       artifactDialog.refreshView(data);
-      if (artifactDialog.mode === "view" && artifactDialog.editing?.id === data.id) fieldRail.show(data);
+      if (artifactDialog.mode === "view" && artifactDialog.editing?.id === data.id) {
+        fieldRail.show(data);
+        neededRail.show(data);
+        processing.refreshNeeds(); // changed here or in another window
+      }
     }
   },
 });

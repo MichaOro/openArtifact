@@ -344,6 +344,9 @@ def build_registry() -> NavigationRegistry:
         ("fields", NavFieldEntry("parent", "parent", dot=False, order=20, only="edit")),
         ("fields", NavDividerEntry("div-fields", order=30, only="edit")),
         ("fields", NavFieldEntry("pipeline", "pipeline", order=40, only="edit")),
+        # the card fields the selected pipeline needs (ADR-116, addendum 3): an entry with sub-entries like Fields, between Pipeline and Stage;
+        # it is drawn only when the pipeline needs one (static/js/tasks/main.js, ``neededRail``)
+        ("fields", NavGroupEntry("needed", "tag", order=45, only="edit")),
         ("fields", NavFieldEntry("stage", "layers", order=50, only="edit")),
         ("fields", NavFieldEntry("action", "action", order=60, only="edit")),
         ("custom", NavDividerEntry("div-custom", order=10, only="edit")),
