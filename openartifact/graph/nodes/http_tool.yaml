@@ -56,8 +56,7 @@ settings:
   type: text
   default: ''
   placeholder: https://wttr.in/{city}?format=3
-  help: '{name} is a parameter the model fills (percent-encoded here). ${var.name} works as in the HTTP node, not in
-    the scheme or host. No ${secret:NAME}: an agent''s request is never signed in.'
+  help: "{name} is a parameter the model fills (percent-encoded); ${var.name} works as in the HTTP node, not in the scheme or host. No ${secret:NAME}: an agent's request is never signed in."
   stored_in: config
   check: tool_url
   references: context

@@ -91,15 +91,14 @@ settings:
   - internal
   - claude_code
   - opencode
-  help: Where the agent runs. Internal is OpenArtifact itself; Claude Code and OpenCode are coding-agent CLIs that run in a job of the runner.
-    The settings that do not belong to the runtime that applies must stay empty.
+  help: "Where the agent runs: Internal is OpenArtifact itself; Claude Code and OpenCode are coding-agent CLIs that run in a runner job. Settings of another runtime must stay empty."
   stored_in: config
   group: Runtime
   section: behaviour
   level: optional
   inherits: agent
 - key: ext_provider
-  label: Provider of the external runtime
+  label: External provider
   type: select
   options:
   - anthropic
@@ -112,7 +111,7 @@ settings:
   level: optional
   inherits: agent
 - key: ext_secret
-  label: Secret of the model key
+  label: Model key secret
   type: text
   max_length: 64
   check: secret_name
@@ -158,7 +157,7 @@ settings:
   level: optional
   inherits: agent
 - key: push
-  label: Push the new branch
+  label: Push branch
   type: switch
   stored_in: config
   group: Runtime
@@ -191,15 +190,16 @@ settings:
   level: optional
   inherits: agent
 - key: bare
-  label: Bare (ignore the repository's own settings)
+  label: Bare mode
   type: switch
+  help: No hooks, MCP servers, plugins or CLAUDE.md of the repository run. Keep it on for a repository you do not trust.
   stored_in: config
   group: Runtime
   section: behaviour
   level: optional
   inherits: agent
 - key: timeout_seconds
-  label: Time limit of the run (seconds)
+  label: Time limit (seconds)
   type: integer
   minimum: 1
   maximum: 3600

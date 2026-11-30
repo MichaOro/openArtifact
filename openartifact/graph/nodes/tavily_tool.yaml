@@ -30,7 +30,7 @@ settings:
   - tavily_api_key
   default: ''
   max_length: 64
-  help: A Tavily API key, kept in the credentials. It is sent as a bearer token, never in an address. Searches and page reads use the credits of this key.
+  help: A Tavily API key from the credentials, sent as a bearer token, never in an address. Searches and page reads use its credits.
   stored_in: config
   check: secret_name
 - key: time_range

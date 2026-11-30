@@ -1909,7 +1909,7 @@
      "claude_code",
      "opencode"
     ],
-    "help": "Where the agent runs. Internal is OpenArtifact itself; Claude Code and OpenCode are coding-agent CLIs that run in a job of the runner. The settings that do not belong to the runtime that applies must stay empty.",
+    "help": "Where the agent runs: Internal is OpenArtifact itself; Claude Code and OpenCode are coding-agent CLIs that run in a runner job. Settings of another runtime must stay empty.",
     "group": "Runtime",
     "section": "behaviour",
     "level": "optional",
@@ -1917,7 +1917,7 @@
    },
    {
     "key": "ext_provider",
-    "label": "Provider of the external runtime",
+    "label": "External provider",
     "type": "select",
     "minimum": null,
     "maximum": null,
@@ -1936,7 +1936,7 @@
    },
    {
     "key": "ext_secret",
-    "label": "Secret of the model key",
+    "label": "Model key secret",
     "type": "text",
     "minimum": null,
     "maximum": null,
@@ -2000,7 +2000,7 @@
    },
    {
     "key": "push",
-    "label": "Push the new branch",
+    "label": "Push branch",
     "type": "switch",
     "minimum": null,
     "maximum": null,
@@ -2044,12 +2044,13 @@
    },
    {
     "key": "bare",
-    "label": "Bare (ignore the repository's own settings)",
+    "label": "Bare mode",
     "type": "switch",
     "minimum": null,
     "maximum": null,
     "default": null,
     "stored_in": "config",
+    "help": "No hooks, MCP servers, plugins or CLAUDE.md of the repository run. Keep it on for a repository you do not trust.",
     "group": "Runtime",
     "section": "behaviour",
     "level": "optional",
@@ -2057,7 +2058,7 @@
    },
    {
     "key": "timeout_seconds",
-    "label": "Time limit of the run (seconds)",
+    "label": "Time limit (seconds)",
     "type": "integer",
     "minimum": 1,
     "maximum": 3600,
@@ -4236,7 +4237,7 @@
     "credential_types": [
      "tavily_api_key"
     ],
-    "help": "A Tavily API key, kept in the credentials. It is sent as a bearer token, never in an address. Searches and page reads use the credits of this key.",
+    "help": "A Tavily API key from the credentials, sent as a bearer token, never in an address. Searches and page reads use its credits.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -4573,7 +4574,7 @@
     "stored_in": "config",
     "max_length": 2000,
     "placeholder": "https://wttr.in/{city}?format=3",
-    "help": "{name} is a parameter the model fills (percent-encoded here). ${var.name} works as in the HTTP node, not in the scheme or host. No ${secret:NAME}: an agent's request is never signed in.",
+    "help": "{name} is a parameter the model fills (percent-encoded); ${var.name} works as in the HTTP node, not in the scheme or host. No ${secret:NAME}: an agent's request is never signed in.",
     "references": "context",
     "section": "definition",
     "level": "core",
