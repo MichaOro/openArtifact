@@ -81,6 +81,9 @@ def test_a_session_that_stops_working_on_a_live_page_sends_the_user_back_to_sign
     _signed_in(page, secured_url)
     card = page.locator(".task-card").filter(has_text="Doomed")
     expect(card).to_be_visible()
+    # the live stream's first connect reloads the board (main.js, onOpen): that load must have landed, or it meets the changed cookie
+    # first and the page goes to the sign-in before the click
+    page.wait_for_load_state("networkidle")
 
     page.context.clear_cookies()
     if how == "forged":
