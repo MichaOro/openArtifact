@@ -47,10 +47,10 @@ def _edge(
 def test_tool_kinds_are_described_with_one_port_on_top(client: TestClient) -> None:
     described = {t["kind"]: t for t in client.get("/api/node-types").json()}
     labels = {
-        "mcp_tool": "MCP Client Tool",
+        "mcp_tool": "MCP Client",
         "github_tool": "GitHub MCP",
         "tavily_tool": "Tavily Search",
-        "openartifact_tool": "OpenArtifact MCP Tool",
+        "openartifact_tool": "OpenArtifact MCP",
         "http_tool": "HTTP Request Tool",
         "code_tool": "Execute Command Tool",
     }

@@ -9,7 +9,7 @@ tool: true
 config_texts: true
 menu:
   group: Agent tools
-  order: 3
+  order: 2
 effect:
   default: write
   flag: read_only

@@ -39,7 +39,7 @@ test("registerView replaces the view of a kind for kinds loaded afterwards", asy
 
 test("addableIn lists the addable kinds of one scope, in server order", () => {
   assert.deepEqual(addableIn("pipeline").map((t) => t.kind), ["stage", "pipeline"]);
-  assert.deepEqual(addableIn("action").map((t) => t.kind), ["timer", "code", "http", "if", "switch", "agent", "set", "github", "postgres", "sqlite", "mcp_tool", "github_tool", "tavily_tool", "openartifact_tool", "http_tool", "code_tool", "postgres_tool", "sqlite_tool", "handover_tool", "artifact", "context", "note"]);
+  assert.deepEqual(addableIn("action").map((t) => t.kind), ["timer", "code", "http", "if", "switch", "agent", "set", "github", "postgres", "sqlite", "http_tool", "code_tool", "postgres_tool", "sqlite_tool", "keenable_search", "handover_tool", "mcp_tool", "github_tool", "openartifact_tool", "tavily_tool", "artifact", "context", "note"]);
   assert.deepEqual(addableIn("elsewhere"), []);
 });
 
@@ -251,7 +251,7 @@ const KINDS = [
 
 test("the kinds of the add menu are grouped in a fixed order, and a kind nobody grouped is still offered", () => {
   const groups = groupAddable(KINDS);
-  assert.deepEqual(groups.map((g) => g.group), ["Structure", "AI", "Agent tools", "Apps and data", "Core", "Data", "Flow", "More"]);
+  assert.deepEqual(groups.map((g) => g.group), ["Structure", "AI", "Agent tools", "Agent MCP", "Apps and data", "Core", "Data", "Flow", "More"]);
   assert.deepEqual(groups.find((g) => g.group === "Flow").types.map((t) => t.kind), ["if", "switch", "timer"]);
   assert.deepEqual(groups.find((g) => g.group === "More").types.map((t) => t.kind), ["future_kind"]);
   assert.equal(groups.flatMap((g) => g.types).length, KINDS.length, "nothing is lost");

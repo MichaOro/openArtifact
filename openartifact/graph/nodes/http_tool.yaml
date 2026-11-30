@@ -9,7 +9,7 @@ tool: true
 config_texts: true
 menu:
   group: Agent tools
-  order: 2
+  order: 1
 effect:
   default: write
   setting: method

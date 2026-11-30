@@ -3,6 +3,7 @@ groups:
 - Structure
 - AI
 - Agent tools
+- Agent MCP
 - Apps and data
 - Core
 - Data
@@ -24,16 +25,16 @@ kinds:
 - github
 - postgres
 - sqlite
-- mcp_tool
-- github_tool
-- tavily_tool
-- openartifact_tool
 - http_tool
 - code_tool
 - postgres_tool
 - sqlite_tool
-- handover_tool
 - keenable_search
+- handover_tool
+- mcp_tool
+- github_tool
+- openartifact_tool
+- tavily_tool
 - artifact
 - context
 # Entries of the "+" menu that are not kinds of nodes. `scopes` says in which editors the entry is offered; `soon`

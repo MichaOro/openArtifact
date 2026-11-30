@@ -5548,8 +5548,8 @@
     "height": 64
    },
    "caption": "no endpoint yet",
-   "subtitle": "MCP Client Tool",
-   "displayName": "MCP Client Tool",
+   "subtitle": "MCP Client",
+   "displayName": "MCP Client",
    "renamable": true,
    "icon": "plug",
    "ports": [
@@ -5610,8 +5610,8 @@
     "height": 64
    },
    "caption": "api.example.org/mcp/",
-   "subtitle": "MCP Client Tool",
-   "displayName": "MCP Client Tool",
+   "subtitle": "MCP Client",
+   "displayName": "MCP Client",
    "renamable": true,
    "icon": "plug",
    "ports": [
