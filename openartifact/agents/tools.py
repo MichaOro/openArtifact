@@ -22,6 +22,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
+from openartifact.agents import search_tools
 from openartifact.agents.mcp_client import McpToolError, open_mcp
 from openartifact.agents.tool_config import default_tool_name
 from openartifact.credentials.refs import mask_text
@@ -284,7 +285,7 @@ def secret_names(tools: Sequence[Mapping[str, Any]]) -> list[str]:
     names: list[str] = []
     for tool in tools:
         config = tool.get("config") or {}
-        if tool.get("kind") in (NodeKind.MCP_TOOL, NodeKind.GITHUB_TOOL):
+        if tool.get("kind") in (NodeKind.MCP_TOOL, NodeKind.GITHUB_TOOL, *search_tools.PROVIDERS):
             found = [str(config.get("secret") or "").strip()]
         else:
             found = local_tools.secret_names(str(tool.get("kind")), config)
@@ -307,6 +308,13 @@ async def open_toolbox(
             config = frozen.get("config") or {}
             label, prefix = str(frozen.get("name") or "tool"), str(frozen.get("tool_name") or "")
             kind = str(frozen.get("kind"))
+            if kind in search_tools.PROVIDERS:
+                found_web, web_notes = await _open_web_tool(
+                    stack, search_tools.PROVIDERS[kind], frozen, context
+                )
+                built.extend(found_web)
+                notes.extend(web_notes)
+                continue
             if kind in (NodeKind.MCP_TOOL, NodeKind.GITHUB_TOOL):
                 secret = str(config.get("secret") or "").strip()
                 github = kind == NodeKind.GITHUB_TOOL
@@ -409,6 +417,58 @@ def _github_mcp_config(config: Mapping[str, Any]) -> dict[str, Any]:
 def _github_mcp_headers(config: Mapping[str, Any]) -> dict[str, str]:
     """What GitHub's server needs to hold the connection to reading: it then offers and runs read tools only."""
     return {} if config.get("allow_write") else {"X-MCP-Readonly": "true"}
+
+
+async def _open_web_tool(
+    stack: AsyncExitStack,
+    provider: search_tools.SearchProvider,
+    frozen: Mapping[str, Any],
+    context: ToolContext,
+) -> tuple[list[Tool], list[str]]:
+    """The tools of a web research node (ADR-117): the provider's hosted MCP server, the key as the bearer token, only the tools the
+    provider lists, their arguments bounded by the node, their answers marked as content from the internet."""
+    config = frozen.get("config") or {}
+    label, prefix = str(frozen.get("name") or "tool"), str(frozen.get("tool_name") or "")
+    secret = str(config.get("secret") or "").strip()
+    token = context.secrets.get(secret) if secret else None
+    if not token:
+        raise ToolboxError(f"Tool {label}: no credential is chosen, or its value is not available")
+    try:
+        server = await stack.enter_async_context(
+            open_mcp(
+                search_tools.mcp_config(provider, config),
+                token,
+                allow_private=context.allow_private_networks,  # the address is the provider's own; the operator's switch decides, as for GitHub
+            )
+        )
+    except McpToolError as error:
+        raise ToolboxError(f"Tool {label}: {error.message}") from None
+    limit = int(config.get("size_limit") or search_tools.DEFAULT_SIZE_LIMIT)
+    built: list[Tool] = []
+    roles: set[str] = set()
+    for offered in server.tools:
+        web = provider.tool_for(offered.name)
+        if web is None or web.role in roles:
+            continue  # the other spelling of a tool already offered
+        roles.add(web.role)
+        built.append(
+            Tool(
+                offered.name,
+                offered.description,
+                search_tools.offered_schema(offered.input_schema, web, config),
+                search_tools.web_run(provider, web, config, server.call, offered.name, limit),
+                writes=False,
+                prefix=prefix,
+                node_id=str(frozen.get("node_id") or ""),
+                node_name=label,
+            )
+        )
+    notes = [
+        f"Tool {label}: the server has no {role} tool"
+        for role in ("search", "read")
+        if role not in roles
+    ]
+    return built, notes
 
 
 def _mcp_call(call: Callable[[str, Mapping[str, Any]], Awaitable[str]], name: str) -> Run:
