@@ -219,6 +219,7 @@ def test_the_row_says_why_an_install_is_not_possible_and_names_the_setting(
         row = _row(client)
         assert row["can_install"] is False
         assert "OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED" in row["reason"]
+        assert row["reason_code"] == "network_off"
         refused = client.post("/api/settings/runtimes/claude_code/install").json()
         assert (
             refused["ok"] is False
@@ -239,6 +240,7 @@ def test_without_a_reachable_runner_the_row_names_the_socket(
         row = _row(client)
         assert row["can_install"] is False and row["state"] == "not_installed"
         assert "The runner is not reachable" in row["reason"]
+        assert row["reason_code"] == "runner_unreachable"
 
 
 def test_an_unknown_runtime_is_a_404(api: TestClient) -> None:

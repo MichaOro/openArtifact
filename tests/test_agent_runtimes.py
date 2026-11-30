@@ -267,3 +267,24 @@ def test_tool_nodes_connected_to_an_external_agent_are_refused_not_ignored() -> 
     )
     internal["tools"] = [{"node_id": "t1"}]
     assert tools_problem(internal) is None
+
+
+def test_the_catalog_lists_the_fixed_runtimes_with_the_key_variable_of_each_provider(
+    api: TestClient,
+) -> None:
+    found = api.get("/api/agents/runtime-catalog")
+    assert found.status_code == 200, found.text
+    kinds = {kind["key"]: kind for kind in found.json()["runtimes"]}
+    assert list(kinds) == ["internal", "claude_code", "opencode"]
+    assert kinds["internal"]["providers"] == [] and kinds["internal"]["cli"] is None
+    assert [
+        (p["key"], p["key_variable"], p["keyless"]) for p in kinds["claude_code"]["providers"]
+    ] == [("anthropic", "ANTHROPIC_API_KEY", False)]
+    opencode = {p["key"]: p for p in kinds["opencode"]["providers"]}
+    assert list(opencode) == ["opencode", "openrouter", "anthropic", "openai"]
+    assert (
+        opencode["opencode"]["keyless"] is True
+        and opencode["openrouter"]["key_variable"] == "OPENROUTER_API_KEY"
+    )
+    assert "opencode/deepseek-v4.1-flash-free" in opencode["opencode"]["models"]
+    assert kinds["claude_code"]["providers"][0]["models"][:3] == ["sonnet", "opus", "haiku"]

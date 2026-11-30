@@ -23,5 +23,10 @@
         <button type="submit" class="button button--primary" data-submit disabled>{{ t('common.save') }}</button>
     </div>
 </form>
+<section class="st-card glass" data-runtimes aria-labelledby="rt-title" hidden>
+    <h2 class="st-heading" id="rt-title">{{ t('settings.runtimes.title') }}</h2>
+    <p class="st-fact">{{ t('settings.runtimes.lead') }}</p>
+    <div data-runtime-list></div>
+</section>
 {% endblock %}
 {% block scripts %}<script type="module" src="/static/js/settings/run-limits-page.js"></script>{% endblock %}

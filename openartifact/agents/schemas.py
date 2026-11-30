@@ -470,6 +470,30 @@ class PreviewRead(BaseModel):
     problems: list[str]
 
 
+class RuntimeProviderRead(BaseModel):
+    """A provider of an external runtime: its key, the variable its key goes into, whether a run needs no key, the model suggestions."""
+
+    key: str
+    key_variable: str | None
+    keyless: bool
+    models: list[str]
+
+
+class RuntimeKindRead(BaseModel):
+    """One runtime of an agent; ``cli`` is the name of the CLI in the tools volume (``None``: the internal runtime)."""
+
+    key: str
+    label: str
+    cli: str | None
+    providers: list[RuntimeProviderRead]
+
+
+class RuntimeCatalog(BaseModel):
+    """The fixed list of runtimes with their providers (the one registry in ``agents/runtimes.py``)."""
+
+    runtimes: list[RuntimeKindRead]
+
+
 # ── providers ────────────────────────────────────────────────────────
 
 

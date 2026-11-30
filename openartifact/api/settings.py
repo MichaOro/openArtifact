@@ -132,6 +132,10 @@ class RuntimeRead(BaseModel):
     state: Literal["not_installed", "up_to_date", "update_available"]
     can_install: bool
     reason: str | None
+    #: ``not_sandbox``, ``network_off``, ``runner_unreachable`` or ``tools_unreadable`` while ``reason`` is set.
+    reason_code: (
+        Literal["not_sandbox", "network_off", "runner_unreachable", "tools_unreadable"] | None
+    )
     can_rollback: bool
     installing: bool
 

@@ -1,7 +1,8 @@
 /* What a published version was, read-only (ADR-049): its prompts, inputs and model & limits as the areas of the
  * editor show them, without controls. The view is filled into the version dialog's tabs; an area the version did
  * not use has no tab. */
-import { LIMIT_DEFAULTS, optionsOf, partOf, partText, sourceOf } from "./model.js";
+import { LIMIT_DEFAULTS, fieldLabel, optionsOf, partOf, partText, sourceOf } from "./model.js";
+import { isExternal } from "./runtime-model.js";
 import { el } from "./view.js";
 import { t } from "../i18n.js";
 
@@ -76,6 +77,16 @@ export function inputsView(config) {
 export function limitsView(config, providers = []) {
   if (!optionsOf(config).limits) return null;
   const list = el("dl", "ag-facts");
+  if (isExternal(config.runtime)) {
+    // an external runtime: its own settings, the secrets as names (never a key)
+    for (const key of ["runtime", "ext_provider", "model", "ext_secret", "ext_gateway", "repo", "base", "push", "git_secret", "max_turns", "bare", "timeout_seconds"]) {
+      const value = config[key];
+      const row = el("div");
+      row.append(el("dt", "", fieldLabel(key)), el("dd", value === null || value === undefined ? "ag-row__meta" : "", value === null || value === undefined ? t("agents.runtime.default") : String(value)));
+      list.append(row);
+    }
+    return list;
+  }
   for (const [key, label, fallback] of LIMITS) {
     const value = config[key] ?? LIMIT_DEFAULTS[key];
     const shown = value === null || value === undefined ? `default (${fallback})` : key === "provider_id" ? (providers.find((p) => p.id === value)?.name ?? "(deleted provider)") : key === "on_limit" ? t(`agents.editor_page.on_limit_${value}`) : String(value);

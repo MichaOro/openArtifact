@@ -1,0 +1,72 @@
+/* The runtime of an agent without the DOM (ADR-116, addendum 2): which providers and model suggestions a runtime has, what the
+ * editor shows for it and the notice for a CLI that is not installed. The lists themselves come from the server
+ * (GET /api/agents/runtime-catalog, agents/runtimes.py is the one registry); these functions only read them. */
+import { t } from "../i18n.js";
+
+export const INTERNAL = "internal";
+
+/** The settings that only the external runtimes have (agents/runtimes.py EXTERNAL_ONLY); with the internal runtime they are all null. */
+export const EXTERNAL_KEYS = ["ext_provider", "ext_secret", "ext_gateway", "repo", "base", "push", "git_secret", "max_turns", "bare", "timeout_seconds"];
+
+/** The settings only the internal runtime has (INTERNAL_ONLY): with an external runtime they are all sent as not set. */
+export const INTERNAL_KEYS = ["provider_id", "temperature", "max_tokens", "request_timeout_seconds", "total_timeout_seconds", "retries", "max_iterations", "token_budget", "tool_result_chars", "on_limit"];
+
+export const isExternal = (runtime) => Boolean(runtime) && runtime !== INTERNAL;
+
+/** The runtime a configuration has (not set: internal). */
+export const runtimeOf = (config) => config?.runtime || INTERNAL;
+
+const kinds = (catalog) => catalog?.runtimes ?? [];
+
+/** The text of a runtime in the select and in the chips. */
+export function runtimeLabel(catalog, runtime) {
+  if (runtime === INTERNAL || !runtime) return t("agents.runtime.internal");
+  return kinds(catalog).find((kind) => kind.key === runtime)?.label ?? runtime;
+}
+
+/** The runtimes in the select, in the server's order: `[value, text]`. */
+export const runtimeChoices = (catalog) => kinds(catalog).map((kind) => [kind.key, runtimeLabel(catalog, kind.key)]);
+
+/** The providers of an external runtime (the catalog's own entries; none for the internal one). */
+export const providersOf = (catalog, runtime) => kinds(catalog).find((kind) => kind.key === runtime)?.providers ?? [];
+
+/** The model suggestions of a provider of a runtime, shown in the combobox; the field stays free text. */
+export const suggestionsOf = (catalog, runtime, provider) => providersOf(catalog, runtime).find((p) => p.key === provider)?.models ?? [];
+
+/** Whether a run with this provider and model needs no model key (a free model of OpenCode's own provider). */
+export function keyless(catalog, runtime, provider, model) {
+  if (!providersOf(catalog, runtime).find((p) => p.key === provider)?.keyless) return false;
+  return !model || (model.startsWith("opencode/") && model.endsWith("-free"));
+}
+
+/**
+ * The notice at the top of the runtime section: the CLI is not installed. "Update available" is no warning, only "not installed" is;
+ * nothing while the status is not known (a user who may not read it, a runner that did not answer).
+ * @returns {string|null}
+ */
+export function installNotice(catalog, runtime, statuses) {
+  if (!isExternal(runtime)) return null;
+  const row = (statuses ?? []).find((status) => status.runtime === runtime);
+  if (!row || row.state !== "not_installed") return null;
+  return t("agents.runtime.not_installed_notice", { runtime: runtimeLabel(catalog, runtime) });
+}
+
+/** The words of a row of the settings page for the state of a runtime. */
+export function stateText(row) {
+  if (row.state === "not_installed") return t("settings.runtimes.state_not_installed");
+  if (row.state === "update_available") return t("settings.runtimes.state_update_available", { installed: row.installed, pinned: row.pinned });
+  return t("settings.runtimes.state_up_to_date", { installed: row.installed });
+}
+
+/** What the install button of a row says and whether it can be pressed: enabled when the installed version differs from the pinned one. */
+export function installButton(row) {
+  if (row.installing) return { label: t("settings.runtimes.installing"), disabled: true };
+  if (row.state === "up_to_date") return { label: t("settings.runtimes.up_to_date", { version: row.installed }), disabled: true };
+  const label = row.state === "not_installed" ? t("settings.runtimes.install") : t("settings.runtimes.update_to", { version: row.pinned });
+  return { label, disabled: !row.can_install };
+}
+
+/** The OpenArtifact provider of the kind OpenRouter that has a secret, if the installation has one: the editor offers its secret name for OpenCode. */
+export function openRouterSecret(providers) {
+  return (providers ?? []).find((provider) => provider.kind === "openrouter" && provider.secret_name)?.secret_name ?? null;
+}

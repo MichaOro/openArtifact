@@ -3,7 +3,12 @@
  * from users and from outside. */
 import { attachCopy } from "../components/copy-button.js";
 import { fieldLabel, inputStateText, seconds, showValue, toolCallRows } from "./model.js";
+import { EXTERNAL_KEYS } from "./runtime-model.js";
 import { t } from "../i18n.js";
+
+/** The settings of an external runtime a step shows (never a key: the secrets are names). */
+const EXTERNAL_FACTS = EXTERNAL_KEYS;
+const runtimeName = (runtime) => ({ claude_code: "Claude Code", opencode: "OpenCode" })[runtime] ?? runtime;
 
 export function el(tag, className = "", text = null) {
   const node = document.createElement(tag);
@@ -120,15 +125,19 @@ export function detailView(detail) {
     wrap.append(el("p", "ag-facts", t("agents.view.step_kept_no_detail")));
     return wrap;
   }
+  const external = detail.runtime && detail.runtime !== "internal";
   const facts = [
     detail.agent ? t("agents.view.agent_name_version_version", { name: detail.agent.name, version: detail.agent.version }) : null,
     detail.provider ? t("agents.view.provider_name", { name: detail.provider.name }) : null,
     detail.model ? t("agents.view.model_model", { model: detail.model }) : null,
+    external ? t("agents.view.runtime_fact", { runtime: runtimeName(detail.runtime), version: detail.cli_version ?? t("common.none") }) : null,
     detail.duration_ms != null ? t("agents.view.took_seconds", { seconds: seconds(detail.duration_ms) }) : null,
   ].filter(Boolean);
   wrap.append(el("p", "ag-facts", facts.join(" · ")));
   const settings = detail.settings ?? {};
-  const limits = [
+  const limits = external
+    ? EXTERNAL_FACTS.filter((key) => settings[key] !== null && settings[key] !== undefined).map((key) => `${fieldLabel(key)}: ${String(settings[key])}`)
+    : [
     settings.temperature != null ? t("agents.view.temperature_temperature", { temperature: settings.temperature }) : null,
     settings.max_tokens != null ? t("agents.view.max_tokens_max_tokens", { max_tokens: settings.max_tokens }) : null,
     t("agents.view.request_timeout_request_timeout_seconds", { request_timeout_seconds: settings.request_timeout_seconds }),

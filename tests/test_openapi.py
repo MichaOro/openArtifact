@@ -70,6 +70,7 @@ GET /api/actions/{graph_id}/uses -> GraphUses
 GET /api/actions/{graph_id}/versions -> GraphVersionRead[]
 GET /api/actions/{graph_id}/versions/{number} -> GraphVersionDetail
 GET /api/agents -> AgentRead[]
+GET /api/agents/runtime-catalog -> RuntimeCatalog
 GET /api/agents/{ref} -> AgentDetail
 GET /api/agents/{ref}/uses -> AgentUse[]
 GET /api/agents/{ref}/versions -> VersionRead[]
@@ -143,6 +144,7 @@ GET /api/ui-layouts/{kind}/{name} -> LayoutRead
 GET /api/ui-layouts/{kind}/{name}/export -> -
 GET /api/v1/actions/{ref}/neighbours -> GraphNeighbours
 GET /api/v1/agents -> AgentRead[]
+GET /api/v1/agents/runtime-catalog -> RuntimeCatalog
 GET /api/v1/agents/{ref} -> AgentDetail
 GET /api/v1/agents/{ref}/uses -> AgentUse[]
 GET /api/v1/agents/{ref}/versions -> VersionRead[]

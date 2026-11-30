@@ -47,7 +47,7 @@
             <div class="tab-bar ag-tabs" role="tablist" aria-label="{{ t('common.agent') }}" data-ag-tabs>
                 <button type="button" class="task-tab" role="tab" id="ag-tab-prompts" data-tab="prompts" aria-controls="ag-panel-prompts" aria-selected="true">{{ icon("message") }}<span>{{ t('common.prompts') }}</span></button>
                 <button type="button" class="task-tab" role="tab" id="ag-tab-inputs" data-tab="inputs" aria-controls="ag-panel-inputs" aria-selected="false" hidden>{{ icon("layers") }}<span>{{ t('common.inputs') }}</span></button>
-                <button type="button" class="task-tab" role="tab" id="ag-tab-limits" data-tab="limits" aria-controls="ag-panel-limits" aria-selected="false" hidden>{{ icon("settings") }}<span>{{ t('common.model_and_limits') }}</span></button>
+                <button type="button" class="task-tab" role="tab" id="ag-tab-limits" data-tab="limits" aria-controls="ag-panel-limits" aria-selected="false" hidden>{{ icon("settings") }}<span>{{ t('common.runtime_and_limits') }}</span></button>
                 <button type="button" class="task-tab" role="tab" id="ag-tab-versions" data-tab="versions" aria-controls="ag-panel-versions" aria-selected="false">{{ icon("list") }}<span>{{ t('agent_editor.versions_use') }}</span></button>
             </div>
 
@@ -86,6 +86,22 @@
 
             <section class="ag-panel" role="tabpanel" id="ag-panel-limits" aria-labelledby="ag-tab-limits" hidden>
                 {# components/settings-group.js: a setting is a field only once it is added; removing it is "not set". #}
+                <div class="settings-card" data-settings="runtime">
+                    <div class="settings-card__head">
+                        <span class="settings-card__icon" aria-hidden="true">{{ icon("agent") }}</span>
+                        <div class="settings-card__text">
+                            <h3 class="settings-card__title">{{ t('agents.runtime.title') }}</h3>
+                            <p class="settings-card__lead">{{ t('agents.runtime.lead') }}</p>
+                        </div>
+                        <button type="button" class="button button--ghost button--sm" data-settings-add aria-haspopup="menu" hidden>{{ icon("plus") }} {{ t('editor.settings_layout.add_setting') }} {{ icon("chevron-down") }}</button>
+                    </div>
+                    <div class="field">
+                        <label class="field__label" for="ag-runtime">{{ t('agents.runtime.runtime') }}</label>
+                        <select class="field__control" id="ag-runtime" data-runtime-select data-field="runtime"></select>
+                    </div>
+                    <ul class="ag-problems" role="status" data-runtime-notice hidden></ul>
+                    <div class="settings-card__fields" data-settings-fields hidden></div>
+                </div>
                 <div class="settings-card" data-settings="model">
                     <div class="settings-card__head">
                         <span class="settings-card__icon" aria-hidden="true">{{ icon("layers") }}</span>
@@ -187,7 +203,7 @@
     <div class="tab-bar" role="tablist" aria-label="{{ t('agent_editor.what_the_version_defined') }}" data-version-tabs>
         <button type="button" class="task-tab" role="tab" id="ag-version-tab-prompts" data-tab="prompts" aria-controls="ag-version-prompts" aria-selected="true">{{ icon("message") }}<span>{{ t('common.prompts') }}</span></button>
         <button type="button" class="task-tab" role="tab" id="ag-version-tab-inputs" data-tab="inputs" aria-controls="ag-version-inputs" aria-selected="false">{{ icon("layers") }}<span>{{ t('common.inputs') }}</span></button>
-        <button type="button" class="task-tab" role="tab" id="ag-version-tab-limits" data-tab="limits" aria-controls="ag-version-limits" aria-selected="false">{{ icon("settings") }}<span>{{ t('common.model_and_limits') }}</span></button>
+        <button type="button" class="task-tab" role="tab" id="ag-version-tab-limits" data-tab="limits" aria-controls="ag-version-limits" aria-selected="false">{{ icon("settings") }}<span>{{ t('common.runtime_and_limits') }}</span></button>
     </div>
     <section role="tabpanel" id="ag-version-prompts" aria-labelledby="ag-version-tab-prompts" data-version-panel="prompts"></section>
     <section role="tabpanel" id="ag-version-inputs" aria-labelledby="ag-version-tab-inputs" data-version-panel="inputs" hidden></section>

@@ -20,6 +20,17 @@ const LABELS = {
   token_budget: t("agents.editor_page.token_budget"),
   tool_result_chars: t("agents.editor_page.tool_result_limit"),
   on_limit: t("agents.editor_page.on_limit"),
+  runtime: t("agents.runtime.runtime"),
+  ext_provider: t("common.provider"),
+  ext_secret: t("agents.runtime.model_secret"),
+  ext_gateway: t("agents.runtime.gateway"),
+  repo: t("agents.runtime.repo"),
+  base: t("agents.runtime.base"),
+  push: t("agents.runtime.push"),
+  git_secret: t("agents.runtime.git_secret"),
+  max_turns: t("agents.runtime.max_turns"),
+  bare: t("agents.runtime.bare"),
+  timeout_seconds: t("agents.runtime.timeout_seconds"),
   inputs: t("common.inputs"),
 };
 
@@ -29,6 +40,7 @@ export const fieldLabel = (key) => LABELS[key] ?? key;
 /** The chips of an agent: `[text, tone]` with tone "ok", "warn", "bad" or "". */
 export function agentChips(agent) {
   const chips = [agent.active ? [t("common.active"), "ok"] : [t("agents.model.inactive"), "bad"]];
+  if (agent.runtime && agent.runtime !== "internal") chips.push([agent.runtime === "claude_code" ? "Claude Code" : agent.runtime === "opencode" ? "OpenCode" : agent.runtime, ""]);
   chips.push(agent.published_number == null ? [t("agents.editor_page.not_published"), "warn"] : [t("agents.editor_page.v_published_number_published", { published_number: agent.published_number }), ""]);
   if (agent.published_number != null && agent.draft_changed) chips.push([t("agents.model.draft_has_changes"), "accent"]);
   return chips;
@@ -199,7 +211,8 @@ export const LIMIT_DEFAULTS = { provider_id: null, model: null, temperature: nul
  */
 export function optionsOf(config) {
   const inputs = config.inputs_enabled ?? (config.inputs?.length ?? 0) > 0;
-  const limits = config.limits_enabled ?? Object.entries(LIMIT_DEFAULTS).some(([key, value]) => (config[key] ?? null) !== value);
+  // an external runtime has no switch of its own: its settings are always in effect (agents/schemas.py limits_on)
+  const limits = (config.runtime ?? "internal") !== "internal" || (config.limits_enabled ?? Object.entries(LIMIT_DEFAULTS).some(([key, value]) => (config[key] ?? null) !== value));
   return { system_prompt: Boolean(config.system_prompt_enabled), inputs, limits };
 }
 

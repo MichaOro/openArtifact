@@ -14,6 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Response, status
 from fastapi.params import Depends
 
+from openartifact.agents import runtimes as agent_runtimes
 from openartifact.agents.schemas import (
     AgentConfig,
     AgentCreate,
@@ -30,6 +31,7 @@ from openartifact.agents.schemas import (
     ProviderUpdate,
     ProviderWrite,
     PublishResult,
+    RuntimeCatalog,
     VersionRead,
 )
 from openartifact.api.contract import GATED, errors
@@ -83,6 +85,18 @@ def build_agents_router(
         """The agents by name: status, published version, whether the draft differs from it and how
         many agent nodes refer to each."""
         return await agents.list_all()
+
+    @router.get(
+        "/runtime-catalog",
+        response_model=RuntimeCatalog,
+        name=f"{tag}get_runtime_catalog",
+        summary="List the runtimes of an agent",
+        responses=errors(),
+    )
+    async def get_runtime_catalog() -> RuntimeCatalog:
+        """The runtimes an agent may have (``internal``, ``claude_code``, ``opencode``), and for each external one its providers, the
+        variable each key goes into, whether a run needs no key and the models offered as suggestions (the model stays free text)."""
+        return RuntimeCatalog(**agent_runtimes.catalog())
 
     @router.post(
         "",

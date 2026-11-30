@@ -37,3 +37,10 @@ export const putSecret = (name, value) => send("PUT", `/api/secrets/${encodeURIC
 /** Take an agent out of one agent node: the node's agent_id is emptied (the existing graph API; ADR-047). */
 export const removeAgentReference = (actionId, nodeId) =>
   request(`/api/actions/${encodeURIComponent(actionId)}/nodes/${encodeURIComponent(nodeId)}`, { method: "PATCH", body: JSON.stringify({ config: { agent_id: "" } }) });
+
+/** The runtimes of an agent with their providers and model suggestions (the server's one registry, ADR-116 addendum 2). */
+export const runtimeCatalog = () => request("/api/agents/runtime-catalog");
+/** Installed, previous and pinned version of every external runtime; only the operator may ask. */
+export const runtimeStatuses = () => request("/api/settings/runtimes");
+export const installRuntime = (runtime) => send("POST", `/api/settings/runtimes/${encodeURIComponent(runtime)}/install`);
+export const rollbackRuntime = (runtime) => send("POST", `/api/settings/runtimes/${encodeURIComponent(runtime)}/rollback`);

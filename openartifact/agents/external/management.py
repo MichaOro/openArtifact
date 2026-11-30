@@ -87,6 +87,8 @@ class RuntimeStatus:
     #: Whether an install or a rollback can be ordered now; when not, ``reason`` says why (it names the setting).
     can_install: bool
     reason: str | None
+    #: ``not_sandbox``, ``network_off``, ``runner_unreachable`` or ``tools_unreadable``; the pages say each in the user's language.
+    reason_code: str | None
     can_rollback: bool
     installing: bool
 
@@ -105,16 +107,23 @@ class RuntimeManager:
     def busy(self) -> bool:
         return self._lock.locked()
 
-    def _blocked(self, reachable: bool) -> str | None:
-        """Why no install can be ordered now (``None``: it can)."""
+    def _blocked(self, reachable: bool) -> tuple[str, str] | None:
+        """Why no install can be ordered now: ``(code, text)``; ``None``: it can."""
         if self.settings.code_runtime != "sandbox":
-            return "Installing needs the runner: OPENARTIFACT_CODE_RUNTIME is not sandbox on this instance"
+            return (
+                "not_sandbox",
+                "Installing needs the runner: OPENARTIFACT_CODE_RUNTIME is not sandbox on this instance",
+            )
         if not self.settings.external_agents_network_allowed:
             return (
-                f"The network for agents is off: set {SWITCH}=true in the environment and restart"
+                "network_off",
+                f"The network for agents is off: set {SWITCH}=true in the environment and restart",
             )
         if not reachable:
-            return f"The runner is not reachable ({self.settings.code_runner_socket}): start it with the compose file"
+            return (
+                "runner_unreachable",
+                f"The runner is not reachable ({self.settings.code_runner_socket}): start it with the compose file",
+            )
         return None
 
     async def status(self) -> list[RuntimeStatus]:
@@ -129,9 +138,9 @@ class RuntimeManager:
             status = tools.clis.get(cli) if tools is not None else None
             installed = status.active if status else None
             pinned = pinned_version(self.settings, cli)
-            reason = blocked
+            reason: tuple[str, str] | None = blocked
             if reason is None and tools is not None and tools.error is not None:
-                reason = f"The tools volume could not be read: {tools.error}"
+                reason = ("tools_unreadable", f"The tools volume could not be read: {tools.error}")
             state = (
                 "not_installed"
                 if installed is None
@@ -149,7 +158,8 @@ class RuntimeManager:
                     pinned=pinned,
                     state=state,
                     can_install=reason is None and state != "up_to_date" and not self.busy,
-                    reason=reason,
+                    reason=reason[1] if reason else None,
+                    reason_code=reason[0] if reason else None,
                     can_rollback=reason is None
                     and bool(status and status.previous)
                     and not self.busy,
@@ -177,8 +187,8 @@ class RuntimeManager:
                 reachable = self.settings.code_runtime == "sandbox" and await runner_reachable(
                     self.settings.code_runner_socket
                 )
-                if reason := self._blocked(reachable):
-                    return InstallReport(ok=False, error=reason)
+                if blocked := self._blocked(reachable):
+                    return InstallReport(ok=False, error=blocked[1])
                 cli = runtimes.CLI_OF[runtime]
                 if install:
                     return await self._agents.install(cli, pinned_version(self.settings, cli))
