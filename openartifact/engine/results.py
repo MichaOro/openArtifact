@@ -20,6 +20,18 @@ from openartifact.engine.error_kinds import ErrorKind
 REASON_MAX_CHARS = 1000
 
 
+@dataclass(frozen=True)
+class ResultFile:
+    """A text file a node made (ADR-118): a path inside the run's working folder and its content, both already checked by the application.
+
+    This is the **seam for the work folder of an execution** (card #232): the engine hands the files of a result to whoever takes them in.
+    Nothing stores them today: they live as long as the result object, never in the run context (which is limited to 64 KiB) and never
+    in a table of their own; the context holds only their paths and sizes (``data["files"]``)."""
+
+    path: str
+    content: str
+
+
 @dataclass
 class NodeResult:
     """The result of one execution node: ``outcome`` is the port it leaves by (On Pass / On Fail)."""
@@ -49,6 +61,8 @@ class NodeResult:
     #: Results of other nodes that this node produced while it ran, to be stored in the run context under their own names: the documents
     #: an agent handed over through its Hand Over Tools (ADR-080), as ``(the tool node, its result)``. Never stored as steps.
     recorded: list[tuple[dict[str, Any], NodeResult]] = field(default_factory=list)
+    #: The text files the node made (a Code node, ADR-118); see :class:`ResultFile`. Not stored with the step and not part of the run context.
+    files: list[ResultFile] = field(default_factory=list)
 
     @property
     def success(self) -> bool:

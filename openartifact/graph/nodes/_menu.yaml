@@ -17,6 +17,7 @@ kinds:
 - timer
 - output
 - code
+- script
 - http
 - if
 - switch

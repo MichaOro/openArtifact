@@ -139,6 +139,10 @@ class Settings(BaseSettings):
     #: They run in a container per job through the runner (``code_runtime``, ADR-113); the default stays OFF
     #: (ADR-075): a node then fails with a message that names this switch. Switch on with ``OPENARTIFACT_CODE_NODES_ENABLED=true``.
     code_nodes_enabled: bool = False
+    #: Whether Code nodes (kind ``script``: Python without commands, ADR-118) run. On by default, unlike Execute Command: a Code node runs
+    #: only in the sandbox (``code_runtime`` must be ``sandbox`` and the runner must be reachable), with no network, no application data and
+    #: no secrets, so it needs no extra consent; without the runner it fails with a message. ``OPENARTIFACT_CODE_SCRIPTS_ENABLED=false`` forbids it.
+    code_scripts_enabled: bool = True
     #: Execute Command nodes in *open mode* (no ``api_token``). Off by default: without a token everyone who reaches
     #: the port can create and run one, i.e. run commands as the application's user, so they
     #: then fail with an explanation. Switch on only for local development on a trusted machine.

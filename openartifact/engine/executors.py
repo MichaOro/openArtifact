@@ -42,6 +42,11 @@ from openartifact.engine.github_runner import run_github
 from openartifact.engine.http_runner import run_http
 from openartifact.engine.postgres_runner import run_postgres
 from openartifact.engine.results import NodeResult, failed
+from openartifact.engine.script_runner import (
+    SCRIPT_REQUIRES_RUNNER,
+    SCRIPTS_DISABLED_REASON,
+    execute_script,
+)
 from openartifact.engine.sqlite_runner import APP_SOURCE, DataSource, application_source, run_sqlite
 from openartifact.logging_config import masked_in_logs
 from openartifact.models import NodeKind
@@ -53,6 +58,9 @@ logger = logging.getLogger(__name__)
 
 OPEN_MODE_CODE_REASON = (
     "Execute Command nodes need OPENARTIFACT_API_TOKEN: the application is open without it"
+)
+OPEN_MODE_SCRIPT_REASON = (
+    "Code nodes need OPENARTIFACT_API_TOKEN: the application is open without it"
 )
 #: The reason of an Execute Command node (and the Execute Command Tool of an agent) while the instance has them switched off.
 CODE_DISABLED_REASON = (
@@ -69,6 +77,8 @@ class Limits:
     """The settings the executors depend on (taken from :class:`~openartifact.config.Settings`)."""
 
     code_nodes_enabled: bool = True
+    #: Whether Code nodes (kind ``script``, ADR-118) run: ``OPENARTIFACT_CODE_SCRIPTS_ENABLED``; they also need the sandbox runtime.
+    code_scripts_enabled: bool = True
     code_output_limit_bytes: int = 65536
     http_response_limit_bytes: int = 1024 * 1024
     http_allow_private_networks: bool = False
@@ -126,6 +136,7 @@ class Limits:
     ) -> Limits:
         return cls(
             settings.code_nodes_enabled,
+            settings.code_scripts_enabled,
             settings.code_output_limit_bytes,
             settings.http_response_limit_bytes,
             settings.http_allow_private_networks,
@@ -268,6 +279,29 @@ async def _code(node: dict[str, Any], limits: Limits, view: RunView | None = Non
         return await execute(job, limits.runtime, limits.audit)
 
     return _note_variables(await _with_secrets(names, limits, run), config)
+
+
+async def _script(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:
+    """The Code node (ADR-118): Python in a job of the sandbox with no network, no secrets and no workspace; never anywhere else."""
+    if not limits.code_scripts_enabled:
+        return failed(SCRIPTS_DISABLED_REASON, kind="permission_denied")
+    if limits.code_blocked_in_open_mode:
+        return failed(OPEN_MODE_SCRIPT_REASON, kind="permission_denied")
+    if limits.runtime.name != "sandbox":
+        return failed(SCRIPT_REQUIRES_RUNNER, kind="unavailable")
+    config = node["config"]
+    try:
+        policy = policy_for(NodeKind.SCRIPT.value, config, operator_limits(limits))
+    except PolicyError as error:
+        return failed(error.message, kind=error.kind)
+    job = Job(
+        policy,
+        str(config.get("code") or ""),
+        (view or RunView()).dumps(),
+        {},
+        str(node.get("id") or ""),
+    )
+    return await execute_script(job, limits.runtime, policy.limits.output_bytes, limits.audit)
 
 
 def _note_variables(result: NodeResult, config: dict[str, Any]) -> NodeResult:
@@ -519,6 +553,7 @@ async def _external_agent(
 
 
 register_executor(NodeKind.CODE, _code)
+register_executor(NodeKind.SCRIPT, _script)
 register_executor(NodeKind.HTTP, _http)
 register_executor(NodeKind.TIMER, _timer, by_outcome=False)
 register_executor(NodeKind.IF, _if, by_outcome=False)
