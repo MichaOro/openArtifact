@@ -512,15 +512,23 @@ class Runner:
             async with self.docker.attach(container) as attached:
                 await self.docker.start(container)
                 # an install job runs the installer of this very code, never the text of the request
-                payload = json.dumps(
-                    {
-                        "language": "python" if request.kind == "install" else request.language,
-                        "code": _installer_source() if request.kind == "install" else request.code,
-                        "context_json": request.context_json,
-                        "env": request.env,
-                        "kind": request.kind,
-                    }
-                ).encode("utf-8")
+                order = {
+                    "language": "python" if request.kind == "install" else request.language,
+                    "code": _installer_source() if request.kind == "install" else request.code,
+                    "context_json": request.context_json,
+                    "env": request.env,
+                    "kind": request.kind,
+                    # a script job's input files: names and texts, placed by the entry under ``in/``; never a place the request chose
+                    "input_files": [
+                        {"path": item.path, "content": item.content} for item in request.input_files
+                    ],
+                }
+                try:  # UTF-8 as it is: the escaped form of a large text would not fit the entry's bound
+                    payload = json.dumps(order, ensure_ascii=False).encode("utf-8")
+                except (
+                    UnicodeEncodeError
+                ):  # a lone surrogate in the request: the escaped form carries it
+                    payload = json.dumps(order).encode("utf-8")
                 try:
                     async with asyncio.timeout(limits.timeout_seconds):
                         await attached.send_stdin(payload)

@@ -45,7 +45,9 @@ from openartifact.engine.results import FileLimits, NodeResult, failed
 from openartifact.engine.script_runner import (
     SCRIPT_REQUIRES_RUNNER,
     SCRIPTS_DISABLED_REASON,
+    ScriptResultError,
     execute_script,
+    resolve_input_files,
 )
 from openartifact.engine.sqlite_runner import APP_SOURCE, DataSource, application_source, run_sqlite
 from openartifact.logging_config import masked_in_logs
@@ -303,12 +305,17 @@ async def _script(node: dict[str, Any], limits: Limits, view: RunView | None = N
         policy = policy_for(NodeKind.SCRIPT.value, config, operator_limits(limits))
     except PolicyError as error:
         return failed(error.message, kind=error.kind)
+    try:
+        inputs = resolve_input_files(config.get("input_files"), view or RunView(), limits.files)
+    except ScriptResultError as error:
+        return failed(str(error), kind="invalid_input")
     job = Job(
         policy,
         str(config.get("code") or ""),
         (view or RunView()).dumps(),
         {},
         str(node.get("id") or ""),
+        input_files=inputs,
     )
     return await execute_script(
         job, limits.runtime, policy.limits.output_bytes, limits.audit, limits.files

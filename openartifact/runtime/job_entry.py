@@ -30,8 +30,15 @@ RESULT_MARK = "OPENARTIFACT_RESULT:"
 RESULT_MAX_BYTES = 16 * 1024 * 1024
 WORK_DIRECTORY = os.path.join(JOB_DIRECTORY, "work")
 RESULT_FILE = os.path.join(JOB_DIRECTORY, "result.json")
+#: Where a script's input files are placed (ADR-119): ``in/`` of its working directory, read only.
+INPUT_FOLDER_NAME = "in"
+INPUT_DIRECTORY = os.path.join(WORK_DIRECTORY, INPUT_FOLDER_NAME)
+MAX_INPUT_FILES = 50
+MAX_INPUT_TEXT_BYTES = 2 * 1024 * 1024
+MAX_INPUT_DEPTH = 8
 SCRIPT_HOST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "script_host.py")
-MAX_INPUT_BYTES = 4 * 1024 * 1024
+#: The request line of the runner is at most 4 MiB; the order made of it adds a few names.
+MAX_INPUT_BYTES = 4 * 1024 * 1024 + 64 * 1024
 #: The exit code of the entry itself when the job cannot even start (a broken request): not an exit code a script would choose.
 ENTRY_FAILED = 120
 
@@ -59,9 +66,78 @@ def _result_line() -> bytes | None:
     return b" ".join(b"".join(chunks).replace(b"\r", b" ").split(b"\n")).strip()
 
 
-def _run_script(env: dict[str, str]) -> int:
+class InputFilesError(Exception):
+    """An input file cannot be placed; the message is for the person (the entry says it on stderr, the node fails)."""
+
+
+def _plain_path(path: object) -> list[str]:
+    """The segments of an input file's path, or :class:`InputFilesError`: the runner and the application checked it already, this is the entry
+    not trusting either (it imports nothing of the application): relative, plain segments, no ``..``, nothing that names a place."""
+    if not isinstance(path, str) or not path or len(path) > 200 or "\x00" in path or "\\" in path:
+        raise InputFilesError("An input file has a path that cannot be used")
+    segments = path.split("/")
+    if len(segments) > MAX_INPUT_DEPTH or any(part in ("", ".", "..") for part in segments):
+        raise InputFilesError("An input file has a path that cannot be used")
+    return segments
+
+
+def place_input_files(items: object, folder: str = INPUT_DIRECTORY) -> None:
+    """Put the input files into ``folder`` (made here, ``0o700`` while it is filled), each as a new file that is no link (``O_EXCL``, ``O_NOFOLLOW``)
+    and readable only (``0o400``); then every folder of them is ``0o500``, so that the script, which runs as the same user, cannot write there without
+    first changing a mode (the script host refuses that: it is a second layer, the first is that this is the job's own tmpfs). No files: no folder."""
+    if not items:
+        return
+    if not isinstance(items, list) or len(items) > MAX_INPUT_FILES:
+        raise InputFilesError("The input files cannot be placed (too many, or not a list)")
+    total = 0
+    folders: list[str] = []
+    os.mkdir(folder, 0o700)
+    folders.append(folder)
+    seen: set[str] = set()
+    for item in items:
+        if (
+            not isinstance(item, dict)
+            or set(item) != {"path", "content"}
+            or not isinstance(item["content"], str)
+        ):
+            raise InputFilesError("An input file is not a path with a text")
+        segments = _plain_path(item["path"])
+        raw = item["content"].encode("utf-8")
+        total += len(raw)
+        if total > MAX_INPUT_TEXT_BYTES or item["path"].casefold() in seen:
+            raise InputFilesError("The input files are too large or one path is used twice")
+        seen.add(item["path"].casefold())
+        place = folder
+        for part in segments[:-1]:
+            place = os.path.join(place, part)
+            try:
+                os.mkdir(place, 0o700)
+                folders.append(place)
+            except FileExistsError:
+                if os.path.islink(place) or not os.path.isdir(place):
+                    raise InputFilesError("An input file's folder is a file or a link") from None
+        target = os.path.join(place, segments[-1])
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+        try:
+            view = memoryview(raw)
+            while view:
+                view = view[os.write(fd, view) :]
+        finally:
+            os.close(fd)
+    for place in reversed(folders):  # the deepest first: a folder is closed after what is in it
+        os.chmod(place, 0o500)
+
+
+def _run_script(env: dict[str, str], input_files: object = None) -> int:
     """The Code node's job: the host runs the script in ``/job/work``; its result goes to stderr, then the signal mark if a signal ended it."""
     os.mkdir(WORK_DIRECTORY, 0o700)
+    try:
+        place_input_files(input_files)
+    except (InputFilesError, OSError) as error:
+        sys.stderr.write(
+            f"{error if isinstance(error, InputFilesError) else 'The input files could not be placed'}\n"
+        )
+        return ENTRY_FAILED
     argv = [
         sys.executable,
         "-I",
@@ -106,6 +182,7 @@ def main() -> int:
         env_extra = {str(k): str(v) for k, v in dict(job.get("env") or {}).items()}
         context = job.get("context_json")
         kind = str(job.get("kind") or "code")
+        input_files = job.get("input_files")
     except (ValueError, KeyError, TypeError, AttributeError):
         sys.stderr.write("The job cannot be read\n")
         return ENTRY_FAILED
@@ -134,7 +211,7 @@ def main() -> int:
         kind == "script"
     ):  # no secrets, no extra environment: the runner refused a request that had any
         del env_extra
-        return _run_script({"PATH": env["PATH"], "LANG": env["LANG"]})
+        return _run_script({"PATH": env["PATH"], "LANG": env["LANG"]}, input_files)
     del env_extra
     try:
         process = subprocess.Popen(argv, cwd=JOB_DIRECTORY, env=env, stdin=subprocess.DEVNULL)

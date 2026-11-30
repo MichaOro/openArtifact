@@ -12,6 +12,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from openartifact.runtime import file_paths
+
 VERSION: Literal[1] = 1
 #: Largest request line: the code (20 000 characters), the run context (well under 1 MiB) and the secrets of the job.
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
@@ -57,6 +59,24 @@ class WorkspaceRequest(_Strict):
     access: Literal["read", "write"] = "read"
 
 
+class InputFile(_Strict):
+    """A text file a Code node's script finds in ``in/`` of its working directory (ADR-119): a relative path by the rules of ``file_paths`` and its
+    text. It names no place outside that folder; the runner's entry puts it there."""
+
+    path: str = Field(min_length=1, max_length=file_paths.MAX_PATH_CHARS)
+    content: str = Field(max_length=file_paths.MAX_INPUT_BYTES)
+
+    @model_validator(mode="after")
+    def _plain(self) -> InputFile:
+        try:
+            file_paths.check_path(self.path)
+        except file_paths.FilePathError as error:
+            raise ValueError(str(error)) from None
+        if "\x00" in self.content:
+            raise ValueError("an input file is text: it holds a NUL character")
+        return self
+
+
 class JobRequest(_Strict):
     """One job: what runs, with what, under which limits. Never a path, an image or a container option."""
 
@@ -65,6 +85,10 @@ class JobRequest(_Strict):
     language: Literal["sh", "python"]
     code: str = Field(min_length=1, max_length=200_000)
     context_json: str | None = Field(default=None, max_length=MAX_REQUEST_BYTES)
+    #: A Code node's input files (ADR-119): at most :data:`file_paths.MAX_INPUT_FILES`, :data:`file_paths.MAX_INPUT_BYTES` together; a script job only.
+    input_files: list[InputFile] = Field(
+        default_factory=list, max_length=file_paths.MAX_INPUT_FILES
+    )
     env: dict[str, str] = Field(default_factory=dict)
     limits: JobLimits
     network: bool = False
@@ -85,6 +109,20 @@ class JobRequest(_Strict):
             )
         if self.kind == "script" and self.language != "python":
             raise ValueError("a script job is Python only")
+        if self.input_files:
+            if self.kind != "script":
+                raise ValueError("input files are for script jobs only")
+            if (
+                sum(len(item.content.encode("utf-8", "replace")) for item in self.input_files)
+                > file_paths.MAX_INPUT_BYTES
+            ):
+                raise ValueError(
+                    f"the input files are more than {file_paths.MAX_INPUT_BYTES // (1024 * 1024)} MiB together"
+                )
+            try:
+                file_paths.check_distinct([item.path for item in self.input_files])
+            except file_paths.FilePathError as error:
+                raise ValueError(str(error)) from None
         if self.workspace_key is not None and self.kind != "agent":
             raise ValueError("workspace_key is for agent jobs only")
         return self

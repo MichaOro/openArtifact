@@ -971,6 +971,22 @@
     "inherits": null
    },
    {
+    "key": "input_files",
+    "label": "Input files",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 10000,
+    "placeholder": "${node:Fetch report.file:report.md}",
+    "help": "Files of other nodes that the script opens under in/ (read only), one per line - pick a file in the list after ${node:. The line name = ${...} chooses the name under in/. Up to 50 files and 2 MiB together. A file's text is input like any other, never trust what it holds.",
+    "references": "context",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
     "key": "description",
     "label": "Description",
     "type": "lines",

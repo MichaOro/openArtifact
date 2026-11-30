@@ -30,6 +30,7 @@ from openartifact.engine.code_runner import (
     _noted,
     _text,
 )
+from openartifact.engine.context import ContextError, RunView, parse
 from openartifact.engine.results import FileLimits, NodeResult, ResultFile, failed
 from openartifact.runtime import file_paths
 from openartifact.runtime.base import ExecutionRuntime, Job
@@ -309,6 +310,52 @@ def interpret_script(
     result.files = checked.files
     result.detail = files_detail(checked.files)
     return _noted(result, outcome.note)
+
+
+#: The most the request to the runner may be as JSON text for the input files (the line is bounded to 4 MiB, the code and the context take
+#: the rest): control characters grow to six bytes each in it.
+MAX_INPUT_JSON_BYTES = 3 * 1024 * 1024
+
+
+def resolve_input_files(
+    setting: Any, view: RunView, limits: FileLimits = DEFAULT_FILE_LIMITS
+) -> list[tuple[str, str]]:
+    """The input files of a Code node (ADR-119) as ``(path, text)``: each line of the setting names a file of another node, which the view reads
+    (``${node:ID.file:PATH}``); the path is the name the line gives or the file's own. Checked as strictly as the files a script returns: plain
+    relative paths, none twice, at most the limits; :class:`ScriptResultError` says which line and why (it is the node's reason)."""
+    try:
+        lines = file_paths.parse_input_lines(str(setting or ""))
+    except file_paths.FilePathError as error:
+        raise ScriptResultError(f"The input files: {error}") from None
+    found: list[tuple[str, str]] = []
+    total = 0
+    for number, line in enumerate(lines, 1):
+        try:
+            ref = parse(line.reference[2:-1])
+            if ref.field != "file":
+                raise ContextError(f"{line.reference} is not a reference to a file")
+            text = view.file_text(ref, marked=False)
+        except ContextError as error:
+            raise ScriptResultError(f"The input files, line {number}: {error}") from None
+        path = line.name or ref.file
+        size = len(text.encode("utf-8", "replace"))
+        if size > limits.max_file_bytes:
+            raise ScriptResultError(
+                f"The input file '{path}' is {size} bytes, more than the {limits.max_file_bytes // 1024} KiB a file may have"
+            )
+        total += size
+        if total > limits.max_input_bytes:
+            raise ScriptResultError(
+                f"The input files together are more than the {_mib(limits.max_input_bytes)} one Code node may open"
+            )
+        found.append((path, text))
+    try:
+        file_paths.check_distinct([path for path, _ in found])
+    except file_paths.FilePathError as error:
+        raise ScriptResultError(f"The input files: {error}") from None
+    if len(json.dumps(found, ensure_ascii=False).encode("utf-8")) > MAX_INPUT_JSON_BYTES:
+        raise ScriptResultError("The input files are too large to be sent to the runner")
+    return found
 
 
 async def execute_script(

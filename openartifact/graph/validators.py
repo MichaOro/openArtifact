@@ -21,8 +21,9 @@ from openartifact.credentials.refs import (
     names_in,
     parse_name_lines,
 )
-from openartifact.engine.context import VAR_NAME, ContextError, check_url_placement
+from openartifact.engine.context import VAR_NAME, ContextError, check_url_placement, parse
 from openartifact.engine.fields import FieldsError, parse_fields
+from openartifact.runtime import file_paths
 
 MAX_DECLARED_VARIABLES = 100
 GITHUB_REPOSITORY = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
@@ -113,6 +114,29 @@ def _agent_inputs(value: str) -> None:
     except MappingError as error:
         raise SettingError(str(error)) from error
     _text_references(value)
+
+
+def _input_files(value: str) -> None:
+    """The input files of a Code node (ADR-119): per line ``${node:ID.file:PATH}`` or ``name = ${node:ID.file:PATH}``; each names one file of
+    another node, the names the script finds them under are plain relative paths and differ. A secret is never a source."""
+    if "${secret" in value:
+        raise SettingError("${secret:NAME} cannot be used here: a file is not a secret")
+    try:
+        lines = file_paths.parse_input_lines(value)
+        names: list[str] = []
+        for line in lines:
+            try:
+                ref = parse(line.reference[2:-1])
+            except ContextError as error:
+                raise SettingError(str(error)) from None
+            if ref.field != "file":
+                raise SettingError(
+                    "Each line names one file of another node: ${node:NAME.file:PATH} (pick it in the list)"
+                )
+            names.append(line.name or ref.file)
+        file_paths.check_distinct(names)
+    except file_paths.FilePathError as error:
+        raise SettingError(str(error)) from None
 
 
 def _agent_prompt(value: str) -> None:
@@ -241,6 +265,7 @@ VALIDATORS: dict[str, Callable[[str], None]] = {
     "condition_text": _condition_text,
     "agent_inputs": _references(_agent_inputs),
     "agent_prompt": _agent_prompt,
+    "input_files": _input_files,
     "edit_fields": _edit_fields,
     "not_secret": _not_secret,
     "repository": _repository,

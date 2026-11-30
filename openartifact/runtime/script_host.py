@@ -14,6 +14,10 @@ data, no secrets, a read-only root, limits; see ADR-118 section 5):
    ``os.fork`` and ``exec``, every ``socket`` and ``ctypes`` event, opening and listing files, loading a module from anywhere but the
    standard library.
 
+A node's input files (ADR-119) are in ``in/`` of the working directory, placed by the entry before the script starts, ``0o400`` in folders of
+``0o500``; the audit hook refuses every write, new file, removal, rename and change of a mode below ``in/`` (the folder exists only when the node
+has input files, so a script without them may use the name as it likes).
+
 The script sees ``context`` (the run as a dictionary, the same as ``context.json`` of Execute Command) and may set ``result`` to a dictionary
 with ``output`` (text), ``data`` (an object) and ``files`` (a list of ``{"path": ..., "content": ...}``). The application checks all of it.
 
@@ -207,11 +211,18 @@ def _library(path: str, roots: tuple[str, ...]) -> bool:
     )
 
 
+#: The folder of the working directory where the entry placed the node's input files (ADR-119); the script may read there and change nothing.
+INPUT_FOLDER = "in"
+
+
 def make_audit_hook(
-    work: str, read_roots: tuple[str, ...], listable: tuple[str, ...]
+    work: str, read_roots: tuple[str, ...], listable: tuple[str, ...], inputs: str = ""
 ) -> Callable[[str, tuple[Any, ...]], None]:
     """The audit hook for a script that works in ``work``: it may read the Python standard library (``read_roots``) and list the directories
     of the import path (``listable``), and nothing else outside ``work``.
+
+    ``inputs`` is the folder of the node's input files inside ``work`` (empty: the node has none): it is read only, so a write there, a new
+    file, a removal, a rename or a change of a mode in it is refused like a path outside the working directory.
 
     Everything the hook uses is bound here, as an argument default or a closure, so that the hook looks up no name of this module or of the
     builtins at the time of an event."""
@@ -231,6 +242,7 @@ def make_audit_hook(
         _is_inside: Callable[[str, str], bool] = _inside,
         _is_library: Callable[[str, tuple[str, ...]], bool] = _library,
         _work: str = work,
+        _inputs: str = inputs,
         _reads: tuple[str, ...] = read_roots,
         _lists: tuple[str, ...] = listable,
         _write_flags: int = _WRITE_FLAGS,
@@ -281,6 +293,8 @@ def make_audit_hook(
                     letter in (mode if _str is _type(mode) else "") for letter in _write_letters
                 )
                 if _is_inside(real, _work):
+                    if writing and _inputs and _is_inside(real, _inputs):
+                        raise _error("The input files are read only")
                     return
                 if not writing and _is_library(real, _reads):
                     return
@@ -301,10 +315,14 @@ def make_audit_hook(
                 known = (
                     _bytes is _type(value) or _str is _type(value) or _hasattr(value, "__fspath__")
                 )
-                if known and not _is_inside(_real(_decode(_fspath(value))), _work):
-                    raise _error(
-                        "A Code node's script may only change files in its working directory"
-                    )
+                if known:
+                    where = _real(_decode(_fspath(value)))
+                    if not _is_inside(where, _work):
+                        raise _error(
+                            "A Code node's script may only change files in its working directory"
+                        )
+                    if _inputs and _is_inside(where, _inputs):
+                        raise _error("The input files are read only")
         finally:
             _busy[0] = False
 
@@ -460,7 +478,12 @@ def main(argv: list[str]) -> int:
     sys.modules.pop(
         "gc", None
     )  # one more step for whoever got round the import guard: no gc.get_objects to find the hook with
-    sys.addaudithook(make_audit_hook(work, read_roots, listable))
+    inputs = os.path.join(work, INPUT_FOLDER)
+    sys.addaudithook(
+        make_audit_hook(
+            work, read_roots, listable, os.path.realpath(inputs) if os.path.isdir(inputs) else ""
+        )
+    )
     code_returned = 0
     try:
         exec(code, namespace)  # running the script is the job

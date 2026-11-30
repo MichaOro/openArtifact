@@ -9,6 +9,7 @@ a space or ends with a space or a dot, and no text that is not in normalised Uni
 from __future__ import annotations
 
 import unicodedata
+from dataclasses import dataclass
 from typing import Any
 
 MAX_PATH_CHARS = 200
@@ -16,6 +17,13 @@ MAX_SEGMENT_CHARS = 100
 MAX_PATH_DEPTH = 8
 #: What of a segment's characters is allowed besides letters and digits (of any language: Prüfbericht.md is a good name).
 PATH_PUNCTUATION = frozenset("._- ")
+
+
+#: The folder of the working directory a Code node's input files are placed in (ADR-119); a script opens ``in/NAME``.
+INPUT_FOLDER = "in"
+#: The most input files one Code node gets and the most bytes of their text together (the request to the runner is bounded to 4 MiB).
+MAX_INPUT_FILES = 50
+MAX_INPUT_BYTES = 2 * 1024 * 1024
 
 
 class FilePathError(ValueError):
@@ -74,3 +82,42 @@ def check_distinct(paths: list[str]) -> None:
             if other.startswith(folded + "/") or folded.startswith(other + "/"):
                 raise FilePathError(f"The path '{path[:80]}' is both a file and a folder")
         seen[folded] = path
+
+
+@dataclass(frozen=True)
+class InputLine:
+    """One line of the setting *Input files* (ADR-119): the reference to a file of another node and, when the line says so, the name the script
+    finds it under (``name = ${...}``); without a name the file keeps the path it has in the node that made it."""
+
+    name: str | None
+    reference: str
+
+
+def parse_input_lines(text: str) -> list[InputLine]:
+    """The lines of the setting *Input files*: ``${node:ID.file:PATH}`` or ``NAME = ${node:ID.file:PATH}``, one file per line, blank lines
+    ignored. :class:`FilePathError` when a line is neither, a name breaks the path rules or more than :data:`MAX_INPUT_FILES` are listed.
+    That the reference names a file is for the caller to check (this module knows no references)."""
+    found: list[InputLine] = []
+    for number, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("${"):
+            name, reference = None, line
+        else:
+            head, sign, tail = line.partition("=")
+            name, reference = head.strip(), tail.strip()
+            if not sign or not reference.startswith("${"):
+                raise FilePathError(
+                    f"Line {number}: write a file as ${{node:...file:PATH}} or as name = ${{node:...file:PATH}}"
+                )
+            try:
+                name = check_path(name)
+            except FilePathError as error:
+                raise FilePathError(f"Line {number}: the name of the file: {error}") from None
+        if not reference.endswith("}") or reference.count("${") != 1:
+            raise FilePathError(f"Line {number}: one reference to one file per line, nothing else")
+        found.append(InputLine(name, reference))
+    if len(found) > MAX_INPUT_FILES:
+        raise FilePathError(f"At most {MAX_INPUT_FILES} input files (this has {len(found)})")
+    return found
