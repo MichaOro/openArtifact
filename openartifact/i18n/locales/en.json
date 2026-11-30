@@ -2244,5 +2244,8 @@
  "editor.agent_inspector.artifact_input_line": "{name}: from the artifact ({part}). Use {reference} in a prompt.",
  "editor.agent_inspector.open_agent_to_add_input": "Open agent to add an input",
  "agents.problem.input_artifact_unused": "Input {name} comes from the artifact, but no prompt uses it: the agent does not receive it. Use {reference} in a prompt.",
- "agents.problem.input_mapped_unused": "Input {name} is mapped, but no prompt uses it: the agent does not receive it. Use {reference} in a prompt."
+ "agents.problem.input_mapped_unused": "Input {name} is mapped, but no prompt uses it: the agent does not receive it. Use {reference} in a prompt.",
+ "editor.setting_controls.locked_tip": "Writing and signed-in requests belong in the HTTP node: there the pipeline author decides. An agent does not get them.",
+ "editor.setting_controls.locked_in_use": "This HTTP tool writes or signs in: an agent may not do that. Use the HTTP node, or change the tool",
+ "editor.setting_controls.locked_option": "{name} | HTTP node"
 }
