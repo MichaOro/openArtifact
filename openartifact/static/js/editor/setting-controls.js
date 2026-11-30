@@ -6,6 +6,7 @@
  * SettingControl and listing it in CONTROLS. */
 import { ActionMenu } from "../components/action-menu.js";
 import { CardReference } from "../components/card-ref.js";
+import { CardFieldChoice } from "../components/card-field-choice.js";
 import { Combobox } from "../components/combobox.js";
 import { CredentialDialog } from "../components/credential-dialog.js";
 import { DurationInput } from "../components/duration-input.js";
@@ -499,6 +500,18 @@ class CardControl extends TextControl {
     this.ref.show(this.input.value);
     this.input.addEventListener("input", () => this.ref.show(this.input.value));
     box.insertBefore(this.ref.element, this.error);
+    return box;
+  }
+}
+
+/** A text that may point at a field of the run's card (`names: card_field`, ADR-116, addendum 3): above the text a choice between none, a fixed value
+ * and a card field (components/card-field-choice.js). The text input stays the one stored value, so its saving and its reference suggestions are the
+ * text's own and a reference typed by hand keeps working. */
+class CardFieldControl extends TextControl {
+  build() {
+    const box = super.build();
+    this.source = new CardFieldChoice(this.input, { label: this.setting.label });
+    this.source.attach();
     return box;
   }
 }
@@ -1283,6 +1296,7 @@ const CONTROLS = {
 
 /** The control for a setting; a type this editor does not know is shown as plain text. */
 export function createControl(setting, value, save, suggest = null, options = {}) {
-  const kind = setting.type === "text" && setting.names === "card" ? CardControl : (CONTROLS[setting.type] ?? TextControl);
+  const named = setting.type === "text" ? { card: CardControl, card_field: CardFieldControl }[setting.names] : undefined;
+  const kind = named ?? CONTROLS[setting.type] ?? TextControl;
   return new kind(setting, value, save, suggest, options);
 }

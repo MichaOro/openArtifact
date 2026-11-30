@@ -364,6 +364,9 @@ def test_a_node_overrides_the_runtime_and_a_setting_of_the_external_one_through_
     # an external setting of the node is an override like any other (what must fit is checked when a run freezes the node, test_agent_runtimes.py)
     add_setting(page, "Repository")
     repo = inspector.locator('.ov[data-setting="repo"]')
+    repo.get_by_label("Source of Repository").select_option(
+        "fixed"
+    )  # the text is typed after choosing "A fixed value"
     repo.get_by_label("Repository", exact=True).fill("https://github.com/acme/site")
     repo.get_by_label("Repository", exact=True).press("Enter")
     eventually(lambda: stored().get("repo"), "https://github.com/acme/site")

@@ -87,7 +87,7 @@ TYPES: dict[str, CredentialType] = {
             "github_pat",
             "GitHub access token",
             EXTERNAL,
-            "A classic or fine-grained personal access token. For the GitHub node and the GitHub MCP server.",
+            "A classic or fine-grained personal access token. For the GitHub node, the GitHub MCP server and the git clone and push of an external coding agent (only sent to the host of the GitHub server below).",
             (
                 _value("Token", "ghp_…"),
                 FieldDef(
@@ -99,7 +99,7 @@ TYPES: dict[str, CredentialType] = {
                 ),
             ),
             testable=True,
-            consumers=("github", "github_tool", "mcp_tool"),
+            consumers=("github", "github_tool", "mcp_tool", "agent"),
         ),
         CredentialType(
             "tavily_api_key",

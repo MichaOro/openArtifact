@@ -208,7 +208,8 @@ class Setting:
     #: variables), ``"all"`` (and secret names) or ``"prompt"`` (an agent's prompt: the artifact and the inputs only, card #209).
     #: ``None``: the text takes no references.
     references: str | None = None
-    #: What a ``text`` names (``"card"``: the number of a card); the editor shows what it points at under the field. ``None``: plain text.
+    #: What a ``text`` names (``"card"``: the number of a card, the editor shows what it points at under the field; ``"card_field"``: it may
+    #: point at a field of the run's card, the editor offers it as a choice). ``None``: plain text.
     names: str | None = None
     #: Where the setting goes in the node's dialog (ADR-053): ``"definition"`` (what the node is, the left
     #: column) or ``"behaviour"`` (how it runs: timeouts, limits, failure handling; the right column).

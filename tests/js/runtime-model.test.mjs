@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { agentChips, optionsOf } from "../../openartifact/static/js/agents/model.js";
 import {
   EXTERNAL_KEYS,
+  gitCredentials,
   INTERNAL_KEYS,
   installButton,
   installNotice,
@@ -106,4 +107,14 @@ test("the state badge has a tone and a reason is told in the user's language, th
   assert.equal(reasonText({ reason: null, reason_code: null }), null);
   assert.match(reasonText({ reason: "x", reason_code: "network_off" }), /OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED/);
   assert.equal(reasonText({ reason: "the server's words", reason_code: "other" }), "the server's words");
+});
+
+test("the git credential list holds the enabled GitHub tokens only, by name", () => {
+  const credentials = [
+    { name: "GITHUB_TOKEN", type: "github_pat", status: "active" },
+    { name: "OLD_TOKEN", type: "github_pat", status: "disabled" },
+    { name: "TAVILY", type: "tavily_api_key", status: "active" },
+  ];
+  assert.deepEqual(gitCredentials(credentials), ["GITHUB_TOKEN"]);
+  assert.deepEqual(gitCredentials(undefined), []);
 });

@@ -510,6 +510,7 @@ async def _external_agent(
             operator=operator_limits(limits),
             local=isinstance(limits.runtime, LocalRuntime),
             comments=limits.comments,
+            credential_settings=limits.credential_settings,
         )
 
     return await _with_secrets(list(dict.fromkeys(names)), limits, run)

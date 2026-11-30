@@ -53,6 +53,9 @@ export const stopRun = (taskId) => post(`/api/tasks/${encodeURIComponent(taskId)
 /** The stages of a pipeline with their actions (the pipelines themselves: listGraphs("pipeline")). */
 export const listStages = (pipelineId) => request(`/api/pipelines/${encodeURIComponent(pipelineId)}/stages`);
 
+/** The card fields a pipeline needs, each with what this card has for it (ADR-116, addendum 3): `[{name, required, used_by, defined, empty}]`. */
+export const getNeededFields = (taskId, pipelineId) => request(`/api/tasks/${encodeURIComponent(taskId)}/needed-fields?pipeline_id=${encodeURIComponent(pipelineId)}`);
+
 /** The archive (ADR-071): only the archived cards, the newest in the archive first; `archived_at` says when each came in. */
 export const listArchive = () => request("/api/tasks?archived=only&sort=archived_at&order=desc&limit=500");
 

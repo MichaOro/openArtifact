@@ -22,11 +22,11 @@ import { Switch } from "../components/switch.js";
 import { Tabs } from "../components/tabs.js";
 import { connectEvents } from "../tasks/events.js";
 import { formatTime } from "../tasks/history-format.js";
-import { agentUses, discardDraft, getVersion, removeAgentReference, getAgent, listProviders, listSecrets, previewAgent, publishAgent, republishVersion, runtimeCatalog, runtimeStatuses, saveDraft, updateAgent } from "./api.js";
+import { agentUses, discardDraft, getVersion, removeAgentReference, getAgent, listCredentials, listProviders, listSecrets, previewAgent, publishAgent, republishVersion, runtimeCatalog, runtimeStatuses, saveDraft, updateAgent } from "./api.js";
 import { ARTIFACT_PARTS, agentChips, fieldLabel, optionsOf, partOf, partText, providerInEffect, sampleHint, sourceOf, usableModels } from "./model.js";
 import { inputsView, limitsView, promptsView } from "./version-view.js";
 import { RuntimeCard } from "./runtime-card.js";
-import { INTERNAL, INTERNAL_KEYS, isExternal } from "./runtime-model.js";
+import { gitCredentials, INTERNAL, INTERNAL_KEYS, isExternal } from "./runtime-model.js";
 import { attachCopy } from "../components/copy-button.js";
 import { suggestReferences } from "../editor/reference-suggest.js";
 import { publishedBy } from "../components/origin.js";
@@ -723,8 +723,8 @@ new LeaveGuard(new Modal(document.getElementById("leave-modal")), { isDirty: () 
 
 /** The runtimes' lists: the registry, the names of the stored secrets and, for the operator, what is installed (each best effort). */
 async function loadRuntimeLists() {
-  const [catalog, secrets, statuses] = await Promise.allSettled([runtimeCatalog(), listSecrets(), runtimeStatuses()]);
-  runtimeCard.setLists({ catalog: catalog.value, secrets: secrets.value?.map((secret) => secret.name), providers });
+  const [catalog, secrets, statuses, credentials] = await Promise.allSettled([runtimeCatalog(), listSecrets(), runtimeStatuses(), listCredentials()]);
+  runtimeCard.setLists({ catalog: catalog.value, secrets: secrets.value?.map((secret) => secret.name), gitTokens: gitCredentials(credentials.value), providers });
   runtimeCard.setStatuses(statuses.value ?? []);
 }
 

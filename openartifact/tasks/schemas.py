@@ -187,6 +187,20 @@ class DryRunProblems(BaseModel):
     problems: list[str]
 
 
+class NeededFieldRead(BaseModel):
+    """A card field a pipeline needs (ADR-116, addendum 3) and what this card has for it."""
+
+    name: str
+    #: The run cannot do without a value: the start is refused while it is empty. Else the setting has a default.
+    required: bool
+    #: ``"<node>: <setting>"`` of every place that points at the field.
+    used_by: list[str]
+    #: The artifact type has a field of this name; false: it must be added to the artifact fields first.
+    defined: bool
+    #: The card has no value for it (references inside the value resolved).
+    empty: bool
+
+
 class DryRunTarget(BaseModel):
     """One place an action definition is placed in a pipeline: where a dry run of the action starts."""
 

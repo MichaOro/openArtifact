@@ -2,6 +2,16 @@
 # GIT_ASKPASS helper of the agent image (ADR-116): git asks for a user name and for a password; the answers come from the
 # environment of the one git process that was started with them, never from a file, an argument or the repository.
 # It lives in the image because /job and /tmp of a job are noexec. Without GIT_TOKEN it answers nothing and git fails.
+# With GIT_TOKEN_HOST it answers only for that host (ADR-116, addendum 3): the prompt names the address git asks for, and a host
+# git was sent to by a redirect gets nothing.
+if [ -n "${GIT_TOKEN_HOST:-}" ]; then
+  asked="${1#*://}"
+  asked="${asked#*@}"
+  asked="${asked%%[/\']*}"
+  asked="${asked%:443}"
+  asked="$(printf '%s' "$asked" | tr 'A-Z' 'a-z')"
+  [ "$asked" = "$GIT_TOKEN_HOST" ] || exit 0
+fi
 case "$1" in
   Username*) printf "%s\n" "${GIT_USERNAME:-x-access-token}" ;;
   *) printf "%s\n" "${GIT_TOKEN:-}" ;;

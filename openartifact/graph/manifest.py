@@ -153,8 +153,10 @@ class SettingSpec(_Strict):
     check: str | None = None
     group: str | None = None
     references: Literal["context", "all", "prompt"] | None = None
-    #: What a ``text`` setting names: ``card`` is the number of a card (the editor shows the card's title under the field, ADR-111 add. 1).
-    names: Literal["card"] | None = None
+    #: What a ``text`` setting names: ``card`` is the number of a card (the editor shows the card's title under the field, ADR-111 add. 1);
+    #: ``card_field`` is a text that may point at a field of the card the run belongs to, so the editor offers none / a fixed text / a card
+    #: field (``${card.NAME}``) instead of a bare text (ADR-116, addendum 3).
+    names: Literal["card", "card_field"] | None = None
     section: Literal["definition", "behaviour"] | None = None
     level: Literal["core", "optional", "advanced"] | None = None
     inherits: str | None = None

@@ -130,3 +130,8 @@ icon from the shared set (card, plug for inputs, tag for variables, key for secr
 translated. In an agent node, the inputs the agent takes from the artifact are listed under *Inputs* as read-only lines with the way to use them
 (`${input.NAME}` in a prompt) and, when no input takes a node result, a button that opens the agent's editor to add one. The server's two warnings about an input
 no prompt uses stay English in the API; the page maps them to its language (`problemText` in `agents/model.js`).
+
+**Addendum 2026-11-30 (ADR-116, addendum 3).** The nested resolution of section 1 also decides whether a card field *has a value* for the start check of a pipeline: a field
+whose text resolves to nothing counts as empty (`engine/needed_fields.py`), a circle or too deep a chain as a field that does not resolve. The rail gets one more entry between
+*Pipeline* and *Stage*, **Needed fields** (`NavGroupEntry("needed")`, `only="edit"`), which reuses the component and the save path of *Fields*.
+

@@ -75,3 +75,8 @@ is saved, not found when a run fails.
 - A deleted type cannot happen under artifacts (`RESTRICT`); `tasks.type_id` is indexed for the count.
 - Follow-ups: If/Switch nodes that branch on `${card...}`, a rename that migrates values, parameters set by actions,
   a type chip on the card as a real component.
+
+**Note 2026-11-30.** A card parameter may now be *needed* by a pipeline: the settings of a node that point at it with `${card.NAME}` (first the repository of an external coding agent,
+ADR-116, addendum 3) are collected by `engine/needed_fields.py`, the card dialog lists them, and a start is refused while a required one is empty. The name of the field is the owner's
+own; no name is reserved.
+

@@ -30,6 +30,8 @@ export const addModel = (id, data) => send("POST", `${provider(id)}/models`, dat
 export const updateModel = (id, modelId, data) => send("PATCH", `${provider(id)}/models/${encodeURIComponent(modelId)}`, data);
 export const deleteModel = (id, modelId) => send("DELETE", `${provider(id)}/models/${encodeURIComponent(modelId)}`);
 
+/** The external credentials (metadata only, never a value): the GitHub tokens an external agent clones and pushes with are among them. */
+export const listCredentials = () => request("/api/credentials?category=external");
 export const listSecrets = () => request("/api/secrets");
 /** Stores or replaces a secret; the value is never read back. */
 export const putSecret = (name, value) => send("PUT", `/api/secrets/${encodeURIComponent(name)}`, { value });

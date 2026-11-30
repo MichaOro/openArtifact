@@ -89,7 +89,7 @@ instructions.
 ### Agents and providers (`/api/v1/agents`, `/api/v1/providers`)
 
 The same paths exist under `/api` for the browser; a version published through `/api/v1` records `published_via: api`.
-Guide: [Agents and LLM providers](agents.md). An agent's draft has `runtime` (`internal`, `claude_code`, `opencode`, default `internal`) and the settings of the external ones: `ext_provider`, `model`, `ext_secret` (the NAME of a secret), `ext_gateway`, `repo`, `base`, `push`, `git_secret`, `max_turns`, `bare`, `timeout_seconds`. A setting that does not apply to the runtime is `422` on save; publishing is `422` while a run would lack something.
+Guide: [Agents and LLM providers](agents.md). An agent's draft has `runtime` (`internal`, `claude_code`, `opencode`, default `internal`) and the settings of the external ones: `ext_provider`, `model`, `ext_secret` (the NAME of a secret), `ext_gateway`, `repo`, `base`, `push`, `git_secret` (the NAME of a `github_pat` credential; its token goes only to the host of that credential's GitHub server), `max_turns`, `bare`, `timeout_seconds`; `repo` and `base` may be `${card.NAME}`. A setting that does not apply to the runtime is `422` on save; publishing is `422` while a run would lack something (a run that pushes needs a repository and `git_secret`; a read-only run needs neither).
 
 | Method | Path | Purpose | Errors |
 |--------|------|---------|--------|
@@ -322,7 +322,8 @@ values together are at most 4 KiB. The refusal for a typo:
 |--------|------|---------|--------|
 | GET | `/api/runs` | The state of every artifact that was processed | |
 | GET | `/api/runs/{task_id}/results` | Steps inside action definitions with complete outputs | 404 |
-| POST | `/api/tasks/{task_id}/run` | Start; stages before the starting stage count as done; `dry_run`, `inputs`, `version` for a dry run (the draft by default); `201` | 404, 409, 422, 429 |
+| POST | `/api/tasks/{task_id}/run` | Start; stages before the starting stage count as done; `dry_run`, `inputs`, `version` for a dry run (the draft by default); `201`. `422` with `code: needed_fields` and `fields: [names]` while a card field the pipeline needs (the repository of an external agent) has no value; a dry run is not refused (ADR-116, addendum 3) | 404, 409, 422, 429 |
+| GET | `/api/tasks/{task_id}/needed-fields?pipeline_id=` | The card fields the pipeline needs (ADR-116, addendum 3): `[{name, required, used_by, defined, empty}]`, `defined` false when the artifact has no such field, `empty` when the card has no value (nested `${card.x}` resolved); reads only | 404, 422 |
 | POST | `/api/tasks/{task_id}/dry-run/check` | What would refuse a dry run started with the same body as the start (`pipeline_id`, `stage_id`, `action_id`, `inputs`, `version`, default `draft`): `{"problems": [text]}`, empty when nothing is in the way; reads only, starts nothing (ADR-086) | 404, 422 |
 | POST | `/api/graphs/{ref}/dry-run` | A dry run of a pipeline, or of an action by itself (from its Trigger to its Output), by id, slug or name (ADR-089). Body optional: `task_id` (a card, id or number; without one the run belongs to the graph's hidden card, made on first use and in no list of the board), `stage_id`, `action_id` (pipelines), `inputs`, `version` (`draft` by default). `201`; `409` while the emergency stop is on | 404, 409, 422, 429 |
 | POST | `/api/graphs/{ref}/dry-run/check` | What would refuse that start, `{"problems": [text]}`; reads only | 404, 422 |

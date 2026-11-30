@@ -33,6 +33,10 @@ export const providersOf = (catalog, runtime) => kinds(catalog).find((kind) => k
 /** The model suggestions of a provider of a runtime, shown in the combobox; the field stays free text. */
 export const suggestionsOf = (catalog, runtime, provider) => providersOf(catalog, runtime).find((p) => p.key === provider)?.models ?? [];
 
+/** The names of the credentials a run may clone and push with: enabled ones of the type the server's manifest names for git (agent.yaml `git_secret`). */
+export const GIT_CREDENTIAL_TYPES = ["github_pat"];
+export const gitCredentials = (credentials) => (credentials ?? []).filter((c) => c.status === "active" && GIT_CREDENTIAL_TYPES.includes(c.type)).map((c) => c.name);
+
 /** Whether a run with this provider and model needs no model key (a free model of OpenCode's own provider). */
 export function keyless(catalog, runtime, provider, model) {
   if (!providersOf(catalog, runtime).find((p) => p.key === provider)?.keyless) return false;

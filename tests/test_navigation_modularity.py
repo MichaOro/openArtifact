@@ -89,6 +89,7 @@ def test_the_shipped_sidebar_and_rail() -> None:
         "parent",
         "div-fields",
         "pipeline",
+        "needed",  # the card fields the pipeline needs (ADR-116, addendum 3)
         "stage",
         "action",
     ]
@@ -112,6 +113,7 @@ def test_the_rail_is_one_definition_and_says_which_entries_only_a_saved_artifact
         "parent",
         "div-fields",
         "pipeline",
+        "needed",
         "stage",
         "action",
         "div-custom",

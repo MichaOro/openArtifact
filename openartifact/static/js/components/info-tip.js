@@ -33,7 +33,8 @@ export function infoTip(text, { label = t("components.info_tip.field") } = {}) {
  * (on touch the text stays its accessible description). A click is left to the element unless `toggleOnClick` (the (i) is a button
  * whose only job is the tooltip).
  * @param {HTMLElement} trigger
- * @param {string} text the explanation (blank lines separate paragraphs)
+ * @param {string | (() => string)} text the explanation (blank lines separate paragraphs); a function is asked every time the tooltip
+ *   would open, and an empty answer opens nothing (an element that has a reason to be greyed only sometimes)
  * @param {{toggleOnClick?: boolean}} [options]
  * @returns {{tip: HTMLElement, id: string}}
  */
@@ -53,9 +54,15 @@ export function attachTip(trigger, text, { toggleOnClick = false } = {}) {
   tip.id = id;
   tip.setAttribute("role", "tooltip");
   tip.hidden = true;
-  for (const paragraph of text.split(/\n{2,}/)) tip.append(Object.assign(document.createElement("p"), { textContent: paragraph.trim() }));
+  const fill = () => {
+    const words = typeof text === "function" ? text() : text;
+    tip.replaceChildren(...String(words ?? "").split(/\n{2,}/).filter((paragraph) => paragraph.trim()).map((paragraph) => Object.assign(document.createElement("p"), { textContent: paragraph.trim() })));
+    return tip.childElementCount > 0;
+  };
+  fill();
 
   const show = () => {
+    if (!fill()) return hide();
     // inside an open dialog the tooltip must live in it: the dialog is in the top layer, the body is under it
     const host = button.closest("dialog[open]") ?? document.body;
     if (tip.parentElement !== host) host.append(tip);
