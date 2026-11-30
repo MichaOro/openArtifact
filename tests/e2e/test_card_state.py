@@ -38,6 +38,7 @@ def test_the_status_area_adds_a_value_renames_the_field_and_says_why_one_cannot_
         "Status",
         "Labels",
         "Sorting",
+        "Lane header",  # ADR-115
     ], "a second and a third area next to the rules"
     dialog.get_by_role("tab", name="Status").click()
     expect(dialog.locator(".st-row")).to_have_count(2)  # Open (the preset) and Used

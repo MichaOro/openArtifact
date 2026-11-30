@@ -403,6 +403,7 @@ def test_the_create_dialog_has_the_rail_with_lane_status_and_labels_and_the_choi
         "[data-field-rail]",
     ):
         expect(rail.locator(hidden)).to_be_hidden()
+    dialog.settle()  # the panel grows while it opens: its box and the rail's are compared once it stands
     panel, bar = dialog.root.locator(".modal__panel").bounding_box(), rail.bounding_box()
     assert panel and bar
     assert bar["y"] + bar["height"] <= panel["y"] + panel["height"] + 1, (

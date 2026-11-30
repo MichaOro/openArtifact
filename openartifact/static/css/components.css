@@ -491,7 +491,7 @@
     0 18px 40px -10px color-mix(in srgb, var(--shadow-color) calc(var(--shadow-strength) + 12%), transparent);
   will-change: transform;
 }
-/* The ghost has the shape of the lane under the pointer (card #223): the shape that comes fades in, the one that goes fades out. The global rule for
+/* The ghost has the shape of the lane under the pointer (card 223): the shape that comes fades in, the one that goes fades out. The global rule for
    reduced motion shortens the fade to nothing. */
 .task-card--ghost { transition: opacity var(--transition-fast); }
 .task-card--ghost-out { opacity: 0; transition: opacity var(--transition-fast); }

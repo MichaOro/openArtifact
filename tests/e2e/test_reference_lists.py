@@ -21,11 +21,14 @@ MENU = ".popover--suggest"
 
 @pytest.fixture
 def secured(secured_url: str) -> Iterator[httpx.Client]:
-    """Secrets need an access token and a key: the secured server, emptied of actions before each test, one secret stored."""
+    """Secrets need an access token and a key: the secured server, emptied of actions and secrets before each test, one secret stored."""
     headers = {"Authorization": f"Bearer {SECURED_TOKEN}"}
     with httpx.Client(base_url=secured_url, headers=headers) as client:
         for graph in client.get("/api/actions").json():
             client.delete(f"/api/actions/{graph['id']}")
+        # other tests store their secrets on this server too
+        for secret in client.get("/api/secrets").json():
+            client.delete(f"/api/secrets/{secret['name']}").raise_for_status()
         client.put("/api/secrets/E2E_TOKEN", json={"value": "not shown"}).raise_for_status()
         yield client
 
