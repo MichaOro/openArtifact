@@ -45,6 +45,9 @@ class GitTarget:
     commit_message: str = "Changes by an external coding agent"
     push: bool = True
     username: str = "x-access-token"
+    #: The one host the token may be asked for in the job (``token_host.py``); the askpass helper answers for no other. Empty: no check
+    #: (a run without a token has none to send).
+    token_host: str = ""
 
 
 @dataclass(frozen=True)

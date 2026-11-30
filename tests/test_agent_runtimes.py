@@ -113,7 +113,17 @@ def test_what_a_run_needs_is_asked_when_publishing_not_when_saving() -> None:
         "Name the secret that holds the model key",
     ]
     assert runtimes.runtime_problems({**CLAUDE, "git_secret": None}, complete=True) == [
-        "A repository run needs git_secret, the name of the secret that holds the git token"
+        "A run that pushes needs a git credential (git_secret): choose it or switch pushing off"
+    ]
+
+
+def test_a_repository_that_is_only_read_needs_no_git_credential() -> None:
+    read_only = {**CLAUDE, "git_secret": None, "push": False}
+    assert runtimes.runtime_problems(read_only, complete=True) == []
+    # no repository at all is a run too (research), as long as it does not push
+    assert runtimes.runtime_problems({**read_only, "repo": None}, complete=True) == []
+    assert runtimes.runtime_problems({**read_only, "repo": None, "push": True}, complete=True) == [
+        "A run that pushes needs a repository: set the repository or switch pushing off"
     ]
 
 

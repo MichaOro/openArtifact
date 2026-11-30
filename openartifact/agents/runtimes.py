@@ -106,7 +106,7 @@ def _unset(key: str, value: Any) -> bool:
 
 def runtime_problems(values: Mapping[str, Any], *, complete: bool = False) -> list[str]:
     """What is wrong with the runtime settings in ``values``, in plain words (empty: nothing). ``complete`` also asks for what a
-    run needs (a provider, a repository when it pushes, the name of a secret): the publish check and the run; a draft may be unfinished."""
+    run needs (a provider, a repository when it pushes, the git credential when it pushes, the name of a secret): the publish check and the run; a draft may be unfinished."""
     runtime = runtime_of(values)
     if runtime not in RUNTIMES:
         return [f"The runtime is one of {', '.join(RUNTIMES)}"]
@@ -175,9 +175,10 @@ def runtime_problems(values: Mapping[str, Any], *, complete: bool = False) -> li
         problems.append(
             "A run that pushes needs a repository: set the repository or switch pushing off"
         )
-    if repo and not values.get("git_secret"):
+    if repo and values.get("push") is not False and not values.get("git_secret"):
+        # a run that only reads a (public) repository needs no token; pushing does (ADR-116, addendum 3)
         problems.append(
-            "A repository run needs git_secret, the name of the secret that holds the git token"
+            "A run that pushes needs a git credential (git_secret): choose it or switch pushing off"
         )
     if not secret and not is_keyless(runtime, provider, str(model) if model else None):
         problems.append("Name the secret that holds the model key")

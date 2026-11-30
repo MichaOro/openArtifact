@@ -45,6 +45,7 @@ export class RuntimeCard {
     this.onChange = onChange;
     this.catalog = null;
     this.secrets = [];
+    this.gitTokens = []; // the GitHub credentials a run may clone and push with
     this.providers = [];
     this.statuses = [];
     this.select = root.querySelector("[data-runtime-select]");
@@ -62,7 +63,7 @@ export class RuntimeCard {
   }
 
   /** The catalog (the server's registry), the names of the stored secrets and the OpenArtifact providers: what the choices are made from. */
-  setLists({ catalog, secrets, providers }) {
+  setLists({ catalog, secrets, gitTokens, providers }) {
     if (catalog) {
       this.catalog = catalog;
       const keep = this.wanted ?? this.select.value;
@@ -70,6 +71,7 @@ export class RuntimeCard {
       this.select.value = keep || INTERNAL;
     }
     if (secrets) this.secrets = secrets;
+    if (gitTokens) this.gitTokens = gitTokens;
     if (providers) this.providers = providers;
     this.#refill();
     this.#sync();
@@ -146,8 +148,9 @@ export class RuntimeCard {
   }
 
   #fillSecrets(select) {
-    const none = select.dataset.field === "ext_secret" ? t("agents.runtime.model_secret_none") : t("agents.runtime.git_secret_none");
-    select.replaceChildren(new Option(none, ""), ...this.secrets.map((name) => new Option(name, name)));
+    const git = select.dataset.field === "git_secret"; // the git token is a credential of the GitHub type, the model key any stored secret
+    const names = git ? this.gitTokens : this.secrets;
+    select.replaceChildren(new Option(git ? t("agents.runtime.git_secret_none") : t("agents.runtime.model_secret_none"), ""), ...names.map((name) => new Option(name, name)));
   }
 
   /** A control was just made: fill it from the lists and hear its changes. */

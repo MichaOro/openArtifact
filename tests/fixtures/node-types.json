@@ -2011,14 +2011,16 @@
    },
    {
     "key": "git_secret",
-    "label": "Secret of the git token",
-    "type": "text",
+    "label": "GitHub credential for git",
+    "type": "credential",
     "minimum": null,
     "maximum": null,
     "default": null,
     "stored_in": "config",
-    "max_length": 64,
-    "help": "The NAME of the stored secret that holds the git token of the repository.",
+    "credential_types": [
+     "github_pat"
+    ],
+    "help": "The GitHub access token the run clones and pushes with. It is sent only to the host of the credential's GitHub server, never to another address. Empty - no token (a public repository that is only read).",
     "group": "Runtime",
     "section": "behaviour",
     "level": "optional",

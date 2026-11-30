@@ -9,11 +9,13 @@ execution runtime of the engine (the runner), through :class:`~openartifact.agen
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
 from typing import Any
 
 from openartifact.agents import runtimes
 from openartifact.agents.artifact_inputs import ArtifactInputError, artifact_values
+from openartifact.agents.external import token_host
 from openartifact.agents.external.adapter import BRANCH_PREFIX, AgentResult, AgentTask, GitTarget
 from openartifact.agents.external.management import ADAPTERS, not_installed_message
 from openartifact.agents.external.service import ExternalAgents
@@ -110,8 +112,10 @@ async def run_external_node(
     local: bool,
     comments: CommentsGateway | None = None,
     agents: ExternalAgents | None = None,
+    credential_settings: Callable[[str], Awaitable[dict[str, str]]] | None = None,
 ) -> NodeResult:
-    """Run the node's agent in its external runtime. ``values`` are the secrets of the node by name; ``local``: the engine has no runner."""
+    """Run the node's agent in its external runtime. ``values`` are the secrets of the node by name; ``local``: the engine has no runner.
+    ``credential_settings`` reads the fields of a credential (its GitHub server): the git token goes only to that server's host."""
     frozen: dict[str, Any] = dict(node.get("agent") or {})
     settings: dict[str, Any] = frozen.get("settings") or {}
     kind = runtimes.runtime_of(settings)
@@ -192,12 +196,29 @@ async def run_external_node(
         timeout_seconds=settings.get("timeout_seconds") or runtimes.DEFAULT_TIMEOUT_SECONDS,
     )
     secret, git_secret = settings.get("ext_secret"), settings.get("git_secret")
+    git_token: str | None = None
+    withheld: str | None = None
+    if git is not None and git_secret:
+        # the token goes only to the host of its credential's GitHub server, whatever address the card field names (ADR-116, addendum 3)
+        server = (
+            (await credential_settings(git_secret)).get("base_url", "")
+            if credential_settings
+            else ""
+        )
+        if token_host.allows(git.url, server):
+            git_token = values.get(git_secret)
+            task = replace(task, git=replace(git, token_host=token_host.server_host(server)))
+        else:
+            withheld = token_host.withheld_message(server)
+            if push:  # a push without the token cannot work: say so before the clone, not after the agent's work
+                return refuse(f"{withheld}; the run pushes a branch", "invalid_input")
+    detail["git_token"] = "used" if git_token else "withheld" if withheld else None
     service = agents or ExternalAgents(runtime, operator)
     result = await service.run(
         ADAPTERS[ADAPTERS_BY_RUNTIME[kind]],
         task,
         model_key=values.get(secret, "") if secret else "",
-        git_token=values.get(git_secret) if git_secret and git else None,
+        git_token=git_token,
         node_id=str(node.get("id") or ""),
     )
     data = _data(frozen, result, kind)
@@ -210,6 +231,10 @@ async def run_external_node(
         )
         if "is not installed" in reason:
             reason = not_installed_message(ADAPTERS_BY_RUNTIME[kind])
+        elif withheld and reason.startswith(
+            "The clone step failed"
+        ):  # most likely a private repository: say why no token was sent
+            reason = f"{reason}. {withheld}"
         return failed(reason, kind=_kind(result), data=data, detail=detail, output=result.text)
     return NodeResult(
         "pass", output=result.text, data=data, detail=detail, duration=result.duration

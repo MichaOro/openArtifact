@@ -95,6 +95,8 @@ def git_environment(order: dict[str, Any], token: str) -> dict[str, str]:
             "GIT_ASKPASS": str(order["git"]["askpass"]),
             "GIT_TOKEN": token,
             "GIT_USERNAME": str(order["git"].get("username") or "x-access-token"),
+            # the helper answers for this host only (a redirect to another one gets nothing); empty: no check
+            "GIT_TOKEN_HOST": str(order["git"].get("token_host") or ""),
             "GIT_TERMINAL_PROMPT": "0",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": "/dev/null",

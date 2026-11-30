@@ -163,11 +163,14 @@ settings:
   level: optional
   inherits: agent
 - key: git_secret
-  label: Secret of the git token
-  type: text
+  label: GitHub credential for git
+  type: credential
+  credential_types:
+  - github_pat
   max_length: 64
   check: secret_name
-  help: The NAME of the stored secret that holds the git token of the repository.
+  help: The GitHub access token the run clones and pushes with. It is sent only to the host of the credential's GitHub server, never to another
+    address. Empty - no token (a public repository that is only read).
   stored_in: config
   group: Runtime
   section: behaviour
