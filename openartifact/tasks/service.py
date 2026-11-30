@@ -83,6 +83,7 @@ from openartifact.tasks import (
     card_sweeper,
     idempotency,
     lane_entry,
+    lane_header,
     sorting,
     states,
     technical,
@@ -94,6 +95,8 @@ from openartifact.tasks.repository import ParentError, PlacementError, TaskRepos
 from openartifact.tasks.schemas import (
     ChildLane,
     LabelsRead,
+    LaneHeaderRead,
+    LaneHeaderWrite,
     LaneRead,
     SortRead,
     SortWrite,
@@ -484,9 +487,13 @@ class ArtifactService:
         return await self._change_lanes(lambda session: lane_rules.create_lane(session, title))
 
     async def update_lane(
-        self, status: str, title: str | None = None, style: str | None = None
+        self,
+        status: str,
+        title: str | None = None,
+        style: str | None = None,
+        collapsed: bool | None = None,
     ) -> list[LaneRead]:
-        """Change a lane's title and/or style; publishes ``board.lanes``."""
+        """Change a lane's title, style and/or collapsed state; publishes ``board.lanes``."""
 
         async def change(session: AsyncSession) -> list[LaneRead]:
             try:
@@ -496,7 +503,7 @@ class ArtifactService:
             except lane_rules.LaneError:
                 key = status  # update_lane below answers the 404
             lanes = await lane_rules.update_lane(
-                session, status, title, style
+                session, status, title, style, collapsed
             )  # resolved once more inside: the value as given
             if (
                 style is not None
@@ -527,6 +534,21 @@ class ArtifactService:
             "board.lanes", {"lanes": [lane.model_dump(mode="json") for lane in lanes]}
         )
         return lanes
+
+    async def lane_header(self) -> LaneHeaderRead:
+        """What the lane headers show: the board's default and the choices of every lane (ADR-115)."""
+        async with self._session() as session:
+            return await lane_header.effective_header(session)
+
+    async def replace_lane_header(self, payload: LaneHeaderWrite) -> LaneHeaderRead:
+        """Store the whole set (validated); publishes ``board.lane_header`` so open boards draw their headers at once."""
+        async with self._session() as session:
+            try:
+                result = await lane_header.replace_header(session, payload)
+            except lane_header.LaneHeaderError as error:
+                raise ArtifactError(error.code, error.message) from error
+        self._bus.publish("board.lane_header", result.model_dump(mode="json"))
+        return result
 
     async def sort_rules(self) -> SortRead:
         """The board's default sort rule and the rule of every lane (ADR-107)."""

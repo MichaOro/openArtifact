@@ -183,6 +183,9 @@ def test_the_explanation_of_a_field_is_a_tooltip_after_its_label(
     expect(tip).to_be_visible()
     text = "One SQL statement"
     expect(dialog.get_by_text(text)).to_be_hidden()  # not printed under the field
+    # the dialog moves in for 220 ms (modal-panel-in, a transform): a tooltip opened during it is placed against the moving
+    # panel, not the window (the CI hovered then and found it above the (i)); positions are compared once it stands still
+    page.evaluate("Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})))")
     tip.hover()  # hover opens it
     tooltip = page.get_by_role("tooltip").filter(has_text=text)
     expect(tooltip).to_be_visible()

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from openartifact.app import _create_app
 from openartifact.config import Settings
+from openartifact.tasks.schemas import BODY_MAX_LENGTH
 
 # ── Migration ─────────────────────────────────────────────────────────
 
@@ -126,7 +127,7 @@ def test_title_is_trimmed_and_blank_body_becomes_null(client: TestClient) -> Non
         {"title": "x" * 256},
         {"title": "ok", "status": "backlog_2"},
         {"title": "ok", "status": "review"},
-        {"title": "ok", "body": "x" * 10_001},
+        {"title": "ok", "body": "x" * (BODY_MAX_LENGTH + 1)},
         {"title": "ok", "unexpected": 1},
     ],
 )
@@ -289,7 +290,7 @@ def test_edit_and_move_in_one_request(client: TestClient) -> None:
         {"title": None},
         {"status": None},
         {"title": "x" * 256},
-        {"body": "x" * 10_001},
+        {"body": "x" * (BODY_MAX_LENGTH + 1)},
         {"unexpected": 1},
     ],
 )

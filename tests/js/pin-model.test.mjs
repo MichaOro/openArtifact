@@ -48,3 +48,10 @@ test("the sort key between two neighbours ignores a neighbour of the other block
   assert.equal(p.positionBetween(pin("b", 3), free("c", 7), false), 6, "the first unpinned card: before the next unpinned one");
   assert.equal(p.positionBetween(pin("b", 3), null, false), 0, "the only unpinned card");
 });
+
+test("the rail's pin entry is pressed and says Unpin while the card is pinned, and is not pressed and says Pin otherwise (card #209)", () => {
+  assert.deepEqual(p.pinView({ pinned: true }), { pressed: true, key: "nav.unpin" });
+  assert.deepEqual(p.pinView({ pinned: false }), { pressed: false, key: "nav.pin" });
+  assert.deepEqual(p.pinView({}), { pressed: false, key: "nav.pin" });
+  assert.deepEqual(p.pinView(null), { pressed: false, key: "nav.pin" }, "a card that is being created is not pinned");
+});

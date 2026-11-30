@@ -19,7 +19,7 @@
             <label class="field__label" for="comment-input">{{ t('comments.add_a_comment') }}</label>
             <p class="field__help" id="comment-hint">{{ t('comments.markdown_ctrl_enter_sends') }}</p>
         </div>
-        <textarea class="field__control" id="comment-input" rows="3" maxlength="65536" data-comments-input
+        <textarea class="field__control" id="comment-input" rows="3" maxlength="{{ comment_max_length }}" data-comments-input
                   aria-describedby="comment-hint comment-error" placeholder="{{ t('comments.write_a_comment') }}"></textarea>
         <p class="form-error" id="comment-error" role="alert" hidden data-comments-error></p>
     </form>

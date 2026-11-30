@@ -28,6 +28,17 @@
 #   OPENARTIFACT_RUNNER_WORKSPACES=repo=/srv/git/repo:ro;site=/srv/site:rw:uid=1000
 #   OPENARTIFACT_RUNNER_NETWORK=openartifact-jobs   (a Docker network you create; also set OPENARTIFACT_CODE_NETWORK_ALLOWED=true)
 # A second OpenArtifact on the same Docker host needs its own OPENARTIFACT_RUNNER_SCOPE.
+#
+# External coding agents (ADR-116): a CLI such as Claude Code runs in a job of the runner too, in the AGENT image (git, no Node). Compose
+# brings what it needs and the user wires nothing: the one-shot service "agent-image" only pulls that image and ends (the runner pulls
+# nothing), the named volume "agent-tools" holds the CLIs (read-only in agent jobs, read-write in the install job only) and the network
+# "agents" is the one network agent jobs may join (OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED=true in deploy/.env lets them ask for
+# it). Commands, inside the application container:
+#   docker compose -f deploy/docker-compose.yml exec openartifact openartifact external install claude-code
+#   docker compose -f deploy/docker-compose.yml exec openartifact openartifact external ping claude-code --secret NAME
+# The agents network keeps the jobs apart (enable_icc: false: two jobs cannot reach each other by address). It does NOT keep a job away from
+# the Docker host's own services (they stay reachable on the network's gateway address) nor from the internet: until a network filter
+# exists, run agents on trusted repositories only (see deploy/README.md and ADR-116).
 
 services:
   openartifact:
@@ -63,6 +74,24 @@ services:
       retries: 3
       start_period: 30s
 
+  # Pulls the agent image and ends at once (entrypoint true, restart no): "docker compose up" leaves it as "Exited (0)", which is not a
+  # failure. It also mounts the tools volume once, so that a new volume takes the mode of /tools in the image (1777) and the install
+  # job's random-looking user can write into it.
+  agent-image:
+    image: ${OPENARTIFACT_AGENT_IMAGE:-ghcr.io/michaoro/openartifact-agent:${OPENARTIFACT_TAG:-latest}}
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: agent
+    entrypoint: ["true"]
+    restart: "no"
+    # Compose only creates a network some service is in: this one is it, and it has ended before any job joins (an ended container is
+    # not on the network). It does nothing there.
+    networks:
+      - agents
+    volumes:
+      - agent-tools:/tools
+
   runner:
     image: ghcr.io/michaoro/openartifact:${OPENARTIFACT_TAG:-latest}
     entrypoint: ["python", "-I", "-m", "openartifact.runtime.runner"]
@@ -74,6 +103,11 @@ services:
       OPENARTIFACT_RUNNER_MAX_PARALLEL: ${OPENARTIFACT_RUNNER_MAX_PARALLEL:-4}
       OPENARTIFACT_RUNNER_NETWORK: ${OPENARTIFACT_RUNNER_NETWORK:-}
       OPENARTIFACT_RUNNER_WORKSPACES: ${OPENARTIFACT_RUNNER_WORKSPACES:-}
+      # external coding agents (ADR-116): the image, the tools volume and the network of agent jobs; nothing the user sets
+      OPENARTIFACT_RUNNER_AGENT_IMAGE: ${OPENARTIFACT_AGENT_IMAGE:-ghcr.io/michaoro/openartifact-agent:${OPENARTIFACT_TAG:-latest}}
+      OPENARTIFACT_RUNNER_TOOLS_VOLUME: ${OPENARTIFACT_AGENT_TOOLS_VOLUME:-openartifact-agent-tools}
+      OPENARTIFACT_RUNNER_AGENT_NETWORK: ${OPENARTIFACT_AGENT_NETWORK:-openartifact-agents}
+      OPENARTIFACT_RUNNER_AGENT_TIMEOUT_MAX_SECONDS: ${OPENARTIFACT_RUNNER_AGENT_TIMEOUT_MAX_SECONDS:-1800}
     volumes:
       - ${OPENARTIFACT_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
       - runner-socket:/run/openartifact-runner
@@ -98,3 +132,14 @@ services:
 volumes:
   openartifact-data:
   runner-socket:
+  # the CLIs of external agents; the name is fixed because the runner mounts it by name (OPENARTIFACT_RUNNER_TOOLS_VOLUME)
+  agent-tools:
+    name: ${OPENARTIFACT_AGENT_TOOLS_VOLUME:-openartifact-agent-tools}
+
+networks:
+  # the network agent jobs join, by name (OPENARTIFACT_RUNNER_AGENT_NETWORK); no running service of this file is in it
+  agents:
+    name: ${OPENARTIFACT_AGENT_NETWORK:-openartifact-agents}
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "false"

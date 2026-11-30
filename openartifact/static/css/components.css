@@ -102,6 +102,10 @@
 @keyframes nav-section-in { from { border-color: transparent; background: transparent; } }
 @keyframes nav-sub-grow { from { max-height: 0; } to { max-height: calc(var(--n) * 2.75rem); } }
 @keyframes nav-item-in { from { opacity: 0; transform: translateY(-0.5rem) scale(0.96); } to { opacity: 1; transform: none; } }
+/* An on/off entry (aria-pressed, ADR-114: Pin card in the artifact rail): pressed is tinted AND framed in the accent colour, the look of every
+   pressed toggle (chip-button in forms.css, the edge style bar, the summary tiles); the frame is an inset ring, so the entry does not change size. */
+.nav-link[aria-pressed="true"] { background: var(--btn-chip-on-bg); box-shadow: inset 0 0 0 1px var(--color-accent); color: var(--color-text-primary); }
+.nav-link[aria-pressed="true"] .icon { color: var(--color-accent); }
 .nav-link--section { color: var(--color-text-primary); }
 .nav-link--section .icon { color: var(--color-accent); }
 .nav-link {
@@ -233,8 +237,10 @@
 
 /* ── Kanban ──────────────────────────────────────────────────────── */
 .board {
+  --lane-collapsed-width: var(--sidebar-width-collapsed); /* a collapsed lane is as wide as the collapsed main navigation */
+  --lane-track: minmax(0, 1fr); /* the width of an expanded lane: the board's own columns, and the tracks of a board with a collapsed lane (lane-collapse-model.js) */
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(3, var(--lane-track));
   gap: var(--space-4);
   grid-template-rows: minmax(0, 1fr);
   align-items: stretch;
@@ -243,9 +249,10 @@
 }
 /* More than three lanes: they keep a readable width and the board scrolls sideways */
 .board:has(.lane:nth-child(4)) {
+  --lane-track: minmax(17rem, 1fr);
   grid-template-columns: none;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(17rem, 1fr);
+  grid-auto-columns: var(--lane-track);
   overflow-x: auto;
   overflow-y: hidden;
   padding-bottom: var(--space-2);
@@ -311,6 +318,7 @@
   border-radius: 50%;
   background: var(--lane-color, var(--color-accent));
 }
+.lane__title::before { flex: none; } /* the dot keeps its size when the title is squeezed (lane-header.js reserves the room of the title) */
 .lane__count {
   min-width: 1.5rem;
   padding: 0 var(--space-2);
@@ -322,6 +330,22 @@
   line-height: 1.5rem;
   text-align: center;
 }
+/* A collapsed lane (card 213, ADR-115): a narrow strip of the number icons of its cards; the board gives it only the width its icons need
+   (lane-collapse-model.js `trackList`). Only the name (turned) and the button that unfolds it stay of the header. */
+.lane__strip { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); flex: 1; min-height: 0; margin: 0; padding: 4px; list-style: none; overflow-y: auto; overscroll-behavior: contain; }
+.lane__strip[hidden] { display: none; }
+.lane__collapse .icon { transition: transform var(--transition-fast); }
+.lane--collapsed { align-items: center; padding-inline: var(--space-2); }
+.lane--collapsed .lane__collapse .icon { transform: rotate(180deg); }
+.lane--collapsed .lane__header { flex-direction: column; padding: 0; gap: var(--space-2); }
+.lane__tools { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+.lane--collapsed .lane__tools { flex-direction: column; }
+.lane--collapsed .lane__title { flex: 0 1 auto; writing-mode: vertical-rl; max-height: 9rem; }
+.lane--collapsed .lane__cards,
+.lane--collapsed .empty-state,
+.lane--collapsed .lane__nomatch { display: none; }
+@media (prefers-reduced-motion: reduce) { .lane__collapse .icon { transition: none; } }
+
 .lane__cards {
   flex: 1;
   display: flex;
@@ -360,6 +384,8 @@
 
 /* Subtle buttons at the right end of the lane header (sorting, add artifact, options): one look */
 .lane__sort,
+.lane__collapse,
+.lane__fold,
 .lane__add,
 .lane__menu {
   background: transparent;
@@ -446,12 +472,12 @@
 /* Touch: the card itself is the handle. Vertical swipes stay native (scroll the lane),
    horizontal swipes are left to the drag controller (a card moves between lanes sideways). */
 @media (hover: none), (pointer: coarse) {
-  .task-card { touch-action: pan-y; }
+  .task-card, .card-id-icon__entry { touch-action: pan-y; }
 }
 
 /* Drag & drop states */
 .task-card--placeholder { opacity: 0.35; }
-.task-card--ghost {
+:is(.task-card--ghost, .task-card--ghost-out) {
   position: fixed;
   top: 0;
   left: 0;
@@ -465,6 +491,11 @@
     0 18px 40px -10px color-mix(in srgb, var(--shadow-color) calc(var(--shadow-strength) + 12%), transparent);
   will-change: transform;
 }
+/* The ghost has the shape of the lane under the pointer (card 223): the shape that comes fades in, the one that goes fades out. The global rule for
+   reduced motion shortens the fade to nothing. */
+.task-card--ghost { transition: opacity var(--transition-fast); }
+.task-card--ghost-out { opacity: 0; transition: opacity var(--transition-fast); }
+.task-card--ghost-in { opacity: 0; }
 body.is-dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 /* Snap points would fight the edge auto-scroll while a card is being dragged */
 body.is-dragging .board { scroll-snap-type: none; }
@@ -817,9 +848,10 @@ button.nav-link { width: 100%; border: 0; background: transparent; font: inherit
 @media (max-width: 960px) {
   .board,
   .board:has(.lane:nth-child(4)) {
+    --lane-track: min(calc(100% - 2.5rem), 22rem);
     grid-template-columns: none;
     grid-auto-flow: column;
-    grid-auto-columns: min(calc(100% - 2.5rem), 22rem);
+    grid-auto-columns: var(--lane-track);
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
@@ -1312,7 +1344,10 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .uncontrolled__facts { min-width: 0; max-width: 15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Sorting of the lanes (ADR-107): the area in the board's settings and the mark in the lane header. */
-.lane__sort[hidden] { display: none; }
+.lane__sort[hidden], .lane__tools [hidden] { display: none; }
+/* The "Lane header" area of the settings: one stacked row per element, label left, small select right (ADR-115) */
+.lh-grid { display: grid; grid-template-columns: max-content max-content; justify-content: start; align-items: center; gap: var(--space-2) var(--space-4); margin-top: var(--space-3); }
+.lh-row { display: contents; } /* label in the first column, its small select in the second: one row per element, stacked */
 .so-layout { display: grid; grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr); gap: var(--space-4); margin-top: var(--space-3); }
 [data-lane-sorting] { display: flex; flex-direction: column; gap: var(--space-3); } /* the sorting of one lane: the same editor, under its intro (lane-sort.js) */
 .so-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }

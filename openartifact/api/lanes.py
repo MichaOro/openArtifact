@@ -22,7 +22,7 @@ TITLE_RULES = (
 LANES_DESCRIPTION = (
     "The lanes in board order: ``id`` (a uuid: never changes, says nothing, survives a rename), ``title`` (the name the user gives), "
     "``status`` (the key artifacts carry in storage: made once from the first title, it no longer matches the title after a rename; kept for the web page), "
-    "``key`` (its DOM form), ``position``, ``hue``, ``style`` (``normal`` or ``finished``: how its cards are drawn), "
+    "``key`` (its DOM form), ``position``, ``hue``, ``style`` (``normal`` or ``finished``: how its cards are drawn), ``collapsed`` (the board shows it folded), "
     "``artifact_count`` and ``deletable`` (empty and not the last lane). Wherever a lane is named (a card's ``status``, the lane in a path) "
     "its title, its ``id`` or its ``status`` key is taken, in that order."
 )
@@ -31,9 +31,10 @@ CREATE_DESCRIPTION = (
     "and publishes ``board.lanes``."
 )
 UPDATE_DESCRIPTION = (
-    "Change a lane's ``title`` and/or ``style`` (its ``id`` and ``status`` key stay); at least one is required "
+    "Change a lane's ``title``, ``style`` and/or ``collapsed`` (its ``id`` and ``status`` key stay); at least one is required "
     f"(422). {TITLE_RULES} ``style`` is one of {', '.join(f'``{s}``' for s in LANE_STYLES)}: in a "
-    "``finished`` lane the card titles are struck through and dimmed, nothing else changes. Returns "
+    "``finished`` lane the card titles are struck through and dimmed, nothing else changes. ``collapsed`` (a boolean) folds the lane to a strip of "
+    "number icons on the board, the same on every device; it changes no card. Returns "
     "the lanes and publishes ``board.lanes``."
 )
 ORDER_DESCRIPTION = (
@@ -85,7 +86,7 @@ async def order_lanes(payload: LaneOrder, service: ServiceDep) -> list[LaneRead]
     responses=errors(404, 422, write=True, body=True),
 )
 async def update_lane(status: str, payload: LaneUpdate, service: ServiceDep) -> list[LaneRead]:
-    return await service.update_lane(status, payload.title, payload.style)
+    return await service.update_lane(status, payload.title, payload.style, payload.collapsed)
 
 
 @router.delete(

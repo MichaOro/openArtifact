@@ -42,6 +42,7 @@ def test_the_labels_area_adds_a_label_and_a_label_on_cards_asks_before_it_goes(
         "Status",
         "Labels",
         "Sorting",
+        "Lane header",  # ADR-115
     ], "a third area next to the rules and the status"
     dialog.get_by_role("tab", name="Labels").click()
     expect(dialog.locator(".lb-row")).to_have_count(1)

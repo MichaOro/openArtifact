@@ -25,6 +25,7 @@ from typing import Any
 from openartifact.agents.mcp_client import McpToolError, open_mcp
 from openartifact.agents.tool_config import default_tool_name
 from openartifact.credentials.refs import mask_text
+from openartifact.engine.context import unresolved_references
 from openartifact.models import NodeKind
 
 TOOL_RESULT_LIMIT_BYTES = 16 * 1024
@@ -51,6 +52,10 @@ class Tool:
     #: The tool changes something outside the run (ADR-086): a dry run does not run it and tells the model so. Unknown counts as
     #: changing; the builders of the kinds that only read say ``False``.
     writes: bool = True
+    #: The arguments are data that stay in the run (an answer of the answer format, a handed-over document): they are never read
+    #: for ``${...}`` (ADR-080), so a text that looks like a reference is kept as text and not refused as an unresolved one.
+    #: Every tool whose arguments leave the run (a request, a query, a call of a server) is checked (ADR-114).
+    data_only: bool = False
     #: The tool node it came from (id and name): a node can offer many tools (an MCP server), and the run shows the state
     #: of the node, so every call says whose it is.
     node_id: str = ""
@@ -233,6 +238,12 @@ class Toolbox:
             return record("Error: the arguments are not valid JSON", True)
         if not isinstance(parsed, dict):
             return record("Error: the arguments are not a JSON object", True)
+        if not tool.data_only and (left := unresolved_references(arguments, secrets=False)):
+            return record(
+                f"Error: the arguments hold a reference that was not resolved ({', '.join(left[:3])}): "
+                "the call was not made. Use the real value, not the reference.",
+                True,
+            )
         if self._dry_run and tool.writes:
             return record(
                 f"Dry run: {name} was not executed, it changes something. Go on as if it had worked.",

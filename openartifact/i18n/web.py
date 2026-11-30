@@ -11,6 +11,8 @@ from markupsafe import Markup
 from starlette.templating import Jinja2Templates
 
 from openartifact import i18n
+from openartifact.comments.schemas import BODY_MAX_LENGTH as COMMENT_MAX_LENGTH
+from openartifact.tasks.schemas import BODY_MAX_LENGTH
 
 #: The language of the page being rendered. Set by :func:`context_processor` just before a template renders, so ``t`` also
 #: works inside macros that were imported without the context (the request is not visible there).
@@ -61,4 +63,11 @@ def install(templates: Jinja2Templates) -> None:
         text = json.dumps(payload(current_language.get()), ensure_ascii=False)
         return Markup(text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
 
-    templates.env.globals.update(t=t, plural=plural, lang=lang, i18n_json=i18n_json)
+    templates.env.globals.update(
+        t=t,
+        plural=plural,
+        lang=lang,
+        i18n_json=i18n_json,
+        body_max_length=BODY_MAX_LENGTH,  # the one limit of a card's body: the schema and the dialog agree
+        comment_max_length=COMMENT_MAX_LENGTH,  # the same for a comment: the schema and the panel agree
+    )

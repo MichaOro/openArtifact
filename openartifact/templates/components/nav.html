@@ -22,7 +22,7 @@
     </li>
 {% elif item.kind == "group" %}
     {# The page fills the sub-entries (static/js/components/nav-group.js); the section looks like a link with children. #}
-    <li class="nav-section nav-group" data-nav-group="{{ item.key }}">
+    <li class="nav-section nav-group" data-nav-group="{{ item.key }}"{% if item.only %} data-nav-only="{{ item.only }}"{% endif %}>
         <button type="button" class="nav-link" data-nav-group-toggle aria-expanded="false"
                 aria-controls="nav-group-{{ item.key }}" title="{{ t('nav.' ~ item.key ~ '.tooltip') }}">
             {{ icon(item.icon) }}
@@ -31,7 +31,7 @@
         <ul class="nav-list nav-group__list" id="nav-group-{{ item.key }}" data-nav-group-list aria-label="{{ t('nav.' ~ item.key ~ '.tooltip') }}" hidden></ul>
     </li>
 {% elif item.kind == "field" %}
-    <li>
+    <li{% if item.only %} data-nav-only="{{ item.only }}"{% endif %}>
         <button type="button" class="nav-link card-nav__field" data-card-field="{{ item.key }}"
                 aria-haspopup="listbox" aria-expanded="false" title="{{ t('nav.' ~ item.key ~ '.tooltip') }}">
             {{ icon(item.icon) }}
@@ -42,14 +42,14 @@
         </button>
     </li>
 {% elif item.kind == "action" %}
-    <li>
-        <button type="button" class="nav-link{% if item.danger %} is-danger{% endif %}" data-card-action="{{ item.key }}" title="{{ t('nav.' ~ item.key ~ '.tooltip') }}">
+    <li{% if item.only %} data-nav-only="{{ item.only }}"{% endif %}>
+        <button type="button" class="nav-link{% if item.danger %} is-danger{% endif %}" data-card-action="{{ item.key }}"{% if item.toggle %} aria-pressed="false"{% endif %} title="{{ t('nav.' ~ item.key ~ '.tooltip') }}">
             {{ icon(item.icon) }}
             <span class="nav-link__label">{{ t('nav.' ~ item.key ~ '.label') }}</span>
         </button>
     </li>
 {% elif item.kind == "divider" %}
-    <li class="card-nav__divider" role="separator"></li>
+    <li class="card-nav__divider" role="separator"{% if item.only %} data-nav-only="{{ item.only }}"{% endif %}></li>
 {% endif %}
 {%- endmacro %}
 

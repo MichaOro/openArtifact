@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 VERSION: Literal[1] = 1
 #: Largest request line: the code (20 000 characters), the run context (well under 1 MiB) and the secrets of the job.
@@ -23,6 +23,11 @@ TAIL_BYTES = 8192
 LANGUAGES = ("sh", "python")
 WORKSPACE_NAME = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+#: The kinds of job (ADR-116): ``code`` runs in the application's image; ``agent`` in the agent image with the tools volume read-only
+#: and a workspace volume of its own; ``install`` in the agent image with the tools volume read-write, running the runner's own installer.
+JobKind = Literal["code", "agent", "install"]
+#: Names a workspace of an agent job's card or run (later a volume per card); a name, never a path.
+WORKSPACE_KEY = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 
 
 class _Strict(BaseModel):
@@ -60,6 +65,23 @@ class JobRequest(_Strict):
     limits: JobLimits
     network: bool = False
     workspace: WorkspaceRequest | None = None
+    #: What runs where (ADR-116). The kind chooses among fixed container definitions of the runner; it carries no option of its own.
+    kind: JobKind = "code"
+    #: The key of an agent job's workspace (a card, a run). Today every agent job gets a volume of its own; the key is carried so
+    #: that a volume per card can come without a change of this protocol.
+    workspace_key: str | None = Field(
+        default=None, pattern=f"^{WORKSPACE_KEY.pattern}$"
+    )  # anchored: pydantic only searches
+
+    @model_validator(mode="after")
+    def _kind_fits(self) -> JobRequest:
+        if self.kind != "code" and self.workspace is not None:
+            raise ValueError(
+                "a host workspace is for code jobs only; an agent job has a volume of its own"
+            )
+        if self.workspace_key is not None and self.kind != "agent":
+            raise ValueError("workspace_key is for agent jobs only")
+        return self
 
 
 class StreamOutput(_Strict):

@@ -32,6 +32,7 @@ CATALOG_CLASSES = {
     "info-tip",  # the (i) that opens the explanation of a field (components/info-tip.js)
     "layout-handle",  # the handle on the top edge of a manifest window (components/window-layout.js, ADR-063)
     "lw-grip",  # the grip of a section or field in the arrange view (components/layout-arrange.js)
+    "card-id-icon",  # the number icon of a card in a collapsed lane (components/card-id-icon.js, card #213)
     "ge-state",  # the mark "Draft" / "v3 published" of the editor's toolbar as the trigger of its popup (editor/publication-control.js)
 }
 
@@ -163,6 +164,7 @@ VARIANTS = {
     "layout grip": '<button class="lw-grip" aria-label="Move"><svg class="icon" width="16" height="16" viewBox="0 0 16 16"><path d="M2 8h12" stroke="currentColor" stroke-width="2"/></svg></button>',
     "stop switch off": '<button class="ge-switch ge-switch--danger" role="switch" aria-checked="false" aria-label="STOP"><span class="ge-switch__state">Off</span><span class="ge-switch__thumb"></span></button>',
     "stop switch on": '<button class="ge-switch ge-switch--danger" role="switch" aria-checked="true" aria-label="STOP"><span class="ge-switch__state">On</span><span class="ge-switch__thumb"></span></button>',
+    "card icon": '<button class="card-id-icon" aria-label="Card 12" style="--id-cols:2;--id-rows:1"><span class="card-id-icon__row"><span class="card-id-icon__mark">#</span><span class="card-id-icon__digits">12</span></span></button>',
     "chip off": '<button class="chip-button" aria-pressed="false">Comments</button>',
     "chip on": '<button class="chip-button" aria-pressed="true">Comments</button>',
 }

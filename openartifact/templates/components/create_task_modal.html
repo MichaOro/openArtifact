@@ -2,7 +2,7 @@
 {% from "components/form_modal.html" import dialog_form %}
 {% set ARTIFACT_FIELDS = [
     {"name": "title", "label": t('artifact.title'), "kind": "text", "required": True, "maxlength": 255, "placeholder": t('artifact.title_placeholder')},
-    {"name": "body", "label": t('artifact.body'), "kind": "textarea", "fill": True, "maxlength": 10000, "rows": 5, "hint": t('common.optional'), "placeholder": t('artifact.body_placeholder')},
+    {"name": "body", "label": t('artifact.body'), "kind": "textarea", "fill": True, "maxlength": body_max_length, "rows": 5, "hint": t('common.optional'), "placeholder": t('artifact.body_placeholder')},
 ] %}
 {% from "components/icons.html" import icon %}
 {% from "components/nav.html" import nav_items %}
@@ -42,7 +42,7 @@
     </footer>
 </section>
 {% call dialog_form("create-task-modal", ARTIFACT_FIELDS) %}{% endcall %}
-<aside class="card-nav" id="card-nav" data-card-nav data-state="collapsed" aria-label="{{ t('create_task.artifact_details') }}" hidden>
+<aside class="card-nav" id="card-nav" data-card-nav data-state="collapsed" data-context="create" aria-label="{{ t('create_task.artifact_details') }}">
     <ul class="nav-list card-nav__fields">
         {{ nav_items(rail.fields) }}
     </ul>

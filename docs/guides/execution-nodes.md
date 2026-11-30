@@ -191,6 +191,16 @@ for a field that was renamed or deleted after the node mapped it. Execute Comman
 of a run may hold at most 40 KiB; a larger one is refused when the run starts (never cut). Changing the artifact later
 never changes an execution that exists, and the History shows what that run saw.
 
+A field may hold `${card.x}` itself (a prompt field that names the repository field): it is resolved through when
+something refers to it, at most 5 levels deep, and the result may not pass 64 KiB. A circle (`${card.a}` to `${card.b}` to
+`${card.a}`) fails the node with the way round named. A `${secret:...}` in a field is never resolved, and a reference a
+field holds that cannot be resolved (a name the card does not have) stays as written: the agent step lists it as a
+warning (`reference ${card.x} was not resolved`), and a tool call whose arguments still hold a reference is refused with
+that reason instead of being sent ([ADR-114](../architecture/adr/114-nested-references-suggestions-and-artifact-navigation.md)).
+Every node that renders references reads through (HTTP, GitHub, Artifact, Set, If, Switch, SQLite, Postgres, an action's inputs and outputs,
+the HTTP tool); the other nodes pass an unresolved name inside a field on as text, without a warning. An Execute Command script is no
+text with references: it reads `card` in `context.json` as the card holds it, with a field's own `${card.x}` as written.
+
 The editor offers all of it first in the picker, in the group **Card of this run**, and shows what a text becomes with a
 real card: *Preview with card* at the top of the settings (remembered per browser, `?card=` in the address) puts the
 resolved text under every field that takes references. Only `${card...}` is resolved there; nodes and variables stay
@@ -929,7 +939,8 @@ that allow them, not in conditions) and the nodes of the action being edited by 
 chosen, what is behind it: the fields of the artifact, the variables, the secrets, or `output`, `exit_code`, `outcome`,
 `reason` and `data.` of the node. Typing a part of a name finds the node at once. Arrow keys move, Enter or
 Tab insert (the closing `}` is added), Escape closes the list and keeps the text, typing narrows it. Suggestions are
-hints; nothing is checked in the browser and the Code text gets none (it is never interpolated).
+hints; nothing is checked in the browser and the Code text gets none (it is never interpolated). The prompts of an Agent node offer
+only `card.` and `input.` (the agent's own inputs first): results of other nodes reach an agent through the Inputs setting of the node, see [agents](agents.md).
 
 ## Retry on fail
 

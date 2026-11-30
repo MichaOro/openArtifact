@@ -1,0 +1,264 @@
+"""The adapter of Claude Code (ADR-116): ``claude -p`` with the prompt on its standard input and ``--output-format stream-json``.
+
+Choices, each from S0 (a real run against a stand-in of the model server, 2026-11-29):
+
+* ``-p --output-format stream-json --verbose``: one JSON event per line (``system/init``, ``assistant``, ``user``, ``result``).
+  **The ``result`` event decides** (``is_error``, ``subtype``), not the exit status of the process.
+* ``--dangerously-skip-permissions``: nobody can answer a permission prompt in a job, and the job is the sandbox (a non-root user,
+  a read-only root, no capabilities). Named for containers in the CLI's own documentation.
+* ``--bare`` unless the repository is trusted: without it ``-p`` runs the hooks of the repository's ``.claude/settings.json`` and
+  connects the servers of its ``.mcp.json`` without asking, with the model key in the environment. It also skips the repository's
+  ``CLAUDE.md``, so a trusted repository is run without it.
+* ``DISABLE_AUTOUPDATER=1`` and ``DISABLE_UPDATES=1``: the tools volume is changed by an install job only; the first stops the
+  background update, the second also ``claude update``. ``CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1``: no telemetry or error reports.
+* ``--no-session-persistence``: nothing of the session is kept on disk (the home directory is a tmpfs anyway).
+* The prompt is **never** an argument (an argument is visible to every process of the job in ``/proc``), and the model key is
+  in the environment of the CLI process only. Whoever runs in that process (the CLI's tools) can read it: documented in ADR-116.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterator
+from typing import Any
+
+from openartifact.agents.external.adapter import (
+    BRANCH_PREFIX,
+    GIT_TOKEN_ENV,
+    MODEL_KEY_ENV,
+    REPOSITORY_DIRECTORY,
+    TOOLS_ROOT,
+    WORKSPACE_DIRECTORY,
+    AdapterError,
+    AgentResult,
+    AgentTask,
+    GitResult,
+    GitTarget,
+    JobSpec,
+    check_url,
+    job_program,
+)
+from openartifact.runtime.protocol import JobOutcome
+
+CLI = "claude-code"
+COMMAND = f"{TOOLS_ROOT}/{CLI}/current/claude"
+ASKPASS = "/usr/local/bin/oa-git-askpass"
+KEY_VARIABLES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]/-]{0,100}")
+BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,100}")
+GIT_URL = re.compile(r"https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._/~%-]+")
+MAX_PROMPT_CHARS = 200_000
+#: The keys of the result event the job script drops from its last line (the transcript keeps them); they are long and not needed.
+DROP_FROM_LAST = ["modelUsage", "model_usage_since_last_result", "subagent_stats"]
+#: At most this much of the job's own stderr is quoted when the CLI gave no verdict.
+STDERR_QUOTE = 300
+
+
+class ClaudeCodeAdapter:
+    """Claude Code as an external agent."""
+
+    name = CLI
+
+    def __init__(self, key_variable: str = "ANTHROPIC_API_KEY") -> None:
+        if key_variable not in KEY_VARIABLES:
+            raise AdapterError(f"The key variable is {' or '.join(KEY_VARIABLES)}")
+        self.key_variable = key_variable
+
+    # ── building ──────────────────────────────────────────────────
+
+    def build(self, task: AgentTask, *, model_key: str, git_token: str | None = None) -> JobSpec:
+        if not task.prompt.strip() or len(task.prompt) > MAX_PROMPT_CHARS:
+            raise AdapterError(f"The prompt is empty or longer than {MAX_PROMPT_CHARS} characters")
+        if task.model is not None and MODEL.fullmatch(task.model) is None:
+            raise AdapterError("The model is a name such as claude-sonnet-4-5, without spaces")
+        if not 1 <= task.max_turns <= 200:
+            raise AdapterError("The number of turns is 1 to 200")
+        if not 1 <= task.timeout_seconds <= 3600:
+            raise AdapterError("The time limit is 1 to 3600 seconds")
+        if not model_key:
+            raise AdapterError("The model key is empty")
+        if task.git is None and git_token is not None:
+            raise AdapterError("A git token without a repository")
+        if task.git is not None and not git_token:
+            raise AdapterError("A repository run needs a git token")
+        argv = [
+            COMMAND,
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--max-turns",
+            str(task.max_turns),
+            "--dangerously-skip-permissions",
+            "--no-session-persistence",
+        ]
+        if task.bare:
+            argv.append("--bare")
+        if task.model:
+            argv += ["--model", task.model]
+        env = {
+            "DISABLE_AUTOUPDATER": "1",
+            "DISABLE_UPDATES": "1",
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        }
+        if task.base_url:
+            env["ANTHROPIC_BASE_URL"] = check_url(task.base_url, "address of the model server")
+        order: dict[str, Any] = {
+            "version": 1,
+            "cli": {
+                "argv": argv,
+                "env": env,
+                "key_env": self.key_variable,
+                "stdin": task.prompt,
+                "cwd": REPOSITORY_DIRECTORY if task.git else WORKSPACE_DIRECTORY,
+            },
+            "git": _git_order(task.git) if task.git else None,
+            "echo_last": {"type": "result", "drop": DROP_FROM_LAST},
+        }
+        secrets = {MODEL_KEY_ENV: model_key}
+        if git_token:
+            secrets[GIT_TOKEN_ENV] = git_token
+        return JobSpec(
+            config={"timeout_seconds": task.timeout_seconds, "network": True},
+            code=job_program(),
+            context_json=json.dumps(order),
+            env=secrets,
+        )
+
+    # ── parsing ───────────────────────────────────────────────────
+
+    def parse(self, outcome: JobOutcome) -> AgentResult:
+        if outcome.error is not None:
+            return AgentResult(
+                error=outcome.error, error_kind=outcome.error_kind, duration=outcome.duration
+            )
+        stream = outcome.stdout
+        text = stream.head
+        if stream.cut:  # the middle was dropped: the tail starts inside a line, which is not used
+            text += "\n" + stream.tail.partition("\n")[2]
+        steps: list[dict[str, Any]] = []
+        init: dict[str, Any] = {}
+        result: dict[str, Any] | None = None
+        last: dict[str, Any] | None = None
+        git: dict[str, Any] | None = None
+        for mark, event in _events(text):
+            if mark == "OA-STEP":
+                steps.append(event)
+            elif mark == "OA-GIT":
+                git = event
+            elif mark == "OA-LAST":
+                last = event
+            elif event.get("type") == "system" and event.get("subtype") == "init":
+                init = event
+            elif event.get("type") == "result":
+                result = event
+        verdict = last if last is not None and last.get("type") == "result" else result
+        common: dict[str, Any] = {
+            "cli_version": _text(init.get("claude_code_version")),
+            "model": _text(init.get("model")),
+            "git": _git_result(git),
+            "exit_code": outcome.exit_code,
+            "duration": outcome.duration,
+        }
+        if outcome.timed_out:
+            return AgentResult(
+                **common,
+                error="The run exceeded its time limit",
+                error_kind="timeout",
+                timed_out=True,
+            )
+        if verdict is None:
+            return AgentResult(**common, error=_no_verdict(outcome, steps), error_kind="no_result")
+        cost = verdict.get("total_cost_usd")
+        usage = verdict.get("usage")
+        return AgentResult(
+            text=str(verdict.get("result") or ""),
+            is_error=verdict.get("is_error") is not False,
+            subtype=_text(verdict.get("subtype")),
+            num_turns=verdict["num_turns"] if isinstance(verdict.get("num_turns"), int) else None,
+            cost_usd=float(cost)
+            if isinstance(cost, (int, float)) and not isinstance(cost, bool)
+            else None,
+            usage=usage if isinstance(usage, dict) else {},
+            permission_denials=tuple(
+                str(d.get("tool_name"))[:64]
+                for d in verdict.get("permission_denials") or []
+                if isinstance(d, dict)
+            ),
+            **common,
+        )
+
+
+def _git_order(git: GitTarget) -> dict[str, Any]:
+    if GIT_URL.fullmatch(git.url) is None or git.url.endswith("/") or "@" in git.url:
+        raise AdapterError("The repository address is a plain https address without credentials")
+    if (
+        BRANCH.fullmatch(git.branch) is None
+        or ".." in git.branch
+        or git.branch.endswith((".lock", "/"))
+    ):
+        raise AdapterError(f"The branch is a new name such as {BRANCH_PREFIX}1a2b3c")
+    if BRANCH.fullmatch(git.base) is None or git.branch == git.base:
+        raise AdapterError("The run's branch must not be the base branch")
+    return {
+        "url": git.url,
+        "base": git.base,
+        "branch": git.branch,
+        "user_name": git.user_name,
+        "user_email": git.user_email,
+        "commit_message": git.commit_message,
+        "push": git.push,
+        "username": git.username,
+        "askpass": ASKPASS,
+        "depth": 1,
+    }
+
+
+def _text(value: Any) -> str | None:
+    return value[:200] if isinstance(value, str) and value else None
+
+
+def _events(text: str) -> Iterator[tuple[str, dict[str, Any]]]:
+    """The JSON objects of the output: ``("", event)`` of the CLI, and ``("OA-STEP" | "OA-GIT" | "OA-LAST", data)`` of the job script."""
+    for line in text.splitlines():
+        mark, _, rest = line.partition(" ")
+        payload = rest if mark in ("OA-STEP", "OA-GIT", "OA-LAST") else line
+        if not payload.startswith("{"):
+            continue
+        try:
+            data = json.loads(payload)
+        except ValueError:
+            continue
+        if isinstance(data, dict):
+            yield (mark if payload is rest else ""), data
+
+
+def _git_result(data: dict[str, Any] | None) -> GitResult | None:
+    if data is None or not isinstance(data.get("branch"), str):
+        return None
+    files = data.get("changed_files")
+    return GitResult(
+        branch=data["branch"],
+        base=_text(data.get("base")),
+        pushed=data.get("pushed") is True,
+        commit=_text(data.get("commit")),
+        changed_files=tuple(str(f)[:300] for f in files[:50]) if isinstance(files, list) else (),
+        diffstat=str(data.get("diffstat") or "")[:2000],
+        reason=_text(data.get("reason")),
+    )
+
+
+def _no_verdict(outcome: JobOutcome, steps: list[dict[str, Any]]) -> str:
+    """Why the CLI gave no verdict, in a sentence: the failed step of the job script, memory, or just that there is none."""
+    for failed in (s for s in reversed(steps) if s.get("ok") is False):
+        if failed.get("error") == "not_installed":
+            return "The CLI is not installed: run 'openartifact external install claude-code' first"
+        name = str(failed.get("step") or "step")
+        return f"The {name} step failed: {str(failed.get('error') or 'no reason given')[:300]}"
+    if outcome.out_of_memory:
+        return "The job ran out of memory"
+    quoted = outcome.stderr.tail.strip()[-STDERR_QUOTE:]
+    return f"The CLI printed no result event (exit status {outcome.exit_code})" + (
+        f": {quoted}" if quoted else ""
+    )

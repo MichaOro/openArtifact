@@ -205,7 +205,8 @@ class Setting:
     #: Settings of one group (a condition row) are shown together under this title.
     group: str | None = None
     #: What the editor may suggest while the user types ``${``: ``"context"`` (node results and
-    #: variables) or ``"all"`` (and secret names). ``None``: the text takes no references.
+    #: variables), ``"all"`` (and secret names) or ``"prompt"`` (an agent's prompt: the artifact and the inputs only, card #209).
+    #: ``None``: the text takes no references.
     references: str | None = None
     #: What a ``text`` names (``"card"``: the number of a card); the editor shows what it points at under the field. ``None``: plain text.
     names: str | None = None

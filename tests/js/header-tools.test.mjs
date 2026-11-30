@@ -22,7 +22,13 @@ test("the way back appears between the number and the close button, not at the e
   assert.deepEqual(after, ["number", "origin", "close"]);
 });
 
-test("the list allows only its three entries", () => {
+test("the pin of a pinned card stands between the number and the close button, and with the way back between the number and it (card #209)", () => {
+  assert.deepEqual(shownKeys(entries(["close", "number", "pin"])), ["number", "pin", "close"]);
+  assert.deepEqual(shownKeys(entries(["close", "number", "pin", "origin"])), ["number", "pin", "origin", "close"]);
+  assert.deepEqual(shownKeys(entries(["close", "number"])), ["number", "close"], "an unpinned card shows none");
+});
+
+test("the list allows only its entries", () => {
   assert.equal(placeOf(HEADER_TOOLS, "origin"), HEADER_ORDER.origin);
   assert.throws(() => placeOf(HEADER_TOOLS, "pencil"), /not allowed here/);
 });

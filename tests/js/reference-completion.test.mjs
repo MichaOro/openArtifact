@@ -197,3 +197,31 @@ test("an agent node with an answer format offers its fields as data, other nodes
   assert.ok(!inserts.some((i) => i.startsWith("(Edit).data.passed")), "only the agent node");
   assert.ok(!candidatesFor(nodes, { kinds }).map(shown).includes("(Review).data.passed"), "without a format nothing is added");
 });
+
+test("the prompt of an agent offers the card, the inputs the AGENT declares and then those of the trigger it does not declare itself, and neither node results, variables nor secrets (card #209)", () => {
+  const nodes = [...NODES, { id: "t", kind: "trigger", name: "Start", config: { inputs: [{ name: "who" }] } }];
+  const fields = [{ name: "repository", label: "Repository" }];
+  const agentInputs = [{ name: "title" }, { name: "body", description: "the text" }];
+  const all = candidatesFor(nodes, { kinds, secrets: ["API_KEY"], allowSecrets: true, cardFields: fields, scope: "prompt", agentInputs });
+  assert.deepEqual([...new Set(all.map((c) => c.head))].sort(), ["card.", "input."]);
+  const found = all.map((c) => c.insert);
+  assert.ok(found.includes("card.repository") && found.includes("card.title"));
+  assert.deepEqual(found.filter((i) => i.startsWith("input.")), ["input.title", "input.body", "input.who"], "the agent's own first, then the Trigger's (ADR-089 addendum 1)");
+  assert.ok(all.find((c) => c.insert === "input.who").detail.startsWith("An input of this graph"));
+  assert.ok(all.find((c) => c.insert === "input.title").detail.startsWith("An input of this agent"));
+  const clash = candidatesFor([{ id: "t", kind: "trigger", name: "Start", config: { inputs: [{ name: "title" }] } }], { scope: "prompt", agentInputs });
+  assert.deepEqual(clash.filter((c) => c.head === "input.").map((c) => c.insert), ["input.title", "input.body"], "the agent's own wins on a clash");
+  assert.ok(!found.some((i) => i.startsWith("secret:") || i.startsWith("var.") || i.startsWith("node:")));
+  assert.ok(all.find((c) => c.insert === "input.body").detail.endsWith("the text"));
+});
+
+test("the group of the inputs in a prompt says that they are the inputs of the agent", () => {
+  const all = candidatesFor([], { scope: "prompt", agentInputs: [{ name: "title" }, { name: "body" }] });
+  const group = suggestionsFor(all, "input")[0];
+  assert.equal(group.insert, "input.");
+  assert.match(group.detail, /2 inputs of this agent/);
+  const mixed = candidatesFor([{ id: "t", kind: "trigger", name: "Start", config: { inputs: [{ name: "who" }] } }], { scope: "prompt", agentInputs: [{ name: "title" }] });
+  assert.match(suggestionsFor(mixed, "input")[0].detail, /2 inputs of this agent and its graph/);
+  const graphOnly = candidatesFor([{ id: "t", kind: "trigger", name: "Start", config: { inputs: [{ name: "who" }] } }], {});
+  assert.match(suggestionsFor(graphOnly, "input")[0].detail, /1 input of this graph/);
+});

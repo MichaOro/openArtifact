@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -107,11 +108,13 @@ def test_the_clear_button_and_escape_bring_everything_back_and_the_query_is_in_t
     clear = page.locator("[data-board-search-clear]")
     expect(clear).to_be_hidden()
     search.fill("summary")
-    assert "q=summary" in page.url
+    expect(page).to_have_url(
+        re.compile(r"q=summary")
+    )  # the address follows the typing a moment later
     expect(clear).to_be_visible()
     clear.click()
     expect(search).to_have_value("")
-    assert "q=" not in page.url
+    expect(page).not_to_have_url(re.compile(r"q="))  # and drops the query a moment after the clear
     expect(page.locator(".board .task-card:visible")).to_have_count(12)
     search.fill("summary")
     search.press("Escape")

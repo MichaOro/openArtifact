@@ -47,7 +47,7 @@ from openartifact.agents.schemas import (
 )
 from openartifact.agents.tools import Toolbox, ToolboxError
 from openartifact.engine.artifact_runner import CommentsGateway
-from openartifact.engine.context import RunView
+from openartifact.engine.context import RunView, unresolved_references
 from openartifact.engine.error_kinds import ErrorKind
 from openartifact.engine.results import NodeResult, failed
 from openartifact.models import ProviderKind
@@ -166,6 +166,13 @@ async def run_node(
         return refuse(str(error))
     if not detail["user_prompt"].strip():
         return refuse("The user prompt is empty")
+    # a reference that is still in a prompt was not resolved (card #209): the step says so, the model is not told it is a value
+    detail["prompt_warnings"] = [
+        f"reference {ref} was not resolved"
+        for ref in unresolved_references(
+            f"{detail['system_prompt'] or ''}\n{detail['user_prompt']}"
+        )
+    ]
     if node.get(
         "resumed_question"
     ):  # this run started because the user answered the agent's question (ADR-111): only then

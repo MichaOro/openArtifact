@@ -66,6 +66,66 @@ def test_a_card_is_pinned_from_its_dialog_and_unpinned_from_its_pin(board: Board
     expect(board.page.locator("#create-task-modal")).to_be_hidden()
 
 
+def test_the_dialog_shows_that_a_card_is_pinned_on_the_rail_and_in_the_header_and_changes_at_once(
+    board: Board,
+) -> None:
+    """Card #209, defect 4: the pin entry looked the same pinned or not, and the header said nothing."""
+    board.create("Only", "backlog")
+    board.open()
+    dialog = board.open_card("Only")
+    pin = dialog.root.locator('[data-card-action="pin"]')
+    mark = dialog.root.locator("[data-modal-pin]")
+    number = dialog.root.locator("[data-modal-number]")
+    close = dialog.root.locator("[data-modal-tools] [data-modal-close]")
+    other = dialog.root.locator('[data-card-field="lane"]')
+
+    def frame(locator: Locator) -> str:
+        return str(locator.evaluate("el => getComputedStyle(el).boxShadow"))
+
+    def look(locator: Locator) -> tuple[str, str]:
+        """The computed background of the entry and the colour of its icon."""
+        return (
+            str(locator.evaluate("el => getComputedStyle(el).backgroundColor")),
+            str(locator.locator(".icon").first.evaluate("el => getComputedStyle(el).color")),
+        )
+
+    expect(pin).to_have_attribute("aria-pressed", "false")
+    expect(mark).to_be_hidden()
+    unpinned_frame = frame(pin)
+    unpinned_look = look(pin)
+    assert look(other) == unpinned_look, "an entry that is off looks like any other entry"
+    assert (
+        frame(other) == unpinned_frame == "none"
+    )  # an entry that is off looks like any other entry
+    pin.click()  # no reload: the same open dialog changes
+    expect(pin).to_have_attribute("aria-pressed", "true")
+    expect(pin.locator(".nav-link__label")).to_have_text("Unpin card")
+    assert frame(pin) != "none", "a pinned card's entry is framed"
+    board.page.mouse.move(0, 0)  # not hovered: the hover look is no part of the comparison
+    # the colours move over a short transition: wait until each one has left its unpinned value, then compare
+    eventually(lambda: look(pin)[0] != unpinned_look[0], True)
+    eventually(lambda: look(pin)[1] != unpinned_look[1], True)
+    pinned_look = look(pin)
+    assert pinned_look[0] != unpinned_look[0], "a pinned card's entry has another background"
+    assert pinned_look[1] != unpinned_look[1], "a pinned card's entry has another icon colour"
+    expect(mark).to_be_visible()
+    boxes = [b.bounding_box() for b in (number, mark, close)]
+    assert all(boxes)
+    number_box, mark_box, close_box = boxes
+    assert number_box and mark_box and close_box
+    assert number_box["x"] + number_box["width"] <= mark_box["x"] + 1, (
+        "the pin is right of the number"
+    )
+    assert mark_box["x"] + mark_box["width"] <= close_box["x"] + 1, "and left of the close button"
+    pin.click()
+    expect(pin).to_have_attribute("aria-pressed", "false")
+    expect(mark).to_be_hidden()
+    assert frame(pin) == unpinned_frame
+    board.page.mouse.move(0, 0)
+    # back to the look of an entry that is off (after the transition)
+    eventually(lambda: look(pin), unpinned_look)
+
+
 def test_a_pinned_card_stays_on_top_under_a_rule_and_in_a_manual_lane(board: Board) -> None:
     for title in ("Charlie", "Alpha", "Bravo"):
         board.create(title, "backlog")

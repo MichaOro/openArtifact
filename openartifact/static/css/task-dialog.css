@@ -15,6 +15,10 @@
   overflow: hidden auto; /* the rail scrolls when the fields are more than the dialog is high */
   border-left: 1px solid var(--glass-border);
 }
+/* One rail for creating and for a saved artifact (ADR-114): an entry that only a saved artifact has (Parent, Pipeline, Stage, Action, Fields, Pin,
+   Archive, Delete; web/navigation.py `only="edit"`) is not drawn while one is created, and the other way round; the dialog sets data-context. */
+.card-nav[data-context="create"] [data-nav-only="edit"],
+.card-nav[data-context="edit"] [data-nav-only="create"] { display: none; }
 .card-nav__divider { height: 1px; margin: var(--space-1) var(--space-2); background: var(--glass-border); }
 .card-nav [data-locked="true"] { opacity: 0.5; pointer-events: none; }
 /* the read-only window of an archived card (artifact-dialog.js): what writes is gone, the rail's values stay readable */
@@ -142,13 +146,11 @@
    like the sub-entries of the main navigation: the name, and under it the control. ─────────────────── */
 .field[hidden] { display: none; }
 .card-nav__custom[hidden] { display: none; }
-.card-nav__custom .nav-section { margin-inline: 0; }
 /* the sub-entries of "Fields" (components.css .nav-group): indented like the main navigation's, the rail wider
    while they are open inline */
 .card-nav .nav-group__list { gap: var(--space-3); margin-left: 1.5rem; padding: 0 0 0 var(--space-2); border-left: 1px solid var(--nav-group-border); }
 .card-nav[data-state="collapsed"] .nav-group:not(.is-open) .nav-group__list { display: none; }
 .modal__panel:has([data-card-nav][data-state="expanded"] .nav-group.is-open) { --rail-w: 16rem; }
-.card-nav[data-state="collapsed"] .nav-group .nav-link { width: auto; }
 .card-field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .card-field__label { font-size: 0.75rem; color: var(--color-text-muted); }
 .card-field__reference { justify-self: start; padding: 0; background: none; font-family: var(--font-mono); font-size: 0.6875rem; color: var(--color-text-muted); overflow-wrap: anywhere; }

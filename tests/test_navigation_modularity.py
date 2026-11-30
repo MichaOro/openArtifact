@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from openartifact.web import routes
 from openartifact.web.navigation import (
     SIDEBAR,
+    NavActionEntry,
     NavDividerEntry,
     NavFieldEntry,
     NavigationRegistry,
@@ -100,6 +101,45 @@ def test_the_shipped_sidebar_and_rail() -> None:
             "unarchive",
         ]
     )  # Pin card leads the commands (ADR-108, web/navigation.py); the archive action was added (ADR-071 UI); "Remove from archive" in the read-only dialog of an archived card (ADR-071 addendum 4)
+
+
+def test_the_rail_is_one_definition_and_says_which_entries_only_a_saved_artifact_has() -> None:
+    """Card #209, defect 3: creating and editing share the entries; the ones that need a saved artifact say so (``only="edit"``)."""
+    rail = build_registry().build_rail()
+    every = [i for group in rail.values() for i in group]
+    saved_only = {i.key for i in every if i.only == "edit"}
+    assert saved_only == {
+        "parent",
+        "div-fields",
+        "pipeline",
+        "stage",
+        "action",
+        "div-custom",
+        "fields",
+        "pin",
+        "archive",
+        "delete",
+        "unarchive",
+    }
+    offered_when_creating = [i.key for i in every if i.only != "edit"]
+    assert offered_when_creating == [
+        "lane",
+        "state",
+        "labels",
+    ]  # the same entries as the detail view's
+    assert {"archive", "delete"} <= saved_only  # never offered while an artifact is created
+
+
+def test_an_entry_names_only_a_known_context() -> None:
+    with pytest.raises(ValueError, match="only= is 'edit', 'create' or empty"):
+        NavActionEntry("x", "tag", only="both")
+
+
+def test_an_on_off_command_of_the_rail_is_a_toggle_and_only_pin_is_one() -> None:
+    """Card #209, defect 4: the rail's one on/off command (Pin card) is declared a toggle, so it is drawn with ``aria-pressed``."""
+    rail = build_registry().build_rail()
+    toggles = [i.key for i in rail["actions"] if getattr(i, "toggle", False)]
+    assert toggles == ["pin"]
 
 
 @pytest.mark.parametrize(

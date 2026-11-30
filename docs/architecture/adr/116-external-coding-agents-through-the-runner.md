@@ -1,0 +1,152 @@
+# ADR-116: Externe Coding-Agenten über den Runner
+
+**Status:** Accepted  
+**Date:** 2026-11-30  
+**Supersedes:** —  
+**Superseded by:** —  
+**Amends:** [ADR-113](113-execution-runtime-with-a-container-per-job.md) (zwei weitere Job-Arten: `agent` und `install`)  
+**Amended by:** —  
+**Implemented in:** `Dockerfile` (Ziel `agent`), `scripts/oa-git-askpass`, `openartifact/runtime/` (`protocol.py`, `policy.py`, `runner.py`, `installer.py`, `keys/claude-code.asc`), `openartifact/agents/external/` (`adapter.py`, `claude_code.py`, `opencode.py`, `job_script.py`, `service.py`), `openartifact/external_cli.py`, `openartifact/credentials/refs.py` (`git_header_values`), `config.py`, `deploy/docker-compose.yml`, `deploy/.env.example`, `deploy/README.md`, `.github/workflows/ci.yml`, `tests/test_runtime_agent.py`, `tests/test_installer.py`, `tests/test_external_*.py`, `tests/sandbox/test_agent_jobs.py`, `tests/sandbox/test_opencode_jobs.py`, `tests/test_installer_opencode.py`, `tests/test_external_opencode.py`  
+**Affected chapters:** [deploy/README.md](../../../deploy/README.md), guide [configuration](../../guides/configuration.md)
+
+Sprache: Deutsch, wie ADR-113. Grundlage: Karte #221 und ihre Prüfung S0 (echte Versuche gegen eine Attrappe des Modellservers, 2026-11-29).
+
+## 1. Kontext
+
+Ein Coding-Agent-CLI (Claude Code, später OpenCode) soll Aufträge ausführen, die Dateien eines Repositories ändern. Er liest fremden Text,
+führt Befehle aus und braucht ein Modell über das Netz. Er darf nie auf dem Host oder im Container der Anwendung laufen. Heute steht
+der Runner (ADR-113): ein Container pro Job, aus Konstanten gebaut, nichts von einer Anfrage wird Image, Pfad, Mount oder Option.
+Dieser ADR legt fest, wie der Runner Agenten trägt, ohne diese Regel zu lockern. Heute ist das die **technische Grundlage** (kein UI,
+keine Änderung der Agent-Definition, des Agent-Knotens oder der Engine); die Wahl intern/extern, Anbieter und Modell folgen.
+
+## 2. Entscheidungen
+
+1. **Der Runner, nicht Docker Sandboxes (`sbx`).** `sbx` braucht eine Installation und Virtualisierung auf dem Host: genau die
+   Einrichtung, die vermieden werden soll. Der Runner kommt mit der Compose-Datei. Eine MicroVM isoliert stärker; `sbx` bleibt ein
+   möglicher späterer, wählbarer Anbieter.
+2. **Die CLI liegt nicht im Image der Anwendung, sondern in einem Werkzeug-Volume** (`agent-tools`, in Jobs unter `/tools`). Ein
+   Installationsjob füllt es; Updates hängen nicht an einem neuen Anwendungs-Image.
+3. **Ein Agent-Image** (`Dockerfile`, Ziel `agent`): derselbe gepinnte Python-Digest plus `git`, `ca-certificates`, `gpgv`; kein Node; nur
+   der Einstieg des Jobs (`job_entry.py`), der öffentliche Schlüssel der Release-Signatur und der `GIT_ASKPASS`-Helfer
+   (`/job` und `/tmp` sind `noexec`). Rund 317 MB (79 MB komprimiert); das Anwendungs-Image bleibt unverändert (rund 348 MB). Der Runner
+   zieht nichts: ein Dienst der Compose-Datei (`agent-image`, `entrypoint: ["true"]`, `restart: "no"`) holt das Image und endet mit 0.
+4. **Zwei neue Job-Arten**, gewählt durch ein Feld `kind` der Anfrage (`code` | `agent` | `install`), nie durch ein Image oder eine Option:
+   - `agent`: das Agent-Image, das Werkzeug-Volume **nur lesend** unter `/tools`, ein **anonymes Volume je Job** unter `/workspace`
+     (Modus 1777 im Image, Docker übernimmt Besitzer und Rechte; der Runner entfernt Container mit `v=1`, das Volume verschwindet mit),
+     `HOME` auf dem vorhandenen tmpfs `/job`, `/tmp` als beschreibbares tmpfs (`noexec`), die bekannten Limits (Untergrenzen im Profil für den
+     Speicher der CLI und ein längeres Transkript) und eine **harte Zeitgrenze** (`OPENARTIFACT_RUNNER_AGENT_TIMEOUT_MAX_SECONDS`, Standard
+     1800 s: ein unerreichbarer Modellserver lässt die CLI minutenlang wiederholen).
+   - `install`: dasselbe, das Werkzeug-Volume **lesend und schreibend**, kein `/workspace`. Der Code ist eine **Konstante der Anwendung**
+     (`runtime/installer.py`); die Anfrage trägt nur drei Umgebungsvariablen (CLI, feste Version, `install` oder `rollback`), der Runner
+     prüft sie und schickt seinen eigenen Text, nie den der Anfrage. Der Job läuft immer als dieselbe uid (außerhalb des Zufallsbereichs), damit die
+     nächste Installation ersetzen kann, was die letzte schrieb.
+   Die Anfrage bekommt zusätzlich einen `workspace_key` (für spätere, je Karte dauerhafte Volumes ohne neue Schnittstelle); heute hat
+   jeder Agent-Job ein eigenes Volume. Ein Host-Workspace (`OPENARTIFACT_RUNNER_WORKSPACES`) ist für diese Arten nicht erlaubt.
+5. **Netz nur bei doppelter Freigabe plus Angebot:** die Anfrage fragt, der Betreiber erlaubt es für Agenten
+   (`OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED`, ein eigener Schalter; der der Code-Knoten öffnet es nicht), und der Runner bietet ein
+   Netz an (`OPENARTIFACT_RUNNER_AGENT_NETWORK`, nicht das der Code-Jobs). Compose legt dafür ein eigenes Netz `agents` an.
+6. **Der Installer** (`runtime/installer.py`, nur Standardbibliothek): eine **feste Version** (nie ein Kanal; `stable` und `latest` zeigten in
+   S0 auf verschiedene Versionen), Manifest und abgetrennte GPG-Signatur von `downloads.claude.ai`, die Signatur mit `gpgv` gegen den im
+   Repository mitgelieferten Schlüssel (`runtime/keys/claude-code.asc`) und **nur** gegen den festgesetzten Fingerabdruck
+   `31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE`, danach Größe und SHA256 des Binärs gegen das signierte Manifest; Ablage in
+   `/tools/claude-code/versions/<ver>`, der Zeiger `current` wird per Rename umgestellt (kein Moment ohne Zeiger), eine Sperre gegen
+   parallele Installationen, die vorige Version bleibt als `previous` (Rückfall), ältere werden entfernt, `status.json` nennt Versionen,
+   SHA256 und Zeit. Ein laufender Job behält seine Version: sie wird beim Start aufgelöst. Die CLI aktualisiert sich nie selbst
+   (`DISABLE_AUTOUPDATER=1`, `DISABLE_UPDATES=1`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` in jedem Lauf).
+7. **Ein kleiner Adapter, kein Plugin-System** (`agents/external/`): `CliAdapter` hat zwei Methoden, `build` (aus Prompt, Modell, Optionen
+   und Geheimnissen einen Job: Programm, Auftrag, Umgebung, Netz) und `parse` (aus dem Ergebnis des Jobs ein kleines `AgentResult`).
+   `ClaudeCodeAdapter` startet `claude -p` mit dem Prompt auf **stdin**, `--output-format stream-json --verbose`, `--max-turns`,
+   `--dangerously-skip-permissions` (der Job ist die Sandbox: Nicht-root, Read-only-Root, ohne Capabilities) und `--bare` für nicht
+   vertrauenswürdige Repositories (Vorgabe: an). **Das `result`-Ereignis entscheidet, nicht der Exit-Code.** Ein zweiter Adapter
+   (OpenCode) ist ein zweites Modul mit denselben zwei Methoden.
+8. **Das Programm des Jobs ist eine Konstante** (`agents/external/job_script.py`): klonen, die CLI starten, einen neuen Branch committen und
+   pushen. Es liest seinen Auftrag aus `/job/context.json`.
+9. **Geheimnisse bleiben in der Anwendung** (ADR-102): der Wert kommt aus den Credentials, geht nur über stdin in den Job und wird in Ausgaben
+   maskiert, einschließlich der Base64-Form eines Git-Headers (`git_header_values`: `user:token` für `x-access-token`, `oauth2`, `git`; die
+   Base64 des Paars enthält die des Tokens nicht).
+
+## 3. Wer sieht welches Geheimnis
+
+| Geheimnis | Weg in den Job | Im Job sichtbar für | Gegenmaßnahme |
+|---|---|---|---|
+| Modellschlüssel | stdin (nie `argv`, nie Log); das Jobprogramm setzt ihn nur in der Umgebung des CLI-Prozesses | die CLI **und alle ihre Werkzeuge**: der Agent kann ihn lesen (und mit Netz senden) | Schlüssel mit Ausgabegrenze nur für diesen Zweck; Ziel: ein Modell-Proxy, der Schlüssel gar nicht im Job (Karte #221, S4) |
+| Git-Token | stdin; nur in den Prozessen **Klonen** und **Pushen**; `GIT_ASKPASS`, nie `argv`, nie in der Adresse oder in `.git/config` | nur diese Git-Prozesse, nie der Prozess der CLI | das Jobprogramm entfernt beide Werte aus seiner Umgebung und ist nicht auslesbar (`PR_SET_DUMPABLE=0`), sodass ein Kind derselben uid `/proc/<pid>/environ` nicht liest; vor dem Push wird `.git/config` gegen eine Positivliste geprüft (kein `url.*.insteadOf`, `core.fsmonitor`, `credential.*`), Hooks laufen nicht, gepusht wird an die feste Adresse |
+
+Das Git-Token sollte auf ein Repository und auf Inhalte begrenzt sein; ein Token begrenzt Repository und Rechte, nicht Branches. Darum: ein
+**neuer Branch je Lauf**, kein Mergen, nie der Basis-Branch; der Schutz des Hauptbranchs ist Sache des Repositorys.
+
+## 4. Vier getrennte Sicherheitseigenschaften
+
+Ein Test für eine belegt keine andere.
+
+| # | Eigenschaft | Stand |
+|---|---|---|
+| 1 | Job gegen andere Agenten-Jobs | erreicht, wo Docker `enable_icc: false` durchsetzt: eigenes Netz, die Container erreichen sich nicht (S0, `tests/sandbox`) |
+| 2 | Job gegen andere Anwendungscontainer | im Agenten-Netz steht sonst nichts; kein Anwendungscontainer ist darin |
+| 3 | Job gegen den **Docker-Host** | **nicht erreicht**: Dienste des Hosts bleiben über die Gateway-Adresse des Netzes erreichbar (auch `sshd`); `enable_icc: false` ändert das nicht, `--internal` auch nicht. Schließen kann es eine Firewall-Regel des Betreibers oder ein Netzfilter |
+| 4 | **Ausgehende Verbindungen** des Jobs | **nicht erreicht**: das Internet ist offen, sobald der Job Netz hat. Erst ein Netzfilter oder ein Modell-Proxy schließt es |
+
+## 5. Einsatzbereich
+
+Nur **vertrauenswürdige Repositories** (die eigenen des Betreibers), bis ein Netzfilter oder Modell-Proxy besteht. Ein Agent, der fremden
+Text liest, kann versuchen, den Schlüssel auszugeben. Für andere Repositories gilt `--bare` (keine Hooks, MCP-Server und Plugins des
+Repositories; ohne `--bare` führt `-p` sie ohne Rückfrage aus), aber auch das ersetzt den Netzschutz nicht.
+
+**Anbieter und Bedingungen** (Primärquelle `code.claude.com/docs/en/legal-and-compliance`, gelesen am 2026-11-29): Der Zugang ist ein
+**API-Key**. Die **Subscription ist als Produktfunktion nicht erlaubt**: Ein Produkt darf Claude.ai-Zugangsdaten nicht sammeln, speichern oder
+weiterreichen. Ein Gateway ist von Anthropic nur für **Claude-Modelle** gestützt und muss `anthropic-beta`, `anthropic-version` und die
+Anfragefelder unverändert durchreichen. Ob OpenRouter oder LiteLLM konkret laufen, ist nicht getestet.
+
+## 6. Folgen
+
+- Compose bringt mit: den Dienst `agent-image`, das Volume `agent-tools`, das Netz `agents` (`com.docker.network.bridge.enable_icc: "false"`)
+  und die Einstellungen des Runners dafür. Auf einem Host mit erschöpftem Adresspool von Docker kann das Anlegen des Netzes scheitern.
+- Befehle für den Betreiber ohne UI: `openartifact external status | install claude-code | ping claude-code --secret NAME`, im Anwendungscontainer.
+- Ohne Runner sind externe Agenten aus und sagen warum (die Antwort `not reachable` des Runtime).
+- Das Anwendungs-Image bekommt kein Git und keine CLI.
+- Offen (nicht Teil dieses ADR): die Agent-Definition „Ausführung: Intern/Extern“ mit Anbieter und Modell, die Oberfläche, die Verdrahtung in den
+  Agent-Knoten und die Engine, ein Veröffentlichungsschritt des Agent-Images in der Release-Pipeline, Netzfilter und Modell-Proxy, OpenCode,
+  ein Volume je Karte mit Aufräumfrist.
+
+## 7. Abnahme (was die Tests belegen)
+
+`tests/sandbox/test_agent_jobs.py` gegen echte Container: ein Agent-Job schreibt nach `/workspace` als Zufalls-uid; `/tools` ist schreibgeschützt;
+zwei Agent-Jobs im Agenten-Netz erreichen sich nicht; ein Ping gegen eine Attrappe des Modellservers liefert den Text mit `is_error` falsch; der
+Schlüssel steht in keiner Ausgabe. Nicht belegt: ein echter Modellaufruf, GitHub mit echtem Token, OpenRouter, OpenCode.
+
+## 8. Nachtrag: OpenCode als zweiter Agent (2026-11-30)
+
+Quellen (offiziell, gelesen am 2026-11-30): `opencode.ai/docs/cli`, `/docs/zen`, `/docs/config`; Release `github.com/anomalyco/opencode/releases/tag/v1.19.6`
+(`sst/opencode` leitet dorthin um). Alles Weitere stammt aus echten Läufen im Container (das Binär selbst, `--help`, `debug config`).
+
+1. **Quelle und Prüfung.** Ein Release enthält ein Archiv je Plattform (`opencode-linux-x64.tar.gz`, `-arm64`), **keine Signatur und keine
+   Prüfsummendatei** für die CLI (`latest-*.yml` betrifft nur die Desktop-App). Darum sind **SHA256 und Größe jedes Archivs eine Konstante des
+   Installers** (`OPENCODE_PINS`, aus den Asset-Digests der Release-Seite, gegen einen echten Download geprüft). Nur eine so festgelegte Version
+   ist installierbar (der Runner prüft die Bestellung, bevor er den Job startet); ein verändertes Archiv wird verworfen, bevor etwas entpackt
+   wird. Das Archiv enthält genau eine Datei, `opencode` (216 MB, glibc, **kein Node/Bun nötig**); nur diese Datei wird aus dem Strom kopiert.
+   Ablage, Zeiger, Sperre, Rückfall und `status.json` wie bei Claude Code (`/tools/opencode/versions/<ver>/opencode`).
+   Grenze: die Prüfung ist so stark wie die Konstante im Repository; eine neue Version braucht einen Commit mit neuer Zeile.
+2. **Aufruf.** `opencode run --format json -m <anbieter/modell> --auto`, der Prompt auf **stdin** (ein gepipter stdin ist die Nachricht), nie ein
+   Argument. Ereignisse (`step_start`, `text`, `step_finish`, `error`) je Zeile; **sie entscheiden**, nicht der Exit-Code (Fehler: ein
+   `error`-Ereignis, Exit 1). `--auto` ersetzt `--dangerously-skip-permissions` (der Job ist die Sandbox). Die Ereignisse tragen keine Version:
+   das Jobprogramm ruft vorher `opencode --version` auf (ohne Schlüssel), ein kleiner neuer Schritt `version_argv` in der Bestellung.
+3. **Kein Selbst-Update, kein Teilen.** `OPENCODE_DISABLE_AUTOUPDATE=1` und `{"share":"disabled","autoupdate":false}` in
+   `OPENCODE_CONFIG_CONTENT`. `bare` (Vorgabe) setzt `OPENCODE_DISABLE_PROJECT_CONFIG`, `OPENCODE_PURE`, `OPENCODE_DISABLE_CLAUDE_CODE` und
+   `OPENCODE_DISABLE_EXTERNAL_SKILLS`: die Konfiguration, Plugins und Skills des Repositories laufen nicht. (Die Namen stammen aus dem Binär,
+   nicht aus der Dokumentation; die Wirkung von `bare` ist nicht an einem feindlichen Repository geprüft.)
+4. **Schreibt nur unter `HOME`** (`.config`, `.local/share`, `.local/state`, `.cache`) und `/tmp/opencode`: `HOME=/job` (tmpfs) und ein
+   `noexec`-`/tmp` genügen; läuft als Zufalls-uid ohne passwd-Eintrag, Root read-only, ohne Capabilities, `no-new-privileges`.
+5. **Kostenloses Modell ohne Schlüssel und Konto**: `opencode/deepseek-v4.1-flash-free` (laut Zen-Seite: keine Aufbewahrung, kein Training; die
+   Liste wechselt, `opencode models opencode` nennt die heutigen). Der echte Ping lieferte `pong` (Version 1.19.6, 1 Schritt, Kosten 0). Der
+   Prompt geht an den Dienst von OpenCode; andere Anbieter (`openrouter`, `anthropic`, `openai`) brauchen einen Schlüssel, der in der Variable
+   des Anbieters nur in der Umgebung der CLI steht. Ein Modellserver (`--base-url`) wird `provider.<name>.options.baseURL` (gegen eine
+   Attrappe der Anthropic-API geprüft). **OpenCode fragt zusätzlich ein kleines Modell des Anbieters nach einem Titel der Sitzung** (der
+   Prompt geht also auch an dieses).
+6. **Nicht belegt:** ein echter Lauf mit Werkzeugen (Dateien ändern, Befehle) und das Verhalten von `--auto` bei einer verweigerten Erlaubnis
+   (dafür wurde dem freien Dienst nichts außer dem Ping geschickt); ein Lauf mit Repository und Git-Token mit OpenCode; die Variante
+   `-baseline` (CPU ohne AVX2) und `-musl`; die Länge sehr langer Läufe (Text aus dem abgeschnittenen Mittelteil ginge verloren, das
+   Urteil bleibt im Ende des Stroms); `max_turns` (OpenCode kennt keine Grenze, die Zeitgrenze des Jobs gilt).
+7. **Tests:** `tests/test_installer_opencode.py` (Prüfsumme, Größe, Zeiger, Rückfall, Archivinhalt), `tests/test_external_opencode.py` (Bau und
+   Auswertung gegen echte Ausgabe in `tests/fixtures/opencode_run_json_*.jsonl`), `tests/sandbox/test_opencode_jobs.py` (echte Installation des
+   festgelegten Archivs, Lauf im Agent-Job gegen eine Attrappe der Anthropic-API) und ein **Live-Test des freien Modells**, nur mit
+   `OA_LIVE_OPENCODE=1` (CI hängt von keinem fremden Dienst ab).

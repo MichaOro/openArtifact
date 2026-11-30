@@ -23,6 +23,8 @@ import { SortPane } from "./sort-pane.js";
 import { SortEditor } from "./sort-editor.js";
 import { LaneSort } from "./lane-sort.js";
 import { listSort } from "./sort-api.js";
+import { HeaderPane } from "./header-pane.js";
+import { listLaneHeader } from "./lane-header-api.js";
 import { listLabels } from "./label-api.js";
 import { ruleOptions as labelOptions } from "./label-model.js";
 import { listStates } from "./state-api.js";
@@ -71,6 +73,8 @@ export class CardRulesDialog extends ActionDialog {
     this.sortEditor = new SortEditor();
     this.sortPane = new SortPane(this.root.querySelector("[data-sorting]"), this.sortEditor);
     this.laneSort = new LaneSort(this.root.querySelector("[data-lane-sorting]"), this.sortEditor);
+    // the fifth area, what the lane headers show (ADR-115): the board's default here, a lane's own choice in its settings; changed on the spot as well
+    this.headerPane = new HeaderPane(this.root.querySelector("[data-lane-header]"));
     this.list = null;
     this.editor = null;
     this.root.querySelector("[data-done]").addEventListener("click", () => this.#showList());
@@ -99,7 +103,7 @@ export class CardRulesDialog extends ActionDialog {
   /**
    * @param {{kind: "lane", status: string, title: string, hue: string} | {kind: "board"}} scope
    * @param {{status: string, title: string}[]} lanes the board's lanes (the choices of the board's field "Lane")
-   * @param {{tab?: "rules"|"states"|"labels"|"sorting"}} [options] the area shown first (the mark of a sorted lane opens "sorting")
+   * @param {{tab?: "rules"|"states"|"labels"|"sorting"|"header"}} [options] the area shown first (the mark of a sorted lane opens "sorting")
    */
   async open(scope, lanes, { tab = "rules" } = {}) {
     this.scope = scope;
@@ -120,6 +124,7 @@ export class CardRulesDialog extends ActionDialog {
     this.root.querySelector("[data-sorting]").hidden = lane;
     this.root.querySelector("[data-lane-sorting]").hidden = !lane;
     this.laneSort.show(lane ? scope.title : null);
+    this.headerPane.show(lane ? { kind: "lane", title: scope.title } : { kind: "board" });
     this.tabStrip.hidden = false;
     this.tabs.select(tab, { notify: false });
     this.#area(this.tabs.selected);
@@ -129,11 +134,12 @@ export class CardRulesDialog extends ActionDialog {
     this.#showList(false);
     this.modal.open();
     try {
-      const [server, stored, states, labels, sort] = await Promise.all([request(urls(scope).schema), request(urls(scope).rules), listStates(), listLabels(), listSort()]);
+      const [server, stored, states, labels, sort, header] = await Promise.all([request(urls(scope).schema), request(urls(scope).rules), listStates(), listLabels(), listSort(), listLaneHeader()]);
       this.schema = buildSchema(server, { lanes, scope: scope.kind, states, labels });
       this.#statesChanged(states, { fromServer: true });
       this.#labelsChanged(labels, { fromServer: true });
       this.sortEditor.load(sort);
+      this.headerPane.load(header);
       this.#mount();
       this.list.load(stored.rules);
       this.#changed();
@@ -148,9 +154,14 @@ export class CardRulesDialog extends ActionDialog {
     if (this.modal.isOpen && this.sortEditor.sort) this.sortEditor.load(sort);
   }
 
-  /** The area shown: "rules" (with Save) or "states", "labels" or "sorting" (changed on the spot: the button says Close and Save is gone). */
+  /** What the lane headers show was changed elsewhere (the `board.lane_header` event): an open dialog shows the same set. */
+  laneHeaderChanged(config) {
+    if (this.modal.isOpen && this.headerPane.config) this.headerPane.load(config);
+  }
+
+  /** The area shown: "rules" (with Save) or "states", "labels", "sorting" or "header" (changed on the spot: the button says Close and Save is gone). */
   #area(name) {
-    const onTheSpot = name === "states" || name === "labels" || name === "sorting";
+    const onTheSpot = name === "states" || name === "labels" || name === "sorting" || name === "header";
     this.submitButton.hidden = onTheSpot;
     this.cancelButton.textContent = onTheSpot ? t("common.close") : this.cancelText;
   }

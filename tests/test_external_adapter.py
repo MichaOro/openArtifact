@@ -1,0 +1,327 @@
+"""The Claude Code adapter (ADR-116): the job it builds, the result it reads.
+
+Building is checked for what must never happen (the prompt or a secret in an argument, a URL or a file; a token in the CLI's reach);
+parsing is checked against a real transcript of ``claude -p --output-format stream-json`` (S0, against a stand-in of the model server).
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from openartifact.agents.external.adapter import (
+    GIT_TOKEN_ENV,
+    MODEL_KEY_ENV,
+    AdapterError,
+    AgentTask,
+    CliAdapter,
+    GitTarget,
+)
+from openartifact.agents.external.claude_code import ClaudeCodeAdapter
+from openartifact.runtime.protocol import JobOutcome, StreamOutput
+
+TRANSCRIPT = Path(__file__).parent / "fixtures" / "claude_code_stream_json_s0.jsonl"
+KEY = "sk-ant-api03-SECRETSECRETSECRET"
+TOKEN = "ghp_TOKENTOKENTOKEN0123456789"
+PROMPT = "Reply with the single word pong"
+
+
+def _order(task: AgentTask, **secrets: str | None) -> tuple[dict[str, Any], Any]:
+    spec = ClaudeCodeAdapter().build(task, model_key=KEY, git_token=secrets.get("git_token"))
+    return json.loads(spec.context_json), spec
+
+
+# ── building ─────────────────────────────────────────────────────────
+
+
+def test_the_adapter_is_a_cli_adapter_with_the_name_of_its_tools_directory() -> None:
+    adapter: CliAdapter = ClaudeCodeAdapter()
+    assert adapter.name == "claude-code"
+
+
+def test_the_command_is_headless_stream_json_without_permission_prompts_and_with_a_turn_limit() -> (
+    None
+):
+    order, _ = _order(AgentTask(PROMPT, max_turns=7))
+    argv = order["cli"]["argv"]
+    assert argv[0] == "/tools/claude-code/current/claude"
+    assert argv[1:] == [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--max-turns",
+        "7",
+        "--dangerously-skip-permissions",
+        "--no-session-persistence",
+        "--bare",
+    ]
+    assert order["echo_last"]["type"] == "result"
+
+
+def test_bare_is_the_default_and_a_trusted_repository_may_turn_it_off() -> None:
+    assert "--bare" in _order(AgentTask(PROMPT))[0]["cli"]["argv"]
+    assert "--bare" not in _order(AgentTask(PROMPT, bare=False))[0]["cli"]["argv"]
+
+
+def test_the_prompt_goes_to_the_standard_input_never_into_an_argument() -> None:
+    task = AgentTask(
+        "Fix the bug in $(rm -rf /) 'quoted' \"double\"\nsecond line", model="claude-sonnet-4-5"
+    )
+    order, spec = _order(task)
+    assert order["cli"]["stdin"] == task.prompt
+    assert not any(
+        task.prompt[:12] in argument or "rm -rf" in argument for argument in order["cli"]["argv"]
+    )
+    assert "rm -rf" not in spec.code  # the program is a constant: nothing of the task is in it
+
+
+def test_the_model_key_is_in_the_job_environment_only_under_its_own_name() -> None:
+    order, spec = _order(AgentTask(PROMPT))
+    assert dict(spec.env) == {MODEL_KEY_ENV: KEY}
+    assert order["cli"]["key_env"] == "ANTHROPIC_API_KEY"
+    for place in (spec.code, spec.context_json, json.dumps(dict(spec.config))):
+        assert KEY not in place
+    assert KEY not in json.dumps(order["cli"]["env"])
+
+
+def test_the_cli_never_updates_itself_and_sends_no_optional_traffic() -> None:
+    env = _order(AgentTask(PROMPT))[0]["cli"]["env"]
+    assert env["DISABLE_AUTOUPDATER"] == "1"
+    assert env["DISABLE_UPDATES"] == "1"
+    assert env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
+
+
+def test_a_gateway_is_a_plain_address_and_a_bearer_key_is_the_other_variable() -> None:
+    order, _ = _order(AgentTask(PROMPT, base_url="http://oa-fnd-mock:8080"))
+    assert order["cli"]["env"]["ANTHROPIC_BASE_URL"] == "http://oa-fnd-mock:8080"
+    bearer = ClaudeCodeAdapter(key_variable="ANTHROPIC_AUTH_TOKEN").build(
+        AgentTask(PROMPT), model_key=KEY
+    )
+    assert json.loads(bearer.context_json)["cli"]["key_env"] == "ANTHROPIC_AUTH_TOKEN"
+    with pytest.raises(AdapterError, match="key variable"):
+        ClaudeCodeAdapter(key_variable="LD_PRELOAD")
+
+
+@pytest.mark.parametrize(
+    ("task", "message"),
+    [
+        (AgentTask(""), "prompt"),
+        (AgentTask("x" * 200_001), "prompt"),
+        (AgentTask(PROMPT, model="--evil"), "model"),
+        (AgentTask(PROMPT, model="a b"), "model"),
+        (AgentTask(PROMPT, max_turns=0), "turns"),
+        (AgentTask(PROMPT, max_turns=1000), "turns"),
+        (AgentTask(PROMPT, base_url="http://user:pw@host"), "address"),
+        (AgentTask(PROMPT, base_url="file:///etc/passwd"), "address"),
+        (AgentTask(PROMPT, timeout_seconds=0), "time"),
+    ],
+)
+def test_a_task_that_would_put_something_else_on_the_command_line_is_refused(
+    task: AgentTask, message: str
+) -> None:
+    with pytest.raises(AdapterError, match=message):
+        ClaudeCodeAdapter().build(task, model_key=KEY)
+
+
+def test_the_job_asks_for_what_it_needs_and_the_policy_decides_the_rest() -> None:
+    _, spec = _order(AgentTask(PROMPT, timeout_seconds=120))
+    assert dict(spec.config) == {"timeout_seconds": 120, "network": True}
+
+
+# ── git ──────────────────────────────────────────────────────────────
+
+
+def _git_task(**changes: Any) -> AgentTask:
+    git = GitTarget(
+        "https://github.com/acme/widgets.git",
+        base="main",
+        branch="openartifact/run-abc123",
+        **changes,
+    )
+    return AgentTask(PROMPT, git=git)
+
+
+def test_the_token_is_in_the_job_environment_only_and_the_order_names_the_helper_not_the_token() -> (
+    None
+):
+    order, spec = _order(_git_task(), git_token=TOKEN)
+    assert dict(spec.env) == {MODEL_KEY_ENV: KEY, GIT_TOKEN_ENV: TOKEN}
+    for place in (spec.code, spec.context_json, json.dumps(dict(spec.config))):
+        assert TOKEN not in place
+    assert order["git"]["askpass"] == "/usr/local/bin/oa-git-askpass"
+    assert (
+        order["git"]["url"] == "https://github.com/acme/widgets.git"
+    )  # no user name, no password in it
+    assert order["cli"]["cwd"] == "/workspace/repo"
+    assert "AGENT_GIT_TOKEN" not in json.dumps(
+        order["cli"]
+    )  # nothing tells the CLI that a token exists
+
+
+def test_a_run_without_a_repository_works_in_the_workspace_and_takes_no_token() -> None:
+    order, _ = _order(AgentTask(PROMPT))
+    assert order["git"] is None and order["cli"]["cwd"] == "/workspace"
+    with pytest.raises(AdapterError, match="token"):
+        ClaudeCodeAdapter().build(AgentTask(PROMPT), model_key=KEY, git_token=TOKEN)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"url": "https://x-access-token:abc@github.com/a/b.git"},  # a credential in the address
+        {"url": "git@github.com:a/b.git"},
+        {"url": "http://github.com/a/b.git"},  # no token over plain http
+        {"url": "https://github.com/a/b.git/"},
+        {"url": "-oProxyCommand=evil"},
+        {"branch": "main"},  # the run's branch is a new one, never the base
+        {"branch": "../x"},
+        {"branch": "-D"},
+        {"branch": ""},
+    ],
+)
+def test_a_repository_or_branch_that_could_leak_the_token_or_touch_the_base_is_refused(
+    changes: dict[str, str],
+) -> None:
+    base: dict[str, Any] = {
+        "url": "https://github.com/acme/widgets.git",
+        "base": "main",
+        "branch": "openartifact/run-1",
+    }
+    task = AgentTask(PROMPT, git=GitTarget(**{**base, **changes}))
+    with pytest.raises(AdapterError):
+        ClaudeCodeAdapter().build(task, model_key=KEY, git_token=TOKEN)
+
+
+def test_a_repository_run_needs_its_token() -> None:
+    with pytest.raises(AdapterError, match="token"):
+        ClaudeCodeAdapter().build(_git_task(), model_key=KEY, git_token=None)
+
+
+# ── parsing ──────────────────────────────────────────────────────────
+
+
+def _outcome(
+    text: str,
+    *,
+    exit_code: int | None = 0,
+    tail: str | None = None,
+    cut: bool = False,
+    **changes: Any,
+) -> JobOutcome:
+    return JobOutcome(
+        exit_code=exit_code,
+        stdout=StreamOutput(head=text, tail=tail if tail is not None else text[-8192:], cut=cut),
+        **changes,
+    )
+
+
+def test_the_real_transcript_is_read_into_a_small_result() -> None:
+    result = ClaudeCodeAdapter().parse(_outcome(TRANSCRIPT.read_text()))
+    assert result.text == "Done: I created hello.txt."
+    assert (result.is_error, result.subtype, result.num_turns) == (False, "success", 2)
+    assert result.cost_usd == pytest.approx(0.0012)
+    assert (
+        result.cli_version == "2.1.332"
+    )  # from system/init, so the version is in every run's result
+    assert result.model == "claude-sonnet-4-5"
+    assert result.permission_denials == () and result.error is None
+    assert result.usage["input_tokens"] == 200 and result.usage["output_tokens"] == 40
+
+
+def test_the_result_event_decides_not_the_exit_code() -> None:
+    text = TRANSCRIPT.read_text()
+    assert ClaudeCodeAdapter().parse(_outcome(text, exit_code=1)).is_error is False
+    failed = text.replace('"is_error":false', '"is_error":true').replace(
+        '"subtype":"success"', '"subtype":"error_max_turns"'
+    )
+    result = ClaudeCodeAdapter().parse(_outcome(failed, exit_code=0))
+    assert (result.is_error, result.subtype) == (True, "error_max_turns")
+
+
+def test_a_run_without_a_result_event_is_an_error_whatever_the_exit_code_says() -> None:
+    init = TRANSCRIPT.read_text().splitlines()[0]
+    result = ClaudeCodeAdapter().parse(_outcome(init + "\n", exit_code=0))
+    assert result.is_error is True and result.error is not None and "result" in result.error
+    assert result.cli_version == "2.1.332"
+
+
+def test_the_last_line_survives_a_cut_in_the_middle_of_a_long_run() -> None:
+    lines = TRANSCRIPT.read_text().splitlines()
+    result_line = json.loads(lines[-1])
+    echoed = "OA-LAST " + json.dumps(
+        {k: v for k, v in result_line.items() if k not in ("modelUsage", "subagent_stats")}
+    )
+    head = lines[0] + "\n" + lines[1] + "\npartial"
+    tail = "ial line\n" + echoed + "\n"
+    result = ClaudeCodeAdapter().parse(_outcome(head, tail=tail, cut=True))
+    assert result.text == "Done: I created hello.txt." and result.is_error is False
+    assert result.cli_version == "2.1.332"
+
+
+def test_the_permission_denials_are_named_compactly() -> None:
+    text = TRANSCRIPT.read_text().replace(
+        '"permission_denials":[]',
+        '"permission_denials":[{"tool_name":"Bash","tool_use_id":"t1","tool_input":{"command":"rm -rf /"}}]',
+    )
+    result = ClaudeCodeAdapter().parse(_outcome(text))
+    assert result.permission_denials == (
+        "Bash",
+    )  # the tool, not its input: the input may hold anything
+
+
+def test_lines_that_are_not_events_are_ignored() -> None:
+    noise = "not json\n{broken\n" + '{"type":"unknown","x":1}\n' + '"just a string"\n' + "[1,2]\n"
+    result = ClaudeCodeAdapter().parse(_outcome(noise + TRANSCRIPT.read_text()))
+    assert result.is_error is False and result.text == "Done: I created hello.txt."
+
+
+def test_what_the_job_says_of_git_is_read() -> None:
+    git = {
+        "branch": "openartifact/run-1",
+        "base": "main",
+        "pushed": True,
+        "commit": "a" * 40,
+        "changed_files": ["hello.txt"],
+        "diffstat": " hello.txt | 1 +",
+    }
+    result = ClaudeCodeAdapter().parse(
+        _outcome(TRANSCRIPT.read_text() + "OA-GIT " + json.dumps(git) + "\n")
+    )
+    assert result.git is not None
+    assert (result.git.pushed, result.git.commit, result.git.changed_files) == (
+        True,
+        "a" * 40,
+        ("hello.txt",),
+    )
+    assert result.git.branch == "openartifact/run-1"
+
+
+def test_a_job_that_did_not_run_a_timeout_and_a_missing_cli_are_errors_with_their_reason() -> None:
+    refused = ClaudeCodeAdapter().parse(
+        JobOutcome(error="The sandbox runner is not reachable", error_kind="unavailable")
+    )
+    assert (refused.is_error, refused.error, refused.error_kind) == (
+        True,
+        "The sandbox runner is not reachable",
+        "unavailable",
+    )
+    slow = ClaudeCodeAdapter().parse(JobOutcome(timed_out=True, exit_code=137, duration=900.0))
+    assert slow.is_error and slow.timed_out and slow.error is not None and "time" in slow.error
+    missing = ClaudeCodeAdapter().parse(
+        _outcome(
+            'OA-STEP {"step":"cli","ok":false,"error":"not_installed","command":"/tools/claude-code/current/claude"}\n',
+            exit_code=12,
+        )
+    )
+    assert missing.is_error and missing.error is not None and "not installed" in missing.error
+    cloned = ClaudeCodeAdapter().parse(
+        _outcome(
+            'OA-STEP {"step":"clone","ok":false,"error":"fatal: Authentication failed"}\n',
+            exit_code=11,
+        )
+    )
+    assert cloned.error is not None and "clone" in cloned.error

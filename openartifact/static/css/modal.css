@@ -128,6 +128,13 @@ html:has(.modal[open]) { overflow: hidden; }
   user-select: all;
   white-space: nowrap;
 }
+.modal__pin {
+  /* the pin of a pinned card: the icon of the board's card (components.css .task-card__pin), quiet and passive */
+  display: inline-flex;
+  color: var(--color-text-muted);
+}
+.modal__pin[hidden] { display: none; }
+.modal__pin .icon { width: 1rem; height: 1rem; }
 .modal__subtitle {
   display: inline-block;
   margin-top: var(--space-2);
@@ -149,7 +156,6 @@ html:has(.modal[open]) { overflow: hidden; }
 
 @property --rail-w { syntax: "<length>"; inherits: true; initial-value: 3.75rem; }
 :where(.modal[data-dialog-size="artifact"]) .modal__panel:has([data-card-nav][data-state="expanded"]) { --rail-w: var(--rail-w-open); }
-:where(.modal[data-dialog-size="artifact"]) .modal__panel:has([data-card-nav][hidden]) { --rail-w: 0rem; }  /* create mode: no rail */
 .modal__layout { display: grid; grid-template-columns: var(--form-w) var(--rail-w); }
 .modal__layout > .task-form,
 .modal__layout > .task-view { grid-column: 1; grid-row: 1; min-width: 0; }
@@ -178,6 +184,10 @@ html:has(.modal[open]) { overflow: hidden; }
   );
 }
 .modal__panel--fit[data-measuring] { height: auto; }
+/* While the height is measured the rail does not scroll (a scroll container counts as nothing to the row), so its natural height is part of what the
+   dialog needs: the dialog is at least as high as its rail, or as its body when that is more. Drawn at the measured height the rail scrolls again,
+   which only happens when even the rail alone is higher than the window. */
+.modal__panel--fit[data-measuring] .card-nav { align-self: start; overflow: clip visible; } /* start: not stretched to the body, so its height is its own */
 .modal__panel--fit .modal__layout { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
 .modal__panel--fit .task-view,
 .modal__panel--fit .task-form { min-height: 0; }

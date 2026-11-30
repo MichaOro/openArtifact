@@ -41,6 +41,7 @@ from openartifact.api.hardening import (
     SecurityHeaders,
 )
 from openartifact.api.labels import build_labels_router
+from openartifact.api.lane_header import build_lane_header_router
 from openartifact.api.lanes import router as lanes_router
 from openartifact.api.mcp import build_mcp
 from openartifact.api.observe import build_observe_router
@@ -374,6 +375,9 @@ def _create_app(settings: Settings) -> FastAPI:
     app.include_router(lanes_router)
     app.include_router(build_states_router("/api/board/states", ["states"], gated=True))
     app.include_router(build_sort_router("/api/board/sort", ["sort"], gated=True))
+    app.include_router(
+        build_lane_header_router("/api/board/lane-header", ["lane header"], gated=True)
+    )
     app.include_router(build_labels_router("/api/board/labels", ["labels"], gated=True))
     app.include_router(card_rules_router)
     app.include_router(artifact_fields_router)

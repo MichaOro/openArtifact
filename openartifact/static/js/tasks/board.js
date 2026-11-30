@@ -18,6 +18,11 @@ import { KEYS, readStorage, writeStorage } from "../storage.js";
 import { accordionRows, archivedCount, hasAccordion, isOpen, laneGrouped, listHeight, plan as groupPlan, readOpen, rowLabel, showGroupExpand, writeOpen } from "./grouping-model.js";
 import { isScrollable } from "../components/copy-model.js";
 import { IconList } from "../components/icon-list.js";
+import { layoutOf } from "../components/card-id-model.js";
+import { syncCardIcons } from "../components/card-id-icon.js";
+import { collapsedOf, trackList } from "./lane-collapse-model.js";
+import { LaneHeader } from "./lane-header.js";
+import { resolve } from "./lane-header-model.js";
 import { landingPosition, positionBetween as pinBetween } from "./pin-model.js";
 import { closeCheck, placesText, progressMode, progressOf, shownIn } from "./progress-model.js";
 import { setProgress } from "../components/progress.js";
@@ -37,10 +42,12 @@ export class Board {
    * @param {object} options
    * @param {() => Promise<object[]>} options.loadTasks
    * @param {(status: string, title: string) => Promise<unknown>} options.renameLane saves a title typed into a lane's name
+   * @param {(status: string, collapsed: boolean) => Promise<unknown>} [options.saveCollapsed] saves that a lane is folded or unfolded
    */
-  constructor({ loadTasks, renameLane }) {
+  constructor({ loadTasks, renameLane, saveCollapsed = async () => {} }) {
     this.loadTasks = loadTasks;
     this.renameLane = renameLane;
+    this.saveCollapsed = saveCollapsed;
     this.element = document.querySelector(".board");
     this.template = document.getElementById("task-card-template");
     this.laneTemplate = document.getElementById("lane-template");
@@ -56,6 +63,10 @@ export class Board {
     this.states = null;
     /** The card labels (ADR-098): `{labels}` from `GET /api/board/labels`, or null until it is known (the chips come with the cards). */
     this.labels = null;
+    /** The lanes folded to a strip of number icons (card #213, ADR-115), by key: the state is the lane's own on the server (every device shows the same). */
+    this.collapsed = new Set();
+    /** What the lane headers show (ADR-115): `{default, lanes}` from `GET /api/board/lane-header`, or null until it is known (every element is shown then). */
+    this.headerConfig = null;
     /** The sort rules (ADR-107): `{default, lanes}` from `GET /api/board/sort`, or null until they are known (the lanes keep the positions). */
     this.sort = null;
     /** The comparison of a sorted lane by its status, made once per change of the rules, the lanes' names or the definitions. */
@@ -98,7 +109,100 @@ export class Board {
     });
 
     this.alert.onRetry(() => this.load());
-    this.element.addEventListener("click", (event) => this.#groupClick(event));
+    this.element.addEventListener("click", (event) => {
+      this.#groupClick(event);
+      const fold = event.target.closest("[data-lane-collapse]");
+      if (fold) this.toggleCollapse(fold.closest("[data-lane]").dataset.status);
+      const icon = event.target.closest("[data-lane-strip] [data-task-id]");
+      const task = icon && this.tasks.get(icon.dataset.taskId);
+      if (task) this.onOpenRow?.(task); // an icon opens its card like the card itself
+    });
+    for (const [status, lane] of this.lanes) if (lane.section.classList.contains("lane--collapsed")) this.collapsed.add(status); // as the page was drawn
+    this.#applyCollapse();
+  }
+
+  /** What the lane headers show (ADR-115): the board's default and the choices of every lane, as the server answers. A lane shows what it chose itself
+   * and, for the rest, the default; every element is shown while nothing is known or switched off. */
+  setHeaderConfig(config) {
+    this.headerConfig = config;
+    for (const lane of this.lanes.values()) lane.header.update({ shown: this.#shownFor(lane) });
+  }
+
+  #shownFor(lane) {
+    const own = this.headerConfig?.lanes.find((item) => item.id === lane.id) ?? null;
+    return resolve(own ?? {}, this.headerConfig?.default ?? {});
+  }
+
+  /** Whether the header of a lane offers an element (`count`, `sort`, `add`, `collapse`) now, directly or in its popup. */
+  headerShows(status, key) {
+    return this.lanes.get(status)?.header.offers(key) ?? false;
+  }
+
+  /** Whether a lane is folded to its strip. */
+  isCollapsed(status) {
+    return this.collapsed.has(status);
+  }
+
+  /** Fold a lane to its strip, or unfold it; the others are not touched and no card changes. It is drawn at once and saved with the lane (the answer
+   * of the server, or the event `board.lanes` of another device, draws the same); a refusal puts it back. */
+  async toggleCollapse(status) {
+    const folded = !this.collapsed.has(status);
+    this.#setCollapsed(status, folded);
+    try {
+      await this.saveCollapsed(status, folded);
+    } catch (error) {
+      this.#setCollapsed(status, !folded);
+      this.showError(error.message || t("lane.collapse_failed"));
+    }
+  }
+
+  #setCollapsed(status, folded) {
+    if (folded) this.collapsed.add(status);
+    else this.collapsed.delete(status);
+    this.#applyCollapse();
+  }
+
+  /** Draw the folded and the unfolded lanes: the class, the button's name, the strip with the icons and the grid's tracks (the folded lane is narrow). */
+  #applyCollapse() {
+    for (const [status, lane] of this.lanes) {
+      const folded = this.collapsed.has(status);
+      lane.section.classList.toggle("lane--collapsed", folded);
+      lane.strip.hidden = !folded;
+      lane.header.update({ collapsed: folded });
+      lane.name.element.inert = folded; // the name is only read in a strip: no renaming by a click that was meant for the strip
+      const button = lane.section.querySelector("[data-lane-collapse]");
+      button.setAttribute("aria-expanded", String(!folded));
+      button.setAttribute("aria-label", folded ? t("lane.expand_title", { title: lane.title }) : t("lane.collapse_title", { title: lane.title }));
+      button.title = folded ? t("lane.expand") : t("lane.collapse");
+    }
+    const tracks = trackList(this.statuses, this.collapsed);
+    if (tracks) this.element.style.gridTemplateColumns = tracks;
+    else this.element.style.removeProperty("grid-template-columns");
+    this.#renderStrips();
+  }
+
+  /** Draw the strips again from the order of the cards (a drag of an icon moves the real card and the strip follows). */
+  refreshStrips() {
+    this.#renderStrips();
+  }
+
+  /** The icon of a card in its collapsed lane's strip (the button), or null. */
+  stripIcon(id) {
+    return [...this.element.querySelectorAll("[data-lane-strip] [data-task-id]")].find((entry) => entry.dataset.taskId === id)?.firstElementChild ?? null;
+  }
+
+  /** The strip of every folded lane: one icon per card that is drawn in the lane (the search and the Grouped view hide cards as they do in the lane),
+   * all as big as the highest number of ALL the cards of the lane needs (also those a search hides), in the order of the lane. */
+  #renderStrips() {
+    for (const [status, lane] of this.lanes) {
+      if (!this.collapsed.has(status)) {
+        if (lane.strip.firstChild) lane.strip.replaceChildren(); // an unfolded lane keeps no icons
+        continue;
+      }
+      const known = [...lane.list.children].map((card) => ({ card, task: this.tasks.get(card.dataset.taskId) })).filter((entry) => entry.task);
+      const items = known.filter(({ card }) => !card.hidden).map(({ task }) => ({ id: task.id, number: task.number, title: task.title }));
+      syncCardIcons(lane.strip, items, layoutOf(known.map(({ task }) => task.number))); // the lines follow ALL cards of the lane, a search or the grouped view does not change them
+    }
   }
 
   /** The values of the card state and the title of the field (ADR-097): `{title, states}` as the server answers. A change of the values draws the
@@ -161,14 +265,15 @@ export class Board {
     for (const [status, lane] of this.lanes) {
       const rule = this.#sortFor(status);
       const mark = lane.section.querySelector("[data-lane-sort]");
+      lane.header.update({ sorted: rule !== null });
       if (mark) {
-        mark.hidden = rule === null;
         mark.title = rule ? t("sort.sorted_by", { rule: rule.summary }) : "";
         mark.setAttribute("aria-label", rule ? t("sort.sorted_by", { rule: rule.summary }) : "");
       }
       lane.section.classList.toggle("lane--sorted", rule !== null);
       this.#resort(lane, rule ? rule.compare : (a, b) => this.#compare(a, b)); // no rule: the positions again
     }
+    this.#renderStrips();
   }
 
   /** The cards of a sorted lane in the order of its rule; only a card that is not where the rule puts it is moved in the page. */
@@ -362,7 +467,10 @@ export class Board {
     }
     for (const [status, lane] of this.lanes) if (!shown.has(status)) lane.section.remove();
     this.lanes = shown;
+    for (const lane of shown.values()) lane.header.update({ shown: this.#shownFor(lane) }); // the id is known now
+    this.collapsed = collapsedOf(lanes);
     this.#arrangeLanes();
+    this.#applyCollapse();
     this.#sortChanged(); // a lane that was renamed or added is looked up by its name again
     for (const [id, card] of this.cards) this.#renderProgress(card, this.tasks.get(id)); // the check mark follows what the lanes mean (ADR-109)
     this.#refresh(); // the rows name the lane of their card
@@ -394,6 +502,9 @@ export class Board {
       section,
       list: section.querySelector(".lane__cards"),
       count: section.querySelector(".lane__count"),
+      strip: section.querySelector("[data-lane-strip]"),
+      header: new LaneHeader(section),
+      id: null, // the lane's uuid, from the server's lanes (the settings of the header name a lane by it)
       title: nameEl.textContent.trim(),
       hue: section.dataset.laneHue,
       style: section.classList.contains("lane--finished") ? "finished" : "normal",
@@ -408,15 +519,16 @@ export class Board {
     return lane;
   }
 
-  #applyLane(lane, { status, key, title, hue, style, meaning = null }) {
+  #applyLane(lane, { id = null, status, key, title, hue, style, meaning = null }) {
     const { section } = lane;
-    Object.assign(lane, { title, hue: String(hue), style, meaning });
+    Object.assign(lane, { id, title, hue: String(hue), style, meaning });
     section.classList.toggle("lane--finished", style === "finished");
     Object.assign(section.dataset, { lane: key, status, laneHue: String(hue) });
     section.setAttribute("aria-labelledby", `lane-${key}-title`);
     section.querySelector(".lane__title").id = `lane-${key}-title`;
     lane.name.setText(title);
     lane.name.element.title = title;
+    lane.header.fit(); // the title changed: its room does too
     const add = section.querySelector("[data-create-task]");
     add.dataset.status = status;
     add.dataset.laneTitle = title;
@@ -888,13 +1000,16 @@ export class Board {
   }
 
   #updateCounts() {
+    this.#renderStrips();
     const inAccordions = (status) => (this.grouping ? laneGrouped([...this.tasks.values()], this.grouping.hidden, status) : 0);
-    this.lanes.forEach(({ section, list, count }, status) => {
+    this.lanes.forEach((lane, status) => {
+      const { section, list, count } = lane;
       const total = [...list.children].filter((card) => !this.grouping?.hidden.has(card.dataset.taskId)).length; // the cards the lane draws
       const grouped = inAccordions(status);
       const note = grouped ? t("board.grouped.lane_count", { count: grouped }) : "";
       if (!this.filter) {
         count.textContent = String(total);
+        lane.header.setCount(count.textContent);
         count.setAttribute("aria-label", [tn("count.artifact", total), note].filter(Boolean).join(", "));
         if (note) count.title = note;
         else count.removeAttribute("title");
@@ -904,6 +1019,7 @@ export class Board {
       }
       const shown = [...list.children].filter((card) => !card.hidden).length; // while a search is on the badge says how many of the lane match
       count.textContent = `${shown}/${total}`;
+      lane.header.setCount(count.textContent);
       const text = [t("board.search.lane_count", { shown, total }), note].filter(Boolean).join(", ");
       count.setAttribute("aria-label", text);
       count.title = text;

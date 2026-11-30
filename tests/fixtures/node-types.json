@@ -1877,6 +1877,7 @@
     "default": null,
     "stored_in": "config",
     "max_length": 20000,
+    "references": "prompt",
     "section": "definition",
     "level": "optional",
     "inherits": "agent"
@@ -1890,6 +1891,7 @@
     "default": null,
     "stored_in": "config",
     "max_length": 20000,
+    "references": "prompt",
     "section": "definition",
     "level": "optional",
     "inherits": "agent"

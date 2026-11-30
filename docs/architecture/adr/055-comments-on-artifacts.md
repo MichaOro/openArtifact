@@ -16,7 +16,7 @@ agent to another need exactly such a place.
 
 ## 2. Decision
 
-- **A comment** is plain text (1 to 65536 characters, line breaks kept) with a kind (`user`, `api`, `mcp`, `run`,
+- **A comment** is plain text (1 to 100000 characters, line breaks kept; 65536 until 2026-11-29) with a kind (`user`, `api`, `mcp`, `run`,
   `system`), an author name (at most 64 characters), and for a pipeline node the execution it came from. It belongs to one
   artifact and goes with it (`ON DELETE CASCADE`). The UI shows it with `textContent` and `white-space: pre-wrap`: never
   as markup (markdown may come later without a data change).

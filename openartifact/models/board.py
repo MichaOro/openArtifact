@@ -124,6 +124,8 @@ class Lane(Base):
     position: Mapped[int] = mapped_column(Integer)
     #: How the lane draws its cards: ``normal`` or ``finished`` (migration 0032, ``LANE_STYLES``).
     style: Mapped[str] = mapped_column(String(16), default="normal", server_default="normal")
+    #: Whether the board shows the lane folded to a strip of number icons (migration 0084, card #213, ADR-115). A view of the lane: no card changes.
+    collapsed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(UTC), server_default=func.current_timestamp()
     )
@@ -227,7 +229,7 @@ class TaskComment(Base):
     """A comment on an artifact (ADR-055, migration 0041): plain text, written by a person, a script, an agent or a run.
 
     Attributes:
-        body: The text (at most 64 KiB), shown with its line breaks, never as markup.
+        body: The text (at most 100,000 characters), shown with its line breaks, never as markup.
         author_kind: ``user`` (the browser), ``api``, ``mcp``, ``run`` (a pipeline node) or ``system``.
         author: Who, as a name (at most 64 characters): "You", the name of a managed token, a node's name.
         execution_id: For ``run``: the execution that wrote it (no foreign key: the history may be pruned).

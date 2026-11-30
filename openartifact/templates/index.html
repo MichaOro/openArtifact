@@ -35,7 +35,7 @@
 <div class="archive-view" data-archive-view hidden></div>
 <div class="board" role="group" aria-label="{{ t('index.kanban_board') }}">
     {% for board_lane in lanes %}
-    {{ lane(board_lane.title, board_lane.key, board_lane.status, count=board_lane.artifact_count, hue=board_lane.hue, style=board_lane.style) }}
+    {{ lane(board_lane.title, board_lane.key, board_lane.status, count=board_lane.artifact_count, hue=board_lane.hue, style=board_lane.style, collapsed=board_lane.collapsed) }}
     {% endfor %}
 </div>
 

@@ -180,7 +180,10 @@ async def run_turns(
         getattr(box, "notes", ()) or ()
     )  # a wanted tool the server does not have
     if notes:
-        detail["tool_notes"] = list(notes)  # kept in the step even when the run ends in an error
+        detail["tool_notes"] = list(notes)
+    notes += (
+        detail.get("prompt_warnings") or []
+    )  # kept in the step even when the run ends in an error
     state: dict[str, Any] = {
         "last": None,
         "repeats": 0,

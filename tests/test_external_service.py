@@ -1,0 +1,253 @@
+"""Running an external agent, installing its CLI and reading the tools volume through the runtime (ADR-116).
+
+The runtime here is a stand-in that records the job it gets and answers with a prepared outcome: what the real runner and Docker do
+with the job is tested in ``tests/test_runtime_agent.py`` and ``tests/sandbox``.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+from pathlib import Path
+
+from openartifact.agents.external.adapter import AgentTask, GitTarget
+from openartifact.agents.external.claude_code import ClaudeCodeAdapter
+from openartifact.agents.external.service import ExternalAgents
+from openartifact.runtime.base import Job
+from openartifact.runtime.policy import OperatorLimits
+from openartifact.runtime.protocol import JobOutcome, StreamOutput
+
+TRANSCRIPT = (Path(__file__).parent / "fixtures" / "claude_code_stream_json_s0.jsonl").read_text()
+KEY = "sk-ant-api03-SECRETSECRETSECRET"
+TOKEN = "ghp_TOKENTOKENTOKEN0123456789"
+OPEN = OperatorLimits(external_network_allowed=True)
+
+
+class StandIn:
+    """An ExecutionRuntime that records its jobs."""
+
+    name = "stand-in"
+
+    def __init__(self, *outcomes: JobOutcome) -> None:
+        self.outcomes = list(outcomes)
+        self.jobs: list[Job] = []
+
+    async def run(self, job: Job) -> JobOutcome:
+        self.jobs.append(job)
+        return self.outcomes.pop(0)
+
+
+def _ok(stdout: str, stderr: str = "") -> JobOutcome:
+    return JobOutcome(
+        exit_code=0,
+        stdout=StreamOutput(head=stdout, tail=stdout[-8192:]),
+        stderr=StreamOutput(head=stderr, tail=stderr),
+    )
+
+
+# ── a run ────────────────────────────────────────────────────────────
+
+
+async def test_a_run_sends_the_adapters_job_with_the_secrets_as_environment_and_returns_the_result() -> (
+    None
+):
+    runtime = StandIn(_ok(TRANSCRIPT))
+    result = await ExternalAgents(runtime, OPEN).run(
+        ClaudeCodeAdapter(), AgentTask("ping", timeout_seconds=120), model_key=KEY
+    )
+    [job] = runtime.jobs
+    assert (job.policy.job_kind, job.policy.network, job.policy.limits.timeout_seconds) == (
+        "agent",
+        True,
+        120,
+    )
+    assert dict(job.env) == {"AGENT_MODEL_KEY": KEY}
+    assert KEY not in job.code and KEY not in (job.context_json or "")
+    assert (result.text, result.is_error, result.cli_version) == (
+        "Done: I created hello.txt.",
+        False,
+        "2.1.332",
+    )
+
+
+async def test_the_operators_network_switch_for_agents_decides_and_the_message_names_it() -> None:
+    runtime = StandIn()
+    result = await ExternalAgents(runtime, OperatorLimits(network_allowed=True)).run(
+        ClaudeCodeAdapter(), AgentTask("ping"), model_key=KEY
+    )
+    assert result.is_error and result.error_kind == "permission_denied"
+    assert (
+        result.error is not None and "OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED" in result.error
+    )
+    assert runtime.jobs == []  # nothing was sent
+
+
+async def test_a_task_the_adapter_refuses_is_an_error_result_and_sends_nothing() -> None:
+    runtime = StandIn()
+    result = await ExternalAgents(runtime, OPEN).run(
+        ClaudeCodeAdapter(), AgentTask("ping", model="--evil"), model_key=KEY
+    )
+    assert (result.is_error, result.error_kind) == (True, "invalid_input") and runtime.jobs == []
+
+
+async def test_a_secret_in_the_output_is_masked_before_anything_is_read_from_it() -> None:
+    pair = base64.b64encode(f"oauth2:{TOKEN}".encode()).decode()
+    echoed = TRANSCRIPT.replace(
+        "Done: I created hello.txt.", f"key {KEY} header Authorization: Basic {pair} token {TOKEN}"
+    )
+    git = {"branch": "openartifact/run-1", "pushed": False, "reason": f"push failed for {TOKEN}"}
+    runtime = StandIn(_ok(echoed + "OA-GIT " + json.dumps(git) + "\n", stderr=f"fatal: {KEY}"))
+    task = AgentTask(
+        "ping", git=GitTarget("https://github.com/a/b.git", branch="openartifact/run-1")
+    )
+    result = await ExternalAgents(runtime, OPEN).run(
+        ClaudeCodeAdapter(), task, model_key=KEY, git_token=TOKEN
+    )
+    everything = repr(result)
+    for secret in (KEY, TOKEN, pair):
+        assert secret not in everything
+    assert "***" in result.text and result.git is not None and "***" in (result.git.reason or "")
+
+
+async def test_a_result_the_runner_could_not_produce_is_an_error_with_the_runners_reason() -> None:
+    runtime = StandIn(
+        JobOutcome(error="The sandbox runner is not reachable", error_kind="unavailable")
+    )
+    result = await ExternalAgents(runtime, OPEN).run(
+        ClaudeCodeAdapter(), AgentTask("ping"), model_key=KEY
+    )
+    assert (result.is_error, result.error_kind) == (True, "unavailable")
+
+
+# ── install ──────────────────────────────────────────────────────────
+
+STATUS = {
+    "cli": "claude-code",
+    "active": "2.1.326",
+    "previous": None,
+    "installed": [
+        {
+            "version": "2.1.326",
+            "sha256": "a" * 64,
+            "size": 10,
+            "installed_at": "2026-11-30T01:00:00Z",
+        }
+    ],
+    "updated_at": "2026-11-30T01:00:00Z",
+}
+
+
+async def test_an_install_sends_the_orders_to_an_install_job_with_network_and_reads_its_status() -> (
+    None
+):
+    runtime = StandIn(_ok("some output\nOA-INSTALL-RESULT " + json.dumps(STATUS) + "\n"))
+    report = await ExternalAgents(runtime, OPEN).install("claude-code", "2.1.326")
+    [job] = runtime.jobs
+    assert job.policy.job_kind == "install" and job.policy.network is True
+    assert dict(job.env) == {
+        "INSTALL_CLI": "claude-code",
+        "INSTALL_VERSION": "2.1.326",
+        "INSTALL_ACTION": "install",
+    }
+    assert (report.ok, report.active, report.previous, report.versions) == (
+        True,
+        "2.1.326",
+        None,
+        ("2.1.326",),
+    )
+
+
+async def test_a_refused_install_says_why() -> None:
+    failed = JobOutcome(
+        exit_code=1,
+        stderr=StreamOutput(
+            head="Install error: The binary's SHA256 does not match the signed manifest\n"
+        ),
+    )
+    report = await ExternalAgents(StandIn(failed), OPEN).install("claude-code", "2.1.326")
+    assert report.ok is False and report.error is not None and "SHA256" in report.error
+
+
+async def test_an_install_job_that_did_not_run_is_reported_with_the_runners_reason() -> None:
+    gone = JobOutcome(
+        error="The runner has no external agents set up (OPENARTIFACT_RUNNER_TOOLS_VOLUME)",
+        error_kind="permission_denied",
+    )
+    report = await ExternalAgents(StandIn(gone), OPEN).install("claude-code", "2.1.326")
+    assert report.ok is False and report.error is not None and "TOOLS_VOLUME" in report.error
+
+
+async def test_a_rollback_is_an_install_job_with_the_other_order() -> None:
+    runtime = StandIn(_ok("OA-INSTALL-RESULT " + json.dumps(STATUS) + "\n"))
+    await ExternalAgents(runtime, OPEN).rollback("claude-code")
+    assert dict(runtime.jobs[0].env) == {"INSTALL_CLI": "claude-code", "INSTALL_ACTION": "rollback"}
+
+
+# ── the tools volume ─────────────────────────────────────────────────
+
+
+async def test_the_tools_are_read_by_a_read_only_job_and_report_the_version_the_binary_says() -> (
+    None
+):
+    tools = {
+        "mounted": True,
+        "entries": ["claude-code"],
+        "clis": {"claude-code": {"status": STATUS, "binary": "2.1.326 (Claude Code)"}},
+    }
+    runtime = StandIn(_ok("OA-TOOLS " + json.dumps(tools) + "\n"))
+    found = await ExternalAgents(runtime, OPEN).tools()
+    [job] = runtime.jobs
+    assert (
+        job.policy.job_kind == "agent" and job.policy.network is False
+    )  # reading needs neither the network nor the volume's write side
+    assert found.error is None and found.mounted is True
+    cli = found.clis["claude-code"]
+    assert (cli.active, cli.previous, cli.versions, cli.binary_version) == (
+        "2.1.326",
+        None,
+        ("2.1.326",),
+        "2.1.326 (Claude Code)",
+    )
+
+
+async def test_tools_that_cannot_be_read_say_why() -> None:
+    gone = JobOutcome(
+        error="The job's image openartifact-agent:test is not on this Docker host",
+        error_kind="unavailable",
+    )
+    found = await ExternalAgents(StandIn(gone), OPEN).tools()
+    assert found.error is not None and "not on this Docker host" in found.error and found.clis == {}
+
+
+# ── what an install or a tools job may answer instead ────────────────
+
+
+async def test_an_install_that_ran_out_of_time_says_so() -> None:
+    late = JobOutcome(exit_code=137, timed_out=True, stdout=StreamOutput(head="downloading\n"))
+    report = await ExternalAgents(StandIn(late), OPEN).install("claude-code", "2.1.326")
+    assert report.ok is False and report.error == "The install exceeded its time limit"
+
+
+async def test_an_install_job_that_says_nothing_is_reported_with_its_status() -> None:
+    silent = JobOutcome(exit_code=3)
+    report = await ExternalAgents(StandIn(silent), OPEN).install("claude-code", "2.1.326")
+    assert report.ok is False and report.error == "The install job ended with status 3"
+
+
+async def test_a_status_line_that_is_no_json_object_is_no_status() -> None:
+    for line in ("OA-INSTALL-RESULT {broken\n", "OA-INSTALL-RESULT [1, 2]\n"):
+        report = await ExternalAgents(StandIn(_ok(line)), OPEN).install("claude-code", "2.1.326")
+        assert report.ok is False and report.error == "The install job ended with status 0"
+
+
+async def test_a_status_without_a_list_of_installed_versions_names_none() -> None:
+    status = {**STATUS, "installed": "2.1.326"}
+    runtime = StandIn(_ok("OA-INSTALL-RESULT " + json.dumps(status) + "\n"))
+    report = await ExternalAgents(runtime, OPEN).install("claude-code", "2.1.326")
+    assert report.ok is True and report.active == "2.1.326" and report.versions == ()
+
+
+async def test_a_tools_job_without_its_line_says_with_which_status_it_ended() -> None:
+    found = await ExternalAgents(StandIn(_ok("something else\n")), OPEN).tools()
+    assert found.error == "The tools could not be read (the job ended with status 0)"
+    assert found.clis == {}

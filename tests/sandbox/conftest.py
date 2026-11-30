@@ -25,6 +25,10 @@ from openartifact.runtime.runner import LABEL_SCOPE, Runner, RunnerSettings
 from openartifact.runtime.sandbox import SandboxRuntime
 
 IMAGE = os.environ.get("OA_TEST_SANDBOX_IMAGE", "")
+#: The agent image of ADR-116 (``docker build --target agent``): the tests of external agents need it besides the image above.
+AGENT_IMAGE = os.environ.get("OA_TEST_AGENT_IMAGE", "")
+#: The start of the name of every Docker object a test creates (networks, volumes, containers of its own), so that they can be told apart.
+PREFIX = os.environ.get("OA_TEST_DOCKER_PREFIX", "oa-test")
 DOCKER_SOCKET = os.environ.get("OA_TEST_DOCKER_SOCKET", "/var/run/docker.sock")
 
 
@@ -38,6 +42,19 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         raise pytest.UsageError(f"{reason} (OA_REQUIRE_SANDBOX=1: they may not be skipped)")
     for item in mine:
         item.add_marker(pytest.mark.skip(reason=reason))
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """The tests of external agents also need the agent image; without it they are skipped, or with OA_REQUIRE_SANDBOX=1 they fail."""
+    if AGENT_IMAGE or not (IMAGE and Path(DOCKER_SOCKET).exists()):
+        return
+    agent_tests = [item for item in session.items if item.fspath.basename == "test_agent_jobs.py"]
+    if agent_tests and os.environ.get("OA_REQUIRE_SANDBOX") == "1":
+        raise pytest.UsageError(
+            "the agent job tests need OA_TEST_AGENT_IMAGE (OA_REQUIRE_SANDBOX=1: they may not be skipped)"
+        )
+    for item in agent_tests:
+        item.add_marker(pytest.mark.skip(reason="the agent job tests need OA_TEST_AGENT_IMAGE"))
 
 
 @pytest.fixture
@@ -59,7 +76,7 @@ def workspace_dir() -> Generator[Path, None, None]:
 
 @pytest.fixture
 def scope() -> str:
-    return f"oa-test-{uuid.uuid4().hex[:10]}"
+    return f"{PREFIX}-{uuid.uuid4().hex[:10]}"
 
 
 @pytest.fixture

@@ -128,7 +128,10 @@ Add an **Agent** node to an action definition and choose the agent.
 
 - **Inputs.** One field per declared input. The value is text and may hold `${(Node name).output}`,
   `${(Node name).data.key}`, `${var.name}` and `${card.name}` ([execution nodes](execution-nodes.md)); secrets cannot be
-  used. Stored as one `name = value` per line in the node's `inputs` setting.
+  used. Stored as one `name = value` per line in the node's `inputs` setting. This is the only way a result of another node
+  (an HTTP or Artifact node, say) reaches the agent: a prompt cannot name nodes, so map the result here and write `${input.NAME}`
+  in the prompt. An input the agent takes from the artifact is fixed and not offered here; an agent with only such inputs says
+  that it has no input that can take a node result. In the prompt override `${input.` lists the agent's own inputs first, then those of the Trigger.
 - **Settings.** Every setting shows the agent's value (*From agent*) until the node sets its own (*Overridden*):
   user prompt, system prompt and its switch, provider, model, temperature, max tokens, both time limits, retries, max
   iterations. A value

@@ -97,6 +97,20 @@ and open files as ulimits); the runner lowers each to its own ceiling (`OPENARTI
 runner service only: see [deploy/README.md](../../deploy/README.md#the-runner-execute-command-adr-113) and
 [Operate the Docker deployment](operations.md#execute-command-nodes-in-the-container).
 
+## External coding agents
+
+A coding-agent CLI (Claude Code, OpenCode) runs in a job of the runner, never on the host ([ADR-116](../architecture/adr/116-external-coding-agents-through-the-runner.md),
+[deploy/README.md](../../deploy/README.md#external-coding-agents-adr-116)). The commands are `openartifact external status | install | ping`.
+
+| Variable | Type | Default | Bounds | Meaning |
+|----------|------|---------|--------|---------|
+| `OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED` | boolean | `false` | | Whether an external agent's job and the install job may ask for network access (the model server, the CLI's download). A switch of its own: `OPENARTIFACT_CODE_NETWORK_ALLOWED` does not open it. The runner must offer the agent network too (compose does). The network is not filtered: read the warning in the deploy README. |
+| `OPENARTIFACT_EXTERNAL_CLAUDE_CODE_VERSION` | text | `2.1.326` | `N.N.N` | The fixed version of Claude Code that `openartifact external install claude-code` installs. Never a channel. |
+| `OPENARTIFACT_EXTERNAL_OPENCODE_VERSION` | text | `1.19.6` | `N.N.N`, one the installer pinned | The fixed version of OpenCode that `openartifact external install opencode` installs. Only a version whose archive's SHA256 is pinned in `openartifact/runtime/installer.py` is accepted. |
+
+The runner's own settings for agents (`OPENARTIFACT_RUNNER_AGENT_IMAGE`, `…_TOOLS_VOLUME`, `…_AGENT_NETWORK`, `…_AGENT_TIMEOUT_MAX_SECONDS`)
+are set by the compose file; the compose variables `OPENARTIFACT_AGENT_IMAGE`, `OPENARTIFACT_AGENT_TOOLS_VOLUME` and `OPENARTIFACT_AGENT_NETWORK` rename the parts.
+
 ## Logging
 
 | Variable | Type | Default | Bounds | Meaning |

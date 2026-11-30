@@ -34,12 +34,13 @@ import { BoardSearch } from "./board-search.js";
 import { listStates } from "./state-api.js";
 import { listLabels } from "./label-api.js";
 import { listSort } from "./sort-api.js";
+import { listLaneHeader } from "./lane-header-api.js";
 import { LabelPicker } from "./label-picker.js";
 import { carriedIds, pickerItems, toggled } from "./label-model.js";
 import { stateChoices } from "./state-model.js";
 import { t, tn } from "../i18n.js";
 
-const board = new Board({ loadTasks: listTasks, renameLane: (status, title) => laneControls.rename(status, title) });
+const board = new Board({ loadTasks: listTasks, renameLane: (status, title) => laneControls.rename(status, title), saveCollapsed: (status, collapsed) => laneControls.setCollapsed(status, collapsed) });
 const search = new BoardSearch({ board, root: document.querySelector("[data-board-search-box]") }); // the title and number of a card, never its body (ADR-091)
 
 // ── Actions ───────────────────────────────────────────────────────────
@@ -86,6 +87,12 @@ const laneControls = new LaneControls({
   settings: rulesDialog,
   onLanes: (lanes) => showLanes(lanes),
 });
+
+/** What the lane headers show (ADR-115): the board draws its headers, the open settings show the same set. */
+function showLaneHeader(config) {
+  board.setHeaderConfig(config);
+  rulesDialog.laneHeaderChanged(config);
+}
 
 /** Show the lanes everywhere: board, and the open artifact dialog's lane chip and rail. */
 function showLanes(lanes) {
@@ -182,6 +189,8 @@ function showTask(task, { follow = false } = {}) {
   processing.show(task.id);
   if (follow && artifactDialog.editing) trail.push(artifactDialog.editing.id);
   else if (!follow && !artifactDialog.modal.isOpen) trail.length = 0;
+  fieldRail.show(task); // before the dialog is sized: the rail's fields are part of the height it needs
+  fieldRail.setLocked(board.locked.has(task.id));
   artifactDialog.openView(
     task,
     board.laneTitle(task.status),
@@ -190,8 +199,6 @@ function showTask(task, { follow = false } = {}) {
     trail.length > 0,
   );
   artifactDialog.subtitle.disabled = board.locked.has(task.id);
-  fieldRail.show(task);
-  fieldRail.setLocked(board.locked.has(task.id));
   if (needsFullBody(task)) loadFullBody(task.id); // the list carries a preview only; the dialog reads the whole text
 }
 
@@ -606,10 +613,12 @@ function reorder(task, direction) {
 // Keyboard: Enter opens the focused card, Alt+←/→ moves it to another lane, Alt+↑/↓ reorders it
 // inside its lane, Delete removes it.
 board.element.addEventListener("keydown", (event) => {
-  const card = event.target.closest(".task-card");
-  if (!card || event.target !== card) return;
+  const icon = event.target.closest("[data-lane-strip] [data-task-id]"); // the number icon of a collapsed lane: only the moves, Enter is its button's click
+  const card = icon ? board.cards.get(icon.dataset.taskId) : event.target.closest(".task-card");
+  if (!card || (!icon && event.target !== card) || (icon && !(event.altKey && event.key.startsWith("Arrow")))) return;
   const task = board.taskOf(card);
   if (!task) return;
+  const focusAgain = () => (icon ? board.stripIcon(task.id) : card)?.focus();
 
   if (board.locked.has(task.id) && event.key !== "Enter" && event.key !== " ") return; // being processed
   if (board.reordering && event.altKey) return; // the lanes are being reordered: a card is not moved (ADR-092)
@@ -623,10 +632,10 @@ board.element.addEventListener("keydown", (event) => {
     event.preventDefault();
     const index = board.statuses.indexOf(task.status) + (event.key === "ArrowLeft" ? -1 : 1);
     const status = board.statuses[index];
-    if (status) moveTaskTo(task, { status }).then(() => board.cards.get(task.id)?.focus());
+    if (status) moveTaskTo(task, { status }).then(focusAgain);
   } else if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
     event.preventDefault();
-    reorder(task, event.key === "ArrowUp" ? -1 : 1).then(() => board.cards.get(task.id)?.focus());
+    reorder(task, event.key === "ArrowUp" ? -1 : 1).then(focusAgain);
   }
 });
 
@@ -644,6 +653,7 @@ connectEvents({
     listStates().then(showStates).catch(() => {});
     listLabels().then(showLabelList).catch(() => {});
     listSort().then((sort) => board.setSort(sort)).catch(() => {});
+    listLaneHeader().then(showLaneHeader).catch(() => {});
     listFields().then(showFields).catch(() => {});
     listRuns().then((runs) => processing.setRuns(runs)).catch(() => {});
     history.load(); // missed events are not replayed
@@ -672,6 +682,7 @@ connectEvents({
     else if (type === "task.questions") board.setOpenQuestions(data.task_id, data.open_questions); // the "waiting for you" chip follows (ADR-103)
     else if (type === "board.states") showStates(data);
     else if (type === "board.labels") showLabelList(data);
+    else if (type === "board.lane_header") showLaneHeader(data);
     else if (type === "board.sort") {
       board.setSort(data);
       rulesDialog.sortChanged(data); // the open settings (the board's or a lane's) show the same rules

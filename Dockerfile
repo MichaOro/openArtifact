@@ -1,7 +1,7 @@
 # Base images are pinned by digest (multi-arch index); Dependabot (docker) proposes updates.
 # uv is used in the builder only, to export the locked runtime dependencies; the runtime stage has no uv.
 # Its release is the one of UV_VERSION in .github/workflows/ci.yml and of audit.yml: change them together.
-FROM ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d AS uv
+FROM ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f AS uv
 
 # ── Stage 1: Build ────────────────────────────────────────────────
 # Install exactly the runtime dependencies of uv.lock, then the package, into /install.
@@ -26,7 +26,39 @@ RUN pip install --no-cache-dir --require-hashes --no-deps -r build-requirements.
 COPY openartifact/ openartifact/
 RUN pip install --no-cache-dir --prefix=/install --no-deps --no-build-isolation .
 
-# ── Stage 2: Runtime ──────────────────────────────────────────────
+# ── Stage 2: Agent job image (ADR-116) ────────────────────────────
+# The image an external coding agent's job runs in: the same pinned base, plus git (clone and push), gpgv (the installer checks the
+# release signature of the CLI) and ca-certificates. No Node, no application code: only the job's entry, the one file that starts
+# a job's code (it imports nothing of the application), the public key of the release signature, and the helper git asks for a
+# token. The CLI itself is not here: it lives in the tools volume (/tools) and is installed by an install job.
+# Size (measured, 2026-11-29): about 317 MB on disk, 79 MB compressed (the application image is about 348 MB).
+# It is listed BEFORE the runtime stage on purpose: the last stage is the default target of a plain `docker build`.
+FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS agent
+
+RUN apt-get update \
+    && apt-get install --no-install-recommends --yes git ca-certificates gpgv \
+    && rm -rf /var/lib/apt/lists/*
+
+# `python -I -m openartifact.runtime.job_entry` is the entrypoint of every job; -I ignores PYTHONPATH, so the package is in
+# site-packages, reduced to the entry (the application's own __init__ imports more than a job should have).
+RUN mkdir -p /usr/local/lib/python3.12/site-packages/openartifact/runtime \
+    && touch /usr/local/lib/python3.12/site-packages/openartifact/__init__.py \
+             /usr/local/lib/python3.12/site-packages/openartifact/runtime/__init__.py
+COPY openartifact/runtime/job_entry.py /usr/local/lib/python3.12/site-packages/openartifact/runtime/job_entry.py
+COPY openartifact/runtime/keys/claude-code.asc /usr/share/openartifact/keys/claude-code.asc
+COPY --chmod=755 scripts/oa-git-askpass /usr/local/bin/oa-git-askpass
+
+# /workspace and /tools are the mount points of an agent job. A new anonymous or named volume takes owner and mode of the
+# directory in the image, and a job runs as a random user id that must be able to write there (1777, like /tmp).
+RUN mkdir -p /workspace /tools \
+    && chmod 1777 /workspace /tools
+
+ENV PYTHONDONTWRITEBYTECODE=1
+
+# The runner starts a job as a user id of its own and overrides this.
+USER 65534:65534
+
+# ── Stage 3: Runtime ──────────────────────────────────────────────
 FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS runtime
 
 RUN groupadd --gid 1000 openartifact \
