@@ -143,27 +143,28 @@ def test_a_row_that_cannot_install_names_the_setting_and_its_button_is_off(
     )
 
 
-def test_the_runtimes_tab_is_the_third_tab_of_the_personal_page_and_run_limits_has_no_section(
+def test_the_runtimes_tab_is_the_fourth_tab_of_the_personal_page_after_the_execution_tab(
     signed_in: Page, agents_url: str
 ) -> None:
     page = signed_in
     _fake(page, [_row("claude_code"), _row("opencode")])
     page.goto(f"{agents_url}/settings/personal")
     tabs = page.locator("[data-st-tabs]").get_by_role("tab")
-    expect(tabs).to_have_text(["General", "Data storage", "Runtimes"])
+    expect(tabs).to_have_text(["General", "Data storage", "Execution", "Runtimes"])
     expect(tabs.nth(0)).to_have_attribute("aria-selected", "true")
-    tabs.nth(1).focus()
+    tabs.nth(2).focus()
     page.keyboard.press("ArrowRight")  # the keys of the shared tabs reach it
-    expect(tabs.nth(2)).to_have_attribute("aria-selected", "true")
+    expect(tabs.nth(3)).to_have_attribute("aria-selected", "true")
     assert page.url.endswith("#runtimes")
     expect(page.locator("[data-runtime]")).to_have_count(2)
     page.reload()  # the address opens the same tab again
     expect(page.get_by_role("tab", name="Runtimes")).to_have_attribute("aria-selected", "true")
     expect(page.locator("#st-panel-runtimes")).to_be_visible()
-    page.goto(f"{agents_url}/settings/run-limits")
+    page.get_by_role(
+        "tab", name="Execution"
+    ).click()  # the other tabs are unaffected: the limits show, the runtimes do not
     expect(page.locator("[data-run-limits]")).to_be_visible()
-    expect(page.locator("[data-runtime-list]")).to_have_count(0)
-    expect(page.get_by_text("Runtimes")).to_have_count(0)
+    expect(page.locator("[data-runtime-list]")).to_be_hidden()
 
 
 def test_someone_who_may_not_read_the_runtimes_has_no_tab_and_the_page_still_works(
@@ -176,7 +177,7 @@ def test_someone_who_may_not_read_the_runtimes_has_no_tab_and_the_page_still_wor
     )
     page.goto(f"{agents_url}/settings/personal#runtimes")  # a link to the tab opens General
     expect(page.locator("[data-st-tabs]").get_by_role("tab")).to_have_text(
-        ["General", "Data storage"]
+        ["General", "Data storage", "Execution"]
     )
     expect(page.get_by_role("tab", name="General")).to_have_attribute("aria-selected", "true")
     expect(page.get_by_label("Mark resolved references")).to_be_visible()

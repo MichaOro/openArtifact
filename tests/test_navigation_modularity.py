@@ -29,6 +29,7 @@ NO_ENTRY = {
     "/login": "the sign-in page has no sidebar",
     "/login/sso": "a redirect to the identity provider",
     "/login/sso/callback": "the way back from the identity provider",
+    "/settings/run-limits": "a redirect to the Execution tab of Settings > Personal (the old address)",
 }
 #: Templates that may link to a page of the sidebar without being the navigation, with the reason.
 LINKS_ALLOWED = {"agent_editor.html": "the back link of the agent page (a way back, not an entry)"}
@@ -77,7 +78,6 @@ def test_the_shipped_sidebar_and_rail() -> None:
     assert [c.key for c in by_key["settings"].children] == [  # type: ignore[union-attr]  # the entries of the sidebar are links
         "providers",
         "credentials",
-        "run-limits",
         "personal",
     ]
     rail = registry.build_rail()
@@ -172,7 +172,7 @@ def test_a_new_entry_is_registered_with_a_parent_and_an_order() -> None:
     )
     registry.register(NavLinkEntry("late", "key", "/late", order=5), parent="settings")
     keys = [c.key for c in {i.key: i for i in registry.build_sidebar()}["settings"].children]  # type: ignore[union-attr]  # the entries of the sidebar are links
-    assert keys == ["late", "providers", "credentials", "reports", "run-limits", "personal"]
+    assert keys == ["late", "providers", "credentials", "reports", "personal"]
     assert registry.active_key("/settings/reports") == "reports"
 
 

@@ -580,7 +580,7 @@ def test_a_run_counts_the_nodes_of_actions_against_the_step_limit(client: TestCl
     run = wait_for_run(client, task, "failed")
     assert (
         run["note"]
-        == "The pipeline does not come to an end: more than 10 steps (Settings > Run limits)"
+        == "The pipeline does not come to an end: more than 10 steps (Settings > Personal > Execution)"
     )
     assert len(run["node_results"]) == 10  # the steps before the limit were recorded
 

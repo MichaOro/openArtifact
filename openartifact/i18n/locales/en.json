@@ -989,8 +989,6 @@
  "nav.pipeline.tooltip": "Pipeline",
  "nav.providers.label": "LLM providers",
  "nav.providers.tooltip": "LLM providers",
- "nav.run-limits.label": "Run limits",
- "nav.run-limits.tooltip": "Run limits",
  "nav.settings.label": "Settings",
  "nav.settings.tooltip": "Settings",
  "nav.stage.label": "Stage",
@@ -1007,7 +1005,6 @@
  "page.pipeline": "Pipeline",
  "page.pipelines": "Pipelines",
  "page.providers": "LLM providers",
- "page.run_limits": "Run limits",
  "page.sign_in": "Sign in",
  "providers.a_provider_is_where_agents_send": "A provider is where agents send their requests: OpenRouter, or any endpoint with an OpenAI-compatible API. Its API key is kept in the secret store; the provider only refers to it by name. Only models that are switched on can be chosen for an agent.",
  "providers.allow_unencrypted_connection_http_i_know": "Allow unencrypted connection (HTTP): I know there is no TLS here, or that it is provided in front of this endpoint",
@@ -2248,5 +2245,6 @@
  "agents.problem.input_mapped_unused": "Input {name} is mapped, but no prompt uses it: the agent does not receive it. Use {reference} in a prompt.",
  "editor.setting_controls.locked_tip": "Writing and signed-in requests belong in the HTTP node: there the pipeline author decides. An agent does not get them.",
  "editor.setting_controls.locked_in_use": "This HTTP tool writes or signs in: an agent may not do that. Use the HTTP node, or change the tool",
- "editor.setting_controls.locked_option": "{name} | HTTP node"
+ "editor.setting_controls.locked_option": "{name} | HTTP node",
+ "settings.personal_page.tab_execution": "Execution"
 }

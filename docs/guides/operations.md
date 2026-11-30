@@ -267,7 +267,7 @@ output (up to 256 KiB each, 1 MiB per execution), the details of agent steps and
 executions per artifact are kept (`OPENARTIFACT_EXECUTION_HISTORY_DEFAULT_KEEP`; `0` keeps everything and lets the file grow
 with every run); the retention rules (*Executions → Retention*) decide the rest ([Execution history](execution-history.md)).
 
-**The limits are the user's.** *Settings → Personal* has two tabs (ADR-084, addenda 1 and 2): *General* and *Data storage*. The *Data
+**The limits are the user's.** *Settings → Personal* has the tabs *General*, *Data storage*, *Execution* (the two run limits of one execution with their own Save, and the operator's number of runs at the same time, read-only) and, for the operator, *Runtimes* (ADR-084, addenda 1 and 2; ADR-039, addendum). The *Data
 storage* tab shows the seven limits on the left and the database on the right. **Nothing changes until the user changes a field:** a field nobody set shows its default (the operator's value above
 for the executions kept per artifact, 256 KiB and 1024 KiB for the longest stored output of a step and of an execution) and is stored as *not set*;
 step outputs and details emptied after N days, a size limit for the data of all executions (MiB), the background cleaner (every N hours) and a warning

@@ -113,6 +113,41 @@ def test_navigation_shows_the_pipeline_entries_only_inside_the_pipeline(client: 
         assert inside.count('aria-current="page"') == 1
 
 
+def test_the_old_run_limits_address_redirects_to_the_execution_tab_of_personal(
+    client: TestClient,
+) -> None:
+    moved = client.get("/settings/run-limits", follow_redirects=False)
+    assert moved.status_code == 303
+    assert moved.headers["location"] == "/settings/personal#execution"
+
+
+def test_the_settings_menu_has_no_run_limits_entry_and_personal_holds_the_limits(
+    client: TestClient,
+) -> None:
+    page = client.get("/settings/personal").text
+    assert 'href="/settings/run-limits"' not in page
+    assert 'data-tab="execution"' in page  # the fourth tab, between Data storage and Runtimes
+    tabs = [
+        tab
+        for tab in ("general", "storage", "execution", "runtimes")
+        if f'data-tab="{tab}"' in page
+    ]
+    assert tabs == ["general", "storage", "execution", "runtimes"]
+    panel = page[page.index('id="st-panel-execution"') : page.index('id="st-panel-runtimes"')]
+    for name in ("max_steps", "time_limit_minutes"):
+        assert f'name="{name}"' in panel
+    assert "data-concurrent" in panel and "OPENARTIFACT_MAX_CONCURRENT_RUNS" in panel
+    assert "data-submit" in panel
+    for other in ("st-panel-general", "st-panel-storage", "st-panel-runtimes"):
+        assert f'id="{other}"' in page  # the other tabs are still there
+
+
+def test_the_personal_page_script_opens_the_execution_tab_by_its_hash(client: TestClient) -> None:
+    script = client.get("/static/js/settings/personal-page.js").text
+    assert 'const TABS = ["general", "storage", "execution", "runtimes"]' in script
+    assert client.get("/static/js/settings/run-limits-page.js").status_code == 404
+
+
 def test_pipeline_pages_render_and_mark_their_navigation_entry(db_client: TestClient) -> None:
     for path in ("/pipelines", "/pipelines/any-id"):
         response = db_client.get(path)

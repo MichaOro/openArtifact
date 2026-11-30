@@ -198,7 +198,7 @@ class _Walk:
     #: The context of the execution (kept in ``executions.context``, written with every step).
     context: RunContext = field(default_factory=RunContext)
     index: NodeIndex = field(default_factory=NodeIndex)
-    #: The limits the execution froze at its start (Settings > Run limits).
+    #: The limits the execution froze at its start (Settings > Personal > Execution).
     limits: RunLimits = field(default_factory=RunLimits)
     #: What the execution stores of its steps, frozen at its start (the user's *Data storage* limits, ADR-084).
     storage: StorageLimits = field(default_factory=StorageLimits)
@@ -238,7 +238,7 @@ class _Walk:
         if self.steps > self.limits.max_steps:
             raise _RunFailedError(
                 f"The pipeline does not come to an end: more than {self.limits.max_steps} steps "
-                "(Settings > Run limits)"
+                "(Settings > Personal > Execution)"
             )
 
 
@@ -1382,7 +1382,7 @@ class RunEngine:
                     raise  # a timeout of something inside, not the run's: the handler below decides
                 raise _RunFailedError(
                     f"The execution took longer than its time limit of {minutes} minutes "
-                    "(Settings > Run limits)"
+                    "(Settings > Personal > Execution)"
                 ) from None
             # it rests where it ended, even inside a called pipeline
             await self._save(task_id, status=RunStatus.DONE)

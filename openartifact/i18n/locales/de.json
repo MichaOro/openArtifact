@@ -1095,8 +1095,6 @@
  "nav.pipeline.tooltip": "Pipeline",
  "nav.providers.label": "LLM-Anbieter",
  "nav.providers.tooltip": "LLM-Anbieter",
- "nav.run-limits.label": "Laufgrenzen",
- "nav.run-limits.tooltip": "Laufgrenzen",
  "nav.settings.label": "Einstellungen",
  "nav.settings.tooltip": "Einstellungen",
  "nav.stage.label": "Stufe",
@@ -1656,7 +1654,6 @@
  "page.pipeline": "Pipeline",
  "page.pipelines": "Pipelines",
  "page.providers": "LLM-Anbieter",
- "page.run_limits": "Laufgrenzen",
  "page.sign_in": "Anmelden",
  "providers.a_provider_is_where_agents_send": "Ein Anbieter ist der Ort, an den Agenten ihre Anfragen senden: OpenRouter oder jeder Endpunkt mit einer OpenAI-kompatiblen API. Sein API-Schlüssel liegt im Secret-Speicher; der Anbieter verweist nur per Name darauf. Für einen Agent können nur eingeschaltete Modelle gewählt werden.",
  "providers.allow_unencrypted_connection_http_i_know": "Unverschlüsselte Verbindung (HTTP) erlauben: Ich weiß, dass hier kein TLS im Spiel ist oder dass es vor diesem Endpunkt bereitgestellt wird",
@@ -3169,5 +3166,6 @@
  "nodes.tavily_tool.settings.tool_name.help": "Der Name, unter dem das Modell es aufruft (Buchstaben, Ziffern, _ und -). Leer: der Name des Nodes.",
  "nodes.http_tool.settings.method.help": "Das Werkzeug eines Agents liest nur (GET, HEAD). Schreibende und angemeldete Anfragen gehören in den HTTP-Node.",
  "nodes.http_tool.settings.headers.help": "Das Werkzeug eines Agents sendet keine eigenen Header. Angemeldete Anfragen gehören in den HTTP-Node.",
- "forms.credential.fields.tavily_api_key.value.label": "API-Schlüssel"
+ "forms.credential.fields.tavily_api_key.value.label": "API-Schlüssel",
+ "settings.personal_page.tab_execution": "Ausführung"
 }

@@ -1,4 +1,4 @@
-"""In the browser: the Edit Fields node, the operators of Switch cases and Settings > Run limits."""
+"""In the browser: the Edit Fields node, the operators of Switch cases and Settings > Personal > Execution."""
 
 from __future__ import annotations
 
@@ -61,24 +61,43 @@ def test_run_limits_are_shown_changed_and_refused_outside_their_bounds(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
     api.put("/api/settings/run-limits", json={"max_steps": 1000, "time_limit_minutes": 0})
-    page.goto(f"{base_url}/settings/run-limits")
-    steps = page.get_by_label("Steps per execution")
-    minutes = page.get_by_label("Time limit per execution")
-    save = page.locator("[data-submit]")
+    page.goto(f"{base_url}/settings/personal#execution")  # the tab is in the address
+    panel = page.locator("#st-panel-execution")
+    expect(panel).to_be_visible()
+    expect(page.get_by_role("tab", name="Execution")).to_have_attribute("aria-selected", "true")
+    expect(page.locator('.nav-link[aria-current="page"]')).to_have_text("Personal")
+    steps = panel.get_by_label("Steps per execution")
+    minutes = panel.get_by_label("Time limit per execution")
+    save = panel.locator("[data-submit]")
     expect(steps).to_have_value("1000")
     expect(minutes).to_have_value("0")
-    expect(page.locator('.nav-link[aria-current="page"]')).to_have_text("Run limits")
+    expect(
+        panel.locator("[data-concurrent]")
+    ).not_to_be_empty()  # the operator's setting, read-only
+    expect(panel).to_contain_text("OPENARTIFACT_MAX_CONCURRENT_RUNS")
     expect(save).to_be_disabled()  # nothing changed yet
     steps.fill("250")
     minutes.fill("15")
     save.click()
-    expect(page.locator("[data-status]")).to_contain_text("Saved")
+    expect(panel.locator("[data-limits-status]")).to_contain_text("Saved")
     limits: dict[str, Any] = api.get("/api/settings/run-limits").json()
     assert (limits["max_steps"], limits["time_limit_minutes"]) == (250, 15)
     steps.fill("5")
     save.click()
-    # this form's error line: since the report of uncontrolled endings (card #177, ADR-106, 9c6591e) every page carries the hidden confirm window
-    # of its overlay, which has a `[data-form-error]` line of its own; the other tests of the suite name their window or form the same way
-    expect(page.locator("[data-run-limits] [data-form-error]")).to_be_visible()
+    # this form's own error line: the page has the form view's line and the hidden confirm window has one too
+    expect(panel.locator("[data-limits-error]")).to_be_visible()
     eventually(lambda: api.get("/api/settings/run-limits").json()["max_steps"], 250)
     api.put("/api/settings/run-limits", json={"max_steps": 1000, "time_limit_minutes": 0})
+
+
+def test_the_old_run_limits_address_lands_on_the_execution_tab(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    api.put("/api/settings/run-limits", json={"max_steps": 1000, "time_limit_minutes": 0})
+    page.goto(f"{base_url}/settings/run-limits")
+    assert page.url.endswith("/settings/personal#execution")
+    expect(page.locator("#st-panel-execution")).to_be_visible()
+    expect(page.get_by_label("Steps per execution")).to_have_value("1000")
+    # the sub-menu of Settings no longer lists the page
+    expect(page.locator('a[href="/settings/run-limits"]')).to_have_count(0)
+    expect(page.locator(".nav-link", has_text="Run limits")).to_have_count(0)

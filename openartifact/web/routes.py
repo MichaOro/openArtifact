@@ -206,9 +206,9 @@ async def credentials(request: Request) -> HTMLResponse:
 
 
 @router.get("/settings/run-limits", response_class=HTMLResponse, include_in_schema=False)
-async def run_limits(request: Request) -> HTMLResponse:
-    """How many steps and how much time an execution may take."""
-    return _page(request, "run_limits.html", "page.run_limits")
+async def run_limits() -> RedirectResponse:
+    """The old address of the run limits: they are the Execution tab of Settings > Personal now."""
+    return RedirectResponse("/settings/personal#execution", status_code=303)
 
 
 @router.get("/settings/personal", response_class=HTMLResponse, include_in_schema=False)
