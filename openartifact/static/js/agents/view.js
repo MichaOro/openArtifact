@@ -2,7 +2,7 @@
  * step. Everything is text (textContent, never innerHTML): prompts, values and provider messages come
  * from users and from outside. */
 import { attachCopy } from "../components/copy-button.js";
-import { fieldLabel, inputStateText, seconds, showValue, toolCallRows } from "./model.js";
+import { fieldLabel, inputStateText, problemText, seconds, showValue, toolCallRows } from "./model.js";
 import { t } from "../i18n.js";
 
 export function el(tag, className = "", text = null) {
@@ -97,7 +97,7 @@ export function toolCallsTable(turns) {
 /** A list of problems as warnings (nothing if there are none). */
 export function problemList(problems) {
   const list = el("ul", "ag-problems");
-  for (const problem of problems ?? []) list.append(el("li", "", problem));
+  for (const problem of problems ?? []) list.append(el("li", "", problemText(problem)));
   return list;
 }
 
