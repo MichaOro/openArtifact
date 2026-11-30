@@ -350,9 +350,19 @@ async def test_a_redirect_to_the_metadata_address_is_not_followed_and_not_called
     assert [h[1] for h in _Handler.hits] == ["/to-meta"]  # the Location was never requested
 
 
-@pytest.mark.parametrize("answer", [socket.gaierror("no such host"), []], ids=["error", "empty"])
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        (
+            socket.gaierror("no such host"),
+            "The host name 'gone.example' could not be resolved (getaddrinfo: gaierror, no such host)",
+        ),
+        ([], "The host name 'gone.example' could not be resolved (no address)"),
+    ],
+    ids=["error", "empty"],
+)
 async def test_a_failing_or_empty_resolution_refuses_the_host_without_a_connection(
-    monkeypatch: pytest.MonkeyPatch, server: int, answer: Exception | list[Any]
+    monkeypatch: pytest.MonkeyPatch, server: int, answer: Exception | list[Any], reason: str
 ) -> None:
     asked: list[str] = []
 
@@ -364,7 +374,7 @@ async def test_a_failing_or_empty_resolution_refuses_the_host_without_a_connecti
 
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", getaddrinfo)
     result = await _call(f"http://gone.example:{server}/")
-    assert (result.outcome, result.reason) == ("fail", "The host name could not be resolved")
+    assert (result.outcome, result.reason) == ("fail", reason)
     assert asked == ["gone.example"]
     assert _Handler.hits == []
 

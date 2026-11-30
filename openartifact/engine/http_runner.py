@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import logging
 import re
 import socket
 import time
@@ -56,6 +57,11 @@ _EMBEDDED_IPV4 = tuple(
     )
 )
 _TOKEN = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
+
+logger = logging.getLogger(__name__)
+
+#: Seconds before the second lookup after a temporary failure.
+RESOLVE_RETRY_PAUSE = 0.5
 
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
@@ -100,18 +106,44 @@ async def _resolve(host: str, port: int) -> list[IPAddress]:
     return found
 
 
+def _resolution_failure(host: str, error: BaseException) -> str:
+    """What the answer says about a failed lookup: the host and the kind of failure, nothing else."""
+    if isinstance(error, socket.gaierror) and error.errno is not None:
+        code = error.errno
+        name = next(
+            (n for n in dir(socket) if n.startswith("EAI_") and getattr(socket, n) == code),
+            None,
+        )
+        detail = f"{name or 'error ' + str(code)}, {error.strerror}"
+    else:
+        detail = f"{type(error).__name__}, {error}"[:200]
+    return f"The host name '{host}' could not be resolved (getaddrinfo: {detail})"
+
+
 async def vetted_addresses(host: str, port: int, allow_private: bool) -> list[IPAddress]:
     """The addresses of ``host`` that may be called; raises :class:`AddressRefusedError` if any is not.
 
     One refused address refuses the host: a name that also points at an internal address is not
-    trusted for the others.
+    trusted for the others. A lookup that fails only for now (``EAI_AGAIN``) is tried once more after a
+    short pause; a final one (``EAI_NONAME``) is not. The failure is logged with the host and its kind.
     """
-    try:
-        addresses = await _resolve(host, port)
-    except (OSError, ValueError) as error:
-        raise AddressRefusedError("The host name could not be resolved") from error
+    attempt = 1
+    while True:
+        try:
+            addresses = await _resolve(host, port)
+            break
+        except (OSError, ValueError) as error:
+            message = _resolution_failure(host, error)
+            temporary = isinstance(error, socket.gaierror) and error.errno == socket.EAI_AGAIN
+            if temporary and attempt == 1:
+                logger.warning("%s; trying once more", message, exc_info=error)
+                attempt = 2
+                await asyncio.sleep(RESOLVE_RETRY_PAUSE)
+                continue
+            logger.warning("%s (attempt %d)", message, attempt, exc_info=error)
+            raise AddressRefusedError(message) from error
     if not addresses:
-        raise AddressRefusedError("The host name could not be resolved")
+        raise AddressRefusedError(f"The host name '{host}' could not be resolved (no address)")
     for address in addresses:
         problem = address_problem(address, allow_private)
         if problem:
