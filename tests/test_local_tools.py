@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from openartifact.agents.local_tools import build_code_tool
+from openartifact.agents.local_tools import build_code_tool, build_keenable_search_tool
 from openartifact.agents.tools import ToolContext
 from openartifact.engine.context import NodeIndex, RunContext, RunView
 from openartifact.engine.executors import Limits
@@ -84,3 +86,64 @@ def test_the_code_tool_has_no_default_limits_to_fall_back_on() -> None:
     frozen = {"node_id": "c1", "kind": "code_tool", "tool_name": "x", "config": {"code": "echo hi"}}
     with pytest.raises(ValueError, match="needs the limits of the run"):
         build_code_tool(frozen, Context({}, False, limits=None))
+
+
+# ── Keenable Search Tool ─────────────────────────────────────────────
+
+
+def _keenable(**config: Any) -> dict[str, Any]:
+    base = {"secret": "API_TOKEN", "parameters": "", "timeout_seconds": 5, **config}
+    return {
+        "node_id": "k1",
+        "name": "Keenable Search",
+        "kind": "keenable_search",
+        "tool_name": "Keenable_Search",
+        "config": base,
+    }
+
+
+def test_the_keenable_tool_always_shows_mode_as_a_required_choice_even_without_declared_parameters() -> (
+    None
+):
+    schema = build_keenable_search_tool(_keenable(), _context()).parameters
+    assert schema["required"] == ["mode"]
+    assert schema["properties"]["mode"]["enum"] == ["search", "read"]
+    assert {"query", "url"} <= set(schema["properties"])
+
+
+def test_declared_lines_reword_or_add_but_never_remove_or_retype_mode() -> None:
+    declared = "mode: my words\nlang: language"
+    schema = build_keenable_search_tool(_keenable(parameters=declared), _context()).parameters
+    assert schema["properties"]["mode"]["description"] == "my words"
+    assert schema["properties"]["mode"]["enum"] == ["search", "read"]
+    assert "lang" in schema["properties"] and schema["required"] == ["mode"]
+
+
+@pytest.mark.parametrize("arguments", [{}, {"mode": ""}, {"mode": "browse"}])
+async def test_a_keenable_call_without_a_valid_mode_is_told_how_to_call_again(
+    arguments: dict[str, Any],
+) -> None:
+    tool = build_keenable_search_tool(_keenable(), _context())
+    answer = await tool.run(arguments)
+    assert re.match(
+        r'Error: mode must be "search" or "read", got ".*"\. Call again with mode "search"', answer
+    )
+
+
+async def test_a_keenable_search_with_a_valid_mode_reaches_the_service(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def fake(
+        method: str, url: str, headers: dict[str, str], body: bytes | None, **_: Any
+    ) -> Any:
+        seen.update(method=method, url=url, body=body, auth=headers["Authorization"])
+        return SimpleNamespace(text=json.dumps({"results": [{"url": "https://example.org/a"}]}))
+
+    monkeypatch.setattr("openartifact.agents.local_tools.guarded_exchange", fake)
+    tool = build_keenable_search_tool(_keenable(), _context())
+    answer = await tool.run({"mode": "search", "query": "ai news"})
+    assert seen["method"] == "POST" and seen["url"].endswith("/search")
+    assert json.loads(seen["body"]) == {"q": "ai news"} and seen["auth"] == "Bearer tok-SECRET-123"
+    assert "example.org" in answer

@@ -28,9 +28,9 @@ settings:
 - key: description
   label: Description
   type: lines
-  default: Search the internet using Keenable, or read a page that was found by a search in this run.
+  default: 'Search the internet using Keenable, or read a page that was found by a search in this run. Always set mode to "search" (with query) or "read" (with url).'
   max_length: 1000
-  help: Tells the model what the tool does and when to use it. Name the parameters it needs below.
+  help: Tells the model what the tool does and when to use it. The parameters mode, query and url are always given to the model; lines below only reword them or add more.
   stored_in: config
 - key: secret
   label: Credential

@@ -71,6 +71,27 @@ def _schema(declared: Mapping[str, str]) -> dict[str, Any]:
     }
 
 
+def _keenable_schema(declared: Mapping[str, str]) -> dict[str, Any]:
+    """The Keenable tool's own parameters: ``mode`` is always there (search or read), whatever the author listed.
+
+    The model fills only what the schema names; an empty list would make it call with ``{}`` and fail every time. The
+    author's lines may reword the three parameters and add more, never remove or retype ``mode``.
+    """
+    fixed = {
+        "mode": 'Either "search" (look something up) or "read" (fetch a page found by a search in this run). Always required.',
+        "query": 'The search query. Needed for mode "search".',
+        "url": 'The page address, exactly as a search result gave it. Needed for mode "read".',
+    }
+    properties: dict[str, Any] = {
+        name: {"type": "string", "description": declared.get(name) or text}
+        for name, text in fixed.items()
+    }
+    properties["mode"]["enum"] = ["search", "read"]
+    for name, text in declared.items():
+        properties.setdefault(name, {"type": "string", "description": text})
+    return {"type": "object", "properties": properties, "required": ["mode"]}
+
+
 def _text(value: Any) -> str:
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
@@ -448,7 +469,10 @@ def build_keenable_search_tool(frozen: Mapping[str, Any], context: ToolContext) 
     async def run(arguments: dict[str, Any]) -> str:
         mode = _text(arguments.get("mode")) if arguments.get("mode") is not None else ""
         if mode not in ("search", "read"):
-            return f'Error: mode must be "search" or "read", got "{mode}"'
+            return (
+                f'Error: mode must be "search" or "read", got "{mode}". Call again with mode "search" and a query, '
+                'or mode "read" and a url from a search result'
+            )
         if mode == "search":
             query = _text(arguments.get("query")) if arguments.get("query") is not None else ""
             if not query:
@@ -522,7 +546,7 @@ def build_keenable_search_tool(frozen: Mapping[str, Any], context: ToolContext) 
     return Tool(
         str(frozen.get("tool_name") or "tool"),
         str(config.get("description") or ""),
-        _schema(declared),
+        _keenable_schema(declared),
         run,
         writes=writes_of(NodeKind.KEENABLE_SEARCH, config),
     )
