@@ -61,7 +61,7 @@ class SandboxRuntime:
                 "The sandbox runner at %s cannot be reached (%s)", self.socket, type(error).__name__
             )
             return refusal(
-                "The sandbox runner is not reachable: Execute Command needs it (see the security guide)",
+                "The sandbox runner is not reachable: Execute Command and the Code node need it (see the security guide)",
                 "unavailable",
             )
         try:
