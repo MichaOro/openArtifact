@@ -115,6 +115,7 @@ settings:
   label: Secret of the model key
   type: text
   max_length: 64
+  check: secret_name
   help: The NAME of the stored secret that holds the model key, never the key. Empty only for a free OpenCode model.
   stored_in: config
   group: Runtime
@@ -165,6 +166,7 @@ settings:
   label: Secret of the git token
   type: text
   max_length: 64
+  check: secret_name
   help: The NAME of the stored secret that holds the git token of the repository.
   stored_in: config
   group: Runtime
