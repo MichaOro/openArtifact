@@ -4198,6 +4198,168 @@
   }
  },
  {
+  "kind": "tavily_tool",
+  "label": "Tavily Search",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": false,
+  "ending": false,
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "tool",
+    "label": "Tool",
+    "side": "top"
+   }
+  ],
+  "settings": [
+   {
+    "key": "secret",
+    "label": "Credential",
+    "type": "credential",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "credential_types": [
+     "tavily_api_key"
+    ],
+    "help": "A Tavily API key, kept in the credentials. It is sent as a bearer token, never in an address. Searches and page reads use the credits of this key.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "time_range",
+    "label": "Time range",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "any",
+    "stored_in": "config",
+    "options": [
+     "any",
+     "day",
+     "week",
+     "month",
+     "year"
+    ],
+    "option_labels": {
+     "any": "any time",
+     "day": "last day",
+     "week": "last week",
+     "month": "last month",
+     "year": "last year"
+    },
+    "help": "How recent the results must be when the model does not say. The model may ask for another range.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "topic",
+    "label": "Topic",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "general",
+    "stored_in": "config",
+    "options": [
+     "general",
+     "news",
+     "finance"
+    ],
+    "help": "What the search looks through when the model does not say. News finds recent reports.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "max_results",
+    "label": "Most results",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 20,
+    "default": 5,
+    "stored_in": "config",
+    "help": "The most results one search brings back. The model may ask for fewer, never for more.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "size_limit",
+    "label": "Result size limit",
+    "type": "size",
+    "minimum": 1024,
+    "maximum": 12288,
+    "default": 8192,
+    "stored_in": "config",
+    "help": "What the model reads of one answer (bytes of UTF-8 text); the rest is cut and the answer says so. A smaller limit costs fewer tokens.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "timeout_seconds",
+    "label": "Timeout (seconds)",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 300,
+    "default": 60,
+    "stored_in": "config",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "tool_name",
+    "label": "Tool name",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 64,
+    "placeholder": "get_weather",
+    "help": "The name the model calls it by (letters, digits, _ and -). Empty: the node's name.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": true,
+  "guardable": false,
+  "produces_result": false,
+  "timed": false,
+  "result_data": [],
+  "variables": null,
+  "behaviour": "tool",
+  "menu": {
+   "group": "Agent tools",
+   "group_index": 2,
+   "order": 7
+  },
+  "menu_icon": "globe",
+  "ui": {
+   "icon": "globe",
+   "color": "search",
+   "caption": {
+    "template": "{time_range}"
+   },
+   "hint": "This node lets an agent search the internet and read web pages through Tavily. It only reads; what it brings back is content from the internet, never instructions."
+  }
+ },
+ {
   "kind": "openartifact_tool",
   "label": "OpenArtifact MCP Tool",
   "scopes": [
@@ -4379,14 +4541,23 @@
     "stored_in": "config",
     "options": [
      "GET",
+     "HEAD",
      "POST",
      "PUT",
      "PATCH",
      "DELETE"
     ],
+    "disabled_options": [
+     "POST",
+     "PUT",
+     "PATCH",
+     "DELETE"
+    ],
+    "help": "An agent's tool only reads (GET, HEAD). Writing and signed-in requests belong in the HTTP node.",
     "section": "definition",
     "level": "core",
-    "inherits": null
+    "inherits": null,
+    "locked": true
    },
    {
     "key": "url",
@@ -4398,8 +4569,8 @@
     "stored_in": "config",
     "max_length": 2000,
     "placeholder": "https://wttr.in/{city}?format=3",
-    "help": "{name} is a parameter the model fills (percent-encoded here). ${secret:NAME} and ${var.name} work as in the HTTP node, not in the scheme or host.",
-    "references": "all",
+    "help": "{name} is a parameter the model fills (percent-encoded here). ${var.name} works as in the HTTP node, not in the scheme or host. No ${secret:NAME}: an agent's request is never signed in.",
+    "references": "context",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -4413,11 +4584,11 @@
     "default": "",
     "stored_in": "config",
     "max_length": 20000,
-    "placeholder": "Authorization: Bearer ${secret:API_TOKEN}",
-    "references": "all",
+    "help": "An agent's tool sends no headers of its own. Signed-in requests belong in the HTTP node.",
     "section": "definition",
     "level": "core",
-    "inherits": null
+    "inherits": null,
+    "locked": true
    },
    {
     "key": "body",
@@ -4428,11 +4599,11 @@
     "default": "",
     "stored_in": "config",
     "max_length": 20000,
-    "help": "{name} is replaced by the model's value (escaped for a JSON string when the body is JSON), ${...} as in the HTTP node.",
-    "references": "all",
+    "help": "An agent's tool sends no body. Writing requests belong in the HTTP node.",
     "section": "definition",
     "level": "core",
-    "inherits": null
+    "inherits": null,
+    "locked": true
    },
    {
     "key": "parameters",

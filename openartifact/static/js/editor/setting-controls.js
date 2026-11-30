@@ -11,6 +11,7 @@ import { CredentialDialog } from "../components/credential-dialog.js";
 import { DurationInput } from "../components/duration-input.js";
 import { describeDuration } from "../components/duration-model.js";
 import { attachCopy } from "../components/copy-button.js";
+import { attachTip } from "../components/info-tip.js";
 import { describeSize } from "../components/size-model.js";
 import { SizeInput } from "../components/size-input.js";
 import { SchemaFields } from "../components/schema-fields.js";
@@ -89,6 +90,34 @@ class SettingControl {
     this.suggest = suggest && setting.references && this.constructor.suggests ? suggest : null;
     if (this.suggest) suggestReferences(this.input, this.suggest, { allowSecrets: setting.references === "all", scope: setting.references === "prompt" ? "prompt" : "all" });
     this.element = this.build();
+    if (setting.locked) this.lock();
+  }
+
+  /**
+   * A setting the kind shows but does not offer (ADR-117: the write fields of an agent's HTTP tool). The control stays in the
+   * document and reachable by keyboard and screen reader: a tooltip on hover and focus says where the thing belongs (`attachTip`, the
+   * tooltip of every action), and `aria-disabled` (not `disabled`, which cannot show a tooltip) says it is not usable. A value the kind
+   * refuses that is stored all the same (a tool made before) stays editable so it can be cleared, and the field says why it is refused.
+   */
+  lock() {
+    const input = this.input;
+    const inUse = this.inUse();
+    if (!inUse) this.lockInput();
+    const described = input.getAttribute("aria-describedby");
+    const { id } = attachTip(input, t("editor.setting_controls.locked_tip"));
+    input.setAttribute("aria-describedby", [id, described].filter(Boolean).join(" "));
+    if (inUse) this.fail(t("editor.setting_controls.locked_in_use"));
+  }
+
+  /** Whether a value the kind refuses is stored (the field is then editable, to clear it). */
+  inUse() {
+    return String(this.read() ?? "").trim() !== "";
+  }
+
+  /** Make the input read only and aria-disabled, still focusable. */
+  lockInput() {
+    this.input.readOnly = true;
+    this.input.setAttribute("aria-disabled", "true");
   }
 
   /** The editable element (an input, a textarea, a select ...). */
@@ -562,7 +591,8 @@ class SelectControl extends SettingControl {
     const off = this.setting.disabled_options ?? [];
     for (const [id, text] of choices) {
       const unbuilt = off.includes(id);
-      const option = new Option(unbuilt ? t("editor.setting_controls.wip", { name: text }) : text, id); // "<name> | WIP": work in progress
+      const greyed = this.setting.locked ? t("editor.setting_controls.locked_option", { name: text }) : t("editor.setting_controls.wip", { name: text }); // "<name> | HTTP node" or "<name> | WIP"
+      const option = new Option(unbuilt ? greyed : text, id);
       option.disabled = unbuilt; // a reminder of what is not built yet: shown, not selectable
       select.append(option);
     }
@@ -575,6 +605,14 @@ class SelectControl extends SettingControl {
     if (raw === "" && this.setting.emptyLabel) throw new Error(t("editor.setting_controls.choose_one"));
     return raw;
   }
+
+  /** A locked choice is not usable where an option is greyed: the value stored is one of them (a tool made before). */
+  inUse() {
+    return (this.setting.disabled_options ?? []).includes(this.read());
+  }
+
+  /** The select stays usable for the options that are allowed; the greyed ones carry the lock. */
+  lockInput() {}
 }
 
 /** The one window that edits credentials, made when first needed (its markup is on the editor page). */

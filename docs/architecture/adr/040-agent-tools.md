@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-037](037-agent-harness.md), [ADR-012](012-workflow-definition-editor.md)  
-**Amended by:** [ADR-041](041-github-and-postgres-nodes.md) (the Postgres Tool)  
+**Amended by:** [ADR-041](041-github-and-postgres-nodes.md) (the Postgres Tool), [ADR-117](117-web-research-tools-and-a-read-only-http-tool.md) (the HTTP Request Tool reads only; the Tavily Search tool node)  
 **Implemented in:** migration `0035_tool_nodes`; `graph/node_types.py` (tool kinds, ports with a side), `agents/tool_config.py`, `agents/freeze.py`, `agents/mcp_client.py`, `agents/tools.py`, `agents/local_tools.py`, `agents/runtime.py` (the loop), `agents/client.py` (`tools`, `tool_calls`); the editor (`static/js/editor/`)
 
 ## 1. Title
@@ -174,3 +174,12 @@ A new setting of the agent and of its node, `on_limit` (`wrap_up`, the default, 
 behaviour of this ADR (the final request without tools, the step passes with a note). With `fail` the step fails at the limit with the keyword `iterations_limit`,
 `budget_time`, `budget_tokens` or `stalled` and **no final request is made**, so no further tokens are spent. A request that fails after tools have run is not a limit and keeps
 its behaviour; its failure has the keyword of the request (`unavailable`, `timeout`, `permission_denied` ...).
+
+## Addendum 5: the HTTP Request Tool reads only, and a web search tool node (2026-11-30, ADR-117)
+
+- The HTTP Request Tool of an agent uses `GET` and `HEAD` only and carries **no body, no header and no secret**; writing and signed-in requests belong in the HTTP node. The server refuses
+  a write when it is saved (422, naming the setting), when the tool is built for a run (the node fails before its first request) and in the check of the pipeline; the editor shows the
+  write fields locked with a tooltip. A tool stored before is not changed or deleted, it is refused at the run. What happens to such tools is **open**.
+- The **Tavily Search** tool node (`tavily_tool`) gives an agent a web search and a page reader through Tavily's MCP server. Built like the GitHub MCP node; the key goes as a bearer token (never in an address);
+  only search and extract; the arguments the model may pass are bounded by the node; the answers are cut and marked as content from the internet, not instructions.
+- Open: the migration of old HTTP tools; an `advanced` search depth; crawl and map.

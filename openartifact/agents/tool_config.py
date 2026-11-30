@@ -7,6 +7,8 @@ model (``agents/tools.py``).
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
+from typing import Any
 from urllib.parse import urlsplit
 
 #: What a model accepts as a function name (OpenAI: letters, digits, ``_`` and ``-``, at most 64).
@@ -79,3 +81,28 @@ def check_endpoint(url: str) -> None:
         raise ToolConfigError("The address must be an http or https URL with a host")
     if parts.username is not None or parts.password is not None:
         raise ToolConfigError("The address must not contain a user name or password")
+
+
+#: The methods an agent's HTTP Request Tool may use: it only reads (ADR-117). Writing and signed-in requests belong to the HTTP node,
+#: where the pipeline author decides.
+HTTP_TOOL_METHODS = ("GET", "HEAD")
+HTTP_TOOL_REFUSAL = "This HTTP tool writes or signs in: an agent may not do that. Use the HTTP node, or change the tool"
+_SECRET_REFERENCE = re.compile(r"\$\{\s*secret\s*:", re.IGNORECASE)
+
+
+def http_tool_problem(config: Mapping[str, Any]) -> str | None:
+    """Why a stored HTTP Request Tool may not be used by an agent (``None``: it may): a method that writes, a body, headers or a secret.
+    One text for the run, the node editor and the check of a pipeline; it names the setting that gives the tool away."""
+    found: list[str] = []
+    method = str(config.get("method") or "GET").upper()
+    if method not in HTTP_TOOL_METHODS:
+        found.append(f"Method {method}")
+    if str(config.get("body") or "").strip():
+        found.append("Body")
+    if str(config.get("headers") or "").strip():
+        found.append("Headers")
+    if any(
+        _SECRET_REFERENCE.search(str(config.get(key) or "")) for key in ("url", "headers", "body")
+    ):
+        found.append("a secret reference")
+    return f"{HTTP_TOOL_REFUSAL} ({', '.join(found)})" if found else None

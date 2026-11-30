@@ -459,10 +459,11 @@ def test_the_marker_is_put_on_after_the_rest_and_a_forged_header_does_not_surviv
 async def test_the_http_tool_marks_its_request_and_the_model_cannot_take_the_marker_away(
     server: int,
 ) -> None:
+    # the tool has no header of its own to forge it with (ADR-117); a parameter of the model goes into the URL only
     config = {
-        "method": "POST",
-        "url": f"http://127.0.0.1:{server}/echo",
-        "headers": "X-OpenArtifact-Origin: {origin}",  # a parameter of the model goes into a header
+        "method": "GET",
+        "url": f"http://127.0.0.1:{server}/echo?origin={{origin}}",
+        "headers": "",
         "body": "",
         "parameters": "origin: Where from",
         "timeout_seconds": 5,

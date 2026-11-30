@@ -4,6 +4,8 @@ advanced settings folded, and nothing drawn for what a kind does not have."""
 from __future__ import annotations
 
 import re
+import sqlite3
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -364,3 +366,115 @@ def test_the_openartifact_mcp_tool_has_no_credential_and_no_address_and_keeps_it
         },
         {"tools_mode": "selected", "tool_names": "list_artifacts\nmove_artifacts"},
     )
+
+
+LOCKED_TIP = (
+    "Writing and signed-in requests belong in the HTTP node: there the pipeline author decides. "
+    "An agent does not get them."
+)
+
+
+def test_an_agents_http_tool_shows_its_write_fields_locked_with_a_tooltip_for_keyboard_and_pointer(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    definition = _open(page, base_url, api, "http_tool")
+    dialog = page.locator("#node-modal")
+    # the write methods are there, greyed, and cannot be chosen; GET and HEAD can
+    method = dialog.get_by_label("Method", exact=True)
+    options = {o.get_attribute("value"): o for o in method.locator("option").all()}
+    assert list(options) == ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
+    assert [v for v, o in options.items() if o.is_disabled()] == ["POST", "PUT", "PATCH", "DELETE"]
+    assert options["POST"].inner_text() == "POST | HTTP node"
+    method.select_option("HEAD")
+    eventually(lambda: _config(api, definition, "http_tool")["method"], "HEAD")
+    # headers and body: read only and aria-disabled, but in the tab order, and the tooltip comes with the focus
+    for label in ("Headers", "Body"):
+        field = dialog.get_by_label(label, exact=True)
+        expect(field).to_have_attribute("aria-disabled", "true")
+        expect(field).to_have_attribute("readonly", "")
+        expect(field).not_to_have_attribute(
+            "disabled", re.compile(".*")
+        )  # aria-disabled, not disabled: it keeps focus and its tooltip
+        field.focus()
+        expect(field).to_be_focused()
+        tip = page.locator(
+            f"#{(field.get_attribute('aria-describedby') or '').split()[0]}"
+        )  # the first description is the lock tip
+        expect(tip).to_be_visible()
+        expect(tip).to_have_text(LOCKED_TIP)
+        assert tip.get_attribute("role") == "tooltip"
+        field.press("x")  # nothing can be typed into it
+        expect(field).to_have_value("")
+        field.blur()
+        expect(tip).to_be_hidden()
+    assert _config(api, definition, "http_tool").get("headers") in (None, "")
+    # the URL stays an ordinary field
+    expect(dialog.get_by_label("URL", exact=True)).not_to_have_attribute("aria-disabled", "true")
+
+
+def test_a_http_tool_stored_with_a_write_says_so_in_the_editor_and_can_be_cleared(
+    page: Page, base_url: str, api: httpx.Client, database: Path
+) -> None:
+    definition = api.post("/api/actions", json={"name": "Old tool"}).json()
+    made = api.post(
+        f"{graph_url(definition)}/nodes",
+        json={"kind": "http_tool", "name": "Poster", "config": {"url": "https://example.org/x"}},
+    ).json()
+    with sqlite3.connect(database) as conn:
+        conn.execute(
+            "UPDATE graph_nodes SET config = json_set(config, '$.method', 'POST', '$.body', 'a=b') WHERE id = ?",
+            (made["id"],),
+        )
+    page.goto(f"{base_url}/actions/{definition['slug']}")
+    page.locator(".ge-node--http_tool").dblclick(position={"x": 30, "y": 5})
+    dialog = page.locator("#node-modal")
+    said = (
+        "This HTTP tool writes or signs in: an agent may not do that. "
+        "Use the HTTP node, or change the tool"
+    )
+    errors = dialog.locator(".ge-setting .field__error:visible")
+    expect(errors).to_have_text([said, said])  # the method and the body
+    body = dialog.get_by_label("Body", exact=True)
+    expect(body).not_to_have_attribute("readonly", "")  # a stored value can be cleared
+    body.fill("")
+    body.press("Tab")
+    dialog.get_by_label("Method", exact=True).select_option("GET")
+    eventually(
+        lambda: (
+            _config(api, definition, "http_tool").get("method"),
+            _config(api, definition, "http_tool").get("body") in (None, ""),
+        ),
+        ("GET", True),
+    )
+    expect(errors).to_have_count(0)
+
+
+def test_the_tavily_search_node_has_a_credential_and_a_time_range_and_the_bounds_on_request(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    definition = _open(page, base_url, api, "tavily_tool")
+    dialog = page.locator("#node-modal")
+    labels = dialog.locator('.ge-settings__column[data-section="definition"] .field__label')
+    assert [x.strip() for x in labels.all_inner_texts()] == ["Credential", "Time range"]
+    for label in ("URL", "Tools to include", "Allow writes", "Method"):
+        expect(dialog.get_by_label(label, exact=True)).to_have_count(
+            0
+        )  # a fixed address, fixed tools, no writes
+    range_ = dialog.get_by_label("Time range", exact=True)
+    expect(range_).to_have_value("any")
+    expect(range_.locator("option")).to_have_text(
+        ["any time", "last day", "last week", "last month", "last year"]
+    )
+    range_.select_option("week")
+    eventually(lambda: _config(api, definition, "tavily_tool")["time_range"], "week")
+    add_setting(page, "Most results")
+    most = dialog.get_by_label("Most results", exact=True)
+    expect(most).to_have_attribute("placeholder", "5")  # the default, shown until a number is typed
+    expect(most).to_have_value("")
+    most.fill("3")
+    most.press("Tab")
+    eventually(lambda: _config(api, definition, "tavily_tool")["max_results"], 3)
+    add_setting(page, "Topic")
+    expect(dialog.get_by_label("Topic", exact=True)).to_have_value("general")
+    add_setting(page, "Result size limit")
+    expect(dialog.get_by_label("Result size limit", exact=True)).to_be_visible()

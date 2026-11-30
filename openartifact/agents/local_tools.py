@@ -22,10 +22,10 @@ from urllib.parse import quote
 import httpx
 
 from openartifact.agents.handover import HANDOVER_KIND
-from openartifact.agents.tool_config import parse_parameters
+from openartifact.agents.tool_config import http_tool_problem, parse_parameters
 from openartifact.agents.tools import LOCAL_TOOLS, Tool, ToolContext
 from openartifact.comments.origin import mark_tool_origin
-from openartifact.credentials.refs import SecretReferenceError, names_in, parse_name_lines
+from openartifact.credentials.refs import parse_name_lines
 from openartifact.engine.code_runner import execute
 from openartifact.engine.context import ContextError, RunView
 from openartifact.engine.http_runner import (
@@ -33,7 +33,6 @@ from openartifact.engine.http_runner import (
     ConnectFailedError,
     dot_segments_added,
     guarded_exchange,
-    parse_headers,
 )
 from openartifact.engine.postgres_runner import PostgresError, bind_values, run_query
 from openartifact.engine.sqlite_runner import APP_SOURCE, SqliteError, blocked_names
@@ -51,9 +50,7 @@ _PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]{0,31})\}")
 
 
 def secret_names(kind: str, config: Mapping[str, Any]) -> list[str]:
-    """The secrets a local tool uses: ``${secret:NAME}`` in the request, the Code Tool's list."""
-    if kind == NodeKind.HTTP_TOOL:
-        return list(names_in(*(str(config.get(k) or "") for k in ("url", "headers", "body"))))
+    """The secrets a local tool uses: the Code Tool's and the Postgres Tool's. The HTTP Request Tool uses none (ADR-117)."""
     if kind == NodeKind.CODE_TOOL:
         return list(parse_name_lines(str(config.get("secrets") or "")))
     if kind == NodeKind.POSTGRES_TOOL:
@@ -85,22 +82,6 @@ def _fill(template: str, values: Mapping[str, str], *, encode: bool = False) -> 
     return _PLACEHOLDER.sub(replace, template)
 
 
-def _is_json(body: str, headers: Mapping[str, str], declared: Mapping[str, str]) -> bool:
-    """Whether the body is JSON: its Content-Type says so, or it is valid JSON with sample values."""
-    if any(n.lower() == "content-type" and "json" in v.lower() for n, v in headers.items()):
-        return True
-    try:
-        json.loads(_fill(body, dict.fromkeys(declared, "x")))
-    except ValueError:
-        return False
-    return bool(body.strip())
-
-
-def _json_escaped(value: str) -> str:
-    """A value for the inside of a JSON string: quotes, backslashes and line breaks escaped."""
-    return json.dumps(value, ensure_ascii=False)[1:-1]
-
-
 def _check_placement(url: str) -> None:
     scheme, separator, rest = url.partition("://")
     authority = re.split(r"[/?#]", rest, maxsplit=1)[0] if separator else url
@@ -111,13 +92,15 @@ def _check_placement(url: str) -> None:
 def build_http_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
     """The HTTP Request Tool of a frozen tool node; :class:`ValueError` when it cannot be used."""
     config = frozen.get("config") or {}
+    if problem := http_tool_problem(
+        config
+    ):  # an agent only reads (ADR-117): refused, never ignored
+        raise ValueError(problem)
     declared = parse_parameters(str(config.get("parameters") or ""))
     url_template = str(config.get("url") or "").strip()
     if not url_template:
         raise ValueError("The URL is empty")
     _check_placement(url_template)
-    header_templates = parse_headers(str(config.get("headers") or ""))
-    body_template = str(config.get("body") or "")
     method = str(config.get("method") or "GET")
     timeout = float(config.get("timeout_seconds") or 30)
     accepted = str(config.get("success_status") or "200-299")
@@ -125,48 +108,33 @@ def build_http_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
     allow_private = bool(config.get("allow_private")) and context.allow_private_networks
     limit = int(getattr(context.limits, "http_response_limit_bytes", 1024 * 1024))
     view: RunView = context.view or RunView()
-    secrets = dict(context.secrets)
 
     async def run(arguments: dict[str, Any]) -> str:
-        used = " ".join([url_template, body_template, *header_templates.values()])
-        wanted = set(_PLACEHOLDER.findall(used))
+        wanted = set(_PLACEHOLDER.findall(url_template))
         for name in declared:
             if name in wanted and arguments.get(name) is None:
                 return f"Error: the parameter {name} is missing"
         values = {n: _text(arguments[n]) for n in declared if arguments.get(n) is not None}
         try:
+            # no secret is ever rendered into the request of an agent's tool (ADR-117)
             url = _fill(
-                view.render(url_template, secrets=secrets, percent_encode=True), values, encode=True
+                view.render(url_template, secrets={}, percent_encode=True), values, encode=True
             )
             if dot_segments_added(
                 url_template, url
             ):  # N-05: a value of the model may not climb out of the author's path
                 return "Error: a parameter in the path of the URL may not be '.' or '..'"
-            headers = {
-                name: _fill(view.render(value, secrets=secrets), values)
-                for name, value in header_templates.items()
-            }
-            body = view.render(body_template, secrets=secrets)
-            if _is_json(body, headers, declared):
-                # a value goes inside a JSON string: it cannot end the string and add fields
-                body = _fill(body, {n: _json_escaped(v) for n, v in values.items()})
-            else:
-                body = _fill(body, values)
-        except (ContextError, SecretReferenceError) as error:
+        except ContextError as error:
             return f"Error: {error}"
-        for name, value in headers.items():
-            if any((ord(c) < 32 and c != "\t") or ord(c) == 127 for c in value):
-                return f"Error: The header '{name}' has a control character"
-        headers = mark_tool_origin(
-            headers
-        )  # the server refuses to let a tool answer a question (ADR-110)
+        # only the marker of an agent's tool: the server refuses to let a tool answer a question (ADR-110)
+        headers = mark_tool_origin({})
         try:
             async with asyncio.timeout(timeout):
                 got = await guarded_exchange(
                     method,
                     url,
                     headers,
-                    body.encode("utf-8") if body else None,
+                    None,
                     timeout=timeout,
                     limit=limit,
                     allow_private=allow_private,

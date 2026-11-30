@@ -123,6 +123,7 @@ In a script, the same classes: `button.className = "button button--ghost"`. An i
 | Focus | keyboard focus (`:focus-visible`) | a 2 px ring in the accent colour, 2 px away (global, `base.css`) |
 | Busy | `aria-busy="true"` | the cursor shows progress; show a `.spinner` inside (see `forms.css`) |
 | Disabled | `disabled` (or `aria-disabled="true"` when it must stay focusable) | one look for every variant: a quiet fill, a visible outline, dimmer but readable text; no hover |
+| Locked setting (a field a kind shows but does not offer) | the manifest's `locked: true` on the setting (ADR-117); `SettingControl.lock()` in `setting-controls.js` | `aria-disabled="true"` and `readonly` on a text, the greyed options *name \| HTTP node* on a select; still focusable, with the tooltip of `attachTip` on hover and focus; the shared disabled look (`.field__control[aria-disabled="true"]`, `forms.css`); a refused value that is stored stays editable (to clear it) with the reason under the field |
 
 ### Contrast rules (checked by a test, light and dark, every state)
 

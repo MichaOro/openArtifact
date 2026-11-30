@@ -102,6 +102,15 @@ TYPES: dict[str, CredentialType] = {
             consumers=("github", "github_tool", "mcp_tool"),
         ),
         CredentialType(
+            "tavily_api_key",
+            "Tavily API key",
+            EXTERNAL,
+            "For the Tavily Search node of an agent. Sent as a bearer token to Tavily's MCP server, never in an address. Searches and page reads use the credits of the key.",
+            (_value("API key", "tvly-…"),),
+            testable=True,
+            consumers=("tavily_tool",),
+        ),
+        CredentialType(
             "openrouter_api_key",
             "OpenRouter API key",
             EXTERNAL,
@@ -142,7 +151,7 @@ TYPES: dict[str, CredentialType] = {
             EXTERNAL,
             "For the HTTP nodes and tools: Authorization: Bearer ${secret:NAME}.",
             (_value("Token"),),
-            consumers=("http", "http_tool", "mcp_tool"),
+            consumers=("http", "mcp_tool"),
         ),
         CredentialType(
             "mcp_auth",
@@ -161,7 +170,6 @@ TYPES: dict[str, CredentialType] = {
             consumers=(
                 "http",
                 "code",
-                "http_tool",
                 "code_tool",
                 "github",
                 "postgres",

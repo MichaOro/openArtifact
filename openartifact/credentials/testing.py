@@ -23,6 +23,7 @@ from openartifact.engine.postgres_runner import PostgresError, run_query
 TIMEOUT = 15.0
 LIMIT = 64 * 1024
 GITHUB_API_URL = "https://api.github.com"
+TAVILY_USAGE_URL = "https://api.tavily.com/usage"
 
 Tester = Callable[[str, dict[str, Any], bool], Awaitable[tuple[bool, str]]]
 
@@ -56,6 +57,29 @@ async def _github(value: str, settings: dict[str, Any], allow_private: bool) -> 
     if got.status in (401, 403):
         return False, f"GitHub refused the token (HTTP {got.status})"
     return False, f"GitHub answered HTTP {got.status}"
+
+
+async def _tavily(value: str, settings: dict[str, Any], allow_private: bool) -> tuple[bool, str]:
+    """Tavily's usage endpoint: a read that answers 401 for a key it does not know (docs.tavily.com, API reference, Usage)."""
+    try:
+        got = await guarded_exchange(
+            "GET",
+            TAVILY_USAGE_URL,
+            {"Authorization": f"Bearer {value}", "User-Agent": "OpenArtifact"},
+            None,
+            timeout=TIMEOUT,
+            limit=LIMIT,
+            allow_private=False,  # a public service
+        )
+    except (AddressRefusedError, ConnectFailedError, ValueError) as error:
+        return False, f"Tavily could not be reached: {error}"[:200]
+    except Exception as error:  # a network failure of any kind is a failed test, not a crash
+        return False, f"Tavily could not be reached ({type(error).__name__})"
+    if got.status == 200:
+        return True, "Tavily accepted the key"
+    if got.status in (401, 403):
+        return False, f"Tavily refused the key (HTTP {got.status})"
+    return False, f"Tavily answered HTTP {got.status}"
 
 
 async def _openrouter(
@@ -98,6 +122,7 @@ async def _postgres(value: str, settings: dict[str, Any], allow_private: bool) -
 
 TESTERS: dict[str, Tester] = {
     "github_pat": _github,
+    "tavily_api_key": _tavily,
     "openrouter_api_key": _openrouter,
     "openai_compatible_api_key": _openai_compatible,
     "postgres_connection": _postgres,

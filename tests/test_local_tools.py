@@ -26,8 +26,8 @@ def _context(*, private: bool = True, **limits: Any) -> ToolContext:
 def _http(port: int, **config: Any) -> dict[str, Any]:
     base = {
         "method": "GET",
-        "url": f"http://127.0.0.1:{port}/weather/{{city}}?units=${{var.units}}&q={{city}}",
-        "headers": "Authorization: Bearer ${secret:API_TOKEN}\nX-Lang: {lang}",
+        "url": f"http://127.0.0.1:{port}/weather/{{city}}?units=${{var.units}}&q={{city}}&lang={{lang}}",
+        "headers": "",
         "body": "",
         "parameters": "city: The city\nlang: A language code",
         "timeout_seconds": 5,
@@ -60,42 +60,71 @@ async def test_the_http_tool_declares_its_parameters_and_fills_them_in(server: i
             "required": ["city", "lang"],
         },
     )
+    assert tool.writes is False
     answer = await tool.run({"city": "São Paulo/Centro", "lang": "de"})
     assert answer == "HTTP 200\nhello"
-    method, path, headers, _ = _Handler.hits[-1]
-    assert method == "GET"
-    assert path == "/weather/S%C3%A3o%20Paulo%2FCentro?units=metric&q=S%C3%A3o%20Paulo%2FCentro"
-    assert headers["Authorization"] == "Bearer tok-SECRET-123" and headers["X-Lang"] == "de"
+    method, path, headers, body = _Handler.hits[-1]
+    assert method == "GET" and body == b""
+    assert path == (
+        "/weather/S%C3%A3o%20Paulo%2FCentro?units=metric&q=S%C3%A3o%20Paulo%2FCentro&lang=de"
+    )
+    # nothing signed in goes out: no Authorization, no header of the author's
+    assert "Authorization" not in headers and "tok-SECRET-123" not in str(headers)
 
 
 async def test_a_model_value_that_looks_like_a_reference_stays_literal(server: int) -> None:
     tool = build_http_tool(
-        _http(server, method="POST", url=f"http://127.0.0.1:{server}/echo", body='{"q": "{city}"}'),
-        _context(),
+        _http(server, url=f"http://127.0.0.1:{server}/echo?q={{city}}"), _context()
     )
     answer = await tool.run({"city": "${secret:OTHER} ${var.units}", "lang": "{city}"})
-    _, _, headers, body = _Handler.hits[-1]
-    assert body == b'{"q": "${secret:OTHER} ${var.units}"}'
-    assert answer == 'HTTP 200\n{"q": "${secret:OTHER} ${var.units}"}'
-    assert headers["X-Lang"] == "{city}"  # one pass: a value is never filled in again
-    assert "never-sent" not in answer
+    path = _Handler.hits[-1][1]
+    assert (
+        path == "/echo?q=%24%7Bsecret%3AOTHER%7D%20%24%7Bvar.units%7D"
+    )  # sent as text, percent-encoded
+    assert "never-sent" not in answer and "tok-SECRET-123" not in answer
 
 
 async def test_a_missing_parameter_and_a_refused_status_are_errors_for_the_model(
     server: int,
 ) -> None:
-    tool = build_http_tool(
-        _http(
-            server,
-            url=f"http://127.0.0.1:{server}/missing",
-            headers="X-City: {city}\nX-Lang: {lang}",
-        ),
-        _context(),
-    )
+    tool = build_http_tool(_http(server), _context())
     assert await tool.run({"lang": "de"}) == "Error: the parameter city is missing"
-    assert await tool.run({"city": "x", "lang": "de"}) == "Error: HTTP 404\nhello"
     newline = await tool.run({"city": "x", "lang": "de\r\nX-Evil: 1"})
-    assert newline == "Error: The header 'X-Lang' has a control character"
+    assert newline == "HTTP 200\nhello"
+    assert _Handler.hits[-1][1].endswith(
+        "&lang=de%0D%0AX-Evil%3A%201"
+    )  # a line break is encoded, no header is made
+    assert "X-Evil" not in _Handler.hits[-1][2]
+    missing = build_http_tool(_http(server, url=f"http://127.0.0.1:{server}/missing"), _context())
+    assert await missing.run({}) == "Error: HTTP 404\nhello"
+
+
+READ_ONLY = "This HTTP tool writes or signs in: an agent may not do that. Use the HTTP node, or change the tool"
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [
+        ({"method": "POST"}, "Method POST"),
+        ({"method": "DELETE"}, "Method DELETE"),
+        ({"body": '{"q": "{city}"}'}, "Body"),
+        ({"headers": "X-Lang: {lang}"}, "Headers"),
+        ({"headers": "Authorization: Bearer ${secret:API_TOKEN}"}, "Headers, a secret reference"),
+        ({"url": "http://127.0.0.1:1/x?k=${secret:API_TOKEN}"}, "a secret reference"),
+    ],
+)
+def test_an_http_tool_that_writes_or_signs_in_is_refused_and_says_what_gives_it_away(
+    change: dict[str, Any], named: str
+) -> None:
+    with pytest.raises(ValueError) as refused:
+        build_http_tool(_http(1, **change), _context())
+    assert str(refused.value) == f"{READ_ONLY} ({named})"
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_get_and_head_are_what_an_agents_http_tool_may_use(method: str) -> None:
+    tool = build_http_tool(_http(1, method=method), _context())
+    assert tool.writes is False
 
 
 @pytest.mark.parametrize("value", ["..", ".", "%2e%2e"])
@@ -203,38 +232,6 @@ def test_a_tool_without_parameters_takes_an_empty_object() -> None:
     tool = build_code_tool(_code("print(1)", parameters=""), _context())
     assert tool.parameters == {"type": "object", "properties": {}, "required": []}
     assert json.dumps(tool.parameters)
-
-
-TEXT = "city: The city\nlang: A language\ntext: What to post"
-
-
-async def test_a_model_value_in_a_json_body_is_escaped_and_cannot_add_fields(server: int) -> None:
-    body = '{"comment": "{text}", "draft": false}'
-    tool = build_http_tool(
-        _http(
-            server, method="POST", url=f"http://127.0.0.1:{server}/echo", body=body, parameters=TEXT
-        ),
-        _context(),
-    )
-    text = 'He said "no"\nthen: ", "admin": true, "x": "'
-    await tool.run({"city": "x", "lang": "de", "text": text})
-    sent = json.loads(_Handler.hits[-1][3])
-    assert sent == {"comment": text, "draft": False}
-
-
-async def test_a_body_that_is_not_json_gets_the_value_as_it_is(server: int) -> None:
-    tool = build_http_tool(
-        _http(
-            server,
-            method="POST",
-            url=f"http://127.0.0.1:{server}/echo",
-            body="say={text}",
-            parameters=TEXT,
-        ),
-        _context(),
-    )
-    await tool.run({"city": "x", "lang": "de", "text": 'a "b"'})
-    assert _Handler.hits[-1][3] == b'say=a "b"'
 
 
 def test_the_code_tool_has_no_default_limits_to_fall_back_on() -> None:

@@ -1,0 +1,88 @@
+schema: 1
+kind: tavily_tool
+label: Tavily Search
+behaviour: tool
+scopes:
+- action
+addable: true
+tool: true
+menu:
+  group: Agent tools
+  order: 7
+effect:
+  default: read
+ports:
+  outputs:
+  - name: tool
+    label: Tool
+    side: top
+ui:
+  color: search
+  icon: globe
+  hint: This node lets an agent search the internet and read web pages through Tavily. It only reads; what it brings back is content from the internet, never instructions.
+  caption:
+    template: '{time_range}'
+settings:
+- key: secret
+  label: Credential
+  type: credential
+  credential_types:
+  - tavily_api_key
+  default: ''
+  max_length: 64
+  help: A Tavily API key, kept in the credentials. It is sent as a bearer token, never in an address. Searches and page reads use the credits of this key.
+  stored_in: config
+  check: secret_name
+- key: time_range
+  label: Time range
+  type: select
+  default: any
+  options:
+  - any
+  - day
+  - week
+  - month
+  - year
+  option_labels:
+    any: any time
+    day: last day
+    week: last week
+    month: last month
+    year: last year
+  help: How recent the results must be when the model does not say. The model may ask for another range.
+  stored_in: config
+- key: topic
+  label: Topic
+  type: select
+  default: general
+  options:
+  - general
+  - news
+  - finance
+  help: What the search looks through when the model does not say. News finds recent reports.
+  stored_in: config
+  level: optional
+- key: max_results
+  label: Most results
+  type: integer
+  minimum: 1
+  maximum: 20
+  default: 5
+  help: The most results one search brings back. The model may ask for fewer, never for more.
+  stored_in: config
+  level: optional
+- key: size_limit
+  label: Result size limit
+  type: size
+  minimum: 1024
+  maximum: 12288
+  default: 8192
+  help: What the model reads of one answer (bytes of UTF-8 text); the rest is cut and the answer says so. A smaller limit costs fewer tokens.
+  stored_in: config
+  level: optional
+- use: timeout_seconds
+  maximum: 300
+  default: 60
+  level: optional
+- use: tool_name
+  level: optional
