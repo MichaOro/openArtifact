@@ -6,7 +6,7 @@
 **Superseded by:** —  
 **Amends:** [ADR-040](040-agent-tools.md) (the HTTP Request Tool reads web pages the agent names; the menu has two groups), [ADR-041](041-github-and-postgres-nodes.md) (the GitHub MCP node is the model of the Tavily node), [ADR-079](079-openartifact-mcp-tool.md) (OpenArtifact MCP moves to the group Agent MCP); keeps the marker of [ADR-110](110-guard-handover-and-questions-are-not-answered-by-tools.md)  
 **Amended by:** —  
-**Implemented in:** migration `0085_tavily_search_node` (the Tavily kind only; none for the HTTP tool); `agents/local_tools.py` (`build_http_tool`), `agents/web_text.py`, `agents/tool_config.py` (`former_http_settings`, `http_tool_problem`), `agents/tools.py` (`Tool.limit_bytes`), `agents/search_tools.py`, `graph/nodes/http_tool.yaml`, `graph/nodes/_menu.yaml` (group *Agent MCP*), `graph/preflight.py` (`http_tool_former_settings`), `credentials/store.py`, `tests/test_http_request_tool.py`, `tests/test_tavily_tool.py`, `tests/web_search_support.py`  
+**Implemented in:** migration `0085_tavily_search_node` (the Tavily kind only; none for the HTTP tool); `agents/local_tools.py` (`build_http_tool`), `agents/web_text.py`, `agents/tool_config.py` (`former_http_settings`, `http_tool_problem`), `agents/search_tools.py`, `graph/nodes/http_tool.yaml`, `graph/nodes/_menu.yaml` (group *Agent MCP*), `graph/preflight.py` (`http_tool_former_settings`), `credentials/store.py`, `tests/test_http_request_tool.py`, `tests/test_tavily_tool.py`, `tests/web_search_support.py`  
 **Affected chapters:** guides [agents](../../guides/agents.md), [security](../../guides/security.md), [extending](../../guides/extending.md), [concepts](../../guides/concepts.md), [ui-catalog](../../guides/ui-catalog.md); arc42 [4.3](../arc42/04-solution-strategy.md), [5.3](../arc42/05-building-block-view/05.03-backend-components.md), [8.1](../arc42/08-cross-cutting-concepts/08.01-security.md), [8.5](../arc42/08-cross-cutting-concepts/08.05-execution-nodes-safety.md), [9](../arc42/09-architecture-decisions.md), [12](../arc42/12-glossary.md)
 
 > One ADR for the whole web access of agents. It merges two drafts of the same number (the web research work and card #229) into one decision of the owner.
@@ -31,8 +31,8 @@ sent. Third, the "Agent tools" group of the "+" menu had grown to ten entries of
 - **What the author sets** (the manifest `http_tool.yaml`): *Tool name* (as for every tool), *Description* (tells the model when the tool fits), *Success status* (default `200-299`, in the normal
   settings, not under Advanced; another status is an `Error:` for the model), and as optional settings *Max characters* and *Timeout* (1 to 120 s, default 30). Nothing else: no URL, no method, no header, no body, no parameters,
   no *Private network*.
-- **Max characters** is the only limit on the answer that the author sets: 500 to 100000, default 12000. The toolbox cuts every tool result at 16 KiB; this tool carries its own limit
-  (`Tool.limit_bytes`, four bytes for each character allowed plus the frame) so that the author's setting is what counts. The transport still reads at most the run's *HTTP response limit* in bytes.
+- **Max characters** is the only limit on the answer that the author sets: 500 to 16000, default 12000. The upper bound keeps the answer under the toolbox's general limit of 16 KiB, which cuts every tool
+  result alike; this tool has no limit of its own. The transport still reads at most the run's *HTTP response limit* in bytes.
 - **Private, loopback, link-local and metadata addresses are always refused.** The tool never asks the guard for private addresses (`allow_private=False`), so neither a setting nor
   `OPENARTIFACT_LLM_ALLOW_PRIVATE_NETWORKS` opens them for this tool. The rest of the guard of [ADR-021](021-execution-nodes-as-executors.md) / [ADR-023](023-safety-model-of-execution-nodes.md) applies: the host is
   resolved here and every address checked, the connection goes to the checked address, no redirect is followed, no proxy, only `http` and `https` without credentials in the address; a path with a `.` or `..` segment is refused.
@@ -111,7 +111,7 @@ schema it receives to that list at run time, so an argument the server lacks is 
 - An old HTTP tool with settings of the first kind stops working until its owner replaces it (listed as an error by the check, refused at the run). Nothing is deleted.
 - Redirects need a second call by the agent. The decoding of a page is the standard library's: a page in another character set than UTF-8 may show replacement characters; a page that builds its text with scripts shows little. There is no
   search in this tool, no crawler and no cache.
-- Up to 100000 characters of a page can reach the model in one answer if the author asks for them; the loop's own limits of tokens and context apply.
+- Up to 16000 characters of a page can reach the model in one answer if the author asks for them; the loop's own limits of tokens and context apply.
 - The Tavily node needs the network at run time (`mcp.tavily.com`); the usual private-network rules apply to its address like for GitHub.
 - A further search service adds a `SearchProvider` (REST or MCP), a manifest, a credential type, a migration for the kind.
 

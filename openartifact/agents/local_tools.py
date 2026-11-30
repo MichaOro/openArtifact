@@ -78,9 +78,9 @@ def _text(value: Any) -> str:
 #: Texts the HTTP Request Tool reads; any other type (an image, a PDF, an archive) is reported, not decoded.
 _READABLE_TYPES = ("text/", "application/json", "application/xml", "application/xhtml+xml")
 _HTML_TYPES = ("text/html", "application/xhtml+xml")
-#: What the answer may hold besides the page: its first line and the marker lines, in bytes (the toolbox cut is raised by it).
-_ANSWER_FRAME_BYTES = 2048
 WEB_ANSWER_CHARS = 12000
+#: The most characters the author may allow (the toolbox cuts every result at 16 KiB, ADR-117).
+WEB_ANSWER_MAX_CHARS = 16000
 HEADERS_SHOWN = ("content-type", "content-length", "last-modified", "location")
 
 
@@ -119,7 +119,9 @@ def build_http_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
     name = str(frozen.get("tool_name") or "tool")
     timeout = float(config.get("timeout_seconds") or 30)
     ranges = parse_status_spec(str(config.get("success_status") or "200-299"))
-    max_chars = min(100000, max(500, int(config.get("max_chars") or WEB_ANSWER_CHARS)))
+    max_chars = min(
+        WEB_ANSWER_MAX_CHARS, max(500, int(config.get("max_chars") or WEB_ANSWER_CHARS))
+    )
     limit = int(getattr(context.limits, "http_response_limit_bytes", 1024 * 1024))
 
     async def run(arguments: dict[str, Any]) -> str:
@@ -201,7 +203,6 @@ def build_http_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
         },
         run,
         writes=False,
-        limit_bytes=max_chars * 4 + _ANSWER_FRAME_BYTES,  # at most 4 bytes a character,
     )
 
 

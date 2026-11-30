@@ -217,7 +217,7 @@ server's tools with their own names, descriptions and parameters.
 
 | Tool | What the model gets | Settings |
 |------|---------------------|----------|
-| **HTTP Request** | one function that opens a web page the model names (`url`, and `method` `GET` or `HEAD`); it only reads. See [the HTTP Request tool](#the-http-request-tool-opens-pages-the-agent-names) | tool name, description (tells the model when the tool fits), success status (`200-299`), as optional settings *Max characters* (500 to 100000, 12000) and timeout (1 to 120 s, 30). No address, method, header, body, parameter, secret or *Private network* |
+| **HTTP Request** | one function that opens a web page the model names (`url`, and `method` `GET` or `HEAD`); it only reads. See [the HTTP Request tool](#the-http-request-tool-opens-pages-the-agent-names) | tool name, description (tells the model when the tool fits), success status (`200-299`), as optional settings *Max characters* (500 to 16000, 12000) and timeout (1 to 120 s, 30). No address, method, header, body, parameter, secret or *Private network* |
 | **Execute Command Tool** | one function with the parameters you declare | tool name and description, language (`sh`, `python`), code, secrets, parameters, timeout (1 to 600 s, 30) |
 | **Postgres Tool** | one function: your SQL statement, with the parameters you declare | tool name and description, secret with the connection URL, query, parameters, *Allow changes*, *Private network*, max rows (1 to 1000, 100), timeout (1 to 120 s, 30) |
 | **SQLite Tool** | one function: your read-only statement on the views of a data source | see [execution nodes](execution-nodes.md) |
@@ -247,7 +247,7 @@ server's tools with their own names, descriptions and parameters.
 
 **The HTTP Request tool opens pages the agent names.** Use it when the prompt says "have a look at this page": the agent gives the address, the tool reads the page and returns its text.
 
-- **What the author sets:** the tool name, the description (tells the model when the tool fits), the success status (default `200-299`; another status is an error for the model), the number of characters of the answer (*Max characters*, 500 to 100000,
+- **What the author sets:** the tool name, the description (tells the model when the tool fits), the success status (default `200-299`; another status is an error for the model), the number of characters of the answer (*Max characters*, 500 to 16000,
   default 12000: the only limit on the answer that you set) and the timeout. **What the author cannot set, and the model cannot send:** an address, a method other than `GET` or `HEAD`, a header, a body, a parameter placeholder, a
   `${secret:...}`, a sign-in. Writing and signed-in requests belong in the **HTTP node**, where the pipeline author decides what is sent.
 - **What it never does:** it never reaches a private, loopback, link-local or metadata address (there is no *Private network* switch, and the operator's `OPENARTIFACT_LLM_ALLOW_PRIVATE_NETWORKS` does not open it for this tool), it follows no redirect (the answer names

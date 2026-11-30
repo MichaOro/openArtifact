@@ -61,9 +61,6 @@ class Tool:
     #: of the node, so every call says whose it is.
     node_id: str = ""
     node_name: str = ""
-    #: The most bytes of an answer the model gets (UTF-8) when the tool's own setting is the limit that counts (the HTTP Request Tool's
-    #: *Max characters*, ADR-117); empty: :data:`TOOL_RESULT_LIMIT_BYTES`.
-    limit_bytes: int | None = None
     #: The name the model calls it by, set by the toolbox.
     called: str = field(default="", init=False)
 
@@ -227,7 +224,7 @@ class Toolbox:
 
         def record(result: str, error: bool) -> ToolCallRecord:
             duration = round((time.monotonic() - began) * 1000)
-            limit = (tool.limit_bytes if tool else None) or TOOL_RESULT_LIMIT_BYTES
+            limit = TOOL_RESULT_LIMIT_BYTES
             return ToolCallRecord(
                 call_id,
                 name,

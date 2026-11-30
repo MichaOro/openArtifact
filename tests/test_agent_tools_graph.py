@@ -249,7 +249,7 @@ def test_every_tool_has_a_name_and_a_description_for_the_model(client: TestClien
         "max_chars",
         "timeout_seconds",
     }  # no address, method, header, body, parameter, secret or private-network switch (ADR-117)
-    assert (http["max_chars"]["minimum"], http["max_chars"]["maximum"]) == (500, 100000)
+    assert (http["max_chars"]["minimum"], http["max_chars"]["maximum"]) == (500, 16000)
     assert http["max_chars"]["default"] == 12000 and http["max_chars"]["level"] == "optional"
     assert (
         http["success_status"]["default"] == "200-299" and http["success_status"]["level"] == "core"
@@ -275,8 +275,8 @@ def test_every_tool_has_a_name_and_a_description_for_the_model(client: TestClien
         ("http_tool", {"url": "https://example.org/x"}, "A http_tool has no setting 'url'"),
         ("http_tool", {"parameters": "city: x"}, "A http_tool has no setting 'parameters'"),
         ("http_tool", {"allow_private": True}, "A http_tool has no setting 'allow_private'"),
-        ("http_tool", {"max_chars": 499}, "must be 500 to 100000"),
-        ("http_tool", {"max_chars": 100001}, "must be 500 to 100000"),
+        ("http_tool", {"max_chars": 499}, "must be 500 to 16000"),
+        ("http_tool", {"max_chars": 16001}, "must be 500 to 16000"),
         ("http_tool", {"success_status": "teapot"}, "Use status codes or ranges"),
         ("tavily_tool", {"time_range": "decade"}, "must be one of"),
         ("tavily_tool", {"max_results": 21}, "must be 1 to 20"),

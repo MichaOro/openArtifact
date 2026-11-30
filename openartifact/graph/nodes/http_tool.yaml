@@ -52,7 +52,7 @@ settings:
   label: Max characters
   type: integer
   minimum: 500
-  maximum: 100000
+  maximum: 16000
   default: 12000
   level: optional
   help: The answer is cut after this many characters and says so.

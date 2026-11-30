@@ -170,28 +170,27 @@ async def test_the_answer_is_cut_at_the_characters_of_the_node_and_says_so(
 def test_the_default_limit_is_12000_characters_and_the_bounds_are_held() -> None:
     assert local_tools.WEB_ANSWER_CHARS == 12000
     setting = {s.key: s for s in node_type(NodeKind.HTTP_TOOL).config_settings}["max_chars"]
-    assert (setting.minimum, setting.maximum, setting.default) == (500, 100000, 12000)
-    with pytest.raises(SettingError, match="must be 500 to 100000"):
+    assert (setting.minimum, setting.maximum, setting.default) == (500, 16000, 12000)
+    with pytest.raises(SettingError, match="must be 500 to 16000"):
         setting.validate(499)
-    with pytest.raises(SettingError, match="must be 500 to 100000"):
-        setting.validate(100001)
-    assert setting.validate(100000) == 100000
+    with pytest.raises(SettingError, match="must be 500 to 16000"):
+        setting.validate(16001)
+    assert setting.validate(16000) == 16000
 
 
-async def test_the_limit_of_the_node_is_the_only_cut_even_above_the_toolbox_limit(
+async def test_the_highest_setting_still_fits_the_toolbox_limit_and_a_longer_page_is_cut_and_marked(
     web: int, loopback_allowed: list[bool]
 ) -> None:
-    """The toolbox cuts every tool at 16 KiB; this tool's own *Max characters* is the limit that counts (ADR-117)."""
-    async with open_toolbox([_frozen(max_chars=30000)], _context()) as box:
+    """The toolbox cuts every tool at 16 KiB, so *Max characters* stops at 16000: the answer is cut by the setting, not by the toolbox."""
+    async with open_toolbox([_frozen(max_chars=16000)], _context()) as box:
         record = await box.call("c1", "web", json.dumps({"url": f"http://127.0.0.1:{web}/huge"}))
-    assert record.result.count("z") == 30000
-    assert "(30000 characters, cut)" in record.result and "[cut: the result" not in record.result
+    assert record.result.count("z") == 16000
+    assert "(16000 characters, cut)" in record.result and "[cut: the result" not in record.result
     assert record.result.endswith(UNTRUSTED_END)
-    async with open_toolbox(
-        [_frozen()], _context()
-    ) as box:  # the default 12000 stays far under 16 KiB
+    async with open_toolbox([_frozen()], _context()) as box:
         record = await box.call("c2", "web", json.dumps({"url": f"http://127.0.0.1:{web}/huge"}))
     assert record.result.count("z") == 12000
+    assert "(12000 characters, cut)" in record.result
 
 
 async def test_a_body_over_the_byte_limit_is_cut_and_says_so(
