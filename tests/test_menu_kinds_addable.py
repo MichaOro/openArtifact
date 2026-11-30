@@ -54,3 +54,29 @@ def test_migration_0086_allows_keenable_search_and_the_downgrade_removes_it(
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT id FROM graph_nodes").fetchall() == [("t",)]
     command.upgrade(alembic_config(), "head")
+
+
+def test_migration_0087_allows_script_and_the_downgrade_removes_it(
+    at_revision: Callable[[str], Path],
+) -> None:
+    db = at_revision("0086")
+    insert = "INSERT INTO graph_nodes (id, graph_id, kind, name) VALUES (?, 'g', ?, ?)"
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO graphs (id, name, slug, kind) VALUES ('g', 'G', 'g', 'action')")
+        with pytest.raises(
+            sqlite3.IntegrityError, match=r"CHECK constraint failed: ck_graph_nodes_kind"
+        ):
+            conn.execute(insert, ("s", "script", "S"))
+    command.upgrade(alembic_config(), "0087")
+    with sqlite3.connect(db) as conn:
+        conn.execute(insert, ("s", "script", "S"))
+        conn.execute(insert, ("c", "code", "C"))
+        conn.execute(
+            "INSERT INTO graph_edges (id, graph_id, source_id, source_port, target_id, target_port) "
+            "VALUES ('e', 'g', 'c', 'pass', 's', 'in')"
+        )
+    command.downgrade(alembic_config(), "0086")
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT id FROM graph_nodes").fetchall() == [("c",)]
+        assert conn.execute("SELECT count(*) FROM graph_edges").fetchone() == (0,)
+    command.upgrade(alembic_config(), "head")

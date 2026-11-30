@@ -1,0 +1,77 @@
+schema: 1
+kind: script
+label: Code
+behaviour: flow
+produces_result: true
+config_texts: true
+timed: true
+result_data:
+- files
+guardable: true
+scopes:
+- action
+addable: true
+chain: true
+menu:
+  group: Core
+  order: 3
+effect:
+  default: none
+ports:
+  inputs:
+  - name: in
+    label: Input
+  outputs:
+  - name: pass
+    label: On Pass
+  - name: fail
+    label: On Fail
+    visible_when:
+      setting: on_failure
+      equals: error_output
+ui:
+  color: code
+  icon: code-block
+  caption:
+    template: 'Python · {code|first_line|default:no code yet}'
+settings:
+- key: code
+  label: Code
+  type: code
+  default: ''
+  max_length: 20000
+  help: 'Python, in a container of its own: no network, no commands, no data of the application, no secrets. "context" is the run; set
+    "result" to {"output": text, "data": {...}, "files": [{"path": ..., "content": ...}]}. Stored as it is (no secrets, no ${...}).'
+  stored_in: config
+- key: description
+  label: Description
+  type: lines
+  default: ''
+  max_length: 1000
+  placeholder: Writes the audit report of the run as a file.
+  help: What this code does, for the people who read the pipeline. It does not change how the code runs.
+  stored_in: config
+  level: optional
+- key: timeout_seconds
+  label: Timeout (seconds)
+  type: integer
+  minimum: 1
+  maximum: 600
+  default: 30
+  stored_in: config
+  group: Execution limits
+  section: behaviour
+  level: optional
+- key: output_limit_bytes
+  label: Output limit
+  type: size
+  minimum: 1024
+  maximum: 67108864
+  default: null
+  help: The most this node keeps of what the code prints; the rest is cut off. Never above the limit of the instance (64 KiB unless
+    changed). Files and data have limits of their own.
+  stored_in: config
+  section: behaviour
+  level: optional
+- use: on_failure
+- use: retry

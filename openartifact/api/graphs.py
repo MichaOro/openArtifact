@@ -27,6 +27,7 @@ from openartifact.engine.error_kinds import ERROR_KINDS
 from openartifact.engine.executors import CODE_DISABLED_REASON
 from openartifact.engine.neighbour_schemas import GraphNeighbours
 from openartifact.engine.neighbours import graph_neighbours
+from openartifact.engine.script_runner import SCRIPT_REQUIRES_RUNNER, SCRIPTS_DISABLED_REASON
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import contract as graph_contract
 from openartifact.graph import observe_state, preflight, publishing, versions
@@ -779,6 +780,13 @@ async def list_node_types(request: Request, session: SessionDep) -> list[dict[st
         for entry in described:
             if entry["kind"] in EXECUTE_COMMAND_KINDS:
                 entry["unavailable"] = CODE_DISABLED_REASON
+    settings = request.app.state.settings
+    for entry in described:  # a Code node (ADR-118) has a switch of its own and needs the runner
+        if entry["kind"] == "script":
+            if not settings.code_scripts_enabled:
+                entry["unavailable"] = SCRIPTS_DISABLED_REASON
+            elif settings.code_runtime != "sandbox":
+                entry["unavailable"] = SCRIPT_REQUIRES_RUNNER
     return localize(described, language_for(request))
 
 

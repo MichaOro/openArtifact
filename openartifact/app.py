@@ -137,6 +137,10 @@ def _create_app(settings: Settings) -> FastAPI:
                 )
         for warning in settings.security_warnings():
             logger.warning(warning)
+        if settings.code_scripts_enabled and settings.code_runtime == "unsandboxed":
+            logger.warning(
+                "OPENARTIFACT_CODE_RUNTIME is unsandboxed: Code nodes (Python without commands) do not run, they need the runner (ADR-118)"
+            )
         if settings.code_nodes_enabled and settings.code_runtime == "unsandboxed":
             logger.warning(
                 "OPENARTIFACT_CODE_RUNTIME is unsandboxed: Execute Command runs as a child of the application, with its "

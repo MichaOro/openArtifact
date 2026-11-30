@@ -25,7 +25,11 @@ WORKSPACE_NAME = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 #: The kinds of job (ADR-116): ``code`` runs in the application's image; ``agent`` in the agent image with the tools volume read-only
 #: and a workspace volume of its own; ``install`` in the agent image with the tools volume read-write, running the runner's own installer.
-JobKind = Literal["code", "agent", "install"]
+#: ``script`` (ADR-118) is the Code node's job: Python only, in the application's image, with no network, no workspace and no secrets at all.
+JobKind = Literal["code", "agent", "install", "script"]
+#: The most a script job may hand back as its result (the JSON text the script's ``result`` becomes): 50 files of 1 MiB would not fit
+#: otherwise. The application checks the content itself; this is only the bound of the channel.
+RESULT_MAX_BYTES = 16 * 1024 * 1024
 #: Names a workspace of an agent job's card or run (later a volume per card); a name, never a path.
 WORKSPACE_KEY = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 
@@ -79,6 +83,8 @@ class JobRequest(_Strict):
             raise ValueError(
                 "a host workspace is for code jobs only; an agent job has a volume of its own"
             )
+        if self.kind == "script" and self.language != "python":
+            raise ValueError("a script job is Python only")
         if self.workspace_key is not None and self.kind != "agent":
             raise ValueError("workspace_key is for agent jobs only")
         return self
@@ -110,6 +116,9 @@ class JobOutcome(_Strict):
     duration: float = Field(default=0.0, ge=0)
     #: Said in the step's reason (``unsandboxed``: the code ran without isolation).
     note: str | None = None
+    #: A script job only (ADR-118): what the script handed back as its result, a JSON text the entry wrote on a channel of its own. The
+    #: application parses and checks it; the runner only carries it.
+    result: str | None = Field(default=None, max_length=RESULT_MAX_BYTES)
 
 
 def refusal(

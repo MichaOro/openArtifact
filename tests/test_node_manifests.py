@@ -378,6 +378,7 @@ def test_a_menu_icon_must_be_a_plain_icon_name(tmp_path: Path) -> None:
 TOKENS_CSS = Path(__file__).parent.parent / "openartifact" / "static" / "css" / "tokens.css"
 RESULT_KINDS = {
     "code",
+    "script",
     "http",
     "github",
     "postgres",
@@ -442,6 +443,7 @@ def test_a_timed_kind_shows_its_duration_in_the_flow_panel() -> None:
     timed = {k.value for k, n in NODE_TYPES.items() if n.describe()["timed"]}
     assert timed == {
         "code",
+        "script",
         "http",
         "github",
         "postgres",

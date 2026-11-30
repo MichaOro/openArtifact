@@ -481,6 +481,13 @@ class LocalRuntime:
 
     async def run(self, job: Job) -> JobOutcome:
         limits = job.policy.limits
+        if (
+            job.policy.job_kind == "script"
+        ):  # a Code node never runs as a child of the application (ADR-118)
+            return refusal(
+                "The Code node runs only in the sandbox (OPENARTIFACT_CODE_RUNTIME=sandbox)",
+                "unavailable",
+            )
         if job.policy.network or job.policy.workspace is not None:
             return refusal(
                 "Network and workspace grants need the sandbox runtime (OPENARTIFACT_CODE_RUNTIME=sandbox)",

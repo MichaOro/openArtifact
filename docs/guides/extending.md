@@ -99,6 +99,11 @@ model for anything new.
 
 ### Checklist for nodes that run foreign code, call the network or use credentials
 
+- A node that runs text it did not write goes through the runner (`runtime/policy.py`, `runtime/runner.py`) and never in the application's process:
+  a new kind of job is a **profile** of the policy plus, if the container differs, a branch in `container_definition` that only ever makes it stricter. The
+  Code node (ADR-118) is the example: `Profile("script", ...)`, the `script` job kind in `runtime/protocol.py`, no network, workspace or secret that a setting can
+  turn on, and a test of the container's own boundary (`tests/sandbox/test_script_jobs.py`, the probes) that does not depend on any check inside the process.
+  Checks inside the process (a list of modules, an audit hook) are depth: say so in the text, never count them as the boundary.
 - A node that runs text it did not write needs the Execute Command node's safeguards or better: a bounded time, bounded
   output, bounded resources, a clean environment (never the application's settings), the process group
   killed on timeout and on cancel. See `engine/code_runner.py` and [Security](security.md).

@@ -69,6 +69,7 @@ class NodeKind(enum.StrEnum):
     TIMER = "timer"
     PIPELINE = "pipeline"
     CODE = "code"
+    SCRIPT = "script"
     HTTP = "http"
     IF = "if"
     SWITCH = "switch"
