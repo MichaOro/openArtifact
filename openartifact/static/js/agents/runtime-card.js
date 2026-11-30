@@ -1,6 +1,7 @@
 /* The runtime card of the agent editor (ADR-116, addendum 2): the select of the runtime first, then, for an external one, its settings
  * as the optional settings of the other cards (components/settings-group.js: a setting that is not added is "not set"). The lists
  * (runtimes, providers, model suggestions) come from the server's one registry; nothing here knows a provider by name but through them. */
+import { CardFieldChoice } from "../components/card-field-choice.js";
 import { Combobox } from "../components/combobox.js";
 import { SettingsGroup, numberSetting } from "../components/settings-group.js";
 import { t } from "../i18n.js";
@@ -20,6 +21,31 @@ const textSetting = (key, label, { hint = "", placeholder = "", fallback = "" } 
   read: (input) => input.value.trim() || null,
   write: (input, value) => (input.value = value ?? ""),
 });
+
+/** A text that may point at a card field (repository, base branch): the three-way choice of components/card-field-choice.js above the text. The value stays one
+ * string, `${card.NAME}` for a field, so a stored address or a hand-typed reference reads back unchanged. */
+const sourceSetting = (key, label, { hint = "", placeholder = "", fallback = "" } = {}) => {
+  const plain = textSetting(key, label, { hint, placeholder, fallback });
+  return {
+    ...plain,
+    create() {
+      const box = el("div", "");
+      const input = plain.create();
+      input.setAttribute("aria-label", label); // the label of the row names the box, which is no form control
+      box.append(input);
+      box.input = input;
+      box.source = new CardFieldChoice(input, { label });
+      box.source.attach();
+      box.focus = () => box.source.mode.focus(); // a div takes no focus of its own: "add setting" lands on the list
+      return box;
+    },
+    read: (box) => plain.read(box.input),
+    write: (box, value) => {
+      plain.write(box.input, value);
+      box.source.sync();
+    },
+  };
+};
 
 const yesNoSetting = (key, label, fallback, hint) => ({
   key,
@@ -131,8 +157,8 @@ export class RuntimeCard {
       },
       { key: "ext_secret", label: t("agents.runtime.model_secret"), hint: t("agents.runtime.model_secret_hint"), fallback: t("agents.runtime.model_secret_default"), create: () => el("select", "field__control"), read: (select) => select.value || null, write: (select, value) => this.#chooseSecret(select, value) },
       textSetting("ext_gateway", t("agents.runtime.gateway"), { hint: t("agents.runtime.gateway_hint"), placeholder: "https://models.example.org", fallback: t("agents.runtime.gateway_default") }),
-      textSetting("repo", t("agents.runtime.repo"), { hint: t("agents.runtime.repo_hint"), placeholder: "https://github.com/owner/name", fallback: t("agents.runtime.repo_default") }),
-      textSetting("base", t("agents.runtime.base"), { hint: t("agents.runtime.base_hint"), placeholder: "main", fallback: "main" }),
+      sourceSetting("repo", t("agents.runtime.repo"), { hint: t("agents.runtime.repo_hint"), placeholder: "https://github.com/owner/name", fallback: t("agents.runtime.repo_default") }),
+      sourceSetting("base", t("agents.runtime.base"), { hint: t("agents.runtime.base_hint"), placeholder: "main", fallback: "main" }),
       { key: "git_secret", label: t("agents.runtime.git_secret"), hint: t("agents.runtime.git_secret_hint"), fallback: t("agents.runtime.git_secret_default"), create: () => el("select", "field__control"), read: (select) => select.value || null, write: (select, value) => this.#chooseSecret(select, value) },
       yesNoSetting("push", t("agents.runtime.push"), t("agents.runtime.yes"), t("agents.runtime.push_hint")),
       numberSetting("max_turns", t("agents.runtime.max_turns"), { min: 1, max: 200, hint: t("agents.runtime.max_turns_hint"), fallback: 20 }),

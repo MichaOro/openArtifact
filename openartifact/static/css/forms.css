@@ -360,3 +360,9 @@ textarea.field__control--lines { resize: vertical; }
 /* A field that cannot be changed now (enabled_when): greyed, with the reason under it */
 .field.is-disabled .field__label { color: var(--color-text-muted); }
 .field.is-disabled .field__control { opacity: 0.6; cursor: not-allowed; }
+
+/* "Where does this text come from?" (components/card-field-choice.js): the lists of none / a fixed value / a card field sit in a row above the text
+ * they store; the text input is hidden while a card field or none is chosen. */
+.card-field-choice { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.card-field-choice .field__control { flex: 1 1 10rem; min-width: 0; }
+.card-field-choice + .field__control { margin-top: var(--space-2); }

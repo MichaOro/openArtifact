@@ -1973,9 +1973,10 @@
     "stored_in": "config",
     "max_length": 500,
     "placeholder": "https://github.com/owner/name",
-    "help": "The repository the run clones (a plain https address). May hold ${card.NAME} and ${input.NAME}.",
+    "help": "The repository the run clones (a plain https address); empty - no repository. May point at a card field (${card.NAME}), which the pipeline then needs.",
     "group": "Runtime",
     "references": "context",
+    "names": "card_field",
     "section": "behaviour",
     "level": "optional",
     "inherits": "agent"
@@ -1989,9 +1990,10 @@
     "default": null,
     "stored_in": "config",
     "max_length": 200,
-    "help": "The branch the run starts from (main when empty). The run works on a new branch and never on this one.",
+    "help": "The branch the run starts from (main when empty); the run works on a new branch. May point at a card field.",
     "group": "Runtime",
     "references": "context",
+    "names": "card_field",
     "section": "behaviour",
     "level": "optional",
     "inherits": "agent"
@@ -2011,7 +2013,7 @@
    },
    {
     "key": "git_secret",
-    "label": "GitHub credential for git",
+    "label": "Git credential",
     "type": "credential",
     "minimum": null,
     "maximum": null,
@@ -2020,7 +2022,7 @@
     "credential_types": [
      "github_pat"
     ],
-    "help": "The GitHub access token the run clones and pushes with. It is sent only to the host of the credential's GitHub server, never to another address. Empty - no token (a public repository that is only read).",
+    "help": "The GitHub token the run clones and pushes with; it is sent only to the host of its credential's GitHub server. Empty - no token (a public repository, read only).",
     "group": "Runtime",
     "section": "behaviour",
     "level": "optional",
