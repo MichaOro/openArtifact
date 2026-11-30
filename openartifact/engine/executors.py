@@ -20,6 +20,7 @@ from typing import Any, Protocol
 from openartifact.agents import tools as agent_tools
 from openartifact.agents.handover import HandoverSink
 from openartifact.agents.runtime import run_node as run_agent_node
+from openartifact.agents.runtimes import is_external
 from openartifact.comments.schemas import Author
 from openartifact.config import Settings
 from openartifact.credentials.refs import (
@@ -30,6 +31,7 @@ from openartifact.credentials.refs import (
     parse_name_lines,
 )
 from openartifact.credentials.store import SecretResolveError
+from openartifact.engine import external_runner
 from openartifact.engine.artifact_runner import ArtifactsGateway, CommentsGateway, run_artifact
 from openartifact.engine.branching import evaluate_if, evaluate_switch
 from openartifact.engine.code_runner import CodeLimits, LocalRuntime, execute
@@ -94,6 +96,9 @@ class Limits:
     #: CPUs a job may use and whether a node may ask for network (``OPENARTIFACT_CODE_CPU_LIMIT``, ``..._NETWORK_ALLOWED``).
     code_cpus: float = 1.0
     code_network_allowed: bool = False
+    #: Whether the job of an external coding agent may ask for network (``OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED``, ADR-116): a
+    #: switch of its own, separate from the one of Execute Command.
+    external_agents_network_allowed: bool = False
     #: Where Execute Command and its tool run (ADR-113). ``from_settings`` chooses by ``OPENARTIFACT_CODE_RUNTIME`` (the sandbox
     #: by default); a ``Limits()`` made by hand (unit tests) runs the code as a child of this process.
     runtime: ExecutionRuntime = field(default_factory=LocalRuntime)
@@ -144,6 +149,7 @@ class Limits:
             board=board,
             code_cpus=settings.code_cpu_limit,
             code_network_allowed=settings.code_network_allowed,
+            external_agents_network_allowed=settings.external_agents_network_allowed,
             runtime=SandboxRuntime(settings.code_runner_socket)
             if settings.code_runtime == "sandbox"
             else LocalRuntime(),
@@ -162,6 +168,7 @@ def operator_limits(limits: Limits) -> OperatorLimits:
         cpus=limits.code_cpus,
         output_bytes=limits.code_output_limit_bytes,
         network_allowed=limits.code_network_allowed,
+        external_network_allowed=limits.external_agents_network_allowed,
     )
 
 
@@ -434,6 +441,8 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
     reason, the data and the detail (prompts, tool calls) are masked for them and the snapshot only ever
     holds their names."""
     frozen = node.get("agent")
+    if isinstance(frozen, dict) and not frozen.get("error") and is_external(frozen.get("runtime")):
+        return await _external_agent(node, frozen, limits, view)
     usable = isinstance(frozen, dict) and not frozen.get(
         "error"
     )  # else it fails before any request
@@ -470,6 +479,38 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
             result.recorded = handovers.recorded()
             result.data = {**(result.data or {}), "handovers": documents}
         return result
+
+    return await _with_secrets(list(dict.fromkeys(names)), limits, run)
+
+
+async def _external_agent(
+    node: dict[str, Any], frozen: dict[str, Any], limits: Limits, view: RunView | None
+) -> NodeResult:
+    """The agent's runtime is a coding-agent CLI (ADR-116, addendum 2): the model key and the git token are resolved like every secret
+    (so the result is masked for them), then the prompt goes to the CLI in a job of the runner (``engine/external_runner.py``)."""
+    run_view = view or RunView()
+    settings = frozen.get("settings") or {}
+    names = [n for n in (settings.get("ext_secret"), settings.get("git_secret")) if n]
+    if (
+        run_view.dry_run
+    ):  # it clones, may push and spends tokens: a dry run says what it would have done
+        what = external_runner.dry_run_text(node)
+        return NodeResult(
+            "pass",
+            reason=f"Dry run: would have {what}",
+            data={"dry_run": True, "would_have": what},
+        )
+
+    async def run(values: dict[str, str]) -> NodeResult:
+        return await external_runner.run_external_node(
+            node,
+            run_view,
+            values,
+            runtime=limits.runtime,
+            operator=operator_limits(limits),
+            local=isinstance(limits.runtime, LocalRuntime),
+            comments=limits.comments,
+        )
 
     return await _with_secrets(list(dict.fromkeys(names)), limits, run)
 
