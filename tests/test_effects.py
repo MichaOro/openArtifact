@@ -96,7 +96,8 @@ def test_only_an_agent_and_the_kinds_with_tools_of_their_own_are_mixed() -> None
         (NodeKind.GITHUB_TOOL, {"allow_write": True}, MIXED),
         (NodeKind.OPENARTIFACT_TOOL, {}, READ),
         (NodeKind.OPENARTIFACT_TOOL, {"allow_write": True}, MIXED),
-        (NodeKind.HTTP_TOOL, {"method": "POST"}, WRITE),
+        (NodeKind.HTTP_TOOL, {}, READ),  # an agent's HTTP tool only reads (ADR-117)
+        (NodeKind.HTTP_TOOL, {"max_chars": 2000}, READ),
         (NodeKind.POSTGRES_TOOL, {"allow_write": True}, WRITE),
         (NodeKind.CODE_TOOL, {}, WRITE),
         (NodeKind.CODE_TOOL, {"read_only": True}, READ),

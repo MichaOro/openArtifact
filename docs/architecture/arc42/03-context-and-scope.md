@@ -37,7 +37,7 @@ OpenArtifact is a self-hosted board of artifacts that run through pipelines:
 - **Child processes** — started per Execute Command node with resource limits, in their own process group; they are not isolated from the network or the file system (ADR-023).
 - **Swagger UI** — `/api/docs` loads its scripts from a public CDN; this is the only external asset (chapter 2).
 - **LLM providers** — OpenRouter or an OpenAI-compatible endpoint, called by Agent nodes through the same address guard as HTTP nodes (ADR-037).
-- **Remote MCP servers and tool targets** — the tools of an agent (MCP Client Tool over Streamable HTTP, e.g. GitHub's; HTTP Request Tool) reach them through the same guard, only when the model calls them (ADR-040).
+- **Remote MCP servers and tool targets** — the tools of an agent (MCP Client over Streamable HTTP, e.g. GitHub's) reach them through the same guard, only when the model calls them (ADR-040). **Public web pages** — the HTTP Request tool opens the address the agent names, with GET or HEAD, never a private address, no redirect, no header, body or secret (ADR-117); Tavily's hosted MCP server (`mcp.tavily.com`) and Keenable's service are reached by their nodes.
 - **GitHub's API** — the GitHub node reads repositories, issues, pull requests, files and comments and writes comments, through the same address guard (ADR-041).
 - **PostgreSQL databases of the user** — a data source read (and, if allowed, changed) by the Postgres node and the Postgres Tool with a statement the flow's author wrote; the connection URL is a secret and the address guard applies (ADR-020, ADR-041).
 - **Planned** — Git as a source through a future connector layer.

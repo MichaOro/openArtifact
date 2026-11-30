@@ -73,7 +73,7 @@ for 24 hours (`create_requests`, migration 0079). The same key and request give 
 
 ### 2.5 An agent asks one yes/no question (part B)
 
-An agent with the OpenArtifact MCP Tool and *Allow writes* has `ask_yes_no(question)`, which only an agent inside a run has (the MCP server does
+An agent with the OpenArtifact MCP and *Allow writes* has `ask_yes_no(question)`, which only an agent inside a run has (the MCP server does
 not offer it). One question per run: a second is refused; an open question cannot be asked (the answer is approve or reject, with an optional
 text). The question is written when the agent node ends, under the agent node's name, with the resume block of ADR-105 marked `rerun`, and the
 run ends as usual. The answer starts a new run **at the agent node itself**, whose user prompt then, and only then, ends with a fixed addendum

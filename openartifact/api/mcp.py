@@ -4,7 +4,7 @@ The tools are a thin layer over :class:`~openartifact.tasks.service.ArtifactServ
 operations the REST API offers, with names instead of ids where an agent would use them: a pipeline,
 stage or action may be given by name, an artifact by its number (``12`` or ``#12``). Creating and
 starting an artifact are separate tools. The tools for the board are one set, :class:`~openartifact.api.board_tools.BoardTools`,
-that the agent tool node *OpenArtifact MCP Tool* offers as well (ADR-079); the tools for the STOP switch, secrets, agents, providers
+that the agent tool node *OpenArtifact MCP* offers as well (ADR-079); the tools for the STOP switch, secrets, agents, providers
 and guards are only here. A request needs the API token (``Authorization: Bearer``),
 which :class:`~openartifact.security.TokenProtected` checks before the request reaches this server.
 """

@@ -509,17 +509,10 @@ def test_the_tools_of_an_agent_are_classified_by_their_settings() -> None:
 
     context = ToolContext({"DB": "postgresql://u@h/d"}, False)
 
-    def http(method: str) -> Tool:
-        return build_http_tool(
-            {"tool_name": "t", "config": {"method": method, "url": "https://example.org/x"}},
-            context,
-        )
-
-    assert http("GET").writes is False and http("HEAD").writes is False
-    with pytest.raises(ValueError, match="an agent may not do that"):
-        http(
-            "POST"
-        )  # an agent's HTTP tool only reads (ADR-117): a writing one is refused, so it is never "classified as writing"
+    # an agent's HTTP tool only reads (ADR-117): it never writes, so a dry run runs it; a stored writing one is refused, not classified
+    assert build_http_tool({"tool_name": "t", "config": {}}, context).writes is False
+    with pytest.raises(ValueError, match=r"no longer has \(Method POST\)"):
+        build_http_tool({"tool_name": "t", "config": {"method": "POST"}}, context)
     pg: dict[str, Any] = {"tool_name": "t", "config": {"secret": "DB", "query": "select 1"}}
     assert build_postgres_tool(pg, context).writes is False
     pg["config"]["allow_write"] = True

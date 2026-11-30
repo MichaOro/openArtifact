@@ -7,8 +7,8 @@ scopes:
 addable: true
 tool: true
 menu:
-  group: Agent tools
-  order: 7
+  group: Agent MCP
+  order: 4
 effect:
   default: read
 ports:

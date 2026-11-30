@@ -8,7 +8,7 @@ addable: true
 tool: true
 menu:
   group: Agent tools
-  order: 4
+  order: 3
 effect:
   default: read
   flag: allow_write

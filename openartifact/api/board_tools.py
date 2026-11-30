@@ -1,7 +1,7 @@
 """The board tools: what an AI agent may do with the cards of the board (ADR-079).
 
 One set of tools with two users: the MCP server (``/mcp``, :func:`openartifact.api.mcp.build_mcp`) registers every
-tool of :class:`BoardTools`, and the agent tool node *OpenArtifact MCP Tool* (``agents/board_toolbox.py``) offers
+tool of :class:`BoardTools`, and the agent tool node *OpenArtifact MCP* (``agents/board_toolbox.py``) offers
 the same functions to an agent inside a run, in this process, without a token. The tools are a thin layer over
 :class:`~openartifact.tasks.service.ArtifactService` and its neighbours, the same operations the REST API offers,
 with names instead of ids where an agent would use them: a pipeline, stage or action may be given by name, an

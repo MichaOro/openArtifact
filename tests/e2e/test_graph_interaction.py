@@ -153,32 +153,41 @@ def test_the_add_menu_has_closed_clusters_to_find_your_way_and_a_search_over_the
     expect(page.locator(".ge-add__search")).to_be_focused()  # type straight away
     groups = menu.locator(".ge-add__group")
     expect(groups).to_have_text(
-        ["Structure1", "AI1", "Agent tools7", "Apps and data2", "Core2", "Data3", "Flow3"]
-    )  # Structure holds only the Guard here: nothing else of it can be added to an action (ADR-060); two agent tools (ADR-079, ADR-080) and Build Context (ADR-078) joined
+        [
+            "Structure1",
+            "AI1",
+            "Agent tools5",
+            "Agent MCP4",
+            "Apps and data2",
+            "Core2",
+            "Data3",
+            "Flow3",
+        ]
+    )  # Structure holds only the Guard here: nothing else of it can be added to an action (ADR-060); SQLite and its tool are switched off on this instance (ADR-075)
     expect(menu.locator("[data-add]")).to_have_count(0)  # closed: the list stays short
 
     groups.nth(2).click()  # a cluster opens...
     expect(groups.nth(2)).to_have_attribute("aria-expanded", "true")
     expect(menu.locator("[data-add]")).to_have_count(
-        7
-    )  # GitHub MCP, the OpenArtifact MCP Tool (ADR-079) and the Hand Over Tool (ADR-080) joined the agent tools
-    groups.nth(6).click()  # ...and the one before closes: one at a time
+        5
+    )  # the single tools; the MCP nodes are their own cluster
+    groups.nth(7).click()  # ...and the one before closes: one at a time
     expect(groups.nth(2)).to_have_attribute("aria-expanded", "false")
     expect(menu.locator("[data-add]")).to_have_text(["If", "Switch", "Timer"])
-    groups.nth(6).click()
+    groups.nth(7).click()
     expect(menu.locator("[data-add]")).to_have_count(0)
 
     page.locator(".ge-add__search").fill(
         "git"
     )  # the search looks at the nodes, as one list with their cluster
     expect(menu.locator("[data-add]")).to_have_text(
-        ["GitHub MCPAgent tools", "GitHubApps and data"]
+        ["GitHub MCPAgent MCP", "GitHubApps and data"]
     )  # the search reaches the new GitHub MCP tool too
     expect(groups).to_have_count(0)
     page.locator(".ge-add__search").fill("tool")
     expect(menu.locator("[data-add]")).to_have_count(
-        7
-    )  # by their names (GitHub MCP is a tool too; so are the OpenArtifact MCP Tool and the Hand Over Tool)
+        8
+    )  # by their kinds (every kind named ..._tool: the single tools and the MCP nodes)
     page.locator(".ge-add__search").fill("flow")  # a cluster's name is no search term
     expect(menu.locator(".ge-add__empty")).to_be_visible()
     page.locator(".ge-add__search").fill("nothing like this")
@@ -189,7 +198,7 @@ def test_the_add_menu_has_closed_clusters_to_find_your_way_and_a_search_over_the
     expect(menu).to_be_hidden()
     page.click("[data-add-menu]")  # opened again: a clean list, every cluster closed
     expect(page.locator(".ge-add__search")).to_have_value("")
-    expect(groups).to_have_count(7)  # with Structure, which holds the Guard
+    expect(groups).to_have_count(8)  # with Structure, which holds the Guard
     expect(menu.locator("[data-add]")).to_have_count(0)
 
 

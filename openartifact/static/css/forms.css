@@ -107,8 +107,7 @@
 .card-id-icon__digits { text-align: right; }
 
 /* Disabled: ONE look for every variant (tokens, no opacity), so it is readable in both themes. */
-:is(.button, .icon-button, .chip-button):is(:disabled, [aria-disabled="true"]),
-.field__control[aria-disabled="true"] {
+:is(.button, .icon-button, .chip-button):is(:disabled, [aria-disabled="true"]) {
   background: var(--btn-disabled-bg);
   border-color: var(--btn-disabled-border);
   color: var(--btn-disabled-text);

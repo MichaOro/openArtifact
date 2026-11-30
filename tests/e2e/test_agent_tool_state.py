@@ -108,7 +108,7 @@ def test_a_tool_that_did_its_work_is_green_a_failed_one_red_and_one_never_asked_
         [
             ("mcp_tool", "Issues", _mcp(github, "get_issue")),
             ("mcp_tool", "Broken", _mcp(github, "explode")),
-            ("http_tool", "Web", {"tool_name": "web", "url": "https://example.org/"}),
+            ("http_tool", "Web", {"tool_name": "web"}),
         ],
     )
     llm.script = [

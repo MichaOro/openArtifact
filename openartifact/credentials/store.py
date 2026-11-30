@@ -268,7 +268,6 @@ _SECRET_KINDS = (
     NodeKind.MCP_TOOL,
     NodeKind.GITHUB_TOOL,
     NodeKind.TAVILY_TOOL,
-    NodeKind.HTTP_TOOL,
     NodeKind.CODE_TOOL,
     NodeKind.POSTGRES_TOOL,
     NodeKind.KEENABLE_SEARCH,

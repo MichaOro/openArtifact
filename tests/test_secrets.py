@@ -543,13 +543,13 @@ def test_uses_lists_the_github_and_postgres_nodes_and_the_tools_of_agents_too(
         for kind, config in (
             ("postgres_tool", {"secret": "DB_URL", "query": "SELECT 1"}),
             ("mcp_tool", {"secret": "GH_TOKEN", "url": "https://api.githubcopilot.com/mcp/"}),
-            ("http_tool", {"url": "https://example.org/"}),
+            ("http_tool", {"description": "Reads pages"}),
             ("code_tool", {"language": "sh", "code": "true", "secrets": "SCRIPT_KEY"}),
         )
     }
 
-    # an HTTP tool that names a secret cannot be saved any more (an agent's request is never signed in, ADR-117), but one stored before
-    # still names it: deleting the secret must still be seen as breaking that node
+    # an agent's HTTP tool takes no secret (ADR-117): it has no setting that names one, and a node stored before with a header that does is
+    # refused at the run, so it is no user of the secret
     path = migrated_settings.data_dir / migrated_settings.database_filename
     with sqlite3.connect(path) as conn:
         conn.execute(
@@ -562,7 +562,7 @@ def test_uses_lists_the_github_and_postgres_nodes_and_the_tools_of_agents_too(
 
     assert users("GH_TOKEN") == sorted([github["node"]["id"], made["mcp_tool"]["id"]])
     assert users("DB_URL") == sorted([postgres["node"]["id"], made["postgres_tool"]["id"]])
-    assert users("HTTP_KEY") == [made["http_tool"]["id"]]
+    assert users("HTTP_KEY") == []
     assert users("SCRIPT_KEY") == [made["code_tool"]["id"]]
     assert users("UNUSED") == []
 

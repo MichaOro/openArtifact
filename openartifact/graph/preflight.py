@@ -233,11 +233,11 @@ class _Checker:
                     )
 
     def check_agent_tool(self, node: Mapping[str, Any]) -> None:
-        """An HTTP Request Tool that writes or signs in is refused at run time (ADR-117): the check says so before, with the same text."""
+        """An HTTP Request Tool that still has settings of its first kind is refused at run time (ADR-117): the check says so before, with the same text."""
         if str(node["kind"]) == NodeKind.HTTP_TOOL and (
             problem := http_tool_problem(node.get("config") or {})
         ):
-            self.add("error", "http_tool_writes", node, problem)
+            self.add("error", "http_tool_former_settings", node, problem)
 
     # ── what a node's settings refer to ──────────────────────────────
 

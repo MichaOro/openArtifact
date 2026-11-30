@@ -228,7 +228,7 @@ An agent node's settings are keys of its `config` (`PATCH /api/actions/{id}/node
 `token_budget`, `tool_result_chars`, `answer_format` (a list of fields, ADR-085; an empty list switches the agent's format off for the node);
 `null` resets one. `warnings` in the answer says what would make the node fail.
 
-Tools (ADR-040, ADR-041) are nodes of the kinds `mcp_tool`, `github_tool`, `tavily_tool`, `http_tool`, `code_tool` and `postgres_tool` with their settings in `config`
+Tools (ADR-040, ADR-041) are nodes of the kinds `mcp_tool`, `github_tool`, `tavily_tool`, `http_tool`, `code_tool` and `postgres_tool` (the `http_tool` takes `description`, `success_status`, `max_chars` and `timeout_seconds` only; any other key, such as `url`, is refused with 422) with their settings in `config`
 (`GET /api/node-types` lists them). Attach one with an edge from its port `tool` to the agent's port `tools`
 (`POST /api/actions/{id}/edges`); no other edge reaches either port. In `GET /api/node-types` such ports carry
 `side` (`top`, `bottom`) and a tool kind `tool: true`. The kinds `github` and `postgres` (ADR-041) are execution nodes like
@@ -476,7 +476,7 @@ call returns the reason as the tool's error text. Artifacts are addressed by num
 Pipeline, stage and action are given by name.
 
 The tools for the board and its cards (pipelines, lanes, artifacts, comments, activity, executions, the neighbours of a graph) are one
-set that an agent also has in a run: the node **OpenArtifact MCP Tool** offers them in this process, read only until *Allow writes* is
+set that an agent also has in a run: the node **OpenArtifact MCP** offers them in this process, read only until *Allow writes* is
 on ([agents guide](agents.md#4-tools), [ADR-079](../architecture/adr/079-openartifact-mcp-tool.md)). The tools for the STOP switch, the
 secrets, the agents, the providers, the guards and the heartbeat are only here. The tools that change several cards (`move_artifacts`, `archive_artifacts`,
 `set_parent`, `set_fields`, `add_comments`) take up to 50 cards in a call and do every card on its own: the answer has `dry_run`, `ok`,

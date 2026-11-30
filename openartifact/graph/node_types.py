@@ -223,9 +223,6 @@ class Setting:
     #: A ``fields`` setting: the one more text each field carries (``"default"`` of an input, ``"value"`` of an output; ADR-083).
     field_extra: str | None = None
     field_reserved: str | None = None
-    #: The setting is shown but not usable for this kind (ADR-117): the value a rule of the kind refuses stays visible, with a tooltip that says
-    #: where it belongs (a select's ``disabled_options`` are the ones it refuses). The server refuses the value; the editor locks the control.
-    locked: bool = False
 
     def __post_init__(self) -> None:
         if self.section not in SECTIONS:
@@ -293,8 +290,6 @@ class Setting:
         data["section"] = self.section
         data["level"] = self.level
         data["inherits"] = self.inherits
-        if self.locked:
-            data["locked"] = True
         return data
 
     def _mapping(self, value: Any) -> dict[str, str]:
@@ -392,11 +387,6 @@ class Setting:
         if self.type == "select":
             if value not in (self.options or ()):
                 raise SettingError(f"'{self.key}' must be one of: {', '.join(self.options or ())}")
-            if value in (self.disabled_options or ()) and self.locked:
-                raise SettingError(
-                    f"'{self.key}': {value} is not for an agent's tool, which only reads. "
-                    "Writing and signed-in requests belong in the HTTP node"
-                )
             if value in (self.disabled_options or ()):
                 raise SettingError(f"'{self.key}': '{value}' is not available yet")
             return value
@@ -497,6 +487,7 @@ class NodeType:
         guardable: bool = False,
         produces_result: bool = False,
         config_texts: bool = False,
+        former_settings: tuple[str, ...] = (),
         timed: bool = False,
         result_data: tuple[str, ...] = (),
         variables: dict[str, str] | None = None,
@@ -517,6 +508,8 @@ class NodeType:
         )
         #: Its texts configure a call or a script: the publication check looks for assigned secrets in them too (ADR-101).
         self.config_texts = config_texts
+        #: Settings of an earlier version the kind no longer has (ADR-117): kept when stored, refused when written, cleared by ``null``.
+        self.former_settings = former_settings
         self.timed = timed  # the flow panel shows how long a step took
         self.result_data = result_data  # keys of `data` it always leaves
         self.variables = variables  # the setting it sets run variables from
@@ -573,7 +566,9 @@ class NodeType:
     def effective_config(self, stored: dict[str, Any] | None) -> dict[str, Any]:
         """The kind's config settings: what is stored, the defaults for the rest."""
         stored = stored or {}
-        return {s.key: stored.get(s.key, s.default) for s in self.config_settings}
+        found = {s.key: stored.get(s.key, s.default) for s in self.config_settings}
+        found.update({k: stored[k] for k in self.former_settings if stored.get(k) is not None})
+        return found
 
     def merge_config(
         self, stored: dict[str, Any] | None, changes: dict[str, Any]
@@ -585,6 +580,11 @@ class NodeType:
         known = {s.key: s for s in self.config_settings}
         merged = dict(stored or {})
         for key, value in changes.items():
+            if key in self.former_settings and key in (stored or {}) and value is None:
+                merged.pop(
+                    key, None
+                )  # the only thing a setting of an earlier version still takes: to be cleared
+                continue
             if key not in known:
                 raise SettingError(f"A {self.kind.value} has no setting '{key}'")
             if value is None:
@@ -805,6 +805,7 @@ def load(directory: Any = NODES_DIR) -> list[NodeType]:
             guardable=manifest.guardable,
             produces_result=manifest.produces_result,
             config_texts=manifest.config_texts,
+            former_settings=tuple(manifest.former_settings),
             timed=manifest.timed,
             result_data=tuple(manifest.result_data),
             variables=manifest.variables.model_dump() if manifest.variables else None,

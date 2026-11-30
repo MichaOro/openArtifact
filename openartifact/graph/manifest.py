@@ -166,8 +166,6 @@ class SettingSpec(_Strict):
     field_reserved: Literal["agent_data"] | None = None
     #: Fields only the first copy of a repeated block has (a help text is said once, not five times).
     first: dict[str, Any] | None = None
-    #: Shown but locked for this kind (ADR-117): the editor draws it greyed with a tooltip, the server refuses what the kind may not hold.
-    locked: bool | None = None
 
     @model_validator(mode="after")
     def _complete(self) -> SettingSpec:
@@ -335,6 +333,9 @@ class NodeManifest(_Strict):
     #: The texts of the node are the configuration of a call or a script (a header, a URL, a body, a command): the publication check also looks for a
     #: bearer line or a ``password=`` assignment in them (ADR-101). Read by ``graph/preflight.py``; not part of the description the API gives.
     config_texts: bool = False
+    #: Settings an earlier version of the kind had and the kind no longer has (ADR-117). A node stored with a value keeps it, visible to the check and
+    #: the run (which refuse it), and it cannot be written again; sending ``null`` clears it. They are not settings: the editor does not draw them.
+    former_settings: list[str] = Field(default_factory=list)
     #: The flow panel shows how long a step of this kind took (it is a step that takes time worth showing).
     timed: bool = False
     #: Keys of ``data`` the kind always leaves (dotted paths), offered after ``${(Name).data.``.

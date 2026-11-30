@@ -104,12 +104,17 @@ def args_key(arguments: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
-def cut(text: str) -> str:
-    """``text`` within :data:`TOOL_RESULT_LIMIT_BYTES` (UTF-8), with a note when it was longer."""
+def cut(text: str, limit: int = TOOL_RESULT_LIMIT_BYTES) -> str:
+    """``text`` within ``limit`` bytes (UTF-8, default :data:`TOOL_RESULT_LIMIT_BYTES`), with a note when it was longer."""
     raw = text.encode("utf-8")
-    if len(raw) <= TOOL_RESULT_LIMIT_BYTES:
+    if len(raw) <= limit:
         return text
-    return raw[: TOOL_RESULT_LIMIT_BYTES - len(CUT_NOTE)].decode("utf-8", "ignore") + CUT_NOTE
+    note = (
+        CUT_NOTE
+        if limit == TOOL_RESULT_LIMIT_BYTES
+        else f"\n[cut: the result is longer than {limit} bytes]"
+    )
+    return raw[: limit - len(note)].decode("utf-8", "ignore") + note
 
 
 def _valid(name: str) -> str:
@@ -219,11 +224,12 @@ class Toolbox:
 
         def record(result: str, error: bool) -> ToolCallRecord:
             duration = round((time.monotonic() - began) * 1000)
+            limit = TOOL_RESULT_LIMIT_BYTES
             return ToolCallRecord(
                 call_id,
                 name,
                 arguments,
-                cut(self._mask(result)),
+                cut(self._mask(result), limit),
                 error,
                 duration,
                 node_id,

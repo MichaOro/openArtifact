@@ -104,7 +104,7 @@ class Limits:
     runtime: ExecutionRuntime = field(default_factory=LocalRuntime)
     #: Writes the security event of each run of code (``SecurityLog.record``, WP-06); ``None``: nobody records.
     audit: Callable[..., Awaitable[None]] | None = None
-    #: The board tools an agent's OpenArtifact MCP Tool node calls (``api/board_tools.py``, ADR-079): gives the tools when a run
+    #: The board tools an agent's OpenArtifact MCP node calls (``api/board_tools.py``, ADR-079): gives the tools when a run
     #: needs them (the services do not exist yet when the engine is made); ``None``: such a node fails before its first request.
     board: Callable[..., object] | None = None
     #: The artifacts as the Artifact node changes them (``tasks/node_gateway.py``, ADR-111): gives the gateway when a node needs it

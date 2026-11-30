@@ -109,6 +109,11 @@ def mark_untrusted(tool: str, text: str, limit: int) -> str:
     raw = text.encode("utf-8")
     if len(raw) > limit:
         text = raw[:limit].decode("utf-8", "ignore") + CUT_NOTE
+    return wrap_untrusted(tool, text)
+
+
+def wrap_untrusted(tool: str, text: str) -> str:
+    """``text`` between the two lines that say it is content from the internet (the HTTP Request Tool does its own cut, ADR-117)."""
     return f"{UNTRUSTED_BEGIN.format(tool=tool)}\n{text}\n{UNTRUSTED_END}"
 
 

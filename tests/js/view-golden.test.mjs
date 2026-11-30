@@ -40,7 +40,7 @@ const CASES = {
   postgres: [{}, { config: { query: "\n  SELECT 1\nFROM t" } }, { config: { query: "UPDATE t SET a = 1", allow_write: true } }],
   sqlite: [{}, { config: { query: "\n  SELECT 1\nFROM v_guard_runs" } }],
   mcp_tool: [{}, { config: { url: "https://api.example.org/mcp/?k=1" } }],
-  http_tool: [{}, { config: { method: "POST", url: "https://api.example.org/items/{id}?x=1" } }],
+  http_tool: [{}, { config: { max_chars: 2000, success_status: "200-399" } }],
   code_tool: [{}, { config: { language: "sh", tool_name: "run_it" } }],
   artifact: [{}, { config: { operation: "Add comment" } }],
   context: [{}, { config: { sources: [{ source: "card" }, { source: "comments", count: 5 }, { source: "executions", count: 3 }] } }, { config: { sources: [] } }],

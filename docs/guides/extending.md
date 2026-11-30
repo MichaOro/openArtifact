@@ -117,11 +117,20 @@ model for anything new.
 - A new node that needs the API token or a secret key must state so in its `help` text and refuse to run
   without it.
 
+### A tool node for an agent: Agent tools or Agent MCP
+
+The "+" menu has two clusters for the nodes that hang below an Agent node (`menu.group` in the manifest, the order of the clusters in `_menu.yaml`, the German titles `nodes.menu.<cluster>`
+in `de.json`). **Agent tools** is for a single tool with one task (HTTP Request, Execute Command Tool, Postgres Tool, SQLite Tool, Keenable Search, Hand Over Tool); **Agent MCP** is for a node that brings a collection of
+tools from an MCP server (MCP Client, GitHub MCP, OpenArtifact MCP, Tavily Search). Choose by that rule, give the kind a label that reads alike in its group (`<Service> MCP` in Agent MCP), and add the cluster entry to
+`tests/js/node-types.test.mjs` and the menu lists of the browser tests only if you add a cluster. A tool node whose model-facing address is the model's own, like the HTTP Request tool (ADR-117), has no setting for what the
+model decides and no way to carry a secret: the manifest simply lacks those settings, so the server refuses them (`PATCH` answers 422 "has no setting"); a stored node of an earlier shape is refused at the run and by the check
+(`tool_config.http_tool_problem` is the model), never rewritten.
+
 ### A web research tool (another search service)
 
 The Tavily Search node (ADR-117) is a thin tool node over the MCP client, like the GitHub MCP node, and a second search service reuses its helper: in `agents/search_tools.py` add a
 `SearchProvider` (the kind, the fixed address, the tools of the server that are offered with the arguments the model may pass), list it in `PROVIDERS`; write the manifest
-(`graph/nodes/<kind>.yaml`, copy `tavily_tool.yaml`), a credential type (`credentials/types.py`, with a test in `credentials/testing.py` if one is cheap), the kind in `NodeKind`,
+(`graph/nodes/<kind>.yaml`, copy `tavily_tool.yaml`, group *Agent MCP*), a credential type (`credentials/types.py`, with a test in `credentials/testing.py` if one is cheap), the kind in `NodeKind`,
 and the migration of the kind check. The key goes as a bearer token only (never in an address); answers are marked by `mark_untrusted`. A service without an MCP server needs a
 second runner in `open_toolbox` (REST), built the same way: bounded arguments, cut and marked answers. The stand-in server of the tests is `tests/web_search_support.py`.
 
@@ -172,6 +181,7 @@ prints its JSON Schema, which an editor can validate a file against.
 | `ports` | `inputs` / `outputs` with `name`, `label`, `side`, `visible_when` (`{fn: ...}` or `{node: field}`), `label_from`, `repeat` |
 | `menu_icon` | the glyph before the name in every menu that lists the kind (the "+" menus); without it the kind's `ui.icon` is used, and a kind must have one of the two (a test checks that it is an icon of `icons.html`). The card keeps its own look: a stage, a pipeline and a timer have no icon on their card but one in the menus |
 | `ui` | `icon`, `size`, `port_labels`, `caption` (a template or a function), `block`, `size_fn`, `group_used_fn` |
+| `former_settings` | keys an earlier version of the kind had and it no longer has (ADR-117): a node stored with a value keeps it (the check and the run see it and may refuse it), it cannot be written again (422 "has no setting") and `null` clears it. Not drawn by the editor |
 | `settings` | the kind's settings: the fields of `Setting` (key, label, type, bounds, default, options, help, `stored_in`, `section`, `level`, `group`, `inherits`, `references`) and `check` |
 
 What is *named*, not written:

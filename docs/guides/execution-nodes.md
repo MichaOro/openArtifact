@@ -268,7 +268,7 @@ A dry run runs a pipeline under real conditions and skips everything that writes
 | Effect | Kinds | In a dry run |
 |--------|-------|--------------|
 | none | Trigger, Output, If, Switch, Edit Fields, Timer, Action, Pipeline, Stage, Complete, Hand Over Tool | runs (a Timer does not wait and records `skipped_seconds`) |
-| read | Build Context, SQLite, SQLite Tool, HTTP / HTTP Tool with GET, HEAD or OPTIONS, Artifact *Get comments*, GitHub read operations, Postgres without *Allow changes*, Execute Command (and its tool) with *Read only* | runs |
+| read | Build Context, SQLite, SQLite Tool, HTTP with GET, HEAD or OPTIONS, the HTTP Request tool (always), Artifact *Get comments*, GitHub read operations, Postgres without *Allow changes*, Execute Command (and its tool) with *Read only* | runs |
 | write | other HTTP methods, Artifact *Add comment*, other GitHub operations, Postgres with *Allow changes*, Execute Command without *Read only*, and anything not declared | skipped |
 | mixed | Agent, MCP Tool, GitHub Tool and OpenArtifact Tool with changes allowed | runs; the tools it calls that change something are answered with "Dry run: ... was not executed" |
 
@@ -603,7 +603,7 @@ The operation *Ask yes or no* writes a question that is answered with **Approve*
   operation of the run on its card fails with *deleted*. There is no bin.
 - **Dry run:** skipped, *would have changed the artifact of this run: set state Ready; add label bug*.
 - **The same over MCP and the API:** `update_artifact` (parent, pipeline, `labels_add`, `labels_remove`, `archive`), `PATCH
-  /api/v1/artifacts/{ref}`; a create takes `Idempotency-Key` (API) or `request_key` (MCP). An agent with the OpenArtifact MCP Tool and
+  /api/v1/artifacts/{ref}`; a create takes `Idempotency-Key` (API) or `request_key` (MCP). An agent with the OpenArtifact MCP and
   *Allow writes* may change the card of its own run, and may ask the user **one** yes/no question per run with `ask_yes_no`; the answer
   starts a new run of the agent whose prompt says that it asked, and it reads the answer with `list_comments`.
 
@@ -662,7 +662,7 @@ Reads GitHub and, where you switch it on, writes issues, pull requests, reviews,
 a model. It never merges or closes a pull request and never deletes a branch
 ([ADR-104](../architecture/adr/104-github-node-writes-behind-a-switch-per-group.md)). It calls GitHub's REST API through
 the same guarded path as the HTTP node (every address vetted and pinned, no redirect followed, a capped body) and needs
-nothing but a token for private repositories. To let a *model* work with GitHub, use the MCP Client Tool of an
+nothing but a token for private repositories. To let a *model* work with GitHub, use the MCP Client of an
 [agent](agents.md) instead; this node is for steps whose outcome you want to be the same every time.
 
 | Resource | Reads | Writes (switch) |
