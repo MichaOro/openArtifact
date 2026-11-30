@@ -124,3 +124,9 @@ abstract definition is the registry, its specialisation is one attribute.
 (`tasks/main.js` branches on `editing`, `artifact-dialog.js` draws it). (2) Fields: the values of the artifact fields are in `TaskCreate.fields`; `FieldRail` saves
 on change by id, so it needs a draft mode (collect, then send with `#create`). (3) Pipeline, Stage and Action: `TaskCreate` takes them, `ProcessingPanel` reads a
 saved card. Each is an entry that changes from `only="edit"` to both and gets the same draft handling; none needs a second rail.
+
+**Addendum 2026-11-30 (card #224, the lists of an agent node).** The scope model is unchanged. What changed is how it is shown. Every group of the `${` list has an
+icon from the shared set (card, plug for inputs, tag for variables, key for secrets, the kind's own icon for a node), and the detail text of a node group is
+translated. In an agent node, the inputs the agent takes from the artifact are listed under *Inputs* as read-only lines with the way to use them
+(`${input.NAME}` in a prompt) and, when no input takes a node result, a button that opens the agent's editor to add one. The server's two warnings about an input
+no prompt uses stay English in the API; the page maps them to its language (`problemText` in `agents/model.js`).

@@ -538,7 +538,7 @@
  "editor.add_menu.search_nodes_2": "Nodes suchen",
  "editor.add_menu.soon": "Bald",
  "editor.agent_inspector.agent_declares_no_inputs": "Dieser Agent legt keine Eingaben fest.",
- "editor.agent_inspector.no_input_takes_a_result": "Dieser Agent hat keine Eingabe, die ein Knoten-Ergebnis aufnehmen kann: Lege am Agenten eine Eingabe an oder nimm einen Agenten, der eine hat.",
+ "editor.agent_inspector.no_input_takes_a_result": "Dieser Agent hat keinen Input, der ein Knoten-Ergebnis aufnehmen kann: Seine Inputs kommen aus dem Artefakt, und ein Prompt nutzt sie als ${input.NAME}. Um das Ergebnis eines anderen Knotens zu übergeben, lege am Agenten einen Input an, der einen Wert aufnimmt.",
  "editor.agent_inspector.prompt_results_hint": "Ergebnisse anderer Knoten: in den Eingaben zuordnen, dann ${input.NAME} verwenden",
  "editor.agent_inspector.agent_inactive_node_will_fail": "Der Agent ist inaktiv: Der Node schlägt fehl.",
  "editor.agent_inspector.agents_could_not_be_loaded": "Die Agenten konnten nicht geladen werden. Wähle den Node erneut aus, um es nochmal zu versuchen.",
@@ -546,7 +546,7 @@
  "editor.agent_inspector.chosen_agent_does_not_exist": "Der gewählte Agent existiert nicht mehr. Wähle einen anderen.",
  "editor.agent_inspector.default_value": "Standard: {value}",
  "editor.agent_inspector.deleted_agent": "(gelöschter Agent)",
- "editor.agent_inspector.inputs_help": "Eingaben sind die Werte, mit denen der Agent arbeitet. Für jede Eingabe, die einen Wert nimmt, tippst du einen Wert oder eine Referenz wie ${card.title} oder ${(Fetch).output}. Eine Referenz wird beim Lauf der Aktion durch ihren Wert ersetzt. Eingaben, die vom Artefakt kommen, füllt der Agent selbst; sie werden nicht aufgelistet. Die Felder der Karte, zu der der Lauf gehört, stehen außerdem in jedem Prompt als ${card.NAME} bereit, ohne Eingabe.",
+ "editor.agent_inspector.inputs_help": "Eingaben sind die Werte, mit denen der Agent arbeitet. Für jede Eingabe, die einen Wert nimmt, tippst du einen Wert oder eine Referenz wie ${card.title} oder ${(Fetch).output}. Eine Referenz wird beim Lauf der Aktion durch ihren Wert ersetzt. Eingaben, die vom Artefakt kommen, füllt der Agent selbst; sie haben kein Feld, nur eine Zeile, die sagt, wie ein Prompt sie nutzt. Die Felder der Karte, zu der der Lauf gehört, stehen außerdem in jedem Prompt als ${card.NAME} bereit, ohne Eingabe.",
  "editor.agent_inspector.name_not_declared_by_agent": "{name} (vom Agent nicht festgelegt: entfernen)",
  "editor.agent_inspector.not_published": "nicht veröffentlicht",
  "editor.agent_inspector.nothing_published_yet_node_will": "Noch ist nichts veröffentlicht: Der Node schlägt fehl.",
@@ -3131,5 +3131,11 @@
  "nodes.agent.settings.timeout_seconds.label": "Zeitlimit des Laufs (Sekunden)",
  "nodes.agent.settings.runtime.options.internal": "Intern (OpenArtifact)",
  "nodes.agent.settings.runtime.options.claude_code": "Claude Code",
- "nodes.agent.settings.runtime.options.opencode": "OpenCode"
+ "nodes.agent.settings.runtime.options.opencode": "OpenCode",
+ "editor.reference.node_group": "{kind}-Knoten",
+ "editor.reference_completion.an_agent_input_artifact": "Ein Input dieses Agenten, aus dem Artefakt",
+ "editor.agent_inspector.artifact_input_line": "{name}: aus dem Artefakt ({part}). In einem Prompt als {reference} verwenden.",
+ "editor.agent_inspector.open_agent_to_add_input": "Agent öffnen, um einen Input anzulegen",
+ "agents.problem.input_artifact_unused": "Der Input {name} kommt aus dem Artefakt, aber kein Prompt verwendet ihn: Der Agent erhält ihn nicht. Verwende {reference} in einem Prompt.",
+ "agents.problem.input_mapped_unused": "Der Input {name} ist zugeordnet, aber kein Prompt verwendet ihn: Der Agent erhält ihn nicht. Verwende {reference} in einem Prompt."
 }

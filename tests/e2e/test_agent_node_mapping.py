@@ -152,16 +152,17 @@ def test_the_prompt_override_of_an_agent_node_offers_the_inputs_of_that_agent_fi
     expect(page.locator(MENU)).to_contain_text("input.who")
     details = page.locator(MENU).locator("[role=option]").all_inner_texts()
     assert [o.replace("\n", " | ") for o in details] == [
-        "input.title | An input of this agent",
-        "input.body | An input of this agent",
+        "input.title | An input of this agent, taken from the artifact",
+        "input.body | An input of this agent, taken from the artifact",
         "input.who | An input of this graph",
     ]
     assert _heads(page, prompt, "${(") == []
 
 
 NO_INPUT = (
-    "This agent has no input that can take a node result: add an input to the agent, "
-    "or use an agent that has one."
+    "This agent has no input that can take a node result: its inputs come from the artifact, "
+    "and a prompt uses them as ${input.NAME}. To pass the result of another node, "
+    "add an input that takes a value to the agent."
 )
 HINT = "Results of other nodes: map them in Inputs, then use ${input.NAME}"
 
@@ -176,6 +177,14 @@ def test_an_agent_whose_inputs_all_come_from_the_artifact_says_that_there_is_not
     dialog = _open_ask(page, agents_url, _action(api, agent_id=_owner_agent(api)["id"]))
     section = dialog.locator(".ag-node .ge-inspector__section", has_text="Inputs")
     expect(section).to_contain_text(NO_INPUT)
+    # what the agent takes from the artifact is shown with the way to use it, and the way to add an input is a button
+    expect(section).to_contain_text(
+        "title: from the artifact (Title). Use ${input.title} in a prompt."
+    )
+    expect(section).to_contain_text(
+        "body: from the artifact (Body). Use ${input.body} in a prompt."
+    )
+    expect(section.get_by_role("button", name="Open agent to add an input")).to_be_visible()
     page.keyboard.press("Escape")
     free = _action(api, agent_id=_free_agent(api)["id"])
     dialog = _open_ask(page, agents_url, free)

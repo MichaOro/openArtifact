@@ -102,6 +102,11 @@ def test_the_http_node_offers_the_card_inputs_variables_earlier_nodes_and_secret
         "(Fetch).",
         "(Remember).",
     ]
+    # every group has its icon, drawn by the component (one look for all of them)
+    _heads(page, field, "${")
+    options = page.locator(MENU).locator("[role=option]")
+    assert options.count() == 6
+    assert page.locator(MENU).locator("[role=option] svg.popover__icon").count() == 6
     assert _heads(page, field, "${node:") == ["(Fetch).", "(Remember)."]
     assert _heads(page, field, "${(") == ["(Fetch).", "(Remember)."]
     assert _heads(page, field, "${input.") == ["input.who"]

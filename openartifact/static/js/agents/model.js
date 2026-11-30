@@ -115,6 +115,21 @@ export function partOf(input) {
 /** The name of a part of the artifact, for people. */
 export const partText = (part) => t(`agents.model.part_${part}`);
 
+/** The server words its problems in English (the API contract); the known ones with a name in them are shown in the language of the page. */
+const KNOWN_PROBLEMS = [
+  [/^Input (\S+) comes from the artifact but no prompt uses it: the agent does not receive it$/, (name, reference) => t("agents.problem.input_artifact_unused", { name, reference })],
+  [/^Input (\S+) is mapped but no prompt uses it: the agent does not receive it$/, (name, reference) => t("agents.problem.input_mapped_unused", { name, reference })],
+];
+
+/** A problem of the server as text for the page: a known one translated, any other as the server wrote it. */
+export function problemText(problem) {
+  for (const [pattern, text] of KNOWN_PROBLEMS) {
+    const found = pattern.exec(problem);
+    if (found) return text(found[1], `\${input.${found[1]}}`);
+  }
+  return problem;
+}
+
 /**
  * The mapping rows of a node. `value`: one per input the node maps (the inputs that take a value). `artifact`: the inputs
  * the agent fixes to the artifact (shown, never mapped). `stale`: lines the node still has for an input that now comes from

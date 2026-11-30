@@ -4,7 +4,7 @@
  * What is in effect is asked from the server (POST /api/agents/{id}/preview with the node), which resolves it the
  * same way a run does, so the panel never computes inheritance itself. */
 import { getAgent, listAgents, listProviders, previewAgent } from "../agents/api.js";
-import { fieldNames, formatMapping, mappingRows, preview as oneLine, showValue, usableModels } from "../agents/model.js"; // `oneLine`: `preview` is also a name of the server's answer here
+import { fieldNames, formatMapping, mappingRows, partText, preview as oneLine, showValue, usableModels } from "../agents/model.js"; // `oneLine`: `preview` is also a name of the server's answer here
 import { el, problemList } from "../agents/view.js";
 import { icon } from "../components/icons.js";
 import { infoTip } from "../components/info-tip.js";
@@ -103,7 +103,7 @@ class AgentBlock {
       if (status) extras.push(status);
       if (preview) {
         if (preview.problems.length) extras.push(problemList(preview.problems));
-        const inputs = this.#inputs(detail.published.inputs);
+        const inputs = this.#inputs(detail.published.inputs, agent);
         if (inputs) extras.push(inputs);
       }
     } else if (agentId) {
@@ -191,18 +191,21 @@ class AgentBlock {
     badge.dataset.nodeVersion = "";
     badge.title = when ? t("editor.agent_inspector.version_published_at", { when }) : t("editor.agent_inspector.version_published");
     badge.setAttribute("aria-label", `${badge.title}. ${t("editor.agent_inspector.open_agent")}`);
-    badge.addEventListener("click", () =>
-      this.editor.confirm({
-        title: t("editor.agent_inspector.open_agent"),
-        message: t("editor.agent_inspector.open_agent_question", { agent: agent.name }),
-        confirmLabel: t("editor.agent_inspector.open_agent"),
-        tone: "primary",
-        onConfirm: async () => {
-          window.location.href = `/agents/${encodeURIComponent(agent.id)}`;
-        },
-      }),
-    );
+    badge.addEventListener("click", () => this.#askOpenAgent(agent));
     header.prepend(badge);
+  }
+
+  /** Open the agent's own editor, after a question (the node dialog is left). */
+  #askOpenAgent(agent) {
+    this.editor.confirm({
+      title: t("editor.agent_inspector.open_agent"),
+      message: t("editor.agent_inspector.open_agent_question", { agent: agent.name }),
+      confirmLabel: t("editor.agent_inspector.open_agent"),
+      tone: "primary",
+      onConfirm: async () => {
+        window.location.href = `/agents/${encodeURIComponent(agent.id)}`;
+      },
+    });
   }
 
   /**
@@ -210,9 +213,9 @@ class AgentBlock {
    * editable), the ones that take a value have a field (typed text or a reference such as ${card.title}), a line left
    * over for an input that now comes from the artifact is shown as ignored, and a name the agent no longer declares can be removed.
    */
-  #inputs(declared) {
+  #inputs(declared, agent) {
     const rows = mappingRows(declared, this.config.inputs ?? "");
-    // what the agent fixes (inputs of the artifact) is not listed; an agent with nothing else says that there is nothing a node result can go into
+    // what the agent fixes (inputs of the artifact) is no field, but a line that says how to use it; an agent with nothing else says that there is nothing a node result can go into
     const nothingToMap = declared.length > 0 && !rows.value.length;
     const wrap = el("div", "ge-inspector__section");
     const head = el("h3", "ge-inspector__heading-tip");
@@ -220,6 +223,14 @@ class AgentBlock {
     wrap.append(head);
     if (!declared.length) wrap.append(el("p", "ge-inspector__note", t("editor.agent_inspector.agent_declares_no_inputs")));
     else if (nothingToMap) wrap.append(el("p", "ge-inspector__note", t("editor.agent_inspector.no_input_takes_a_result")));
+    // what the agent takes from the artifact is fixed by the agent: shown with the way to use it, never as a field
+    for (const row of rows.artifact) wrap.append(el("p", "ge-inspector__note", t("editor.agent_inspector.artifact_input_line", { name: row.name, part: partText(row.part), reference: `\${input.${row.name}}` })));
+    if ((nothingToMap || !declared.length) && agent) {
+      const open = el("button", "button button--ghost button--sm", t("editor.agent_inspector.open_agent_to_add_input"));
+      open.type = "button";
+      open.addEventListener("click", () => this.#askOpenAgent(agent));
+      wrap.append(open);
+    }
     const fields = new Map();
     const error = el("p", "field__error");
     error.setAttribute("role", "alert");
