@@ -117,6 +117,14 @@ model for anything new.
 - A new node that needs the API token or a secret key must state so in its `help` text and refuse to run
   without it.
 
+### A web research tool (another search service)
+
+The Tavily Search node (ADR-117) is a thin tool node over the MCP client, like the GitHub MCP node, and a second search service reuses its helper: in `agents/search_tools.py` add a
+`SearchProvider` (the kind, the fixed address, the tools of the server that are offered with the arguments the model may pass), list it in `PROVIDERS`; write the manifest
+(`graph/nodes/<kind>.yaml`, copy `tavily_tool.yaml`), a credential type (`credentials/types.py`, with a test in `credentials/testing.py` if one is cheap), the kind in `NodeKind`,
+and the migration of the kind check. The key goes as a bearer token only (never in an address); answers are marked by `mark_untrusted`. A service without an MCP server needs a
+second runner in `open_toolbox` (REST), built the same way: bounded arguments, cut and marked answers. The stand-in server of the tests is `tests/web_search_support.py`.
+
 ## Where a kind may be used: pipeline actions and guard actions
 
 An action definition is for pipelines or for guards (ADR-067). A node manifest says in which: `purposes: [pipeline, guard]` (the
