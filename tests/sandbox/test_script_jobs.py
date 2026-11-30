@@ -51,6 +51,7 @@ def run_script(runner: Runner) -> RunScript:
         timeout: int = 30,
         context: str | None = None,
         operator: OperatorLimits | None = None,
+        input_files: list[tuple[str, str]] | None = None,
         **config: Any,
     ) -> JobOutcome:
         policy = policy_for(
@@ -59,7 +60,7 @@ def run_script(runner: Runner) -> RunScript:
             operator or OperatorLimits(network_allowed=True),
         )
         return await SandboxRuntime(runner.settings.socket).run(
-            Job(policy, code, context, {}, "script-node")
+            Job(policy, code, context, {}, "script-node", input_files=input_files or ())
         )
 
     return run
@@ -520,3 +521,82 @@ async def test_a_workspace_request_for_a_script_job_is_not_even_a_request(runner
         writer.close()
     assert answer.error_kind == "invalid_input"
     assert answer.error == "The request is not a job this runner understands"
+
+
+# ── input files (ADR-119): placed by the entry in the real container, read only for the script ───────────────
+
+
+async def test_a_script_opens_its_input_files_in_the_container_and_hands_their_text_back(
+    run_script: RunScript,
+) -> None:
+    code = (
+        "text = open('in/reports/q1.md', encoding='utf-8').read() + '|' + open('in/plain.txt').read()\n"
+        "result = {'output': text, 'files': [{'path': 'copy.md', 'content': text}]}\n"
+    )
+    outcome = await run_script(code, input_files=[("reports/q1.md", "Q1 ä"), ("plain.txt", "P")])
+    result = interpret_script(outcome, 30, 256)
+    assert (result.outcome, result.reason) == ("pass", None)
+    assert result.output == "Q1 ä|P" and [f.path for f in result.files] == ["copy.md"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "open('in/hello.txt', 'w')",
+        "open('in/hello.txt', 'a')",
+        "open('in/new.txt', 'w')",
+        "open('in/sub/new.txt', 'w')",
+    ],
+)
+async def test_a_script_cannot_write_to_its_input_files_or_into_their_folder_in_the_container(
+    run_script: RunScript, line: str
+) -> None:
+    outcome = await run_script(line, input_files=[("hello.txt", "kept")])
+    result = interpret_script(outcome, 30, 256)
+    assert result.outcome == "fail" and result.error_kind == "script_failed"
+    assert "PermissionError" in str(result.reason) and "read only" in str(result.reason)
+
+
+async def test_without_input_files_there_is_no_in_folder_and_the_working_directory_is_as_before(
+    run_script: RunScript,
+) -> None:
+    code = "open('in.txt', 'w').write('x')\nresult = {'output': open('in.txt').read()}\n"
+    result = interpret_script(await run_script(code), 30, 256)
+    assert (result.outcome, result.output) == ("pass", "x")
+
+
+async def test_input_files_that_break_the_rules_never_reach_the_runner(
+    run_script: RunScript,
+) -> None:
+    outcome = await run_script("result = {}", input_files=[("../x", "a")])
+    assert outcome.error_kind == "invalid_input" and "out of range" in str(outcome.error)
+    too_much = await run_script("result = {}", input_files=[("a", "x" * (2 * 1024 * 1024 + 1))])
+    assert too_much.error_kind == "invalid_input"
+
+
+async def test_the_entry_places_the_files_with_the_modes_the_container_keeps(probe: Probe) -> None:
+    code = r"""
+import json, os, stat
+from openartifact.runtime import job_entry
+os.makedirs('/job/work')
+job_entry.place_input_files([{'path': 'a.txt', 'content': 'A'}, {'path': 'd/b.txt', 'content': 'B'}])
+out = {'uid': os.getuid(), 'modes': {p: oct(stat.S_IMODE(os.stat(p).st_mode)) for p in
+       ('/job/work/in', '/job/work/in/d', '/job/work/in/a.txt', '/job/work/in/d/b.txt')}}
+for name, path, mode in (('overwrite', '/job/work/in/a.txt', 'w'), ('append', '/job/work/in/d/b.txt', 'a'), ('create', '/job/work/in/new', 'w'), ('create_deep', '/job/work/in/d/new', 'w')):
+    try:
+        open(path, mode).write('x'); out[name] = 'written'
+    except OSError as e:
+        out[name] = type(e).__name__
+print(json.dumps(out))
+"""
+    found = await probe(code)
+    assert found["modes"] == {
+        "/job/work/in": "0o500",
+        "/job/work/in/d": "0o500",
+        "/job/work/in/a.txt": "0o400",
+        "/job/work/in/d/b.txt": "0o400",
+    }
+    assert found["uid"] != 0
+    assert [found[k] for k in ("overwrite", "append", "create", "create_deep")] == [
+        "PermissionError"
+    ] * 4
