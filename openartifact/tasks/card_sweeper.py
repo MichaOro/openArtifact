@@ -38,7 +38,7 @@ async def plan(session: AsyncSession, rules: CardRules, now: datetime) -> Plan:
     """What the rules do to the cards now: archive a visible card any archive rule holds for, delete an archived one any
     delete rule holds for (never one with children or a running run)."""
     result = Plan()
-    if not any(r.action in ("archive", "delete") for r in _all(rules)):
+    if not any(r.has("archive", "delete") for r in _all(rules)):
         return result
     tasks = list((await session.scalars(select(Task).where(Task.technical.is_(False)))).all())
     facts = await card_rules.load_facts(
@@ -56,7 +56,7 @@ async def plan(session: AsyncSession, rules: CardRules, now: datetime) -> Plan:
             hit = card_rules.wants("delete", task, rules, facts[task.id])
             if hit:
                 result.delete.append(task)
-                result.rule_of[task.id] = hit[0].name or hit[0].action
+                result.rule_of[task.id] = hit[0].name or "delete"
     busy = await card_rules.running_ids(session, [t.id for t in result.archive])
     result.archive = [
         t for t in result.archive if t.id not in busy
@@ -120,7 +120,7 @@ async def preview(
             )
         ).all()
         if (lane is None or t.status == lane)
-        and ((t.archived_at is not None) == (rule.action == "delete"))
+        and ((t.archived_at is not None) == (rule.has("delete")))
     ]
     facts = await card_rules.load_facts(
         session,
@@ -133,7 +133,7 @@ async def preview(
         t for t in tasks if card_rules.holds(rule.model_copy(update={"enabled": True}), facts[t.id])
     ]
     spared: dict[str, str] = {}
-    if rule.action == "delete":
+    if rule.has("delete"):
         spared = await card_rules.delete_blockers(session, [t.id for t in hit])
 
     def row(task: Task) -> dict[str, Any]:

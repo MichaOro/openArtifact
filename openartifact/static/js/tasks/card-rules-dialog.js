@@ -134,8 +134,9 @@ export class CardRulesDialog extends ActionDialog {
     this.#showList(false);
     this.modal.open();
     try {
-      const [server, stored, states, labels, sort, header] = await Promise.all([request(urls(scope).schema), request(urls(scope).rules), listStates(), listLabels(), listSort(), listLaneHeader()]);
-      this.schema = buildSchema(server, { lanes, scope: scope.kind, states, labels });
+      const [server, stored, states, labels, sort, header, others] = await Promise.all([request(urls(scope).schema), request(urls(scope).rules), listStates(), listLabels(), listSort(), listLaneHeader(), this.#otherMarks(scope, lanes)]);
+      this.others = others;
+      this.schema = buildSchema(server, { lanes, scope: scope.kind, states, labels, marks: () => this.#markTexts() });
       this.#statesChanged(states, { fromServer: true });
       this.#labelsChanged(labels, { fromServer: true });
       this.sortEditor.load(sort);
@@ -147,6 +148,21 @@ export class CardRulesDialog extends ActionDialog {
     } catch {
       this.setError(t("cards_rules.could_not_load"));
     }
+  }
+
+  /** The mark texts the rules of the other place give (a lane's dialog: the board's rules; the board's dialog: the rules of every lane): the suggestions
+   * of *Remove a mark*. A failed read leaves them out, the text can still be typed. */
+  async #otherMarks(scope, lanes) {
+    const places = scope.kind === "lane" ? [urls({ kind: "board" }).rules] : lanes.map((l) => urls({ kind: "lane", status: l.status }).rules);
+    const found = await Promise.all(places.map((url) => request(url).catch(() => ({ rules: [] }))));
+    return found.flatMap((answer) => answer.rules);
+  }
+
+  /** The texts of the marks (*Add a mark*) that the rules give, the rules of the other place and this list's rules but the open one, each once. */
+  #markTexts() {
+    const mine = (this.list?.rules ?? []).filter((r, i) => !r.removed && i !== this.index);
+    const texts = [...(this.others ?? []), ...mine].flatMap((r) => model.actionsOf(r)).filter((a) => a.action === "label").map((a) => String(a.params?.text ?? "").trim()).filter(Boolean);
+    return [...new Set(texts)];
   }
 
   /** The rules were changed elsewhere (the `board.sort` event): an open dialog shows them, so both places that edit them stay the same. */
@@ -273,9 +289,9 @@ export class CardRulesDialog extends ActionDialog {
   }
 
   async #countOf(rule) {
-    const key = JSON.stringify({ when: rule.when, action: rule.action, params: rule.params ?? null });
+    const key = JSON.stringify({ when: rule.when, actions: model.actionsOf(rule) });
     if (!this.counts.has(key)) {
-      const found = await request(urls(this.scope).preview, { method: "POST", body: JSON.stringify({ rule: { when: rule.when, action: rule.action, params: rule.params ?? {}, enabled: true } }) });
+      const found = await request(urls(this.scope).preview, { method: "POST", body: JSON.stringify({ rule: { when: rule.when, actions: model.actionsOf(rule).map((a) => ({ action: a.action, params: a.params ?? {} })), enabled: true } }) });
       this.counts.set(key, found);
     }
     return this.counts.get(key);
@@ -357,7 +373,7 @@ export class CardRulesDialog extends ActionDialog {
     const rules = listModel.kept(this.list.rules);
     const complete = rules.every((r) => model.isComplete(r.when, this.schema));
     // a rule that deletes must name what it deletes: the server refuses one that holds for every card
-    const open = rules.some((r) => r.action === "delete" && r.enabled && !r.when.items.length);
+    const open = rules.some((r) => model.actionsOf(r).some((a) => a.action === "delete") && r.enabled && !r.when.items.length);
     // "Only when…" chosen but no condition named yet: it would be saved as "always", which is not what was asked
     const unnamed = this.list.rules.some((r) => !r.removed && r.conditional && !r.when.items.length);
     // a colour of one's own that is no colour: the field says how it is written, Save waits for it
@@ -373,7 +389,7 @@ export class CardRulesDialog extends ActionDialog {
 
   async #save() {
     const rules = listModel.kept(this.list.rules);
-    const deleting = rules.filter((r) => r.enabled && r.action === "delete");
+    const deleting = rules.filter((r) => r.enabled && model.actionsOf(r).some((a) => a.action === "delete"));
     if (deleting.length && !this.confirmed) {
       let total = 0;
       for (const rule of deleting) total += (await this.#countOf(rule)).count;

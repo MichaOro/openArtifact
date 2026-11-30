@@ -1,7 +1,7 @@
-"""What a lane does to a card that comes into it (ADR-109): the lane rules *Set the state* and *Put labels on the card* (with no label chosen it clears them all).
+"""What a lane does to a card that comes into it (ADR-109): the lane actions *Set the state* and *Labels* (a rule may have several actions, they run in the order of the rule).
 
 Unlike the marks of the card rules (derived whenever a card is read, ADR-071) these are **stored changes**: when a card enters a lane (dragged or
-moved through the API or MCP, created in it, taken out of the archive into it) the state is set and the labels are put on (or all taken off),
+moved through the API or MCP, created in it, taken out of the archive into it) the state is set and the labels are put on or taken off,
 with an entry in the card's history under the actor ``lane rule``. They happen at one place, the service that changes the lane, never in a caller.
 
 A rule that names a state or a label that is not defined any more does nothing. A state the request set
@@ -32,7 +32,7 @@ async def apply(
     commit and what changed (``state``, ``labels``)."""
     rules = await card_rules.load_rules(session)
     mine = [
-        r for r in rules.lanes.get(task.status, []) if r.enabled and r.action in card_rules.ON_ENTRY
+        r for r in rules.lanes.get(task.status, []) if r.enabled and r.has(*card_rules.ON_ENTRY)
     ]
     if not mine:
         return [], set()
@@ -45,48 +45,46 @@ async def apply(
             phase=card_rules.uses_field(rules, "phase"),
         )
     )[task.id]
-    holding = [r for r in mine if card_rules.holds(r, facts)]
     entries: list[ActivityRead] = []
     changed: set[str] = set()
+    state_done = False
 
-    state_rule = next((r for r in holding if r.action == "set_state"), None)
-    if state_rule is not None and not keep_state:
-        rows = {row.id: row for row in await states.ensure_default(session)}
-        wanted = rows.get(str(state_rule.params["state"]))
-        if wanted is not None and wanted.id != task.state_id:
-            before = rows.get(task.state_id or "")
-            task.state_id = wanted.id
-            await session.flush()
-            entries.append(
-                await record(
-                    session,
-                    task.id,
-                    "state",
-                    LANE_RULE,
-                    {"from": before.name if before else None, "to": wanted.name},
+    # The rules in the order of the lane, the actions of each in the order of the rule: every stored change builds on what the one before it left.
+    for rule in (r for r in mine if card_rules.holds(r, facts)):
+        for item in rule.actions:
+            if item.action == "set_state" and not state_done:
+                state_done = True  # the first holding *Set the state* wins
+                if keep_state:
+                    continue
+                rows = {row.id: row for row in await states.ensure_default(session)}
+                wanted = rows.get(str(item.params["state"]))
+                if wanted is not None and wanted.id != task.state_id:
+                    before = rows.get(task.state_id or "")
+                    task.state_id = wanted.id
+                    await session.flush()
+                    entries.append(
+                        await record(
+                            session,
+                            task.id,
+                            "state",
+                            LANE_RULE,
+                            {"from": before.name if before else None, "to": wanted.name},
+                        )
+                    )
+                    changed.add("state")
+            elif item.action == "labels":
+                added, removed = await label_rules.apply_effects(
+                    session, task, item.params["labels"], item.params["others"]
                 )
-            )
-            changed.add("state")
-
-    # The labels: a *Put labels on the card* rule with no label chosen takes every label off first, then the named labels of the other rules are put
-    # on, so both on one lane replace the labels of the card.
-    label_rules_holding = [r for r in holding if r.action == "add_labels"]
-    if any(not r.params["labels"] for r in label_rules_holding):
-        carried = (await label_rules.label_ids_by_task(session, [task.id])).get(task.id, [])
-        removed = await label_rules.remove_labels(session, task, carried) if carried else []
-        if removed:
-            entries.append(
-                await record(
-                    session, task.id, "labels", LANE_RULE, {"added": [], "removed": removed}
-                )
-            )
-            changed.add("labels")
-    ids = [str(i) for r in label_rules_holding for i in r.params["labels"]]
-    if ids:
-        added = await label_rules.add_labels(session, task, ids)
-        if added:
-            entries.append(
-                await record(session, task.id, "labels", LANE_RULE, {"added": added, "removed": []})
-            )
-            changed.add("labels")
+                if added or removed:
+                    entries.append(
+                        await record(
+                            session,
+                            task.id,
+                            "labels",
+                            LANE_RULE,
+                            {"added": added, "removed": removed},
+                        )
+                    )
+                    changed.add("labels")
     return entries, changed

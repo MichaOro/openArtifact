@@ -8,10 +8,16 @@ The rules are the ones of the retention (ADR-052) and the guards (ADR-060): a li
 - ``archive`` (lane, board): the card is hidden from the board's list (``tasks.archived_at``), by the sweeper;
 - ``delete`` (board): an *archived* card is deleted for good, by the sweeper; never one with children or a running run;
 - ``label`` (lane, board): the card gets a short text in a tone, like the chip *Draft*;
+- ``unmark`` (lane, board): while its condition holds, every mark of the card with that text is not drawn (taking off wins over giving, whatever
+  the order of the rules);
+- ``set_state`` and ``labels`` (lane): stored changes made once when a card enters the lane (``lane_entry.py``), in the order of the rule's actions;
 - ``colour`` (lane, board): the card is tinted (fill) or framed (border) in one of a few semantic tones.
 
 *Marks* (done, labels, colour) are derived whenever a card is read from the facts of the moment (time in the lane, time since
 the last activity, ...), never stored; ``archive`` and ``delete`` change the data and are done by ``card_sweeper.py``.
+
+A rule has one to six *actions* (``Rule.actions``), all from the same condition; the first shape of a rule (one ``action`` and its ``params``) is still
+read and stored as ``actions: [that one]``. A stored rule that no longer validates is skipped alone (:func:`load_rules`), the others stay active.
 
 A rule **without a condition holds for every card** of its place (a lane that draws its cards as finished is a rule *Set card as
 done* without a condition); the retention rules, whose action cannot be undone, do nothing without one. ``delete`` needs a condition.
@@ -69,18 +75,27 @@ ACTIONS = (
     "archive",
     "delete",
     "label",
+    "unmark",
     "colour",
     "format",
     "phase",
     "set_state",
-    "add_labels",
+    "labels",
 )
+#: Names that are still accepted as input and stored as their successor (``add_labels`` became ``labels``, ADR-071 addendum 8).
+LEGACY_ACTIONS = {"add_labels": "labels"}
+#: The most actions (the *Then* rows) one rule has.
+MAX_ACTIONS = 6
+#: The kinds that may appear once in a rule: two of them would contradict each other (two states, a colour and another colour, ...).
+ONCE_ONLY = ("set_state", "phase", "colour", "format", "archive", "delete", "labels", "set_done")
 #: What a lane can mean (the ``phase`` action, ADR-109): the usual columns of a board. A card in a lane that means ``done`` is finished.
 PHASES = ("backlog", "in_progress", "done")
-#: The most labels one ``add_labels`` rule names (none at all: the card ends with no labels).
-MAX_RULE_LABELS = 10
+#: The most labels one ``labels`` action names in its map.
+MAX_RULE_LABELS = 50
+#: What a ``labels`` action does with a label: put it on the card or take it off (a label that is not named is kept).
+LABEL_EFFECTS = ("add", "remove")
 #: The actions that change a card for good when it enters the lane (ADR-109); the others only say how a card is drawn or hidden.
-ON_ENTRY = ("set_state", "add_labels")
+ON_ENTRY = ("set_state", "labels")
 #: The tone of a ``colour`` rule that is a colour of the owner's own: ``params.hex`` carries it (ADR-071, addendum).
 CUSTOM = "custom"
 _HEX = re.compile(r"#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
@@ -194,38 +209,73 @@ class Group(BaseModel):
 Group.model_rebuild()
 
 
-class Rule(BaseModel):
-    """*When* the condition tree holds for a card, *then* ``action`` (with its ``params``).
+def _label_params(params: Mapping[str, Any], *, legacy: bool) -> dict[str, Any]:
+    """The settings of a ``labels`` action: ``labels`` (label id -> ``add`` or ``remove``; an id that is not named is kept) and ``others`` (``keep``,
+    the default, or ``remove``: what happens to every label of the card that the map does not name). ``legacy``: the settings of the old
+    ``add_labels`` (a list of ids to put on; an empty list took every label off)."""
+    if legacy:
+        given = params.get("labels")
+        if not isinstance(given, list) or not all(isinstance(x, str) and x.strip() for x in given):
+            raise ValueError("add_labels: name the labels as a list of ids")
+        extra = set(params) - {"labels"}
+        if extra:
+            raise ValueError(f"add_labels: unknown parameter {sorted(extra)[0][:40]!r}")
+        ids = list(dict.fromkeys(x.strip() for x in given))
+        params = {"labels": dict.fromkeys(ids, "add"), "others": "keep" if ids else "remove"}
+    extra = set(params) - {"labels", "others"}
+    if extra:
+        raise ValueError(f"labels: unknown parameter {sorted(extra)[0][:40]!r}")
+    given = params.get("labels", {})
+    if not isinstance(given, Mapping):
+        raise ValueError("labels: name the labels as a map of label id to add or remove")
+    if len(given) > MAX_RULE_LABELS:
+        raise ValueError(f"labels: name at most {MAX_RULE_LABELS} labels")
+    chosen: dict[str, str] = {}
+    for label_id, effect in given.items():
+        if not isinstance(label_id, str) or not label_id.strip():
+            raise ValueError("labels: a label is named by its id (a text)")
+        if effect not in LABEL_EFFECTS:
+            raise ValueError(
+                f"labels: a label is put on (add) or taken off (remove), not {str(effect)[:40]!r}"
+            )
+        if label_id.strip() in chosen:
+            raise ValueError(f"labels: the label {label_id.strip()[:40]!r} is named twice")
+        chosen[label_id.strip()] = effect
+    others = params.get("others", "keep")
+    if others not in ("keep", "remove"):
+        raise ValueError("labels: others is keep or remove")
+    if not chosen and others == "keep":
+        raise ValueError(
+            "labels: the rule has no effect: add or remove a label, or remove all others"
+        )
+    return {"labels": chosen, "others": others}
 
-    ``params``: ``label`` needs ``text`` (1 to 24 characters) and ``tone``; ``colour`` needs ``tone`` and may name the ``mode``
-    (``fill``, the default, or ``border``); the other actions take none. A rule that is off (``enabled`` false) stays stored and
-    holds for nothing; a ``delete`` rule is off until it is switched on.
+
+class Action(BaseModel):
+    """One *then* of a rule: ``action`` with its ``params``.
+
+    ``params``: ``label`` needs ``text`` (1 to 24 characters) and ``tone``; ``unmark`` needs ``text`` (the mark to hide); ``colour`` needs ``tone`` and
+    may name the ``mode`` (``fill``, the default, or ``border``); ``labels`` takes ``labels`` (id -> ``add`` or ``remove``) and ``others``
+    (``keep`` or ``remove``); the other actions take none. ``add_labels`` (the old name of ``labels``, with a list of ids) is read as ``labels``.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    when: Group = Field(default_factory=Group)
     action: str
-    name: str | None = Field(default=None, max_length=MAX_NAME * 4)
-    enabled: bool = True
     params: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="before")
     @classmethod
-    def _delete_is_off(cls, data: Any) -> Any:
-        if isinstance(data, dict) and data.get("action") == "delete" and "enabled" not in data:
-            return {**data, "enabled": False}
+    def _legacy_name(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("action") in LEGACY_ACTIONS:
+            params = data.get("params") or {}
+            if isinstance(params, Mapping):
+                return {
+                    **data,
+                    "action": LEGACY_ACTIONS[data["action"]],
+                    "params": _label_params(params, legacy=True),
+                }
         return data
-
-    @field_validator("name")
-    @classmethod
-    def _label(cls, name: str | None) -> str | None:
-        if name is None:
-            return None
-        name = name.strip()
-        if len(name) > MAX_NAME:
-            raise ValueError(f"the name is at most {MAX_NAME} characters")
-        return name or None
 
     @field_validator("action")
     @classmethod
@@ -235,17 +285,20 @@ class Rule(BaseModel):
         return action
 
     @model_validator(mode="after")
-    def _params(self) -> Rule:
-        tree.check_bounds(self.when)
+    def _params(self) -> Action:
         params, action = self.params, self.action
-        if action == "label":
+        if action in ("label", "unmark"):
             text = params.get("text")
             if not isinstance(text, str) or not 1 <= len(text.strip()) <= MAX_LABEL:
-                raise ValueError(f"label: give a text of 1 to {MAX_LABEL} characters")
-            if params.get("tone") not in TONES:
-                raise ValueError(f"label: tone is one of {', '.join(TONES)}")
-            extra = set(params) - {"text", "tone"}
-            self.params = {"text": text.strip(), "tone": params["tone"]}
+                raise ValueError(f"{action}: give a text of 1 to {MAX_LABEL} characters")
+            if action == "label":
+                if params.get("tone") not in TONES:
+                    raise ValueError(f"label: tone is one of {', '.join(TONES)}")
+                extra = set(params) - {"text", "tone"}
+                self.params = {"text": text.strip(), "tone": params["tone"]}
+            else:
+                extra = set(params) - {"text"}
+                self.params = {"text": text.strip()}
         elif action == "colour":
             chosen = _colour_choice(params, "colour", optional=False)
             mode = params.get("mode", "fill")
@@ -267,28 +320,90 @@ class Rule(BaseModel):
                 raise ValueError("set_state: name the state (its id)")
             extra = set(params) - {"state"}
             self.params = {"state": state.strip()}
-        elif action == "add_labels":
-            given = params.get("labels")
-            if (
-                not isinstance(given, list)
-                or len(given) > MAX_RULE_LABELS
-                or not all(isinstance(x, str) and x.strip() for x in given)
-            ):
-                raise ValueError(
-                    f"add_labels: name at most {MAX_RULE_LABELS} labels (their ids; none clears the labels)"
-                )
-            extra = set(params) - {"labels"}
-            self.params = {"labels": list(dict.fromkeys(x.strip() for x in given))}
+        elif action == "labels":
+            extra = set()
+            self.params = _label_params(params, legacy=False)
         else:
             extra = set(params)
             self.params = {}
-            if action == "delete" and tree.group_is_empty(self.when):
-                raise ValueError(
-                    "delete: give at least one condition (an empty rule would hit every archived card)"
-                )
         if extra:
             raise ValueError(f"{action}: unknown parameter {sorted(extra)[0][:40]!r}")
         return self
+
+
+class Rule(BaseModel):
+    """*When* the condition tree holds for a card, *then* its ``actions`` (one to six, each with its ``params``, see :class:`Action`).
+
+    The first shape of a rule had one ``action`` and its ``params`` beside ``when``: it is still read (and stored as ``actions: [that one]``).
+    A rule that is off (``enabled`` false) stays stored and holds for nothing; a rule with a ``delete`` action is off until it is switched on.
+    Each of ``set_state``, ``phase``, ``colour``, ``format``, ``archive``, ``delete``, ``labels`` (and ``set_done``) may appear once in a rule:
+    two of them would contradict each other; ``label`` and ``unmark`` may appear several times.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    when: Group = Field(default_factory=Group)
+    actions: list[Action] = Field(default_factory=list)
+    name: str | None = Field(default=None, max_length=MAX_NAME * 4)
+    enabled: bool = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def _first_shape(cls, data: Any) -> Any:
+        """The old shape (``action`` and ``params`` beside ``when``) is one action of the new one; ``delete`` is off until it is switched on."""
+        if not isinstance(data, dict):
+            return data
+        if "action" in data or "params" in data:
+            if "actions" in data:
+                raise ValueError(
+                    "give either actions or the single action with its params, not both"
+                )
+            rest = {k: v for k, v in data.items() if k not in ("action", "params")}
+            one = {"action": data.get("action"), "params": data.get("params") or {}}
+            data = {**rest, "actions": [one]}
+        actions = data.get("actions")
+        if (
+            "enabled" not in data
+            and isinstance(actions, list)
+            and any(isinstance(a, dict) and a.get("action") == "delete" for a in actions)
+        ):
+            data = {**data, "enabled": False}
+        return data
+
+    @field_validator("name")
+    @classmethod
+    def _label(cls, name: str | None) -> str | None:
+        if name is None:
+            return None
+        name = name.strip()
+        if len(name) > MAX_NAME:
+            raise ValueError(f"the name is at most {MAX_NAME} characters")
+        return name or None
+
+    @model_validator(mode="after")
+    def _check(self) -> Rule:
+        tree.check_bounds(self.when)
+        if not 1 <= len(self.actions) <= MAX_ACTIONS:
+            raise ValueError(f"a rule has 1 to {MAX_ACTIONS} actions, not {len(self.actions)}")
+        kinds = [a.action for a in self.actions]
+        for kind in ONCE_ONLY:
+            if kinds.count(kind) > 1:
+                raise ValueError(
+                    f"a rule can have the action {kind} only once (two of them would contradict each other)"
+                )
+        if "delete" in kinds and tree.group_is_empty(self.when):
+            raise ValueError(
+                "delete: give at least one condition (an empty rule would hit every archived card)"
+            )
+        return self
+
+    def has(self, *kinds: str) -> bool:
+        """Whether the rule has an action of one of these kinds."""
+        return any(a.action in kinds for a in self.actions)
+
+    def of(self, kind: str) -> list[Action]:
+        """The actions of one kind, in the order of the rule."""
+        return [a for a in self.actions if a.action == kind]
 
     def usable(self) -> bool:
         return self.enabled
@@ -371,23 +486,66 @@ def check_place(rules: Sequence[Rule], scope: str) -> None:
     """Raise :class:`ValueError` unless every action is one the place offers (``scope``: ``lane`` or ``board``)."""
     offered = tuple(c.key for c in SCHEMAS[scope].consequences)
     for rule in rules:
-        if rule.action not in offered:
-            raise ValueError(f"{scope} rules offer {', '.join(offered)}, not {rule.action!r}")
+        for action in rule.actions:
+            if action.action not in offered:
+                raise ValueError(f"{scope} rules offer {', '.join(offered)}, not {action.action!r}")
 
 
 # ── storage ───────────────────────────────────────────────────────────
 
 
+_WARNED: set[str] = set()
+
+
+def _skip(where: str, index: int, error: Exception) -> None:
+    """A stored rule that no longer fits is left out (it does nothing, rather than acting on a guess); the warning is logged once per problem."""
+    if isinstance(error, ValidationError) and error.errors():
+        first = error.errors()[0]
+        reason = f"{'.'.join(str(x) for x in first['loc'])}: {first['msg']}"[:200]
+    else:
+        reason = str(error)[:200] or type(error).__name__
+    message = f"{where} rule {index + 1}: {reason}"
+    if message not in _WARNED:
+        _WARNED.add(message)
+        logger.warning("Card rule skipped, it no longer fits (%s)", message)
+
+
+def _read_list(raw: Any, where: str) -> list[Rule]:
+    if not isinstance(raw, list):
+        _skip(where, 0, ValueError("not a list of rules"))
+        return []
+    found: list[Rule] = []
+    for index, item in enumerate(raw[:MAX_RULES]):
+        try:
+            found.append(Rule.model_validate(item))
+        except (ValueError, ValidationError) as error:
+            _skip(where, index, error)
+    return found
+
+
 async def load_rules(session: AsyncSession) -> CardRules:
+    """The stored rules. A rule that no longer validates (an action that is not known any more, ...) is skipped **alone**: the others stay active.
+    The first shape (``action`` + ``params``) is read as ``actions: [that one]`` and ``add_labels`` as ``labels``."""
     row = await session.get(AppSetting, KEY)
     if row is None:
         return CardRules()
     try:
-        return CardRules.model_validate(json.loads(row.value))
-    except (ValueError, ValidationError):
-        return (
-            CardRules()
-        )  # a stored rule that no longer fits does nothing, rather than acting on a guess
+        raw = json.loads(row.value)
+    except ValueError:
+        _skip("all", 0, ValueError("the stored rules are not JSON"))
+        return CardRules()
+    if not isinstance(raw, dict):
+        _skip("all", 0, ValueError("the stored rules are not an object"))
+        return CardRules()
+    lanes = raw.get("lanes")
+    return CardRules(
+        lanes={
+            str(lane): found
+            for lane, items in (lanes.items() if isinstance(lanes, dict) else [])
+            if (found := _read_list(items, f"lane {lane}"))
+        },
+        board=_read_list(raw.get("board", []), "board"),
+    )
 
 
 async def _store(session: AsyncSession, rules: CardRules) -> None:
@@ -401,7 +559,7 @@ async def _store(session: AsyncSession, rules: CardRules) -> None:
 
 def is_finished_rule(rule: Rule) -> bool:
     """The rule a lane that draws its cards as finished has: *Set card as done*, on, without a condition."""
-    return rule.action == "set_done" and rule.enabled and tree.group_is_empty(rule.when)
+    return rule.has("set_done") and rule.enabled and tree.group_is_empty(rule.when)
 
 
 async def save_lane_rules(session: AsyncSession, lane: str, rules: Sequence[Rule]) -> CardRules:
@@ -432,7 +590,7 @@ async def set_lane_finished(session: AsyncSession, lane: str, finished: bool) ->
     stored = await load_rules(session)
     others = [r for r in stored.lanes.get(lane, []) if not is_finished_rule(r)]
     if finished:
-        others.insert(0, Rule(action="set_done"))
+        others.insert(0, Rule(actions=[Action(action="set_done")]))
     if others:
         stored.lanes[lane] = others
     else:
@@ -444,8 +602,8 @@ def lane_meaning(rules: Sequence[Rule]) -> str | None:
     """What a lane means (ADR-109): the phase of its first rule that is on and has no condition (the whole lane), or ``None``.
     A ``phase`` rule with a condition names the phase of some cards only; it never makes a lane a done lane."""
     for rule in rules:
-        if rule.action == "phase" and rule.enabled and tree.group_is_empty(rule.when):
-            return str(rule.params["phase"])
+        if rule.has("phase") and rule.enabled and tree.group_is_empty(rule.when):
+            return str(rule.of("phase")[0].params["phase"])
     return None
 
 
@@ -633,32 +791,46 @@ def holds(rule: Rule, facts: Mapping[str, Any]) -> bool:
     return rule.enabled and (tree.group_is_empty(rule.when) or tree.evaluate(rule.when, facts))
 
 
+def _mark_key(text: str) -> str:
+    """How two mark texts are compared: trimmed, case-insensitive."""
+    return text.strip().casefold()
+
+
 def marks_of(
     lane: str, rules: CardRules, facts: Mapping[str, Any], *, archived: bool = False
 ) -> CardMarks | None:
     """The marks of one card, or ``None`` when no rule says anything about it."""
     marks = CardMarks()
     seen: set[tuple[str, str]] = set()
+    hidden: set[str] = set()
     for rule in rules.for_card(lane):
-        if rule.action not in ("set_done", "label", "colour", "format", "phase") or not holds(
+        if not rule.has("set_done", "label", "unmark", "colour", "format", "phase") or not holds(
             rule, facts
         ):
             continue
-        if rule.action == "phase":
-            if marks.phase is None:  # the first rule that holds names it
-                marks.phase = rule.params["phase"]
-        elif rule.action == "set_done":
-            marks.done = True
-        elif rule.action == "label":
-            key = (rule.params["text"], rule.params["tone"])
-            if key not in seen:
-                seen.add(key)
-                marks.labels.append(LabelMark(text=key[0], tone=key[1]))
-        elif rule.action == "colour":
-            if marks.colour is None:
-                marks.colour = ColourMark(**rule.params)
-        elif marks.format is None:  # the first rule that formats wins, like the first colour
-            marks.format = FormatMark(**rule.params)
+        for item in rule.actions:
+            params = item.params
+            if item.action == "phase":
+                if marks.phase is None:  # the first rule that holds names it
+                    marks.phase = params["phase"]
+            elif item.action == "set_done":
+                marks.done = True
+            elif item.action == "label":
+                key = (params["text"], params["tone"])
+                if key not in seen:
+                    seen.add(key)
+                    marks.labels.append(LabelMark(text=key[0], tone=key[1]))
+            elif item.action == "unmark":
+                hidden.add(_mark_key(params["text"]))
+            elif item.action == "colour":
+                if marks.colour is None:
+                    marks.colour = ColourMark(**params)
+            elif (
+                item.action == "format" and marks.format is None
+            ):  # the first rule that formats wins, like the first colour
+                marks.format = FormatMark(**params)
+    if hidden:  # taking a mark off wins over giving it, whatever the order of the rules
+        marks.labels = [m for m in marks.labels if _mark_key(m.text) not in hidden]
     if not (marks.done or marks.phase or marks.labels or marks.colour or marks.format):
         return None
     return marks
@@ -728,7 +900,7 @@ async def progress(session: AsyncSession, parent_ids: Sequence[str]) -> dict[str
 
 def wants(action: str, task: Task, rules: CardRules, facts: Mapping[str, Any]) -> list[Rule]:
     """The rules with ``action`` that hold for a card (empty: none)."""
-    return [r for r in rules.for_card(task.status) if r.action == action and holds(r, facts)]
+    return [r for r in rules.for_card(task.status) if r.has(action) and holds(r, facts)]
 
 
 # ── deleting: what is never deleted ───────────────────────────────────

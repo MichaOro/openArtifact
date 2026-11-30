@@ -4,9 +4,11 @@
 import { t } from "../i18n.js";
 import * as model from "./rule-model.js";
 
+/** What a rule does: its `actions` (the card rules: one to six `{action, params}`) or its one `action` with its `params` (retention, guards). */
+const doing = (r) => (r.actions ? { actions: r.actions } : { action: r.action, ...(r.params ? { params: r.params } : {}) });
+
 /** What a dialog holds for stored rules: a rule from before names and switches reads as unnamed and on. */
-export const normalize = (rules) =>
-  (rules ?? []).map((r) => ({ when: r.when, action: r.action, name: r.name ?? "", enabled: r.enabled !== false, ...(r.params ? { params: r.params } : {}) }));
+export const normalize = (rules) => (rules ?? []).map((r) => ({ when: r.when, ...doing(r), name: r.name ?? "", enabled: r.enabled !== false }));
 
 /** A rule is called by its name, else "Rule N" (N counted from one in the list). */
 export const labelOf = (rule, index) => rule.name?.trim() || t("components.rule_set.rule", { number: index + 1 });
@@ -29,23 +31,28 @@ export const restore = (rules, index) => rules.map((r, i) => {
 });
 
 /** What is saved: the rules that are not taken out, with the name or null and the switch. */
-export const kept = (rules) => rules.filter((r) => !r.removed).map((r) => ({ when: r.when, action: r.action, name: r.name?.trim() ? r.name.trim() : null, enabled: r.enabled !== false, ...(r.params ? { params: r.params } : {}) }));
+export const kept = (rules) => rules.filter((r) => !r.removed).map((r) => ({ when: r.when, ...doing(r), name: r.name?.trim() ? r.name.trim() : null, enabled: r.enabled !== false }));
 
-/** What a row tells about its rule: the sentence, or that there are no conditions yet or that one is unfinished. */
+/** What a row tells about its rule: the sentence, or that there are no conditions yet or that one is unfinished. A rule with several actions names
+ * each in turn ("Set the state: Closed; Labels: + Shipped, − Bug, when ..."). */
 export function summaryOf(rule, schema) {
   const text = model.describeRule(rule, schema);
-  const action = schema.actions.find((a) => a.key === rule.action);
+  const found = model.actionsOf(rule).map((item) => ({ item, spec: schema.actions.find((a) => a.key === item.action) }));
   // an action whose settings name something that is not there (a state, a label) says so, in the row of the list
-  const problem = action?.problem?.(rule.params ?? {});
+  const problem = found.map(({ item, spec }) => spec?.problem?.(item.params ?? {})).find(Boolean);
   if (problem) return { state: "incomplete", text: problem };
-  const detail = action?.detail?.(rule.params ?? {});
-  const named = detail ? `${action.label}: ${detail}` : (action?.label ?? rule.action);
+  const parts = found.map(({ item, spec }) => {
+    const detail = spec?.detail?.(item.params ?? {});
+    return { detail, named: detail ? `${spec.label}: ${detail}` : (spec?.label ?? item.action) };
+  });
+  const named = parts.map((p) => p.named).join("; ");
+  const needsCondition = found.some(({ spec }) => spec?.needsCondition);
   // card rules (schema.always): no condition and not "only when" is a rule that holds for every card
-  if (!text && schema.always && !rule.conditional && !action?.needsCondition) return { state: "ok", text: t("components.rule_list.always", { action: named }) };
+  if (!text && schema.always && !rule.conditional && !needsCondition) return { state: "ok", text: t("components.rule_list.always", { action: named }) };
   if (!text) return { state: "empty", text: t("components.rule_list.no_conditions_yet") };
   if (!model.isComplete(rule.when, schema)) return { state: "incomplete", text: t("components.rule_list.unfinished") };
   // an action with settings names them in front of the conditions ("Lane meaning: Done, when Title contains x")
-  return { state: "ok", text: detail ? t("components.rule_list.detail_when", { action: named, conditions: model.describe(rule.when, schema) }) : text };
+  return { state: "ok", text: parts.some((p) => p.detail) || found.length > 1 ? t("components.rule_list.detail_when", { action: named, conditions: model.describe(rule.when, schema) }) : text };
 }
 
 const live = (rules) => rules.map((rule, index) => ({ rule, index })).filter(({ rule }) => !rule.removed && rule.enabled);

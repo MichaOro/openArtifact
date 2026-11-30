@@ -45,6 +45,16 @@
 .rs-rule__mode { width: auto; max-width: 100%; align-self: flex-start; }
 .rs-rule__then { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .rs-rule__then .rb-select { flex: 0 1 18rem; width: auto; }
+/* A rule with several actions (rule-editor.js, `multipleActions`): the "Then" label, a column of rows (the choice of the action with its arrows and bin, the settings under it) and the button that adds a row */
+.rs-rule__then--list { flex-direction: column; align-items: stretch; gap: var(--space-2); }
+.rs-rule__actions { display: flex; flex-direction: column; gap: var(--space-3); }
+.rs-rule__action { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-sm); }
+.rs-rule__action-head { display: flex; align-items: center; gap: var(--space-2); }
+.rs-rule__action-tools { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; }
+.rs-rule__action > .rs-rule__params { flex: none; }
+.rs-rule__add { align-self: flex-start; }
+.rs-rule__add .icon { width: 1rem; height: 1rem; }
+.rs-rule__suggest { width: 12rem; max-width: 100%; }
 
 /* The list of rules in front of the rule builder (components/rule-list.js): a switch, the name with one line about the
    rule, and the buttons to open and to take it out. Colours are tokens, a rule that is off says so with a struck line. */

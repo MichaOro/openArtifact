@@ -140,13 +140,21 @@ def test_the_schemas_endpoint_describes_lane_and_board_rules(client: TestClient)
         "set_done",
         "archive",
         "label",
+        "unmark",
         "colour",
         "format",
         "phase",
         "set_state",
-        "add_labels",
+        "labels",
     }
-    assert board == {"archive", "delete", "label", "colour", "format"}  # set_done only on a lane
+    assert board == {
+        "archive",
+        "delete",
+        "label",
+        "unmark",
+        "colour",
+        "format",
+    }  # set_done only on a lane
     legacy = {c["key"] for c in schemas["lane"]["consequences"] if c["legacy"]}
     assert legacy == {"set_done"}, (
         "Format replaces it for new rules (ADR-071 addendum); old rules keep working"
@@ -200,7 +208,7 @@ def test_set_as_done_without_a_condition_marks_every_card_of_the_lane_and_the_st
 def test_the_old_style_switch_is_the_rule_set_as_done(client: TestClient) -> None:
     client.put("/api/lanes/backlog", json={"style": "finished"}).raise_for_status()
     stored = client.get("/api/lanes/backlog/rules").json()["rules"]
-    assert [(r["action"], r["when"]["items"]) for r in stored] == [("set_done", [])]
+    assert [(r["actions"][0]["action"], r["when"]["items"]) for r in stored] == [("set_done", [])]
     client.put("/api/lanes/backlog", json={"style": "normal"}).raise_for_status()
     assert client.get("/api/lanes/backlog/rules").json()["rules"] == []
 

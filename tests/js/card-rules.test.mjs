@@ -42,6 +42,15 @@ test("each action gives the card its own look and nothing else", () => {
   assert.equal(marksOfRule({ action: "delete" }).done, false, "a deleted card has no look: it is gone");
 });
 
+test("the preview of a rule with several actions draws them together, and a bad colour in any of them is found", () => {
+  const rule = { actions: [{ action: "label", params: { text: "Old", tone: "red" } }, { action: "colour", params: { tone: "green", mode: "fill" } }, { action: "label", params: { text: "Two", tone: "blue" } }] };
+  const marks = marksOfRule(rule);
+  assert.deepEqual(marks.labels.map((l) => l.text), ["Old", "Two"]);
+  assert.equal(marks.colour.tone, "green");
+  assert.equal(hasBadColour(rule), false);
+  assert.equal(hasBadColour({ actions: [{ action: "label", params: { text: "x", tone: "red" } }, { action: "colour", params: { tone: "custom", hex: "nope" } }] }), true);
+});
+
 test("a label without text still shows something in the preview", () => {
   assert.equal(marksOfRule({ action: "label", params: {} }).labels[0].text, "…");
 });

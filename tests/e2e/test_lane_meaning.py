@@ -65,24 +65,24 @@ def test_the_rule_editor_offers_the_three_lane_actions_and_saves_their_settings(
     dialog.get_by_role("button", name="Done", exact=True).click()
 
     dialog.get_by_role("button", name="Add rule").click()
-    dialog.get_by_label("Then").select_option("add_labels")
-    dialog.get_by_role("checkbox", name="Shipped").check()
+    dialog.get_by_label("Then").select_option("labels")
+    dialog.get_by_role("radiogroup", name="Shipped").get_by_label("Add").check()
     dialog.get_by_role("button", name="Done", exact=True).click()
 
     rows = dialog.locator(".rl-row__summary").all_inner_texts()
     assert rows == [
         "Always: Lane meaning: Done",
         "Always: Set the state: Closed",
-        "Always: Put labels on the card: Shipped",
+        "Always: Labels: + Shipped, all others stay",
     ]
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).not_to_be_visible()
 
     saved = board.api.get("/api/lanes/done/rules").json()["rules"]
-    assert [(r["action"], r["params"]) for r in saved] == [
+    assert [(r["actions"][0]["action"], r["actions"][0]["params"]) for r in saved] == [
         ("phase", {"phase": "done"}),
         ("set_state", {"state": closed}),
-        ("add_labels", {"labels": [shipped]}),
+        ("labels", {"labels": {shipped: "add"}, "others": "keep"}),
     ]
     lanes = {lane["status"]: lane["meaning"] for lane in board.api.get("/api/lanes").json()}
     assert lanes["done"] == "done"
@@ -97,23 +97,124 @@ def _lane_dialog(board: Board):  # type: ignore[no-untyped-def]
     return dialog
 
 
-def test_a_rule_that_puts_labels_on_cards_may_name_none_and_then_clears_the_labels(
+def test_a_labels_action_without_an_effect_cannot_be_saved_and_removing_all_the_others_is_one(
     board: Board,
 ) -> None:
     _label(board, "Shipped")
     dialog = _lane_dialog(board)
     dialog.get_by_role("button", name="Add rule").click()
-    dialog.get_by_label("Then").select_option("add_labels")
-    expect(dialog.get_by_role("button", name="Save")).to_be_enabled()  # no label is a rule too
+    dialog.get_by_label("Then").select_option("labels")
+    expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
+    expect(dialog.locator("[data-form-error]")).to_contain_text("This rule has no effect")
+    dialog.get_by_role("radiogroup", name="All other labels").get_by_label("Remove").check()
+    expect(dialog.get_by_role("button", name="Save")).to_be_enabled()
     expect(dialog.locator("[data-form-error]")).to_be_empty()
     dialog.get_by_role("button", name="Done", exact=True).click()
     assert dialog.locator(".rl-row__summary").all_inner_texts() == [
-        "Always: Put labels on the card: All labels are removed"
+        "Always: Labels: All labels are removed"
     ]
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).not_to_be_visible()
     saved = board.api.get("/api/lanes/done/rules").json()["rules"]
-    assert [(r["action"], r["params"]) for r in saved] == [("add_labels", {"labels": []})]
+    assert [r["actions"] for r in saved] == [
+        [{"action": "labels", "params": {"labels": {}, "others": "remove"}}]
+    ]
+
+
+def test_the_labels_matrix_saves_and_opens_again_with_every_choice(board: Board) -> None:
+    shipped, bug, _other = _label(board, "Shipped"), _label(board, "Bug"), _label(board, "Other")
+    dialog = _lane_dialog(board)
+    dialog.get_by_role("button", name="Add rule").click()
+    dialog.get_by_label("Then").select_option("labels")
+    rows = dialog.locator("[data-label-row]")
+    expect(rows).to_have_count(3)
+    for name in ("Shipped", "Bug", "Other"):
+        expect(
+            dialog.get_by_role("radiogroup", name=name, exact=True).get_by_label("Keep")
+        ).to_be_checked()
+    dialog.get_by_role("radiogroup", name="Shipped").get_by_label("Add").check()
+    dialog.get_by_role("radiogroup", name="Bug").get_by_label("Remove").check()
+    dialog.get_by_role("button", name="Done", exact=True).click()
+    assert dialog.locator(".rl-row__summary").all_inner_texts() == [
+        "Always: Labels: + Shipped, \u2212 Bug, all others stay"
+    ]
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).not_to_be_visible()
+    saved = board.api.get("/api/lanes/done/rules").json()["rules"]
+    assert [r["actions"] for r in saved] == [
+        [
+            {
+                "action": "labels",
+                "params": {"labels": {shipped: "add", bug: "remove"}, "others": "keep"},
+            }
+        ]
+    ]
+
+    dialog = _lane_dialog(board)
+    dialog.get_by_role("button", name="Open Rule 1").click()
+    expect(dialog.get_by_role("radiogroup", name="Shipped").get_by_label("Add")).to_be_checked()
+    expect(dialog.get_by_role("radiogroup", name="Bug").get_by_label("Remove")).to_be_checked()
+    expect(
+        dialog.get_by_role("radiogroup", name="Other", exact=True).get_by_label("Keep")
+    ).to_be_checked()
+    expect(
+        dialog.get_by_role("radiogroup", name="All other labels").get_by_label("Keep")
+    ).to_be_checked()
+
+
+def test_a_second_then_row_is_added_ordered_and_removed_and_all_actions_are_saved(
+    board: Board,
+) -> None:
+    closed, shipped = _state(board, "Closed"), _label(board, "Shipped")
+    dialog = _lane_dialog(board)
+    dialog.get_by_role("button", name="Add rule").click()
+    rows = dialog.locator("[data-action-row]")
+    expect(rows).to_have_count(1)
+    expect(
+        dialog.locator("[data-remove-action]")
+    ).to_be_disabled()  # a rule keeps at least one action
+    dialog.get_by_label("Then, action 1").select_option("set_state")
+    dialog.locator("[data-rule-editor]").get_by_label("Status", exact=True).select_option(closed)
+    dialog.locator("[data-add-action]").click()
+    expect(rows).to_have_count(2)
+    second = dialog.get_by_label("Then, action 2")
+    assert "Set the state" not in [
+        o.strip() for o in second.locator("option:not([disabled])").all_inner_texts()
+    ], "an action that may appear once is not offered again"
+    second.select_option("labels")
+    dialog.get_by_role("radiogroup", name="Shipped").get_by_label("Add").check()
+    dialog.get_by_role("button", name="Done", exact=True).click()
+    assert dialog.locator(".rl-row__summary").all_inner_texts() == [
+        "Always: Set the state: Closed; Labels: + Shipped, all others stay"
+    ]
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).not_to_be_visible()
+    saved = board.api.get("/api/lanes/done/rules").json()["rules"]
+    assert [a["action"] for a in saved[0]["actions"]] == ["set_state", "labels"]
+    assert saved[0]["actions"][1]["params"] == {"labels": {shipped: "add"}, "others": "keep"}
+
+    # move the labels up, and take the first row away again
+    dialog = _lane_dialog(board)
+    dialog.get_by_role("button", name="Open Rule 1").click()
+    dialog.locator("[data-action-row]").nth(1).get_by_role("button", name="Move Labels up").click()
+    expect(dialog.get_by_label("Then, action 1")).to_have_value("labels")
+    dialog.locator("[data-action-row]").nth(1).locator("[data-remove-action]").click()
+    expect(dialog.locator("[data-action-row]")).to_have_count(1)
+    dialog.get_by_role("button", name="Done", exact=True).click()
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).not_to_be_visible()
+    saved = board.api.get("/api/lanes/done/rules").json()["rules"]
+    assert [a["action"] for a in saved[0]["actions"]] == ["labels"]
+
+
+def test_the_then_button_goes_away_at_six_actions(board: Board) -> None:
+    dialog = _lane_dialog(board)
+    dialog.get_by_role("button", name="Add rule").click()
+    add = dialog.locator("[data-add-action]")
+    for _ in range(5):
+        add.click()
+    expect(dialog.locator("[data-action-row]")).to_have_count(6)
+    expect(add).to_be_hidden()
 
 
 def test_a_lane_rule_with_nested_all_and_any_conditions_saves_and_opens_again(
@@ -153,7 +254,7 @@ def test_a_card_dragged_into_the_lane_comes_out_with_its_state_and_labels(board:
     closed, shipped = _state(board, "Closed"), _label(board, "Shipped")
     rules = [
         {"action": "set_state", "when": NO_CONDITION, "params": {"state": closed}},
-        {"action": "add_labels", "when": NO_CONDITION, "params": {"labels": [shipped]}},
+        {"action": "labels", "when": NO_CONDITION, "params": {"labels": {shipped: "add"}}},
     ]
     board.api.put("/api/lanes/done/rules", json={"rules": rules}).raise_for_status()
     board.create("Mine", "backlog")

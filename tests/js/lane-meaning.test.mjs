@@ -91,7 +91,9 @@ const SERVER = {
   consequences: [
     { key: "phase", available: true },
     { key: "set_state", available: true },
-    { key: "add_labels", available: true },
+    { key: "labels", available: true },
+    { key: "unmark", available: true },
+    { key: "label", available: true },
   ],
 };
 const STATES = { title: "Status", states: [{ id: "s1", name: "Open", is_default: true }, { id: "s2", name: "Closed" }] };
@@ -104,23 +106,28 @@ test("Lane meaning offers the three meanings and starts with Done", () => {
   assert.deepEqual(phase.params[0].options.map((o) => o.value), ["backlog", "in_progress", "done"]);
 });
 
-test("Set the state offers the board's states by id and starts with the default one; Put labels offers the board's labels by id", () => {
+test("Set the state offers the board's states by id and starts with the default one; Labels offers the board's labels by id as a matrix", () => {
   const actions = byKey(buildSchema(SERVER, { scope: "lane", states: STATES, labels: LABELS }));
   assert.deepEqual(actions.set_state.params[0].options, [{ value: "s1", label: "Open" }, { value: "s2", label: "Closed" }]);
   assert.equal(actions.set_state.params[0].label, "Status", "named as the board named the field");
   assert.deepEqual(actions.set_state.defaults, { state: "s1" });
-  assert.equal(actions.add_labels.params[0].kind, "choices");
-  assert.deepEqual(actions.add_labels.params[0].options, [{ value: "l1", label: "Shipped" }, { value: "l2", label: "Review" }]);
-  assert.deepEqual(actions.add_labels.defaults, { labels: [] });
+  assert.equal(actions.labels.params[0].kind, "label-effects");
+  assert.deepEqual(actions.labels.params[0].options, [{ value: "l1", label: "Shipped" }, { value: "l2", label: "Review" }]);
+  assert.deepEqual(actions.labels.params[0].effects.map((e) => e.value), ["add", "remove", "keep"]);
+  assert.deepEqual(actions.labels.params[1].options.map((o) => o.value), ["keep", "remove"], "what happens to all the other labels");
+  assert.deepEqual(actions.labels.defaults, { labels: {}, others: "keep" });
 });
 
-test("a rule that sets a state or labels that are not there cannot be saved, but no label at all can (it clears the labels)", () => {
+test("a rule that sets a state or changes labels that are not there cannot be saved, nor can a Labels action that does nothing", () => {
   const schema = buildSchema(SERVER, { scope: "lane", states: STATES, labels: LABELS });
   assert.equal(problemOf(schema, { action: "set_state", params: { state: "s2" } }), null);
   assert.ok(problemOf(schema, { action: "set_state", params: { state: "gone" } }));
-  assert.equal(problemOf(schema, { action: "add_labels", params: { labels: [] } }), null, "no label chosen is a rule that clears the labels");
-  assert.ok(problemOf(schema, { action: "add_labels", params: { labels: ["l1", "gone"] } }));
-  assert.equal(problemOf(schema, { action: "add_labels", params: { labels: ["l1"] } }), null);
+  assert.equal(problemOf(schema, { action: "labels", params: { labels: {}, others: "remove" } }), null, "removing all the others is an effect");
+  assert.match(problemOf(schema, { action: "labels", params: { labels: {}, others: "keep" } }), /no effect/, "nothing to add, remove or clear");
+  assert.match(problemOf(schema, { actions: [{ action: "phase", params: { phase: "done" } }, { action: "labels", params: { labels: { l1: "add" }, others: "keep" } }, { action: "labels", params: { labels: {}, others: "keep" } }] }), /no effect/, "a problem in any action of a rule counts");
+  assert.ok(problemOf(schema, { action: "labels", params: { labels: { l1: "add", gone: "remove" }, others: "keep" } }));
+  assert.equal(problemOf(schema, { action: "labels", params: { labels: { l1: "add" }, others: "keep" } }), null);
+  assert.match(problemOf(schema, { action: "unmark", params: { text: "  " } }), /Name the mark/);
   assert.equal(problemOf(schema, { action: "phase", params: { phase: "done" } }), null);
 });
 
@@ -129,8 +136,8 @@ test("the choices follow when the states or the labels of the board change while
   setChoices(schema, { states: { ...STATES, states: [...STATES.states, { id: "s3", name: "Review" }] }, labels: { labels: [LABELS.labels[0]] } });
   const actions = byKey(schema);
   assert.equal(actions.set_state.params[0].options.length, 3);
-  assert.deepEqual(actions.add_labels.params[0].options.map((o) => o.value), ["l1"]);
-  assert.ok(problemOf(schema, { action: "add_labels", params: { labels: ["l2"] } }), "the label that went is no longer a choice");
+  assert.deepEqual(actions.labels.params[0].options.map((o) => o.value), ["l1"]);
+  assert.ok(problemOf(schema, { action: "labels", params: { labels: { l2: "add" }, others: "keep" } }), "the label that went is no longer a choice");
 });
 
 test("a row of the list says what the rule sets, and a missing state or label as a problem", () => {
@@ -138,8 +145,9 @@ test("a row of the list says what the rule sets, and a missing state or label as
   const always = (action, params) => L.summaryOf({ when: M.emptyGroup?.() ?? { type: "group", mode: "all", items: [] }, action, params, enabled: true }, schema);
   assert.match(always("phase", { phase: "done" }).text, /Lane meaning: Done/);
   assert.match(always("set_state", { state: "s2" }).text, /Closed/);
-  assert.match(always("add_labels", { labels: ["l1", "l2"] }).text, /Shipped, Review/);
-  assert.match(always("add_labels", { labels: [] }).text, /Put labels on the card: All labels are removed/);
+  assert.equal(always("labels", { labels: { l1: "add", l2: "remove" }, others: "keep" }).text, "Always: Labels: + Shipped, − Review, all others stay");
+  assert.equal(always("labels", { labels: { l1: "add" }, others: "remove" }).text, "Always: Labels: + Shipped, all others are removed");
+  assert.equal(always("labels", { labels: {}, others: "remove" }).text, "Always: Labels: All labels are removed");
   const gone = always("set_state", { state: "gone" });
   assert.equal(gone.state, "incomplete", "shown as unfinished in the list");
   assert.match(gone.text, /not defined any more/);
@@ -157,6 +165,52 @@ test("a lane rule with nested conditions reads as the action and its groups, and
   assert.equal(L.summaryOf(rule(nested), schema).state, "ok");
   const single = L.summaryOf(rule({ type: "group", mode: "all", items: [cond("a")] }), schema);
   assert.equal(single.text, `Set the state: Closed, when Title contains "a"`);
+});
+
+// ── several actions in one rule (ADR-071 addendum 8) ──
+
+test("a rule with several actions reads each in turn in the row of the list, before its conditions", () => {
+  const schema = buildSchema(SERVER, { scope: "lane", states: STATES, labels: LABELS });
+  const cond = { type: "condition", field: "title", op: "contains", value: "a" };
+  const rule = {
+    when: { type: "group", mode: "all", items: [cond] },
+    actions: [
+      { action: "set_state", params: { state: "s2" } },
+      { action: "labels", params: { labels: { l1: "add", l2: "remove" }, others: "keep" } },
+    ],
+    enabled: true,
+  };
+  assert.equal(L.summaryOf(rule, schema).text, `Set the state: Closed; Labels: + Shipped, − Review, all others stay, when Title contains "a"`);
+  const broken = { ...rule, actions: [...rule.actions, { action: "set_state", params: { state: "gone" } }] };
+  assert.equal(L.summaryOf(broken, schema).state, "incomplete", "a problem in the last action shows in the row");
+});
+
+test("the list keeps the shape of a rule: actions for the card rules, one action with its params for retention and guards", () => {
+  const card = { when: { type: "group", mode: "all", items: [] }, actions: [{ action: "phase", params: { phase: "done" } }], name: " x ", enabled: true };
+  assert.deepEqual(L.kept(L.normalize([card])), [{ when: card.when, actions: card.actions, name: "x", enabled: true }]);
+  const old = { when: card.when, action: "delete", name: "", enabled: true };
+  assert.deepEqual(L.kept(L.normalize([old])), [{ when: card.when, action: "delete", name: null, enabled: true }]);
+  assert.deepEqual(M.actionsOf(old), [{ action: "delete", params: undefined }]);
+});
+
+test("a new rule of the card rules has one action in a list; a schema without multipleActions keeps the single action", () => {
+  const multi = buildSchema(SERVER, { scope: "lane", states: STATES, labels: LABELS });
+  assert.equal(multi.multipleActions, true);
+  assert.equal(multi.maxActions, 6);
+  const first = M.emptyRule(multi);
+  assert.equal(first.action, undefined);
+  assert.equal(first.actions.length, 1);
+  const retention = { fields: [], actions: [{ key: "delete", label: "Delete", defaults: undefined }] };
+  assert.deepEqual(M.emptyRule(retention), { when: M.emptyGroup(), action: "delete" });
+});
+
+test("only the actions that would contradict themselves are limited to one per rule; marks may be several", () => {
+  const actions = byKey(buildSchema(SERVER, { scope: "lane", states: STATES, labels: LABELS }));
+  assert.equal(actions.set_state.once, true);
+  assert.equal(actions.labels.once, true);
+  assert.equal(actions.phase.once, true);
+  assert.equal(actions.label.once, false);
+  assert.equal(actions.unmark.once, false);
 });
 
 // ── where the children stand and how the progress is shown (ADR-109 addendum 2: the owner's release of 2026-11-28) ──

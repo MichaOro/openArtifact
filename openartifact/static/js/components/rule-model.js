@@ -135,19 +135,28 @@ export function describe(group, schema, nested = false) {
   return nested && parts.length > 1 ? `(${text})` : text;
 }
 
-/** A new rule: no conditions yet, the first action of the schema. */
-export const emptyRule = (schema) => ({ when: emptyGroup(), action: schema.actions[0].key, ...(schema.actions[0].defaults ? { params: { ...schema.actions[0].defaults } } : {}) });
+/** The actions of a rule as a list: a rule of a schema with `multipleActions` (the card rules) has `actions: [{action, params}]`, the other rules
+ * (retention, guards) one `action` with its `params`. */
+export const actionsOf = (rule) => rule.actions ?? [{ action: rule.action, params: rule.params }];
+
+/** A new rule: no conditions yet, the first action of the schema (as the one `action`, or as the only entry of `actions` in a schema with `multipleActions`). */
+export function emptyRule(schema) {
+  const first = schema.actions[0];
+  const params = first.defaults ? { ...first.defaults } : undefined;
+  if (schema.multipleActions) return { when: emptyGroup(), actions: [{ action: first.key, params: params ?? {} }] };
+  return { when: emptyGroup(), action: first.key, ...(params ? { params } : {}) };
+}
 
 /** A rule in a sentence: its action's phrase and its conditions ("Delete finished executions where Status is Failed."). */
 export function describeRule(rule, schema) {
   const conditions = describe(rule.when, schema);
   if (!conditions) return "";
-  const action = schema.actions.find((a) => a.key === rule.action) ?? schema.actions[0];
+  const action = schema.actions.find((a) => a.key === actionsOf(rule)[0]?.action) ?? schema.actions[0];
   return `${action.phrase} ${conditions}.`;
 }
 
 /** What saving does to the executions the rules match now ("deletes", "deletes or archives"); "" when nothing matches. */
 export function effectOf(schema, rules, perRule) {
-  const used = new Set(rules.filter((_, i) => perRule[i] > 0).map((r) => r.action));
+  const used = new Set(rules.filter((_, i) => perRule[i] > 0).flatMap((r) => actionsOf(r).map((a) => a.action)));
   return schema.actions.filter((a) => used.has(a.key)).map((a) => a.effect).join(" or ");
 }

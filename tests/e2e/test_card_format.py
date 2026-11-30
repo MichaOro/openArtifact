@@ -44,7 +44,7 @@ def test_tone_custom_reveals_the_hex_field_and_the_preview_and_the_card_wear_it(
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).not_to_be_visible()
     saved = board.api.get("/api/lanes/done/rules").json()["rules"][0]
-    assert saved["params"] == {"tone": "custom", "hex": "#2E7D32", "mode": "fill"}
+    assert saved["actions"][0]["params"] == {"tone": "custom", "hex": "#2E7D32", "mode": "fill"}
     card = board.card("Marked")
     expect(card).to_have_attribute("data-colour-tone", "custom")
     eventually(lambda: _style(card, "--card-tone"), "#2E7D32")
@@ -69,8 +69,8 @@ def test_format_draws_the_title_and_the_body_of_a_card_apart(board: Board) -> No
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).not_to_be_visible()
     saved = board.api.get("/api/lanes/done/rules").json()["rules"][0]
-    assert saved["action"] == "format"
-    assert saved["params"] == {
+    assert saved["actions"][0]["action"] == "format"
+    assert saved["actions"][0]["params"] == {
         "title": {"bold": True, "strikethrough": True},
         "body": {"tone": "custom", "hex": "#C0392B"},
     }

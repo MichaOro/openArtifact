@@ -1,4 +1,4 @@
-"""What a lane means and what it gives a card that comes in (ADR-109): the lane rules *Lane meaning*, *Set the state* and *Put labels on the card*, the
+"""What a lane means and what it gives a card that comes in (ADR-109): the lane rules *Lane meaning*, *Set the state* and *Labels*, the
 card's ``phase`` derived from them, the stored change when a card enters the lane from every path (a move, the MCP tool, creation, the archive) and the
 progress of a parent (an archived child is never done; a child that leaves the done lane lowers the count)."""
 
@@ -80,11 +80,22 @@ def activity(client: TestClient, made: dict[str, Any]) -> list[dict[str, Any]]:
         ({"action": "phase", "params": {"phase": "finished"}}, "the lane means one of"),
         ({"action": "phase", "params": {}}, "the lane means one of"),
         ({"action": "set_state", "params": {}}, "name the state"),
-        ({"action": "add_labels", "params": {"labels": "x"}}, "name at most 10 labels"),
-        ({"action": "add_labels", "params": {"labels": [""]}}, "name at most 10 labels"),
+        ({"action": "add_labels", "params": {"labels": "x"}}, "name the labels as a list of ids"),
+        ({"action": "add_labels", "params": {"labels": [""]}}, "name the labels as a list of ids"),
+        ({"action": "labels", "params": {"labels": "x"}}, "map of label id to add or remove"),
+        ({"action": "labels", "params": {"labels": {"": "add"}}}, "named by its id"),
+        ({"action": "labels", "params": {"labels": {"a": "toggle"}}}, "put on (add) or taken off"),
         (
-            {"action": "add_labels", "params": {"labels": [f"l{i}" for i in range(11)]}},
-            "name at most 10 labels",
+            {"action": "labels", "params": {"labels": {f"l{i}": "add" for i in range(51)}}},
+            "name at most 50 labels",
+        ),
+        (
+            {"action": "labels", "params": {"labels": {"a": "add"}, "others": "some"}},
+            "others is keep or remove",
+        ),
+        (
+            {"action": "labels", "params": {"labels": {"a": "add"}, "colour": "red"}},
+            "unknown parameter",
         ),
         ({"action": "phase", "params": {"phase": "done", "colour": "red"}}, "unknown parameter"),
     ],
@@ -106,7 +117,7 @@ def test_a_rule_that_names_a_state_or_a_label_that_does_not_exist_is_refused(
     assert unknown_state.status_code == 422
     assert unknown_state.json()["detail"] == "A rule sets a state that does not exist."
     unknown_label = put_rules(
-        client, "done", {"action": "add_labels", "params": {"labels": ["no-such"]}}
+        client, "done", {"action": "labels", "params": {"labels": {"no-such": "add"}}}
     )
     assert unknown_label.status_code == 422
     assert unknown_label.json()["detail"] == "A rule asks for a label that does not exist."
@@ -160,7 +171,7 @@ def test_the_board_does_not_offer_what_only_a_lane_can_say(client: TestClient) -
     for action, params in (
         ("phase", {"phase": "done"}),
         ("set_state", {"state": state_id(client, "Closed")}),
-        ("add_labels", {"labels": [label_id(client, "Shipped")]}),
+        ("labels", {"labels": {label_id(client, "Shipped"): "add"}}),
     ):
         reply = client.put(
             "/api/board/rules", json={"rules": [{"action": action, "params": params}]}
@@ -176,7 +187,7 @@ def test_a_state_or_a_label_that_a_lane_rule_names_cannot_be_deleted(client: Tes
             client,
             "done",
             {"action": "set_state", "params": {"state": closed}},
-            {"action": "add_labels", "params": {"labels": [shipped]}},
+            {"action": "labels", "params": {"labels": {shipped: "add"}}},
         ).status_code
         == 200
     )
@@ -259,7 +270,7 @@ def set_up_done_lane(client: TestClient) -> tuple[str, str]:
         "done",
         meaning("done"),
         {"action": "set_state", "params": {"state": closed}},
-        {"action": "add_labels", "params": {"labels": [shipped]}},
+        {"action": "labels", "params": {"labels": {shipped: "add"}}},
     )
     assert reply.status_code == 200, reply.text
     return closed, shipped
