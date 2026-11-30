@@ -520,3 +520,213 @@ async def test_a_workspace_request_for_a_script_job_is_not_even_a_request(runner
         writer.close()
     assert answer.error_kind == "invalid_input"
     assert answer.error == "The request is not a job this runner understands"
+
+
+# ── the files a script writes (ADR-118, "Files in the working directory") ──────────────────────
+
+#: A probe that makes what a script cannot make itself (the hook refuses links and pipes) in the working directory of a real job container,
+#: runs the real host there with a script that writes nothing of its own, and prints the envelope and how long the host took.
+HOST_PROBE = r"""
+import json, os, subprocess, sys, time
+import openartifact.runtime.script_host as host
+job, work = "/job", "/job/work"
+os.mkdir(work)
+open(job + "/script.py", "w").write("pass\n")
+SETUP
+started = time.monotonic()
+done = subprocess.run([sys.executable, "-I", host.__file__, job + "/script.py", job + "/context.json", job + "/result.json"],
+                      cwd=work, capture_output=True, text=True, timeout=25)
+took = time.monotonic() - started
+envelope = json.load(open(job + "/result.json"))
+print(json.dumps({"code": done.returncode, "took": took, "envelope": envelope, "shown": done.stdout + done.stderr}))
+"""
+
+
+def _probe_code(setup: str) -> str:
+    return HOST_PROBE.replace("SETUP", setup)
+
+
+async def test_the_script_of_the_owner_leaves_hello_txt_and_the_node_delivers_it(
+    run_script: RunScript,
+) -> None:
+    code = (
+        'with open("hello.txt", "w", encoding="utf-8") as f:\n'
+        '    f.write("Hello World")\n'
+        'print("written")\n'
+    )
+    outcome = await run_script(code)
+    assert outcome.error is None and outcome.exit_code == 0, outcome
+    result = interpret_script(outcome, 30, 512)
+    assert result.outcome == "pass", result.reason
+    assert result.output.strip() == "written"
+    assert [(f.path, f.content) for f in result.files] == [("hello.txt", "Hello World")]
+    assert result.data is not None
+    assert [(f["path"], f["size"]) for f in result.data["files"]] == [("hello.txt", 11)]
+    assert "Hello World" not in json.dumps(result.data)
+
+
+async def test_the_files_of_the_host_are_not_among_the_collected_ones_and_a_script_cannot_reach_them(
+    run_script: RunScript,
+) -> None:
+    code = "open('mine.txt', 'w').write('x')\nprint(sorted(open('mine.txt').read()))\n"
+    result = interpret_script(await run_script(code), 30, 512)
+    assert result.outcome == "pass", result.reason
+    assert [f.path for f in result.files] == ["mine.txt"], (
+        "script.py, context.json and result.json are in /job, the working directory is /job/work"
+    )
+    for name in ("/job/script.py", "/job/context.json", "/job/result.json"):
+        refused = interpret_script(await run_script(f"open({name!r}).read()"), 30, 512)
+        assert refused.outcome == "fail" and refused.reason is not None
+        assert "may only use files in its working directory" in refused.reason
+
+
+async def test_a_name_with_umlauts_comes_through_a_real_container_in_order(
+    run_script: RunScript,
+) -> None:
+    code = (
+        "open('Prüfbericht.md', 'w', encoding='utf-8').write('ä')\n"
+        "open('notes.txt', 'w').write('n')\n"
+    )
+    result = interpret_script(await run_script(code), 30, 512)
+    assert [(f.path, f.content) for f in result.files] == [
+        ("Prüfbericht.md", "ä"),
+        ("notes.txt", "n"),
+    ]
+
+
+async def test_a_binary_file_fails_the_step_and_says_which_one(run_script: RunScript) -> None:
+    result = interpret_script(
+        await run_script("open('blob.bin', 'wb').write(bytes([255, 254, 0, 1]))"), 30, 512
+    )
+    assert result.outcome == "fail" and result.error_kind == "result_invalid"
+    assert result.reason is not None
+    assert (
+        "(1) The file 'blob.bin' is not UTF-8 text: version 1 takes text files only"
+        in result.reason
+    )
+    assert result.files == []
+
+
+async def test_a_file_over_the_limit_fails_the_step_and_was_not_read_whole(
+    run_script: RunScript, probe: Probe
+) -> None:
+    result = interpret_script(
+        await run_script("open('big.txt', 'w').write('a' * (3 * 1024 * 1024))"), 30, 512
+    )
+    assert result.outcome == "fail" and result.error_kind == "result_invalid"
+    assert result.reason is not None
+    assert (
+        "(1) The file 'big.txt' is 3145728 bytes, more than the 1024 KiB a file may have"
+        in result.reason
+    )
+    # the host answers from the size alone: the envelope it wrote holds no content of the file at all
+    seen = await probe(_probe_code("open(work + '/big.txt', 'w').write('a' * (3 * 1024 * 1024))"))
+    assert seen["envelope"]["work_files"]["files"] == []
+    assert len(json.dumps(seen["envelope"])) < 2000
+
+
+async def test_more_than_fifty_files_fail_the_step(run_script: RunScript) -> None:
+    code = "for n in range(51):\n    open(f'f{n:02}.txt', 'w').write('x')\n"
+    result = interpret_script(await run_script(code), 30, 512)
+    assert result.outcome == "fail" and result.error_kind == "result_invalid"
+    assert (
+        result.reason is not None
+        and "(1) More than 50 files are in the working directory" in result.reason
+    )
+
+
+async def test_a_name_the_rules_refuse_fails_the_step_with_its_reason(
+    run_script: RunScript,
+) -> None:
+    result = interpret_script(await run_script("open('a;b.txt', 'w').write('x')"), 30, 512)
+    assert result.outcome == "fail" and result.reason is not None
+    assert "The path 'a;b.txt' holds a character that is not allowed" in result.reason
+
+
+async def test_a_name_that_differs_by_case_only_fails_the_step(run_script: RunScript) -> None:
+    code = "open('Report.txt', 'w').write('1')\nopen('report.TXT', 'w').write('2')\n"
+    result = interpret_script(await run_script(code), 30, 512)
+    assert result.outcome == "fail" and result.reason is not None
+    assert "is used twice (case does not tell paths apart)" in result.reason
+
+
+async def test_a_result_that_names_files_wins_over_what_the_script_wrote(
+    run_script: RunScript,
+) -> None:
+    code = (
+        "for n in range(3):\n    open(f'w{n}.txt', 'w').write('w')\n"
+        "result = {'files': [{'path': 'fourth.txt', 'content': '4'}]}\n"
+    )
+    result = interpret_script(await run_script(code), 30, 512)
+    assert result.outcome == "pass", result.reason
+    assert [(f.path, f.content) for f in result.files] == [("fourth.txt", "4")]
+    empty = interpret_script(
+        await run_script("open('a.txt', 'w').write('x')\nresult = {'files': []}\n"), 30, 512
+    )
+    assert empty.outcome == "pass" and empty.files == []
+
+
+async def test_a_link_in_the_working_directory_is_refused_and_nothing_outside_is_read(
+    probe: Probe,
+) -> None:
+    seen = await probe(
+        _probe_code(
+            "os.symlink('/etc/passwd', work + '/etc.txt')\n"
+            "open(job + '/inside.txt', 'w').write('SECRET-OF-THE-HOST')\n"
+            "os.symlink(job + '/inside.txt', work + '/inside.txt')\n"
+            "os.symlink(job, work + '/folder')\n"
+            "open(work + '/real.txt', 'w').write('real')\n"
+        )
+    )
+    assert seen["code"] == 0, seen
+    found = seen["envelope"]["work_files"]
+    assert found["files"] == [{"path": "real.txt", "content": "real"}]
+    assert found["problems"] == [
+        "'etc.txt' is a link: links are not followed, write a file",
+        "'folder' is a link: links are not followed, write a file",
+        "'inside.txt' is a link: links are not followed, write a file",
+    ]
+    text = json.dumps(seen["envelope"])
+    assert "root:" not in text and "SECRET-OF-THE-HOST" not in text
+    result = interpret_script(
+        JobOutcome(exit_code=0, result=json.dumps(seen["envelope"])),
+        30,
+        512,
+    )
+    assert result.outcome == "fail" and result.files == []
+
+
+async def test_a_pipe_in_the_working_directory_does_not_hold_the_host_and_is_refused(
+    probe: Probe,
+) -> None:
+    seen = await probe(
+        _probe_code("os.mkfifo(work + '/pipe')\nopen(work + '/real.txt', 'w').write('real')\n")
+    )
+    assert seen["code"] == 0, seen
+    assert seen["took"] < 10, "the host never opened the pipe"
+    found = seen["envelope"]["work_files"]
+    assert found["files"] == [{"path": "real.txt", "content": "real"}]
+    assert found["problems"] == ["'pipe' is no regular file (a pipe, socket or device)"]
+
+
+async def test_a_socket_in_the_working_directory_is_refused_too(probe: Probe) -> None:
+    seen = await probe(
+        _probe_code("import socket\ns = socket.socket(socket.AF_UNIX)\ns.bind(work + '/sock')\n")
+    )
+    assert seen["code"] == 0, seen
+    assert seen["envelope"]["work_files"]["problems"] == [
+        "'sock' is no regular file (a pipe, socket or device)"
+    ]
+
+
+async def test_folders_nested_deeper_than_the_limit_are_not_followed_down(probe: Probe) -> None:
+    seen = await probe(
+        _probe_code(
+            "os.makedirs(work + '/a/b/c/d/e/f/g/h/i')\n"
+            "open(work + '/a/b/c/d/e/f/g/h/i/x.txt', 'w').write('x')\n"
+            "os.makedirs(work + '/ok/sub')\nopen(work + '/ok/sub/y.txt', 'w').write('y')\n"
+        )
+    )
+    found = seen["envelope"]["work_files"]
+    assert found["files"] == [{"path": "ok/sub/y.txt", "content": "y"}]
+    assert found["problems"] == ["'a/b/c/d/e/f/g/h' is nested deeper than 8 folders"]
