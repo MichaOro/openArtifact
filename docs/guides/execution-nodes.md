@@ -377,9 +377,14 @@ result = {
 `xml.etree.ElementTree`, `io`, `struct`, and a few more (the list is `ALLOWED_MODULES` in `openartifact/runtime/script_host.py`). `os`, `sys`, `subprocess`, `socket`, `ctypes`, `pathlib`,
 `shutil`, `tempfile`, `importlib` and the rest are refused with `ImportError`. `open` works in the script's own empty working directory only. This list is **depth, not a boundary**: the boundary is the container.
 
-**Files.** The script may hand back text files. The application checks them: at most **50** files, **1 MiB** each, **5 MiB** together; text only (no NUL character); each path relative, made of plain
+**Files.** The script may hand back text files in `result["files"]` or by writing them (next paragraph). The application checks them: at most **50** files, **1 MiB** each, **5 MiB** together; text only (no NUL character); each path relative, made of plain
 names (letters and digits of any language, `.`, `_`, `-`, space), at most 200 characters and 8 folders deep, without `..`, an absolute path, a backslash, a leading or trailing space or two paths
 that differ only in case. A result that breaks one of these fails the node (`result_invalid`) with the part and the reason, and keeps no file.
+
+**Files the script writes.** A script that writes a file with `open("hello.txt", "w")` gets it back: after a successful run the node takes every regular file of the working directory (folders below it too) as if the script had
+named it. **If the script sets `result["files"]`, only that counts**, and an empty list means no files: so a script may write scratch files, summarise them and return only the one that is the result. A script that sets no `files` (or no `result` at all) gives
+what is in the working directory. The same limits and path rules apply to both ways, and the application checks them again. A link, a pipe or other special file, a binary file, a file over 1 MiB, more than 50 files or a name that is not allowed fails the node
+with `result_invalid` and the list of what is wrong; delete what is not a result or name the files in `result["files"]`.
 
 **Where the files are.** They are on the node's result in the engine (`NodeResult.files`), the place a later work folder of an execution (card #232) takes them from. **That folder is not built:**
 nothing stores the full content today. The run context holds only the listing, `${(Code).data.files}`: for each file `path`, `size` in bytes and `sha256`. The step's detail (the *Files made* block of the step) also shows a shortened excerpt of each file (2048 characters at most each, with a note of the full length when cut).

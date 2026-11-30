@@ -6,7 +6,7 @@
 **Superseded by:** —  
 **Amends:** [ADR-075](075-execute-command-node.md) (the name *Code* is used again, now for a different node; Execute Command is unchanged), [ADR-113](113-execution-runtime-with-a-container-per-job.md) (a fourth job kind, `script`, with a stricter policy; the hardening of the other kinds is not touched)  
 **Amended by:** —  
-**Implemented in:** migration `0087_script_node`; `runtime/policy.py` (profile `script`), `runtime/protocol.py` (`JobKind`, `JobOutcome.result`), `runtime/runner.py` (`check`, `container_definition`, `_take_result`), `runtime/job_entry.py`, `runtime/script_host.py`, `engine/script_runner.py`, `engine/results.py` (`ResultFile`, `NodeResult.files`), `engine/executors.py` (`_script`), `engine/code_runner.py` (`LocalRuntime` refuses the kind), `api/graphs.py`, `config.py` (`code_scripts_enabled`), `graph/nodes/script.yaml`, `graph/nodes/_menu.yaml`, `tests/test_script_node.py`, `tests/sandbox/test_script_jobs.py`  
+**Implemented in:** migration `0087_script_node`; `runtime/policy.py` (profile `script`), `runtime/protocol.py` (`JobKind`, `JobOutcome.result`), `runtime/runner.py` (`check`, `container_definition`, `_take_result`), `runtime/job_entry.py`, `runtime/script_host.py`, `engine/script_runner.py` (`check_collected`), `engine/results.py` (`ResultFile`, `NodeResult.files`), `engine/executors.py` (`_script`), `engine/code_runner.py` (`LocalRuntime` refuses the kind), `api/graphs.py`, `config.py` (`code_scripts_enabled`), `graph/nodes/script.yaml`, `graph/nodes/_menu.yaml`, `tests/test_script_node.py`, `tests/sandbox/test_script_jobs.py`  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [security](../../guides/security.md), [configuration](../../guides/configuration.md), [extending](../../guides/extending.md); arc42 [5.3](../arc42/05-building-block-view/05.03-backend-components.md), [8.1](../arc42/08-cross-cutting-concepts/08.01-security.md), [8.5](../arc42/08-cross-cutting-concepts/08.05-execution-nodes-safety.md), [9](../arc42/09-architecture-decisions.md), [12](../arc42/12-glossary.md)
 
 ## 1. Context
@@ -104,6 +104,41 @@ asks: it names no image, no path, no mount and no option. The runner builds the 
 - The step's **`detail`** shows, for each file, `path`, `size`, `sha256` and a shortened `excerpt` of the text (at most 2048 characters each and 64 Ki characters together; a cut says `[shortened, N characters in total]`), so the owner can see what a script made until the folder exists. The excerpt is on the step only (the stored detail is also cut to the step limit like any detail); neither `data` nor the run context holds a file's text, so the 64 KiB of the context and the rule above stay as they are.
 - **Not built:** no table, no folder, no copy to the card, no storage of the full content (the step keeps only the shortened excerpt above). Today the content lives as long as the result object; after the step only the listing is kept (in the step's `data`). The next
   step is a consumer of `NodeResult.files` in the engine's runner (where `_record` stores the step), and a decision where the content lives; this ADR does not make it.
+
+### 2.7a Files in the working directory
+
+**Rule.** A script that writes a file with `open` gets it back: after a **successful** run the node takes every regular file in the working directory (`/job/work`, below it too) as if
+the script had named it in `result["files"]`. Which of the two applies is decided by one question: **does `result` have the key `files`?**
+
+- It has (an empty list too, or `None`): exactly those files, nothing of the working directory. An empty list says "no files".
+- It has not (`result` without `files`, or no `result` at all): what lies in the working directory.
+
+So a script that writes three files, summarises them and returns only the fourth in `result["files"]` delivers one file. The delivery is the same in both cases: `data["files"]` (path, size, `sha256`), `NodeResult.files`
+(the seam of section 2.7) and the *Files made* block of the step. The prints stay the output as before. Empty folders are no files; the host's own files (`script.py`, `context.json`, `result.json`) lie in `/job`, one level
+above the working directory, and are not collected (tests on both levels).
+
+**Why.** A normal script writes files with `open`, and the first live test showed a `hello.txt` that vanished with the container. Making the script copy its own files into `result` by hand would be a trap with no reason in the security model:
+the same bytes could have been in `result["files"]` all along. The explicit list wins because it is the only way for a script to say "this is the result, the rest is scratch".
+
+**Where.** The working directory exists only in the container, so the **host** (`script_host.collect_work_files`) reads it and puts the files into the envelope as `work_files` (`{"files": [...], "problems": [...]}`). The host is
+the carrier, not the judge: Python cannot be locked from the inside, so a script may have changed the host process. **The application checks `work_files` again** with the same rules as `result["files"]`
+(`script_runner.check_collected`, which uses the same checker as `check_files`): at most 50 files, 1 MiB each, 5 MiB together, text only, the path rules, no two paths that differ only in case, no path that is both a file and a folder.
+The application decides from `result` alone whether the explicit or the collected files apply, so a host that sends `work_files` next to `"files": []` changes nothing.
+
+**What the host does and does not touch.**
+
+- *Links* (to a file or a folder) are not followed and not read: each is a violation (`lstat`, and `O_NOFOLLOW` when opening). A script cannot make one with its own code (`os.symlink` is refused by the audit hook), but the host does not rely on that.
+- *Special files* (pipes, sockets, devices) are never opened for reading: `lstat` says what it is first, and the open uses `O_NONBLOCK` and checks the opened file again, so a pipe cannot hold the host. Each is a violation.
+- *Size before reading:* a file over 1 MiB is refused from its `lstat` size and not read; a file that grows during the read is read to 1 MiB plus one byte at most; the total counts while the walk goes, and the walk stops at the first file that would pass 5 MiB or the fifty-first file.
+- *The walk is bounded:* it does not go below 8 folders, looks at no more than 2000 entries and collects at most 20 violations; nothing outside the working directory is listed or opened.
+- *Binary files* (not UTF-8, or with a NUL character) are violations: version 1 takes text only.
+
+**Violations fail loudly.** The step fails with `result_invalid` and a reason that lists the violations, up to ten, then "and N more", each one numbered with the file and the cause, for example
+`The result of the script does not fit: The files in the working directory do not fit (delete what is not a result, or give 'files' in the result): (1) The file 'blob.bin' is not UTF-8 text: version 1 takes text files only`.
+A file that is refused is not dropped silently, and no file of that run is kept. The remedy is in the message: delete what is not a result, or name the files in `result["files"]` (which skips the collection, so scratch files may stay).
+
+**Not changed:** the policy of the job, the module list, the container hardening and Execute Command. The audit hook is unchanged: `open` stays inside the working directory, and links and pipes stay refused to the script itself.
+Considered and rejected: ignoring links and special files silently (a script that thinks it delivered a file would not know it did not), and collecting in the application from a copy of the directory (it would need the files out of the container, which is what the envelope is).
 
 ### 2.8 The interface
 
