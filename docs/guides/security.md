@@ -11,7 +11,7 @@ do when you run it. The decisions are in [ADR-016](../architecture/adr/016-acces
 
 OpenArtifact is a **single-tenant** application for one owner or one trusting team. There is one access
 token and no user accounts or roles: **whoever holds the environment token or signs in can do everything**, including
-writing Execute Command nodes. A managed token (ADR-051) uses the application but may not manage credentials, secrets, LLM
+writing Execute Command and Code nodes. A managed token (ADR-051) uses the application but may not manage credentials, secrets, LLM
 providers or the instance's settings. Execute Command runs every job in a container of its own
 ([ADR-113](../architecture/adr/113-execution-runtime-with-a-container-per-job.md)): no application data, no network unless granted, its own user, ended with the job. The layers
 below keep out everyone who does not hold a token, keep a malicious web page or text from acting with the token holder's
@@ -25,6 +25,7 @@ rights, and limit the damage of mistakes, untrusted *outputs* and code that turn
 | A web page open in the owner's browser | Can make the browser send requests, and rebind DNS | Cookie `SameSite=Strict`, cross-site guard, JSON-only writes, `Host` check |
 | Content of artifacts, outputs, HTTP responses | Hostile text | Rendered with `textContent` only, Content-Security-Policy, secrets masked in results |
 | A client that holds the token (script, agent) | Trusted as an editor | It can edit actions and run code, in the sandbox only. A managed token gets `403` on credentials, secrets, providers and instance settings. A token that may edit pipelines may use stored secrets in its nodes, and so send them where a node may go: give tokens only to what you would let edit your pipelines |
+| A script of a Code node | Hostile Python | A job on the runner like Execute Command's, with a stricter policy: never a network, no secrets, no workspace, a `noexec` `/job`, at most 16 processes. A list of modules and an audit hook inside the process are depth only (section 5a, [ADR-118](../architecture/adr/118-code-node-python-without-commands.md)) |
 | Code of an Execute Command node (a script that handles hostile input, a dependency it loads) | May turn hostile | A container per job (ADR-113): no `/data`, no database, no Docker socket, no network unless the operator and the node grant it, no other job, its own user, cgroup limits, removed at the end, timeout or stop |
 | A node's output read by an LLM agent | May contain instructions (prompt injection) | Marked as untrusted in the API and MCP descriptions; the application cannot prevent an agent from obeying it |
 | A stolen database file or backup | Can read it | Secrets are encrypted; the key is not in the database |
@@ -208,6 +209,20 @@ What it does **not** do:
 - `OPENARTIFACT_CODE_RUNTIME=unsandboxed` runs the code as a child of the application with its rights over the database,
   the network and its processes (rlimits, a process group and `PR_SET_DUMPABLE=0` only): for development and tests, never on
   a reachable instance. The start warns.
+
+### 5a. Code node: Python in a job with nothing to reach
+
+A Code node ([ADR-118](../architecture/adr/118-code-node-python-without-commands.md), kind `script`) runs Python on the same runner and with the same container hardening as section 5, with a stricter policy.
+It has **no commands** (no shell, no `subprocess`), and **no setting** for a network, a workspace, secrets or a language: the policy ignores a stored one, the runner refuses a request that asks, and the container's network mode is `none` whatever
+the request says. Its `/job` is `noexec` and its working directory is an empty private directory; it has at most 16 processes and threads. It never runs in the unsandboxed runtime: without a reachable runner it fails.
+The switch is `OPENARTIFACT_CODE_SCRIPTS_ENABLED` (**on** by default, because it cannot start programs, reach a network or hold a secret; `false` forbids it). Like Execute Command it is refused in open mode.
+
+- **The boundary is the container:** what the table of section 5 says (no application data, no database, no sockets, a random uid, its own namespaces, a read-only root, cgroup limits, removal at the end).
+- **Depth, not a boundary:** inside the process the script host (`openartifact/runtime/script_host.py`) lets only a list of standard modules be imported, lets `open` open files in the working directory only, and installs an audit hook that refuses
+  starting a program, `fork`, `exec`, every socket and `ctypes` event, files outside the working directory and the loading of code that is not the standard library. These layers turn a mistake into a clear error and force an attacker to do more than `import os`;
+  **Python cannot be locked from the inside**, and a way round them is stopped by the container only. Do not rely on them for anything the container does not already stop.
+- **The result is checked by the application**, never by the container: at most 50 files, 1 MiB each, 5 MiB together, text only, relative plain paths without `..`; `data` at most 16 384 characters. Files are not stored anywhere yet (card #232).
+- **Not covered:** kernel or runtime exploits against the container (as in section 5), use of CPU, memory and time up to the limits, the runner's own Docker socket.
 
 ### 6. Container hardening
 

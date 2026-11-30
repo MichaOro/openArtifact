@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-023](023-safety-model-of-execution-nodes.md) (der Code läuft nicht mehr als Kind der Anwendung), [ADR-075](075-execute-command-node.md) (Execute Command läuft in der Sandbox; der Schalter bleibt)  
-**Amended by:** —  
+**Amended by:** [ADR-118](118-code-node-python-without-commands.md) (a fourth job kind, `script`, for the Code node: Python only, never a network, a workspace or a secret, a `noexec` `/job`; the hardening of the other kinds is unchanged)  
 **Implemented in:** `openartifact/runtime/` (`base.py`, `policy.py`, `protocol.py`, `sandbox.py`, `runner.py`, `docker_api.py`, `job_entry.py`), `engine/code_runner.py` (`LocalRuntime`, `interpret`, `execute`), `engine/executors.py`, `agents/local_tools.py`, `config.py`, `graph/nodes/code.yaml`, `graph/nodes/code_tool.yaml`, `deploy/docker-compose.yml`, `deploy/.env.example`, `Dockerfile`, `tests/test_runtime.py`, `tests/sandbox/`  
 **Affected chapters:** guides [security](../../guides/security.md), [execution nodes](../../guides/execution-nodes.md), [operations](../../guides/operations.md), [configuration](../../guides/configuration.md)
 

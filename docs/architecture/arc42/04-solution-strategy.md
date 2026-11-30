@@ -15,7 +15,7 @@
 | Access and hardening | One token, server-side sessions, request hardening | [ADR-016](../adr/016-access-protection-integration-api-and-mcp.md), [ADR-017](../adr/017-request-hardening-and-signed-sessions.md) |
 | Execution | In-process `asyncio` run engine | [ADR-013](../adr/013-execution-engine-and-runs.md), [ADR-018](../adr/018-typed-runs-one-error-one-persistence-rule.md) |
 | Execution nodes | Executor registry: Code and HTTP nodes; settings as JSON `config` | [ADR-021](../adr/021-execution-nodes-as-executors.md), [ADR-022](../adr/022-node-settings-as-json-config.md) |
-| Safety of execution nodes | A container per job through the runner service (Execute Command, its tool, a future Code Node), SSRF guard | [ADR-023](../adr/023-safety-model-of-execution-nodes.md), [ADR-113](../adr/113-execution-runtime-with-a-container-per-job.md) |
+| Safety of execution nodes | A container per job through the runner service (Execute Command, its tool, the Code node), SSRF guard | [ADR-023](../adr/023-safety-model-of-execution-nodes.md), [ADR-113](../adr/113-execution-runtime-with-a-container-per-job.md) |
 | Credentials | `secrets` table, AES-256-GCM, references `${secret:NAME}`, masking by value | [ADR-024](../adr/024-credential-store.md) |
 | History | `executions` and `run_node_results`, retention per artifact, origin `started_by`, replayed flow, global list with keyset paging | [ADR-025](../adr/025-execution-history-and-retention.md), [ADR-026](../adr/026-origin-of-a-run-started-by.md), [ADR-027](../adr/027-execution-flow-by-replay-over-the-frozen-snapshot.md), [ADR-028](../adr/028-global-executions-page-and-keyset-paging.md) |
 | Accessibility | Known scope and limits | [ADR-030](../adr/030-accessibility-scope.md) |
@@ -60,6 +60,7 @@ This is the one place that says what exists. The bootstrap work packages (WP-00 
 | Pipelines and action definitions as graphs, canvas editor, node kinds as a registry | Built | ADR-012, ADR-014, ADR-015 |
 | Run engine: start, stop, jump, sub-pipelines, timer node, recovery on restart | Built | ADR-013, ADR-018 |
 | Execute Command node (`sh`, `python`), a container per job with network and workspace grants | Built; sandbox by default (`unsandboxed` for development), needs an API token (or an explicit development switch) | ADR-021, ADR-023, ADR-113 |
+| Code node (Python without commands: no network, no secrets, no workspace; files for a later work folder) | Built; on by default, needs the runner; the files are a seam only (card #232 is not built); JavaScript not built | ADR-118 |
 | HTTP node with SSRF guard | Built | ADR-021, ADR-023 |
 | Run context: variables and node results of a run, `${node...}` / `${var...}` / `${card...}` references | Built | ADR-033 |
 | If and Switch nodes (a rule per Switch case), Edit Fields node, editor suggestions for references | Built | ADR-034, ADR-039 |

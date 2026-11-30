@@ -1,4 +1,4 @@
-# Execution nodes: Code, HTTP, GitHub, Postgres, Artifact, If, Switch and Edit Fields
+# Execution nodes: Execute Command, Code, HTTP, GitHub, Postgres, Artifact, If, Switch and Edit Fields
 
 The nodes that do work inside an action definition (see [Concepts](concepts.md)). You add them in the
 action editor with the "+" menu and set them in the node's settings (a double click on the node opens them in an overlay); every setting is saved as you type or leave
@@ -330,13 +330,73 @@ there and the others close up): its popup shows since when, how many runs and wh
 *Open settings*. While the observation has **ended**, a stop sign takes the eye's place: its popup gives the reason and the two decisions *Release* and *Observe again*, which act
 at once. The pipelines list shows the chip *Observing* (*Beobachtet*) or *Starts refused*.
 
+## Code node
+
+Runs **Python** stored in the node, in a job of its own on the runner, and **has no commands**: no shell, no way to start a program, no network, no secrets, no host directory.
+It is for what the old n8n scripts did: build a context file, write an audit report, shape a summary. It is a different node from [Execute Command](#execute-command-node)
+(kind `script`, label *Code*; the label *Code* was Execute Command's until [ADR-075](../architecture/adr/075-execute-command-node.md), and is used again for this node on purpose; stored actions hold the kind, so nothing
+changes meaning). Execute Command stays for what needs commands, a network, a workspace or secrets. The design and its honest limits are in
+[ADR-118](../architecture/adr/118-code-node-python-without-commands.md) and in [Security, section 5a](security.md#5a-code-node-python-in-a-job-with-nothing-to-reach).
+
+**Switch.** `OPENARTIFACT_CODE_SCRIPTS_ENABLED` (default **true**) forbids it when `false`; it is independent of `OPENARTIFACT_CODE_NODES_ENABLED`. It **needs the runner**
+(`OPENARTIFACT_CODE_RUNTIME=sandbox`): without a reachable runner the node fails with a message and never runs in the application. Like Execute Command it is refused when the
+application has no API token (open mode).
+
+| Setting | Values | Default |
+|---------|--------|---------|
+| Code | Python, up to 20000 characters | empty (an empty program fails with "The code is empty") |
+| Description | up to 1000 characters; for the people who read the pipeline, no effect on the run | empty |
+| Timeout (seconds) | 1 to 600 | 30 |
+| Output limit | 1 KiB to 64 MiB; what the node keeps of what the script prints; never above `OPENARTIFACT_CODE_OUTPUT_LIMIT_BYTES` | the instance's limit (64 KiB) |
+| If the node fails, Retry on fail | as for every execution node | stop the run, no retry |
+
+There is **no** setting for language, secrets, network, workspace or variables; the API refuses one with a 422. Memory, CPUs, file size and open files are the operator's limits
+(`OPENARTIFACT_CODE_*`), as for Execute Command; processes and threads are at most 16.
+
+**What the script sees and returns.** `context` is the run as a dictionary (what `context.json` is for Execute Command: `vars`, `card`, `nodes`, `inputs`). The script sets `result`
+to an object; all keys are optional, no other key is accepted:
+
+```python
+import csv, io, json
+
+rows = [["name", "status"], [context["card"]["title"], "ok"]]
+out = io.StringIO()
+csv.writer(out).writerows(rows)
+
+result = {
+    "output": "report written",                       # text; without it, what the script printed is the output
+    "data": {"rows": len(rows)},                      # an object, at most 16384 characters as JSON, for ${(Code).data.rows}
+    "files": [                                        # text files, see below
+        {"path": "report/summary.csv", "content": out.getvalue()},
+    ],
+}
+```
+
+**What the script may import.** The standard library for text, data, dates, maths and regular expressions: `json`, `csv`, `re`, `datetime`, `calendar`, `time`, `math`, `statistics`, `decimal`, `fractions`,
+`random`, `string`, `textwrap`, `collections`, `itertools`, `functools`, `operator`, `copy`, `dataclasses`, `enum`, `typing`, `unicodedata`, `difflib`, `hashlib`, `hmac`, `base64`, `html`, `urllib.parse`,
+`xml.etree.ElementTree`, `io`, `struct`, and a few more (the list is `ALLOWED_MODULES` in `openartifact/runtime/script_host.py`). `os`, `sys`, `subprocess`, `socket`, `ctypes`, `pathlib`,
+`shutil`, `tempfile`, `importlib` and the rest are refused with `ImportError`. `open` works in the script's own empty working directory only. This list is **depth, not a boundary**: the boundary is the container.
+
+**Files.** The script may hand back text files. The application checks them: at most **50** files, **1 MiB** each, **5 MiB** together; text only (no NUL character); each path relative, made of plain
+names (letters and digits of any language, `.`, `_`, `-`, space), at most 200 characters and 8 folders deep, without `..`, an absolute path, a backslash, a leading or trailing space or two paths
+that differ only in case. A result that breaks one of these fails the node (`result_invalid`) with the part and the reason, and keeps no file.
+
+**Where the files are.** They are on the node's result in the engine (`NodeResult.files`), the place a later work folder of an execution (card #232) takes them from. **That folder is not built:**
+nothing stores the content today. The run context holds only the listing, `${(Code).data.files}`: for each file `path`, `size` in bytes and `sha256`.
+
+**Failures.** An exception in the script fails the node with `script_failed` and the reason `The script raised KeyError: 'x' (line 4)`; the output shows the lines of the script, never a stack of the application.
+A timeout is `timeout`, a result that does not follow the contract is `result_invalid`, a script that ended without a result line is `result_missing`, no runner is `unavailable`. See [error kinds](#error-kinds).
+
+**What it does not do.** No JavaScript or other language, no packages (no `pip`, no network), no binary files, no variables (`vars`), no storage of the files, no link to agents (the Execute Command Tool of an agent is
+unchanged). A script can use its CPU, memory and time up to the limits.
+
 ## Execute Command node
 
 Runs shell or Python text stored in the node. It was called *Code* before ADR-075: the kind is still `code` in stored actions and in the
 API (old actions run unchanged), only the name people read changed. Since ADR-113 every run is a job in a container of its own (see *How it runs*).
 **It is off by default**: set `OPENARTIFACT_CODE_NODES_ENABLED=true` to switch it on. While it is off a node fails with a message that names the
-switch, the editor marks the kind *Switched off* and says so in the node's window, and existing nodes stay editable. A Code node
-for custom Python or JavaScript would run on the same runtime and policy.
+switch, the editor marks the kind *Switched off* and says so in the node's window, and existing nodes stay editable. For Python that makes
+documents and data and needs no commands, use the [Code node](#code-node) instead: it has no shell, no network and no secrets, and it is on by default.
 
 | Setting | Values | Default |
 |---------|--------|---------|
