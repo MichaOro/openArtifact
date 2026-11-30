@@ -129,7 +129,7 @@ class SettingControl {
     const box = element("div", "ge-setting");
     // the explanation (the setting's help and the control's own hint) is a tooltip after the label, not text under the field
     const help = [this.setting.help, this.hint()].filter(Boolean).join("\n\n");
-    const labelled = field(this.setting.label, this.input, { row: this.constructor.row, help: help || null, end: this.end, labelFor: this.labelTarget() });
+    const labelled = field(this.setting.label, this.input, { row: this.constructor.row, help: help || null, end: this.end, labelFor: this.labelTarget(), helpDoc: this.setting.help_doc ?? null });
     const id = (this.labelTarget() ?? this.input).id;
     this.status = element("span", "field__status");
     this.status.id = `${id}-status`;

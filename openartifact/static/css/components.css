@@ -1393,3 +1393,16 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .rg__input { accent-color: var(--color-accent); margin: 0; cursor: pointer; }
 .rg__input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .rg--inline { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-3); }
+
+/* The overlay of a help document (components/help-overlay.js, templates/components/help_modal.html): sections of limited Markdown, a code example and
+   the lists the application fills in. It scrolls inside when it is longer than the window. */
+#help-modal .help-doc { max-height: min(70vh, 40rem); overflow-y: auto; gap: var(--space-3); font-size: 0.875rem; line-height: 1.5; color: var(--color-text-primary); }
+.help-doc__heading { margin: 0 0 var(--space-1); font-size: 0.9375rem; font-weight: 700; }
+.help-doc__section + .help-doc__section { padding-top: var(--space-3); border-top: 1px solid var(--glass-border); }
+.help-doc__example { margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); overflow-x: auto; border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: color-mix(in srgb, var(--color-text-primary) 6%, transparent); font-family: var(--font-mono); font-size: 0.8125rem; line-height: 1.45; }
+.help-doc__example:focus-visible { outline: 2px solid var(--accent-ring, var(--color-accent)); outline-offset: 2px; }
+.help-doc__groups { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0 0; }
+.help-doc__group { margin: 0; font-weight: 600; color: var(--color-text-secondary); }
+.help-doc__modules { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); margin: 0; }
+.help-doc__module { font-family: var(--font-mono); font-size: 0.8125rem; overflow-wrap: anywhere; }
+@media (max-width: 30rem) { .help-doc__groups { grid-template-columns: 1fr; } }

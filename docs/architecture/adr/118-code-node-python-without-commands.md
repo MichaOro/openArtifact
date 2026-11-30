@@ -199,6 +199,11 @@ Not promised, not built. What it would need, soberly:
 
 A decision to build it should be a new ADR with the measured size and the tests.
 
+## 7a. Addendum: the help of the field Code
+
+The (i) of the field *Code* opens an overlay with how to write the script (what it sees, `result`, `print`, files, the allowed imports, the limits) instead of a tooltip. The mechanism is general (a manifest setting's `help_doc`, `docs/guides/extending.md`); the list of
+imports is derived from `ALLOWED_MODULES`, so it cannot differ from the host.
+
 ## 8. Consequences and open questions
 
 - The owner gets a node that can make documents and data without commands, with no consent switch to flip and no network to fear; Execute Command remains for what needs commands, secrets or a network.

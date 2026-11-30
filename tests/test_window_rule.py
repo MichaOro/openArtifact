@@ -32,6 +32,7 @@ EXCEPTIONS = {
     "token-modal": "shows a token once, no fields to fill in",
     "version-modal": "displays a published version of an agent, read-only",
     "children-overlay-modal": "displays the children of a card as rows to open, no fields (ADR-095 add.4)",
+    "help-modal": "displays the help document of a setting (the (i) of a field), read-only, no fields",
     "reader-modal": "displays one long text as large as the window allows, read-only (ADR-096)",
     "uncontrolled-modal": "displays the executions the system ended as rows to open, rerun or acknowledge, no fields (ADR-106)",
     # one choice or one name (binding rule 3: the name is the title)

@@ -1,4 +1,5 @@
 /* The markup every labelled control of the editor shares. */
+import { helpDocButton } from "../components/help-overlay.js";
 import { infoTip } from "../components/info-tip.js";
 
 let fieldCount = 0;
@@ -8,9 +9,10 @@ let fieldCount = 0;
  * explanation: it is not shown, a small (i) after the label opens it (components/info-tip.js) and the control is
  * described by it. `end` is what closes the row of the control (the bin of a removable setting): it sits after the control, in
  * a column of its own, so the control gives way to it and the two never overlap (ADR-074). `labelFor`: the element inside a
- * composite control (a number with its unit) the label belongs to.
+ * composite control (a number with its unit) the label belongs to. `helpDoc` is a help document of the setting (the manifest's `help_doc`):
+ * the (i) is then a button that opens it as an overlay (components/help-overlay.js) instead of a tooltip, and `help` is not shown.
  */
-export function field(label, control, { row = false, help = null, end = null, labelFor = null } = {}) {
+export function field(label, control, { row = false, help = null, end = null, labelFor = null, helpDoc = null } = {}) {
   const wrap = document.createElement("div");
   wrap.className = row ? "field field--row" : "field";
   const head = document.createElement("div");
@@ -22,7 +24,9 @@ export function field(label, control, { row = false, help = null, end = null, la
   target.id ||= `ge-field-${(fieldCount += 1)}`;
   text.htmlFor = target.id;
   head.append(text);
-  if (help) {
+  if (helpDoc) {
+    head.append(helpDocButton(helpDoc, { label }));
+  } else if (help) {
     const tip = infoTip(help, { label });
     head.append(tip.button);
     target.setAttribute("aria-describedby", [target.getAttribute("aria-describedby"), tip.id].filter(Boolean).join(" "));

@@ -259,6 +259,13 @@ The labels, helps, placeholders, options and ports of a manifest follow one shor
 English text and for the German overrides (a language may be a quarter longer); the rule and its reasons are in the
 [UI catalog](ui-catalog.md#texts-of-a-node). A text that needs more says why in `ALLOWED` of that test.
 
+## Give a setting a help document
+
+A tooltip is for a sentence. A setting that needs a short read-me (the Code node's script, for example) names a **help document**: `help_doc: <id>` on the setting in the node manifest. Its (i) is then a button that opens an overlay
+(`components/help-overlay.js`) instead of a tooltip, and the setting's `help` is not shown. The English text is in `graph/nodes/_help_docs.yaml` (a title and sections: `id`, `heading`, `text` in limited Markdown, optional `example` code and
+optional `list`); another language puts `nodes.<kind>.settings.<key>.help_doc.title` and `.sections.<id>.heading` / `.text` in its locale file (`tests/test_i18n.py` checks the names). A `list` is filled from the code so the text cannot
+differ from it (`script_modules` is `ALLOWED_MODULES` of `runtime/script_host.py`, grouped in `graph/help_docs.py`; `tests/test_help_docs.py` fails when one is missing or shown without being allowed). A manifest that names an unknown document is refused.
+
 ## Add a setting type
 
 A setting is one `Setting(key, label, type, ...)` in a node type. The types are `integer`, `number` (whole or

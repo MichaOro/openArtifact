@@ -218,6 +218,7 @@ textarea.field__control--lines { resize: vertical; }
 .info-tip:focus-visible { color: var(--color-accent); outline: none; }
 .info-tip:focus-visible { box-shadow: 0 0 0 2px var(--accent-ring, var(--color-accent)); }
 .info-tip .icon { width: 0.95rem; height: 0.95rem; }
+.info-tip--doc { cursor: pointer; } /* the (i) that opens a help document (components/help-overlay.js) is clicked, it is not a hover tip */
 .info-tip__text {
   position: fixed;
   z-index: 60;

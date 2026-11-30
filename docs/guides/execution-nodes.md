@@ -353,6 +353,8 @@ application has no API token (open mode).
 There is **no** setting for language, secrets, network, workspace or variables; the API refuses one with a 422. Memory, CPUs, file size and open files are the operator's limits
 (`OPENARTIFACT_CODE_*`), as for Execute Command; processes and threads are at most 16.
 
+The (i) after the field *Code* opens a help overlay (how to write the script, the result, `print`, files and the allowed imports, which it reads from `ALLOWED_MODULES`); it is a button, not a hover tip.
+
 **What the script sees and returns.** `context` is the run as a dictionary (what `context.json` is for Execute Command: `vars`, `card`, `nodes`, `inputs`). The script sets `result`
 to an object; all keys are optional, no other key is accepted:
 
