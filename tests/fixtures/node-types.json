@@ -797,6 +797,172 @@
   }
  },
  {
+  "kind": "script",
+  "label": "Code",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": true,
+  "ending": false,
+  "inputs": [
+   {
+    "name": "in",
+    "label": "Input"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "pass",
+    "label": "On Pass"
+   },
+   {
+    "name": "fail",
+    "label": "On Fail",
+    "visible_when": {
+     "setting": "on_failure",
+     "equals": "error_output"
+    }
+   }
+  ],
+  "settings": [
+   {
+    "key": "code",
+    "label": "Code",
+    "type": "code",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 20000,
+    "help": "Python, in a container of its own: no network, no commands, no data of the application, no secrets. \"context\" is the run; set \"result\" to {\"output\": text, \"data\": {...}, \"files\": [{\"path\": ..., \"content\": ...}]}. Stored as it is (no secrets, no ${...}).",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "description",
+    "label": "Description",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 1000,
+    "placeholder": "Writes the audit report of the run as a file.",
+    "help": "What this code does, for the people who read the pipeline. It does not change how the code runs.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "timeout_seconds",
+    "label": "Timeout (seconds)",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 600,
+    "default": 30,
+    "stored_in": "config",
+    "group": "Execution limits",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "output_limit_bytes",
+    "label": "Output limit",
+    "type": "size",
+    "minimum": 1024,
+    "maximum": 67108864,
+    "default": null,
+    "stored_in": "config",
+    "help": "The most this node keeps of what the code prints; the rest is cut off. Never above the limit of the instance (64 KiB unless changed). Files and data have limits of their own.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "on_failure",
+    "label": "If the node fails",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "continue",
+     "error_output"
+    ],
+    "option_labels": {
+     "fail": "Stop the run",
+     "continue": "Continue",
+     "error_output": "Error output"
+    },
+    "help": "Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "retry",
+    "label": "Retry on fail",
+    "type": "retry",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "limits": {
+     "max_tries": [
+      2,
+      10,
+      3
+     ],
+     "wait_ms": [
+      0,
+      600000,
+      1000
+     ],
+     "total_wait_ms": 1800000
+    },
+    "help": "Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": false,
+  "guardable": true,
+  "unavailable": "The Code node runs only in the sandbox: it needs the runner (OPENARTIFACT_CODE_RUNTIME=sandbox and a reachable runner, see the security guide)",
+  "produces_result": true,
+  "timed": true,
+  "result_data": [
+   "files"
+  ],
+  "variables": null,
+  "behaviour": "flow",
+  "menu": {
+   "group": "Core",
+   "group_index": 5,
+   "order": 3
+  },
+  "menu_icon": "code-block",
+  "ui": {
+   "icon": "code-block",
+   "color": "code",
+   "caption": {
+    "template": "Python · {code|first_line|default:no code yet}"
+   }
+  }
+ },
+ {
   "kind": "http",
   "label": "HTTP request",
   "scopes": [

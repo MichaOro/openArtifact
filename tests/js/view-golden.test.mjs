@@ -13,7 +13,7 @@ const GOLDEN = new URL("./fixtures/views-golden.json", import.meta.url);
 const { loadNodeTypes, typeOf, rememberAgents } = await import(`${JS}node-types.js`);
 
 const description = JSON.parse(readFileSync(DESCRIPTION, "utf8"));
-installDocument(["code", "http", "if", "switch", "agent", "pencil", "github", "database", "plug", "message", "layers"]);
+installDocument(["code", "code-block", "http", "if", "switch", "agent", "pencil", "github", "database", "plug", "message", "layers"]);
 const real = globalThis.fetch;
 globalThis.fetch = async () => ({ status: 200, ok: true, json: async () => description });
 await loadNodeTypes();
@@ -31,6 +31,7 @@ const CASES = {
   timer: [{ seconds: 5 }, { seconds: 90 }],
   output: [{ fail_enabled: false }, { fail_enabled: true }],
   code: [{}, { config: { language: "python", code: "\n  print('hi')\nmore" } }, { config: { code: "echo one" } }, { config: { code: "x", on_failure: "error_output" } }, { config: { code: "x", on_failure: "continue" } }],
+  script: [{}, { config: { code: "\n  result = {}\nmore" } }, { config: { code: "x", on_failure: "error_output" } }],
   http: [{}, { config: { method: "POST", url: "https://user:pw@example.org/hook?token=secret#frag" } }, { config: { url: "user:pw@example.org/a?x=1" } }, { config: { on_failure: "error_output" } }],
   if: [{}, { config: { left_1: "${var.p}", operator_1: "equals", right_1: "high" } }, { config: { left_2: "x", operator_2: "is empty", left_3: "y", right_3: "z", operator_3: "contains" } }, { config: { left_1: "a very long value that goes on and on and on forever", operator_1: "not equals", right_1: "b" } }],
   switch: [{}, { config: { value: "${var.tier}", case_1: "silver", case_2: "gold" } }, { config: { case_operator_1: "is empty", case_2: "10", case_operator_2: "greater than", case_3: "urgent", case_operator_3: "contains" } }, { config: { value: "v", case_1: "a", case_2: "b", case_3: "c", case_4: "d", case_5: "e", case_6: "f" } }],

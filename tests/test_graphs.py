@@ -516,6 +516,7 @@ def test_node_types_are_served_under_their_own_path(client: TestClient) -> None:
         "sqlite_tool",
         "handover_tool",
         "keenable_search",
+        "script",
         "artifact",
         "context",
     }
