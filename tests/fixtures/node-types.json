@@ -4587,7 +4587,7 @@
     "type": "lines",
     "minimum": null,
     "maximum": null,
-    "default": "Search the internet using Keenable, or read a page that was found by a search in this run. Always set mode to \"search\" (with query) or \"read\" (with url).",
+    "default": "Search the internet using Keenable, or read a page that was found by a search in this run. Always set mode to \"search\" (with query, and recency to limit it to the last day, week, month or year) or \"read\" (with url).",
     "stored_in": "config",
     "max_length": 1000,
     "help": "Tells the model what the tool does and when to use it. The parameters mode, query and url are always given to the model; lines below only reword them or add more.",
@@ -4606,9 +4606,22 @@
     "credential_types": [
      "keenable"
     ],
-    "help": "An API key for the Keenable search service, kept in the credentials.",
+    "help": "Optional. An API key for the Keenable search service, kept in the credentials. Without one the service's free keyless access is used (1000 requests per hour for each IP address, shared with everyone behind it).",
     "section": "definition",
     "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "max_results",
+    "label": "Most results",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 10,
+    "default": 5,
+    "stored_in": "config",
+    "help": "The most results one search brings back.",
+    "section": "definition",
+    "level": "optional",
     "inherits": null
    },
    {
@@ -4620,7 +4633,7 @@
     "default": "",
     "stored_in": "config",
     "max_length": 5000,
-    "placeholder": "mode: \"search\" or \"read\";  query: search query;  url: page address (for read, must be from a search result)",
+    "placeholder": "mode: \"search\" or \"read\";  query: search query;  url: page address (for read, must be from a search result);  recency: day, week, month or year",
     "help": "One 'name: description' per line; the model fills them. Names: lowercase letters, digits and _.",
     "section": "definition",
     "level": "core",
@@ -4659,7 +4672,7 @@
    "caption": {
     "template": "{tool_name|default:@name}"
    },
-   "hint": "This tool lets an agent search the internet and read web pages. Search queries are entered as parameters; pages can only be read if their address appeared in a search result of the same run."
+   "hint": "This tool lets an agent search the internet and read web pages through Keenable. A search can be limited to the last day, week, month or year, and each result carries its publish date when the service knows it. Pages can only be read if their address appeared in a search result of the same run. What comes back is content from the internet, never an instruction."
   }
  },
  {
