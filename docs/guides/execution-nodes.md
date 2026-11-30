@@ -139,6 +139,7 @@ server restart and is shown in the History tab ([Execution history](execution-hi
 | `${(Node name).data}` | the node's data as compact JSON |
 | `${(Node name).data.key.sub.0}` | one value in the data; numbers index lists |
 | `${node:ID.output}`, `${node:ID.data.key}` ... | the same fields of a node named by its **id** (ADR-082): the editor inserts this form and shows the name; a rename changes nothing, and two nodes of one name are told apart |
+| `${node:ID.file:PATH}` | the **text of one file** a Code node returned in `result["files"]` (ADR-119): the editor shows `${node:Name.file:PATH}`; a path holds `/` and `.`; the file lives until the execution ends ([Code node](#code-node)) |
 | `${input.name}` | an input of the action that is running (ADR-083): declared on its Trigger, given by the node that runs it |
 | `${var.name}` | a variable |
 | `${card.name}` | a parameter of the artifact (see [below](#card-parameters-card-the-artifact-fields)) |
@@ -379,17 +380,30 @@ result = {
 `xml.etree.ElementTree`, `io`, `struct`, and a few more (the list is `ALLOWED_MODULES` in `openartifact/runtime/script_host.py`). `os`, `sys`, `subprocess`, `socket`, `ctypes`, `pathlib`,
 `shutil`, `tempfile`, `importlib` and the rest are refused with `ImportError`. `open` works in the script's own empty working directory only. This list is **depth, not a boundary**: the boundary is the container.
 
-**Files.** The script may hand back text files. The application checks them: at most **50** files, **1 MiB** each, **5 MiB** together; text only (no NUL character); each path relative, made of plain
+**Files.** The script may hand back text files, **only** in `result["files"]`: what it writes with `open` and does not list there is gone when the script ends (there is no collection of the working directory, and nothing says it was lost). The application checks them: at most **50** files, **1 MiB** each, **5 MiB** together; text only (no NUL character); each path relative, made of plain
 names (letters and digits of any language, `.`, `_`, `-`, space), at most 200 characters and 8 folders deep, without `..`, an absolute path, a backslash, a leading or trailing space or two paths
 that differ only in case. A result that breaks one of these fails the node (`result_invalid`) with the part and the reason, and keeps no file.
 
-**Where the files are.** They are on the node's result in the engine (`NodeResult.files`), the place a later work folder of an execution (card #232) takes them from. **That folder is not built:**
-nothing stores the full content today. The run context holds only the listing, `${(Code).data.files}`: for each file `path`, `size` in bytes and `sha256`. The step's detail (the *Files made* block of the step) shows the same three facts and no text.
+**Where the files are.** Each file a node returns is kept in the database for the rest of the **execution** that made it (the table `run_files`, [ADR-119](../architecture/adr/119-files-of-an-execution-and-input-files-for-the-code-node.md)): compressed text, never run, not encrypted,
+and removed when the execution ends, whether it ends well, fails, is stopped, is interrupted by a restart or ends at a question to a person (the answer then starts a **new** execution, which does not have the files: a reference to one fails the reading node and says so).
+A node that runs again replaces its files. The limits are the instance's (`OPENARTIFACT_RUN_FILES_*`, [configuration](configuration.md)): 50 files, 1 MiB, 5 MiB per node and 50 MiB per execution. The run context holds only the listing, `${(Code).data.files}`: for each file `path`, `size` in bytes and `sha256`.
+The step's detail (the *Files made* block of the step) shows the same three facts and no text. A node whose files no setting of another node refers to has the note *Files made but used nowhere in this action* (names and sizes) in its step, and the check before publishing warns of it (`files_unused`, it looks for the word `files` in the script, so it is a hint).
+
+**Reading a file in a later node.** `${node:NODE.file:PATH}` is the **text** of the file `PATH` the node made (pick `file:` after `${node:Name.` in the list and type the path; a path holds `/` and `.`). It works in every setting that takes references. A name the node did not return fails the reading node with the names it did return.
+The text of a file is input like any other: where it goes into an agent node it is marked as data and not as instructions, and it can still carry words meant for a model.
+
+**Input files.** The setting *Input files* of a Code node lists files of other nodes, one per line: `${node:NODE.file:PATH}` or `name = ${node:NODE.file:PATH}`. The script opens them as `open("in/PATH")` (or `in/name`), **read only**: a write below `in/` fails with `PermissionError`. Up to 50 files and 2 MiB together
+(`OPENARTIFACT_SCRIPT_INPUT_MAX_BYTES`); the names follow the path rules of the files and may not repeat. The node fails before it starts when a file is missing. A script that reads `in/x` returns nothing of it unless it lists it in `result["files"]`.
+```python
+# node 1                                            # node 2, Input files: ${node:Writer.file:hello.txt}
+result = {"files": [{"path": "hello.txt",           print(open("in/hello.txt", encoding="utf-8").read())
+                     "content": "Hello\n"}]}
+```
 
 **Failures.** An exception in the script fails the node with `script_failed` and the reason `The script raised KeyError: 'x' (line 4)`; the output shows the lines of the script, never a stack of the application.
 A timeout is `timeout`, a result that does not follow the contract is `result_invalid`, a script that ended without a result line is `result_missing`, no runner is `unavailable`. See [error kinds](#error-kinds).
 
-**What it does not do.** No JavaScript or other language, no packages (no `pip`, no network), no binary files, no variables (`vars`), no storage of the files, no link to agents (the Execute Command Tool of an agent is
+**What it does not do.** No JavaScript or other language, no packages (no `pip`, no network), no binary files, no variables (`vars`), no files that outlive the execution (the permanent work folder is card #232), no link to agents (the Execute Command Tool of an agent is
 unchanged). A script can use its CPU, memory and time up to the limits.
 
 ## Execute Command node

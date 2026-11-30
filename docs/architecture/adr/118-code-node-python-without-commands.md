@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-075](075-execute-command-node.md) (the name *Code* is used again, now for a different node; Execute Command is unchanged), [ADR-113](113-execution-runtime-with-a-container-per-job.md) (a fourth job kind, `script`, with a stricter policy; the hardening of the other kinds is not touched)  
-**Amended by:** —  
+**Amended by:** [ADR-119](119-files-of-an-execution-and-input-files-for-the-code-node.md) (no automatic collection of the working directory, no excerpt of a file in the step, the files are kept for their execution, input files)  
 **Implemented in:** migration `0087_script_node`; `runtime/policy.py` (profile `script`), `runtime/protocol.py` (`JobKind`, `JobOutcome.result`), `runtime/runner.py` (`check`, `container_definition`, `_take_result`), `runtime/job_entry.py`, `runtime/script_host.py`, `engine/script_runner.py`, `engine/results.py` (`ResultFile`, `NodeResult.files`), `engine/executors.py` (`_script`), `engine/code_runner.py` (`LocalRuntime` refuses the kind), `api/graphs.py`, `config.py` (`code_scripts_enabled`), `graph/nodes/script.yaml`, `graph/nodes/_menu.yaml`, `tests/test_script_node.py`, `tests/sandbox/test_script_jobs.py`  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [security](../../guides/security.md), [configuration](../../guides/configuration.md), [extending](../../guides/extending.md); arc42 [5.3](../arc42/05-building-block-view/05.03-backend-components.md), [8.1](../arc42/08-cross-cutting-concepts/08.01-security.md), [8.5](../arc42/08-cross-cutting-concepts/08.05-execution-nodes-safety.md), [9](../arc42/09-architecture-decisions.md), [12](../arc42/12-glossary.md)
 
@@ -97,11 +97,11 @@ asks: it names no image, no path, no mount and no option. The runner builds the 
     segments (letters and digits of any language, `.`, `_`, `-`, space), at most 200 characters, a segment at most 100, at most 8 deep; no `..`, `.`, empty segment, absolute path, drive letter,
     backslash, leading or trailing space, trailing dot or non-normalised Unicode; no two paths that differ only in case; no path that is both a file and a folder. A refused result keeps no file.
 
-### 2.7 The seam for card #232 (work folder of an execution)
+### 2.7 The files of a result (the seam for card #232; kept by ADR-119)
 
 - The checked files are on **`NodeResult.files`** (a list of `ResultFile(path, content)`, both checked). The engine's runner holds that object when the step ends; whoever builds the work folder takes the files there.
 - The run context gets **`data["files"]`**: for each file its `path`, `size` (bytes) and `sha256`, never the content, so a later node can ask `${(Code).data.files.0.path}` and the context stays within its 64 KiB.
-- The step's **`detail`** shows, for each file, `path`, `size` and `sha256` (the *Files made* block), never an excerpt of the text (taken back on 2026-12-01: the content is seen by giving the file to a later node, [ADR-119](119-files-of-an-action-and-input-files-for-the-code-node.md)).
+- The step's **`detail`** shows, for each file, `path`, `size` and `sha256` (the *Files made* block), never an excerpt of the text (taken back on 2026-12-01: the content is seen by giving the file to a later node, [ADR-119](119-files-of-an-execution-and-input-files-for-the-code-node.md)).
 - Where the content lives while the action runs is decided by ADR-119 (a table, removed when the action ends); this ADR stops at `NodeResult.files`.
 
 ### 2.7a Files the script writes but does not return (decision of 2026-12-01)
@@ -109,7 +109,7 @@ asks: it names no image, no path, no mount and no option. The runner builds the 
 **There is no automatic collection.** Only `result["files"]` makes files. An earlier version of this node took every regular file of the working directory when `result` had no `files` key; that was taken back the same day, and its code (`collect_work_files` in the host, `check_collected` and the `work_files` of the envelope in the application) and tests are removed.
 
 **Why.** A script that writes a file and does not return it loses it when the container ends. That is intended: the script says what its result is, and the rest is scratch. A collection by guess would put files into the run that the author never named, would need the host to walk the working directory
-(links, pipes, sizes, depth: a second code path to harden) and would make a scratch file a possible failure of the node. The remedy for a lost file is one line in the script, and the help of the field *Code* says so. [ADR-119](119-files-of-an-action-and-input-files-for-the-code-node.md) takes the files that *are* returned and makes them usable in the rest of the action.
+(links, pipes, sizes, depth: a second code path to harden) and would make a scratch file a possible failure of the node. The remedy for a lost file is one line in the script, and the help of the field *Code* says so. [ADR-119](119-files-of-an-execution-and-input-files-for-the-code-node.md) takes the files that *are* returned and makes them usable in the rest of the action.
 
 ### 2.8 The interface
 
@@ -220,5 +220,5 @@ Open questions for the owner (the smallest safe variant is in place):
 
 1. **Open mode.** A Code node is refused when no API token is set, like Execute Command, although its harm is small. Allowing it without a token would be a one-line change; refusing is the safer start.
 2. **Default of the switch.** On, with the reasons of section 2.5. Off would match Execute Command and cost one line in `.env`.
-3. **Where the file contents live** until card #232: today nowhere beyond the result object. Should the step keep them (in `detail`, which is cut to the step limit) so that the person who edits the pipeline can see what the script made?
+3. **Where the file contents live** until card #232: answered by [ADR-119](119-files-of-an-execution-and-input-files-for-the-code-node.md): in the database for the execution that made them, removed when it ends; the step keeps path, size and checksum and no excerpt.
 4. **The list of modules** (section 4.2): is something missing for the old n8n scripts (for example `zipfile`, `pathlib`, `tempfile`, `uuid`, `zoneinfo`)? Each needs a look at what it exposes.

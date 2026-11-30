@@ -418,8 +418,8 @@ is saved at once.
 Only what is published runs, so a draft may be wrong and saving a draft never checks. Publishing asks first. `GET /api/{kind}/{graph_id}/check`
 reads the draft as data (it runs nothing) and answers what it found, errors first: **errors** cannot work (`node_missing`: a reference to a
 node that is not there; `secret_missing`, `card_field_missing`, `input_missing`: a `${input.x}` the graph does not declare, `output_missing`,
-`placement_no_contract`, `input_not_given`: a required input without a value, `name_ambiguous`, `reference_malformed`) and **warnings** may
-(`node_not_before`: the node is not in front of this one on every path, `node_elsewhere`, `variable_unknown`, `input_unknown`). The browser
+`placement_no_contract`, `input_not_given`: a required input without a value, `name_ambiguous`, `reference_malformed`, `node_no_files`: a `${node:ID.file:PATH}` to a node that cannot return files) and **warnings** may
+(`node_not_before`: the node is not in front of this one on every path, `node_elsewhere`, `variable_unknown`, `input_unknown`, `files_unused`: a Code node whose script names `files` while no setting of another node reads one of its files, ADR-119). The browser
 shows the findings in a confirmation window before it publishes; a script publishes over findings with `{"acknowledge": true}`, else it gets
 `409` with `{"detail", "code": "findings", "findings": [...]}`. A finding has `blocking` (true for a secret written in plain text: `secret_value_in_text`, the
 value of a stored credential in a text, and `secret_in_plaintext`, a known token shape): publishing over it is refused with `409` and the code

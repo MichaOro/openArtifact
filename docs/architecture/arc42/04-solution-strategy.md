@@ -60,7 +60,7 @@ This is the one place that says what exists. The bootstrap work packages (WP-00 
 | Pipelines and action definitions as graphs, canvas editor, node kinds as a registry | Built | ADR-012, ADR-014, ADR-015 |
 | Run engine: start, stop, jump, sub-pipelines, timer node, recovery on restart | Built | ADR-013, ADR-018 |
 | Execute Command node (`sh`, `python`), a container per job with network and workspace grants | Built; sandbox by default (`unsandboxed` for development), needs an API token (or an explicit development switch) | ADR-021, ADR-023, ADR-113 |
-| Code node (Python without commands: no network, no secrets, no workspace; files for a later work folder) | Built; on by default, needs the runner; the files are a seam only (card #232 is not built); JavaScript not built | ADR-118 |
+| Code node (Python without commands: no network, no secrets, no workspace; files other nodes can read) | Built; on by default, needs the runner; the files live for the execution that made them (the permanent work folder of card #232 is not built); JavaScript not built | ADR-118, ADR-119 |
 | HTTP node with SSRF guard | Built | ADR-021, ADR-023 |
 | Run context: variables and node results of a run, `${node...}` / `${var...}` / `${card...}` references | Built | ADR-033 |
 | If and Switch nodes (a rule per Switch case), Edit Fields node, editor suggestions for references | Built | ADR-034, ADR-039 |

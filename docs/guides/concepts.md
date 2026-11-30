@@ -79,6 +79,9 @@ every node that ran. Later nodes use them through references such as `${node.Fet
 `${card.urgency}` (HTTP nodes) or the file `context.json` (Execute Command nodes). It is stored with the execution and shown in its history
 ([execution nodes](execution-nodes.md#the-run-context-and-references)).
 
+**Files of an execution.** The text files a Code node returns in `result["files"]` are kept in the database while the execution runs, so that a later node can read one as `${node:Name.file:PATH}` and a second Code node can open it under `in/` (its setting *Input files*).
+They are removed when the execution ends, however it ends, and they are not the permanent work folder of card #232 ([ADR-119](../architecture/adr/119-files-of-an-execution-and-input-files-for-the-code-node.md), [Code node](execution-nodes.md#code-node)).
+
 **Pipeline.** What an artifact runs through: a trigger, a main line of stages (and pipeline nodes) and a
 complete node, joined by connections you draw in the editor (point at a connection to get a bin to delete it and a pencil to choose its line style: curved, straight or elbow; a double click on a node opens its settings in an overlay, where an action offers Edit to open its definition). A pipeline can be started at any stage, and
 at any action inside it; the stages before the starting point count as done (or skipped, if the artifact

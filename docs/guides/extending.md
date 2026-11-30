@@ -245,6 +245,8 @@ or one that is a literal); its glyph is `ui.icon` (an icon of `icons.html`). Thr
 - `produces_result: true`: the node leaves `output` and `data` in the run context, so it is offered after `${(` in every
   reference field and in the mapping of an agent's inputs. A kind without it (a trigger, an output, a tool) has nothing to
   reference. `result_data: [comments, count]` lists keys of `data` it always leaves (offered as `${(Name).data.comments}`).
+- `produces_files: true`: the node can return text files that later nodes read as `${node:ID.file:PATH}` (ADR-119): the reference list offers `file:` for it and the check before publishing refuses a file reference to a kind without it. A kind that
+  returns files sets `NodeResult.files` (checked by the rules of `engine/script_runner.check_files`); the engine's runner keeps them in `run_files` for the execution (`engine/run_files.py`) and the kind needs no table of its own.
 - `variables: {setting: sets_variables, format: lines}`: the run variables the node sets are read from that setting
   (`lines`: one name per line; `assignments`: the names before the `=` of `name = value` lines) and offered as `${var.name}`.
 - `config_texts: true`: the texts of the node are the configuration of a call or a script (headers, URL, body, a command): the check before a
