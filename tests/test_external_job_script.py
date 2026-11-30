@@ -423,3 +423,192 @@ def test_a_child_of_the_script_cannot_read_the_script_s_environment_where_the_se
     assert not (tmp_path / "fake.parent_environ").exists() or KEY not in _fake(
         tmp_path, "parent_environ"
     )
+
+
+# ── the order's other refusals and the steps that fail ───────────────
+
+
+@pytest.mark.parametrize(
+    ("order", "said"),
+    [
+        ([], "cannot be read"),  # not an object
+        (
+            {"version": 2, "cli": {"argv": ["x"]}},
+            "cannot be read",
+        ),  # a version the script does not know
+        ({"version": 1, "cli": {"argv": []}}, "names no command"),
+        ({"version": 1, "cli": {"argv": ["x", 1]}}, "names no command"),
+        (
+            {"version": 1, "cli": {"argv": ["x"]}, "git": {"url": "https://h/a"}},
+            "git part is not usable",
+        ),
+    ],
+)
+def test_an_order_the_script_cannot_use_is_refused_with_its_reason_before_anything_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    order: Any,
+    said: str,
+) -> None:
+    code, out = _run(tmp_path, order, monkeypatch, capfd)
+    assert code == job_script.EXIT_ORDER and said in out
+    assert KEY not in out
+
+
+def test_an_order_file_that_is_missing_is_a_refused_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(job_script, "ORDER_PATH", str(tmp_path / "not-there.json"))
+    monkeypatch.setattr(job_script, "make_undumpable", lambda: False)
+    assert job_script.main() == job_script.EXIT_ORDER
+    assert '"step":"order","ok":false' in capfd.readouterr().out
+
+
+def test_where_prctl_cannot_be_called_the_script_says_it_is_not_undumpable_instead_of_failing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import ctypes
+
+    def refuse(*_: Any, **__: Any) -> Any:
+        raise OSError("no libc")
+
+    monkeypatch.setattr(ctypes, "CDLL", refuse)
+    assert job_script.make_undumpable() is False
+
+
+def test_a_cli_that_cannot_be_started_ends_the_job_with_its_own_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    broken = tmp_path / "broken"
+    broken.write_bytes(
+        b"\x00\x01 not a program"
+    )  # executable, but not a format the system can start
+    broken.chmod(0o755)
+    order = _order(tmp_path, git=None)
+    order["cli"]["argv"] = [str(broken)]
+    code, out = _run(tmp_path, order, monkeypatch, capfd)
+    assert code == job_script.EXIT_CLI_START
+    assert '"step":"cli","ok":false' in out and KEY not in out
+
+
+def test_a_version_command_that_cannot_run_is_said_as_no_version_and_the_cli_still_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    order = _order(tmp_path, git=None)
+    order["cli"]["version_argv"] = [str(tmp_path / "no-such-probe"), "--version"]
+    code, out = _run(tmp_path, order, monkeypatch, capfd)
+    steps = [json.loads(x[len("OA-STEP ") :]) for x in out.splitlines() if x.startswith("OA-STEP ")]
+    seen = next(x for x in steps if x["step"] == "version")
+    assert seen["ok"] is False and seen["version"] is None
+    assert code == 0 and (tmp_path / "fake.argv").exists()
+
+
+def test_a_branch_name_git_does_not_accept_is_a_failed_clone_and_the_cli_never_starts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+) -> None:
+    order = _order(
+        tmp_path, git=_git(server, branch="openartifact/.hidden")
+    )  # passes the order's check, not git's
+    code, out = _run(tmp_path, order, monkeypatch, capfd)
+    assert code == job_script.EXIT_CLONE and "branch could not be made" in out
+    assert not (tmp_path / "fake.argv").exists()
+
+
+def test_an_order_without_push_commits_on_the_branch_and_sends_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+    calls: Calls,
+) -> None:
+    code, out = _run(tmp_path, _order(tmp_path, git=_git(server, push=False)), monkeypatch, capfd)
+    git = json.loads(next(line for line in out.splitlines() if line.startswith("OA-GIT "))[7:])
+    assert (
+        code == 0
+        and git["pushed"] is False
+        and git["commit"]
+        and git["changed_files"] == ["hello.txt"]
+    )
+    assert "openartifact/run-1" not in server.git("branch", "--list")
+    assert not [args for args, _ in calls.runs if "push" in args]
+
+
+def test_a_push_the_server_refuses_is_said_with_its_reason_and_ends_the_job_with_its_own_status(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+) -> None:
+    real = job_script.git_environment
+    seen: list[str] = []
+
+    def once_right(order: dict[str, Any], token: str) -> dict[str, str]:
+        seen.append(token)  # the clone gets the right token, the push a token the server refuses
+        return real(order, token if len(seen) == 1 else "revoked-meanwhile")
+
+    monkeypatch.setattr(job_script, "git_environment", once_right)
+    code, out = _run(tmp_path, _order(tmp_path, git=_git(server)), monkeypatch, capfd)
+    git = json.loads(next(line for line in out.splitlines() if line.startswith("OA-GIT "))[7:])
+    assert code == job_script.EXIT_PUSH
+    assert git["pushed"] is False and git["commit"] and git["reason"].startswith("the push failed")
+    assert TOKEN not in out and "openartifact/run-1" not in server.git("branch", "--list")
+
+
+# ── the repository's configuration before the push ───────────────────
+
+
+def _repository(path: Path, url: str) -> Path:
+    path.mkdir(parents=True)
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
+    subprocess.run(["git", "init", "-q", str(path)], check=True, env=env)
+    subprocess.run(["git", "-C", str(path), "remote", "add", "origin", url], check=True, env=env)
+    return path
+
+
+def test_a_clone_s_own_configuration_is_no_problem(tmp_path: Path) -> None:
+    repo = _repository(tmp_path / "repo", "https://example.org/a/b.git")
+    assert job_script.config_problem(str(repo), "https://example.org/a/b.git") is None
+
+
+def test_a_remote_address_the_agent_changed_is_a_reason_not_to_push(tmp_path: Path) -> None:
+    repo = _repository(tmp_path / "repo", "https://elsewhere.example/a/b.git")
+    assert job_script.config_problem(str(repo), "https://example.org/a/b.git") == (
+        "the remote's address was changed"
+    )
+
+
+def test_a_git_file_that_points_elsewhere_is_a_reason_not_to_push(tmp_path: Path) -> None:
+    real = _repository(tmp_path / "real", "https://example.org/a/b.git")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".git").write_text(f"gitdir: {real / '.git'}\n")
+    assert job_script.config_problem(str(repo), "https://example.org/a/b.git") == ".git is a file"
+
+
+def test_a_directory_that_is_no_repository_is_a_reason_not_to_push(tmp_path: Path) -> None:
+    (tmp_path / "plain").mkdir()
+    assert job_script.config_problem(str(tmp_path / "plain"), "https://example.org/a/b.git") == (
+        "the configuration cannot be read"
+    )
+
+
+# ── the last line, shortened to fit the runner's tail ────────────────
+
+
+def test_a_last_line_that_is_no_json_is_repeated_as_unparsed_text_within_the_limit() -> None:
+    said = json.loads(job_script.shorten("{not json" + "x" * 10_000, []))
+    assert said["unparsed"].startswith("{not json")
+    assert len(said["unparsed"]) == job_script.LAST_LIMIT_BYTES // 2
+
+
+def test_a_long_result_is_cut_so_that_the_line_fits_and_says_it_was_cut() -> None:
+    line = json.dumps({"type": "result", "result": "ü" * 10_000, "drop_me": 1})
+    text = job_script.shorten(line, ["drop_me"])
+    data = json.loads(text)
+    assert len(text.encode()) <= job_script.LAST_LIMIT_BYTES
+    assert data["result_truncated"] is True and "drop_me" not in data
+    assert set(data["result"]) == {"ü"}  # cut between characters, never inside one

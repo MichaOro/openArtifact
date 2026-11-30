@@ -217,3 +217,37 @@ async def test_tools_that_cannot_be_read_say_why() -> None:
     )
     found = await ExternalAgents(StandIn(gone), OPEN).tools()
     assert found.error is not None and "not on this Docker host" in found.error and found.clis == {}
+
+
+# ── what an install or a tools job may answer instead ────────────────
+
+
+async def test_an_install_that_ran_out_of_time_says_so() -> None:
+    late = JobOutcome(exit_code=137, timed_out=True, stdout=StreamOutput(head="downloading\n"))
+    report = await ExternalAgents(StandIn(late), OPEN).install("claude-code", "2.1.326")
+    assert report.ok is False and report.error == "The install exceeded its time limit"
+
+
+async def test_an_install_job_that_says_nothing_is_reported_with_its_status() -> None:
+    silent = JobOutcome(exit_code=3)
+    report = await ExternalAgents(StandIn(silent), OPEN).install("claude-code", "2.1.326")
+    assert report.ok is False and report.error == "The install job ended with status 3"
+
+
+async def test_a_status_line_that_is_no_json_object_is_no_status() -> None:
+    for line in ("OA-INSTALL-RESULT {broken\n", "OA-INSTALL-RESULT [1, 2]\n"):
+        report = await ExternalAgents(StandIn(_ok(line)), OPEN).install("claude-code", "2.1.326")
+        assert report.ok is False and report.error == "The install job ended with status 0"
+
+
+async def test_a_status_without_a_list_of_installed_versions_names_none() -> None:
+    status = {**STATUS, "installed": "2.1.326"}
+    runtime = StandIn(_ok("OA-INSTALL-RESULT " + json.dumps(status) + "\n"))
+    report = await ExternalAgents(runtime, OPEN).install("claude-code", "2.1.326")
+    assert report.ok is True and report.active == "2.1.326" and report.versions == ()
+
+
+async def test_a_tools_job_without_its_line_says_with_which_status_it_ended() -> None:
+    found = await ExternalAgents(StandIn(_ok("something else\n")), OPEN).tools()
+    assert found.error == "The tools could not be read (the job ended with status 0)"
+    assert found.clis == {}

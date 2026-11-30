@@ -370,3 +370,42 @@ def test_a_key_typed_in_the_wrong_place_is_never_repeated_in_the_usage_error(
     runtime = StandIn()
     code, _, err = _run(["ping", "opencode", "--key", MODEL_KEY], ext, runtime, capsys)
     assert code == 2 and MODEL_KEY not in err and runtime.jobs == []
+
+
+# ── the runner's socket and the other answers of status ──────────────
+
+
+async def test_the_runner_is_reachable_when_something_listens_on_its_socket_and_not_otherwise(
+    tmp_path: Path,
+) -> None:
+    import asyncio
+
+    async def answer(_: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writer.close()
+
+    socket = tmp_path / "runner.sock"
+    assert await external_cli.runner_reachable(socket) is False  # nothing there
+    server = await asyncio.start_unix_server(answer, path=str(socket))
+    try:
+        assert await external_cli.runner_reachable(socket) is True
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+def test_status_with_tools_that_cannot_be_read_names_the_reason_and_gives_no_pull_hint(
+    ext: Settings, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(external_cli, "runner_reachable", lambda socket: _true())
+    gone = JobOutcome(error="The runner has no external agents set up", error_kind="unavailable")
+    code, out, _ = _run(["status"], ext, StandIn(gone), capsys)
+    assert code == 1 and "agent image: unknown" in out
+    assert "tools volume: not read (The runner has no external agents set up)" in out
+    assert "Pull or build" not in out
+
+
+def test_a_usage_error_that_is_not_about_unknown_arguments_is_said_as_it_is(
+    ext: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _, err = _run(["install"], ext, StandIn(), capsys)  # the CLI to install is missing
+    assert code == 2 and err.startswith("openartifact external: ") and "required" in err
