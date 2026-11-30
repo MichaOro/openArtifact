@@ -457,6 +457,7 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
 
     async def run(values: dict[str, str]) -> NodeResult:
         handovers = HandoverSink()  # the documents the node's Hand Over Tools accept (ADR-080)
+        allowed_urls: set[str] = set()  # URLs discovered by Keenable search in this run
         context = agent_tools.ToolContext(
             values,
             limits.llm_allow_private_networks,
@@ -465,6 +466,7 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
             handovers=handovers,
             dry_run=run_view.dry_run,
             agent_name=str(node.get("name") or "") or None,
+            allowed_urls=allowed_urls,
         )
         result = await run_agent_node(
             node,

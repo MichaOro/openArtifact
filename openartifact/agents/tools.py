@@ -271,6 +271,8 @@ class ToolContext:
     dry_run: bool = False
     #: The name of the agent node the tools belong to: the actor of what its board tools change (ADR-111).
     agent_name: str | None = None
+    #: URLs discovered by tool calls during this run (Keenable search results, used for egress protection).
+    allowed_urls: set[str] = field(default_factory=set)
 
 
 #: Builders of tools that run here (HTTP Request Tool, Code Tool), by kind: see ``agents/local_tools.py``.

@@ -5356,6 +5356,126 @@
   }
  },
  {
+  "kind": "keenable_search",
+  "label": "Keenable Search",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": false,
+  "ending": false,
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "tool",
+    "label": "Tool",
+    "side": "top"
+   }
+  ],
+  "settings": [
+   {
+    "key": "tool_name",
+    "label": "Tool name",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 64,
+    "placeholder": "get_weather",
+    "help": "The name the model calls it by (letters, digits, _ and -). Empty: the node's name.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "description",
+    "label": "Description",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "Search the internet using Keenable, or read a page that was found by a search in this run.",
+    "stored_in": "config",
+    "max_length": 1000,
+    "help": "Tells the model what the tool does and when to use it. Name the parameters it needs below.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "secret",
+    "label": "Credential",
+    "type": "credential",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "credential_types": [
+     "keenable"
+    ],
+    "help": "An API key for the Keenable search service, kept in the credentials.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "parameters",
+    "label": "Parameters",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 5000,
+    "placeholder": "mode: \"search\" or \"read\";  query: search query;  url: page address (for read, must be from a search result)",
+    "help": "One 'name: description' per line; the model fills them. Names: lowercase letters, digits and _.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "timeout_seconds",
+    "label": "Timeout (seconds)",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 120,
+    "default": 30,
+    "stored_in": "config",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": true,
+  "guardable": false,
+  "produces_result": false,
+  "timed": false,
+  "result_data": [],
+  "variables": null,
+  "behaviour": "tool",
+  "menu": {
+   "group": "Agent tools",
+   "group_index": 2,
+   "order": 5
+  },
+  "menu_icon": "search",
+  "ui": {
+   "icon": "search",
+   "color": "context",
+   "caption": {
+    "template": "{tool_name|default:@name}"
+   },
+   "hint": "This tool lets an agent search the internet and read web pages. Search queries are entered as parameters; pages can only be read if their address appeared in a search result of the same run."
+  }
+ },
+ {
   "kind": "artifact",
   "label": "Artifact",
   "scopes": [

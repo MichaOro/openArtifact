@@ -33,6 +33,7 @@ kinds:
 - postgres_tool
 - sqlite_tool
 - handover_tool
+- keenable_search
 - artifact
 - context
 # Entries of the "+" menu that are not kinds of nodes. `scopes` says in which editors the entry is offered; `soon`

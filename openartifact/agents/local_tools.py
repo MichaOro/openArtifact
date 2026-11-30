@@ -15,9 +15,9 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import httpx
 
@@ -55,6 +55,9 @@ def secret_names(kind: str, config: Mapping[str, Any]) -> list[str]:
         return list(parse_name_lines(str(config.get("secrets") or "")))
     if kind == NodeKind.POSTGRES_TOOL:
         return list(parse_name_lines(str(config.get("secret") or "")))
+    if kind == NodeKind.KEENABLE_SEARCH:
+        name = str(config.get("secret") or "").strip()
+        return [name] if name else []
     return []
 
 
@@ -364,8 +367,135 @@ def build_handover_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool
     )
 
 
+def build_keenable_search_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
+    """The Keenable Search Tool of a frozen tool node: search the internet or read a page found by a search in this run.
+
+    The service address is fixed (never user-configurable). Page reading is only allowed for URLs that appeared
+    in search results of the same run (egress protection against data exfiltration via arbitrary URLs).
+    """
+    config = frozen.get("config") or {}
+    declared = parse_parameters(str(config.get("parameters") or ""))
+    secret = str(config.get("secret") or "").strip()
+    if not secret:
+        raise ValueError("No credential is set")
+    api_key = context.secrets.get(secret)
+    if not api_key:
+        raise ValueError(f"The credential {secret} is not available")
+    timeout = float(config.get("timeout_seconds") or 30)
+    limit = int(getattr(context.limits, "http_response_limit_bytes", 1024 * 1024))
+    view: RunView = context.view or RunView()
+    #: URLs discovered by search results, used to gate page-read calls (egress protection).
+    allowed_urls: set[str] = getattr(context, "allowed_urls", set())
+
+    def _url_match(candidate: str, allowed: Collection[str]) -> bool:
+        """Check whether *candidate* (with or without path) matches any allowed URL."""
+        try:
+            parsed = urlparse(candidate)
+            candidate_base = f"{parsed.scheme}://{parsed.netloc}"
+        except Exception:
+            return False
+        for base in allowed:
+            try:
+                base_parsed = urlparse(base)
+                base_url = f"{base_parsed.scheme}://{base_parsed.netloc}"
+            except Exception:
+                continue
+            if candidate == base or candidate_base == base_url:
+                return True
+        return False
+
+    async def run(arguments: dict[str, Any]) -> str:
+        mode = _text(arguments.get("mode")) if arguments.get("mode") is not None else ""
+        if mode not in ("search", "read"):
+            return f'Error: mode must be "search" or "read", got "{mode}"'
+        if mode == "search":
+            query = _text(arguments.get("query")) if arguments.get("query") is not None else ""
+            if not query:
+                return "Error: query is required for search"
+            try:
+                async with asyncio.timeout(timeout):
+                    got = await guarded_exchange(
+                        "POST",
+                        f"{_KEENABLE_API_URL}/search",
+                        {
+                            "Authorization": f"Bearer {api_key}",
+                            "Content-Type": "application/json",
+                        },
+                        json.dumps({"q": query}).encode("utf-8"),
+                        timeout=timeout,
+                        limit=limit,
+                        allow_private=False,
+                    )
+            except (AddressRefusedError, ConnectFailedError, ValueError) as error:
+                return f"Error: could not reach the search service ({error})"
+            except TimeoutError:
+                return f"Error: search timed out after {timeout:g} s"
+            except httpx.HTTPError as error:
+                return f"Error: search failed ({type(error).__name__})"
+            text = got.text
+            # Extract URLs from the result and register them as allowed for page reading.
+            try:
+                data = json.loads(text)
+                urls = set()
+                for item in data.get("results", data.get("items", [])):
+                    url = (
+                        item.get("url")
+                        or item.get("link")
+                        or item.get("destination")
+                        or item.get("href", "")
+                    )
+                    if url and isinstance(url, str):
+                        urls.add(url)
+                allowed_urls.update(urls)
+            except (ValueError, TypeError):
+                pass  # not JSON or unexpected shape: still return the raw result
+            return text
+        # mode == "read"
+        url = _text(arguments.get("url")) if arguments.get("url") is not None else ""
+        if not url:
+            return "Error: url is required for read"
+        if not _url_match(url, allowed_urls):
+            return (
+                f'Error: read is blocked for "{url}"; only pages from search results may be read'
+            )
+        try:
+            async with asyncio.timeout(timeout):
+                got = await guarded_exchange(
+                    "GET",
+                    url,
+                    {
+                        "Authorization": f"Bearer {api_key}",
+                        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    },
+                    None,
+                    timeout=timeout,
+                    limit=limit,
+                    allow_private=False,
+                )
+        except (AddressRefusedError, ConnectFailedError, ValueError) as error:
+            return f"Error: could not fetch the page ({error})"
+        except TimeoutError:
+            return f"Error: read timed out after {timeout:g} s"
+        except httpx.HTTPError as error:
+            return f"Error: fetch failed ({type(error).__name__})"
+        return got.text
+
+    return Tool(
+        str(frozen.get("tool_name") or "tool"),
+        str(config.get("description") or ""),
+        _schema(declared),
+        run,
+        writes=writes_of(NodeKind.KEENABLE_SEARCH, config),
+    )
+
+
 LOCAL_TOOLS[NodeKind.HTTP_TOOL] = build_http_tool
 LOCAL_TOOLS[NodeKind.CODE_TOOL] = build_code_tool
 LOCAL_TOOLS[NodeKind.POSTGRES_TOOL] = build_postgres_tool
 LOCAL_TOOLS[NodeKind.SQLITE_TOOL] = build_sqlite_tool
 LOCAL_TOOLS[NodeKind.HANDOVER_TOOL] = build_handover_tool
+LOCAL_TOOLS[NodeKind.KEENABLE_SEARCH] = build_keenable_search_tool
+
+
+#: Fixed address of the Keenable search service.
+_KEENABLE_API_URL = "https://api.keenable.com/v1"

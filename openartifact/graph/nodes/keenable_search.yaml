@@ -1,0 +1,54 @@
+schema: 1
+kind: keenable_search
+label: Keenable Search
+behaviour: tool
+scopes:
+- action
+addable: true
+tool: true
+config_texts: true
+menu:
+  group: Agent tools
+  order: 5
+effect:
+  default: read
+ports:
+  outputs:
+  - name: tool
+    label: Tool
+    side: top
+ui:
+  color: context
+  icon: search
+  hint: This tool lets an agent search the internet and read web pages. Search queries are entered as parameters; pages can only be read if their address appeared in a search result of the same run.
+  caption:
+    template: '{tool_name|default:@name}'
+settings:
+- use: tool_name
+- key: description
+  label: Description
+  type: lines
+  default: Search the internet using Keenable, or read a page that was found by a search in this run.
+  max_length: 1000
+  help: Tells the model what the tool does and when to use it. Name the parameters it needs below.
+  stored_in: config
+- key: secret
+  label: Credential
+  type: credential
+  credential_types:
+  - keenable
+  default: ''
+  max_length: 64
+  help: An API key for the Keenable search service, kept in the credentials.
+  stored_in: config
+  check: secret_name
+- key: parameters
+  label: Parameters
+  type: lines
+  default: ''
+  max_length: 5000
+  placeholder: 'mode: "search" or "read";  query: search query;  url: page address (for read, must be from a search result)'
+  help: 'One ''name: description'' per line; the model fills them. Names: lowercase letters, digits and _.'
+  stored_in: config
+  check: tool_parameters
+- use: timeout_seconds
