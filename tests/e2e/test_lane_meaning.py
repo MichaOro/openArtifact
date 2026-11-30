@@ -88,22 +88,65 @@ def test_the_rule_editor_offers_the_three_lane_actions_and_saves_their_settings(
     assert lanes["done"] == "done"
 
 
-def test_a_rule_that_puts_labels_on_cards_cannot_be_saved_before_a_label_is_chosen(
-    board: Board,
-) -> None:
-    _label(board, "Shipped")
+def _lane_dialog(board: Board):  # type: ignore[no-untyped-def]
     board.open()
     board.lane("done").locator("[data-lane-menu]").click()
     board.page.get_by_role("menuitem", name="Settings").click()
     dialog = board.page.locator("#card-rules-modal")
+    expect(dialog).to_be_visible()
+    return dialog
+
+
+def test_a_rule_that_puts_labels_on_cards_may_name_none_and_then_clears_the_labels(
+    board: Board,
+) -> None:
+    _label(board, "Shipped")
+    dialog = _lane_dialog(board)
     dialog.get_by_role("button", name="Add rule").click()
     dialog.get_by_label("Then").select_option("add_labels")
-    expect(
-        dialog.get_by_role("button", name="Save")
-    ).to_be_disabled()  # no label chosen: the server would refuse it
-    expect(dialog.locator("[data-form-error]")).to_contain_text("Choose at least one label")
-    dialog.get_by_role("checkbox", name="Shipped").check()
-    expect(dialog.get_by_role("button", name="Save")).to_be_enabled()
+    expect(dialog.get_by_role("button", name="Save")).to_be_enabled()  # no label is a rule too
+    expect(dialog.locator("[data-form-error]")).to_be_empty()
+    dialog.get_by_role("button", name="Done", exact=True).click()
+    assert dialog.locator(".rl-row__summary").all_inner_texts() == [
+        "Always: Put labels on the card: All labels are removed"
+    ]
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).not_to_be_visible()
+    saved = board.api.get("/api/lanes/done/rules").json()["rules"]
+    assert [(r["action"], r["params"]) for r in saved] == [("add_labels", {"labels": []})]
+
+
+def test_a_lane_rule_with_nested_all_and_any_conditions_saves_and_opens_again(
+    board: Board,
+) -> None:
+    dialog = _lane_dialog(board)
+    dialog.get_by_role("button", name="Add rule").click()
+    dialog.get_by_label("When the rule applies").select_option("when")
+    dialog.get_by_role("button", name="Add condition").click()
+    dialog.get_by_label("Field").select_option(label="Title")
+    dialog.get_by_role("textbox").last.fill("alpha")
+    dialog.get_by_role("button", name="Add group").click()
+    inner = dialog.locator(".rb-group .rb-group")
+    inner.get_by_role("button", name="Add condition").click()
+    inner.get_by_label("Field").select_option(label="Title")
+    inner.get_by_role("textbox").fill("beta")
+    expect(inner.get_by_label("All or any of the conditions")).to_have_value("any")
+    dialog.get_by_role("button", name="Done", exact=True).click()
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).not_to_be_visible()
+
+    when = board.api.get("/api/lanes/done/rules").json()["rules"][0]["when"]
+    assert when["mode"] == "all"
+    assert [i["type"] for i in when["items"]] == ["condition", "group"]
+    assert when["items"][0]["value"] == "alpha"
+    assert when["items"][1]["mode"] == "any"
+    assert [c["value"] for c in when["items"][1]["items"]] == ["beta"]
+
+    dialog = _lane_dialog(board)
+    summary = dialog.locator(".rl-row__summary").inner_text()
+    assert "alpha" in summary and "beta" in summary
+    dialog.locator(".rl-row").first.get_by_role("button", name="Open Rule 1").click()
+    expect(dialog.locator(".rb-group .rb-group").get_by_role("textbox")).to_have_value("beta")
 
 
 def test_a_card_dragged_into_the_lane_comes_out_with_its_state_and_labels(board: Board) -> None:

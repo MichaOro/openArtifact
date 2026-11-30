@@ -38,25 +38,13 @@ const PARAMS = {
     detail: (params, { states }) => states?.states?.find((s) => s.id === params?.state)?.name ?? "",
     problem: (params, { states }) => (states && !states.states.some((s) => s.id === params?.state) ? t("cards_rules.state_missing") : null),
   },
-  clear_state: {
-    defaults: {},
-    params: () => [],
-    detail: () => t("cards_rules.detail.state_reset"),
-    problem: () => null,
-  },
-  clear_labels: {
-    defaults: {},
-    params: () => [],
-    detail: () => t("cards_rules.detail.labels_clear"),
-    problem: () => null,
-  },
   add_labels: {
     defaults: { labels: [] },
     params: ({ labels }) => [{ key: "labels", kind: "choices", label: t("cards_rules.param.labels"), empty: t("cards_rules.no_labels_defined"), options: (labels?.labels ?? []).map((l) => ({ value: l.id, label: l.name })) }],
-    detail: (params, { labels }) => (params?.labels ?? []).map((id) => labels?.labels?.find((l) => l.id === id)?.name).filter(Boolean).join(", "),
+    // no label chosen is a rule too: the card ends with no labels at all (ADR-109, addendum 3)
+    detail: (params, { labels }) => ((params?.labels ?? []).length ? params.labels.map((id) => labels?.labels?.find((l) => l.id === id)?.name).filter(Boolean).join(", ") : t("cards_rules.detail.labels_clear")),
     problem: (params, { labels }) => {
       const known = new Set((labels?.labels ?? []).map((l) => l.id));
-      if (!(params?.labels ?? []).length) return t("cards_rules.pick_labels");
       return labels && params.labels.some((id) => !known.has(id)) ? t("cards_rules.labels_missing") : null;
     },
   },
@@ -155,7 +143,7 @@ export function setChoices(schema, { states, labels }) {
   const board = { states, labels };
   for (const action of schema.actions) {
     const spec = PARAMS[action.key];
-    if (!spec || !["set_state", "clear_state", "add_labels", "clear_labels"].includes(action.key)) continue;
+    if (!spec || !["set_state", "add_labels"].includes(action.key)) continue;
     action.params = spec.params(board);
     action.detail = (params) => spec.detail(params, board);
     action.problem = (params) => spec.problem(params, board);
@@ -163,7 +151,7 @@ export function setChoices(schema, { states, labels }) {
   }
 }
 
-/** Why a rule cannot be saved yet because of its settings (the text), or null: the state it sets or a label it puts on is not there, or it names no label. */
+/** Why a rule cannot be saved yet because of its settings (the text), or null: the state it sets or a label it puts on is not there. */
 export function problemOf(schema, rule) {
   return schema.actions.find((a) => a.key === rule.action)?.problem?.(rule.params ?? {}) ?? null;
 }

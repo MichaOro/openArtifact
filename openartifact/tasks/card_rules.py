@@ -73,16 +73,14 @@ ACTIONS = (
     "format",
     "phase",
     "set_state",
-    "clear_state",
     "add_labels",
-    "clear_labels",
 )
 #: What a lane can mean (the ``phase`` action, ADR-109): the usual columns of a board. A card in a lane that means ``done`` is finished.
 PHASES = ("backlog", "in_progress", "done")
-#: The most labels one ``add_labels`` rule names.
+#: The most labels one ``add_labels`` rule names (none at all: the card ends with no labels).
 MAX_RULE_LABELS = 10
 #: The actions that change a card for good when it enters the lane (ADR-109); the others only say how a card is drawn or hidden.
-ON_ENTRY = ("set_state", "clear_state", "add_labels", "clear_labels")
+ON_ENTRY = ("set_state", "add_labels")
 #: The tone of a ``colour`` rule that is a colour of the owner's own: ``params.hex`` carries it (ADR-071, addendum).
 CUSTOM = "custom"
 _HEX = re.compile(r"#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
@@ -269,22 +267,18 @@ class Rule(BaseModel):
                 raise ValueError("set_state: name the state (its id)")
             extra = set(params) - {"state"}
             self.params = {"state": state.strip()}
-        elif action == "clear_state":
-            extra = set(params)
-            self.params = {}
         elif action == "add_labels":
             given = params.get("labels")
             if (
                 not isinstance(given, list)
-                or not 1 <= len(given) <= MAX_RULE_LABELS
+                or len(given) > MAX_RULE_LABELS
                 or not all(isinstance(x, str) and x.strip() for x in given)
             ):
-                raise ValueError(f"add_labels: name 1 to {MAX_RULE_LABELS} labels (their ids)")
+                raise ValueError(
+                    f"add_labels: name at most {MAX_RULE_LABELS} labels (their ids; none clears the labels)"
+                )
             extra = set(params) - {"labels"}
             self.params = {"labels": list(dict.fromkeys(x.strip() for x in given))}
-        elif action == "clear_labels":
-            extra = set(params)
-            self.params = {}
         else:
             extra = set(params)
             self.params = {}

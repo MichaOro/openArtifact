@@ -80,8 +80,12 @@ def activity(client: TestClient, made: dict[str, Any]) -> list[dict[str, Any]]:
         ({"action": "phase", "params": {"phase": "finished"}}, "the lane means one of"),
         ({"action": "phase", "params": {}}, "the lane means one of"),
         ({"action": "set_state", "params": {}}, "name the state"),
-        ({"action": "add_labels", "params": {"labels": []}}, "name 1 to 10 labels"),
-        ({"action": "add_labels", "params": {"labels": "x"}}, "name 1 to 10 labels"),
+        ({"action": "add_labels", "params": {"labels": "x"}}, "name at most 10 labels"),
+        ({"action": "add_labels", "params": {"labels": [""]}}, "name at most 10 labels"),
+        (
+            {"action": "add_labels", "params": {"labels": [f"l{i}" for i in range(11)]}},
+            "name at most 10 labels",
+        ),
         ({"action": "phase", "params": {"phase": "done", "colour": "red"}}, "unknown parameter"),
     ],
 )

@@ -144,9 +144,7 @@ def test_the_schemas_endpoint_describes_lane_and_board_rules(client: TestClient)
         "format",
         "phase",
         "set_state",
-        "clear_state",
         "add_labels",
-        "clear_labels",
     }
     assert board == {"archive", "delete", "label", "colour", "format"}  # set_done only on a lane
     legacy = {c["key"] for c in schemas["lane"]["consequences"] if c["legacy"]}

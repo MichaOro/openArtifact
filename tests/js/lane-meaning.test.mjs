@@ -114,11 +114,11 @@ test("Set the state offers the board's states by id and starts with the default 
   assert.deepEqual(actions.add_labels.defaults, { labels: [] });
 });
 
-test("a rule that sets a state or labels that are not there, or no label at all, cannot be saved", () => {
+test("a rule that sets a state or labels that are not there cannot be saved, but no label at all can (it clears the labels)", () => {
   const schema = buildSchema(SERVER, { scope: "lane", states: STATES, labels: LABELS });
   assert.equal(problemOf(schema, { action: "set_state", params: { state: "s2" } }), null);
   assert.ok(problemOf(schema, { action: "set_state", params: { state: "gone" } }));
-  assert.ok(problemOf(schema, { action: "add_labels", params: { labels: [] } }), "no label chosen");
+  assert.equal(problemOf(schema, { action: "add_labels", params: { labels: [] } }), null, "no label chosen is a rule that clears the labels");
   assert.ok(problemOf(schema, { action: "add_labels", params: { labels: ["l1", "gone"] } }));
   assert.equal(problemOf(schema, { action: "add_labels", params: { labels: ["l1"] } }), null);
   assert.equal(problemOf(schema, { action: "phase", params: { phase: "done" } }), null);
@@ -139,9 +139,24 @@ test("a row of the list says what the rule sets, and a missing state or label as
   assert.match(always("phase", { phase: "done" }).text, /Lane meaning: Done/);
   assert.match(always("set_state", { state: "s2" }).text, /Closed/);
   assert.match(always("add_labels", { labels: ["l1", "l2"] }).text, /Shipped, Review/);
+  assert.match(always("add_labels", { labels: [] }).text, /Put labels on the card: All labels are removed/);
   const gone = always("set_state", { state: "gone" });
   assert.equal(gone.state, "incomplete", "shown as unfinished in the list");
   assert.match(gone.text, /not defined any more/);
+});
+
+test("a lane rule with nested conditions reads as the action and its groups, and one with a single condition as before", () => {
+  const schema = buildSchema(SERVER, { scope: "lane", states: STATES, labels: LABELS });
+  const cond = (value) => ({ type: "condition", field: "title", op: "contains", value });
+  const rule = (when) => ({ when, action: "set_state", params: { state: "s2" }, enabled: true });
+  const nested = { type: "group", mode: "all", items: [cond("a"), { type: "group", mode: "any", items: [cond("b"), cond("c")] }] };
+  const text = L.summaryOf(rule(nested), schema).text;
+  assert.match(text, /^Set the state: Closed, when /);
+  for (const word of ["a", "b", "c"]) assert.ok(text.includes(word), `${word} is in ${text}`);
+  assert.match(text, /\(.*\bor\b.*\)/i, "the inner group stands in brackets as an OR");
+  assert.equal(L.summaryOf(rule(nested), schema).state, "ok");
+  const single = L.summaryOf(rule({ type: "group", mode: "all", items: [cond("a")] }), schema);
+  assert.equal(single.text, `Set the state: Closed, when Title contains "a"`);
 });
 
 // ── where the children stand and how the progress is shown (ADR-109 addendum 2: the owner's release of 2026-11-28) ──
