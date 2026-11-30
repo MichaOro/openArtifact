@@ -5,8 +5,8 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-113](113-execution-runtime-with-a-container-per-job.md) (zwei weitere Job-Arten: `agent` und `install`)  
-**Amended by:** —  
-**Implemented in:** `Dockerfile` (Ziel `agent`), `scripts/oa-git-askpass`, `openartifact/runtime/` (`protocol.py`, `policy.py`, `runner.py`, `installer.py`, `keys/claude-code.asc`), `openartifact/agents/external/` (`adapter.py`, `claude_code.py`, `opencode.py`, `job_script.py`, `service.py`), `openartifact/external_cli.py`, `openartifact/credentials/refs.py` (`git_header_values`), `config.py`, `deploy/docker-compose.yml`, `deploy/.env.example`, `deploy/README.md`, `.github/workflows/ci.yml`, `tests/test_runtime_agent.py`, `tests/test_installer.py`, `tests/test_external_*.py`, `tests/sandbox/test_agent_jobs.py`, `tests/sandbox/test_opencode_jobs.py`, `tests/test_installer_opencode.py`, `tests/test_external_opencode.py`  
+**Amended by:** — (Nachträge 1 und 2 stehen unten)  
+**Implemented in:** `Dockerfile` (Ziel `agent`), `scripts/oa-git-askpass`, `openartifact/runtime/` (`protocol.py`, `policy.py`, `runner.py`, `installer.py`, `keys/claude-code.asc`), `openartifact/agents/external/` (`adapter.py`, `claude_code.py`, `opencode.py`, `job_script.py`, `service.py`), `openartifact/external_cli.py`, `openartifact/credentials/refs.py` (`git_header_values`), `config.py`, `deploy/docker-compose.yml`, `deploy/.env.example`, `deploy/README.md`, `.github/workflows/ci.yml`, `tests/test_runtime_agent.py`, `tests/test_installer.py`, `tests/test_external_*.py`, `tests/sandbox/test_agent_jobs.py`, `tests/sandbox/test_opencode_jobs.py`, `tests/test_installer_opencode.py`, `tests/test_external_opencode.py`; Nachtrag 2: `openartifact/agents/runtimes.py`, `openartifact/agents/external/management.py`, `openartifact/engine/external_runner.py`, `openartifact/api/settings.py` (`/settings/runtimes`), `openartifact/static/js/agents/runtime-card.js`, `runtime-model.js`, `openartifact/static/js/settings/runtimes-section.js`, `tests/test_agent_runtimes.py`, `tests/test_external_node.py`, `tests/test_runtimes_api.py`, `tests/e2e/test_runtimes.py`, `tests/js/runtime-model.test.mjs`  
 **Affected chapters:** [deploy/README.md](../../../deploy/README.md), guide [configuration](../../guides/configuration.md)
 
 Sprache: Deutsch, wie ADR-113. Grundlage: Karte #221 und ihre Prüfung S0 (echte Versuche gegen eine Attrappe des Modellservers, 2026-11-29).
@@ -150,3 +150,64 @@ Quellen (offiziell, gelesen am 2026-11-30): `opencode.ai/docs/cli`, `/docs/zen`,
    Auswertung gegen echte Ausgabe in `tests/fixtures/opencode_run_json_*.jsonl`), `tests/sandbox/test_opencode_jobs.py` (echte Installation des
    festgelegten Archivs, Lauf im Agent-Job gegen eine Attrappe der Anthropic-API) und ein **Live-Test des freien Modells**, nur mit
    `OA_LIVE_OPENCODE=1` (CI hängt von keinem fremden Dienst ab).
+
+## 9. Nachtrag 2: die Runtime gehört zur Agent-Definition (2026-11-30)
+
+Der Betreiber hat entschieden: Claude Code und OpenCode sind aus einer Agent-Definition in einer Pipeline benutzbar und werden auf der Einstellungsseite
+installiert. Es gibt keinen Weg zu Docker außer dem Runner.
+
+1. **Die Runtime ist ein Feld der Agent-Definition.** `AgentConfig.runtime`: `internal` (Standard; alle vorhandenen Agenten bleiben, wie sie sind, keine
+   Migration), `claude_code` oder `opencode`. Die Liste steht **fest im Code** (`agents/runtimes.py`, die eine Registry), nie als freie Eingabe. Ein **Knoten
+   darf die Runtime und jedes externe Feld überschreiben** wie die anderen Agentenfelder (`OVERRIDABLE`, `agent.yaml` mit `inherits: agent`); es gilt, was
+   die Runtime bestimmt, die am Ende gilt (`agents/resolve.py`).
+2. **Externe Felder** (nur bei einer externen Runtime): `ext_provider`, `model` (freier Text, wie bisher), `ext_secret` (der NAME eines gespeicherten
+   Geheimnisses, nie der Schlüssel), `ext_gateway` (Adresse eines Modellservers, geprüft wie im Adapter mit `check_url`), `repo`, `base` (Standard `main`),
+   `push` (Standard ja), `git_secret`, `max_turns` (Standard 20; nur Claude Code kennt die Grenze), `bare` (Standard ja), `timeout_seconds` (Standard 900).
+   Nicht gesetzt ist `null`, der Standard gilt beim Lauf. `repo`, `base` und der Prompt nehmen die Verweise von ADR-114 (`${card.x}`, `${input.x}`) und werden
+   mit derselben Funktion aufgelöst wie die Prompts des internen Agenten (`agents/render.py: fill`).
+3. **Anbieter je Runtime** (eine Tabelle, die Variablen sind die der Adapter): Claude Code: `anthropic` (`ANTHROPIC_API_KEY`) und das optionale Gateway;
+   OpenCode: `opencode` (freie Modelle, ohne Schlüssel), `openrouter`, `anthropic`, `openai` und das optionale Gateway. Bei OpenCode ist `model` die volle
+   Kennung `anbieter/name` (die Form, die der Adapter verlangt); ihr Anbieterteil muss `ext_provider` sein. **Schlüssellos** ist nur ein freies Modell des
+   eigenen Anbieters (`opencode/...-free`, auch das Standardmodell). **Eigene OpenAI-kompatible Anbieter für OpenCode sind nicht Teil dieser Arbeit**
+   (ungeprüft: OpenCode könnte zur Laufzeit ein Paket holen müssen). Als Bequemlichkeit bietet der Editor bei `opencode`/`openrouter` das Geheimnis des
+   OpenRouter-Eintrags von OpenArtifact an, wenn das Feld leer ist.
+4. **Was nicht passt, wird abgelehnt, nie ignoriert** (422 mit dem Namen des Feldes). Interne Felder, die bei einer externen Runtime leer sein müssen
+   (nach dem Befund im Repository: sie gehören zur Anfrage an ein Modell von OpenArtifact und zur Werkzeugschleife): `provider_id`, `temperature`,
+   `max_tokens`, `request_timeout_seconds`, `total_timeout_seconds`, `retries`, `max_iterations`, `token_budget`, `tool_result_chars`, `on_limit`,
+   `answer_format`; dazu die **Werkzeug-Knoten** am Agenten (sie hängen am Knoten, nicht an der Definition: der Knoten scheitert beim Einfrieren mit dem
+   Hinweis). Gelten für die interne Runtime: alle externen Felder leer. Beim **Speichern** prüft das Modell (`AgentConfig`) die Verträglichkeit, den
+   Anbieter der Runtime, das Muster des Modells (die `MODEL`-Ausdrücke der Adapter), Namen von Geheimnissen, Gateway und Repository-Adresse; ein Entwurf darf
+   unfertig sein. Beim **Veröffentlichen** und beim Lauf kommt dazu, was ein Lauf braucht: der Anbieter, ein Repository, wenn gepusht wird, `git_secret` für ein
+   Repository (der Adapter verlangt für einen Lauf mit Repository ein Token, auch ohne Push), der Name des Modellgeheimnisses außer bei einem freien
+   OpenCode-Modell. Der Knotenhinweis beim Speichern des Graphen verlangt keinen internen Anbieter mehr.
+5. **Einfrieren und Versionen.** Die veröffentlichte Version enthält die neuen Felder wie die anderen; `draft_changed`, `changed` beim Veröffentlichen und die
+   Liste (`AgentRead.runtime`) kennen sie. Der Schnappschuss eines Laufs hält nur Namen von Geheimnissen. Eine externe Runtime hat keinen Schalter
+   „Modell und Limits“: sie ist immer wirksam (`limits_on`); der Schalter aus bedeutet die Standardwerte, also intern.
+6. **Der Lauf.** `engine/executors.py::_agent` übergibt einen Knoten mit externer Runtime an `engine/external_runner.py`: Prompts, `repo` und `base`
+   werden aufgelöst, der System-Prompt (wenn an) steht **vor** dem Prompt im selben Text (beide Adapter nehmen nur den Prompt auf stdin), Modell, Gateway,
+   `bare`, `max_turns`, Zeitgrenze und das Git-Ziel (ein neuer Branch `openartifact/run-<Ausführung>-<Knoten>`, nie die Basis) werden zur `AgentTask`; sie geht an
+   `ExternalAgents.run` über das `ExecutionRuntime` der Engine, also den Runner (kein zweiter Weg zu Docker; ohne Runner scheitert der Knoten mit `unavailable`
+   und nennt `OPENARTIFACT_CODE_RUNTIME`). Modellschlüssel und Git-Token laufen durch `_with_secrets`: Antwort, Grund, Daten und Detail sind maskiert. Das
+   Ergebnis: Antwort = Text der CLI; `data` = `runtime`, `model`, `cli_version`, `git` (`branch`, `commit`, `pushed`, geänderte Dateien), `usage`
+   (Züge, Kosten, Tokens, soweit der Adapter sie liest), `agent_id`, `agent_version`; das Detail hält zusätzlich die Prompts wie gesendet und die Einstellungen
+   (die Geheimnisse als Namen). Fehler: der Schalter `OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED` aus ist `permission_denied` mit dem Namen der Einstellung; eine
+   nicht installierte CLI ist ein Fehler mit dem Hinweis auf *Einstellungen, Run limits*; ein Urteil „Fehler“ der CLI und ein Lauf ohne Urteil sind `script_failed`, die
+   Zeitgrenze `timeout`, ein Runner, der nicht antwortet, `unavailable`. Ein **Probelauf** (ADR-086) führt die CLI nicht aus (er würde klonen, pushen und Tokens
+   verbrauchen) und sagt, was er getan hätte. Die Vorschau („Schnelltest“) des Agent-Editors macht nie eine Modellanfrage und gilt unverändert für alle Runtimes.
+7. **Installieren, aktualisieren, zurückrollen in den Einstellungen.** `GET /api/settings/runtimes` (je Runtime: installierte, vorige und **festgesetzte**
+   Version aus `OPENARTIFACT_EXTERNAL_*_VERSION`, Zustand `not_installed` | `up_to_date` | `update_available`, ob eine Installation jetzt möglich ist, sonst der Grund
+   mit Code `not_sandbox` | `network_off` | `runner_unreachable` | `tools_unreadable`), `POST .../{runtime}/install` (nur die festgesetzte Version, nie eine aus der Anfrage) und
+   `POST .../{runtime}/rollback`. Alle drei sind **nur für den Betreiber** (`require_operator`: ein verwaltetes Token bekommt 403; getestet in `tests/test_operator_routes.py`),
+   die Befehle stehen im Sicherheitsprotokoll (`settings.runtime`), und der Dienst `agents/external/management.py` ist derselbe, den `openartifact external` nutzt (Adapter,
+   festgesetzte Version, Grenzen des Betreibers, Prüfung des Runners). Eine Installation läuft **einzeln** (zusätzlich zur Sperre des Installers im Volume schützt die Anwendung:
+   ein zweiter Auftrag ist `409 busy`); das Ergebnis (`ok`, sicherer Text) kommt in der Antwort, und `settings.changed` mit `runtimes` aktualisiert die Seiten.
+8. **Oberfläche.** Einstellungen, *Run limits*: der Abschnitt **Runtimes** mit einer Zeile je Runtime (Name, Zustand, Knopf, Grund mit dem Namen der
+   Einstellung). Der Knopf ist **an**, wenn die installierte Version von der festgesetzten abweicht („Installieren“ bei nichts, „Auf X aktualisieren“ bei einer anderen), **aus** („Aktuell: X“),
+   wenn sie gleich sind; ein zweiter Knopf „Zurück zur vorigen Version“ erscheint, wenn es eine gibt. Im Agent-Editor heißt der Reiter **„Runtime & Limits“** (vorher „Model & Limits“):
+   zuerst die Runtime, dann bei extern die Einstellungen der Karte (dieselbe Gruppe optionaler Einstellungen wie bei den anderen Karten, das Modell als `Combobox` mit Freitext und
+   Vorschlägen), bei intern wie bisher; steht die CLI nicht installiert, steht oben in der Karte ein Hinweis mit Verweis auf die Einstellungen („Update verfügbar“ ist keine Warnung).
+   Vorschläge für Modelle sind nur, was das Repository selbst belegt: Claude Code `sonnet`, `opus`, `haiku` (Aliasse der CLI) und `claude-sonnet-4-5` (Meldung des Adapters); OpenCode
+   `opencode/deepseek-v4.1-flash-free`, `opencode/big-pickle`, `anthropic/claude-sonnet-4-5`.
+9. **Nicht getan, offen.** Eigene OpenAI-kompatible Anbieter in OpenCode (siehe 3); dynamische Modelllisten (`opencode models`, die Modell-API von Anthropic); ein echter Lauf mit
+   Werkzeugen, Git-Token und Push aus einer Pipeline auf dem Live-System (die Tests nutzen den Ersatz des Runners wie `tests/test_external_service.py`; echte Container gibt es nur in
+   `tests/sandbox`); ein Lauf je Karte mit dauerhaftem Volume; Netzfilter und Modell-Proxy (Abschnitt 4 gilt unverändert: nur vertrauenswürdige Repositories).

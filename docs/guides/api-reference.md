@@ -89,11 +89,12 @@ instructions.
 ### Agents and providers (`/api/v1/agents`, `/api/v1/providers`)
 
 The same paths exist under `/api` for the browser; a version published through `/api/v1` records `published_via: api`.
-Guide: [Agents and LLM providers](agents.md).
+Guide: [Agents and LLM providers](agents.md). An agent's draft has `runtime` (`internal`, `claude_code`, `opencode`, default `internal`) and the settings of the external ones: `ext_provider`, `model`, `ext_secret` (the NAME of a secret), `ext_gateway`, `repo`, `base`, `push`, `git_secret`, `max_turns`, `bare`, `timeout_seconds`. A setting that does not apply to the runtime is `422` on save; publishing is `422` while a run would lack something.
 
 | Method | Path | Purpose | Errors |
 |--------|------|---------|--------|
-| GET | `/api/v1/agents` | The agents: active, `published_number`, `draft_changed`, `node_count` | |
+| GET | `/api/v1/agents` | The agents: active, `runtime`, `published_number`, `draft_changed`, `node_count` | |
+| GET | `/api/v1/agents/runtime-catalog` | The runtimes (`internal`, `claude_code`, `opencode`) with their providers, the variable of each key, whether a run needs no key and the model suggestions (the one registry in `agents/runtimes.py`) | |
 | POST | `/api/v1/agents` | Create: `{"name", "description?", "active?", "draft?"}`; nothing is published; `201` | 409 (name), 422 |
 | GET | `/api/v1/agents/{ref}` | One agent by id or name: `draft`, `published`, `versions`, `problems` (what publishing would refuse) | 404 |
 | PATCH | `/api/v1/agents/{ref}` | `name`, `description`, `active` | 404, 409, 422 |
@@ -173,6 +174,9 @@ A start of a pipeline whose observation has ended answers `409` with the code `o
 |--------|------|---------|--------|
 | GET | `/api/v1/settings/run-limits` | `max_steps`, `time_limit_minutes` (0: none), their bounds, `max_concurrent_runs` (read-only, the operator's) and `updated_at` | |
 | PUT | `/api/v1/settings/run-limits` | Change one or both limits (10 to 100000 steps, 0 to 10080 minutes); applies to executions that start afterwards; publishes `settings.changed` | 422 |
+| GET | `/api/v1/settings/runtimes` | Operator only. The external CLIs (`claude_code`, `opencode`): `installed`, `previous` and `pinned` version, `state` (`not_installed`, `up_to_date`, `update_available`), `can_install` with `reason` and `reason_code` (`not_sandbox`, `network_off`, `runner_unreachable`, `tools_unreadable`) when not, `can_rollback`, `installing` | 403 |
+| POST | `/api/v1/settings/runtimes/{runtime}/install` | Operator only. Installs the **pinned** version (the setting `OPENARTIFACT_EXTERNAL_*_VERSION`; the request names none) through an install job of the runner. `200` `{ok, error, runtime}`, a failed install has `ok` false and a safe `error`. One order at a time. Publishes `settings.changed` with `runtimes`; recorded in the security log | 403, 404, 409 `busy` |
+| POST | `/api/v1/settings/runtimes/{runtime}/rollback` | Operator only. Makes the previous version the active one | 403, 404, 409 `busy` |
 
 | GET | `/api/v1/settings/stop` | The emergency stop (ADR-076): `active`, `since`, `available` (the personal setting `show_stop_switch`), `running` (executions running now), `aborted` | |
 | PUT | `/api/v1/settings/stop` | Body `{"active": true\|false}`. On: aborts every running execution (their note is `EMERGENCY STOP`; `aborted` counts them) and refuses every start from any source until it is switched off; the state is kept across restarts. Off is always allowed. Publishes `settings.changed` with `stop` | 409 `stop_unavailable`, 422 |

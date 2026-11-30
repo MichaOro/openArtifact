@@ -100,7 +100,7 @@ runner service only: see [deploy/README.md](../../deploy/README.md#the-runner-ex
 ## External coding agents
 
 A coding-agent CLI (Claude Code, OpenCode) runs in a job of the runner, never on the host ([ADR-116](../architecture/adr/116-external-coding-agents-through-the-runner.md),
-[deploy/README.md](../../deploy/README.md#external-coding-agents-adr-116)). The commands are `openartifact external status | install | ping`.
+[deploy/README.md](../../deploy/README.md#external-coding-agents-adr-116)). The CLI is installed, updated and rolled back in **Settings, Run limits, Runtimes** (operator only) or with `openartifact external status | install | ping`; an agent chooses its runtime in the agent editor (see [Agents](agents.md#the-runtime-of-an-agent-adr-116-addendum-2)).
 
 | Variable | Type | Default | Bounds | Meaning |
 |----------|------|---------|--------|---------|

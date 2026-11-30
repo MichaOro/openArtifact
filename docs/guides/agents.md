@@ -50,7 +50,7 @@ the host), structured output, streaming, fallback chains, budgets.
 
 The page shows what the agent needs (ADR-045). The header holds the name, the state of the draft and *Save draft*,
 *Discard draft* and *Publish*. *Prompts* and *Versions & use* are always there; **Options** on the right (closed when the
-page opens) switches the rest on: *System prompt* (a field below the user prompt), *Inputs* and *Model & Limits* (a tab
+page opens) switches the rest on: *System prompt* (a field below the user prompt), *Inputs* and *Runtime & Limits* (a tab
 each) and *Quick test* (a card on the right: example values for the inputs, the prompts filled with them). A switched-off area is **kept but not in effect**: the defaults of the
 backend apply (default provider and model, the default limits), and inputs switched off are none. The switches are part
 of the draft; *Quick test* is not saved and is off whenever the page opens.
@@ -121,6 +121,34 @@ of the draft; *Quick test* is not saved and is off whenever the page opens.
 The **Agents** page lists the agents as cards or rows (search, order, cards or list). A click selects one and shows its **user prompt**
 and, while it is switched on, its **system prompt** on the right, with the provider and model it sets itself, its limits and its versions; a
 double click or the pencil opens the editor, the bin deletes an agent no node refers to. *Properties* changes the name and the description.
+
+### The runtime of an agent (ADR-116, addendum 2)
+
+*Runtime & Limits* starts with the **runtime**: where the agent runs.
+
+- **OpenArtifact (internal)**, the default: OpenArtifact asks a model of a provider and runs the tool loop itself. Everything above applies.
+- **Claude Code** or **OpenCode**: the prompt goes to that coding-agent CLI, which runs in a job of the runner (never on the host), clones the
+  repository, works on a **new branch** and may push it. The CLI has its own tools: tool nodes, the answer format and the provider and limits
+  of OpenArtifact do not apply.
+
+For an external runtime the card holds: *Provider* (Claude Code: `anthropic`; OpenCode: `opencode` for free models without a key,
+`openrouter`, `anthropic`, `openai`), *Model* (free text; suggestions are offered; for OpenCode `provider/name`, for Claude Code a name or an
+alias such as `sonnet`), *Secret of the model key* (the NAME of a stored secret, never the key; empty only for a free OpenCode model),
+*Model server (gateway)* (optional, a plain address), *Repository* and *Base branch* (may use `${card.NAME}` and `${input.NAME}` like the
+prompts), *Secret of the git token*, *Push the new branch* (default yes), *Max turns* (Claude Code only), *Time limit of the run* and
+*Ignore the repository's own settings* (bare, default yes: its hooks, servers and plugins do not run). Only API keys are accepted; the
+Claude subscription is not a product function. Custom OpenAI-compatible providers for OpenCode are not offered yet.
+
+**A setting that does not belong to the runtime is refused, never ignored:** saving a draft with a provider, limit or answer format of the internal
+runtime next to an external one is `422` with the setting named; so is an external setting next to the internal runtime. Publishing also asks for what a run
+needs (the provider, a repository when the run pushes, the git secret for a repository, the model secret unless the model is a free OpenCode one).
+A **node may override the runtime** and each of these settings like any other (the node's settings window); what applies is decided by the runtime that
+finally applies, and a mismatch fails the node with the setting named. Tool nodes connected to an agent whose runtime is external fail the node.
+
+If the CLI is not installed yet, the editor says so at the top of the card with a link to *Settings, Run limits*, where the *Runtimes* section installs
+the version the operator pinned (`OPENARTIFACT_EXTERNAL_CLAUDE_CODE_VERSION`, `..._OPENCODE_VERSION`), updates to a newer pinned version and goes back to
+the previous one. The step of a run records the runtime, the CLI **version** that ran, the git result (`branch`, `commit`, `pushed`) and the usage. A dry run
+does not clone, push or spend tokens; it says what it would have done. *Quick test* shows the prompts without any request, for every runtime.
 
 ## 3. Use it in an action
 
