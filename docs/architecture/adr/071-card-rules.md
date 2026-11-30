@@ -174,3 +174,29 @@ yet* looked unfinished). No data change, no migration.
   it names one that does not exist. `marks.done` (*Set card as done*, drawn struck through) keeps its meaning and is not the phase.
 
 **Addendum 7 (2026-11-28): the field *Phase of the lane*.** A condition of a lane or board rule can test `phase` (`backlog`, `in_progress`, `done`): the meaning of the card's lane (ADR-109 addendum 2).
+
+## Addendum 8 (2026-11-30): several actions in one rule, *Labels*, *Remove a mark*, and a rule that no longer fits
+
+**Several actions.** A rule is `when` plus a list `actions: [{action, params}]` (1 to **6**; more is 422), `name` and `enabled`. All actions run from the same `when`: the derived marks (format,
+colour, mark, phase, set as done) and the sweeper's `archive` / `delete` behave as before, once per action; the stored changes (`set_state`, `labels`, ADR-109) run **once when the card enters the
+lane, in the order of the list** (the first holding `set_state` of the lane still wins). Each of `set_state`, `phase`, `colour`, `format`, `archive`, `delete`, `labels` (and the old `set_done`)
+may appear **once** in a rule, because two of them would contradict each other: a duplicate is 422 with `a rule can have the action X only once`; `label` and `unmark` may be repeated. A rule with a
+`delete` action is off until switched on and needs a condition, as before; every action must be one the place offers. **Compatibility, no migration:** the rules stay JSON in `app_settings`
+(`cards.rules`); on load the old shape (`action` + `params` beside `when`) is read as `actions: [that one]` and only the new shape is written and answered. The API still **accepts the old shape**
+(`PUT /api/lanes/{lane}/rules`, `/api/board/rules`, the previews). The marks derivation, the sweeper, the checks that keep a used state or label from being deleted and the editor's previews read
+`actions`. Retention and guards share the editor component but keep exactly one *Then* (the editor option `multipleActions`, off unless the schema says so: the card rules' schema does).
+
+**The editor.** The *Then* block is a list of rows: the choice of the action with its settings, the shared up/down arrows (`move-buttons.js`) and a bin; a *+ Then* button adds a row (hidden at six); an
+action that may appear once is not offered in the other rows. The rule list reads *Set the state: Closed; Labels: + Shipped, − Bug, all others stay, when …* (every action in turn, then the condition).
+The choice *Always / Only when…* is unchanged.
+
+**`labels` replaces `add_labels`:** see ADR-109 addendum 3 (the matrix *Add / Remove / Keep* per label and *All other labels*; the editor shows a row per defined label with the shared `RadioGroup`; Save
+is refused with `cards_rules.labels_no_effect` while the action changes nothing).
+
+**`unmark` *Remove a mark* (lane and board).** `params: {"text": "<mark text>"}` (1 to 24 characters). While its condition holds for a card, every mark of that card whose text equals it (trimmed,
+case-insensitive) is not drawn; **taking off wins over giving, whatever the order of the rules**, so a lane rule can hide a mark that a board rule gives. The text field of the editor is the shared
+`Combobox` (free text) with the mark texts that the other rules of the lane and the board give as its pick list. There is no "update" mode: replacing a mark is *Remove a mark* and *Add a mark* in one rule.
+
+**A broken rule disables only itself.** `load_rules` used to drop the whole stored rule set when one rule failed validation (one unknown action removed every rule of a lane). Now each rule is
+validated alone: one that no longer fits is skipped (a warning in the log, once per problem) and the others stay active. The skipped rule is **not shown in the editor and is gone after the next
+save of its list** (a listing of unreadable rules with a problem text in the editor was not built; open point).

@@ -24,7 +24,7 @@ The owner's decisions (card #185, 2026-11-28):
 - **Three lane rule actions** (the lane's rules, ADR-071; not offered to the board's rules):
   - `phase` *Lane meaning*: `params.phase` is `backlog`, `in_progress` or `done`.
   - `set_state` *Set the state*: `params.state` is the id of a state of the board (ADR-097). Ids, not names, so a rename changes no rule.
-  - `add_labels` *Put labels on the card*: `params.labels` are 1 to 10 label ids (ADR-098).
+  - `add_labels` *Put labels on the card*: `params.labels` are 1 to 10 label ids (ADR-098). **Replaced by `labels` (addendum 3, ADR-071 addendum 8); the old name is still read.**
   Like every card rule they may have a condition tree or none (the whole lane), and be switched off. A rule that names a state or label that does not exist is refused
   with 422 when it is saved; a state or label that a lane rule names cannot be deleted (409, the use is counted with the rules, as for a *State is* condition).
 - **The phase is derived, never stored.** `CardMarks.phase` and `TaskRead.phase` give the first `phase` rule that holds for the card; `null` when none does. It is **not**
@@ -34,7 +34,7 @@ The owner's decisions (card #185, 2026-11-28):
   condition names the phase of some cards, but never makes the lane a done lane (there would be no place to move a parent to). **Several lanes may mean done**
   (for example *Done* and *Won't do*).
 - **What a lane gives a card that comes in is a stored change.** When a card **enters** the lane (a drag, `PATCH`, the MCP tool `move_artifacts`, creation in the lane,
-  taking it out of the archive into it) the `set_state` and `add_labels` rules that hold are applied, with an entry in the card's history under the actor *Lane rule*
+  taking it out of the archive into it) the `set_state` and `labels` (first: `add_labels`) actions of the rules that hold are applied, with an entry in the card's history under the actor *Lane rule*
   (`system`, `lane rule`). This is done at the one place that changes a lane, in `TaskService` (`tasks/lane_entry.py`: `create`, `update` when `status` changed, `unarchive`),
   never in a caller. The first holding `set_state` rule wins; labels of all holding rules are **added, never taken off**, and a label the card has is not added twice. A rule
   that names a state or label that is gone does nothing. A state the request set itself wins over the lane's: the user asked for both. A card that stays in its lane, and a card
@@ -84,14 +84,17 @@ The owner released three things the verification found missing:
 - **The setting *Parent progress*** (a personal setting like *Board view* and *Accordions*, in the same section of the Settings page: `board_progress`): `both` (the bar and the number, the default as it was), `bar` (the
   number stays in the page for a screen reader, visually hidden) or `number`. The check mark stays in every variant and the row keeps its width. A change reaches the other windows through `settings.changed`.
 
-## 6. Addendum 3 (2026-11-30): *Put labels on the card* with no label clears them
+## 6. Addendum 3 (2026-11-30, rewritten the same day): the lane action *Labels*
 
-*Put labels on the card* (`add_labels`) may name **no label** (`params.labels: []`, at most 10 ids, deduplicated, as before). An empty selection means "the card ends with no labels": when a card enters the lane,
-every label is taken off it (history entry `{"added": [], "removed": [...]}`, none when the card had no label). A non-empty selection behaves as before: the labels are put on the card. When several
-`add_labels` rules hold on one lane and one of them is empty, the labels are cleared first and then the named ones are put on, so the card *ends with* exactly those. The editor lets the selection stay empty
-(Save is on) and the rule list reads "All labels are removed" for it.
+The lane action that puts labels on a card (`add_labels`, with a list of ids, at most 10, an empty list taking every label off) became **`labels`**, a matrix: `params` are
+`{"labels": {"<label id>": "add" | "remove"}, "others": "keep" | "remove"}`. A label that is not in the map is kept; `others` (default `keep`) says what happens to every label of
+the card that the map does not name, including labels created later. Validation: at least one effect (an `add`, a `remove` or `others: "remove"`), at most **50** entries, ids are
+non-empty texts that appear once, unknown parameters are refused. The old name `add_labels` is still **read** (input, stored rules): its ids become `add`, `others: keep`, and its
+empty list (which meant "remove all labels") becomes `{"labels": {}, "others": "remove"}`; only `labels` is stored and answered. `clear_state` and `clear_labels`, tried the day before,
+were never released (a card always has exactly one state, ADR-097; clearing is `others: "remove"`): they are unknown actions.
 
-Two actions that were tried and dropped the same day: *Reset the state* (`clear_state`; a card always has exactly one state, ADR-097, so there is nothing to remove) and *Clear all labels* (`clear_labels`; replaced
-by the empty selection above, no second action with the same effect). Neither was released; a rule that stores either is an unknown action, which the rule validation refuses as for any other name.
-
-The rule is a stored change like the other one: at one place (`tasks/lane_entry.py`), with the actor *Lane rule*, ids only, a deleted state or label does nothing.
+When a card enters the lane (`tasks/lane_entry.py`, the one place) the rule's actions run **in the order of the list**: from the card's labels the `remove` ones are taken off, then every
+label the map does not name when `others` is `remove` (before anything is added), then the `add` ones are put on, with **one history entry** `{"added": [...names], "removed": [...names]}`
+of the actor *Lane rule* and only when something changed. A label id that is not defined any more does nothing; a label that any rule names (`add` or `remove`) cannot be deleted (409)
+and a rule that names an unknown label is refused (422). Several rules and actions are applied one after the other, each building on what the one before left (the first holding
+`set_state` wins). See ADR-071 addendum 8 for the rule with several actions and the editor (a row per label with *Add / Remove / Keep*, below it *All other labels: Keep / Remove*).
