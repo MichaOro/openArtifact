@@ -101,6 +101,28 @@ Verified from Tavily's pages (2026-11-30): the server address, the three ways to
 schema of the hosted MCP tools (the pages do not list it; the allowed argument names above are the REST names, which the MCP tools mirror, and the node cuts the
 schema it receives to that list at run time, so an argument the server lacks is simply not offered); whether `/usage` costs credits; the behaviour with a real key. No real service was called.
 
+### 2.5 The Keenable Search node (corrected 2026-11-30)
+
+The first version of this node sent `POST /v1/search` with `{"q": ...}` and a Bearer key and read the answer by guessing its field names. That came from a card, not from the service, and the
+service answered `400 Bad request` ("Unknown parameter(s): q. Did you mean query?"). The node was rebuilt on Keenable's own API reference (docs.keenable.ai, read 2026-11-30) and checked once without a key
+(7 requests to `/v1/search/public` and `/v1/fetch/public`). The wire format is in `agents/keenable.py`:
+
+- **Search:** `POST https://api.keenable.ai/v1/search`, body `{"query", "max_results" (1 to 50, the node asks for 5 to 10 at most), "snippet_max_length" (180 to 10000, the node sends 500), "published_after"}`. A field the service
+  does not know is a 400 that names it. Answer `{"query", "mode", "results": [{"title", "url", "snippet", "published_at", "acquired_at"}]}`; `snippet` and `published_at` are left out when unknown.
+- **Time window:** the model may pass `recency` (`day`, `week`, `month`, `year`), which the node sends as `published_after` `1d`, `7d`, `30d`, `365d` (the service takes a date, a timestamp or such a delta). With a
+  `published_after` the service leaves out pages with no known publish date. Every result is shown with its `published_at`, or "no publish date known".
+- **Read:** `POST /v1/fetch`, body `{"urls": [one address], "content": {"max_chars": 12000}}`, answer `{"results": [{"url", "title", "content", "published_at", "truncated"}]}`; an unreadable page has
+  `error` (`status`, `code`, `message`) in place of `content` and the call is still 200. The node only reads an address that a search of the same run returned, compared exactly (scheme, host, path, query; a trailing slash
+  and a fragment do not count): the former rule compared only scheme and host, which let the model read any page of a host and put data into its path.
+- **Sign-in:** with a credential, the header `X-API-Key` (the service also takes a Bearer; the key is never in the address). **The credential is optional:** without it the node calls `/v1/search/public` and
+  `/v1/fetch/public` with `X-Keenable-Title: openArtifact`, which the service allows without an account (1000 requests per hour and 10 per second for each IP address, shared with others behind the same address).
+- **Errors:** a 400 gives the model the service's own `message` and `fix` (without the key), so that it can correct the call; 401, 402 (stop, no retry, tell the user), 403, 429 (with `Retry-After`) and 5xx have a text each. The node
+  never retries by itself.
+- What comes back is marked as content from the internet and cut at 15 KiB like the Tavily answers.
+
+**Not verified:** the terms of use of the service were not read; the behaviour with a real key (billing, `usage` in the answers, `public_domain_requires_api_key` for some sites on the keyless path) was not tried; how many
+results the keyless pool gives under load.
+
 ## 3. Consequences
 
 - A research agent has a search and a reader and nothing that signs in or writes; what it reads is marked. A prompt injection in a page can no longer make the HTTP Request Tool write: it has no method,
