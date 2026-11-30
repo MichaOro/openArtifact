@@ -65,7 +65,7 @@ A question is answered by the person in the application, by a user's API call or
 
 - The MCP tool `answer_question` is **removed** (the MCP reads the open questions with `list_open_questions` and cannot answer them); it is no longer one of the agent's board
   tools. This **reverses** the statement of ADR-103 and ADR-105 that MCP answers as its own channel.
-- The requests that the engine makes for an agent's **HTTP Request Tool** and **MCP Client Tool** carry the header `X-OpenArtifact-Origin: agent-tool`, put on **after**
+- The requests that the engine makes for an agent's **HTTP Request Tool** and **MCP Client** carry the header `X-OpenArtifact-Origin: agent-tool`, put on **after**
   everything the model's parameters could set (a header of that name from the model or the configuration is replaced). The server refuses to answer a question when the header is
   there: **403 `not_answerable_by_tool`**. An HTTP Request *node* and a user's script do not send it.
 

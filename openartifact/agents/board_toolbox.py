@@ -1,4 +1,4 @@
-"""The tools of an OpenArtifact MCP Tool node (ADR-079): the board tools of ``api/board_tools.py``, offered to an agent in this process.
+"""The tools of an OpenArtifact MCP node (ADR-079): the board tools of ``api/board_tools.py``, offered to an agent in this process.
 
 The node has no address and no token: its tools are the very functions the MCP server registers (one set, so the two cannot drift),
 called here with the arguments of the model. The schema the model sees is the one the MCP server derives from the same function, and the
@@ -66,7 +66,7 @@ def _runner(tool: FunctionTool) -> Run:
 def board_tools(
     frozen: Mapping[str, Any], board: object, *, prefix: str, label: str
 ) -> tuple[list[Tool], list[str]]:
-    """The tools of a frozen OpenArtifact MCP Tool node and what the run says about those it could not offer as asked."""
+    """The tools of a frozen OpenArtifact MCP node and what the run says about those it could not offer as asked."""
     config = frozen.get("config") or {}
     names, unknown = _included(config)
     allow_write = bool(config.get("allow_write"))

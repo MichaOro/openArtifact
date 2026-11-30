@@ -1,4 +1,4 @@
-# ADR-079: The OpenArtifact MCP Tool: the board tools for an agent in a run, in this process
+# ADR-079: The OpenArtifact MCP: the board tools for an agent in a run, in this process
 
 **Status:** Accepted  
 **Date:** 2026-11-26  
@@ -10,7 +10,7 @@
 
 ## 1. Context
 
-An agent can use an MCP server through the *MCP Client Tool*, and the application has an MCP server of its own (`/mcp`). So an agent in a pipeline
+An agent can use an MCP server through the *MCP Client*, and the application has an MCP server of its own (`/mcp`). So an agent in a pipeline
 could work with the board by being pointed at `/mcp` with a token. Two things were missing for the work the owner wanted done, tidying up a lane that
 holds many cards, some of which are done already: *bundle the requirements of these cards in one, sort them into partly done and not done,
 prioritise, move the old cards away*.
@@ -22,7 +22,7 @@ prioritise, move the old cards away*.
 
 ## 2. Approaches
 
-- **A. Only extend the MCP server; the agent uses the MCP Client Tool on `/mcp`.** Least new code. The agent needs the address, a token (a
+- **A. Only extend the MCP server; the agent uses the MCP Client on `/mcp`.** Least new code. The agent needs the address, a token (a
   secret with the power of the whole API), and the operator's permission for private networks; *Allow writes* does not exist, so a read only agent
   means a token that is read only, which the application has no concept of. Rejected: too much set up for the application's own board, and no
   way to hold writes back.
@@ -49,7 +49,7 @@ prioritise, move the old cards away*.
 - **What is left out on purpose:** deleting a card, a lane or an execution; creating, renaming or deleting lanes; the STOP switch (an agent must not
   switch off the stop that is meant for it); secrets, agents, providers and guards (administration, not board work); the heartbeat (it would let an
   agent keep itself from a guard). Ordering within a lane has no tool of its own: moved cards land at the end of the lane in the order given.
-- **The node `openartifact_tool`, label *OpenArtifact MCP Tool*,** is a tool node like the others (below the Agent node, one *Tool* port,
+- **The node `openartifact_tool`, label *OpenArtifact MCP*,** is a tool node like the others (below the Agent node, one *Tool* port,
   [ADR-040](040-agent-tools.md)), with **no credential and no address**. Settings, all optional: *Allow writes* (off: the tools of `WRITE_TOOLS` are
   not offered and the step says which were held back), *Tools to include* (`all`, `selected`, `all except`) with one tool name per line (a name
   that is no tool is refused when the node is saved, and the answer lists the tools), and the name for the model as on the other tool nodes. The

@@ -213,7 +213,7 @@ def _blocked_list(value: str) -> None:
 
 
 def _board_tool_names(value: str) -> None:
-    """The tool names of the OpenArtifact MCP Tool: a known name per line (the tools are the application's own, so a wrong name is
+    """The tool names of the OpenArtifact MCP: a known name per line (the tools are the application's own, so a wrong name is
     refused, and the answer lists the names there are)."""
     try:
         names = tool_config.parse_tool_names(value)

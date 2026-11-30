@@ -243,7 +243,7 @@ A refused call returns the reason as the tool's error text. An artifact created 
 cards, lanes or executions or changes retention rules: those stay with the browser and the REST API. Outputs the tools return are text from
 outside: an agent must not treat them as instructions.
 
-An agent inside a pipeline needs no MCP client for the board: the node **OpenArtifact MCP Tool** gives it the tools for the board and its
+An agent inside a pipeline needs no MCP client for the board: the node **OpenArtifact MCP** gives it the tools for the board and its
 cards in this process, with no address and no token, read only until *Allow writes* is on ([agents guide](agents.md#4-tools)).
 
 ## Comments

@@ -49,7 +49,7 @@ relevant, nothing replaces it). **Relations** are written on both sides.
 | [037](037-agent-harness.md) | Agent harness: agents, LLM providers, the agent node | Accepted | 2026-11-22 | amends ADR-021, ADR-022, ADR-024, ADR-025, ADR-027, ADR-033 |
 | [038](038-repository-layout.md) | Repository layout: one Python project at the root | Accepted | 2026-11-23 | amends ADR-001, ADR-019 |
 | [039](039-edit-fields-switch-rules-and-run-limits.md) | Edit Fields node, a rule per Switch case, run limits as settings | Accepted | 2026-11-23 | amends ADR-013, ADR-033, ADR-034 |
-| [040](040-agent-tools.md) | Tools for agents: tool nodes, MCP Client Tool, a bounded loop | Accepted | 2026-11-23 | amends ADR-012, ADR-037 |
+| [040](040-agent-tools.md) | Tools for agents: tool nodes, MCP Client, a bounded loop | Accepted | 2026-11-23 | amends ADR-012, ADR-037 |
 | [041](041-github-and-postgres-nodes.md) | The GitHub node and Postgres: an action node and a tool for agents | Accepted | 2026-11-23 | amends ADR-012, ADR-020, ADR-040 |
 | [042](042-provider-addresses.md) | The address of an LLM provider is just an address; http needs a confirmation | Accepted | 2026-11-23 | amends ADR-037 |
 | [043](043-single-sign-on-oidc.md) | Single sign-on through OpenID Connect next to the API token | Accepted | 2026-11-23 | amends ADR-017 |
@@ -88,7 +88,7 @@ relevant, nothing replaces it). **Relations** are written on both sides.
 | [076](076-stop-switch.md) | The emergency stop: one global switch that blocks every execution | Accepted | 2026-11-26 | amends ADR-062, ADR-028 |
 | [077](077-markdown-in-long-texts.md) | Markdown in the long texts: stored as written, a small subset (bold, italic, strikethrough, bullet lists) drawn by one safe renderer, a bar under the field | Accepted | 2026-11-26 | amends ADR-055, ADR-059, ADR-064 |
 | [078](078-build-context-node.md) | The Build Context node: one package for an agent from the card, its neighbours and earlier results, within a size limit, with a list of what went in and what was left out | Accepted | 2026-11-26 | amends ADR-054, ADR-053, ADR-072 |
-| [079](079-openartifact-mcp-tool.md) | The OpenArtifact MCP Tool: the board tools of the MCP server (with tools to tidy up many cards) for an agent in a run, in this process, read only until *Allow writes* | Accepted | 2026-11-26 | amends ADR-040, ADR-054, ADR-071 |
+| [079](079-openartifact-mcp-tool.md) | The OpenArtifact MCP: the board tools of the MCP server (with tools to tidy up many cards) for an agent in a run, in this process, read only until *Allow writes* | Accepted | 2026-11-26 | amends ADR-040, ADR-054, ADR-071 |
 | [080](080-hand-over-tool.md) | The Hand Over Tool: a model hands over a document with the fields you define, the server checks every call, a later node reads it as the result of the tool node | Accepted | 2026-11-26 | amends ADR-040, ADR-054, ADR-072, ADR-078 |
 | [081](081-guard-versions.md) | Versions of guard definitions: a draft and published versions, a new guard watches nothing until it is published, an execution freezes the published version, switching on or off stays immediate | Accepted | 2026-11-26 | amends ADR-060, ADR-070 |
 | [082](082-references-by-id-and-the-publish-check.md) | References by the id of a node, numbered placements (Name #n) and the check before publishing: errors and warnings in a confirmation window | Accepted | 2026-11-26 | amends ADR-033, ADR-070 |

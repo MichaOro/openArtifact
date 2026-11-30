@@ -182,7 +182,7 @@ def _keys(client: TestClient, kind: str) -> dict[str, dict[str, Any]]:
 
 
 def test_every_tool_has_a_name_and_a_description_for_the_model(client: TestClient) -> None:
-    # the GitHub MCP node and the OpenArtifact MCP Tool pass on a whole set of tools with their own names and descriptions: the
+    # the GitHub MCP node and the OpenArtifact MCP pass on a whole set of tools with their own names and descriptions: the
     # node's name is only a prefix
     for kind in (
         k for k in TOOL_KINDS if k not in ("github_tool", "tavily_tool", "openartifact_tool")

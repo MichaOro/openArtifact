@@ -157,7 +157,7 @@ TYPES: dict[str, CredentialType] = {
             "mcp_auth",
             "MCP authentication",
             EXTERNAL,
-            "The token an MCP server expects from the MCP Client Tool.",
+            "The token an MCP server expects from the MCP Client.",
             (_value("Token"),),
             consumers=("mcp_tool",),
         ),

@@ -1,4 +1,4 @@
-"""The OpenArtifact MCP Tool node (ADR-079): the board tools for an agent inside a run, in this process, held to reading unless
+"""The OpenArtifact MCP node (ADR-079): the board tools for an agent inside a run, in this process, held to reading unless
 *Allow writes* is on."""
 
 from __future__ import annotations

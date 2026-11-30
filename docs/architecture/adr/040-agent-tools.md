@@ -1,4 +1,4 @@
-# ADR-040: Tools for agents: tool nodes attached to the Agent node, the MCP Client Tool, a loop with a bound
+# ADR-040: Tools for agents: tool nodes attached to the Agent node, the MCP Client, a loop with a bound
 
 **Status:** Accepted  
 **Date:** 2026-11-23  
@@ -28,7 +28,7 @@ matter of choosing the read tools.
   walks it; the agent calls the tool. A tool attaches to one agent; an agent takes any number of tools. Only tool ports
   connect to `tools` and a tool port connects only there. The editor draws these edges dashed and vertical.
 - **Tool kinds** (action definitions only, addable, settings in `config`):
-  - `mcp_tool` *MCP Client Tool*: endpoint URL (Streamable HTTP), the name of the secret sent as a bearer token,
+  - `mcp_tool` *MCP Client*: endpoint URL (Streamable HTTP), the name of the secret sent as a bearer token,
     *Tools to include* (`all`, `selected`, `all_except`) with a list of tool names, a timeout per call. Only remote
     servers: no local process (n8n does the same for this node). GitHub: `https://api.githubcopilot.com/mcp/` with a
     personal access token.
@@ -59,7 +59,7 @@ matter of choosing the read tools.
 
 ## 4. Consequences
 
-- A read-only GitHub agent is an MCP Client Tool with only read tools selected.
+- A read-only GitHub agent is an MCP Client with only read tools selected.
 - Not built: memory, several agents, approval before a tool call, local MCP servers, tools of the n8n kind "call a
   workflow".
 
