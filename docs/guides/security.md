@@ -110,8 +110,9 @@ node. A provider may be on any address (a model server on this host or in the in
 create providers can have the application ask such an address; a provider is saved only when that address answers in
 the OpenAI format. An `http://` address needs the provider's *Allow unencrypted connection (HTTP)*, and OpenRouter's
 address is fixed. `OPENARTIFACT_LLM_ALLOW_PRIVATE_NETWORKS` now governs the tools of an agent only. The
-**tools of an agent** (MCP Client Tool, Tavily Search, HTTP Request Tool, Postgres Tool) use the same guard and the same two switches (the tool's
-*Private network* and the operator's); an Execute Command Tool runs under the Execute Command node's rules.
+**tools of an agent** (MCP Client, Postgres Tool) use the same guard and the same two switches (the tool's
+*Private network* and the operator's); an Execute Command Tool runs under the Execute Command node's rules. The **HTTP Request tool** and the search nodes
+(Tavily Search, Keenable Search) use the guard but are never given a private address: the HTTP Request tool has no switch for it, and the operator's switch does not open it ([ADR-117](../architecture/adr/117-web-research-tools-and-a-read-only-http-tool.md)).
 
 **What an agent's tools may do** is what the model decides within what you offer: a tool's answer and an MCP server's
 tool descriptions are text from outside and can steer the model. Offer only the tools an agent needs (for GitHub:

@@ -32,6 +32,7 @@ credentials and the execution history.
 | 23 | **Agent inputs leave the application.** Whatever a node maps into an agent's input is sent to the LLM provider and stored in the step's detail; masking covers the provider's key, not other sensitive text in a variable, a card parameter or an earlier output | Medium | High | Stated in the [agents guide](../../guides/agents.md) and the security guide; prompts take inputs only, secrets are refused as a source (ADR-037) |
 | 24 | **No budget or rate limit for model requests.** A node sends up to five requests, a pipeline any number of nodes; cost is bounded only by `max_tokens` (at most 8192) per request | Medium | Medium | Usage is recorded per step; a budget and a cost view are not built (ADR-036) |
 | 25 | **An agent's answer is foreign text.** It can carry instructions for a later node or for an agent that reads the history (prompt injection) | Medium | Medium | Rendered as text, never interpreted; same rule as for every node output (risk 19) |
+| 26 | **An agent that reads the open web can be steered by a page.** The HTTP Request tool opens any public address the agent names; a page may talk the agent into reading another address and putting what it knows into that address (ADR-117) | Medium | Medium | The tool only reads (GET, HEAD), has no header, body or secret and never reaches a private address; the answer is cut and marked as content from the internet; every call is in the trace. Give such an agent no tool that writes. A host list is not built |
 
 ## 11.2 Technical Debt
 

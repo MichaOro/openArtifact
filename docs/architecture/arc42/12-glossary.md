@@ -13,7 +13,7 @@
 | Pipeline | What an artifact runs through: a trigger, stages and a complete, connected by edges (ADR-012, ADR-013). Pages `/pipelines`. Formerly called "workflow" (ADR-015). |
 | GitHub node | An execution node that reads GitHub (repository, issues, pull requests, files, releases, reviews, comments) and writes them behind a switch per group, never merging, without a model (ADR-041, ADR-104). |
 | Postgres node / Postgres Tool | An execution node, or a tool of an agent, that runs one SQL statement with bound parameters on a database whose connection URL is a secret; read-only unless *Allow changes* is on (ADR-041). |
-| Tool (of an agent) | A node attached below an Agent node (*MCP Client Tool*, *HTTP Request Tool*, *Execute Command Tool*, *Postgres Tool*) that the model may call; its edge is an attachment the engine never walks (ADR-040). |
+| Tool (of an agent) | A node attached below an Agent node (in the group *Agent tools*: *HTTP Request*, *Execute Command Tool*, *Postgres Tool*, ...; in the group *Agent MCP*: *MCP Client*, *GitHub MCP*, *OpenArtifact MCP*, *Tavily Search*) that the model may call; its edge is an attachment the engine never walks (ADR-040). |
 | Trigger | The start node of a pipeline or action definition (placeholder for manual, webhook or event starts). |
 | Stage | A container inside a pipeline that holds actions and connects to other stages. |
 | Action | A step inside a stage that stands for one business execution; has an input, *On Pass* and *On Error*. It is linked to an action definition. |

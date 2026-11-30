@@ -268,7 +268,7 @@ A dry run runs a pipeline under real conditions and skips everything that writes
 | Effect | Kinds | In a dry run |
 |--------|-------|--------------|
 | none | Trigger, Output, If, Switch, Edit Fields, Timer, Action, Pipeline, Stage, Complete, Hand Over Tool | runs (a Timer does not wait and records `skipped_seconds`) |
-| read | Build Context, SQLite, SQLite Tool, HTTP / HTTP Tool with GET, HEAD or OPTIONS, Artifact *Get comments*, GitHub read operations, Postgres without *Allow changes*, Execute Command (and its tool) with *Read only* | runs |
+| read | Build Context, SQLite, SQLite Tool, HTTP with GET, HEAD or OPTIONS, the HTTP Request tool (always), Artifact *Get comments*, GitHub read operations, Postgres without *Allow changes*, Execute Command (and its tool) with *Read only* | runs |
 | write | other HTTP methods, Artifact *Add comment*, other GitHub operations, Postgres with *Allow changes*, Execute Command without *Read only*, and anything not declared | skipped |
 | mixed | Agent, MCP Tool, GitHub Tool and OpenArtifact Tool with changes allowed | runs; the tools it calls that change something are answered with "Dry run: ... was not executed" |
 

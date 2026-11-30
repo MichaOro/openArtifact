@@ -178,8 +178,17 @@ its behaviour; its failure has the keyword of the request (`unavailable`, `timeo
 ## Addendum 5: the HTTP Request Tool reads only, and a web search tool node (2026-11-30, ADR-117)
 
 - The HTTP Request Tool of an agent uses `GET` and `HEAD` only and carries **no body, no header and no secret**; writing and signed-in requests belong in the HTTP node. The server refuses
-  a write when it is saved (422, naming the setting), when the tool is built for a run (the node fails before its first request) and in the check of the pipeline; the editor shows the
-  write fields locked with a tooltip. A tool stored before is not changed or deleted, it is refused at the run. What happens to such tools is **open**.
+  a write when it is saved (422, naming the setting), when the tool is built for a run (the node fails before its first request) and in the check of the pipeline. A tool stored before is not changed or deleted, it is refused at the run.
+  *The way this tool works was changed again the same day, see the update below: the address is now the agent's.*
 - The **Tavily Search** tool node (`tavily_tool`) gives an agent a web search and a page reader through Tavily's MCP server. Built like the GitHub MCP node; the key goes as a bearer token (never in an address);
   only search and extract; the arguments the model may pass are bounded by the node; the answers are cut and marked as content from the internet, not instructions.
-- Open: the migration of old HTTP tools; an `advanced` search depth; crawl and map.
+- Open: an `advanced` search depth; crawl and map.
+
+## Update (2026-11-30): the HTTP Request Tool opens the pages the agent names, and two groups of tools ([ADR-117](117-web-research-tools-and-a-read-only-http-tool.md))
+
+The description of the `http_tool` in section 3 above (the author's method, URL, headers, body, parameters and secrets) is **replaced**: the tool is a reading web access. The agent gives the
+address (`url`) and the method (`GET` or `HEAD`); the node has no URL, method, header, body, parameters, secret or *Private network* setting, a private, loopback or metadata address is always refused, and the answer is the readable text of the
+page, cut to the author's *Max characters* (500 to 100000, default 12000) and marked as content from the internet. The author sets the tool name, the description, the success status and the limits. A node stored with the old
+settings is refused when the agent runs and named by the check; nothing is changed or deleted and there is no migration. The tool nodes sit in two groups of the "+" menu: **Agent tools** (single tools: HTTP Request, Execute Command,
+Postgres, SQLite, Keenable Search, Hand Over) and **Agent MCP** (MCP Client, GitHub MCP, OpenArtifact MCP, Tavily Search); the logic of the MCP nodes is unchanged. The rest of this ADR (tool nodes, the loop, the MCP Client, the
+Execute Command Tool) stands.

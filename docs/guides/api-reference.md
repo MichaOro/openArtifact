@@ -228,7 +228,7 @@ An agent node's settings are keys of its `config` (`PATCH /api/actions/{id}/node
 `token_budget`, `tool_result_chars`, `answer_format` (a list of fields, ADR-085; an empty list switches the agent's format off for the node);
 `null` resets one. `warnings` in the answer says what would make the node fail.
 
-Tools (ADR-040, ADR-041) are nodes of the kinds `mcp_tool`, `github_tool`, `tavily_tool`, `http_tool`, `code_tool` and `postgres_tool` with their settings in `config`
+Tools (ADR-040, ADR-041) are nodes of the kinds `mcp_tool`, `github_tool`, `tavily_tool`, `http_tool`, `code_tool` and `postgres_tool` (the `http_tool` takes `description`, `success_status`, `max_chars` and `timeout_seconds` only; any other key, such as `url`, is refused with 422) with their settings in `config`
 (`GET /api/node-types` lists them). Attach one with an edge from its port `tool` to the agent's port `tools`
 (`POST /api/actions/{id}/edges`); no other edge reaches either port. In `GET /api/node-types` such ports carry
 `side` (`top`, `bottom`) and a tool kind `tool: true`. The kinds `github` and `postgres` (ADR-041) are execution nodes like
