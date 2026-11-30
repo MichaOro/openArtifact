@@ -320,6 +320,26 @@ def test_the_overrides_of_node_texts_name_things_that_exist() -> None:
                     f"{code}: {key}"
                 )
                 continue
+            doc = re.fullmatch(r"settings\.([^.]+)\.help_doc\.(.+)", rest)
+            if doc:  # a help document of a setting: its title, or a section's heading, text or a group's name
+                setting = next((s for s in kind["settings"] if s["key"] == doc[1]), None)
+                assert setting is not None and setting.get("help_doc"), (
+                    f"{code}: {key}: the setting has no help document"
+                )
+                sections = {s["id"]: s for s in setting["help_doc"]["sections"]}
+                part = re.fullmatch(
+                    r"title|sections\.([^.]+)\.(heading|text)|sections\.([^.]+)\.groups\.([^.]+)",
+                    doc[2],
+                )
+                assert part, f"{code}: {key}: not a known part of a help document"
+                if part[1] or part[3]:
+                    section = sections.get(part[1] or part[3])
+                    assert section is not None, f"{code}: {key}: no such section"
+                if part[3]:
+                    assert part[4] in {g["id"] for g in sections[part[3]].get("groups", [])}, (
+                        f"{code}: {key}: no such group"
+                    )
+                continue
             m = re.fullmatch(r"settings\.([^.]+)\.(label|help|placeholder|options\.(.+))", rest)
             assert m, f"{code}: {key}: not a known override"
             setting = next((s for s in kind["settings"] if s["key"] == m[1]), None)

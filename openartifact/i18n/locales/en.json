@@ -330,6 +330,8 @@
  "components.form_view.unknown_widget": "no widget {widget}",
  "components.info_tip.field": "this field",
  "components.info_tip.help": "Help",
+ "components.help_overlay.open": "Show help for {field}",
+ "components.help_overlay.title": "Help",
  "components.card_field_choice.none": "None",
  "components.card_field_choice.fixed": "A fixed value",
  "components.card_field_choice.card": "From a card field",

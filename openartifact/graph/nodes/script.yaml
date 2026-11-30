@@ -40,8 +40,7 @@ settings:
   type: code
   default: ''
   max_length: 20000
-  help: 'Python, in a container of its own: no network, no commands, no data of the application, no secrets. "context" is the run; set
-    "result" to {"output": text, "data": {...}, "files": [{"path": ..., "content": ...}]}. Stored as it is (no secrets, no ${...}).'
+  help_doc: script_code
   stored_in: config
 - key: description
   label: Description

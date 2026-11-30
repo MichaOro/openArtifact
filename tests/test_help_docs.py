@@ -1,0 +1,109 @@
+"""The help documents of settings (graph/help_docs.py): the (i) of a field can open a read-me instead of a tooltip. The list of the imports
+the Code node's help shows is the code's own list, a setting that names an unknown document is refused, and a setting without one is
+described as before."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from openartifact import i18n
+from openartifact.graph import help_docs
+from openartifact.graph.localize import localize
+from openartifact.graph.manifest import SettingSpec
+from openartifact.graph.node_types import NODE_TYPES, node_type
+from openartifact.runtime.script_host import ALLOWED_MODULES
+
+LOCALES = Path(__file__).resolve().parent.parent / "openartifact" / "i18n" / "locales"
+
+
+def _code_doc() -> dict[str, Any]:
+    setting = next(s for s in node_type("script").describe()["settings"] if s["key"] == "code")
+    return setting["help_doc"]
+
+
+def test_the_imports_the_help_shows_are_exactly_the_allowed_modules() -> None:
+    section = next(s for s in _code_doc()["sections"] if s["id"] == "imports")
+    shown = [m for group in section["groups"] for m in group["modules"]]
+    assert len(shown) == len(set(shown)), "a module is listed in two groups"
+    assert set(shown) == set(ALLOWED_MODULES), (
+        f"missing in the help: {sorted(set(ALLOWED_MODULES) - set(shown))}; "
+        f"not allowed but shown: {sorted(set(shown) - set(ALLOWED_MODULES))}"
+    )
+    assert "other" not in {g["id"] for g in section["groups"]}, (
+        "a new allowed module needs a group in SCRIPT_MODULE_GROUPS (graph/help_docs.py)"
+    )
+
+
+def test_the_groups_name_no_module_that_is_not_allowed() -> None:
+    listed = {m for _, modules in help_docs.SCRIPT_MODULE_GROUPS.values() for m in modules}
+    assert listed <= ALLOWED_MODULES, sorted(listed - ALLOWED_MODULES)
+
+
+def test_the_help_names_no_import_the_host_refuses() -> None:
+    section = next(s for s in _code_doc()["sections"] if s["id"] == "imports")
+    shown = {m for group in section["groups"] for m in group["modules"]}
+    for refused in ("os", "sys", "subprocess", "socket", "pathlib", "tempfile", "urllib.request"):
+        assert refused not in shown
+
+
+def test_a_setting_that_names_an_unknown_help_document_is_refused() -> None:
+    with pytest.raises(ValidationError, match="unknown help_doc 'nope'"):
+        SettingSpec(key="a", label="A", type="text", help_doc="nope")
+    assert SettingSpec(key="a", label="A", type="text", help_doc="script_code").help_doc
+
+
+def test_a_setting_without_a_help_document_is_described_as_before() -> None:
+    for kind in NODE_TYPES.values():
+        for setting in kind.describe()["settings"]:
+            if (kind.kind, setting["key"]) == ("script", "code"):
+                assert setting["help_doc"]["id"] == "script_code"
+            else:
+                assert "help_doc" not in setting, (kind.kind, setting["key"])
+    timeout = next(
+        s for s in node_type("script").describe()["settings"] if s["key"] == "timeout_seconds"
+    )
+    assert "help_doc" not in timeout
+
+
+def test_the_german_help_has_every_part_of_the_english_one() -> None:
+    messages = json.loads((LOCALES / "de.json").read_text(encoding="utf-8"))
+    base = "nodes.script.settings.code.help_doc"
+    doc = _code_doc()
+    wanted = [f"{base}.title"]
+    for section in doc["sections"]:
+        wanted += [f"{base}.sections.{section['id']}.{part}" for part in ("heading", "text")]
+        wanted += [
+            f"{base}.sections.{section['id']}.groups.{g['id']}" for g in section.get("groups", [])
+        ]
+    assert [key for key in wanted if key not in messages] == []
+
+
+def test_the_help_is_laid_over_in_the_language_of_the_request() -> None:
+    assert "de" in i18n.languages()
+    description = [node_type("script").describe()]
+    german = localize(description, "de")[0]
+    doc = next(s for s in german["settings"] if s["key"] == "code")["help_doc"]
+    assert doc["title"] == "Den Code schreiben"
+    imports = next(s for s in doc["sections"] if s["id"] == "imports")
+    assert [g["label"] for g in imports["groups"]][:2] == ["Text und Formate", "Zahlen"]
+    # the module names stay as they are
+    english = next(s for s in node_type("script").describe()["settings"] if s["key"] == "code")
+    original = next(s for s in english["help_doc"]["sections"] if s["id"] == "imports")
+    assert [g["modules"] for g in imports["groups"]] == [g["modules"] for g in original["groups"]]
+    assert original["groups"][0]["label"] == "Text and formats"  # English left untouched
+
+
+def test_every_section_of_a_document_has_a_unique_id_and_something_to_say() -> None:
+    for doc_id in help_docs.ids():
+        doc = help_docs.describe(doc_id)
+        ids = [s["id"] for s in doc["sections"]]
+        assert len(ids) == len(set(ids))
+        assert all(
+            s["heading"] and (s["text"] or s.get("example") or s.get("groups"))
+            for s in doc["sections"]
+        )

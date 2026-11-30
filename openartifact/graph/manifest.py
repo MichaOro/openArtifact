@@ -22,6 +22,7 @@ from typing import Any, Literal, cast
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from openartifact.graph import help_docs
 from openartifact.graph.validators import VALIDATORS
 
 SCHEMA_VERSION = 1
@@ -149,6 +150,8 @@ class SettingSpec(_Strict):
     max_length: int | None = None
     placeholder: str | None = None
     help: str | None = None
+    #: The id of a help document (``graph/help_docs.py``): the setting's (i) is then a button that opens it, not a tooltip.
+    help_doc: str | None = None
     stored_in: Literal["column", "config"] | None = None
     check: str | None = None
     group: str | None = None
@@ -171,6 +174,10 @@ class SettingSpec(_Strict):
     def _complete(self) -> SettingSpec:
         if self.use is None and not (self.key and self.label and self.type):
             raise ValueError("a setting needs key, label and type (or use a shared one)")
+        if self.help_doc is not None and self.help_doc not in help_docs.ids():
+            raise ValueError(
+                f"unknown help_doc {self.help_doc!r}: use {', '.join(help_docs.ids())}"
+            )
         if self.check is not None and self.check not in VALIDATORS:
             raise ValueError(f"unknown rule {self.check!r}: use {', '.join(sorted(VALIDATORS))}")
         if self.option_labels is not None and self.options is not None:

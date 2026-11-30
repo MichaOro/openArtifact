@@ -841,7 +841,123 @@
     "default": "",
     "stored_in": "config",
     "max_length": 20000,
-    "help": "Python, in a container of its own: no network, no commands, no data of the application, no secrets. \"context\" is the run; set \"result\" to {\"output\": text, \"data\": {...}, \"files\": [{\"path\": ..., \"content\": ...}]}. Stored as it is (no secrets, no ${...}).",
+    "help_doc": {
+     "id": "script_code",
+     "title": "Writing the code",
+     "sections": [
+      {
+       "id": "sees",
+       "heading": "What the script sees",
+       "text": "`context` is the run as a dictionary: `vars`, `card`, `nodes` and `inputs`. The code is plain Python 3 and runs top to bottom, once per run."
+      },
+      {
+       "id": "returns",
+       "heading": "What it hands back",
+       "text": "Set `result` to a dictionary. Every key is optional and no other key is accepted.\n\n- `output`: text, the output of the node. Without it, the output is what the script printed.\n- `data`: an object for later nodes, at most 16384 characters as JSON (`${(Code).data.rows}`). Not the key `files`.\n- `files`: a list of `{\"path\": ..., \"content\": ...}`, see Files.\n\nA script that sets no `result` is fine: its output is then what it printed.",
+       "example": "import json\n\nrows = [{\"name\": context[\"card\"][\"title\"], \"ok\": True}]\nprint(\"checked\", len(rows), \"rows\")\n\nresult = {\n    \"output\": \"report written\",\n    \"data\": {\"rows\": len(rows)},\n    \"files\": [{\"path\": \"report/rows.json\", \"content\": json.dumps(rows)}],\n}"
+      },
+      {
+       "id": "print",
+       "heading": "print",
+       "text": "`print` writes to the output of the node when `result` is not set or has no `output`: if it has one, that text is the output and what was printed is dropped. When the script fails, what it printed is kept as the output of the failed step, so `print` is the way to see where it stopped. The output is cut at the Output limit of the node."
+      },
+      {
+       "id": "files",
+       "heading": "Files",
+       "text": "Two ways to make files, both shown in the step under Files made:\n\n- **Write them**: `open(\"report.md\", \"w\")` in the working directory. After the run, every file there is collected.\n- **List them**: `result[\"files\"]`, a list of `{\"path\": ..., \"content\": ...}`. If `result` has `files` (also an empty list), only that list counts and the working directory is not looked at.\n\nWithout `result[\"files\"]`, what lies in the working directory counts. The same limits hold for both: at most 50 files, 1 MiB each and 5 MiB together, UTF-8 text only, and a path is relative with plain names, no `..`, at most 8 levels deep. The application checks them; the files are not stored anywhere else yet.",
+       "example": "with open(\"report/summary.md\", \"w\") as handle:\n    handle.write(\"# Summary\\n\")\n# no result[\"files\"]: report/summary.md is collected"
+      },
+      {
+       "id": "imports",
+       "heading": "Allowed imports",
+       "text": "Only the standard library modules below can be imported. `os`, `sys`, `subprocess`, `socket`, `pathlib`, `tempfile`, `urllib.request` and every package from outside the standard library are refused with `ImportError`.",
+       "groups": [
+        {
+         "id": "text",
+         "label": "Text and formats",
+         "modules": [
+          "csv",
+          "difflib",
+          "fnmatch",
+          "html",
+          "html.entities",
+          "html.parser",
+          "json",
+          "pprint",
+          "re",
+          "reprlib",
+          "string",
+          "textwrap",
+          "tomllib",
+          "unicodedata",
+          "urllib.parse",
+          "xml.etree.ElementTree"
+         ]
+        },
+        {
+         "id": "numbers",
+         "label": "Numbers",
+         "modules": [
+          "cmath",
+          "decimal",
+          "fractions",
+          "math",
+          "numbers",
+          "random",
+          "statistics"
+         ]
+        },
+        {
+         "id": "time",
+         "label": "Date and time",
+         "modules": [
+          "calendar",
+          "datetime",
+          "time"
+         ]
+        },
+        {
+         "id": "structures",
+         "label": "Data structures and helpers",
+         "modules": [
+          "abc",
+          "array",
+          "bisect",
+          "collections",
+          "collections.abc",
+          "contextlib",
+          "copy",
+          "dataclasses",
+          "enum",
+          "functools",
+          "graphlib",
+          "heapq",
+          "io",
+          "itertools",
+          "operator",
+          "typing"
+         ]
+        },
+        {
+         "id": "encoding",
+         "label": "Encoding and checksums",
+         "modules": [
+          "base64",
+          "binascii",
+          "hashlib",
+          "hmac",
+          "struct"
+         ]
+        }
+       ]
+      },
+      {
+       "id": "limits",
+       "heading": "Limits",
+       "text": "- No network, no commands, no secrets and no data of the application.\n- `open` works in the working directory of the container only, which starts empty.\n- The code is stored as written: no secrets and no `${...}` in it.\n- The time limit and the output limit are settings of the node.\n- The list of imports keeps mistakes out, it is not a security boundary: only the container is."
+      }
+     ]
+    },
     "section": "definition",
     "level": "core",
     "inherits": null

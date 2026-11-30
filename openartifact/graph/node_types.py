@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from openartifact.graph import artifact_changes, context_sources, field_schema
+from openartifact.graph import artifact_changes, context_sources, field_schema, help_docs
 from openartifact.graph.manifest import (
     NODES_DIR,
     PortSpec,
@@ -200,6 +200,8 @@ class Setting:
     max_length: int | None = None
     placeholder: str | None = None
     help: str | None = None
+    #: The id of a help document the (i) opens as an overlay (``graph/help_docs.py``); ``None``: the help is a tooltip.
+    help_doc: str | None = None
     stored_in: str = "column"
     check: Callable[[str], None] | None = None
     #: Settings of one group (a condition row) are shown together under this title.
@@ -281,6 +283,8 @@ class Setting:
             data["placeholder"] = self.placeholder
         if self.help is not None:
             data["help"] = self.help
+        if self.help_doc is not None:
+            data["help_doc"] = help_docs.describe(self.help_doc)
         if self.group is not None:
             data["group"] = self.group
         if self.references is not None:

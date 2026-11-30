@@ -80,6 +80,8 @@ class SettingRead(BaseModel):
     max_length: int | None = None
     placeholder: str | None = None
     help: str | None = None
+    #: A help document the (i) of the setting opens as an overlay (``graph/help_docs.py``): ``{id, title, sections}``.
+    help_doc: dict[str, Any] | None = None
     group: str | None = None
     references: str | None = None
     #: What a ``text`` names: ``card`` is the number of a card, the editor shows its title under the field (ADR-111 add. 1).

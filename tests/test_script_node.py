@@ -833,6 +833,15 @@ def test_without_output_what_the_script_printed_is_the_output() -> None:
     )
 
 
+def test_with_an_output_the_prints_are_dropped_and_a_failure_keeps_them() -> None:
+    """The claims of the help of the Code field (ADR-118 add.): print is the output only without result["output"]; a failed step keeps it."""
+    passed = interpret_script(_outcome({"output": "chosen"}), 30, 256)
+    assert passed.output == "chosen" and "printed" not in passed.output
+    envelope = {"ok": False, "error": {"type": "KeyError", "message": "'x'", "line": 3}}
+    failed_step = interpret_script(_outcome(envelope=envelope, exit_code=1), 30, 256)
+    assert failed_step.outcome == "fail" and "printed" in failed_step.output
+
+
 def test_a_script_that_sets_no_result_passes_with_its_prints() -> None:
     result = interpret_script(_outcome(None), 30, 256)
     assert (result.outcome, result.output, result.data) == ("pass", "printed\n", {"files": []})
