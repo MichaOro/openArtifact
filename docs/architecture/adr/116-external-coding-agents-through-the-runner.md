@@ -212,3 +212,40 @@ installiert. Es gibt keinen Weg zu Docker außer dem Runner.
 9. **Nicht getan, offen.** Eigene OpenAI-kompatible Anbieter in OpenCode (siehe 3); dynamische Modelllisten (`opencode models`, die Modell-API von Anthropic); ein echter Lauf mit
    Werkzeugen, Git-Token und Push aus einer Pipeline auf dem Live-System (die Tests nutzen den Ersatz des Runners wie `tests/test_external_service.py`; echte Container gibt es nur in
    `tests/sandbox`); ein Lauf je Karte mit dauerhaftem Volume; Netzfilter und Modell-Proxy (Abschnitt 4 gilt unverändert: nur vertrauenswürdige Repositories).
+
+## 10. Nachtrag 3: das Repository gehört zum Artefakt (2026-11-30)
+
+Bisher stand das Repository im Agenten (`repo`, `base`, `git_secret`). Ein Agent, der auf zwei Artefakten läuft (Artefakt 1 für Repository A, Artefakt 2 für
+Repository B), soll auf beiden dasselbe tun (prüfen, zusammenfassen); die **ganze Pipeline** arbeitet am Repository, das die Karte vertritt. Entscheidungen des Besitzers:
+
+1. **Repository und Branch sind Kartenfelder beliebigen Namens** (Artefaktparameter, ADR-035; kein Name ist reserviert, `repository`, `owner`, `mco` ...). Die Einstellung des Agenten
+   oder des Knotens zeigt nur darauf (`${card.NAME}`), hält eine feste Adresse oder gar keine. Der Agent kann ohne Repository laufen (Recherche) und mit einem
+   Repository **nur lesend** (`push` aus); `push` an verlangt ein Repository **und** Zugangsdaten (`runtime_problems`), ein nur gelesenes öffentliches Repository braucht
+   **keine** (die Prüfung „Ein Repository-Lauf braucht `git_secret`“ entfällt dafür; der Adapter verlangt ein Token nur noch für `push`). Ein Push geht wie bisher auf einen
+   neuen Branch `openartifact/run-…`.
+2. **Welche Kartenfelder eine Pipeline braucht, ist eine Funktion über die eingefrorene Pipeline** (`engine/needed_fields.py`): die `${card.NAME}` in den Einstellungen der
+   Tabelle `NEEDS` der Knoten, **nach** dem Zusammenführen von Agent und Überschreibungen des Knotens (`snapshot["definitions"][...]["nodes"][...]["agent"]["settings"]`). Heute:
+   `repo` eines Agentenknotens mit externer Runtime ist **erforderlich**, `base` **optional** (leer: `main`). Eine neue Einstellung, die ihren Wert aus der Karte nimmt (Auswahl,
+   Schalter, Zahl: Karte #231), ist eine weitere Zeile der Tabelle, nichts sonst. Was jede Karte hat (`title`, `body` ...) zählt nicht. Der Wert zählt nach dem Auflösen
+   verschachtelter `${card.x}` (ADR-114); ein Feld, das die Artefaktfelder nicht kennen, ist immer ein Problem (der Lauf scheiterte am Knoten).
+3. **Der Start wird abgelehnt**, solange ein erforderliches Feld leer ist: `RunEngine._start` ist der eine Ort, den **jeder** Start durchläuft (REST, `/api/v1`, MCP, Regeln, Antworten auf
+   Fragen); `422` mit `code: needed_fields` und `fields: [Namen]`, Text „The card has no value for repository (Knoten: Einstellung)“. Ein Probelauf klont nichts und wird nicht
+   gestoppt. `GET /api/tasks/{id}/needed-fields?pipeline_id=` liefert dem Kartendialog je Feld `name`, `required`, `used_by`, `defined`, `empty` aus demselben Schnappschuss, den ein Start einfriert.
+4. **Der Wert wird einmal beim Start gelesen.** `card` des Laufs ist eine Kopie (`card_of`: sie wird während des Laufs nicht aufgefrischt), die Werte der benötigten Felder stehen zusätzlich
+   in `snapshot["needed_fields"]` der Ausführung; jeder Knoten sieht dasselbe Repository, auch wenn die Karte inzwischen geändert wird.
+5. **Das Git-Token ist das GitHub-Zugriffstoken des Besitzers** (Zugangsdaten vom Typ `github_pat`, Feld *GitHub server*, Standard `https://api.github.com`): `git_secret` ist
+   eine Zugangsdaten-Einstellung (`type: credential`, `credential_types: [github_pat]`, der Agentenknoten ist Verbraucher `agent`); der Schlüssel und ein gespeicherter Name bleiben gültig.
+   **Sicherheitsregel:** das Token geht **nur an den Host des GitHub-Servers dieser Zugangsdaten** (`agents/external/token_host.py`: `api.github.com` -> `github.com`, `api.NAME.ghe.com`
+   -> `NAME.ghe.com`, Enterprise `https://HOST/api/v3` -> `HOST`, Port berücksichtigt). Hat die Repository-Adresse einen anderen Host, klont der Lauf **ohne** Token (ein privates Repository
+   scheitert dann mit „No git token for this address: the token is only used for <host>“), ein Push dorthin wird vor dem Lauf abgelehnt. Ein Kartenfeld, das jeder ändern kann, der das Board bearbeitet, bestimmt
+   also nie, wohin das Token geht. Zweite Schicht: der Auftrag trägt `token_host`, und der Askpass-Helfer des Images (`scripts/oa-git-askpass`) antwortet nur für diesen Host, auch nach einer Weiterleitung.
+   Das Token bleibt nur in der Umgebung von Clone und Push, nie der CLI (unverändert).
+6. **Der Agent bekommt keinen API- oder MCP-Zugriff auf GitHub.** Kommentare und Pull Requests bleiben Aufgabe des GitHub-Knotens der Pipeline.
+7. **Oberfläche.** Im Kartendialog steht zwischen *Pipeline* und *Stage* der Eintrag **Benötigte Felder** (`NavGroupEntry("needed")`, dieselbe Komponente und derselbe Speicherweg wie
+   *Felder*, `tasks/field-rail.js`), nur wenn die gewählte Pipeline mindestens ein Feld braucht; je Feld „(erforderlich)“ oder „(optional)“, ein fehlendes Feld des Artefakts wird benannt. Ist ein erforderliches
+   Feld leer, ist *Start* `aria-disabled` (fokussierbar) und nennt den Grund im Tooltip (`attachTip`; der Server lehnt trotzdem ab). Im Agent-Editor und im Einstellungsfenster des Knotens wählt
+   man für Repository und Branch **keine / ein fester Wert / aus einem Kartenfeld** (`components/card-field-choice.js`, Manifest `names: card_field`); gespeichert wird weiter ein Text (`${card.NAME}` oder der Text selbst), von Hand
+   getippte Verweise bleiben gültig und lesen sich als fester Wert. *GitHub-Zugangsdaten für Git* ist eine Auswahl der `github_pat`-Zugangsdaten.
+8. **Nicht getan.** Kartenfelder für weitere Einstellungen (Karte #231); die Agenten der Wächter (`guard_definitions`) zählen für die benötigten Felder nicht mit; ein Start ab einer späteren Stage verlangt
+   trotzdem die Felder der ganzen Pipeline; ein echter Lauf mit einem echten Repository auf dem Live-System.
+

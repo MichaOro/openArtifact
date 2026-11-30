@@ -134,16 +134,31 @@ double click or the pencil opens the editor, the bin deletes an agent no node re
 For an external runtime the card holds: *Provider* (Claude Code: `anthropic`; OpenCode: `opencode` for free models without a key,
 `openrouter`, `anthropic`, `openai`), *Model* (free text; suggestions are offered; for OpenCode `provider/name`, for Claude Code a name or an
 alias such as `sonnet`), *Secret of the model key* (the NAME of a stored secret, never the key; empty only for a free OpenCode model),
-*Model server (gateway)* (optional, a plain address), *Repository* and *Base branch* (may use `${card.NAME}` and `${input.NAME}` like the
-prompts), *Secret of the git token*, *Push the new branch* (default yes), *Max turns* (Claude Code only), *Time limit of the run* and
+*Model server (gateway)* (optional, a plain address), *Repository* and *Base branch* (see below), *GitHub credential for git*
+(a credential of the type *GitHub access token*), *Push the new branch* (default yes), *Max turns* (Claude Code only), *Time limit of the run* and
 *Ignore the repository's own settings* (bare, default yes: its hooks, servers and plugins do not run). Only API keys are accepted; the
 Claude subscription is not a product function. Custom OpenAI-compatible providers for OpenCode are not offered yet.
 
 **A setting that does not belong to the runtime is refused, never ignored:** saving a draft with a provider, limit or answer format of the internal
 runtime next to an external one is `422` with the setting named; so is an external setting next to the internal runtime. Publishing also asks for what a run
-needs (the provider, a repository when the run pushes, the git secret for a repository, the model secret unless the model is a free OpenCode one).
+needs (the provider, a repository and the git credential when the run pushes, the model secret unless the model is a free OpenCode one). A run that only reads a repository
+(*Push* off), or has none, needs no git credential.
 A **node may override the runtime** and each of these settings like any other (the node's settings window); what applies is decided by the runtime that
 finally applies, and a mismatch fails the node with the setting named. Tool nodes connected to an agent whose runtime is external fail the node.
+
+**The repository belongs to the artifact (ADR-116, addendum 3).** *Repository* and *Base branch* are each **none**, **a fixed value** or **from a card field** (a list of
+the artifact fields, stored as `${card.NAME}`; a reference typed by hand keeps working). The field may have any name (`repository`, `owner`, `mco` ...): you define it under
+*Artifact fields*. So one agent can review repository A on artifact 1 and repository B on artifact 2, and the whole pipeline works on the repository its card names.
+
+- In the card dialog, between *Pipeline* and *Stage*, the entry **Needed fields** lists the card fields the selected pipeline points at (the repository of its external agents is
+  *required*, the base branch *optional*, main when empty) with an input for each; typing saves the card field. Nothing is shown when the pipeline needs none.
+- **Start processing** is greyed with the reason (*The card has no value for repository*) while a required field is empty, and the server refuses the start too (`422`,
+  `code: needed_fields`, the field names in `fields`): in the dialog, over the API and from an MCP client. A dry run is not stopped.
+- The values are read **once when the run starts** and kept with the execution (`needed_fields` of its snapshot); editing the card meanwhile does not change the run.
+- **The git token goes only to the host of its credential.** The credential's *GitHub server* names the host (empty or `https://api.github.com`: `github.com`; GitHub Enterprise
+  `https://HOST/api/v3`: `HOST`). A repository on any other host is cloned **without** the token: a private one fails with *No git token for this address: the token is only used for
+  HOST*, and a run that pushes to it is refused before it starts. A card field, which anyone who edits the board can change, can never send the token elsewhere.
+- Commenting or opening a pull request is the job of the pipeline's GitHub node; the agent itself has no GitHub API access.
 
 If the CLI is not installed yet, the editor says so at the top of the card with a link to *Settings, Personal, Runtimes* (operator only), where the tab installs
 the version the operator pinned (`OPENARTIFACT_EXTERNAL_CLAUDE_CODE_VERSION`, `..._OPENCODE_VERSION`), updates to a newer pinned version and goes back to
