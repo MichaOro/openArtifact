@@ -87,6 +87,7 @@ class NodeKind(enum.StrEnum):
     HANDOVER_TOOL = "handover_tool"
     ARTIFACT = "artifact"
     CONTEXT = "context"
+    KEENABLE_SEARCH = "keenable_search"
 
 
 class ProviderKind(enum.StrEnum):

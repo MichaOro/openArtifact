@@ -170,6 +170,15 @@ TYPES: dict[str, CredentialType] = {
                 "provider",
             ),
         ),
+        CredentialType(
+            "keenable",
+            "Keenable API key",
+            EXTERNAL,
+            "An API key for the Keenable internet search service. The service address is fixed; the agent only needs a key.",
+            (_value("API key"),),
+            testable=False,
+            consumers=("keenable_search",),
+        ),
     )
 }
 
