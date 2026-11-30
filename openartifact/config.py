@@ -151,7 +151,7 @@ class Settings(BaseSettings):
     #: Whether HTTP nodes may call loopback, private, link-local and metadata addresses. Off by
     #: default (protects the host network); self-hosters calling their own services switch it on.
     http_allow_private_networks: bool = False
-    #: Whether the tools of an agent (MCP Client Tool, HTTP Request Tool, Postgres Tool) may be on a
+    #: Whether the tools of an agent (MCP Client, Postgres Tool) may be on a
     #: loopback, private or link-local address; a tool must also have its own switch on. An LLM provider
     #: needs none of this (ADR-042). It does not open HTTP nodes (``http_allow_private_networks``
     #: does), and cloud metadata addresses stay refused.

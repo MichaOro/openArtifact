@@ -541,14 +541,13 @@ def test_create_an_action_definition_from_the_navigation(
     assert menu_kinds(page) == {
         "AI": ["Agent"],
         "Agent tools": [
-            "MCP Client Tool",
-            "GitHub MCP",
-            "HTTP Request Tool",
+            "HTTP Request",  # ADR-117
             "Execute Command Tool",
             "Postgres Tool",
-            "OpenArtifact MCP Tool",  # ADR-079
+            "Keenable Search",  # SQLite is switched off on this instance (ADR-075)
             "Hand Over Tool",  # ADR-080
         ],
+        "Agent MCP": ["MCP Client", "GitHub MCP", "OpenArtifact MCP", "Tavily Search"],  # ADR-079
         "Apps and data": ["GitHub", "Postgres"],
         "Core": ["Execute Command", "HTTP request"],
         "Data": ["Edit Fields", "Artifact", "Build Context"],  # ADR-078

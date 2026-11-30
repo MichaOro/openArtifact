@@ -1,22 +1,24 @@
 schema: 1
 kind: http_tool
-label: HTTP Request Tool
+label: HTTP Request
 behaviour: tool
 scopes:
 - action
 addable: true
 tool: true
 config_texts: true
+former_settings:
+- url
+- parameters
+- headers
+- body
+- method
+- allow_private
 menu:
   group: Agent tools
   order: 1
 effect:
-  default: write
-  setting: method
-  reading:
-  - GET
-  - HEAD
-  - OPTIONS
+  default: read
 ports:
   outputs:
   - name: tool
@@ -25,8 +27,9 @@ ports:
 ui:
   color: http
   icon: http
+  hint: This node lets an agent open web pages on its own - it chooses the address, the node only reads (GET or HEAD). It sends no headers, no body and no secrets, never reaches a private network, and what comes back is shown to the model as untrusted text.
   caption:
-    template: '{method|default:GET} {url|host_path|default:no URL yet}'
+    template: reads web pages
 settings:
 - use: tool_name
 - key: description
@@ -34,51 +37,9 @@ settings:
   type: lines
   default: ''
   max_length: 1000
-  help: Tells the model what the tool does and when to use it. Name the parameters it needs below.
+  placeholder: Opens a public web page, for example a Wikipedia article, and returns its text.
+  help: Tells the model what the tool is for and when to use it. The address is always the model's choice, so the node has no URL.
   stored_in: config
-- use: method
-  options:
-  - GET
-  - HEAD
-  - POST
-  - PUT
-  - PATCH
-  - DELETE
-  disabled_options:
-  - POST
-  - PUT
-  - PATCH
-  - DELETE
-  locked: true
-  help: An agent's tool only reads (GET, HEAD). Writing and signed-in requests belong in the HTTP node.
-- key: url
-  label: URL
-  type: text
-  default: ''
-  placeholder: https://wttr.in/{city}?format=3
-  help: "{name} is a parameter the model fills (percent-encoded); ${var.name} works as in the HTTP node, not in the scheme or host. No ${secret:NAME}: an agent's request is never signed in."
-  stored_in: config
-  check: tool_url
-  references: context
-- key: headers
-  label: Headers
-  type: lines
-  default: ''
-  help: An agent's tool sends no headers of its own. Signed-in requests belong in the HTTP node.
-  stored_in: config
-  check: tool_read_only_text
-  locked: true
-- key: body
-  label: Body
-  type: lines
-  default: ''
-  help: An agent's tool sends no body. Writing requests belong in the HTTP node.
-  stored_in: config
-  check: tool_read_only_text
-  locked: true
-- use: parameters
-- use: allow_private
-- use: timeout_seconds
 - key: success_status
   label: Success status
   type: text
@@ -87,4 +48,14 @@ settings:
   help: Another status is reported to the model as an error.
   stored_in: config
   check: status_spec
-  level: advanced
+- key: max_chars
+  label: Max characters
+  type: integer
+  minimum: 500
+  maximum: 100000
+  default: 12000
+  level: optional
+  help: The answer is cut after this many characters and says so.
+  stored_in: config
+- use: timeout_seconds
+  level: optional

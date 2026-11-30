@@ -457,29 +457,31 @@ def test_the_marker_is_put_on_after_the_rest_and_a_forged_header_does_not_surviv
 
 
 async def test_the_http_tool_marks_its_request_and_the_model_cannot_take_the_marker_away(
-    server: int,
+    server: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # the tool has no header of its own to forge it with (ADR-117); a parameter of the model goes into the URL only
-    config = {
-        "method": "GET",
-        "url": f"http://127.0.0.1:{server}/echo?origin={{origin}}",
-        "headers": "",
-        "body": "",
-        "parameters": "origin: Where from",
-        "timeout_seconds": 5,
-        "success_status": "200-299",
-        "allow_private": True,
-    }
+    # the tool has no header of its own to forge it with and the model has no way to set one (ADR-117); the test server is on loopback,
+    # which the tool itself never asks for, so the guard is told to allow it here
+    from openartifact.engine import http_runner
+
+    real = http_runner.guarded_exchange
+
+    async def exchange(*args: Any, allow_private: bool, **kwargs: Any) -> Any:
+        return await real(*args, allow_private=True, **kwargs)
+
+    monkeypatch.setattr("openartifact.agents.local_tools.guarded_exchange", exchange)
     frozen = {
         "node_id": "t",
         "name": "Answer",
         "kind": "http_tool",
         "tool_name": "answer",
-        "config": config,
+        "config": {"timeout_seconds": 5},
     }
     context = ToolContext({}, True, limits=Limits(), view=RunView(RunContext({}), NodeIndex()))
     tool = build_http_tool(frozen, context)
-    assert (await tool.run({"origin": "human"})).startswith("HTTP 200")
+    answer = await tool.run(
+        {"url": f"http://127.0.0.1:{server}/echo", "headers": {TOOL_ORIGIN_HEADER: "human"}}
+    )
+    assert answer.startswith("HTTP 200")
     headers = _Handler.hits[-1][2]
     assert headers[TOOL_ORIGIN_HEADER] == TOOL_ORIGIN_VALUE
 

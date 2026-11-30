@@ -1,37 +1,40 @@
-"""The tools of an agent that run here: the HTTP Request Tool and the Code Tool (ADR-040).
+"""The tools of an agent that run here: the HTTP Request Tool and the Code Tool (ADR-040, ADR-117).
 
 Both are built from a tool node frozen into the snapshot and called with the model's arguments. They
 follow the rules of the HTTP node and the Code node: the guarded HTTP path (SSRF rules, pinned
 addresses, no redirect, capped body), the Code node's switches and limits.
 
-Model values never meet a reference: the templates are rendered first (``${secret:...}``,
-``${var...}``, ``${node...}``), then every ``{name}`` of a declared parameter is replaced in one pass.
-A model that writes ``${secret:X}`` sends exactly that text, and a filled-in value is not filled again.
-A parameter is not allowed in the scheme or host of the URL: the model never picks where a request goes.
+The HTTP Request Tool only reads (ADR-117): the model gives the address, the method is GET or HEAD, and the tool has no header, body or
+secret and no private-network switch. A stored node of the first kind of this tool (ADR-040: the author's URL, headers, body, other
+methods) is refused when it is built; nothing is changed or deleted.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-import re
 from collections.abc import Collection, Mapping
 from typing import Any
-from urllib.parse import quote, urlparse
+from urllib.parse import urlparse, urlsplit
 
 import httpx
 
 from openartifact.agents.handover import HANDOVER_KIND
-from openartifact.agents.tool_config import http_tool_problem, parse_parameters
+from openartifact.agents.search_tools import wrap_untrusted
+from openartifact.agents.tool_config import (
+    HTTP_TOOL_READ_METHODS,
+    http_tool_problem,
+    parse_parameters,
+)
 from openartifact.agents.tools import LOCAL_TOOLS, Tool, ToolContext
+from openartifact.agents.web_text import html_to_text
 from openartifact.comments.origin import mark_tool_origin
 from openartifact.credentials.refs import parse_name_lines
 from openartifact.engine.code_runner import execute
-from openartifact.engine.context import ContextError, RunView
+from openartifact.engine.context import RunView
 from openartifact.engine.http_runner import (
     AddressRefusedError,
     ConnectFailedError,
-    dot_segments_added,
     guarded_exchange,
 )
 from openartifact.engine.postgres_runner import PostgresError, bind_values, run_query
@@ -46,7 +49,6 @@ from openartifact.runtime.policy import PolicyError, policy_for
 
 #: The rows of a Postgres Tool answer, so that the answer (the rows as JSON) stays under the tool result limit.
 TOOL_ANSWER_LIMIT_BYTES = 15 * 1024
-_PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]{0,31})\}")
 
 
 def secret_names(kind: str, config: Mapping[str, Any]) -> list[str]:
@@ -73,74 +75,75 @@ def _text(value: Any) -> str:
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 
-def _fill(template: str, values: Mapping[str, str], *, encode: bool = False) -> str:
-    """Every ``{name}`` of a given parameter replaced in one pass (others stay as they are)."""
-
-    def replace(match: re.Match[str]) -> str:
-        name = match.group(1)
-        if name not in values:
-            return match.group(0)
-        return quote(values[name], safe="") if encode else values[name]
-
-    return _PLACEHOLDER.sub(replace, template)
+#: Texts the HTTP Request Tool reads; any other type (an image, a PDF, an archive) is reported, not decoded.
+_READABLE_TYPES = ("text/", "application/json", "application/xml", "application/xhtml+xml")
+_HTML_TYPES = ("text/html", "application/xhtml+xml")
+#: What the answer may hold besides the page: its first line and the marker lines, in bytes (the toolbox cut is raised by it).
+_ANSWER_FRAME_BYTES = 2048
+WEB_ANSWER_CHARS = 12000
+HEADERS_SHOWN = ("content-type", "content-length", "last-modified", "location")
 
 
-def _check_placement(url: str) -> None:
-    scheme, separator, rest = url.partition("://")
-    authority = re.split(r"[/?#]", rest, maxsplit=1)[0] if separator else url
-    if "{" in scheme or "{" in authority:
-        raise ValueError("A parameter is allowed in the path and the query of the URL only")
+def _is_readable(content_type: str) -> bool:
+    kind = content_type.split(";")[0].strip().lower()
+    return kind.startswith(_READABLE_TYPES) or kind.endswith(("+json", "+xml"))
+
+
+def _dot_segment(url: str) -> bool:
+    try:
+        path = urlsplit(url.strip()).path
+    except ValueError:
+        return False
+    return any(segment in (".", "..") for segment in path.split("/"))
+
+
+def _where(url: str) -> str:
+    """The address as the answer names it: scheme, host and path, no query or user part."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "the address"
+    return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}{parts.path}"[:300]
 
 
 def build_http_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
-    """The HTTP Request Tool of a frozen tool node; :class:`ValueError` when it cannot be used."""
+    """The HTTP Request Tool of a frozen tool node (ADR-117): the model names a web page, the tool reads it with GET or HEAD.
+
+    The author sets no address, header, body or secret and has no private-network switch: a private, loopback or metadata address is always
+    refused, nothing is signed in, no redirect is followed, and what comes back is cut to *Max characters* and marked as content from the
+    internet. :class:`ValueError` when the stored node still has settings of the first kind of this tool (ADR-040): it is refused, not changed.
+    """
     config = frozen.get("config") or {}
-    if problem := http_tool_problem(
-        config
-    ):  # an agent only reads (ADR-117): refused, never ignored
+    if problem := http_tool_problem(config):
         raise ValueError(problem)
-    declared = parse_parameters(str(config.get("parameters") or ""))
-    url_template = str(config.get("url") or "").strip()
-    if not url_template:
-        raise ValueError("The URL is empty")
-    _check_placement(url_template)
-    method = str(config.get("method") or "GET")
+    name = str(frozen.get("tool_name") or "tool")
     timeout = float(config.get("timeout_seconds") or 30)
-    accepted = str(config.get("success_status") or "200-299")
-    ranges = parse_status_spec(accepted)
-    allow_private = bool(config.get("allow_private")) and context.allow_private_networks
+    ranges = parse_status_spec(str(config.get("success_status") or "200-299"))
+    max_chars = min(100000, max(500, int(config.get("max_chars") or WEB_ANSWER_CHARS)))
     limit = int(getattr(context.limits, "http_response_limit_bytes", 1024 * 1024))
-    view: RunView = context.view or RunView()
 
     async def run(arguments: dict[str, Any]) -> str:
-        wanted = set(_PLACEHOLDER.findall(url_template))
-        for name in declared:
-            if name in wanted and arguments.get(name) is None:
-                return f"Error: the parameter {name} is missing"
-        values = {n: _text(arguments[n]) for n in declared if arguments.get(n) is not None}
-        try:
-            # no secret is ever rendered into the request of an agent's tool (ADR-117)
-            url = _fill(
-                view.render(url_template, secrets={}, percent_encode=True), values, encode=True
-            )
-            if dot_segments_added(
-                url_template, url
-            ):  # N-05: a value of the model may not climb out of the author's path
-                return "Error: a parameter in the path of the URL may not be '.' or '..'"
-        except ContextError as error:
-            return f"Error: {error}"
-        # only the marker of an agent's tool: the server refuses to let a tool answer a question (ADR-110)
-        headers = mark_tool_origin({})
+        url = str(arguments.get("url") or "").strip()
+        if not url:
+            return "Error: the parameter url is missing"
+        method = str(arguments.get("method") or "GET").strip().upper()
+        if method not in HTTP_TOOL_READ_METHODS:
+            return f"Error: this tool reads only: the method is GET or HEAD, not {method[:20]}"
+        if any(ord(c) < 32 or ord(c) == 127 for c in url):
+            return "Error: the address has a control character"
+        if _dot_segment(url):
+            return "Error: the path of the address may not contain '.' or '..'"
         try:
             async with asyncio.timeout(timeout):
                 got = await guarded_exchange(
                     method,
                     url,
-                    headers,
+                    # only the marker of an agent's tool (ADR-110); no header of the author or the model, no credential
+                    mark_tool_origin({}),
                     None,
                     timeout=timeout,
                     limit=limit,
-                    allow_private=allow_private,
+                    allow_private=False,  # never opened, by no setting and no operator switch (ADR-117)
                 )
         except (AddressRefusedError, ConnectFailedError) as error:
             return f"Error: {error}"
@@ -150,17 +153,55 @@ def build_http_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
             return f"Error: {error}"
         except httpx.HTTPError as error:
             return f"Error: the request failed ({type(error).__name__})"
-        answer = f"HTTP {got.status}\n{got.text}"
+        kind = got.headers.get("content-type", "")
+        if method == "HEAD":
+            text = "\n".join(
+                f"{header}: {got.headers[header]}"[:300]
+                for header in HEADERS_SHOWN
+                if header in got.headers
+            )
+        elif not got.text:
+            text = ""
+        elif kind and not _is_readable(kind):
+            text = f"(not text: content type {kind[:80]})"
+        elif kind.split(";")[0].strip().lower() in _HTML_TYPES:
+            text = html_to_text(got.text)
+        else:
+            text = got.text
+        shown = text[:max_chars]
+        note = f"{len(shown)} characters" + (
+            ", cut" if got.truncated or len(text) > max_chars else ""
+        )
+        if (
+            got.status in (301, 302, 303, 307, 308)
+            and "location" in got.headers
+            and method != "HEAD"
+        ):
+            shown += f"\nRedirect (not followed): {got.headers['location'][:500]}"
+        answer = f"HTTP {got.status} from {_where(url)} ({note})\n" + wrap_untrusted(name, shown)
         if not any(low <= got.status <= high for low, high in ranges):
             return f"Error: {answer}"
         return answer
 
     return Tool(
-        str(frozen.get("tool_name") or "tool"),
-        str(config.get("description") or ""),
-        _schema(declared),
+        name,
+        str(config.get("description") or "")
+        or "Opens a web page with GET or HEAD and returns its text.",
+        {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string", "description": "The address of the page, http or https."},
+                "method": {
+                    "type": "string",
+                    "enum": list(HTTP_TOOL_READ_METHODS),
+                    "description": "GET reads the page (default), HEAD only its headers.",
+                },
+            },
+            "required": ["url"],
+        },
         run,
-        writes=writes_of(NodeKind.HTTP_TOOL, config),
+        writes=False,
+        limit_bytes=max_chars * 4 + _ANSWER_FRAME_BYTES,  # at most 4 bytes a character,
     )
 
 
@@ -383,7 +424,6 @@ def build_keenable_search_tool(frozen: Mapping[str, Any], context: ToolContext) 
         raise ValueError(f"The credential {secret} is not available")
     timeout = float(config.get("timeout_seconds") or 30)
     limit = int(getattr(context.limits, "http_response_limit_bytes", 1024 * 1024))
-    view: RunView = context.view or RunView()
     #: URLs discovered by search results, used to gate page-read calls (egress protection).
     allowed_urls: set[str] = getattr(context, "allowed_urls", set())
 
@@ -455,9 +495,7 @@ def build_keenable_search_tool(frozen: Mapping[str, Any], context: ToolContext) 
         if not url:
             return "Error: url is required for read"
         if not _url_match(url, allowed_urls):
-            return (
-                f'Error: read is blocked for "{url}"; only pages from search results may be read'
-            )
+            return f'Error: read is blocked for "{url}"; only pages from search results may be read'
         try:
             async with asyncio.timeout(timeout):
                 got = await guarded_exchange(

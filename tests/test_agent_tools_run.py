@@ -117,7 +117,7 @@ def test_the_snapshot_keeps_the_attached_tools_in_their_order(
 ) -> None:
     make_provider(api, llm)
     agent = make_agent(api)
-    tools = [
+    tools: list[tuple[str, str, dict[str, Any]]] = [
         (
             "mcp_tool",
             "GitHub",
@@ -131,11 +131,7 @@ def test_the_snapshot_keeps_the_attached_tools_in_their_order(
         (
             "http_tool",
             "Weather lookup",
-            {
-                "tool_name": "weather",
-                "url": "https://wttr.in/{city}",
-                "parameters": "city: The city",
-            },
+            {"tool_name": "weather", "description": "Reads a page", "max_chars": 2000},
         ),
     ]
     pipeline = tool_flow(api, agent, tools, max_iterations=3)
@@ -149,7 +145,7 @@ def test_the_snapshot_keeps_the_attached_tools_in_their_order(
     ]
     assert frozen["tools"][0]["node_id"] == pipeline["tools"][0]["id"]
     assert frozen["tools"][0]["config"]["tool_names"] == "get_issue"
-    assert frozen["tools"][1]["config"]["parameters"] == "city: The city"
+    assert frozen["tools"][1]["config"]["max_chars"] == 2000
     assert frozen["settings"]["max_iterations"] == 3 and frozen["overrides"]["max_iterations"] == 3
 
 
@@ -275,38 +271,40 @@ def test_a_tool_on_a_private_address_needs_its_own_switch(
 # ── a run with an HTTP Request Tool ──────────────────────────────────
 
 
-def test_an_http_tool_stored_with_a_write_is_refused_at_the_run_and_the_model_is_not_asked(
+def test_an_http_tool_stored_with_settings_of_the_first_kind_is_refused_at_the_run_and_kept(
     api: TestClient, llm: FakeLlm
 ) -> None:
-    """ADR-117: an agent's HTTP tool only reads. One stored before (a POST with a body and a secret) is not changed and not deleted, it is
-    refused with a clear message before the model is asked, and the check of the pipeline says the same."""
+    """ADR-117: an agent's HTTP tool only reads. One stored before (an address, a POST with a body and a secret) is not changed and not
+    deleted, it is refused with a clear message before the model is asked, and the check of the pipeline says the same."""
     make_provider(api, llm)
     put_secret(api, "SERVICE_KEY", "svc-very-secret-value")
     agent = make_agent(api)
-    echo = {
-        "tool_name": "echo",
-        "url": "http://127.0.0.1:9/echo",
-        "parameters": "text: What to say",
-        "allow_private": True,
-    }
-    pipeline = tool_flow(api, agent, [("http_tool", "Echo", echo)])
+    pipeline = tool_flow(api, agent, [("http_tool", "Echo", {"tool_name": "echo"})])
     settings = api.app.state.settings  # type: ignore[attr-defined]
     with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
         db.execute(
-            "UPDATE graph_nodes SET config = json_set(config, '$.method', 'POST', '$.body', ?) WHERE id = ?",
-            ("key=${secret:SERVICE_KEY} said={text}", pipeline["tools"][0]["id"]),
+            "UPDATE graph_nodes SET config = json_set(config, '$.method', 'POST', '$.body', ?, '$.url', ?, "
+            "'$.parameters', 'text: What to say', '$.allow_private', json('true')) WHERE id = ?",
+            (
+                "key=${secret:SERVICE_KEY} said={text}",
+                "http://127.0.0.1:9/echo",
+                pipeline["tools"][0]["id"],
+            ),
         )
     step, _ = run_and_step(api, pipeline, "failed")
-    assert step["reason"] == (
-        "Tool Echo: This HTTP tool writes or signs in: an agent may not do that. "
-        "Use the HTTP node, or change the tool (Method POST, Body, a secret reference)"
+    assert step["reason"].startswith(
+        "Tool Echo: This HTTP Request tool still has settings it no longer has "
+        "(URL, Parameters, Body, Method POST, Private network). "
     )
     assert llm.completions() == []
     with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
         (config,) = db.execute(
             "SELECT config FROM graph_nodes WHERE id = ?", (pipeline["tools"][0]["id"],)
         ).fetchone()
-    assert json.loads(config)["method"] == "POST"  # neither changed nor deleted
+    kept = json.loads(config)
+    assert (
+        kept["method"] == "POST" and kept["url"] == "http://127.0.0.1:9/echo"
+    )  # neither changed nor deleted
 
 
 def test_the_run_tells_the_event_bus_which_tool_node_works_and_the_step_and_flow_keep_its_state(

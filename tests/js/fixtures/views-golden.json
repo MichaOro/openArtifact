@@ -5669,9 +5669,9 @@
     "width": 200,
     "height": 64
    },
-   "caption": "GET no URL yet",
-   "subtitle": "HTTP Request Tool",
-   "displayName": "HTTP Request Tool",
+   "caption": "reads web pages",
+   "subtitle": "HTTP Request",
+   "displayName": "HTTP Request",
    "renamable": true,
    "icon": "http",
    "ports": [
@@ -5724,17 +5724,17 @@
   {
    "node": {
     "config": {
-     "method": "POST",
-     "url": "https://api.example.org/items/{id}?x=1"
+     "max_chars": 2000,
+     "success_status": "200-399"
     }
    },
    "size": {
     "width": 200,
     "height": 64
    },
-   "caption": "POST api.example.org/items/{id}",
-   "subtitle": "HTTP Request Tool",
-   "displayName": "HTTP Request Tool",
+   "caption": "reads web pages",
+   "subtitle": "HTTP Request",
+   "displayName": "HTTP Request",
    "renamable": true,
    "icon": "http",
    "ports": [

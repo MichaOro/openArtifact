@@ -169,12 +169,6 @@ ALL = [*CONTEXT, "secret:"]
     ("kind", "config", "key", "groups"),
     [
         ("http", {}, "url", ALL),
-        (
-            "http_tool",
-            {},
-            "url",
-            CONTEXT,
-        ),  # an agent's request is never signed in (ADR-117): no secret is offered
         ("set", {"fields": "x = y"}, "fields", CONTEXT),
         ("if", {"left_1": "x", "right_1": "x"}, "left_1", CONTEXT),
         ("if", {"left_1": "x", "right_1": "x"}, "right_1", CONTEXT),
@@ -202,8 +196,7 @@ def test_every_field_that_takes_references_offers_the_list_its_manifest_declares
     setter = node(secured, action, "set", name="Remember", config={"fields": "level = high"})
     target = node(secured, action, kind, name="Target", config=config)
     connect(secured, action, trigger, "out", setter, "in")
-    if kind != "http_tool":  # a tool hangs on an agent: it has no input to connect
-        connect(secured, action, setter, "pass", target, "in")
+    connect(secured, action, setter, "pass", target, "in")
     _sign_in(page, secured_url, f"/actions/{action['slug']}")
     field = _focus(
         page,

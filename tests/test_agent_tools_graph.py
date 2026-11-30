@@ -51,7 +51,7 @@ def test_tool_kinds_are_described_with_one_port_on_top(client: TestClient) -> No
         "github_tool": "GitHub MCP",
         "tavily_tool": "Tavily Search",
         "openartifact_tool": "OpenArtifact MCP",
-        "http_tool": "HTTP Request Tool",
+        "http_tool": "HTTP Request",
         "code_tool": "Execute Command Tool",
     }
     for kind in TOOL_KINDS:
@@ -242,16 +242,18 @@ def test_every_tool_has_a_name_and_a_description_for_the_model(client: TestClien
         mcp["timeout_seconds"]["default"],
     ) == (1, 300, 60)
     http = _keys(client, "http_tool")
-    assert {
-        "method",
-        "url",
-        "headers",
-        "body",
-        "parameters",
-        "timeout_seconds",
+    assert set(http) == {
+        "tool_name",
+        "description",
         "success_status",
-        "allow_private",
-    } <= set(http)
+        "max_chars",
+        "timeout_seconds",
+    }  # no address, method, header, body, parameter, secret or private-network switch (ADR-117)
+    assert (http["max_chars"]["minimum"], http["max_chars"]["maximum"]) == (500, 100000)
+    assert http["max_chars"]["default"] == 12000 and http["max_chars"]["level"] == "optional"
+    assert (
+        http["success_status"]["default"] == "200-299" and http["success_status"]["level"] == "core"
+    )
     code = _keys(client, "code_tool")
     assert {"language", "code", "secrets", "parameters", "timeout_seconds"} <= set(code)
 
@@ -266,21 +268,19 @@ def test_every_tool_has_a_name_and_a_description_for_the_model(client: TestClien
         ("mcp_tool", {"secret": "lower"}, "capitals, digits and underscores"),
         ("mcp_tool", {"tool_names": "ok\nbad name"}, "Line 2"),
         ("mcp_tool", {"tools_mode": "some"}, "must be one of"),
-        ("http_tool", {"method": "POST"}, "POST is not for an agent's tool, which only reads"),
-        ("http_tool", {"method": "DELETE"}, "DELETE is not for an agent's tool"),
-        ("http_tool", {"body": '{"a": 1}'}, "has no headers and no body"),
-        ("http_tool", {"headers": "X-Key: 1"}, "has no headers and no body"),
-        (
-            "http_tool",
-            {"url": "https://example.org/?k=${secret:API_KEY}"},
-            "the URL may not hold a ${secret:NAME} reference",
-        ),
+        ("http_tool", {"method": "POST"}, "A http_tool has no setting 'method'"),
+        ("http_tool", {"method": "DELETE"}, "A http_tool has no setting 'method'"),
+        ("http_tool", {"body": '{"a": 1}'}, "A http_tool has no setting 'body'"),
+        ("http_tool", {"headers": "X-Key: 1"}, "A http_tool has no setting 'headers'"),
+        ("http_tool", {"url": "https://example.org/x"}, "A http_tool has no setting 'url'"),
+        ("http_tool", {"parameters": "city: x"}, "A http_tool has no setting 'parameters'"),
+        ("http_tool", {"allow_private": True}, "A http_tool has no setting 'allow_private'"),
+        ("http_tool", {"max_chars": 499}, "must be 500 to 100000"),
+        ("http_tool", {"max_chars": 100001}, "must be 500 to 100000"),
+        ("http_tool", {"success_status": "teapot"}, "Use status codes or ranges"),
         ("tavily_tool", {"time_range": "decade"}, "must be one of"),
         ("tavily_tool", {"max_results": 21}, "must be 1 to 20"),
         ("tavily_tool", {"size_limit": 100}, "bytes"),
-        ("http_tool", {"parameters": "city"}, "Line 1 is not 'name: description'"),
-        ("http_tool", {"parameters": "City: x"}, "Line 1"),
-        ("http_tool", {"parameters": "a: one\na: two"}, "Parameter 'a' is declared twice"),
         (
             "code_tool",
             {"parameters": "q: query\n" + "\n".join(f"p{n}: x" for n in range(30))},
@@ -318,51 +318,46 @@ def test_good_tool_settings_are_saved(client: TestClient) -> None:
         client,
         action,
         "http_tool",
-        config={
-            "parameters": "city: The city to look up\nunits: metric or imperial",
-            "url": "https://wttr.in/{city}",
-        },
+        config={"description": "Opens a page", "max_chars": 2000, "success_status": "200-399"},
     )
-    assert http["config"]["parameters"].startswith("city:")
+    assert http["config"]["max_chars"] == 2000 and http["config"]["success_status"] == "200-399"
 
 
-def test_the_http_tool_describes_its_locked_settings_for_the_editor(client: TestClient) -> None:
-    """The editor draws what the server marks as locked greyed with a tooltip: the write methods, the headers and the body."""
-    http = _keys(client, "http_tool")
-    assert {k for k, s in http.items() if s.get("locked")} == {"method", "headers", "body"}
-    assert http["method"]["options"] == ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
-    assert http["method"]["disabled_options"] == ["POST", "PUT", "PATCH", "DELETE"]
-    assert not any(
-        s.get("locked") for s in _keys(client, "http_tool").values() if s["key"] == "url"
-    )
-
-
-def test_head_is_saved_and_a_stored_tool_that_writes_can_be_made_read_only_by_clearing_it(
+def test_a_stored_http_tool_of_the_first_kind_is_kept_named_by_the_check_and_can_be_cleared(
     client: TestClient, migrated_settings: Settings
 ) -> None:
-    """A tool stored before (a POST with a body) is not touched; each setting is checked when it is saved, so the way out is to clear or change
-    exactly those, and the problem list names the tool until then (the same text as the run)."""
+    """A tool stored before (a POST with a body and an address) is not changed or deleted: the check names it as an error with the same
+    text as the run, the settings it still has cannot be written again, and ``null`` clears them (ADR-117)."""
     action = post(client, "/api/actions", name="Old tool")
-    made = node(client, action, "http_tool", name="Poster", config={"url": "https://example.org/x"})
+    made = node(client, action, "http_tool", name="Poster")
     path = migrated_settings.data_dir / migrated_settings.database_filename
     with sqlite3.connect(path) as conn:
         conn.execute(
-            "UPDATE graph_nodes SET config = json_set(config, '$.method', 'POST', '$.body', 'a=b') WHERE id = ?",
+            "UPDATE graph_nodes SET config = json_set(config, '$.method', 'POST', '$.body', 'a=b', "
+            "'$.url', 'https://example.org/x') WHERE id = ?",
             (made["id"],),
         )
     url = f"{graph_url(action)}/nodes/{made['id']}"
     other = client.patch(url, json={"config": {"description": "Posts a thing"}})
-    assert other.status_code == 200, (
-        other.text
-    )  # a setting that is fine is saved; the old ones stay as they are
-    assert other.json()["config"]["method"] == "POST" and other.json()["config"]["body"] == "a=b"
+    assert other.status_code == 200, other.text
+    assert {k: other.json()["config"][k] for k in ("method", "body", "url")} == {
+        "method": "POST",
+        "body": "a=b",
+        "url": "https://example.org/x",
+    }  # the old settings stay as they are, and the answer shows them
     found = client.get(f"/api/actions/{action['id']}/check").json()["findings"]
-    (finding,) = [f for f in found if f["code"] == "http_tool_writes"]
+    (finding,) = [f for f in found if f["code"] == "http_tool_former_settings"]
     assert finding["node_name"] == "Poster" and finding["level"] == "error"
     assert finding["message"] == (
-        "This HTTP tool writes or signs in: an agent may not do that. "
-        "Use the HTTP node, or change the tool (Method POST, Body)"
+        "This HTTP Request tool still has settings it no longer has (URL, Body, Method POST). "
+        "It now only opens web pages the agent names, with no address, header, body or secret of its own: "
+        "use an HTTP node for such a request, or replace this node with a new HTTP Request tool"
     )
-    assert client.patch(url, json={"config": {"method": "HEAD", "body": None}}).status_code == 200
+    refused = client.patch(url, json={"config": {"url": "https://example.org/y"}})
+    assert refused.status_code == 422 and "has no setting 'url'" in refused.json()["detail"]
+    assert client.patch(url, json={"config": {"url": None, "body": None}}).status_code == 200
+    assert client.patch(url, json={"config": {"method": None}}).status_code == 200
+    cleared = client.patch(url, json={"config": {"description": "Reads"}}).json()["config"]
+    assert not {"url", "body", "method"} & set(cleared)
     again = client.get(f"/api/actions/{action['id']}/check").json()["findings"]
-    assert not [f for f in again if f["code"] == "http_tool_writes"]
+    assert not [f for f in again if f["code"] == "http_tool_former_settings"]

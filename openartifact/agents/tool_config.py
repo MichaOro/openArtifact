@@ -83,26 +83,36 @@ def check_endpoint(url: str) -> None:
         raise ToolConfigError("The address must not contain a user name or password")
 
 
-#: The methods an agent's HTTP Request Tool may use: it only reads (ADR-117). Writing and signed-in requests belong to the HTTP node,
-#: where the pipeline author decides.
-HTTP_TOOL_METHODS = ("GET", "HEAD")
-HTTP_TOOL_REFUSAL = "This HTTP tool writes or signs in: an agent may not do that. Use the HTTP node, or change the tool"
-_SECRET_REFERENCE = re.compile(r"\$\{\s*secret\s*:", re.IGNORECASE)
+#: What the HTTP Request Tool of the first kind (ADR-040) had that the reading tool (ADR-117) does not: the author's address, the parameters
+#: that filled it, headers, a body, a method that writes, the private-network switch. A stored node may still carry such a setting.
+_FORMER_TEXT = (
+    ("url", "URL"),
+    ("parameters", "Parameters"),
+    ("headers", "Headers"),
+    ("body", "Body"),
+)
+HTTP_TOOL_READ_METHODS = ("GET", "HEAD")
+
+
+def former_http_settings(config: Mapping[str, Any]) -> list[str]:
+    """The settings of a stored HTTP Request Tool that the reading tool no longer has (empty: none, the node may run), as the editor names them."""
+    found = [label for key, label in _FORMER_TEXT if str(config.get(key) or "").strip()]
+    method = str(config.get("method") or "GET").strip().upper()
+    if method not in HTTP_TOOL_READ_METHODS:
+        found.append(f"Method {method[:20]}")
+    if config.get("allow_private"):
+        found.append("Private network")
+    return found
 
 
 def http_tool_problem(config: Mapping[str, Any]) -> str | None:
-    """Why a stored HTTP Request Tool may not be used by an agent (``None``: it may): a method that writes, a body, headers or a secret.
-    One text for the run, the node editor and the check of a pipeline; it names the setting that gives the tool away."""
-    found: list[str] = []
-    method = str(config.get("method") or "GET").upper()
-    if method not in HTTP_TOOL_METHODS:
-        found.append(f"Method {method}")
-    if str(config.get("body") or "").strip():
-        found.append("Body")
-    if str(config.get("headers") or "").strip():
-        found.append("Headers")
-    if any(
-        _SECRET_REFERENCE.search(str(config.get(key) or "")) for key in ("url", "headers", "body")
-    ):
-        found.append("a secret reference")
-    return f"{HTTP_TOOL_REFUSAL} ({', '.join(found)})" if found else None
+    """Why a stored HTTP Request Tool does not run (``None``: it does): it still has settings of the first kind of this tool (ADR-117).
+
+    One text for the run and for the check of a pipeline. Nothing is changed or deleted: the settings stay where they are, the tool is refused."""
+    if not (found := former_http_settings(config)):
+        return None
+    return (
+        f"This HTTP Request tool still has settings it no longer has ({', '.join(found)}). It now only opens web pages "
+        "the agent names, with no address, header, body or secret of its own: use an HTTP node for such a request, "
+        "or replace this node with a new HTTP Request tool"
+    )
