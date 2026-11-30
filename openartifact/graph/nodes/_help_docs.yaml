@@ -39,12 +39,15 @@ script_code:
     - id: files
       heading: Files
       text: |-
-        Only `result["files"]` makes files: a list of `{"path": ..., "content": ...}`. What the script writes with `open` and does not list is not kept: it is gone when the script ends, and nothing says so.
+        Only `result["files"]` makes files: a list of `{"path": ..., "content": ...}`. What the script writes with `open` and does not list there is not kept: it is gone when the script ends, and the step does not list it.
 
-        The limits: at most 50 files, 1 MiB each and 5 MiB together, UTF-8 text only, and a path is relative with plain names, no `..`, at most 8 levels deep. The application checks them.
+        The files you return are kept for the rest of the execution and gone when it ends, whether it ends well, fails or is stopped. A later node reads one as `${node:NODE.file:PATH}` (pick it in the list after `${node:`): its text is the value. A Code node opens one with `open("in/PATH")` when it is listed in its setting Input files; `in/` is read only. If no other node reads the files of a node, the step says so.
+
+        The limits: at most 50 files, 1 MiB each and 5 MiB together, UTF-8 text only, and a path is relative with plain names, no `..`, at most 8 levels deep. Input files: at most 50 and 2 MiB together. The application checks them. The text of a file is input like any other: whoever wrote it may have put instructions in it.
       example: |-
         text = "# Summary\n"
         result = {"files": [{"path": "report/summary.md", "content": text}]}
+        # a later Code node lists ${node:...file:report/summary.md} as an input file and calls open("in/report/summary.md")
     - id: imports
       heading: Allowed imports
       text: >-

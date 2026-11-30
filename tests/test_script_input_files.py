@@ -520,3 +520,20 @@ def test_the_step_of_a_node_with_input_files_keeps_names_not_text(
     post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
     run = wait_for_run(client, task, "done")
     assert "TOPSECRET" not in json.dumps(run)
+
+
+def test_a_script_that_writes_files_and_returns_none_delivers_no_file_there_is_no_collection(
+    tmp_path: Path,
+) -> None:
+    from openartifact.engine.script_runner import interpret_script
+
+    code = "open('report.md', 'w').write('written, not returned')\nprint('done')\n"
+    outcome, envelope = _run(tmp_path, code, [])
+    assert envelope == {"ok": True, "result": None}, (
+        "the host sends nothing of the working directory"
+    )
+    result = interpret_script(outcome, 30, 256)
+    assert (result.outcome, result.files, result.data) == ("pass", [], {"files": []})
+    assert "work_files" not in json.dumps(envelope)
+    with_empty_result = _run(tmp_path, code + "result = {'output': 'x'}\n", [])[1]
+    assert with_empty_result == {"ok": True, "result": {"output": "x"}}

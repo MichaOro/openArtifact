@@ -67,14 +67,13 @@ def test_a_file_made_in_one_container_is_opened_in_the_next_and_commented_on_the
     ]
     made = next(r for r in run["node_results"] if r["node_id"] == first["id"])
     assert (
-        (made["reason"] is None
+        made["reason"] is None
         and [f["path"] for f in made["data"]["files"]]
         == [
             "docs/second.txt",
             "hello.txt",
-        ])
-        or [f["path"] for f in made["data"]["files"]] == ["hello.txt", "docs/second.txt"]
-    )
+        ]
+    ) or [f["path"] for f in made["data"]["files"]] == ["hello.txt", "docs/second.txt"]
     assert _stored_files(migrated_settings) == 0, "the execution ended: the carrier is empty"
     assert second["id"] in {r["node_id"] for r in run["node_results"]}
 

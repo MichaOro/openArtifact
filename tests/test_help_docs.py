@@ -107,3 +107,41 @@ def test_every_section_of_a_document_has_a_unique_id_and_something_to_say() -> N
             s["heading"] and (s["text"] or s.get("example") or s.get("groups"))
             for s in doc["sections"]
         )
+
+
+def test_the_files_part_of_the_help_says_that_only_result_files_counts_and_how_files_are_used_after() -> (
+    None
+):
+    section = next(s for s in _code_doc()["sections"] if s["id"] == "files")
+    text = section["text"]
+    for needed in (
+        'Only `result["files"]` makes files',
+        "is not kept",  # what is written and not listed is lost
+        "gone when it ends",  # the files last for the execution
+        "${node:NODE.file:PATH}",  # how a later node reads one
+        'open("in/PATH")',  # how a Code node opens one
+        "`in/` is read only",
+        "50 files, 1 MiB each and 5 MiB together",
+    ):
+        assert needed in text, f"the help of the field Code lacks: {needed}"
+    assert "collected" not in text and "every file there" not in text, (
+        "no automatic collection (ADR-119)"
+    )
+
+
+def test_the_german_help_says_the_same_things_about_files() -> None:
+    german = json.loads((LOCALES / "de.json").read_text(encoding="utf-8"))
+    text = german["nodes.script.settings.code.help_doc.sections.files.text"]
+    for needed in (
+        'Nur `result["files"]` macht Dateien',
+        "${node:NODE.file:PFAD}",
+        "in/PFAD",
+        "`in/` ist nur lesbar",
+        "50 Dateien",
+    ):
+        assert needed in text, needed
+    assert "eingesammelt" not in text
+    hint = german["nodes.script.settings.input_files.help"]
+    assert "nur lesend" in hint and "Vertraue nie dem" in hint, (
+        "the field of the input files warns about the text of a file"
+    )
