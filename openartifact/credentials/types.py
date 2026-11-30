@@ -182,7 +182,7 @@ TYPES: dict[str, CredentialType] = {
             "keenable",
             "Keenable API key",
             EXTERNAL,
-            "An API key for the Keenable internet search service. The service address is fixed; the agent only needs a key.",
+            "An API key for the Keenable internet search service. The service address is fixed; the agent only needs a key. A Keenable Search node works without one, on the service's free keyless access.",
             (_value("API key"),),
             testable=False,
             consumers=("keenable_search",),

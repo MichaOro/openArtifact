@@ -133,8 +133,19 @@ def _service(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     ) -> Any:
         if host != "api.keenable.ai":  # the fake model of the same test is reached for real
             return await real(method, url, scheme, host, port, headers, body, addresses, *rest)
-        sent.append({"method": method, "url": url, "addresses": addresses, "body": body})
-        return SimpleNamespace(text=json.dumps({"results": [{"url": "https://example.org/a"}]}))
+        sent.append(
+            {"method": method, "url": url, "addresses": addresses, "body": body, "headers": headers}
+        )
+        answer = (
+            {"results": [{"url": "https://example.org/a", "title": "A", "content": "page text"}]}
+            if url.endswith("/fetch")
+            else {
+                "query": "q",
+                "mode": "pro",
+                "results": [{"title": "A", "url": "https://example.org/a"}],
+            }
+        )
+        return SimpleNamespace(status=200, text=json.dumps(answer), headers={}, truncated=False)
 
     monkeypatch.setattr(http_runner, "_exchange", exchange)
     return sent
@@ -166,7 +177,11 @@ def test_a_run_with_a_blip_in_the_lookup_gets_its_search_result(
     assert step["output"] == "Found one source"
     assert fake.calls == ["api.keenable.ai", "api.keenable.ai"]  # the right host, twice
     assert sent[0]["url"] == "https://api.keenable.ai/v1/search"
-    assert json.loads(sent[0]["body"]) == {"q": "epic gaps"}
+    assert json.loads(sent[0]["body"]) == {
+        "query": "epic gaps",
+        "max_results": 5,
+        "snippet_max_length": 500,
+    }
     second = llm.completions()[1]["json"]["messages"][-1]
     assert (
         second["role"] == "tool" and "example.org/a" in second["content"]

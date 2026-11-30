@@ -386,3 +386,104 @@ def test_the_run_tells_the_event_bus_every_round_of_the_agent_and_the_calls_know
     assert all(d["agent_node_id"] == pipeline["ask"]["id"] for _, d in seen)
     assert seen[-1][1]["text"] == "Issue 7: the login is broken" and seen[-1][1]["tool_calls"] == 0
     assert "number" not in json.dumps([d for t, d in seen if t == "agent.tool_call"])
+
+
+# ── Keenable Search: the acceptance prompt, search then read, with the service answering in its documented shape ──
+
+
+def test_a_keenable_run_searches_with_a_time_window_reads_a_result_and_never_shows_the_key(
+    api: TestClient, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from openartifact.engine import http_runner
+
+    key = "keen_SECRET_KEY_VALUE"
+    sent: list[dict[str, Any]] = []
+    real = http_runner._exchange
+
+    async def exchange(method: str, url: str, scheme: str, host: str, *rest: Any) -> Any:
+        if host != "api.keenable.ai":  # the fake model is reached for real
+            return await real(method, url, scheme, host, *rest)
+        headers, body = rest[1], rest[2]
+        sent.append({"url": url, "headers": dict(headers), "body": json.loads(body)})
+        if url.endswith("/search"):
+            data: dict[str, Any] = {
+                "query": "q",
+                "mode": "pro",
+                "results": [
+                    {
+                        "title": "AI news",
+                        "url": "https://news.example.org/ai",
+                        "snippet": "text",
+                        "published_at": "2026-11-30T16:47:07Z",
+                    }
+                ],
+            }
+        else:
+            data = {
+                "results": [
+                    {
+                        "url": "https://news.example.org/ai/",
+                        "title": "AI news",
+                        "content": "full page",
+                    }
+                ]
+            }
+        return SimpleNamespace(status=200, text=json.dumps(data), headers={}, truncated=False)
+
+    monkeypatch.setattr(http_runner, "_exchange", exchange)
+
+    real_vetted = http_runner.vetted_addresses
+
+    async def vetted(host: str, port: int, allow_private: bool) -> list[Any]:
+        if host != "api.keenable.ai":
+            return await real_vetted(host, port, allow_private)
+        import ipaddress
+
+        return [ipaddress.ip_address("93.184.216.34")]  # no real name lookup in the test
+
+    monkeypatch.setattr(http_runner, "vetted_addresses", vetted)
+    make_provider(api, llm)
+    put_secret(api, "KEENABLE_KEY", key)
+    pipeline = tool_flow(
+        api,
+        make_agent(api),
+        [
+            (
+                "keenable_search",
+                "Keenable Search",
+                {"secret": "KEENABLE_KEY", "parameters": "", "timeout_seconds": 5},
+            )
+        ],
+    )
+    llm.script = [
+        (
+            200,
+            tool_answer(
+                ("c1", "Keenable_Search", {"mode": "search", "query": "AI news", "recency": "week"})
+            ),
+        ),
+        (
+            200,
+            tool_answer(
+                ("c2", "Keenable_Search", {"mode": "read", "url": "https://news.example.org/ai"})
+            ),
+        ),
+        (200, completion("Top story: AI news (2026-11-30)")),
+    ]
+    step, read = run_and_step(api, pipeline, "done")
+    assert step["output"] == "Top story: AI news (2026-11-30)"
+    assert sent[0]["body"]["query"] == "AI news" and sent[0]["body"]["published_after"] == "7d"
+    assert sent[1]["url"].endswith("/v1/fetch") and sent[1]["body"]["urls"] == [
+        "https://news.example.org/ai"
+    ]
+    assert sent[0]["headers"]["X-API-Key"] == key
+    calls = [c for t in read["detail"]["turns"] for c in t["tool_calls"]]
+    assert [c["error"] for c in calls] == [False, False]
+    assert (
+        "Published: 2026-11-30T16:47:07Z" in calls[0]["result"]
+        and "full page" in calls[1]["result"]
+    )
+    assert key not in json.dumps(read) and key not in json.dumps(step)
+    assert key not in json.dumps(llm.completions())  # the model never saw it either

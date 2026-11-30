@@ -13,14 +13,15 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 from typing import Any
-from urllib.parse import urlparse, urlsplit
+from urllib.parse import urlsplit
 
 import httpx
 
+from openartifact.agents import keenable
 from openartifact.agents.handover import HANDOVER_KIND
-from openartifact.agents.search_tools import wrap_untrusted
+from openartifact.agents.search_tools import mark_untrusted, wrap_untrusted
 from openartifact.agents.tool_config import (
     HTTP_TOOL_READ_METHODS,
     http_tool_problem,
@@ -81,12 +82,14 @@ def _keenable_schema(declared: Mapping[str, str]) -> dict[str, Any]:
         "mode": 'Either "search" (look something up) or "read" (fetch a page found by a search in this run). Always required.',
         "query": 'The search query. Needed for mode "search".',
         "url": 'The page address, exactly as a search result gave it. Needed for mode "read".',
+        "recency": 'Optional, for mode "search": only pages published in the last "day", "week", "month" or "year". Leave it out for any age.',
     }
     properties: dict[str, Any] = {
         name: {"type": "string", "description": declared.get(name) or text}
         for name, text in fixed.items()
     }
     properties["mode"]["enum"] = ["search", "read"]
+    properties["recency"]["enum"] = list(keenable.RECENCY)
     for name, text in declared.items():
         properties.setdefault(name, {"type": "string", "description": text})
     return {"type": "object", "properties": properties, "required": ["mode"]}
@@ -433,38 +436,42 @@ def build_handover_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool
 def build_keenable_search_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
     """The Keenable Search Tool of a frozen tool node: search the internet or read a page found by a search in this run.
 
-    The service address is fixed (never user-configurable). Page reading is only allowed for URLs that appeared
-    in search results of the same run (egress protection against data exfiltration via arbitrary URLs).
+    The wire format is in ``agents/keenable.py``. The service address is fixed (never configurable). The credential is optional: without
+    one the keyless endpoints of the service are used. Reading is only allowed for an address that a search of this run returned
+    (protection against sending data out through an address the model made up); what comes back is marked as content from the internet.
     """
     config = frozen.get("config") or {}
     declared = parse_parameters(str(config.get("parameters") or ""))
     secret = str(config.get("secret") or "").strip()
-    if not secret:
-        raise ValueError("No credential is set")
-    api_key = context.secrets.get(secret)
-    if not api_key:
-        raise ValueError(f"The credential {secret} is not available")
+    api_key: str | None = None
+    if secret:
+        api_key = context.secrets.get(secret)
+        if not api_key:
+            raise ValueError(f"The credential {secret} is not available")
     timeout = float(config.get("timeout_seconds") or 30)
     limit = int(getattr(context.limits, "http_response_limit_bytes", 1024 * 1024))
-    #: URLs discovered by search results, used to gate page-read calls (egress protection).
-    allowed_urls: set[str] = getattr(context, "allowed_urls", set())
+    results = max(
+        1, min(int(config.get("max_results") or keenable.DEFAULT_RESULTS), keenable.MAX_RESULTS)
+    )
+    #: Addresses (normalised) that searches of this run returned; the context's set lives as long as the run.
+    seen: set[str] = context.allowed_urls
 
-    def _url_match(candidate: str, allowed: Collection[str]) -> bool:
-        """Check whether *candidate* (with or without path) matches any allowed URL."""
+    async def send(url: str, headers: dict[str, str], body: bytes) -> str:
+        """The answer text of one call, or ``Error: ...``."""
         try:
-            parsed = urlparse(candidate)
-            candidate_base = f"{parsed.scheme}://{parsed.netloc}"
-        except Exception:
-            return False
-        for base in allowed:
-            try:
-                base_parsed = urlparse(base)
-                base_url = f"{base_parsed.scheme}://{base_parsed.netloc}"
-            except Exception:
-                continue
-            if candidate == base or candidate_base == base_url:
-                return True
-        return False
+            async with asyncio.timeout(timeout):
+                got = await guarded_exchange(
+                    "POST", url, headers, body, timeout=timeout, limit=limit, allow_private=False
+                )
+        except (AddressRefusedError, ConnectFailedError, ValueError) as error:
+            return f"Error: could not reach the search service ({error})"
+        except TimeoutError:
+            return f"Error: the search service did not answer within {timeout:g} s"
+        except httpx.HTTPError as error:
+            return f"Error: the call to the search service failed ({type(error).__name__})"
+        if got.status != 200:
+            return keenable.failure(got.status, got.text, got.headers.get("retry-after"), api_key)
+        return got.text
 
     async def run(arguments: dict[str, Any]) -> str:
         mode = _text(arguments.get("mode")) if arguments.get("mode") is not None else ""
@@ -473,75 +480,41 @@ def build_keenable_search_tool(frozen: Mapping[str, Any], context: ToolContext) 
                 f'Error: mode must be "search" or "read", got "{mode}". Call again with mode "search" and a query, '
                 'or mode "read" and a url from a search result'
             )
+        name = str(frozen.get("tool_name") or "Keenable")
         if mode == "search":
-            query = _text(arguments.get("query")) if arguments.get("query") is not None else ""
+            query = (
+                _text(arguments.get("query")).strip() if arguments.get("query") is not None else ""
+            )
             if not query:
                 return "Error: query is required for search"
-            try:
-                async with asyncio.timeout(timeout):
-                    got = await guarded_exchange(
-                        "POST",
-                        f"{_KEENABLE_API_URL}/search",
-                        {
-                            "Authorization": f"Bearer {api_key}",
-                            "Content-Type": "application/json",
-                        },
-                        json.dumps({"q": query}).encode("utf-8"),
-                        timeout=timeout,
-                        limit=limit,
-                        allow_private=False,
-                    )
-            except (AddressRefusedError, ConnectFailedError, ValueError) as error:
-                return f"Error: could not reach the search service ({error})"
-            except TimeoutError:
-                return f"Error: search timed out after {timeout:g} s"
-            except httpx.HTTPError as error:
-                return f"Error: search failed ({type(error).__name__})"
-            text = got.text
-            # Extract URLs from the result and register them as allowed for page reading.
-            try:
-                data = json.loads(text)
-                urls = set()
-                for item in data.get("results", data.get("items", [])):
-                    url = (
-                        item.get("url")
-                        or item.get("link")
-                        or item.get("destination")
-                        or item.get("href", "")
-                    )
-                    if url and isinstance(url, str):
-                        urls.add(url)
-                allowed_urls.update(urls)
-            except (ValueError, TypeError):
-                pass  # not JSON or unexpected shape: still return the raw result
-            return text
-        # mode == "read"
-        url = _text(arguments.get("url")) if arguments.get("url") is not None else ""
+            recency = (
+                _text(arguments.get("recency")).strip().lower() if arguments.get("recency") else ""
+            )
+            if recency and recency not in keenable.RECENCY:
+                return (
+                    f'Error: recency must be one of {", ".join(keenable.RECENCY)}, got "{recency}"'
+                )
+            answer = await send(*keenable.search_request(query, results, recency or None, api_key))
+            if answer.startswith("Error:"):
+                return answer
+            formatted = keenable.format_search(answer, recency or None)
+            if isinstance(formatted, str):
+                return formatted
+            text, urls = formatted
+            seen.update(urls)
+            return mark_untrusted(name, text, keenable.ANSWER_LIMIT_BYTES)
+        url = _text(arguments.get("url")).strip() if arguments.get("url") is not None else ""
         if not url:
             return "Error: url is required for read"
-        if not _url_match(url, allowed_urls):
-            return f'Error: read is blocked for "{url}"; only pages from search results may be read'
-        try:
-            async with asyncio.timeout(timeout):
-                got = await guarded_exchange(
-                    "GET",
-                    url,
-                    {
-                        "Authorization": f"Bearer {api_key}",
-                        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                    },
-                    None,
-                    timeout=timeout,
-                    limit=limit,
-                    allow_private=False,
-                )
-        except (AddressRefusedError, ConnectFailedError, ValueError) as error:
-            return f"Error: could not fetch the page ({error})"
-        except TimeoutError:
-            return f"Error: read timed out after {timeout:g} s"
-        except httpx.HTTPError as error:
-            return f"Error: fetch failed ({type(error).__name__})"
-        return got.text
+        if not keenable.allowed(url, seen):
+            return f'Error: read is blocked for "{_where(url)}"; only addresses that a search of this run returned may be read'
+        answer = await send(*keenable.fetch_request(url, api_key))
+        if answer.startswith("Error:"):
+            return answer
+        page = keenable.format_page(answer)
+        if page.startswith("Error:"):
+            return page
+        return mark_untrusted(name, page, keenable.ANSWER_LIMIT_BYTES)
 
     return Tool(
         str(frozen.get("tool_name") or "tool"),
@@ -560,5 +533,4 @@ LOCAL_TOOLS[NodeKind.HANDOVER_TOOL] = build_handover_tool
 LOCAL_TOOLS[NodeKind.KEENABLE_SEARCH] = build_keenable_search_tool
 
 
-#: Fixed address of the Keenable search service.
-_KEENABLE_API_URL = "https://api.keenable.ai/v1"
+_KEENABLE_API_URL = keenable.API_URL
