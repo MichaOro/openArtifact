@@ -17,7 +17,12 @@ data, no secrets, a read-only root, limits; see ADR-118 section 5):
 The script sees ``context`` (the run as a dictionary, the same as ``context.json`` of Execute Command) and may set ``result`` to a dictionary
 with ``output`` (text), ``data`` (an object) and ``files`` (a list of ``{"path": ..., "content": ...}``). The application checks all of it.
 
-The envelope written to the result file is ``{"ok": true, "result": ...}`` or ``{"ok": false, "error": {"type", "message", "line"}}``: an
+A script that does not set ``result["files"]`` (a missing ``result`` too) has the files it wrote taken: after a successful run
+:func:`collect_work_files` reads the regular files of the working directory (the only place that exists just here) and the envelope carries
+them as ``work_files``. It reads nothing but regular files, follows no link, never opens a pipe or a device, looks at sizes before reading and
+stops at the first limit; what it refuses it reports as ``problems``. The application checks everything again: this is the carrier, not the judge.
+
+The envelope written to the result file is ``{"ok": true, "result": ..., "work_files": ...}`` or ``{"ok": false, "error": {"type", "message", "line"}}``: an
 error names the exception and the script's own line, never a frame of this host or of the standard library.
 """
 
@@ -27,6 +32,7 @@ import builtins
 import importlib.util
 import json
 import os
+import stat
 import sys
 import sysconfig
 from collections.abc import Callable
@@ -184,6 +190,16 @@ WRITE_MODE_LETTERS = "wax+"
 _WRITE_FLAGS = (
     os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC | getattr(os, "O_TMPFILE", 0)
 )
+
+#: What the collection of the working directory's files takes at most; the application's limits (``script_runner``), which it checks again.
+MAX_COLLECT_FILES = 50
+MAX_COLLECT_FILE_BYTES = 1024 * 1024
+MAX_COLLECT_TOTAL_BYTES = 5 * 1024 * 1024
+#: Deeper than this a path is refused by the application anyway: the walk does not go there.
+MAX_COLLECT_DEPTH = 8
+#: Entries (files, links, folders) the walk looks at before it gives up, so that a folder full of names cannot hold the host.
+MAX_COLLECT_ENTRIES = 2000
+MAX_COLLECT_PROBLEMS = 20
 
 #: Exit code of the host itself when it, and not the script, failed.
 HOST_FAILED = 70
@@ -428,6 +444,139 @@ def _write(fd: int, envelope: dict[str, Any]) -> None:
         data = data[os.write(fd, data) :]
 
 
+def collect_work_files(work: str) -> dict[str, Any]:
+    """The regular files below ``work`` as ``{"files": [{"path", "content"}], "problems": [text]}``, in the order of their paths.
+
+    Nothing is read that is not a regular file inside ``work``: a link (to a file or a folder) is a problem and is not followed, a pipe, a
+    socket or a device is a problem and is never opened (``O_NONBLOCK`` and a check of the opened file as well, so that a pipe swapped in
+    after the look cannot hold the host). A file's size is known before it is read, and no more than the limit is read. The walk stops at the
+    first exceeded limit (number of files, total size, entries seen) and at :data:`MAX_COLLECT_PROBLEMS`. Paths are relative to ``work``
+    with ``/``; whether a name is allowed is the application's decision."""
+    files: list[dict[str, str]] = []
+    problems: list[str] = []
+    total = 0
+    seen = 0
+
+    def problem(text: str) -> bool:
+        """Note a problem; ``True``: enough, stop."""
+        problems.append(text)
+        return len(problems) >= MAX_COLLECT_PROBLEMS
+
+    def shown(name: str) -> str:
+        return os.fsdecode(name).encode("utf-8", "backslashreplace").decode("utf-8")[:80]
+
+    pending: list[tuple[str, tuple[str, ...]]] = [(work, ())]
+    while pending:
+        folder, parts = pending.pop()
+        try:
+            with os.scandir(folder) as entries:
+                names = sorted(entry.name for entry in entries)
+        except OSError:
+            if problem(f"The folder '{'/'.join(parts)[:80]}' cannot be listed"):
+                break
+            continue
+        subfolders: list[tuple[str, tuple[str, ...]]] = []
+        for name in names:
+            seen += 1
+            if seen > MAX_COLLECT_ENTRIES:
+                problem(f"The working directory has more than {MAX_COLLECT_ENTRIES} entries")
+                return {"files": files, "problems": problems}
+            full = os.path.join(folder, name)
+            relative = (*parts, name)
+            label = shown("/".join(relative))
+            try:
+                info = os.lstat(full)
+            except OSError:
+                if problem(f"'{label}' cannot be looked at"):
+                    return {"files": files, "problems": problems}
+                continue
+            mode = info.st_mode
+            if stat.S_ISLNK(mode):
+                if problem(f"'{label}' is a link: links are not followed, write a file"):
+                    return {"files": files, "problems": problems}
+            elif stat.S_ISDIR(mode):
+                if len(relative) >= MAX_COLLECT_DEPTH:
+                    if problem(f"'{label}' is nested deeper than {MAX_COLLECT_DEPTH} folders"):
+                        return {"files": files, "problems": problems}
+                else:
+                    subfolders.append((full, relative))
+            elif not stat.S_ISREG(mode):
+                if problem(f"'{label}' is no regular file (a pipe, socket or device)"):
+                    return {"files": files, "problems": problems}
+            elif len(files) >= MAX_COLLECT_FILES:
+                problem(f"More than {MAX_COLLECT_FILES} files are in the working directory")
+                return {"files": files, "problems": problems}
+            elif info.st_size > MAX_COLLECT_FILE_BYTES:
+                if problem(
+                    f"The file '{label}' is {info.st_size} bytes, more than the "
+                    f"{MAX_COLLECT_FILE_BYTES // 1024} KiB a file may have"
+                ):
+                    return {"files": files, "problems": problems}
+            elif total + info.st_size > MAX_COLLECT_TOTAL_BYTES:
+                problem(
+                    f"The files together are more than the {MAX_COLLECT_TOTAL_BYTES // (1024 * 1024)} MiB a result may have"
+                )
+                return {"files": files, "problems": problems}
+            else:
+                content = _read_text(full, label, problems)
+                if content is not None:
+                    total += len(content.encode("utf-8"))
+                    try:
+                        path = "/".join(relative).encode("utf-8").decode("utf-8")
+                    except UnicodeEncodeError:
+                        problems.append(f"The name of '{label}' is not valid text")
+                    else:
+                        files.append({"path": path, "content": content})
+                if len(problems) >= MAX_COLLECT_PROBLEMS:
+                    return {"files": files, "problems": problems}
+        pending.extend(reversed(subfolders))
+    files.sort(key=lambda item: item["path"])
+    return {"files": files, "problems": problems}
+
+
+def _read_text(full: str, label: str, problems: list[str]) -> str | None:
+    """The text of the regular file at ``full``, or ``None`` with the reason added to ``problems``; never more than the limit is read."""
+    try:
+        fd = os.open(full, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY)
+    except OSError:
+        problems.append(f"'{label}' cannot be opened (a link or not readable)")
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            problems.append(f"'{label}' is no regular file (a pipe, socket or device)")
+            return None
+        if info.st_size > MAX_COLLECT_FILE_BYTES:
+            problems.append(
+                f"The file '{label}' is {info.st_size} bytes, more than a file may have"
+            )
+            return None
+        chunks: list[bytes] = []
+        left = MAX_COLLECT_FILE_BYTES + 1
+        while left > 0:
+            chunk = os.read(fd, min(left, 1024 * 1024))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            left -= len(chunk)
+        raw = b"".join(chunks)
+    except OSError:
+        problems.append(f"'{label}' cannot be read")
+        return None
+    finally:
+        os.close(fd)
+    if len(raw) > MAX_COLLECT_FILE_BYTES:
+        problems.append(
+            f"The file '{label}' grew beyond the {MAX_COLLECT_FILE_BYTES // 1024} KiB a file may have"
+        )
+        return None
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        problems.append(f"The file '{label}' is not UTF-8 text: version 1 takes text files only")
+        return None
+
+
 def main(argv: list[str]) -> int:
     script_path, context_path, result_path = argv[1:4]
     sys.dont_write_bytecode = True
@@ -478,7 +627,18 @@ def main(argv: list[str]) -> int:
         _write(fd, {"ok": False, "error": _error_record(error, filename)})
         return 1
     sys.stdout.flush()
-    _write(fd, {"ok": True, "result": namespace.get("result")})
+    result = namespace.get("result")
+    envelope: dict[str, Any] = {"ok": True, "result": result}
+    if result is None or (isinstance(result, dict) and "files" not in result):
+        # the script did not say which files: what it left in its working directory is the answer (a ``files`` key, even empty, ends this)
+        try:
+            envelope["work_files"] = collect_work_files(work)
+        except Exception:  # the walk's own failure is a reported problem, not a lost result
+            envelope["work_files"] = {
+                "files": [],
+                "problems": ["The files of the working directory could not be collected"],
+            }
+    _write(fd, envelope)
     return code_returned
 
 

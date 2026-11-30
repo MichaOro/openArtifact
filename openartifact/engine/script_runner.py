@@ -12,6 +12,10 @@ The script is untrusted and its result is checked here, never in the container: 
 The checked files are on :attr:`NodeResult.files` (the seam for the work folder of an execution, card #232, which is not built); the run
 context gets only their paths, sizes and checksums in ``data["files"]``. The step's ``detail`` shows each file's path, size, checksum and a
 shortened excerpt (:func:`files_detail`) until that folder exists.
+
+Where the files come from, two ways and one rule: a script that sets ``result["files"]`` (an empty list is a statement too) gets exactly
+those; one that does not gets what it left in its working directory, which the host collects after a successful run (``work_files`` of the
+envelope) and which this module checks again by the same rules (:func:`check_collected`), every violation named.
 """
 
 from __future__ import annotations
@@ -116,20 +120,15 @@ def check_path(path: Any) -> str:
     return path
 
 
-def check_files(raw: Any) -> list[ResultFile]:
-    """The files of a result, checked: a list of ``{"path", "content"}``; :class:`ScriptResultError` names the first thing wrong."""
-    if raw is None:
-        return []
-    if not isinstance(raw, list):
-        raise ScriptResultError("'files' must be a list of {path, content}")
-    if len(raw) > MAX_FILES:
-        raise ScriptResultError(
-            f"A result may have at most {MAX_FILES} files (this one has {len(raw)})"
-        )
-    found: list[ResultFile] = []
-    seen: dict[str, str] = {}
-    total = 0
-    for item in raw:
+class _FileChecker:
+    """The state of checking a list of files one by one: the total size and the paths seen so far (case-folded)."""
+
+    def __init__(self) -> None:
+        self.total = 0
+        self.seen: dict[str, str] = {}
+
+    def add(self, item: Any) -> ResultFile:
+        """The checked file, or :class:`ScriptResultError`; a file that fails is not counted."""
         if not isinstance(item, dict) or set(item) != {"path", "content"}:
             raise ScriptResultError("Each file is an object with exactly 'path' and 'content'")
         path = check_path(item["path"])
@@ -150,28 +149,90 @@ def check_files(raw: Any) -> list[ResultFile]:
             raise ScriptResultError(
                 f"The file '{path}' is {size} bytes, more than the {MAX_FILE_BYTES // 1024} KiB a file may have"
             )
-        total += size
-        if total > MAX_TOTAL_BYTES:
+        if self.total + size > MAX_TOTAL_BYTES:
             raise ScriptResultError(
                 f"The files together are more than the {MAX_TOTAL_BYTES // (1024 * 1024)} MiB a result may have"
             )
         folded = path.casefold()
-        if folded in seen:
+        if folded in self.seen:
             raise ScriptResultError(
                 f"The path '{path}' is used twice (case does not tell paths apart)"
             )
-        for other in seen:  # a file and a folder of the same name cannot both exist
+        for other in self.seen:  # a file and a folder of the same name cannot both exist
             if other.startswith(folded + "/") or folded.startswith(other + "/"):
                 raise ScriptResultError(f"The path '{path}' is both a file and a folder")
-        seen[folded] = path
-        found.append(ResultFile(path, content))
+        self.total += size
+        self.seen[folded] = path
+        return ResultFile(path, content)
+
+
+def check_files(raw: Any) -> list[ResultFile]:
+    """The files of a result, checked: a list of ``{"path", "content"}``; :class:`ScriptResultError` names the first thing wrong."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ScriptResultError("'files' must be a list of {path, content}")
+    if len(raw) > MAX_FILES:
+        raise ScriptResultError(
+            f"A result may have at most {MAX_FILES} files (this one has {len(raw)})"
+        )
+    checker = _FileChecker()
+    return [checker.add(item) for item in raw]
+
+
+#: How many violations of the files in the working directory the reason lists (the rest is counted).
+MAX_PROBLEMS_SHOWN = 10
+
+
+def check_collected(raw: Any) -> list[ResultFile]:
+    """The files the host found in the script's working directory, checked with the rules of ``result["files"]`` (the host's own checks
+    are none the application relies on). ``raw`` is ``{"files": [...], "problems": [...]}``; every violation is listed, not only the first:
+    :class:`ScriptResultError` carries them all. ``None`` (the host sent nothing): no files."""
+    if raw is None:
+        return []
+    if (
+        not isinstance(raw, dict)
+        or set(raw) != {"files", "problems"}
+        or not isinstance(raw["files"], list)
+        or not isinstance(raw["problems"], list)
+    ):
+        raise ScriptResultError("The files of the working directory came back in an unknown shape")
+    problems = [str(item)[:300] for item in raw["problems"]]
+    found: list[ResultFile] = []
+    if len(raw["files"]) > MAX_FILES:
+        problems.append(
+            f"More than {MAX_FILES} files are in the working directory (at most {MAX_FILES} are taken)"
+        )
+    else:
+        checker = _FileChecker()
+        for item in raw["files"]:
+            try:
+                found.append(checker.add(item))
+            except ScriptResultError as error:
+                problems.append(str(error))
+    if problems:
+        shown = "; ".join(
+            f"({n}) {text}" for n, text in enumerate(problems[:MAX_PROBLEMS_SHOWN], 1)
+        )
+        more = (
+            f"; and {len(problems) - MAX_PROBLEMS_SHOWN} more"
+            if len(problems) > MAX_PROBLEMS_SHOWN
+            else ""
+        )
+        raise ScriptResultError(
+            "The files in the working directory do not fit "
+            "(delete what is not a result, or give 'files' in the result): " + shown + more
+        )
     return found
 
 
-def parse_result(raw: Any) -> ScriptResult:
-    """The contract: an object with ``output``, ``data`` and ``files`` (all optional), nothing else."""
+def parse_result(raw: Any, collected: Any = None) -> ScriptResult:
+    """The contract: an object with ``output``, ``data`` and ``files`` (all optional), nothing else.
+
+    Where the files come from: a result that has the key ``files`` (an empty list too) gives exactly those and nothing of ``collected``;
+    otherwise the files the host found in the working directory are taken (``collected``, checked by :func:`check_collected`)."""
     if raw is None:
-        return ScriptResult(None, {}, [])
+        return ScriptResult(None, {}, check_collected(collected))
     if not isinstance(raw, dict):
         raise ScriptResultError("'result' must be an object with output, data and files")
     unknown = sorted(set(raw) - RESULT_KEYS)
@@ -193,7 +254,8 @@ def parse_result(raw: Any) -> ScriptResult:
         raise ScriptResultError(
             f"'data' is longer than {MAX_DATA_JSON_CHARS} characters as JSON: put long text in a file or in 'output'"
         )
-    return ScriptResult(output, data, check_files(raw.get("files")))
+    files = check_files(raw["files"]) if "files" in raw else check_collected(collected)
+    return ScriptResult(output, data, files)
 
 
 def files_detail(files: list[ResultFile]) -> dict[str, Any] | None:
@@ -329,7 +391,7 @@ def interpret_script(outcome: JobOutcome, timeout_seconds: int, memory_mb: int) 
             error_kind="result_invalid",
         )
     try:
-        checked = parse_result(envelope.get("result"))
+        checked = parse_result(envelope.get("result"), envelope.get("work_files"))
     except ScriptResultError as error:
         return NodeResult(
             "fail",
