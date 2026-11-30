@@ -48,13 +48,16 @@ ADAPTERS: dict[str, CliAdapter] = {
 DEFAULT_MODELS: dict[str, str | None] = {"claude-code": None, "opencode": OPENCODE_DEFAULT_MODEL}
 
 
+def _usage(message: str) -> str:
+    """The usage error as it is shown: an unrecognized value may be a key typed in the wrong place, so it is never echoed."""
+    if message.startswith("unrecognized arguments"):
+        return "unrecognized arguments (their values are not repeated)"
+    return message
+
+
 class _Parser(argparse.ArgumentParser):
     def error(self, message: str) -> None:  # type: ignore[override]
-        if message.startswith(
-            "unrecognized arguments"
-        ):  # the value may be a key typed in the wrong place: never echo it
-            message = "unrecognized arguments (their values are not repeated)"
-        raise _UsageError(message)
+        raise _UsageError(_usage(message))
 
 
 class _UsageError(Exception):
@@ -237,6 +240,9 @@ def main(
         args = _parser().parse_args(list(arguments))
     except _UsageError as error:
         err.write(f"openartifact external: {error}\n")
+        return 2
+    except argparse.ArgumentError as error:  # newer argparse (3.12.8+) raises this itself with exit_on_error=False, not via error()
+        err.write(f"openartifact external: {_usage(str(error))}\n")
         return 2
     except SystemExit as stop:  # --help
         return int(stop.code or 0) if isinstance(stop.code, int) else 0
