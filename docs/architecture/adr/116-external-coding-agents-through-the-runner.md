@@ -191,7 +191,7 @@ installiert. Es gibt keinen Weg zu Docker außer dem Runner.
    Ergebnis: Antwort = Text der CLI; `data` = `runtime`, `model`, `cli_version`, `git` (`branch`, `commit`, `pushed`, geänderte Dateien), `usage`
    (Züge, Kosten, Tokens, soweit der Adapter sie liest), `agent_id`, `agent_version`; das Detail hält zusätzlich die Prompts wie gesendet und die Einstellungen
    (die Geheimnisse als Namen). Fehler: der Schalter `OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED` aus ist `permission_denied` mit dem Namen der Einstellung; eine
-   nicht installierte CLI ist ein Fehler mit dem Hinweis auf *Einstellungen, Run limits*; ein Urteil „Fehler“ der CLI und ein Lauf ohne Urteil sind `script_failed`, die
+   nicht installierte CLI ist ein Fehler mit dem Hinweis auf *Einstellungen, Persönlich, Runtimes*; ein Urteil „Fehler“ der CLI und ein Lauf ohne Urteil sind `script_failed`, die
    Zeitgrenze `timeout`, ein Runner, der nicht antwortet, `unavailable`. Ein **Probelauf** (ADR-086) führt die CLI nicht aus (er würde klonen, pushen und Tokens
    verbrauchen) und sagt, was er getan hätte. Die Vorschau („Schnelltest“) des Agent-Editors macht nie eine Modellanfrage und gilt unverändert für alle Runtimes.
 7. **Installieren, aktualisieren, zurückrollen in den Einstellungen.** `GET /api/settings/runtimes` (je Runtime: installierte, vorige und **festgesetzte**
@@ -201,8 +201,9 @@ installiert. Es gibt keinen Weg zu Docker außer dem Runner.
    die Befehle stehen im Sicherheitsprotokoll (`settings.runtime`), und der Dienst `agents/external/management.py` ist derselbe, den `openartifact external` nutzt (Adapter,
    festgesetzte Version, Grenzen des Betreibers, Prüfung des Runners). Eine Installation läuft **einzeln** (zusätzlich zur Sperre des Installers im Volume schützt die Anwendung:
    ein zweiter Auftrag ist `409 busy`); das Ergebnis (`ok`, sicherer Text) kommt in der Antwort, und `settings.changed` mit `runtimes` aktualisiert die Seiten.
-8. **Oberfläche.** Einstellungen, *Run limits*: der Abschnitt **Runtimes** mit einer Zeile je Runtime (Name, Zustand, Knopf, Grund mit dem Namen der
-   Einstellung). Der Knopf ist **an**, wenn die installierte Version von der festgesetzten abweicht („Installieren“ bei nichts, „Auf X aktualisieren“ bei einer anderen), **aus** („Aktuell: X“),
+8. **Oberfläche.** Einstellungen, *Persönlich*: der dritte Reiter **Runtimes** (`#runtimes`, nur für den Betreiber: wer den Status nicht lesen darf, sieht den Reiter nicht; er war zuerst ein
+   Abschnitt unter *Run limits*) mit einer Zeile je Runtime (Name mit der festgesetzten Version, Zustandsmarke, Knopf, Grund mit dem Namen der
+   Einstellung unter der Zeile und als Tooltip des gesperrten Knopfes; das Ergebnis einer Installation in der Meldungsleiste der Seite). Der Knopf ist **an**, wenn die installierte Version von der festgesetzten abweicht („Installieren“ bei nichts, „Auf X aktualisieren“ bei einer anderen), **aus** („Aktuell: X“),
    wenn sie gleich sind; ein zweiter Knopf „Zurück zur vorigen Version“ erscheint, wenn es eine gibt. Im Agent-Editor heißt der Reiter **„Runtime & Limits“** (vorher „Model & Limits“):
    zuerst die Runtime, dann bei extern die Einstellungen der Karte (dieselbe Gruppe optionaler Einstellungen wie bei den anderen Karten, das Modell als `Combobox` mit Freitext und
    Vorschlägen), bei intern wie bisher; steht die CLI nicht installiert, steht oben in der Karte ein Hinweis mit Verweis auf die Einstellungen („Update verfügbar“ ist keine Warnung).

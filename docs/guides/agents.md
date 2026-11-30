@@ -145,7 +145,7 @@ needs (the provider, a repository when the run pushes, the git secret for a repo
 A **node may override the runtime** and each of these settings like any other (the node's settings window); what applies is decided by the runtime that
 finally applies, and a mismatch fails the node with the setting named. Tool nodes connected to an agent whose runtime is external fail the node.
 
-If the CLI is not installed yet, the editor says so at the top of the card with a link to *Settings, Run limits*, where the *Runtimes* section installs
+If the CLI is not installed yet, the editor says so at the top of the card with a link to *Settings, Personal, Runtimes* (operator only), where the tab installs
 the version the operator pinned (`OPENARTIFACT_EXTERNAL_CLAUDE_CODE_VERSION`, `..._OPENCODE_VERSION`), updates to a newer pinned version and goes back to
 the previous one. The step of a run records the runtime, the CLI **version** that ran, the git result (`branch`, `commit`, `pushed`) and the usage. A dry run
 does not clone, push or spend tokens; it says what it would have done. *Quick test* shows the prompts without any request, for every runtime.

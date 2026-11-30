@@ -97,7 +97,7 @@ A job gets the agent network only when its request asks **and** the operator all
 `OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED=true` in `deploy/.env` (a switch of its own: `OPENARTIFACT_CODE_NETWORK_ALLOWED`
 does not open it) **and** the runner offers the network. The model server and the CLI's download need it.
 
-The CLI can be installed, updated and rolled back in the browser: **Settings, Run limits, Runtimes** (the operator only; it installs the version pinned by
+The CLI can be installed, updated and rolled back in the browser: **Settings, Personal, Runtimes** (the operator only; it installs the version pinned by
 `OPENARTIFACT_EXTERNAL_CLAUDE_CODE_VERSION` / `..._OPENCODE_VERSION`, and says why it cannot when the switch above is off or the runner is not reachable).
 An agent then picks its runtime in the agent editor. The commands below do the same without the UI:
 
@@ -113,7 +113,7 @@ docker compose -f deploy/docker-compose.yml exec openartifact openartifact exter
 docker compose -f deploy/docker-compose.yml exec openartifact openartifact external ping opencode          # a free model, no key
 ```
 
-`docker compose down -v` also removes the volume `agent-tools` (install again in Settings, Run limits, or with `external install`).
+`docker compose down -v` also removes the volume `agent-tools` (install again in Settings, Personal, Runtimes, or with `external install`).
 
 `MODEL_KEY` is the NAME of a credential stored under Credentials (an Anthropic API key, or the key of a gateway with
 `--base-url`); it is read by name and never typed on the command line.
