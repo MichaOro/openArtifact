@@ -61,6 +61,12 @@ AUDITED: tuple[tuple[str, re.Pattern[str], str, bool], ...] = tuple(
             "settings.storage",
             False,
         ),
+        (
+            "POST",
+            r"^/api(?:/v1)?/settings/runtimes/(?P<target>[^/]+)/(?:install|rollback)$",
+            "settings.runtime",
+            False,
+        ),
         ("DELETE", r"^/api/sessions$", "session.revoke_others", False),
         ("DELETE", r"^/api/sessions/(?P<target>[^/]+)$", "session.revoke", False),
     )

@@ -7,10 +7,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from openartifact import personal_settings
+from openartifact.agents import runtimes as agent_runtimes
+from openartifact.agents.external.management import BusyError, RuntimeStatus
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import ServiceDep, SessionDep
 from openartifact.engine import history as history_module
@@ -118,6 +120,34 @@ class PersonalSettingsWrite(BaseModel):
         return self
 
 
+class RuntimeRead(BaseModel):
+    """One external runtime: what is installed, what is wanted, and whether an install can be ordered now."""
+
+    runtime: Literal["claude_code", "opencode"]
+    label: str
+    cli: str
+    installed: str | None
+    previous: str | None
+    pinned: str
+    state: Literal["not_installed", "up_to_date", "update_available"]
+    can_install: bool
+    reason: str | None
+    can_rollback: bool
+    installing: bool
+
+
+class RuntimeOrderRead(BaseModel):
+    """How an install or a rollback ended; ``error`` is a safe text (never a key or a path of the host)."""
+
+    ok: bool
+    error: str | None
+    runtime: RuntimeRead
+
+
+def _runtime_read(status: RuntimeStatus) -> RuntimeRead:
+    return RuntimeRead(**status.__dict__)
+
+
 class StopWrite(BaseModel):
     """Switch the emergency stop on (``true``) or off (``false``)."""
 
@@ -192,6 +222,15 @@ class ShrinkRead(BaseModel):
     after: dict[str, int]
     wal: dict[str, Any]
 
+
+RUNTIMES = (
+    "The external coding-agent CLIs an agent may run in (ADR-116, addendum 2: ``claude_code`` and ``opencode``), installed into the tools "
+    "volume by a job of the runner. Operator only. ``installed`` is the version in use, ``previous`` the one a rollback goes back to, "
+    "``pinned`` the version the operator wants (``OPENARTIFACT_EXTERNAL_CLAUDE_CODE_VERSION`` / ``..._OPENCODE_VERSION``); ``state`` is "
+    "``not_installed``, ``up_to_date`` or ``update_available``. ``can_install`` is false while an install is not possible and ``reason`` says "
+    "why, naming the setting. An install always installs the pinned version: the request names none. One order runs at a time (``409`` "
+    "``busy``). Publishes ``settings.changed`` with ``runtimes``."
+)
 
 STORAGE = (
     "Data storage (ADR-084). Limits are the personal settings ``storage_*``; all are empty by default and then change nothing. "
@@ -394,6 +433,66 @@ def build_settings_router(
             state = await service.stop_switch_state()
             bus.publish("settings.changed", {"stop": state.model_dump(mode="json")})
         return result
+
+    # ── External runtimes ────────────────────────────────────────────────
+
+    async def runtime_states(request: Request) -> list[RuntimeRead]:
+        return [_runtime_read(found) for found in await request.app.state.runtimes.status()]
+
+    @router.get(
+        "/runtimes",
+        response_model=list[RuntimeRead],
+        name=f"{tag}get_runtimes",
+        summary="Get the external runtimes and what is installed",
+        description=RUNTIMES,
+        responses=errors(403),
+        dependencies=OPERATOR,
+    )
+    async def get_runtimes(request: Request) -> list[RuntimeRead]:
+        return await runtime_states(request)
+
+    async def order(runtime: str, request: Request, *, install: bool) -> RuntimeOrderRead:
+        if runtime not in agent_runtimes.EXTERNAL_RUNTIMES:
+            raise HTTPException(404, "Unknown runtime")
+        manager = request.app.state.runtimes
+        try:
+            report = await (manager.install(runtime) if install else manager.rollback(runtime))
+        except BusyError as busy:
+            raise HTTPException(409, {"code": "busy", "message": str(busy)}) from None
+        states = await runtime_states(request)
+        request.app.state.event_bus.publish(
+            "settings.changed", {"runtimes": [s.model_dump(mode="json") for s in states]}
+        )
+        return RuntimeOrderRead(
+            ok=report.ok,
+            error=report.error,
+            runtime=next(s for s in states if s.runtime == runtime),
+        )
+
+    @router.post(
+        "/runtimes/{runtime}/install",
+        response_model=RuntimeOrderRead,
+        name=f"{tag}install_runtime",
+        summary="Install the pinned version of an external runtime",
+        description=RUNTIMES
+        + " Takes no body: the version is the operator's setting. A failed install answers ``200`` with ``ok`` false and the reason.",
+        responses=errors(404, 409, 422, write=True),
+        dependencies=OPERATOR,
+    )
+    async def install_runtime(runtime: str, request: Request) -> RuntimeOrderRead:
+        return await order(runtime, request, install=True)
+
+    @router.post(
+        "/runtimes/{runtime}/rollback",
+        response_model=RuntimeOrderRead,
+        name=f"{tag}rollback_runtime",
+        summary="Go back to the previous version of an external runtime",
+        description=RUNTIMES + " Takes no body.",
+        responses=errors(404, 409, 422, write=True),
+        dependencies=OPERATOR,
+    )
+    async def rollback_runtime(runtime: str, request: Request) -> RuntimeOrderRead:
+        return await order(runtime, request, install=False)
 
     # ── Data storage ─────────────────────────────────────────────────────
 

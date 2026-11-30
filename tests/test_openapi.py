@@ -126,6 +126,7 @@ GET /api/sessions -> SessionRead[]
 GET /api/settings/personal -> PersonalSettingsRead
 GET /api/settings/retention -> RulesRead
 GET /api/settings/run-limits -> RunLimitsRead
+GET /api/settings/runtimes -> RuntimeRead[]
 GET /api/settings/stop -> StopState
 GET /api/settings/storage -> StorageStatusRead
 GET /api/tasks -> TaskRead[]
@@ -178,6 +179,7 @@ GET /api/v1/secrets -> SecretRead[]
 GET /api/v1/settings/personal -> PersonalSettingsRead
 GET /api/v1/settings/retention -> RulesRead
 GET /api/v1/settings/run-limits -> RunLimitsRead
+GET /api/v1/settings/runtimes -> RuntimeRead[]
 GET /api/v1/settings/stop -> StopState
 GET /api/v1/settings/storage -> StorageStatusRead
 GET /api/v1/sort -> SortRead
@@ -255,6 +257,8 @@ POST /api/providers/{ref}/models -> ProviderRead
 POST /api/providers/{ref}/models/refresh -> ProviderRead
 POST /api/providers/{ref}/test -> CheckResult
 POST /api/settings/retention/preview -> RulesPreview
+POST /api/settings/runtimes/{runtime}/install -> RuntimeOrderRead
+POST /api/settings/runtimes/{runtime}/rollback -> RuntimeOrderRead
 POST /api/settings/storage/clean -> StorageReportRead
 POST /api/settings/storage/preview -> StoragePlanRead
 POST /api/settings/storage/shrink -> ShrinkRead
@@ -300,6 +304,8 @@ POST /api/v1/providers/{ref}/models -> ProviderRead
 POST /api/v1/providers/{ref}/models/refresh -> ProviderRead
 POST /api/v1/providers/{ref}/test -> CheckResult
 POST /api/v1/settings/retention/preview -> RulesPreview
+POST /api/v1/settings/runtimes/{runtime}/install -> RuntimeOrderRead
+POST /api/v1/settings/runtimes/{runtime}/rollback -> RuntimeOrderRead
 POST /api/v1/settings/storage/clean -> StorageReportRead
 POST /api/v1/settings/storage/preview -> StoragePlanRead
 POST /api/v1/settings/storage/shrink -> ShrinkRead

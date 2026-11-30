@@ -106,6 +106,9 @@ GUARDED: list[tuple[str, str, Any]] = [
     ("PUT", "/api/settings/retention", {}),
     ("POST", "/api/settings/storage/clean", None),
     ("POST", "/api/settings/storage/shrink", None),
+    ("GET", "/api/settings/runtimes", None),
+    ("POST", "/api/settings/runtimes/claude_code/install", None),
+    ("POST", "/api/settings/runtimes/opencode/rollback", None),
 ]
 
 

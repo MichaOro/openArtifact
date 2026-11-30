@@ -19,6 +19,7 @@ from starlette.routing import Route
 
 from openartifact import database, process_lock
 from openartifact.activity.service import ActivityService
+from openartifact.agents.external.management import RuntimeManager
 from openartifact.agents.providers import ProviderService
 from openartifact.agents.service import AgentService
 from openartifact.api.agents import routers as agent_routers
@@ -291,6 +292,9 @@ def _create_app(settings: Settings) -> FastAPI:
         database.new_session, app.state.event_bus, settings, app.state.secret_store
     )
     app.state.settings = settings
+    app.state.runtimes = RuntimeManager(
+        settings
+    )  # the external coding-agent CLIs: status, install, rollback (ADR-116)
     app.state.oidc = Oidc(settings) if settings.oidc_enabled else None
     #: Browser sessions kept on the server (WP-05); an SSO session is checked against the list of who may sign in at every use.
     app.state.sessions = SessionService(
