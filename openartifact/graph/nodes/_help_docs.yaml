@@ -39,16 +39,12 @@ script_code:
     - id: files
       heading: Files
       text: |-
-        Two ways to make files, both shown in the step under Files made:
+        Only `result["files"]` makes files: a list of `{"path": ..., "content": ...}`. What the script writes with `open` and does not list is not kept: it is gone when the script ends, and nothing says so.
 
-        - **Write them**: `open("report.md", "w")` in the working directory. After the run, every file there is collected.
-        - **List them**: `result["files"]`, a list of `{"path": ..., "content": ...}`. If `result` has `files` (also an empty list), only that list counts and the working directory is not looked at.
-
-        Without `result["files"]`, what lies in the working directory counts. The same limits hold for both: at most 50 files, 1 MiB each and 5 MiB together, UTF-8 text only, and a path is relative with plain names, no `..`, at most 8 levels deep. The application checks them; the files are not stored anywhere else yet.
+        The limits: at most 50 files, 1 MiB each and 5 MiB together, UTF-8 text only, and a path is relative with plain names, no `..`, at most 8 levels deep. The application checks them.
       example: |-
-        with open("report/summary.md", "w") as handle:
-            handle.write("# Summary\n")
-        # no result["files"]: report/summary.md is collected
+        text = "# Summary\n"
+        result = {"files": [{"path": "report/summary.md", "content": text}]}
     - id: imports
       heading: Allowed imports
       text: >-

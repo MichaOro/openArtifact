@@ -2,7 +2,7 @@
  * is text (textContent, never innerHTML): output, reasons and data come from what ran. The markup is
  * the #history-step-template (templates/components/history_step_template.html). */
 import { agentFacts } from "../agents/model.js";
-import { block, detailView, el } from "../agents/view.js";
+import { detailView, el } from "../agents/view.js";
 import { attachCopy } from "../components/copy-button.js";
 import { icon } from "../components/icons.js";
 import { skipMarker } from "../components/skip-marker.js";
@@ -226,14 +226,13 @@ function fillAgent(details, step, open, loadDetail) {
   if (details.open) load();
 }
 
-/** The files a Code node made, as its step's detail holds them: path, size and checksum, then a shortened excerpt (text only, never markup). */
+/** The files a Code node made, as its step's detail holds them: path, size and checksum, never the text (ADR-119). */
 export function filesView(detail) {
   const wrap = el("div", "ag-detail");
   const files = detail?.files ?? [];
   if (!files.length) wrap.append(el("p", "ag-facts", t("agents.view.step_kept_no_detail")));
   for (const file of files) {
     wrap.append(el("p", "ag-facts", t("history_step.file_facts", { path: file.path, size: formatBytes(file.size), sha: String(file.sha256).slice(0, 12) })));
-    wrap.append(block(file.path, file.excerpt ?? ""));
   }
   return wrap;
 }

@@ -222,9 +222,6 @@ The switch is `OPENARTIFACT_CODE_SCRIPTS_ENABLED` (**on** by default, because it
   starting a program, `fork`, `exec`, every socket and `ctypes` event, files outside the working directory and the loading of code that is not the standard library. These layers turn a mistake into a clear error and force an attacker to do more than `import os`;
   **Python cannot be locked from the inside**, and a way round them is stopped by the container only. Do not rely on them for anything the container does not already stop.
 - **The result is checked by the application**, never by the container: at most 50 files, 1 MiB each, 5 MiB together, text only, relative plain paths without `..`; `data` at most 16 384 characters. Files are not stored anywhere yet (card #232).
-- **Two ways for files, one check.** Files come from `result["files"]` or, when the result has no `files` key, from the regular files the script left in its working directory (an explicit list, even an empty one, wins completely). The host in the container collects the second kind
-  (`collect_work_files`): it follows no link, never opens a pipe, socket or device, looks at a file's size before reading and stops at the limits. It is only the carrier: a script may have changed the host process, so **the application checks the collected files again** by the rules above
-  and fails the step with the list of violations. The host's own files are in `/job`, outside the working directory, and are not collected ([ADR-118](../architecture/adr/118-code-node-python-without-commands.md), section 2.7a).
 - **Not covered:** kernel or runtime exploits against the container (as in section 5), use of CPU, memory and time up to the limits, the runner's own Docker socket.
 
 ### 6. Container hardening
