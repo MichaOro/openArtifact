@@ -158,7 +158,7 @@ test("a group shows how much is behind it", () => {
   assert.equal(suggestionsFor(all, "")[0].detail, "Card of this run");
   assert.equal(suggestionsFor(all, "")[0].icon, "card");
   const one = candidatesFor([{ id: "1", kind: "http", name: "Ping" }], { kinds });
-  assert.equal(suggestionsFor(one, "").find((c) => c.label === "(Ping).").detail, "http node");
+  assert.equal(suggestionsFor(one, "").find((c) => c.label === "(Ping).").detail, "HTTP request node");
 });
 
 test("every kind the manifests say leaves a result is offered, with no list of kinds in the editor", () => {
@@ -224,4 +224,35 @@ test("the group of the inputs in a prompt says that they are the inputs of the a
   assert.match(suggestionsFor(mixed, "input")[0].detail, /2 inputs of this agent and its graph/);
   const graphOnly = candidatesFor([{ id: "t", kind: "trigger", name: "Start", config: { inputs: [{ name: "who" }] } }], {});
   assert.match(suggestionsFor(graphOnly, "input")[0].detail, /1 input of this graph/);
+});
+
+test("every group of the list has an icon, drawn from the shared set: card, input, variable, secret and the kind of a node", () => {
+  const nodes = [
+    { id: "t", kind: "trigger", name: "Start", config: { inputs: [{ name: "who" }] } },
+    { id: "a", kind: "code", name: "Fetch user", config: { sets_variables: "score" } },
+    { id: "b", kind: "http", name: "Ping" },
+    { id: "g", kind: "agent", name: "Writer" },
+  ];
+  const all = candidatesFor(nodes, { kinds, allowSecrets: true, secrets: ["API_KEY"] });
+  const groups = suggestionsFor(all, "");
+  assert.ok(groups.length >= 6);
+  assert.ok(groups.every((g) => typeof g.icon === "string" && g.icon), `a group without an icon: ${groups.filter((g) => !g.icon).map(shown)}`);
+  const iconOf = (insert) => groups.find((g) => g.insert === insert).icon;
+  assert.deepEqual([iconOf("card."), iconOf("input."), iconOf("var."), iconOf("secret:")], ["card", "plug", "tag", "key"]);
+  assert.equal(iconOf("node:Writer."), kinds("agent").menu_icon, "a node group shows the icon its kind has in the menu and on its card");
+  assert.equal(iconOf("node:Ping."), kinds("http").menu_icon);
+  assert.notEqual(iconOf("node:Ping."), iconOf("node:Writer."), "the kinds are told apart by their icons");
+});
+
+test("the group of a node says what kind it is in the words of the page, with no raw kind key", () => {
+  const one = candidatesFor([{ id: "1", kind: "agent", name: "Writer" }], { kinds });
+  const detail = suggestionsFor(one, "").find((c) => c.label === "(Writer).").detail;
+  assert.equal(detail, `${kinds("agent").label} node`);
+});
+
+test("an input the agent takes from the artifact is told apart in the list of a prompt", () => {
+  const all = candidatesFor([], { scope: "prompt", agentInputs: [{ name: "title", source: "artifact", part: "title" }, { name: "epic" }] });
+  const byName = (name) => all.find((c) => c.insert === `input.${name}`).detail;
+  assert.match(byName("title"), /taken from the artifact/);
+  assert.doesNotMatch(byName("epic"), /artifact/);
 });

@@ -22,6 +22,14 @@ const MAX_SUGGESTIONS = 40;
 /* What every artifact is as `${card.NAME}` by itself (engine/context.py BUILT_IN_CARD, ADR-064), offered before its own fields. */
 const CARD_BUILT_INS = ["title", "body", "text", "number"];
 
+/** The icon a node group shows in the list: the icon of its kind in the "+" menu (the same as its card), else the generic node icon. */
+function nodeIcon(description) {
+  return description?.menu_icon ?? description?.ui?.icon ?? "action";
+}
+
+/** The icon of each group of the list (names of templates/components/icons.html): every group has one, the component draws it. */
+const GROUP_ICONS = { "card.": "card", "input.": "plug", "var.": "tag", "secret:": "key" };
+
 /** The names an Edit Fields node sets (mirror of engine/fields.py: the part before "=" of each line). */
 export function fieldNames(text) {
   return String(text ?? "")
@@ -78,7 +86,11 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
   // `${input.NAME}`: in a prompt first an input the AGENT declares, then one of the graph's Trigger (ADR-089 addendum 1: the agent's own wins on a clash,
   // agents/render.py); elsewhere the declared inputs of the graph being edited (its Trigger, ADR-083)
   const own = scope === "prompt" ? agentInputs : [];
-  for (const spec of own) out.push({ insert: `input.${spec.name}`, detail: spec.description ? `${t("editor.reference_completion.an_agent_input")}: ${spec.description}` : t("editor.reference_completion.an_agent_input"), complete: true, head: "input.", owner: "agent" });
+  for (const spec of own) {
+    // an input the agent takes from the artifact is told apart: it is how the card gets into the prompt (ADR-064), nothing to map in the node
+    const what = spec.source === "artifact" ? t("editor.reference_completion.an_agent_input_artifact") : t("editor.reference_completion.an_agent_input");
+    out.push({ insert: `input.${spec.name}`, detail: spec.description ? `${what}: ${spec.description}` : what, complete: true, head: "input.", owner: "agent" });
+  }
   for (const trigger of nodes.filter((n) => n.kind === "trigger")) {
     for (const spec of trigger.config?.inputs ?? []) {
       if (own.some((a) => a.name === spec.name)) continue;
@@ -99,11 +111,11 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
     const label = (field) => `${headLabel}${field}`;
     for (const [field, detail] of NODE_FIELDS) {
       if (contract && ["exit_code", "output"].includes(field)) continue; // an action leaves its outputs as data, not text or an exit code
-      out.push({ insert: `${head}${field}`, label: label(field), detail: `${name}: ${detail}`, complete: !field.endsWith("."), head, headLabel, kind: node.kind });
+      out.push({ insert: `${head}${field}`, label: label(field), detail: `${name}: ${detail}`, complete: !field.endsWith("."), head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
     }
     // an agent node with an answer format also leaves the fields of the format as data (ADR-085)
     const paths = [...(contract ? contract.outputs : (kinds(node.kind).result_data ?? [])), ...(answers(node) ?? [])];
-    for (const path of paths) out.push({ insert: `${head}data.${path}`, label: label(`data.${path}`), detail: `${name}: ${t("editor.reference_completion.its_data_path", { path })}`, complete: true, head, headLabel, kind: node.kind });
+    for (const path of paths) out.push({ insert: `${head}data.${path}`, label: label(`data.${path}`), detail: `${name}: ${t("editor.reference_completion.its_data_path", { path })}`, complete: true, head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
   }
   const variables = new Set();
   for (const node of nodes) {
@@ -162,13 +174,13 @@ export function suggestionsFor(all, query) {
   if (opened) return filterCandidates(all.filter((c) => c.head === opened), query);
   const heads = new Map();
   for (const c of all) {
-    const group = heads.get(c.head) ?? { head: c.head, headLabel: c.headLabel, count: 0, kind: c.kind, owners: new Set() };
+    const group = heads.get(c.head) ?? { head: c.head, headLabel: c.headLabel, count: 0, kind: c.kind, kindLabel: c.kindLabel, groupIcon: c.groupIcon, owners: new Set() };
     group.count += 1;
     if (c.owner) group.owners.add(c.owner);
     heads.set(c.head, group);
   }
   const labels = { "card.": () => t("editor.reference.card_of_run"), "var.": (n) => tn("editor.reference.variables", n), "secret:": (n) => tn("editor.reference.secrets", n), "input.": (n, owners) => (owners.size === 2 ? tn("editor.reference.agent_and_graph_inputs", n) : owners.has("agent") ? tn("editor.reference.agent_inputs", n) : tn("editor.reference.inputs", n)) };
-  const groups = [...heads.values()].map((g) => ({ insert: g.head, label: g.headLabel, detail: labels[g.head]?.(g.count, g.owners) ?? `${g.kind} node`, complete: false, head: "", icon: g.head === "card." ? "card" : undefined }));
+  const groups = [...heads.values()].map((g) => ({ insert: g.head, label: g.headLabel, detail: labels[g.head]?.(g.count, g.owners) ?? t("editor.reference.node_group", { kind: g.kindLabel ?? g.kind }), complete: false, head: "", icon: GROUP_ICONS[g.head] ?? g.groupIcon ?? "action" }));
   const order = (g) => ["card.", "input.", "var.", "secret:"].indexOf(g.insert);
   const fixed = groups.filter((g) => order(g) >= 0).sort((a, b) => order(a) - order(b));
   return filterCandidates([...fixed, ...groups.filter((g) => order(g) < 0)], query);
