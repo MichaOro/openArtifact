@@ -329,7 +329,6 @@ def build_registry() -> NavigationRegistry:
         ("pipeline", NavLinkEntry("agents", "agent", "/agents", order=30)),
         ("settings", NavLinkEntry("providers", "plug", "/settings/providers", order=10)),
         ("settings", NavLinkEntry("credentials", "key", "/settings/credentials", order=20)),
-        ("settings", NavLinkEntry("run-limits", "clock", "/settings/run-limits", order=30)),
         ("settings", NavLinkEntry("personal", "user", "/settings/personal", order=40)),
     ]
     for parent, entry in pages:

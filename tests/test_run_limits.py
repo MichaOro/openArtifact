@@ -1,4 +1,4 @@
-"""Settings > Run limits: the step limit and the time limit of an execution, frozen when it starts."""
+"""Settings > Personal > Execution: the step limit and the time limit of an execution, frozen when it starts."""
 
 from __future__ import annotations
 
@@ -90,7 +90,7 @@ def test_a_run_fails_when_its_time_limit_is_up_and_the_running_node_is_stopped(
     post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
     run = wait_for_run(client, task, "failed", timeout=15)
     assert run["note"] == (
-        "The execution took longer than its time limit of 1 minutes (Settings > Run limits)"
+        "The execution took longer than its time limit of 1 minutes (Settings > Personal > Execution)"
     )
     assert time.monotonic() - started < 10  # the 600 s timer did not run out
     execution = client.get(f"/api/tasks/{task['id']}/executions").json()["items"][0]

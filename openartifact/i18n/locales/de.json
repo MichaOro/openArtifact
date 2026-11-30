@@ -1095,8 +1095,6 @@
  "nav.pipeline.tooltip": "Pipeline",
  "nav.providers.label": "LLM-Anbieter",
  "nav.providers.tooltip": "LLM-Anbieter",
- "nav.run-limits.label": "Laufgrenzen",
- "nav.run-limits.tooltip": "Laufgrenzen",
  "nav.settings.label": "Einstellungen",
  "nav.settings.tooltip": "Einstellungen",
  "nav.stage.label": "Stufe",
@@ -1656,7 +1654,6 @@
  "page.pipeline": "Pipeline",
  "page.pipelines": "Pipelines",
  "page.providers": "LLM-Anbieter",
- "page.run_limits": "Laufgrenzen",
  "page.sign_in": "Anmelden",
  "providers.a_provider_is_where_agents_send": "Ein Anbieter ist der Ort, an den Agenten ihre Anfragen senden: OpenRouter oder jeder Endpunkt mit einer OpenAI-kompatiblen API. Sein API-Schlüssel liegt im Secret-Speicher; der Anbieter verweist nur per Name darauf. Für einen Agent können nur eingeschaltete Modelle gewählt werden.",
  "providers.allow_unencrypted_connection_http_i_know": "Unverschlüsselte Verbindung (HTTP) erlauben: Ich weiß, dass hier kein TLS im Spiel ist oder dass es vor diesem Endpunkt bereitgestellt wird",
@@ -3138,5 +3135,6 @@
  "editor.agent_inspector.artifact_input_line": "{name}: aus dem Artefakt ({part}). In einem Prompt als {reference} verwenden.",
  "editor.agent_inspector.open_agent_to_add_input": "Agent öffnen, um einen Input anzulegen",
  "agents.problem.input_artifact_unused": "Der Input {name} kommt aus dem Artefakt, aber kein Prompt verwendet ihn: Der Agent erhält ihn nicht. Verwende {reference} in einem Prompt.",
- "agents.problem.input_mapped_unused": "Der Input {name} ist zugeordnet, aber kein Prompt verwendet ihn: Der Agent erhält ihn nicht. Verwende {reference} in einem Prompt."
+ "agents.problem.input_mapped_unused": "Der Input {name} ist zugeordnet, aber kein Prompt verwendet ihn: Der Agent erhält ihn nicht. Verwende {reference} in einem Prompt.",
+ "settings.personal_page.tab_execution": "Ausführung"
 }

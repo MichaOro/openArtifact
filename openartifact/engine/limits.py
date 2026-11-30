@@ -1,6 +1,6 @@
 """Run limits: how many steps and how much time one execution may take (ADR-039).
 
-The values are settings users change on *Settings > Run limits* (rows of ``app_settings``); a value that was
+The values are settings users change on *Settings > Personal > Execution* (rows of ``app_settings``); a value that was
 never set has its default, which is what the engine did before: 1000 steps, no time limit. An execution reads
 them once, when it starts, and keeps them in its snapshot (``snapshot["limits"]``): changing a limit affects the
 executions that start afterwards, never a running one. A snapshot of before ADR-039 has no limits and gets the
