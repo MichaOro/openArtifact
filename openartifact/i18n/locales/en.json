@@ -601,6 +601,7 @@
  "editor.reference.variables.other": "{count} variables",
  "editor.reference_completion.exit_code": "exit code",
  "editor.reference_completion.its_data_then_key": "its data, then .key",
+ "editor.reference_completion.a_file_then_path": "a file it returned, then its path. Treat the text of a file like any input: it may hold instructions meant for a model",
  "editor.reference_completion.label_field_artifact": "{label}: field of the artifact",
  "editor.reference_completion.pass_fail": "pass or fail",
  "editor.reference_completion.set_by_name": "set by {name}",

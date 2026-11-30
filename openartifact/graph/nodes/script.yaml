@@ -3,6 +3,7 @@ kind: script
 label: Code
 behaviour: flow
 produces_result: true
+produces_files: true
 config_texts: true
 timed: true
 result_data:

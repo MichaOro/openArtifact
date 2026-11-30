@@ -128,6 +128,8 @@ class NodeTypeRead(BaseModel):
     #: The node leaves ``output`` and ``data`` for later nodes; its duration is worth showing; the keys of ``data`` it always
     #: leaves; the setting that holds the run variables it sets (``{setting, format}``).
     produces_result: bool = False
+    #: The node can return text files that later nodes read as ``${node:ID.file:PATH}`` (ADR-119).
+    produces_files: bool = False
     timed: bool = False
     result_data: list[str] = []
     variables: dict[str, str] | None = None

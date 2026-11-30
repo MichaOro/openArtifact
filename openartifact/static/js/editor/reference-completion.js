@@ -113,6 +113,8 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
       if (contract && ["exit_code", "output"].includes(field)) continue; // an action leaves its outputs as data, not text or an exit code
       out.push({ insert: `${head}${field}`, label: label(field), detail: `${name}: ${detail}`, complete: !field.endsWith("."), head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
     }
+    // a node that can return files (a Code node, ADR-119): one entry that goes on with the file's path; the names exist only once it has run, so none is listed
+    if (kinds(node.kind)?.produces_files) out.push({ insert: `${head}file:`, label: label("file:"), detail: `${name}: ${t("editor.reference_completion.a_file_then_path")}`, complete: false, head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
     // an agent node with an answer format also leaves the fields of the format as data (ADR-085)
     const paths = [...(contract ? contract.outputs : (kinds(node.kind).result_data ?? [])), ...(answers(node) ?? [])];
     for (const path of paths) out.push({ insert: `${head}data.${path}`, label: label(`data.${path}`), detail: `${name}: ${t("editor.reference_completion.its_data_path", { path })}`, complete: true, head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });

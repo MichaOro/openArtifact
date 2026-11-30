@@ -256,3 +256,21 @@ test("an input the agent takes from the artifact is told apart in the list of a 
   assert.match(byName("title"), /taken from the artifact/);
   assert.doesNotMatch(byName("epic"), /artifact/);
 });
+
+test("a node that can return files offers one entry that goes on with the path, a node that cannot offers none (ADR-119)", () => {
+  const nodes = [
+    { id: "a", kind: "script", name: "Report" },
+    { id: "b", kind: "http", name: "Fetch" },
+  ];
+  const describe = (kind) => ({ produces_result: true, result_data: ["files"], produces_files: kind === "script", label: kind });
+  const all = candidatesFor(nodes, { kinds: describe });
+  const files = all.filter((c) => c.insert.endsWith("file:"));
+  assert.deepEqual(files.map((c) => c.insert), ["node:Report.file:"]);
+  assert.equal(files[0].complete, false, "the user goes on typing the path");
+  assert.equal(files[0].label, "(Report).file:");
+  assert.match(files[0].detail, /instructions meant for a model/, "the entry says that the text of a file is input like any other");
+  const typed = "Use ${node:Report.file:out/a.md";
+  assert.deepEqual(openReference(typed, typed.length), { start: 4, query: "node:Report.file:out/a.md" }, "a path holds / and . and the reference stays open");
+  const done = applyCompletion("${node:Rep", 10, openReference("${node:Rep", 10), files[0]);
+  assert.deepEqual(done, { text: "${node:Report.file:", caret: 19 });
+});

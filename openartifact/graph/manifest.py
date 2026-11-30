@@ -337,6 +337,9 @@ class NodeManifest(_Strict):
     guardable: bool = False
     #: The node leaves ``output`` and ``data`` in the run context for later nodes (the ``${(Name).output}`` suggestions).
     produces_result: bool = False
+    #: The node can return text files (``result["files"]``) that later nodes of the execution refer to as ``${node:ID.file:PATH}`` (ADR-119):
+    #: the reference suggestions offer a file reference for it and the publication check refuses one to a node that cannot.
+    produces_files: bool = False
     #: The texts of the node are the configuration of a call or a script (a header, a URL, a body, a command): the publication check also looks for a
     #: bearer line or a ``password=`` assignment in them (ADR-101). Read by ``graph/preflight.py``; not part of the description the API gives.
     config_texts: bool = False

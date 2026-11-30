@@ -490,6 +490,7 @@ class NodeType:
         tool: bool = False,
         guardable: bool = False,
         produces_result: bool = False,
+        produces_files: bool = False,
         config_texts: bool = False,
         former_settings: tuple[str, ...] = (),
         timed: bool = False,
@@ -510,6 +511,8 @@ class NodeType:
         self.produces_result = (
             produces_result  # leaves output/data for later nodes (the reference suggestions)
         )
+        #: It can return text files that later nodes refer to as ``${node:ID.file:PATH}`` (ADR-119).
+        self.produces_files = produces_files
         #: Its texts configure a call or a script: the publication check looks for assigned secrets in them too (ADR-101).
         self.config_texts = config_texts
         #: Settings of an earlier version the kind no longer has (ADR-117): kept when stored, refused when written, cleared by ``null``.
@@ -630,6 +633,7 @@ class NodeType:
             "tool": self.tool,
             "guardable": self.guardable,
             "produces_result": self.produces_result,
+            "produces_files": self.produces_files,
             "timed": self.timed,
             "result_data": list(self.result_data),
             "variables": self.variables,
@@ -808,6 +812,7 @@ def load(directory: Any = NODES_DIR) -> list[NodeType]:
             tool=manifest.tool,
             guardable=manifest.guardable,
             produces_result=manifest.produces_result,
+            produces_files=manifest.produces_files,
             config_texts=manifest.config_texts,
             former_settings=tuple(manifest.former_settings),
             timed=manifest.timed,

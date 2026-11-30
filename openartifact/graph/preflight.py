@@ -33,6 +33,7 @@ from openartifact.engine.context import (
     references_in,
 )
 from openartifact.engine.fields import FieldsError, parse_fields
+from openartifact.engine.run_files import file_users
 from openartifact.graph.content import graph_of
 from openartifact.graph.contract import consumer_findings
 from openartifact.graph.node_types import NODE_TYPES
@@ -44,6 +45,9 @@ from openartifact.models import Graph, NodeKind, Secret
 
 Level = Literal["error", "warning"]
 
+#: A script that names the key ``files`` (in a ``result`` it hands back): the static sign that a Code node returns files (ADR-119). A hint,
+#: never a proof: the answer is only known when the script has run.
+_NAMES_FILES = re.compile(r"""["']files["']""")
 _SECRET = re.compile(r"\$\{secret:([^}\r\n]{1,80})\}")
 #: Kinds that can set variables in ways the check cannot read (a script, an agent).
 _UNREADABLE_SETTERS = {"code"}
@@ -111,6 +115,14 @@ def _named_strings(config: Mapping[str, Any]) -> Iterator[tuple[str, str]]:
 _NODE_BY_ID = re.compile(
     r"\$\{node:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\."
 )
+
+
+def _produces_files(kind: str) -> bool:
+    """Whether the kind can return text files (its manifest says ``produces_files: true``, ADR-119)."""
+    try:
+        return NODE_TYPES[NodeKind(kind)].produces_files
+    except (KeyError, ValueError):
+        return False
 
 
 def _label(node: Mapping[str, Any]) -> str:
@@ -182,6 +194,8 @@ class _Checker:
             if node["kind"] not in NO_RESULT_KINDS or node["kind"] in PLACEMENT_KINDS:
                 self.by_key[node_key(str(node["name"]))].append(node)
         self.findings: list[Finding] = []
+        #: ``{node id: ids of the nodes whose settings refer to one of its files}`` (ADR-119)
+        self.file_users = file_users([graph])
 
     def readable(self, message: str) -> str:
         """The message without an id: a reference written ``${node:<uuid>.field}`` reads ``${node:<name>.field}`` (the node's name; an id no
@@ -231,6 +245,20 @@ class _Checker:
                         node,
                         f"the field '{key}' looks like {kind} written in plain text: keep it in the credential store and refer to it with ${{secret:NAME}}",
                     )
+
+    def check_unused_files(self, node: Mapping[str, Any]) -> None:
+        """A Code node whose script names ``files`` while no setting of another node refers to one of its files (ADR-119): they would be gone when
+        the execution ends. A warning the owner may publish over; it is a static look at the settings only, the script is not run."""
+        if not _produces_files(str(node["kind"])) or self.file_users.get(str(node["id"])):
+            return
+        if any(_NAMES_FILES.search(text) for text in _strings(node.get("config") or {})):
+            self.add(
+                "warning",
+                "files_unused",
+                node,
+                f"'{_label(node)}' returns files that no other node of this {self.graph['kind']} reads: they are gone when the execution ends. "
+                f"Refer to one as ${{node:{_label(node)}.file:PATH}} in a later node, or leave the files out",
+            )
 
     def check_agent_tool(self, node: Mapping[str, Any]) -> None:
         """An HTTP Request Tool that still has settings of its first kind is refused at run time (ADR-117): the check says so before, with the same text."""
@@ -306,6 +334,15 @@ class _Checker:
                 node,
                 f"{shown}: '{name}' is not in front of this node on every path, so it may not have run yet",
             )
+        if ref.field == "file":
+            if not _produces_files(str(target["kind"])):
+                self.add(
+                    "error",
+                    "node_no_files",
+                    node,
+                    f"{shown}: '{name}' cannot return files (only a Code node does), so there is no file to read",
+                )
+            return
         if target["kind"] in PLACEMENT_KINDS:
             self.check_placement_output(node, shown, ref, target)
         elif target["kind"] in NO_RESULT_KINDS:
@@ -452,6 +489,7 @@ async def check(
         checker.check_plaintext(node)
         checker.check_agent_tool(node)
         checker.check_mapping(node)
+        checker.check_unused_files(node)
     found = sorted(checker.findings, key=lambda f: (f.level != "error", f.node_name, f.code))
     mocks = sum(1 for n in content["nodes"] if (n.get("mock") or {}).get("enabled"))
     if mocks:  # a mock lives in the draft only (ADR-087): the owner should know it stays behind
