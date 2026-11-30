@@ -561,4 +561,4 @@ LOCAL_TOOLS[NodeKind.KEENABLE_SEARCH] = build_keenable_search_tool
 
 
 #: Fixed address of the Keenable search service.
-_KEENABLE_API_URL = "https://api.keenable.com/v1"
+_KEENABLE_API_URL = "https://api.keenable.ai/v1"
