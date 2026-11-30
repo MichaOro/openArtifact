@@ -343,7 +343,12 @@ def test_a_script_reads_the_context_and_hands_back_its_result(tmp_path: Path) ->
 
 def test_a_script_without_a_result_ends_well_and_its_prints_are_its_output(tmp_path: Path) -> None:
     exit_code, envelope, shown = _host(tmp_path, "print('hello')")
-    assert exit_code == 0 and envelope == {"ok": True, "result": None}
+    assert exit_code == 0
+    assert envelope == {
+        "ok": True,
+        "result": None,
+        "work_files": {"files": [], "problems": []},
+    }, "no result and nothing written: the working directory is searched and found empty"
     assert "hello" in shown
 
 
@@ -1300,3 +1305,388 @@ def test_the_stored_step_cuts_the_detail_to_the_step_limit_like_any_other_detail
     cut, count = cut_detail(detail, 100)
     assert count == 1 and cut["files"][0]["path"] == "a.txt"
     assert cut["files"][0]["excerpt"].startswith("q" * 100 + "\n[truncated: ")
+
+
+# ── the files a script writes (ADR-118, "Files in the working directory") ──────────────────────
+
+
+def _ok(result: Any, work_files: Any = None) -> JobOutcome:
+    """The outcome of a passing script whose envelope the host wrote like this (``work_files`` left out when ``None``)."""
+    envelope: dict[str, Any] = {"ok": True, "result": result}
+    if work_files is not None:
+        envelope["work_files"] = work_files
+    return _outcome(envelope=envelope)
+
+
+def _found(*files: tuple[str, str], problems: list[str] | None = None) -> dict[str, Any]:
+    return {"files": [{"path": p, "content": c} for p, c in files], "problems": problems or []}
+
+
+def test_the_host_hands_on_what_the_script_wrote_when_it_names_no_files(tmp_path: Path) -> None:
+    code = (
+        'with open("hello.txt", "w", encoding="utf-8") as f:\n    f.write("Hello World")\n'
+        'print("done")\n'
+    )
+    exit_code, envelope, _ = _host(tmp_path, code)
+    assert exit_code == 0
+    assert envelope["work_files"] == _found(("hello.txt", "Hello World"))
+    result = interpret_script(_outcome(envelope=envelope), 30, 256)
+    assert result.outcome == "pass" and result.output == "printed\n", "the prints stay the output"
+    assert result.files == [ResultFile("hello.txt", "Hello World")]
+    assert result.data is not None
+    [listed] = result.data["files"]
+    assert (listed["path"], listed["size"]) == ("hello.txt", 11)
+    assert "Hello World" not in json.dumps(result.data), "never the content in the context"
+    assert result.detail is not None and result.detail["files"][0]["excerpt"] == "Hello World"
+
+
+def test_nested_folders_and_unicode_paths_are_collected_with_slashes(tmp_path: Path) -> None:
+    code = "open('Prüfbericht.md', 'w', encoding='utf-8').write('ä')\n"
+    work = tmp_path / "work"
+    (work / "a" / "b").mkdir(parents=True)
+    (work / "a" / "b" / "c.txt").write_text("deep")
+    (work / "a" / "top.txt").write_text("mid")
+    exit_code, envelope, _ = _host(tmp_path, code)
+    assert exit_code == 0
+    assert envelope["work_files"] == _found(
+        ("Prüfbericht.md", "ä"), ("a/b/c.txt", "deep"), ("a/top.txt", "mid")
+    )
+    assert [f.path for f in interpret_script(_outcome(envelope=envelope), 30, 256).files] == [
+        "Prüfbericht.md",
+        "a/b/c.txt",
+        "a/top.txt",
+    ]
+
+
+def test_an_empty_folder_is_no_file(tmp_path: Path) -> None:
+    (tmp_path / "work").mkdir()
+    (tmp_path / "work" / "empty").mkdir()
+    _, envelope, _ = _host(tmp_path, "pass")
+    assert envelope["work_files"] == _found()
+
+
+def test_the_files_of_the_host_itself_are_not_in_the_working_directory(tmp_path: Path) -> None:
+    _, envelope, _ = _host(tmp_path, "open('mine.txt', 'w').write('x')")
+    assert (tmp_path / "script.py").exists() and (tmp_path / "context.json").exists()
+    assert (tmp_path / "result.json").exists()
+    assert [f["path"] for f in envelope["work_files"]["files"]] == ["mine.txt"], (
+        "script, context and result file lie one level above the working directory"
+    )
+
+
+def test_the_job_entry_keeps_the_hosts_files_one_level_above_the_working_directory() -> None:
+    assert job_entry.WORK_DIRECTORY == job_entry.JOB_DIRECTORY + "/work"
+    for name in (job_entry.RESULT_FILE, job_entry.JOB_DIRECTORY + "/script.py"):
+        assert not name.startswith(job_entry.WORK_DIRECTORY + "/")
+
+
+# the rule: what the script names wins, completely
+
+
+def test_without_a_result_the_working_directory_is_the_answer() -> None:
+    result = interpret_script(_ok(None, _found(("a.txt", "A"))), 30, 256)
+    assert result.outcome == "pass" and result.files == [ResultFile("a.txt", "A")]
+
+
+def test_a_result_without_files_takes_the_working_directory_and_keeps_its_own_output() -> None:
+    result = interpret_script(
+        _ok({"output": "o", "data": {"k": 1}}, _found(("a.txt", "A"))), 30, 256
+    )
+    assert result.output == "o" and result.files == [ResultFile("a.txt", "A")]
+    assert result.data is not None and result.data["k"] == 1
+
+
+def test_only_the_files_named_in_the_result_count_when_it_names_some() -> None:
+    named = {"files": [{"path": "fourth.txt", "content": "4"}]}
+    found = _found(("a.txt", "1"), ("b.txt", "2"), ("c.txt", "3"))
+    result = interpret_script(_ok(named, found), 30, 256)
+    assert result.files == [ResultFile("fourth.txt", "4")], "the three written files are not added"
+
+
+def test_an_empty_list_of_files_is_a_statement_and_no_file_is_taken() -> None:
+    result = interpret_script(_ok({"files": []}, _found(("a.txt", "1"))), 30, 256)
+    assert result.outcome == "pass" and result.files == [] and result.detail is None
+    assert result.data is not None and result.data["files"] == []
+
+
+def test_nothing_named_and_nothing_written_gives_no_files() -> None:
+    result = interpret_script(_ok(None, _found()), 30, 256)
+    assert result.outcome == "pass" and result.files == []
+
+
+def test_the_host_does_not_even_look_when_the_result_names_files(tmp_path: Path) -> None:
+    code = "open('x.txt', 'w').write('x')\nresult = {'files': []}\n"
+    _, envelope, _ = _host(tmp_path, code)
+    assert "work_files" not in envelope
+    assert (tmp_path / "work" / "x.txt").exists()
+
+
+def test_a_result_that_is_no_object_is_refused_as_before_and_the_files_do_not_save_it() -> None:
+    result = interpret_script(_ok("text", _found(("a.txt", "A"))), 30, 256)
+    assert result.outcome == "fail" and result.error_kind == "result_invalid"
+    assert result.reason == (
+        "The result of the script does not fit: 'result' must be an object with output, data and files"
+    )
+
+
+# what the host reports it did not take
+
+
+def test_a_binary_file_fails_the_step_with_the_list_of_violations(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "bin.dat").write_bytes(b"\xff\xfe\x00\x01")
+    (work / "ok.txt").write_text("fine")
+    _, envelope, _ = _host(tmp_path, "pass")
+    assert envelope["work_files"]["problems"] == [
+        "The file 'bin.dat' is not UTF-8 text: version 1 takes text files only"
+    ]
+    result = interpret_script(_outcome(envelope=envelope), 30, 256)
+    assert result.outcome == "fail" and result.error_kind == "result_invalid"
+    assert result.reason == (
+        "The result of the script does not fit: The files in the working directory do not fit "
+        "(delete what is not a result, or give 'files' in the result): "
+        "(1) The file 'bin.dat' is not UTF-8 text: version 1 takes text files only"
+    )
+    assert result.files == []
+
+
+def test_a_file_with_a_nul_character_is_no_text(tmp_path: Path) -> None:
+    (tmp_path / "work").mkdir()
+    (tmp_path / "work" / "n.txt").write_bytes(b"a\x00b")
+    _, envelope, _ = _host(tmp_path, "pass")
+    result = interpret_script(_outcome(envelope=envelope), 30, 256)
+    assert result.reason is not None
+    assert "(1) The content of 'n.txt' holds a NUL character: it is not text" in result.reason
+
+
+def test_a_file_beyond_the_limit_is_not_read_and_refused(tmp_path: Path) -> None:
+    (tmp_path / "work").mkdir()
+    (tmp_path / "work" / "big.txt").write_text("a" * (MAX_FILE_BYTES + 1))
+    _, envelope, _ = _host(tmp_path, "pass")
+    assert envelope["work_files"]["files"] == []
+    assert envelope["work_files"]["problems"] == [
+        f"The file 'big.txt' is {MAX_FILE_BYTES + 1} bytes, more than the 1024 KiB a file may have"
+    ]
+
+
+def test_a_file_exactly_at_the_limit_is_taken(tmp_path: Path) -> None:
+    (tmp_path / "work").mkdir()
+    (tmp_path / "work" / "edge.txt").write_text("a" * MAX_FILE_BYTES)
+    _, envelope, _ = _host(tmp_path, "pass")
+    assert envelope["work_files"]["problems"] == []
+    assert len(envelope["work_files"]["files"][0]["content"]) == MAX_FILE_BYTES
+
+
+def test_files_beyond_the_total_stop_the_walk(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    for i in range(6):  # six files of 1 MiB: the sixth is over 5 MiB together
+        (work / f"f{i}.txt").write_text("a" * MAX_FILE_BYTES)
+    _, envelope, _ = _host(tmp_path, "pass")
+    assert len(envelope["work_files"]["files"]) == 5
+    assert envelope["work_files"]["problems"] == [
+        "The files together are more than the 5 MiB a result may have"
+    ]
+    result = interpret_script(_outcome(envelope=envelope), 30, 256)
+    assert result.outcome == "fail" and result.reason is not None
+    assert "(1) The files together are more than the 5 MiB a result may have" in result.reason
+
+
+def test_more_than_fifty_files_stop_the_walk(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    for i in range(MAX_FILES + 1):
+        (work / f"f{i:03}.txt").write_text("x")
+    _, envelope, _ = _host(tmp_path, "pass")
+    assert len(envelope["work_files"]["files"]) == MAX_FILES
+    assert envelope["work_files"]["problems"] == [
+        f"More than {MAX_FILES} files are in the working directory"
+    ]
+    result = interpret_script(_outcome(envelope=envelope), 30, 256)
+    assert result.reason is not None and "(1) More than 50 files" in result.reason
+
+
+def test_fifty_files_exactly_are_taken(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    for i in range(MAX_FILES):
+        (work / f"f{i:03}.txt").write_text("x")
+    _, envelope, _ = _host(tmp_path, "pass")
+    assert envelope["work_files"]["problems"] == []
+    assert len(interpret_script(_outcome(envelope=envelope), 30, 256).files) == MAX_FILES
+
+
+def test_a_folder_tree_deeper_than_the_limit_is_not_walked_and_named(tmp_path: Path) -> None:
+    deep = tmp_path / "work"
+    for name in "abcdefghi":  # nine folders
+        deep = deep / name
+    deep.mkdir(parents=True)
+    (deep / "x.txt").write_text("x")
+    _, envelope, _ = _host(tmp_path, "pass")
+    assert envelope["work_files"]["files"] == []
+    assert (
+        envelope["work_files"]["problems"]
+        == [
+            "'a/b/c/d/e/f/g/h' is nested deeper than 8 folders"  # a folder of 8 names can only hold a 9th
+        ]
+    )
+
+
+def test_a_link_in_the_working_directory_is_refused_and_never_followed(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    secret = tmp_path / "script.py"  # the host's own file, one level above
+    (work / "peek.txt").symlink_to(secret)
+    (work / "etc.txt").symlink_to("/etc/passwd")
+    (work / "up").symlink_to(tmp_path)
+    _, envelope, _ = _host(tmp_path, "pass")
+    assert envelope["work_files"]["files"] == []
+    assert envelope["work_files"]["problems"] == [
+        "'etc.txt' is a link: links are not followed, write a file",
+        "'peek.txt' is a link: links are not followed, write a file",
+        "'up' is a link: links are not followed, write a file",
+    ]
+    assert "root:" not in json.dumps(envelope)
+
+
+def test_a_pipe_in_the_working_directory_is_refused_and_does_not_hold_the_host(
+    tmp_path: Path,
+) -> None:
+    import os
+
+    work = tmp_path / "work"
+    work.mkdir()
+    os.mkfifo(work / "pipe")
+    exit_code, envelope, _ = _host(
+        tmp_path, "pass"
+    )  # the helper's timeout of 60 s is the proof it did not wait
+    assert exit_code == 0
+    assert envelope["work_files"] == _found(
+        problems=["'pipe' is no regular file (a pipe, socket or device)"]
+    )
+
+
+def test_a_folder_of_endless_names_is_given_up() -> None:
+    assert script_host.MAX_COLLECT_ENTRIES >= MAX_FILES, "the walk may look at more than it takes"
+
+
+def test_the_walk_gives_up_after_its_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    for i in range(30):
+        (work / f"d{i:02}").mkdir()
+    monkeypatch.setattr(script_host, "MAX_COLLECT_ENTRIES", 10)
+    found = script_host.collect_work_files(str(work))
+    assert found["files"] == []
+    assert found["problems"] == ["The working directory has more than 10 entries"]
+
+
+def test_the_problems_are_bounded(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    for i in range(40):
+        (work / f"b{i:02}.bin").write_bytes(b"\xff")
+    found = script_host.collect_work_files(str(work))
+    assert len(found["problems"]) == script_host.MAX_COLLECT_PROBLEMS
+
+
+# the application checks again, whatever the host says
+
+
+@pytest.mark.parametrize(
+    ("path", "message"),
+    [
+        ("/etc/passwd", "is absolute"),
+        ("../up.txt", "empty, '.' or '..' part"),
+        ("a\\b.txt", "holds a backslash"),
+        ("C:x.txt", "is absolute"),
+        ("a/./b.txt", "empty, '.' or '..' part"),
+        ("x" * 201, "is longer than 200 characters"),
+        ("a;b.txt", "holds a character that is not allowed"),
+        ("/".join("d" * 3 for _ in range(9)), "nested deeper than 8 folders"),
+    ],
+)
+def test_the_application_refuses_a_forged_path_in_the_collected_files(
+    path: str, message: str
+) -> None:
+    result = interpret_script(_ok(None, _found((path, "x"))), 30, 256)
+    assert result.outcome == "fail" and result.error_kind == "result_invalid"
+    assert result.reason is not None and message in result.reason
+    assert result.reason.startswith(
+        "The result of the script does not fit: The files in the working directory do not fit"
+    )
+
+
+def test_the_application_refuses_what_a_forged_host_sends_beyond_every_limit() -> None:
+    many = _found(*[(f"f{i}.txt", "x") for i in range(MAX_FILES + 1)])
+    result = interpret_script(_ok(None, many), 30, 256)
+    assert result.reason is not None and "(1) More than 50 files" in result.reason
+    big = _found(("big.txt", "a" * (MAX_FILE_BYTES + 1)))
+    result = interpret_script(_ok(None, big), 30, 256)
+    assert result.reason is not None and "(1) The file 'big.txt' is 1048577 bytes" in result.reason
+    together = _found(*[(f"f{i}.txt", "a" * MAX_FILE_BYTES) for i in range(6)])
+    result = interpret_script(_ok(None, together), 30, 256)
+    assert result.reason is not None
+    assert "(1) The files together are more than the 5 MiB" in result.reason
+    assert MAX_TOTAL_BYTES == 5 * 1024 * 1024
+
+
+def test_the_application_refuses_binary_forged_by_the_host() -> None:
+    forged = _found(("n.txt", "a\x00b"), ("s.txt", "\ud800"))
+    result = interpret_script(_ok(None, forged), 30, 256)
+    assert result.reason is not None
+    assert "(1) The content of 'n.txt' holds a NUL character: it is not text" in result.reason
+    assert "(2) The content of 's.txt' is not valid Unicode text" in result.reason
+
+
+def test_the_application_refuses_double_paths_by_case_and_a_file_that_is_also_a_folder() -> None:
+    forged = _found(("A.txt", "1"), ("a.TXT", "2"), ("d", "3"), ("d/x.txt", "4"))
+    result = interpret_script(_ok(None, forged), 30, 256)
+    assert result.reason is not None
+    assert "(1) The path 'a.TXT' is used twice (case does not tell paths apart)" in result.reason
+    assert "(2) The path 'd/x.txt' is both a file and a folder" in result.reason
+
+
+def test_the_violations_are_listed_and_the_list_is_bounded() -> None:
+    forged = _found(*[(f"../{i}", "x") for i in range(14)])
+    result = interpret_script(_ok(None, forged), 30, 256)
+    assert result.reason is not None
+    assert "(10)" in result.reason and "(11)" not in result.reason
+    assert result.reason.endswith("; and 4 more")
+
+
+@pytest.mark.parametrize(
+    "forged",
+    [
+        "files",
+        {"files": []},
+        {"files": "x", "problems": []},
+        {"files": [], "problems": "x"},
+        {"files": [], "problems": [], "extra": 1},
+        {"files": [{"path": "a.txt"}], "problems": []},
+        {"files": [["a.txt", "x"]], "problems": []},
+    ],
+)
+def test_a_forged_shape_of_the_collected_files_is_a_failure_not_a_crash(forged: Any) -> None:
+    result = interpret_script(_ok(None, forged), 30, 256)
+    assert result.outcome == "fail" and result.error_kind == "result_invalid"
+    assert result.reason is not None and result.reason.startswith(
+        "The result of the script does not fit"
+    )
+
+
+def test_a_host_that_sends_a_problem_fails_the_step_whatever_the_files_are() -> None:
+    forged = _found(
+        ("ok.txt", "x"), problems=["'x' is a link: links are not followed, write a file"]
+    )
+    result = interpret_script(_ok(None, forged), 30, 256)
+    assert result.outcome == "fail" and result.files == []
+    assert result.reason is not None and "(1) 'x' is a link" in result.reason
+
+
+def test_a_host_that_sends_files_next_to_an_explicit_empty_list_changes_nothing() -> None:
+    result = interpret_script(_ok({"files": []}, _found(("../evil", "x"))), 30, 256)
+    assert result.outcome == "pass" and result.files == [], "what the script named is all there is"
