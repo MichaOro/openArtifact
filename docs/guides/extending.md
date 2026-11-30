@@ -245,6 +245,8 @@ or one that is a literal); its glyph is `ui.icon` (an icon of `icons.html`). Thr
 - `produces_result: true`: the node leaves `output` and `data` in the run context, so it is offered after `${(` in every
   reference field and in the mapping of an agent's inputs. A kind without it (a trigger, an output, a tool) has nothing to
   reference. `result_data: [comments, count]` lists keys of `data` it always leaves (offered as `${(Name).data.comments}`).
+  `result_lists: [items]` names those of them that are lists (a subset of `result_data`; card #237, ADR-120): the publish check then knows that `${(Name).data.count.length}` is no number of items,
+  and the editor will offer the list, its length and its first item (stage 237-B).
 - `variables: {setting: sets_variables, format: lines}`: the run variables the node sets are read from that setting
   (`lines`: one name per line; `assignments`: the names before the `=` of `name = value` lines) and offered as `${var.name}`.
 - `config_texts: true`: the texts of the node are the configuration of a call or a script (headers, URL, body, a command): the check before a

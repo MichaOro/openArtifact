@@ -28,6 +28,8 @@ URL). Every start leaves an execution in the history.
 
 ## Terms
 
+**List.** A JSON array under a name in the `data` of a node's result (`data.paths` of an agent with an answer format, `data.items` of Split List): no type of its own. `${node:ID.data.paths}` is the whole list as JSON, `${node:ID.data.paths.0}` its first item (counted from 0), `${node:ID.data.paths.length}` the number of items. An item is text, a number, true, false, an object or a list. A list has at most `list_max_items` items (default 200); more fails the node with the error kind `limit_reached`. See [execution nodes](execution-nodes.md#lists).
+
 **Mock data.** The result a node of the draft hands over in a dry run instead of running (outcome, output, data, reason). A real run and a published version never hold or use it (ADR-087). See [execution nodes](execution-nodes.md#mock-data).
 
 **Hidden card.** A dry run started without a card belongs to a technical card of its graph that is in no list, count or rule of the board; an action's dry run runs the action by itself, from its Trigger to its Output (ADR-089). See [execution nodes](execution-nodes.md#dry-run-testlauf).
@@ -189,6 +191,8 @@ stays, the draft is not touched). A pipeline follows the published versions of i
 | If | Compares values of the run context | Yes, No or Else |
 | Switch | Compares one value with up to six cases, each with its own operator | Case 1 ... 6 or Else |
 | Edit Fields | Sets variables of the run from text and references, without code | On Pass or On Fail |
+| Split List | Turns a text into a list (one item per line, or a JSON array) | On Pass or On Fail |
+| Join List | Joins a list to one text, every item marked as data | On Pass or On Fail |
 | Agent | Asks a language model for an [agent](agents.md); the tools attached below it can be called by the model | On Pass or On Fail |
 | GitHub | Reads GitHub (repository, issues, pull requests, files, comments) and, if allowed, comments, without a model | On Pass or On Fail |
 | Postgres | Runs one SQL statement on a Postgres database, read-only unless changes are allowed; returns the rows as a list | On Pass or On Fail |
