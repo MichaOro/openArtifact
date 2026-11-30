@@ -1,0 +1,207 @@
+"""The runtimes of an agent and what each one allows (ADR-116, addendum 2): one fixed list in code, never free input.
+
+``internal`` is the agent as it always was: OpenArtifact asks a model of a provider and runs the tool loop itself. ``claude_code`` and
+``opencode`` hand the prompt to an external coding-agent CLI that runs in a job of the runner (``agents/external/``). Which fields apply
+depends on the runtime that finally applies (the agent's own, or the one a node overrides it with); a field that does not apply must be
+unset, it is refused and never silently ignored (:func:`runtime_problems`).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from typing import Any
+
+from openartifact.agents.external import claude_code, opencode
+from openartifact.agents.external.adapter import URL_PATTERN
+from openartifact.credentials.refs import NAME_PATTERN
+
+INTERNAL = "internal"
+CLAUDE_CODE = "claude_code"
+OPENCODE = "opencode"
+RUNTIMES = (INTERNAL, CLAUDE_CODE, OPENCODE)
+EXTERNAL_RUNTIMES = (CLAUDE_CODE, OPENCODE)
+
+#: The fields only an external runtime has; with ``internal`` all of them are unset.
+EXTERNAL_ONLY = (
+    "ext_provider",
+    "ext_secret",
+    "ext_gateway",
+    "repo",
+    "base",
+    "push",
+    "git_secret",
+    "max_turns",
+    "bare",
+    "timeout_seconds",
+)
+#: The fields only the internal runtime has (the tool loop, the request to a model and its limits); with an external runtime all of
+#: them are unset. ``system_prompt``, the user prompt, the inputs and ``model`` apply to both.
+INTERNAL_ONLY = (
+    "provider_id",
+    "temperature",
+    "max_tokens",
+    "request_timeout_seconds",
+    "total_timeout_seconds",
+    "retries",
+    "max_iterations",
+    "token_budget",
+    "tool_result_chars",
+    "on_limit",
+    "answer_format",
+)
+#: The defaults an unset external field has at a run.
+DEFAULT_BASE = "main"
+DEFAULT_MAX_TURNS = 20
+DEFAULT_TIMEOUT_SECONDS = 900
+MAX_TURNS_MIN, MAX_TURNS_MAX = 1, 200
+TIMEOUT_MIN, TIMEOUT_MAX = 1, 3600
+
+#: The name of the CLI in the tools volume, and what people call the runtime.
+CLI_OF = {CLAUDE_CODE: claude_code.CLI, OPENCODE: opencode.CLI}
+LABELS = {INTERNAL: "OpenArtifact", CLAUDE_CODE: "Claude Code", OPENCODE: "OpenCode"}
+
+#: The providers of each external runtime, with the environment variable each reads its key from (the adapters' own tables).
+PROVIDERS: dict[str, dict[str, str]] = {
+    CLAUDE_CODE: {"anthropic": "ANTHROPIC_API_KEY"},
+    OPENCODE: dict(opencode.KEY_VARIABLES),
+}
+#: The provider OpenCode runs free models of, without a key.
+KEYLESS_PROVIDER = "opencode"
+#: The models offered as suggestions per runtime and provider (the field stays free text). Only what the repository itself names
+#: (adapter messages, fixtures of real runs): dynamic lists (``opencode models``, the model list of the API) are a follow-up.
+SUGGESTIONS: dict[str, dict[str, tuple[str, ...]]] = {
+    CLAUDE_CODE: {"anthropic": ("sonnet", "opus", "haiku", "claude-sonnet-4-5")},
+    OPENCODE: {
+        "opencode": (opencode.DEFAULT_MODEL, "opencode/big-pickle"),
+        "anthropic": ("anthropic/claude-sonnet-4-5",),
+        "openrouter": (),
+        "openai": (),
+    },
+}
+_NAME = re.compile(NAME_PATTERN)
+_GIT_URL = claude_code.GIT_URL
+_REFERENCE = "${"
+
+
+def is_external(runtime: str | None) -> bool:
+    return runtime in EXTERNAL_RUNTIMES
+
+
+def runtime_of(values: Mapping[str, Any]) -> str:
+    """The runtime in ``values`` (the agent's configuration, or the agent's merged with a node's overrides); not set is ``internal``."""
+    return str(values.get("runtime") or INTERNAL)
+
+
+def is_keyless(runtime: str, provider: str | None, model: str | None) -> bool:
+    """Whether a run needs no model key: a free model of OpenCode's own provider (the default model is one)."""
+    if runtime != OPENCODE or provider != KEYLESS_PROVIDER:
+        return False
+    return model is None or (model.startswith("opencode/") and model.endswith("-free"))
+
+
+def _unset(key: str, value: Any) -> bool:
+    return value is None or value == [] or value == ""
+
+
+def runtime_problems(values: Mapping[str, Any], *, complete: bool = False) -> list[str]:
+    """What is wrong with the runtime settings in ``values``, in plain words (empty: nothing). ``complete`` also asks for what a
+    run needs (a provider, a repository when it pushes, the name of a secret): the publish check and the run; a draft may be unfinished."""
+    runtime = runtime_of(values)
+    if runtime not in RUNTIMES:
+        return [f"The runtime is one of {', '.join(RUNTIMES)}"]
+    problems: list[str] = []
+    if runtime == INTERNAL:
+        for key in EXTERNAL_ONLY:
+            if not _unset(key, values.get(key)):
+                problems.append(
+                    f"{key} is a setting of the external runtimes: leave it empty with the runtime internal"
+                )
+        return problems
+    label = LABELS[runtime]
+    for key in INTERNAL_ONLY:
+        if not _unset(key, values.get(key)):
+            problems.append(
+                f"{key} is a setting of the internal runtime and does not apply to {label}: leave it empty"
+            )
+    provider = values.get("ext_provider")
+    model = values.get("model")
+    catalog = PROVIDERS[runtime]
+    if provider is not None and provider not in catalog:
+        problems.append(
+            f"The provider {provider} is not available for {label} (one of {', '.join(catalog)})"
+        )
+    if model:
+        pattern = claude_code.MODEL if runtime == CLAUDE_CODE else opencode.MODEL
+        if pattern.fullmatch(str(model)) is None:
+            problems.append(
+                "The model is a name such as claude-sonnet-4-5, without spaces"
+                if runtime == CLAUDE_CODE
+                else "The model is provider/name, such as opencode/big-pickle"
+            )
+        elif (
+            runtime == OPENCODE
+            and provider in catalog
+            and not str(model).startswith(f"{provider}/")
+        ):
+            problems.append(f"The model of the provider {provider} starts with {provider}/")
+    secret = values.get("ext_secret")
+    for key in ("ext_secret", "git_secret"):
+        name = values.get(key)
+        if name and _NAME.fullmatch(str(name)) is None:
+            problems.append(
+                f"{key} is the NAME of a stored secret (capitals, digits, underscores), not the key itself"
+            )
+    gateway = values.get("ext_gateway")
+    if gateway and (URL_PATTERN.fullmatch(str(gateway)) is None or "@" in str(gateway)):
+        problems.append("The address of the model server is a plain address without credentials")
+    repo = values.get("repo")
+    if (
+        repo
+        and _REFERENCE not in str(repo)
+        and (_GIT_URL.fullmatch(str(repo)) is None or str(repo).endswith("/") or "@" in str(repo))
+    ):
+        problems.append("The repository address is a plain https address without credentials")
+    base = values.get("base")
+    if base and _REFERENCE not in str(base) and claude_code.BRANCH.fullmatch(str(base)) is None:
+        problems.append("The base branch is a branch name such as main")
+    if not complete:
+        return problems
+    if provider is None:
+        problems.append("Choose the provider of the model")
+    if runtime == OPENCODE and not model and provider not in (None, KEYLESS_PROVIDER):
+        problems.append(f"The provider {provider} needs a model such as {provider}/name")
+    if values.get("push") is not False and not repo:
+        problems.append(
+            "A run that pushes needs a repository: set the repository or switch pushing off"
+        )
+    if repo and not values.get("git_secret"):
+        problems.append(
+            "A repository run needs git_secret, the name of the secret that holds the git token"
+        )
+    if not secret and not is_keyless(runtime, provider, str(model) if model else None):
+        problems.append("Name the secret that holds the model key")
+    return problems
+
+
+def catalog() -> dict[str, Any]:
+    """The fixed lists the editor and the API show: runtimes, their providers, key variables and model suggestions."""
+    return {
+        "runtimes": [
+            {
+                "key": key,
+                "label": LABELS[key],
+                "cli": CLI_OF.get(key),
+                "providers": [
+                    {
+                        "key": provider,
+                        "key_variable": variable,
+                        "keyless": key == OPENCODE and provider == KEYLESS_PROVIDER,
+                        "models": list(SUGGESTIONS[key].get(provider, ())),
+                    }
+                    for provider, variable in PROVIDERS.get(key, {}).items()
+                ],
+            }
+            for key in RUNTIMES
+        ]
+    }

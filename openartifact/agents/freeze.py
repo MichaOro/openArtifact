@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from openartifact.agents import client
+from openartifact.agents import client, runtimes
 from openartifact.agents.resolve import ProviderInfo, freeze
 from openartifact.agents.schemas import AgentConfig
 from openartifact.agents.tool_config import default_tool_name
@@ -126,6 +126,18 @@ def _tools(agent: Mapping[str, Any], definition: Mapping[str, Any]) -> list[dict
     return found
 
 
+def tools_problem(frozen: Mapping[str, Any]) -> str | None:
+    """Why a frozen agent cannot run with the tool nodes connected to it: a coding-agent CLI has its own tools, so the tool nodes of
+    OpenArtifact cannot be given to it (refused, never ignored). ``None``: nothing is wrong (or the node already has its error)."""
+    runtime = frozen.get("runtime")
+    if runtime not in runtimes.EXTERNAL_RUNTIMES or not frozen.get("tools") or frozen.get("error"):
+        return None
+    return (
+        f"The runtime {runtimes.LABELS[runtime]} cannot use tool nodes: "
+        "remove the nodes connected to the Tools port or use the internal runtime"
+    )
+
+
 async def freeze_agents(session: AsyncSession, snapshot: dict[str, Any]) -> None:
     """Put the resolved agent on every agent node of the snapshot's action definitions."""
     nodes = _agent_nodes(snapshot)
@@ -138,3 +150,5 @@ async def freeze_agents(session: AsyncSession, snapshot: dict[str, Any]) -> None
         agent = agents.get(str(node["config"].get("agent_id") or ""))
         node["agent"] = freeze(agent, node["config"], providers)
         node["agent"]["tools"] = _tools(node, definition)
+        if problem := tools_problem(node["agent"]):
+            node["agent"]["error"] = problem

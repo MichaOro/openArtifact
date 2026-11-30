@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from openartifact.agents import runtimes
 from openartifact.graph import field_schema
 from openartifact.schemas_common import UtcDateTime
 
@@ -57,6 +58,9 @@ OVERRIDABLE = (
     "tool_result_chars",
     "on_limit",
     "answer_format",
+    # the runtime and what only the external runtimes have (ADR-116, addendum 2): a node may change all of them
+    "runtime",
+    *runtimes.EXTERNAL_ONLY,
 )
 
 
@@ -176,6 +180,31 @@ class AgentConfig(_Strict):
     answer_format: list[dict[str, Any]] = Field(
         default_factory=list, max_length=field_schema.MAX_FIELDS
     )
+    #: Where the agent runs (ADR-116, addendum 2): ``internal`` (OpenArtifact asks the model and runs the tools), ``claude_code`` or
+    #: ``opencode`` (a coding-agent CLI in a job of the runner). The fields below are the external runtimes' and unset with ``internal``;
+    #: the internal runtime's own fields (provider, limits, answer format) must be unset with an external one (422, never ignored).
+    runtime: Literal["internal", "claude_code", "opencode"] = "internal"
+    #: The provider of the model, a key of the runtime's catalog (``agents/runtimes.py``); ``model`` is the model (free text).
+    ext_provider: str | None = Field(default=None, max_length=40)
+    #: The NAME of the stored secret that holds the model key (never the key). Empty only for a free model of OpenCode.
+    ext_secret: str | None = Field(default=None, max_length=64)
+    #: The address of a model server (a gateway) instead of the provider's own.
+    ext_gateway: str | None = Field(default=None, max_length=500)
+    #: The repository to clone (a plain https address); may hold references such as ``${card.repo}``. ``base``: its branch (``main``).
+    repo: str | None = Field(default=None, max_length=500)
+    base: str | None = Field(default=None, max_length=200)
+    #: Whether the run pushes its new branch (not set: yes).
+    push: bool | None = None
+    #: The NAME of the stored secret with the git token of the repository.
+    git_secret: str | None = Field(default=None, max_length=64)
+    max_turns: int | None = Field(
+        default=None, ge=runtimes.MAX_TURNS_MIN, le=runtimes.MAX_TURNS_MAX
+    )
+    #: ``--bare``: the repository's own hooks, MCP servers and plugins do not run (not set: yes).
+    bare: bool | None = None
+    timeout_seconds: int | None = Field(
+        default=None, ge=runtimes.TIMEOUT_MIN, le=runtimes.TIMEOUT_MAX
+    )
     #: Whether the inputs are in effect (ADR-045); switched off they are kept but the agent has none.
     #: ``None`` (agents from before the switch): in effect when any input is declared.
     inputs_enabled: bool | None = None
@@ -189,6 +218,10 @@ class AgentConfig(_Strict):
 
     @property
     def limits_on(self) -> bool:
+        if runtimes.is_external(self.runtime):
+            return (
+                True  # an external runtime has no switch: its model and limits are always in effect
+            )
         if self.limits_enabled is not None:
             return self.limits_enabled
         return any(getattr(self, key) != getattr(_DEFAULT_CONFIG, key) for key in LIMIT_KEYS)
@@ -218,10 +251,26 @@ class AgentConfig(_Strict):
         except ValueError as error:
             raise ValueError(str(error)) from None
 
-    @field_validator("provider_id", "model")
+    @field_validator(
+        "provider_id",
+        "model",
+        "ext_provider",
+        "ext_secret",
+        "ext_gateway",
+        "repo",
+        "base",
+        "git_secret",
+    )
     @classmethod
     def _blank_is_none(cls, value: str | None) -> str | None:
         return (value or "").strip() or None
+
+    @model_validator(mode="after")
+    def _runtime_fields(self) -> AgentConfig:
+        """The settings fit the runtime: what does not apply is unset, the provider is one of the runtime's, the model fits the CLI."""
+        if problems := runtimes.runtime_problems(self.model_dump()):
+            raise ValueError("\n".join(problems))
+        return self
 
     @model_validator(mode="after")
     def _unique_inputs(self) -> AgentConfig:
@@ -319,6 +368,8 @@ class AgentRead(BaseModel):
     #: from the draft while nothing is published (``shown_from``).
     user_prompt_start: str = ""
     system_prompt_enabled: bool = False
+    #: ``internal``, ``claude_code`` or ``opencode`` (ADR-116, addendum 2).
+    runtime: str = "internal"
     provider_id: str | None = None
     model: str | None = None
     shown_from: Literal["published", "draft"] = "draft"

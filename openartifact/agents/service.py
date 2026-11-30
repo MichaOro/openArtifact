@@ -23,6 +23,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact.agents import runtimes
 from openartifact.agents.freeze import load_providers
 from openartifact.agents.render import (
     MappingError,
@@ -83,6 +84,8 @@ def publish_problems(config: AgentConfig, providers: Mapping[str, ProviderInfo])
     if config.system_prompt_enabled and not config.system_prompt.strip():
         problems.append("The system prompt is switched on but empty")
     problems += prompt_problems(config.system_prompt, declared, "System prompt")
+    if runtimes.is_external(config.runtime):
+        return problems + runtimes.runtime_problems(config.model_dump(), complete=True)
     if config.provider_id and config.provider_id not in providers:
         problems.append("The chosen provider does not exist")
     elif config.model:
@@ -155,6 +158,7 @@ class AgentService:
             node_count=count,
             user_prompt_start=beginning_of(shown.user_prompt),
             system_prompt_enabled=shown.system_prompt_enabled,
+            runtime=shown.runtime,
             provider_id=shown.provider_id if shown.limits_on else None,
             model=shown.model if shown.limits_on else None,
             shown_from="published" if published else "draft",
@@ -543,6 +547,22 @@ class AgentService:
         if value["system_prompt_enabled"] and system.strip():
             problems += prompt_problems(system, declared, "System prompt", graph_inputs)
             shown_system = fill(system, states, preview=True, view=card_view)
+        final = {**data, **overrides_of(node_config)}
+        if runtimes.is_external(runtimes.runtime_of(final)):
+            # no model request is made here, and no provider of OpenArtifact is used: the CLI's own settings are checked instead
+            found = runtimes.runtime_problems(final, complete=True)
+            provider, model = None, str(final.get("model") or "") or None
+            return PreviewRead(
+                agent_id=agent.id,
+                version=number,
+                system_prompt=shown_system,
+                user_prompt=fill(user, states, preview=True, view=card_view),
+                inputs=states,
+                settings=settings,
+                provider=runtimes.LABELS[runtimes.runtime_of(final)],
+                model=model,
+                problems=list(dict.fromkeys(problems + found)),
+            )
         provider, model, found = pick_provider(data, node_config, providers)
         return PreviewRead(
             agent_id=agent.id,
@@ -644,5 +664,10 @@ async def node_hints(session: AsyncSession, node: GraphNode) -> list[str]:
         declared,
         _artifact_names(published),
     )
-    hints += pick_provider(data, config, await load_providers(session))[2]
+    final = {**data, **overrides_of(config)}
+    if runtimes.is_external(runtimes.runtime_of(final)):
+        hints += runtimes.runtime_problems(final, complete=True)
+    else:
+        hints += runtimes.runtime_problems(final)
+        hints += pick_provider(data, config, await load_providers(session))[2]
     return list(dict.fromkeys(hints))
