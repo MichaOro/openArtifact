@@ -1,0 +1,31 @@
+{% from "components/modal.html" import modal %}
+{% from "components/icons.html" import icon %}
+{# The Workbench of a card (card #241, ADR-123; behaviour in static/js/tasks/workbench-view.js): the files its Workbench nodes kept, a tree on the left and
+   the text of the picked file on the right. Read only: nothing here writes. #}
+{% call modal("workbench-modal", t('workbench.title'), size="wide", reason="a tree of files and the text of the opened file side by side") %}
+<div class="modal__body">
+    <div class="workbench">
+        <section class="workbench__side" aria-label="{{ t('workbench.files') }}">
+            <p class="workbench__summary" data-wb-summary hidden></p>
+            <div class="workbench__tree" data-wb-tree></div>
+            <p class="workbench__empty" data-wb-empty hidden>{{ t('workbench.empty') }}</p>
+        </section>
+        <section class="workbench__main" aria-label="{{ t('workbench.file') }}">
+            <p class="workbench__pick" data-wb-pick hidden>{{ t('workbench.pick') }}</p>
+            <div class="workbench__viewer" data-wb-file hidden>
+                <div class="workbench__file-head">
+                    <h3 class="workbench__file-name" data-wb-name></h3>
+                    <a class="button button--ghost button--sm" data-wb-download href="#" download>{{ icon("arrow-down") }}<span>{{ t('workbench.download') }}</span></a>
+                </div>
+                <p class="workbench__meta" data-wb-meta></p>
+                <p class="workbench__note" role="note">{{ t('workbench.untrusted') }}</p>
+                <pre class="workbench__text" data-wb-text tabindex="0"></pre>
+            </div>
+        </section>
+    </div>
+    <p class="form-error" role="alert" hidden data-wb-error>{{ t('workbench.failed') }}</p>
+</div>
+<footer class="modal__footer">
+    <button type="button" class="button button--ghost" data-modal-close>{{ t('common.close') }}</button>
+</footer>
+{% endcall %}

@@ -74,7 +74,7 @@ async def _require(session: SessionDep, task_id: str) -> None:
     "",
     response_model=WorkbenchRead,
     summary="Get the Workbench of a card",
-    responses=errors(404),
+    responses=errors(404, 422),
 )
 async def get_workbench(task_id: str, session: SessionDep) -> dict[str, Any]:
     """The files the card's Workbench nodes kept, grouped by the execution that wrote them (newest first), with name, size, type, the node
@@ -98,7 +98,7 @@ async def _file(session: SessionDep, task_id: str, file_id: str) -> tuple[Any, s
     "/{file_id}",
     response_model=WorkbenchTextRead,
     summary="Get one file of the Workbench as text",
-    responses=errors(404, 409),
+    responses=errors(404, 409, 422),
 )
 async def get_file(task_id: str, file_id: str, session: SessionDep) -> WorkbenchTextRead:
     """The text of one file, to be shown as plain text. It is untrusted content of a run. Reads only."""
@@ -110,7 +110,7 @@ async def get_file(task_id: str, file_id: str, session: SessionDep) -> Workbench
     "/{file_id}/download",
     summary="Download one file of the Workbench",
     responses={
-        **errors(404, 409),
+        **errors(404, 409, 422),
         200: {"content": {"text/plain": {}}, "description": "The file as UTF-8 text"},
     },
 )
@@ -123,6 +123,5 @@ async def download_file(task_id: str, file_id: str, session: SessionDep) -> Resp
         media_type="text/plain; charset=utf-8",
         headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name, safe='')}",
-            "X-Content-Type-Options": "nosniff",
         },
     )

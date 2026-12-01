@@ -30,6 +30,7 @@ import { ActionMenu } from "../components/action-menu.js";
 import { FieldRail } from "./field-rail.js";
 import { ArchiveView } from "./archive-view.js";
 import { ChildrenOverlay } from "./children-overlay.js";
+import { WorkbenchView } from "./workbench-view.js";
 import { BoardSearch } from "./board-search.js";
 import { listStates } from "./state-api.js";
 import { listLabels } from "./label-api.js";
@@ -323,6 +324,13 @@ const childrenOverlay = new ChildrenOverlay({
       showArchive(false);
     });
   },
+});
+
+// The Workbench of the card in the window (card #241, ADR-123): the storage entry of the rail opens a read-only explorer of the files its Workbench nodes kept.
+const workbenchView = new WorkbenchView({ modal: new Modal(document.getElementById("workbench-modal")) });
+cardNavRoot.querySelector('[data-card-action="workbench"]').addEventListener("click", () => {
+  const task = artifactDialog.editing;
+  if (task) workbenchView.open(task);
 });
 
 /** An archived card in the same window as a card of the board, read only; its rail offers "Remove from archive" (ADR-071). */
@@ -687,6 +695,7 @@ connectEvents({
   onEvent: (type, data) => {
     archive.handleEvent(type);
     childrenOverlay.handleEvent(type);
+    workbenchView.handleEvent(type, data);
     if ((type === "task.updated" || type === "task.moved" || type === "task.created") && data.archived_at) {
       board.remove(data.id); // an archived card is not on the board
       if (artifactDialog.editing?.id === data.id && !artifactDialog.readOnly) artifactDialog.modal.close(); // the read-only window is where an archived card is looked at

@@ -62,6 +62,21 @@
                     <input class="field__control" id="rl-loop-rounds" name="loop_max_rounds" type="number" min="1" max="1000" step="1" required aria-describedby="rl-loop-rounds-help">
                     <p class="field__help" id="rl-loop-rounds-help">{{ t('run_limits.the_most_rounds_a_repeat_may') }}</p>
                 </div>
+                <div class="field">
+                    <label class="field__label" for="rl-wb-files">{{ t('run_limits.workbench_files') }} <span class="field__hint">{{ t('run_limits.1_to_1000') }}</span></label>
+                    <input class="field__control" id="rl-wb-files" name="workbench_max_files" type="number" min="1" max="1000" step="1" required aria-describedby="rl-wb-files-help">
+                    <p class="field__help" id="rl-wb-files-help">{{ t('run_limits.the_most_files_one_execution_keeps') }}</p>
+                </div>
+                <div class="field">
+                    <label class="field__label" for="rl-wb-file">{{ t('run_limits.workbench_file_size') }} <span class="field__hint">{{ t('run_limits.1_to_10240_kib') }}</span></label>
+                    <input class="field__control" id="rl-wb-file" name="workbench_max_file_kib" type="number" min="1" max="10240" step="1" required aria-describedby="rl-wb-file-help">
+                    <p class="field__help" id="rl-wb-file-help">{{ t('run_limits.the_most_text_one_workbench_file_holds') }}</p>
+                </div>
+                <div class="field">
+                    <label class="field__label" for="rl-wb-total">{{ t('run_limits.workbench_total_size') }} <span class="field__hint">{{ t('run_limits.1_to_102400_kib') }}</span></label>
+                    <input class="field__control" id="rl-wb-total" name="workbench_max_total_kib" type="number" min="1" max="102400" step="1" required aria-describedby="rl-wb-total-help">
+                    <p class="field__help" id="rl-wb-total-help">{{ t('run_limits.the_most_text_all_workbench_files_of') }}</p>
+                </div>
                 <p class="st-fact">{{ t('run_limits.runs_at_the_same_time') }} <strong data-concurrent></strong>{{ t('run_limits.this_is_a_setting_of_the') }}<code>OPENARTIFACT_MAX_CONCURRENT_RUNS</code>{{ t('run_limits.and_cannot_be_changed_here') }}</p>
                 <p class="form-error" role="alert" hidden data-limits-error></p>
                 <div class="st-actions">

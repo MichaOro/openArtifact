@@ -128,8 +128,12 @@ def _workbench_would_have(config: dict[str, Any], view: RunView) -> str:
     if operation == "Remove":
         return f"removed the file '{_short(name)}' from the Workbench of this card"
     text = view.render(str(config.get("source") or ""))
-    again = "replaced" if config.get("overwrite") else "kept (under a new name if it is taken)"
-    return f"{again} the file '{_short(name)}' of {len(text.encode('utf-8'))} bytes in the Workbench of this card"
+    verb, rename = (
+        ("replaced", "")
+        if config.get("overwrite")
+        else ("kept", " (under a new name if it is taken)")
+    )
+    return f"{verb} the file '{_short(name)}' of {len(text.encode('utf-8'))} bytes in the Workbench of this card{rename}"
 
 
 def _change_words(row: dict[str, str]) -> str:

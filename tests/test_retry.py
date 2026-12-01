@@ -61,7 +61,7 @@ def test_the_kinds_that_run_something_offer_it_and_the_others_do_not() -> None:
         "sqlite",
         "github",
         "artifact",
-        "workbench",  # card #241: it can fail for a name that keeps being taken, so Retry on fail is offered
+        "workbench",
         "action",
     }
     # a timer waits, If and Switch and Edit Fields only look at the context: trying them again gives the same answer

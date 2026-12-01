@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Awaitable, Callable
-from typing import Any, TypeVar
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,11 +18,10 @@ from openartifact.models import WorkbenchFile
 from tests.helpers import make_task, post, wait_for_run
 from tests.script_support import ScriptedRuntime, chain, script_outcome, use_runtime
 
-T = TypeVar("T")
 LIMITS = WorkbenchLimits()
 
 
-def _call(client: TestClient, work: Callable[[], Awaitable[T]]) -> T:
+def _call[T](client: TestClient, work: Callable[[], Awaitable[T]]) -> T:
     return client.portal.call(work)  # type: ignore[union-attr, no-any-return]
 
 
@@ -109,7 +108,7 @@ def test_the_text_must_be_text_and_within_the_limit_of_one_file() -> None:
 
 
 def test_the_defaults_are_the_owners_and_a_snapshot_without_them_gets_them() -> None:
-    assert LIMITS == WorkbenchLimits(50, 1024 * 1024, 5 * 1024 * 1024)
+    assert WorkbenchLimits(50, 1024 * 1024, 5 * 1024 * 1024) == LIMITS
     older = {"limits": {"max_steps": 20, "time_limit_minutes": 3, "list_max_items": 9}}
     assert RunLimits.of_snapshot(older).workbench() == LIMITS
     frozen = {

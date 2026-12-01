@@ -97,6 +97,7 @@ def test_the_shipped_sidebar_and_rail() -> None:
         [i.key for i in rail["actions"]]
         == [
             "pin",
+            "workbench",  # the files kept with the card (card #241); a saved artifact has them
             "archive",
             "delete",
             "unarchive",
@@ -119,6 +120,7 @@ def test_the_rail_is_one_definition_and_says_which_entries_only_a_saved_artifact
         "div-custom",
         "fields",
         "pin",
+        "workbench",
         "archive",
         "delete",
         "unarchive",

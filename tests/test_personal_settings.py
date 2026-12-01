@@ -16,6 +16,7 @@ URL = "/api/settings/personal"
 STORAGE = {
     "storage_keep_executions": None,
     "storage_step_data_days": None,
+    "storage_workbench_days": None,
     "storage_run_data_mib": None,
     "storage_step_output_kib": None,
     "storage_run_output_kib": None,
