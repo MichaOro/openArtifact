@@ -84,6 +84,7 @@ from openartifact.exceptions import (
 from openartifact.graph.observe_service import ObserveService
 from openartifact.guards.monitor import GuardSettings
 from openartifact.guards.service import GuardService
+from openartifact.handbook import store as handbook_store
 from openartifact.logging_config import configure_logging
 from openartifact.oidc import Oidc
 from openartifact.security import AccessGate, TokenProtected, require_api_token
@@ -184,6 +185,9 @@ def _create_app(settings: Settings) -> FastAPI:
                 "The views for guard actions could not be made: the database is not migrated yet"
             )
 
+        # search_docs and read_doc read the handbook from the database (empty until the user updates it, ADR-124)
+        handbook_store.bind(settings.data_dir / settings.database_filename)
+
         async def sweeper() -> None:
             while True:
                 await asyncio.sleep(settings.card_sweep_interval_seconds)
@@ -205,6 +209,7 @@ def _create_app(settings: Settings) -> FastAPI:
             sweeping.cancel()
 
         # ── Shutdown ─────────────────────────────────────────
+        handbook_store.bind(None)
         await app.state.engine.shutdown()
         app.state.event_bus.close()
 

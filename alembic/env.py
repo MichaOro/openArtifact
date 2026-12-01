@@ -22,6 +22,13 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 
+def include_object(
+    obj: Any, name: str | None, type_: str, reflected: bool, compare_to: Any
+) -> bool:
+    """The FTS5 index of the handbook (``handbook_fts`` and the tables SQLite makes for it) is not a model: ``alembic check`` leaves it out."""
+    return not (type_ == "table" and (name or "").startswith("handbook_fts"))
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
 
@@ -32,6 +39,7 @@ def run_migrations_offline() -> None:
     context.configure(
         url=url,
         target_metadata=target_metadata,
+        include_object=include_object,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
@@ -46,7 +54,9 @@ def do_run_migrations(connection: Any) -> None:
     Foreign keys are deliberately NOT enforced here (no ``PRAGMA foreign_keys``): migrations that
     rebuild or rename tables (0007, 0019, 0020) rely on SQLite not cascading while they do.
     """
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection, target_metadata=target_metadata, include_object=include_object
+    )
 
     with context.begin_transaction():
         context.run_migrations()
