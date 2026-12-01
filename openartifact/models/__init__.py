@@ -28,6 +28,7 @@ from openartifact.models.board import (
     TaskLabel,
     TaskNumberSeq,
 )
+from openartifact.models.changes import DefinitionChange
 from openartifact.models.credentials import (
     Credential,
     CredentialEvent,
@@ -71,6 +72,7 @@ __all__ = [
     "CreatedBy",
     "Credential",
     "CredentialEvent",
+    "DefinitionChange",
     "Execution",
     "ExternalCredential",
     "Graph",
