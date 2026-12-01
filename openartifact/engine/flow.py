@@ -139,14 +139,20 @@ class _Visit:
     via: EnteredVia | None
     nodes: list[str] = field(default_factory=list)
     edges: list[Raw] = field(default_factory=list)
+    #: How many times each edge (by its id) was gone along: a loop leads back along the same edge once for every item (card #238).
+    counts: dict[str, int] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
     outcome: Outcome = None
     left_port: Literal["pass", "error"] | None = None
     steps: list[ExecutionStepRead] = field(default_factory=list)
 
     def add_edge(self, edge: Raw | None) -> None:
-        if edge is not None and all(e["id"] != edge["id"] for e in self.edges):
+        """The edge was gone along: it is listed once, however often, and counted every time."""
+        if edge is None:
+            return
+        if all(e["id"] != edge["id"] for e in self.edges):
             self.edges.append(edge)
+        self.counts[edge["id"]] = self.counts.get(edge["id"], 0) + 1
 
 
 def _groups(steps: list[ExecutionStepRead]) -> list[list[ExecutionStepRead]]:
@@ -475,7 +481,10 @@ def _finish(replayed: list[_Visit], execution: ExecutionRead) -> list[FlowVisit]
                 level=v.level,
                 entered_via=v.via,
                 nodes=v.nodes,
-                edges=[TraversedEdge.model_validate(e) for e in v.edges],
+                edges=[
+                    TraversedEdge.model_validate({**e, "count": v.counts.get(e["id"], 1)})
+                    for e in v.edges
+                ],
                 skipped_nodes=v.skipped,
                 outcome=v.outcome,
                 left_port=v.left_port,

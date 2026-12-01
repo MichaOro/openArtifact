@@ -50,6 +50,7 @@ from openartifact.engine.error_kinds import kind_for_application_status
 from openartifact.engine.executors import EXECUTORS, Limits
 from openartifact.engine.history import Changes, ExecutionHistory, utcnow
 from openartifact.engine.limits import RunLimits, load_limits
+from openartifact.engine.loops import LOOP_KINDS, Arrival
 from openartifact.engine.results import NodeResult, failed
 from openartifact.engine.retry import retry_of, tried
 from openartifact.engine.schemas import ExecutionRead, NodeResultRead, RunRead, RunStageRead
@@ -125,6 +126,17 @@ def _cut(result: NodeResult, limit: int | None = None) -> NodeResult:
         data={**(result.data or {}), "output_truncated": True},
         reason=f"{result.reason}; {note[6:]}" if result.reason else note,
     )
+
+
+#: The failure of a node that asks a question inside a loop: the answer would start a new run, which has no loop (card #238).
+IN_A_LOOP = "A question cannot be asked inside a loop"
+
+
+def _item_index(context: RunContext) -> int | None:
+    """The item (from 1) of the innermost For Each the walk is in, for the step that is recorded; ``None`` outside one."""
+    frame = context.frame("each")
+    index = frame.get("index") if frame else None
+    return index if isinstance(index, int) else None
 
 
 def _failed_message(node: Mapping[str, Any], reason: str) -> str:
@@ -1744,7 +1756,27 @@ class RunEngine:
         """Walk an action definition from its trigger to its output: (passed, the reason of the last node).
 
         With ``view`` it is a guard's own action (ADR-060): it reads and writes that view's context, its steps are not
-        recorded and count against a limit of their own, not the run's."""
+        recorded and count against a limit of their own, not the run's.
+
+        A loop of the definition (For Each, card #238) lives only as long as the definition runs: its frame and what it kept are in the context,
+        and they are emptied where the walk ends, whatever way it ends. A definition starts with no loop (a context that was stored in the middle
+        of one, by a run that was interrupted, brings no frame in). A guard's own action keeps the frames it was given: it may read the item the
+        run was at when the guard fired, and what it does to its copy of the context is not kept."""
+        if view is None:
+            walk.context.end_loops()
+        try:
+            return await self._walk_definition(definition_id, definition, walk, view)
+        finally:
+            (view.context if view is not None else walk.context).end_loops()
+
+    async def _walk_definition(
+        self,
+        definition_id: str,
+        definition: dict[str, Any],
+        walk: _Walk,
+        view: RunView | None,
+    ) -> tuple[bool, str]:
+        """The walk of :meth:`_run_definition`."""
         record = view is None
         run_view = replace(
             view
@@ -1836,6 +1868,23 @@ class RunEngine:
                     return False, reason  # a dead end: the action did not come to its output
                 current = nodes[edge["target_id"]]
             started = datetime.now(UTC)
+            node_view = run_view
+            if current["kind"] in LOOP_KINDS and edge is not None:
+                # a loop node has to know how the walk came to it: at its start, or back from the end of its branch (card #238)
+                node_view = replace(
+                    run_view,
+                    arrival=Arrival(
+                        target_port=str(edge["target_port"]),
+                        source_port=port,
+                        reason=reason,
+                        connected=frozenset(
+                            str(e["source_port"])
+                            for e in definition["edges"]
+                            if e["source_id"] == current["id"]
+                        ),
+                        error_kind=walk.last_error_kind,
+                    ),
+                )
             if current["kind"] == NodeKind.OUTPUT and edge is not None:
                 passed = edge["target_port"] == Ports.PASS
                 if record and passed:
@@ -1883,7 +1932,7 @@ class RunEngine:
                     dry_run.skipped
                 )  # what writes is not run; the step says what it would have done (ADR-086)
             result, earlier = await tried(
-                partial(runner, current, self._limits, run_view),
+                partial(runner, current, self._limits, node_view),
                 lambda r: (r.reason or "The node failed") if r.outcome == "fail" else None,
                 retry_of(current)
                 if executor.by_outcome and not mock_used
@@ -1901,13 +1950,21 @@ class RunEngine:
                 and result.data
                 and "approval_text" in result.data
             ):  # *Ask yes or no* (ADR-105): the engine writes the question with what the answer needs and ends the run after this step
-                result = await self._ask_yes_or_no(walk, definition_id, current, result)
+                result = (
+                    failed(IN_A_LOOP, kind="invalid_input")
+                    if run_view.context.loop  # the answer starts a new run, in which the loop is not there (card #238)
+                    else await self._ask_yes_or_no(walk, definition_id, current, result)
+                )
             asked = (
                 self._agent_questions.pop(walk.execution_id, None)
                 if record and current["kind"] == NodeKind.AGENT and walk.execution_id
                 else None
             )
-            if asked is not None and result.outcome == "pass":
+            if asked is not None and result.outcome == "pass" and run_view.context.loop:
+                result = failed(
+                    IN_A_LOOP, kind="invalid_input"
+                )  # as above: it cannot be asked in a loop
+            elif asked is not None and result.outcome == "pass":
                 # the agent asked its one yes/no question (ADR-111): written now, the run ends after this step, the answer runs the agent again
                 result = await self._agent_asked(walk, definition_id, current, result, asked)
             if (
@@ -2154,6 +2211,7 @@ class RunEngine:
                     error_kind=(result.error_kind if result else walk.last_error_kind)
                     if outcome == "fail"
                     else "",
+                    item_index=_item_index(walk.context),
                     started_at=started,
                     finished_at=datetime.now(UTC),
                 )

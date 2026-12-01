@@ -58,6 +58,8 @@ class NodeResultRead(BaseModel):
     attempts: int = 1
     #: Why a failed step failed (ADR-112): a keyword of ``engine/error_kinds.py``; empty for a step that passed.
     error_kind: str = ""
+    #: The item of a For Each the step ran for, counted from 1 (card #238); ``None`` for a step outside a For Each.
+    item_index: int | None = None
     started_at: UtcDateTime
     finished_at: UtcDateTime
 
@@ -94,6 +96,7 @@ class NodeResultRead(BaseModel):
             detail=detail,
             attempts=row.attempts,
             error_kind=row.error_kind,
+            item_index=row.item_index,
             started_at=row.started_at,
             finished_at=row.finished_at,
         )
