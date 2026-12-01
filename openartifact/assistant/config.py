@@ -13,7 +13,12 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from openartifact.agents.board_tool_names import BOARD_TOOLS, RUN_ONLY_TOOLS, WRITE_TOOLS
+from openartifact.agents.board_tool_names import (
+    ASSISTANT_EXCLUDED_TOOLS,
+    BOARD_TOOLS,
+    RUN_ONLY_TOOLS,
+    WRITE_TOOLS,
+)
 from openartifact.agents.freeze import load_providers
 from openartifact.agents.resolve import pick_provider
 from openartifact.agents.schemas import (
@@ -49,12 +54,17 @@ class AssistantError(ValueError):
 
 
 def allowed_tools() -> tuple[str, ...]:
-    """The names an assistant may be given: the board tools, without those only an agent inside a run has (ADR-111), and the tools
+    """The names an assistant may be given: the board tools, without those only an agent inside a run has (ADR-111) and those that start or stop
+    work (card #261), and the tools
     of the assistant itself that ``assistant/registry.py`` lists (card #259).
 
     This is the allow-list: a name that is not here is refused by the setting, and a tool the assistant lacks is not there for the
     model, whatever the prompt says. A later card adds its tools to the registry, not here."""
-    board = tuple(name for name in BOARD_TOOLS if name not in RUN_ONLY_TOOLS)
+    board = tuple(
+        name
+        for name in BOARD_TOOLS
+        if name not in RUN_ONLY_TOOLS and name not in ASSISTANT_EXCLUDED_TOOLS
+    )
     return board + registry.read_names() + registry.write_names()
 
 
