@@ -35,6 +35,7 @@ import { flushDirty } from "./persist-policy.js";
 import { rememberPipeline, setupBack, setupBackToAgent, setupBackToGuard } from "./navigation.js";
 import { EditorGuards } from "./guards.js";
 import { nodeWindowStructure } from "./node-layout.js";
+import { loopNamesAt } from "./loop-model.js";
 import { addableIn, loadNodeTypes, placeholderOf, typeOf } from "./node-types.js";
 import { forgetOpened } from "./settings-layout.js";
 import { followContracts, followGraphChanges, needsReload, noticeText } from "./error-output-sync.js";
@@ -860,7 +861,7 @@ export class GraphEditor {
   #blockActions() {
     return {
       saveSetting: (node, setting, value) => this.#saveSetting(node, setting, value),
-      suggestions: (node) => ({ nodes: () => [...this.nodes.values()], exceptId: node.id, contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n), node, inputsOf: (n) => this.contracts?.get(n.definition_id)?.inputs ?? [] }),
+      suggestions: (node) => ({ nodes: () => [...this.nodes.values()], exceptId: node.id, loopNames: () => (this.model.isAction ? loopNamesAt(this.nodes.values(), this.edges.values(), node.id) : []), contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n), node, inputsOf: (n) => this.contracts?.get(n.definition_id)?.inputs ?? [] }),
       link: (node, targetId) => this.#link(node, targetId),
       askNew: (node) => this.#askNew(node),
       linkUrl: (node) => this.#linkUrl(node, node.definition_slug),

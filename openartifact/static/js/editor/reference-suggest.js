@@ -60,7 +60,7 @@ function hintLine(text) {
 /**
  * Add suggestions to a text input or textarea.
  * @param {HTMLInputElement|HTMLTextAreaElement} input
- * @param {{nodes: () => object[], exceptId?: string, promptHint?: () => string|null, agentInputs?: () => {name: string, description?: string}[], contracts?: (node: object) => {outputs: string[], lists?: string[]}|null, answers?: (node: object) => (string|{name: string, type?: string})[]}} source the nodes of the graph being edited
+ * @param {{nodes: () => object[], exceptId?: string, loopNames?: () => string[], promptHint?: () => string|null, agentInputs?: () => {name: string, description?: string}[], contracts?: (node: object) => {outputs: string[], lists?: string[]}|null, answers?: (node: object) => (string|{name: string, type?: string})[]}} source the nodes of the graph being edited
  *   (`agentInputs`: what `${input.NAME}` is in a prompt, the inputs of the agent; `contracts`: the declared outputs of what an action or pipeline node runs, ADR-083; `answers`: the fields of the answer format of an agent node, ADR-085)
  * @param {{allowSecrets: boolean, scope?: string}} options whether ${secret:NAME} is offered (not in conditions); `scope: "prompt"`: only the artifact and the inputs
  */
@@ -133,7 +133,7 @@ export function suggestReferences(input, source, { allowSecrets, scope = "all" }
     reference = input.selectionStart === input.selectionEnd ? openReference(input.value, input.selectionStart) : null;
     if (!reference) return close();
     if (!el) redrawWhenFieldsChange(); // a field added meanwhile is offered without reloading the editor
-    matches = suggestionsFor(candidatesFor(source.nodes(), { exceptId: source.exceptId, secrets: secretNames, allowSecrets, cardFields, kinds: typeOf, contracts: source.contracts, answers: source.answers, scope, agentInputs: source.agentInputs?.() ?? [] }), reference.query);
+    matches = suggestionsFor(candidatesFor(source.nodes(), { exceptId: source.exceptId, secrets: secretNames, allowSecrets, cardFields, kinds: typeOf, contracts: source.contracts, answers: source.answers, scope, agentInputs: source.agentInputs?.() ?? [], loopNames: source.loopNames?.() ?? [] }), reference.query);
     // a prompt takes no node result, variable or secret (agents/render.py): what is typed for one offers nothing, and the way in is told instead
     const hint = scope === "prompt" ? (source.promptHint?.() ?? null) : null;
     const foreign = hint && /^(\(|node:|var\.|secret:)/.test(reference.query);
