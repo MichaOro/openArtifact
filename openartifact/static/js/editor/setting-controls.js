@@ -63,8 +63,8 @@ class SettingControl {
    *   of a text that takes references (null: none)
    * @param {{unsaved?: boolean, end?: HTMLElement|null}} [options] `unsaved`: nothing is stored yet (an override being made, an
    *   optional setting just added): `value` is only what the field starts with, and committing it saves it even when it is
-   *   the same (Enter on a field is a decision). `end`: what closes the row of the control (the bin of a removable setting),
-   *   in a column of its own so it never lies over the control
+   *   the same (Enter on a field is a decision). `end`: what closes the field (the bin of a removable setting): in the label's row,
+   *   or after the control of a field whose label is on the control's line, so it never lies over the control
    */
   constructor(setting, value, save, suggest = null, { unsaved = false, end = null } = {}) {
     this.setting = setting;
@@ -508,7 +508,9 @@ class LinesControl extends SettingControl {
   build() {
     const box = super.build();
     this.count = element("span", "field__meta");
-    box.querySelector(".field__head").append(this.count); // the count sits on the label's line, to the right
+    const head = box.querySelector(".field__head");
+    if (this.end && head.contains(this.end)) this.end.before(this.count); // the count sits on the label's line, to the right, before the bin
+    else head.append(this.count);
     this.updateCount();
     this.copy = attachCopy(this.input, () => this.input.value, { always: true }); // the whole text in one click: a prompt, a body, code
     return box;

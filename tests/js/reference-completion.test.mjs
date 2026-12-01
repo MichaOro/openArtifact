@@ -77,10 +77,10 @@ test("the declared inputs of the graph are offered as input.NAME and a placement
   assert.ok(!all.some((c) => c.head === "node:Nothing."), "an action without a contract leaves no result to read");
 });
 
-test("two nodes with one name are both offered, told apart by (1) and (2), never by an id (ADR-082 add. 1)", () => {
+test("two nodes with one name are both offered, told apart by #1 and #2 like actions, never by an id (ADR-082 add. 1)", () => {
   const twice = [{ id: "1", kind: "code", name: "Same" }, { id: "2", kind: "http", name: "Same" }];
   const outputs = candidatesFor(twice, { kinds }).filter((c) => c.insert.endsWith(".output"));
-  assert.deepEqual(outputs.map((c) => c.insert), ["node:Same (1).output", "node:Same (2).output"]);
+  assert.deepEqual(outputs.map((c) => c.insert), ["node:Same #1.output", "node:Same #2.output"]);
 });
 
 test("filtering is case-insensitive, prefix matches first, and bounded", () => {

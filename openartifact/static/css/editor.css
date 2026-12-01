@@ -457,8 +457,10 @@
 .ge-advanced[open] > summary { margin-bottom: var(--space-3); }
 .ge-advanced > .ge-setting + .ge-setting,
 .ge-advanced > .ge-optional + .ge-optional { margin-top: var(--space-3); }
-/* the row of a control that can be taken away: the control gives way (min-width 0), the bin has a column of its own at the end, so
-   the two never overlap (ADR-074); a label above the control stays above it, a label on the line (a switch) stays on it */
+/* the bin of a control that can be taken away sits in the label's row at the right (after the count); only a control whose label is on its own
+   line (a switch) has the bin in a column of its own at the end of that line: the control gives way (min-width 0), the two never overlap (ADR-074) */
+.field__head > .ge-optional__remove { margin-left: auto; }
+.field__head > .field__meta ~ .ge-optional__remove { margin-left: 0; }
 .field__line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .field__line > :first-child { flex: 1 1 auto; min-width: 0; }
 .field__line > .field__control { width: auto; }
