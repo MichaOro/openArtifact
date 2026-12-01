@@ -137,16 +137,47 @@ def defaults() -> dict[str, Any]:
     return AssistantConfig().model_dump()
 
 
-async def load(session: AsyncSession) -> AssistantConfig:
-    """The setting in effect. A row that is no longer valid (edited by hand, a tool that no longer exists) gives the defaults:
-    the assistant is never started from a half-read definition."""
-    row = await session.get(AppSetting, KEY)
+def _stored(row: AppSetting | None) -> dict[str, Any] | None:
+    """The stored row as a dictionary; ``None`` when there is none or it is not a JSON object."""
     if row is None:
+        return None
+    try:
+        data = json.loads(row.value)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _without_unknown_tools(data: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """The stored dictionary without the tool names that are no longer on the allow-list (a card removed the tool, or a hand edit),
+    and those names. Only names are dropped: the list can only get shorter, so the tool set never grows by this (card 286)."""
+    tools = data.get("enabled_tools")
+    if not isinstance(tools, list):
+        return data, []
+    known = set(allowed_tools())
+    gone = [n for n in tools if isinstance(n, str) and n not in known]
+    if not gone:
+        return data, []
+    return {**data, "enabled_tools": [n for n in tools if n not in gone]}, gone
+
+
+async def load(session: AsyncSession) -> AssistantConfig:
+    """The setting in effect. A row that is no longer valid (edited by hand) gives the defaults: the assistant is never started
+    from a half-read definition. A tool name that is no longer a tool of the assistant is the one exception: it is left out and the
+    rest is kept (:func:`unknown_tools` reports it)."""
+    data = _stored(await session.get(AppSetting, KEY))
+    if data is None:
         return AssistantConfig()
     try:
-        return AssistantConfig.model_validate(json.loads(row.value))
+        return AssistantConfig.model_validate(_without_unknown_tools(data)[0])
     except (ValueError, ValidationError):
         return AssistantConfig()
+
+
+async def unknown_tools(session: AsyncSession) -> list[str]:
+    """The names in the stored ``enabled_tools`` that are no longer tools of the assistant: ignored at runtime, shown as a problem."""
+    data = _stored(await session.get(AppSetting, KEY))
+    return _without_unknown_tools(data)[1] if data is not None else []
 
 
 def first_error(error: ValidationError) -> str:

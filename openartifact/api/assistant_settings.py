@@ -30,7 +30,8 @@ from openartifact.security import require_operator
 
 DESCRIPTION = (
     "The one assistant of the instance (ADR-125). ``provider_id`` and ``model`` (empty: the default provider and its default model; "
-    "the model must be enabled for the provider, else ``422``), ``enabled_tools`` (names from ``available_tools``), ``allow_writes`` "
+    "the model must be enabled for the provider, else ``422``), ``enabled_tools`` (names from ``available_tools``; it can only narrow what the assistant may use, never add a tool beyond that list, "
+    "and a tool that is not named here does not exist for the model; default none), ``allow_writes`` "
     "(default off: the tools that change something are held back), and the limits of a session: ``max_iterations`` (1 to 500, default "
     "100), ``token_budget`` (1000 to 10000000, default ``null`` = none), ``total_timeout_seconds`` (1 to 1800, default 900) and "
     "``max_parallel_sessions`` (1 to 1, default 1). The assistant always uses the internal runtime, and its system prompt is fixed in "
@@ -49,7 +50,7 @@ OPTIONS_DESCRIPTION = (
     "one model can be chosen; a model can be chosen when it is ``enabled`` and ``available``; ``default`` marks the default provider and "
     "the default model of a provider), ``tools`` (the names the setting accepts, ``kind`` ``read`` or ``write``, one line from the "
     "tool's description), ``limits`` (default and bounds of each limit) and ``current`` (what the saved setting resolves to now, with "
-    "the reason when it cannot be used). Never a key: a provider shows at most the name of its secret."
+    "the reason when it cannot be used; a stored tool name that is no longer a tool is ignored and named there). Never a key: a provider shows at most the name of its secret."
 )
 
 
@@ -177,7 +178,15 @@ def build_assistant_router(prefix: str, tags: Sequence[str]) -> APIRouter:
                 for name, (low, high, _) in BOUNDS.items()
             },
             current=CurrentChoice(
-                provider_id=provider.id if provider else None, model=model, problems=problems
+                provider_id=provider.id if provider else None,
+                model=model,
+                problems=[
+                    *problems,
+                    *(
+                        f"Tools: '{name}' is no longer a tool of the assistant and is ignored"
+                        for name in await setting.unknown_tools(session)
+                    ),
+                ],
             ),
         )
 

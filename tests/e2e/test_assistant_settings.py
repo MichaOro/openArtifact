@@ -69,7 +69,11 @@ def test_the_assistant_is_set_saved_refused_at_the_field_and_is_there_after_a_re
     expect(_field(page, "provider_id").locator("select")).to_be_visible()
     # no field for the system prompt, the runtime or the parallel sessions
     expect(panel.locator("textarea")).to_have_count(0)
-    expect(panel).not_to_contain_text(re.compile("system prompt|runtime", re.IGNORECASE))
+    # (the tool descriptions come from the server and may use the word; the form's own text may not)
+    others = panel.locator(".fv-section").filter(has_not=page.locator(".tp"))
+    expect(others).to_have_count(2)
+    texts = others.all_inner_texts()
+    assert not re.search("system prompt|runtime", " ".join(texts), re.IGNORECASE)
     expect(_field(page, "max_parallel_sessions")).to_have_count(0)
     expect(panel.locator("[data-assistant-save]")).to_be_disabled()
 
@@ -81,10 +85,8 @@ def test_the_assistant_is_set_saved_refused_at_the_field_and_is_there_after_a_re
     _field(page, "provider_id").locator("select").select_option(label="Local")
     model.select_option("large")
     expect(panel.locator("[data-assistant-status]")).to_have_text("Not saved")
-    # the tools are in two groups, Read and Write; the write group says what it needs
-    expect(panel.locator(".rb-choices__group")).to_have_text(
-        ["Read", "Write (only with Allow writes)"]
-    )
+    # the tools are in two groups, each with its quick-choice box (card 286)
+    expect(panel.locator(".tp__all")).to_have_text(["All read tools", "All write tools"])
     panel.locator(f'[data-choice="{read}"]').check()
     panel.locator(f'[data-choice="{write}"]').check()
     _field(page, "allow_writes").locator('[role="switch"]').click()
@@ -132,3 +134,93 @@ def test_the_assistant_is_set_saved_refused_at_the_field_and_is_there_after_a_re
         ["Default model (Small model)", "Small model"]
     )
     _reset(api)
+
+
+def _group(page: Page, kind: str) -> Any:
+    return page.locator(f'#st-panel-assistant [data-tool-group="{kind}"]')
+
+
+def _tool(page: Page, name: str) -> Any:
+    return page.locator(f'#st-panel-assistant [data-field="enabled_tools"] [data-choice="{name}"]')
+
+
+def test_the_group_switches_are_a_quick_choice_derived_from_the_single_tools(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: Any
+) -> None:
+    _provider(api, llm)
+    _reset(api)  # a fresh install: no tool is on
+    tools = api.get(f"{URL}/options").json()["tools"]
+    reads = [t["name"] for t in tools if t["kind"] == "read"]
+    writes = [t["name"] for t in tools if t["kind"] == "write"]
+
+    page = signed_in
+    page.goto(f"{agents_url}/settings/personal#assistant")
+    panel = page.locator("#st-panel-assistant")
+    save = panel.locator("[data-assistant-save]")
+    expect(_group(page, "read")).not_to_be_checked()
+    expect(_group(page, "write")).not_to_be_checked()
+    expect(
+        panel.locator(".tp__hint")
+    ).to_be_visible()  # nothing is on: the assistant can only answer
+    expect(panel.locator(".tp__desc").first).not_to_be_empty()
+
+    # the read group on, one tool off: the group box is off at once; on again: the box is on by itself
+    _group(page, "read").check()
+    expect(_tool(page, reads[0])).to_be_checked()
+    expect(_group(page, "read")).to_be_checked()
+    expect(panel.locator(".tp__hint")).to_be_hidden()
+    _tool(page, reads[0]).uncheck()
+    expect(_group(page, "read")).not_to_be_checked()
+    _tool(page, reads[0]).check()
+    expect(_group(page, "read")).to_be_checked()
+    # the groups do not touch each other
+    expect(_group(page, "write")).not_to_be_checked()
+    expect(_tool(page, writes[0])).not_to_be_checked()
+
+    # the write group on, one tool off, the group on again (all on): saved, and still there after a reload
+    _group(page, "write").check()
+    _tool(page, writes[0]).uncheck()
+    expect(_group(page, "write")).not_to_be_checked()
+    _group(page, "write").check()  # a click while it is off switches ALL of the group on
+    expect(_tool(page, writes[0])).to_be_checked()
+    expect(_group(page, "write")).to_be_checked()
+    save.click()
+    expect(panel.locator("[data-assistant-status]")).to_contain_text("Saved")
+    assert set(api.get(URL).json()["enabled_tools"]) == set(reads + writes)
+    page.reload()
+    expect(_group(page, "read")).to_be_checked()
+    expect(_group(page, "write")).to_be_checked()
+
+    # a bulk choice, then a single exception: the group box is off, the rest stays on
+    _tool(page, reads[1]).uncheck()
+    expect(_group(page, "read")).not_to_be_checked()
+    save.click()
+    expect(panel.locator("[data-assistant-status]")).to_contain_text("Saved")
+    assert set(api.get(URL).json()["enabled_tools"]) == set(reads + writes) - {reads[1]}
+    page.reload()
+    expect(_tool(page, reads[1])).not_to_be_checked()
+    expect(_tool(page, reads[0])).to_be_checked()
+    expect(_group(page, "read")).not_to_be_checked()
+    expect(_group(page, "write")).to_be_checked()
+
+    # the group off switches all of the group off, the other group stays
+    _group(page, "write").uncheck()
+    expect(_tool(page, writes[0])).not_to_be_checked()
+    expect(_tool(page, reads[0])).to_be_checked()
+    _reset(api)
+
+
+def test_the_tool_list_has_no_overflow_in_german(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: Any
+) -> None:
+    _provider(api, llm)
+    _reset(api)
+    signed_in.context.add_cookies([{"name": "oa_lang", "value": "de", "url": agents_url}])
+    signed_in.goto(f"{agents_url}/settings/personal#assistant")
+    panel = signed_in.locator("#st-panel-assistant")
+    expect(panel.locator(".tp__all")).to_have_text(
+        ["Alle Lese-Werkzeuge", "Alle Schreib-Werkzeuge"]
+    )
+    expect(panel.locator(".tp__hint")).to_contain_text("Kein Werkzeug ist an")
+    assert panel.locator(".tp").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    assert panel.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
