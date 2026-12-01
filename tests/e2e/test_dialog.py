@@ -264,7 +264,13 @@ def test_a_short_artifact_keeps_the_base_width(board: Board) -> None:
     dialog.settle()
     width, height = _size(dialog)
     assert abs(width - BASE_WIDTH) <= 1
-    assert height < 700  # as tall as its content, not as tall as the window
+    # as tall as its content, not as tall as the window. The rail is part of the content (the dialog is at least as high as its rail, and a short
+    # text is lower than the rail: tests/e2e/test_card_dialog_height.py), so the layout is as high as the rail and no higher.
+    rail, layout = dialog.root.evaluate(
+        "(root) => [root.querySelector('[data-card-nav]').scrollHeight, root.querySelector('.modal__layout').getBoundingClientRect().height]"
+    )
+    assert abs(layout - rail) <= 1
+    assert height < 1400 * 0.9
 
 
 def test_a_medium_artifact_leaves_no_empty_space_below_the_text(board: Board) -> None:
