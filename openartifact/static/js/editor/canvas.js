@@ -674,10 +674,12 @@ export class Canvas {
     const tick = 5 / this.view.zoom;
     for (const { from, to, at } of hit.gaps) {
       const [a, b] = from < to ? [from, to] : [to, from];
-      const d = axis === "x"
-        ? `M ${a} ${at} L ${b} ${at} M ${a} ${at - tick} L ${a} ${at + tick} M ${b} ${at - tick} L ${b} ${at + tick}`
-        : `M ${at} ${a} L ${at} ${b} M ${at - tick} ${a} L ${at + tick} ${a} M ${at - tick} ${b} L ${at + tick} ${b}`;
-      this.edgeLayer.append(svg("path", { class: "ge-gap", d }));
+      const line = axis === "x" ? `M ${a} ${at} L ${b} ${at}` : `M ${at} ${a} L ${at} ${b}`;
+      const ticks = axis === "x"
+        ? `M ${a} ${at - tick} L ${a} ${at + tick} M ${b} ${at - tick} L ${b} ${at + tick}`
+        : `M ${at - tick} ${a} L ${at + tick} ${a} M ${at - tick} ${b} L ${at + tick} ${b}`;
+      // the segment is dashed like the other guides; the ticks at its ends are short and solid so they stay crisp
+      this.edgeLayer.append(svg("path", { class: "ge-gap", d: line }), svg("path", { class: "ge-gap-tick", d: ticks }));
     }
   }
 
@@ -718,7 +720,7 @@ export class Canvas {
 
   /** Show (or, given null, remove) the guide line of an alignment. */
   #guide(pair) {
-    this.edgeLayer.querySelectorAll(".ge-guide, .ge-align, .ge-gap").forEach((line) => line.remove());
+    this.edgeLayer.querySelectorAll(".ge-guide, .ge-align, .ge-gap, .ge-gap-tick").forEach((line) => line.remove());
     if (!pair) return;
     const [left, right] = [Math.min(pair.from, pair.to) - 24, Math.max(pair.from, pair.to) + 24];
     this.edgeLayer.append(svg("line", { class: "ge-guide", x1: left, x2: right, y1: pair.other, y2: pair.other }));

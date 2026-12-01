@@ -301,9 +301,10 @@
 .ge-resize--se:focus-visible .icon,
 .is-resizing .ge-resize--se .icon { color: var(--color-accent); }
 /* the thin dashed line that shows a node settling level with a connected port (.ge-guide) or on an edge or the centre of another node (.ge-align);
-   .ge-gap marks the equal gaps a node settles on (a segment with a tick at each end), thin and in the same colour, but solid so the ticks stay crisp */
-.ge-guide, .ge-align, .ge-gap { stroke: var(--color-accent); stroke-width: 1; stroke-dasharray: 4 4; pointer-events: none; }
-.ge-gap { fill: none; stroke-dasharray: none; stroke-width: 1.5; }
+   .ge-gap marks the equal gaps a node settles on: a dashed segment like the other guides, and .ge-gap-tick the short solid tick at each end */
+.ge-guide, .ge-align, .ge-gap, .ge-gap-tick { stroke: var(--color-accent); stroke-width: 1; stroke-dasharray: 4 4; pointer-events: none; }
+.ge-gap, .ge-gap-tick { fill: none; }
+.ge-gap-tick { stroke-dasharray: none; }
 .ge-port.is-valid { background: var(--accent-soft); border-color: var(--color-accent); transform: scale(1.35); }
 .ge-port.is-hover { background: var(--color-accent); }
 
