@@ -309,7 +309,7 @@ export function snapSpacing(box, candidates, threshold, beaten = { x: null, y: n
     const [pos, size, cross, span] = axis === "x" ? ["x", "width", "y", "height"] : ["y", "height", "x", "width"];
     const end = (b) => b[pos] + b[size];
     const meets = (a, b) => overlap(a[cross], a[cross] + a[span], b[cross], b[cross] + b[span]) > 0;
-    const middle = (a, b) => (Math.max(a[cross], b[cross]) + Math.min(a[cross] + a[span], b[cross] + b[span])) / 2;
+    const middle = (a, b) => { const lo = Math.max(a[cross], b[cross]); return lo + (Math.min(a[cross] + a[span], b[cross] + b[span]) - lo) * 0.75; }; // three quarters down the shared span: clear of the ports and their lines in the middle
     const row = candidates.filter((c) => meets(box, c));
     const centre = box[pos] + box[size] / 2;
     const options = [];

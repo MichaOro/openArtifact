@@ -358,23 +358,23 @@ test("snapToNodes: nodes of a stage are compared on the canvas, not by their sta
 test("snapSpacing: between two neighbours it settles where both gaps are equal, and marks both gaps", () => {
   const set = [rect(0, 0), rect(300, 0)]; // room 200 for a node 100 wide: 50 each side, so x 150
   const hit = g.snapSpacing(rect(146, 0), set, 8);
-  assert.deepEqual(hit.x, { delta: 4, rule: "between", gaps: [{ from: 100, to: 150, at: 30 }, { from: 250, to: 300, at: 30 }] });
+  assert.deepEqual(hit.x, { delta: 4, rule: "between", gaps: [{ from: 100, to: 150, at: 45 }, { from: 250, to: 300, at: 45 }] });
   assert.equal(hit.y, null, "no neighbour above or below");
   assert.equal(g.snapSpacing(rect(140, 0), set, 8).x, null, "10 away is outside the threshold");
 });
 
 test("snapSpacing: equal gaps in a column are the vertical direction", () => {
   const hit = g.snapSpacing(rect(0, 156), [rect(0, 0), rect(0, 300)], 8); // room 240 for 60: 90 each, so y 150
-  assert.deepEqual(hit.y, { delta: -6, rule: "between", gaps: [{ from: 60, to: 150, at: 50 }, { from: 210, to: 300, at: 50 }] });
+  assert.deepEqual(hit.y, { delta: -6, rule: "between", gaps: [{ from: 60, to: 150, at: 75 }, { from: 210, to: 300, at: 75 }] });
   assert.equal(hit.x, null);
 });
 
 test("snapSpacing: the gap to a neighbour becomes the gap of an existing pair, in a row", () => {
   const pair = [rect(0, 0), rect(160, 0)]; // gap 60
   const right = g.snapSpacing(rect(325, 0), pair, 8).x;
-  assert.deepEqual(right, { delta: -5, rule: "pair", gaps: [{ from: 260, to: 320, at: 30 }, { from: 100, to: 160, at: 30 }] }, "the new gap and the one it copies");
+  assert.deepEqual(right, { delta: -5, rule: "pair", gaps: [{ from: 260, to: 320, at: 45 }, { from: 100, to: 160, at: 45 }] }, "the new gap and the one it copies");
   const left = g.snapSpacing(rect(-165, 0), pair, 8).x;
-  assert.deepEqual([left.delta, left.rule, left.gaps[0]], [5, "pair", { from: -60, to: 0, at: 30 }], "left of the pair: x -160");
+  assert.deepEqual([left.delta, left.rule, left.gaps[0]], [5, "pair", { from: -60, to: 0, at: 45 }], "left of the pair: x -160");
 });
 
 test("snapSpacing: the same gap as a pair, in a column", () => {

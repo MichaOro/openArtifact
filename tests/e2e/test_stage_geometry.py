@@ -645,3 +645,73 @@ def test_a_loop_back_in_a_taller_stage_runs_right_below_the_nodes_not_at_the_sta
     assert frame["y"] + frame["height"] - run > BAND * scale, (
         "and it does not drop to the stage's bottom: it stays well above the inner border's bottom"
     )
+
+
+# ── equal gaps (card #248, stage 2) ─────────────────────────────────
+
+
+def _row(client: httpx.Client) -> dict[str, Any]:
+    """A wide stage with three actions in one row: the outer two are 60 + 228 + 60 apart, the middle one 40 right of the equal gaps."""
+    pipeline: dict[str, Any] = client.post("/api/pipelines", json={"name": "Row"}).json()
+    stage = node(client, pipeline, "stage", name="Row", x=200, y=40)
+    client.patch(
+        f"{graph_url(pipeline)}/nodes/{stage['id']}", json={"width": 1200, "height": 300}
+    ).raise_for_status()
+    pipeline["first"], pipeline["middle"], pipeline["last"] = (
+        node(client, pipeline, "action", stage_id=stage["id"], x=x, y=12)
+        for x in (60, 348 + 40, 636)
+    )
+    return pipeline
+
+
+def _drag_middle(
+    page: Page, base_url: str, pipeline: dict[str, Any], *, alt: bool
+) -> dict[str, Any]:
+    """Drag the middle action 35 world units left (5 right of the equal gaps); measure while dragging and after the release."""
+    page.goto(f"{base_url}/pipelines/{pipeline['slug']}")
+    expect(page.locator(".ge-node--action")).to_have_count(3)
+    page.click("[data-zoom-fit]")
+    first, middle, last = (_action(page, pipeline[k]["id"]) for k in ("first", "middle", "last"))
+    scale = (first.bounding_box() or {})["width"] / ACTION_WIDTH
+    x, y = centre(middle.locator(".ge-node__name"))
+    page.mouse.move(x, y)
+    if alt:
+        page.keyboard.down("Alt")
+    page.mouse.down()
+    page.mouse.move(x - 20 * scale, y, steps=6)
+    page.mouse.move(x - 35 * scale, y, steps=12)
+    markers = page.locator(".ge-gap").count()
+    page.mouse.up()
+    if alt:
+        page.keyboard.up("Alt")
+    a, b, c = (loc.bounding_box() or {} for loc in (first, middle, last))
+    return {
+        "scale": scale,
+        "left_gap": b["x"] - (a["x"] + a["width"]),
+        "right_gap": c["x"] - (b["x"] + b["width"]),
+        "markers": markers,
+        "after": page.locator(".ge-gap").count(),
+    }
+
+
+def test_a_dragged_node_settles_with_equal_gaps_and_the_gaps_are_marked(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    pipeline = _row(api)
+    got = _drag_middle(page, base_url, pipeline, alt=False)
+    assert abs(got["left_gap"] - got["right_gap"]) < 0.6, got
+    assert abs(got["left_gap"] / got["scale"] - 60) < 1, "the gaps are 60 world units each"
+    assert got["markers"] == 2, "one marker in each of the two equal gaps while it settles"
+    assert got["after"] == 0, "the markers are gone when the pointer is released"
+    middle_id = pipeline["middle"]["id"]
+    eventually(lambda: _stored(api, pipeline, middle_id)["x"], 348, page=page)  # only the position changes
+
+
+def test_alt_keeps_a_dragged_node_from_settling_with_equal_gaps(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    pipeline = _row(api)
+    got = _drag_middle(page, base_url, pipeline, alt=True)
+    off = abs(got["left_gap"] - got["right_gap"]) / got["scale"]
+    assert 8 < off < 12, f"left where it was dropped (10 world units off equal): {got}"
+    assert got["markers"] == 0 and got["after"] == 0, "no markers with Alt"
