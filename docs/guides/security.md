@@ -7,6 +7,9 @@ do when you run it. The decisions are in [ADR-016](../architecture/adr/016-acces
 [ADR-024](../architecture/adr/024-credential-store.md); how to report a vulnerability is in
 [SECURITY.md](../../SECURITY.md).
 
+The assistant of the application reads text written by others; what it can and cannot do about injected text is in
+[The assistant and prompt injection](../security/assistant.md).
+
 ## Summary
 
 OpenArtifact is a **single-tenant** application for one owner or one trusting team. There is one access

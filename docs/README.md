@@ -22,6 +22,7 @@ How to run, use, change and test the application.
 |-------|-----|
 | [Concepts](guides/concepts.md) | Artifact, pipeline, stage, action, execution node, run, execution, flow: how they fit together |
 | [Security for operators](guides/security.md) | Checklist, the security model and its limits (token, secret key, Code nodes, HTTP nodes) |
+| [The assistant and prompt injection](security/assistant.md) | What the assistant cannot do and why, how it is tested against injected text, the residual risk |
 | [Configuration reference](guides/configuration.md) | Every `OPENARTIFACT_*` setting, the compose-only variables, `FORWARDED_ALLOW_IPS` |
 | [Sign in and use the API and MCP](guides/integration.md) | Token, browser sign-in, `curl` against `/api/v1`, MCP client setup |
 | [API reference](guides/api-reference.md) | The operations of the browser and integration APIs and the MCP tools, generated from the OpenAPI schema |
