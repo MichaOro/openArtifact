@@ -13,7 +13,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from openartifact.agents.board_tool_names import BOARD_TOOLS, RUN_ONLY_TOOLS
+from openartifact.agents.board_tool_names import BOARD_TOOLS, RUN_ONLY_TOOLS, WRITE_TOOLS
 from openartifact.agents.freeze import load_providers
 from openartifact.agents.resolve import pick_provider
 from openartifact.agents.schemas import (
@@ -27,6 +27,7 @@ from openartifact.agents.schemas import (
     TOTAL_TIMEOUT_MAX,
     TOTAL_TIMEOUT_MIN,
 )
+from openartifact.assistant import registry
 from openartifact.models.settings import AppSetting
 
 KEY = "assistant.config"
@@ -48,11 +49,18 @@ class AssistantError(ValueError):
 
 
 def allowed_tools() -> tuple[str, ...]:
-    """The names an assistant may be given: the board tools, without those only an agent inside a run has (ADR-111).
+    """The names an assistant may be given: the board tools, without those only an agent inside a run has (ADR-111), and the tools
+    of the assistant itself that ``assistant/registry.py`` lists (card #259).
 
-    The allow-list of the assistant's own tools (later cards) is this tuple's one place to grow: a name that is not here is
-    refused by the setting, and a tool the assistant lacks is not there for the model, whatever the prompt says."""
-    return tuple(name for name in BOARD_TOOLS if name not in RUN_ONLY_TOOLS)
+    This is the allow-list: a name that is not here is refused by the setting, and a tool the assistant lacks is not there for the
+    model, whatever the prompt says. A later card adds its tools to the registry, not here."""
+    board = tuple(name for name in BOARD_TOOLS if name not in RUN_ONLY_TOOLS)
+    return board + registry.read_names() + registry.write_names()
+
+
+def write_tools() -> tuple[str, ...]:
+    """The names on the allow-list that change something: the write tools of the board and of the registry (*Allow writes*)."""
+    return WRITE_TOOLS + registry.write_names()
 
 
 class AssistantConfig(BaseModel):
