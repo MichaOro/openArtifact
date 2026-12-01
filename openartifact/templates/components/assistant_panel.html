@@ -1,0 +1,23 @@
+{% from "components/icons.html" import icon %}
+{# The assistant panel of the shell (card 273, ADR-125): an overlay to the right of the main navigation, on every page that has the
+   navigation (the sign-in page does not extend base.html). It is no window (no `modal(...)`): it does not block the page.
+   static/js/assistant/panel.js opens and closes it; the open state is the attribute data-assistant="open" of <html>.
+   Extension points: [data-assistant-body] is the conversation (the chat card, the lifecycle card), [data-assistant-footer] is the input
+   (the chat card). The phone layout is the phone card. #}
+<aside class="assistant-panel" id="assistant-panel" data-assistant-panel tabindex="-1" aria-labelledby="assistant-panel-title">
+    <header class="assistant-panel__header">
+        <h2 class="assistant-panel__title" id="assistant-panel-title">{{ t('assistant.panel.title') }}</h2>
+        <button type="button" class="icon-button" data-assistant-close aria-label="{{ t('assistant.panel.close') }}" title="{{ t('assistant.panel.close') }}">
+            {{ icon("x") }}
+        </button>
+    </header>
+    <div class="assistant-panel__body" data-assistant-body>
+        <p class="assistant-panel__notice" role="status" data-assistant-notice hidden>
+            {{ t('assistant.panel.not_configured') }}
+            <a class="assistant-panel__link" href="/settings/personal#assistant">{{ t('assistant.panel.set_up') }}</a>
+        </p>
+    </div>
+    {# The input of the conversation goes here (the chat card); nothing is drawn until then. #}
+    <footer class="assistant-panel__footer" data-assistant-footer hidden></footer>
+</aside>
+<script src="/static/js/assistant/early.js"></script>
