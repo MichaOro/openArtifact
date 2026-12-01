@@ -300,8 +300,8 @@
 .ge-resize--se:hover .icon,
 .ge-resize--se:focus-visible .icon,
 .is-resizing .ge-resize--se .icon { color: var(--color-accent); }
-/* the thin dashed line that shows a node settling level with a connected port */
-.ge-guide { stroke: var(--color-accent); stroke-width: 1; stroke-dasharray: 4 4; pointer-events: none; }
+/* the thin dashed line that shows a node settling level with a connected port (.ge-guide) or on an edge or the centre of another node (.ge-align) */
+.ge-guide, .ge-align { stroke: var(--color-accent); stroke-width: 1; stroke-dasharray: 4 4; pointer-events: none; }
 .ge-port.is-valid { background: var(--accent-soft); border-color: var(--color-accent); transform: scale(1.35); }
 .ge-port.is-hover { background: var(--color-accent); }
 

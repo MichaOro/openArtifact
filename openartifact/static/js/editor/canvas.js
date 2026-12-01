@@ -9,7 +9,7 @@
  *    takes every node it touches; Shift adds) and moves the selected nodes together; wheel or the zoom buttons zoom;
  *  - read-only: dragging the background with the left button pans;
  *  - click a node or an edge to select it. */
-import { EDGE_STYLES, actionsOf, clampInStage, boxOf, displayName, nameParts, canConnectFrom, edgePath, fitStage, minStageSize, originOf, portPoint, sizeOf, slotPairs, snapY } from "./geometry.js";
+import { EDGE_STYLES, actionsOf, clampInStage, boxOf, displayName, nameParts, canConnectFrom, edgePath, fitStage, minStageSize, originOf, portPoint, sizeOf, slotPairs, snapToNodes, snapY } from "./geometry.js";
 import { icon } from "../components/icons.js";
 import { FAILING_PORTS, HEADER, typeOf } from "./node-types.js";
 import { kindOfEdge, kindOfPort } from "./edge-kinds.js";
@@ -18,7 +18,7 @@ import { t } from "../i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const DRAG_THRESHOLD = 4;
-const SNAP_DISTANCE = 8; // screen pixels within which a dragged node settles level with a connected port
+const SNAP_DISTANCE = 8; // screen pixels within which a dragged node settles level with a connected port or on an edge or the centre of another node
 const RESIZE_STEP = 10; // a key press on a resize handle changes the stage by this much (Shift: four times)
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2;
@@ -644,12 +644,40 @@ export class Canvas {
    * distances: the primary node decides.
    */
   #snap(g, off) {
+    this.#guide(null);
+    if (off) return;
     const moving = new Set(g.items.map((item) => item.node.id));
+    const threshold = SNAP_DISTANCE / this.view.zoom;
     // the ports it is connected to come first: with equally near candidates a connected one wins
-    const pairs = off ? [] : [...this.#levelPairs(g.node, moving), ...slotPairs(g.node, this.nodes)];
-    const hit = snapY(pairs, SNAP_DISTANCE / this.view.zoom);
-    if (hit && hit.delta !== 0) for (const { node } of g.items) this.#moveNode(node, node.x, node.y + hit.delta);
-    this.#guide(hit ? pairs.find((pair) => pair.other === hit.y) : null);
+    const pairs = [...this.#levelPairs(g.node, moving), ...slotPairs(g.node, this.nodes)];
+    const hit = snapY(pairs, threshold);
+    const hanging = this.#hanging();
+    // a tool hanging below its agent is placed freely: it settles on nothing and nothing settles on it
+    const aligned = hanging.has(g.node.id) ? { x: null, y: null } : snapToNodes(boxOf(g.node, this.nodes), this.#alignCandidates(g.node, moving, hanging), threshold, hit ? hit.delta : null);
+    const dx = aligned.x ? aligned.x.delta : 0;
+    const dy = aligned.y ? aligned.y.delta : hit ? hit.delta : 0;
+    if (dx !== 0 || dy !== 0) for (const { node } of g.items) this.#moveNode(node, node.x + dx, node.y + dy);
+    if (!aligned.y && hit) this.#guide(pairs.find((pair) => pair.other === hit.y));
+    if (aligned.x) this.#alignGuide("x", aligned.x);
+    if (aligned.y) this.#alignGuide("y", aligned.y);
+  }
+
+  /** The ids of the tools that hang below an agent. */
+  #hanging() {
+    return new Set([...this.edges.values()].filter((edge) => kindOfEdge(edge).hangs).map((edge) => edge.source_id));
+  }
+
+  /** The rectangles a dragged node may align with: the other nodes of its own level (the same stage, or the free ones for a free node or a stage), without the nodes moved with it and without hanging tools. */
+  #alignCandidates(node, moving, hanging) {
+    return [...this.nodes.values()]
+      .filter((other) => !moving.has(other.id) && !hanging.has(other.id) && (other.stage_id ?? null) === (node.stage_id ?? null))
+      .map((other) => boxOf(other, this.nodes));
+  }
+
+  /** The guide of an alignment on one axis: a vertical line for a shared x, a horizontal one for a shared y. */
+  #alignGuide(axis, hit) {
+    const at = axis === "x" ? { x1: hit.at, x2: hit.at, y1: hit.from - 24, y2: hit.to + 24 } : { y1: hit.at, y2: hit.at, x1: hit.from - 24, x2: hit.to + 24 };
+    this.edgeLayer.append(svg("line", { class: "ge-align", ...at }));
   }
 
   /** For each connection of `node` to a node that stays put (also its own stage, whose points no longer follow it): the height of its port, of the other port, and where both are. */
@@ -671,7 +699,7 @@ export class Canvas {
 
   /** Show (or, given null, remove) the guide line of an alignment. */
   #guide(pair) {
-    this.edgeLayer.querySelector(".ge-guide")?.remove();
+    this.edgeLayer.querySelectorAll(".ge-guide, .ge-align").forEach((line) => line.remove());
     if (!pair) return;
     const [left, right] = [Math.min(pair.from, pair.to) - 24, Math.max(pair.from, pair.to) + 24];
     this.edgeLayer.append(svg("line", { class: "ge-guide", x1: left, x2: right, y1: pair.other, y2: pair.other }));
