@@ -254,7 +254,7 @@ def test_every_delete_control_uses_the_one_destructive_style(board: Board, base_
     # menu item: red at rest (when it can be used), a red background only on hover
     board.api.post("/api/lanes", json={"title": "Empty"}).raise_for_status()
     page.reload()
-    page.locator('[data-lane][data-status="empty"] [data-lane-menu]').click()
+    board.lane("Empty").locator("[data-lane-menu]").click()
     item = page.get_by_role("menuitem", name="Delete")
     expect(item).to_have_class(re.compile(r"\bis-danger\b"))
     expect(item).to_have_css("color", danger)

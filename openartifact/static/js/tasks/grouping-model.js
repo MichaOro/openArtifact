@@ -5,7 +5,7 @@
  * (a work package between an epic and its tasks) is both: a row under its parent and a card of its own in its lane, with its own
  * accordion. Each accordion holds the direct children only, so the depth comes from cards standing on the board, not from nesting.
  *
- * A task here is `{id, number, title, status, parent_id, archived_children}`; `tasks` is what is on the board (archived cards are not).
+ * A task here is `{id, number, title, lane_id, parent_id, archived_children}`; `tasks` is what is on the board (archived cards are not).
  * `archived_children` is how many archived cards have the task as parent (the server counts them, the board does not load them): they
  * make the last row of the accordion, "+N archived", which opens the list of them (ADR-095 add.1). */
 
@@ -81,14 +81,14 @@ export function plan(tasks, keeps = null) {
 /** How many cards a lane draws in the Grouped view: the cards of the lane that are not hidden. */
 export function laneTotal(tasks, hidden, status) {
   let n = 0;
-  for (const task of tasks) if (task.status === status && !hidden.has(task.id)) n += 1;
+  for (const task of tasks) if (task.lane_id === status && !hidden.has(task.id)) n += 1;
   return n;
 }
 
 /** How many cards of a lane are in the accordions of other cards (not counted in the lane's badge in the Grouped view). */
 export function laneGrouped(tasks, hidden, status) {
   let n = 0;
-  for (const task of tasks) if (task.status === status && hidden.has(task.id)) n += 1;
+  for (const task of tasks) if (task.lane_id === status && hidden.has(task.id)) n += 1;
   return n;
 }
 

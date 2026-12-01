@@ -422,9 +422,7 @@ def test_each_lane_gets_its_own_hue(client: TestClient) -> None:
     html = client.get("/").text
     for index, lane in enumerate(client.get("/api/lanes").json()):
         hue = index % LANE_HUES + 1
-        assert (
-            f'data-lane="{lane["id"]}" data-lane-hue="{hue}"' in html
-        )
+        assert f'data-lane="{lane["id"]}" data-lane-hue="{hue}"' in html
 
 
 def test_palette_tokens_exist_for_both_themes_and_every_hue() -> None:

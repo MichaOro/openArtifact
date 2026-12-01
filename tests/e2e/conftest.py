@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 import pytest
 
-from tests.e2e.helpers import Board
+from tests.e2e.helpers import LANE_IDS, Board
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 SECURED_TOKEN = "e2e-access-token-" + "x" * 24
@@ -132,31 +132,40 @@ DEFAULT_LANES = (("backlog", "Backlog"), ("in_progress", "In Progress"), ("done"
 
 
 def _reset_lanes(client: httpx.Client) -> None:
-    """Delete the lanes a test added, restore deleted default lanes (at the end), their titles and the normal style."""
-    keys = [lane["status"] for lane in client.get("/api/lanes").json()]
-    for key in keys:
-        if key not in dict(DEFAULT_LANES):
-            client.delete(f"/api/lanes/{key}").raise_for_status()
+    """Delete the lanes a test added, restore deleted default lanes (at the end), their titles and the normal style.
+
+    The default lanes are known by their ids (``LANE_IDS``: the handle a test uses, the key they were made from -> the id): a lane is a lane of
+    its id and its title only (ADR-090, addendum 2), the key is in no answer."""
+    lanes = client.get("/api/lanes").json()
+    if not LANE_IDS:  # the server of the session starts with the three defaults, in this order
+        LANE_IDS.update(
+            {key: lane["id"] for (key, _), lane in zip(DEFAULT_LANES, lanes, strict=True)}
+        )
+    for lane in lanes:
+        if lane["id"] not in LANE_IDS.values():
+            client.delete(f"/api/lanes/{lane['id']}").raise_for_status()
     for key, title in DEFAULT_LANES:
-        if key not in keys:
-            client.post("/api/lanes", json={"title": title}).raise_for_status()
+        if LANE_IDS[key] not in {lane["id"] for lane in client.get("/api/lanes").json()}:
+            made = client.post("/api/lanes", json={"title": title}).json()
+            LANE_IDS[key] = next(lane["id"] for lane in made if lane["title"] == title)
     lanes = client.get("/api/lanes").json()
     for lane in lanes:
         if lane["style"] != "normal":
-            client.put(f"/api/lanes/{lane['status']}", json={"style": "normal"}).raise_for_status()
+            client.put(f"/api/lanes/{lane['id']}", json={"style": "normal"}).raise_for_status()
         # a lane folded to a strip (ADR-115) is kept on the server: the next test would start with it
         if lane.get("collapsed"):
-            client.put(f"/api/lanes/{lane['status']}", json={"collapsed": False}).raise_for_status()
-    if [(lane["status"], lane["title"]) for lane in lanes] != list(DEFAULT_LANES):
+            client.put(f"/api/lanes/{lane['id']}", json={"collapsed": False}).raise_for_status()
+    wanted = [(LANE_IDS[key], title) for key, title in DEFAULT_LANES]
+    if [(lane["id"], lane["title"]) for lane in lanes] != wanted:
         for key, _ in DEFAULT_LANES:  # through temporary titles: the defaults may be swapped
-            client.put(f"/api/lanes/{key}", json={"title": f"~{key}"}).raise_for_status()
+            client.put(f"/api/lanes/{LANE_IDS[key]}", json={"title": f"~{key}"}).raise_for_status()
         for key, title in DEFAULT_LANES:
-            client.put(f"/api/lanes/{key}", json={"title": title}).raise_for_status()
+            client.put(f"/api/lanes/{LANE_IDS[key]}", json={"title": title}).raise_for_status()
     # the order too (a test may have moved a lane, ADR-092): the three defaults first, in their order
-    keys_now = [lane["status"] for lane in client.get("/api/lanes").json()]
-    if keys_now != [key for key, _ in DEFAULT_LANES]:
+    ids_now = [lane["id"] for lane in client.get("/api/lanes").json()]
+    if ids_now != [LANE_IDS[key] for key, _ in DEFAULT_LANES]:
         client.post(
-            "/api/lanes/order", json={"lanes": [key for key, _ in DEFAULT_LANES]}
+            "/api/lanes/order", json={"lanes": [LANE_IDS[key] for key, _ in DEFAULT_LANES]}
         ).raise_for_status()
 
 
@@ -193,7 +202,7 @@ def api(base_url: str) -> Iterator[httpx.Client]:
         # the card rules (ADR-071) first: they mark cards, and a rule that archives or deletes would act on what is left
         client.put("/api/board/rules", json={"rules": []}).raise_for_status()
         for lane in client.get("/api/lanes").json():
-            client.put(f"/api/lanes/{lane['status']}/rules", json={"rules": []}).raise_for_status()
+            client.put(f"/api/lanes/{lane['id']}/rules", json={"rules": []}).raise_for_status()
         for task in client.get("/api/tasks", params={"archived": "include"}).json():
             if task.get("archived_at"):
                 client.post(

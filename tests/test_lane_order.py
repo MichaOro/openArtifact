@@ -60,10 +60,17 @@ def test_it_takes_names_and_ids_not_old_keys_and_changes_no_card(api: TestClient
     _board(api)
     lanes = {lane["title"]: lane for lane in api.get("/api/lanes").json()}
     before = {t["title"]: t["lane_id"] for t in api.get("/api/tasks").json()}
-    old_keys = [lanes["MVP"]["id"], "done_2", "must have", "optional"]  # `done_2` is the key of DONE
+    old_keys = [
+        lanes["MVP"]["id"],
+        "done_2",
+        "must have",
+        "optional",
+    ]  # `done_2` is the key of DONE
     refused = api.post("/api/lanes/order", json={"lanes": old_keys})
     assert refused.status_code == 422 and "Unknown lane 'done_2'" in refused.text
-    assert _titles(api) == ["Optional", "Must have", "MVP", "DONE"], "a refused list changes nothing"
+    assert _titles(api) == ["Optional", "Must have", "MVP", "DONE"], (
+        "a refused list changes nothing"
+    )
     order = [lanes["MVP"]["id"], "DONE", "must have", "optional"]
     assert api.post("/api/lanes/order", json={"lanes": order}).status_code == 200
     assert _titles(api) == ["MVP", "DONE", "Must have", "Optional"]

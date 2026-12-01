@@ -55,7 +55,7 @@ def test_a_saved_artifact_has_aria_tabs_and_create_mode_has_none(board: Board) -
     expect(dialog.root.locator("#artifact-panel-details")).to_be_hidden()
     expect(dialog.history).to_have_attribute("aria-labelledby", "artifact-tab-history")
     dialog.root.locator("[data-modal-close]").first.click()
-    board.page.locator('[data-create-task][data-status="backlog"]').click()
+    board.page.locator('[data-create-task][data-lane-title="Backlog"]').click()
     expect(dialog.root.locator("[role=tablist]")).to_be_hidden()
 
 

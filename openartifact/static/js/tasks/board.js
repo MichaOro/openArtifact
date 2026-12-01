@@ -105,14 +105,14 @@ export class Board {
     /** @type {Map<string, {section: HTMLElement, list: HTMLElement, count: HTMLElement, name: InlineName, title: string, hue: string, style: string}>} */
     this.lanes = new Map();
     document.querySelectorAll("[data-lane]").forEach((section) => {
-      this.lanes.set(section.dataset.status, this.#adopt(section));
+      this.lanes.set(section.dataset.lane, this.#adopt(section));
     });
 
     this.alert.onRetry(() => this.load());
     this.element.addEventListener("click", (event) => {
       this.#groupClick(event);
       const fold = event.target.closest("[data-lane-collapse]");
-      if (fold) this.toggleCollapse(fold.closest("[data-lane]").dataset.status);
+      if (fold) this.toggleCollapse(fold.closest("[data-lane]").dataset.lane);
       const icon = event.target.closest("[data-lane-strip] [data-task-id]");
       const task = icon && this.tasks.get(icon.dataset.taskId);
       if (task) this.onOpenRow?.(task); // an icon opens its card like the card itself
@@ -453,17 +453,17 @@ export class Board {
   }
 
   /**
-   * Show the lanes the server sent ([{status, key, title, hue, style}], in board order): lanes that are
+   * Show the lanes the server sent ([{id, title, hue, style, meaning}], in board order): lanes that are
    * new get a section built from the server's own template, lanes that are gone disappear, titles,
    * labels and colours are updated. No reload.
    */
   setLanes(lanes) {
     const shown = new Map();
     for (const info of lanes) {
-      const lane = this.lanes.get(info.status) ?? this.#adopt(this.laneTemplate.content.firstElementChild.cloneNode(true));
+      const lane = this.lanes.get(info.id) ?? this.#adopt(this.laneTemplate.content.firstElementChild.cloneNode(true));
       if (!lane.section.isConnected) this.element.append(lane.section);
       this.#applyLane(lane, info);
-      shown.set(info.status, lane);
+      shown.set(info.id, lane);
     }
     for (const [status, lane] of this.lanes) if (!shown.has(status)) lane.section.remove();
     this.lanes = shown;
@@ -487,7 +487,7 @@ export class Board {
 
   /** The lanes' statuses as they stand in the page now, left to right (what a drag of a lane made). */
   laneOrder() {
-    return [...this.element.querySelectorAll(":scope > .lane")].map((section) => section.dataset.status);
+    return [...this.element.querySelectorAll(":scope > .lane")].map((section) => section.dataset.lane);
   }
 
   /** The reorder mode on or off: the board makes room for the handles above its lanes (CSS) and cards cannot be moved. */
@@ -514,23 +514,23 @@ export class Board {
       label: t("dialog.lane_name"),
       maxLength: LANE_NAME_MAX_LENGTH,
       keepOpenOnError: true,
-      onCommit: (title) => this.renameLane(section.dataset.status, title),
+      onCommit: (title) => this.renameLane(section.dataset.lane, title),
     });
     return lane;
   }
 
-  #applyLane(lane, { id = null, status, key, title, hue, style, meaning = null }) {
+  #applyLane(lane, { id = null, title, hue, style, meaning = null }) {
     const { section } = lane;
     Object.assign(lane, { id, title, hue: String(hue), style, meaning });
     section.classList.toggle("lane--finished", style === "finished");
-    Object.assign(section.dataset, { lane: key, status, laneHue: String(hue) });
-    section.setAttribute("aria-labelledby", `lane-${key}-title`);
-    section.querySelector(".lane__title").id = `lane-${key}-title`;
+    Object.assign(section.dataset, { lane: id, laneHue: String(hue) });
+    section.setAttribute("aria-labelledby", `lane-${id}-title`);
+    section.querySelector(".lane__title").id = `lane-${id}-title`;
     lane.name.setText(title);
     lane.name.element.title = title;
     lane.header.fit(); // the title changed: its room does too
     const add = section.querySelector("[data-create-task]");
-    add.dataset.status = status;
+    add.dataset.laneId = id;
     add.dataset.laneTitle = title;
     add.setAttribute("aria-label", t("tasks.board.add_artifact_title", { title }));
     section.querySelector("[data-lane-grip]")?.setAttribute("aria-label", t("lane.move_title", { title }));
@@ -538,14 +538,14 @@ export class Board {
     lane.list.setAttribute("aria-label", t("tasks.board.lane_artifacts", { title }));
   }
 
-  /** The lanes with what each means (`meaning`: backlog, in_progress, done or null, ADR-109): `{status, title, meaning}` in board order. */
+  /** The lanes with what each means (`meaning`: backlog, in_progress, done or null, ADR-109): `{id, title, meaning}` in board order. */
   laneMeanings() {
-    return this.statuses.map((status) => ({ status, title: this.laneTitle(status), meaning: this.lanes.get(status)?.meaning ?? null }));
+    return this.statuses.map((id) => ({ id, title: this.laneTitle(id), meaning: this.lanes.get(id)?.meaning ?? null }));
   }
 
-  /** The lanes as choices for a rule: `{status, title}` in board order. */
+  /** The lanes as choices for a rule: `{id, title}` in board order. */
   laneChoices() {
-    return this.statuses.map((status) => ({ status, title: this.laneTitle(status) }));
+    return this.statuses.map((id) => ({ id, title: this.laneTitle(id) }));
   }
 
   /** How a lane draws its cards: "normal" or "finished". */
@@ -592,7 +592,7 @@ export class Board {
     }
     this.#renderContent(card, task);
 
-    const moved = isNew || previous.status !== task.status || previous.position !== task.position || Boolean(previous.pinned) !== Boolean(task.pinned) || this.isSorted(task.status);
+    const moved = isNew || previous.lane_id !== task.lane_id || previous.position !== task.position || Boolean(previous.pinned) !== Boolean(task.pinned) || this.isSorted(task.lane_id);
     // A card that is being dragged is positioned by the drag, not by incoming data.
     if (moved && !card.classList.contains("task-card--placeholder")) {
       this.#place(card, task);
@@ -674,7 +674,7 @@ export class Board {
   /** Sort key for a card moved into a lane without a place of its own: a pinned card at the end of the pinned block, an unpinned one at the top of
    * the unpinned part (what the server does, ADR-108). */
   landingPosition(status, task) {
-    const others = [...this.tasks.values()].filter((other) => other.status === status && other.id !== task.id);
+    const others = [...this.tasks.values()].filter((other) => other.lane_id === status && other.id !== task.id);
     return landingPosition(others, Boolean(task.pinned));
   }
 
@@ -733,7 +733,7 @@ export class Board {
     const card = this.cards.get(taskId);
     if (card) this.#renderRun(card, taskId);
     this.#renderGroupOf(taskId);
-    const status = this.tasks.get(taskId)?.status;
+    const status = this.tasks.get(taskId)?.lane_id;
     const rule = status ? this.#sortFor(status) : null;
     if (rule?.usesRunning) this.#resort(this.lanes.get(status), rule.compare); // a lane sorted by "Running now" follows the runs live
   }
@@ -804,7 +804,7 @@ export class Board {
 
   /** Insert into the lane keeping the server's order: position, then newest first, then id. */
   #place(card, task) {
-    const list = this.lanes.get(task.status)?.list;
+    const list = this.lanes.get(task.lane_id)?.list;
     if (!list) return;
     const before = [...list.children].find((other) => {
       const o = this.tasks.get(other.dataset.taskId);
@@ -814,8 +814,8 @@ export class Board {
   }
 
   #compare(a, b) {
-    if (a.status === b.status && Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1; // the pinned block comes first, whatever the order
-    const rule = a.status === b.status ? this.#sortFor(a.status) : null;
+    if (a.lane_id === b.lane_id && Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1; // the pinned block comes first, whatever the order
+    const rule = a.lane_id === b.lane_id ? this.#sortFor(a.lane_id) : null;
     if (rule) return rule.compare(a, b);
     if (a.position !== b.position) return a.position < b.position ? -1 : 1;
     if (a.created_at !== b.created_at) return a.created_at > b.created_at ? -1 : 1;
@@ -965,8 +965,8 @@ export class Board {
     return longRow({
       title: task.title,
       number: task.number,
-      lane: this.laneTitle(task.status),
-      laneHue: this.laneHue(task.status),
+      lane: this.laneTitle(task.lane_id),
+      laneHue: this.laneHue(task.lane_id),
       note: this.runNote(task),
       bordered: true,
       data: { groupRow: task.id },

@@ -21,6 +21,9 @@ from tests.helpers import (
     slow_pipeline,
 )
 
+#: The default lanes' handles (the key they were made from) -> their ids; filled by the conftest, which knows the board it starts with.
+LANE_IDS: dict[str, str] = {}
+
 
 def eventually(
     read: Callable[[], Any], expected: Any, timeout: float = 5.0, page: Page | None = None
@@ -81,7 +84,10 @@ class Board:
     def create(self, title: str, status: str = "backlog", **fields: Any) -> dict[str, Any]:
         """Create an artifact over REST (not through the UI); `parent_id` is set right after."""
         parent_id = fields.pop("parent_id", None)
-        response = self.api.post("/api/tasks", json={"title": title, "status": status, **fields})
+        lane = self.lane_id(
+            status
+        )  # a lane is sent by its id: the key is no input (ADR-090, addendum 2)
+        response = self.api.post("/api/tasks", json={"title": title, "status": lane, **fields})
         response.raise_for_status()
         task: dict[str, Any] = response.json()
         if parent_id:
@@ -95,7 +101,8 @@ class Board:
 
     def stored_titles(self, status: str) -> list[str]:
         """Titles of a lane in server order."""
-        return [t["title"] for t in self.api.get("/api/tasks").json() if t["status"] == status]
+        lane = self.lane_id(status)
+        return [t["title"] for t in self.api.get("/api/tasks").json() if t["lane_id"] == lane]
 
     def expect_titles(self, status: str, titles: list[str]) -> None:
         """The server order of a lane becomes `titles` (requests are asynchronous: polls)."""
@@ -111,6 +118,8 @@ class Board:
 
     def patch(self, task: dict[str, Any], **fields: Any) -> None:
         """Change an artifact over REST, as another client would."""
+        if isinstance(fields.get("status"), str):
+            fields = {**fields, "status": self.lane_id(fields["status"])}
         self.api.patch(f"/api/tasks/{task['id']}", json=fields).raise_for_status()
 
     # ── page ──────────────────────────────────────────────────────────
@@ -128,8 +137,33 @@ class Board:
         expect(self.page.locator(".lane")).to_have_count(count)
         return self
 
+    def lane_id(self, handle: str) -> str:
+        """The id of a lane (what the page uses as ``data-lane``) for a handle: a default lane's old key (``in_progress``), an id, a title, or the
+        key a lane gets from its title (``code_review``). The key is only a name for the test: no interface knows it any more (ADR-090)."""
+        lanes = self.api.get("/api/lanes").json()
+        by_id = {lane["id"] for lane in lanes}
+        if LANE_IDS.get(handle) in by_id:
+            return LANE_IDS[handle]
+        for lane in lanes:
+            slug = re.sub(r"[^a-z0-9]+", "_", lane["title"].lower()).strip("_")
+            if (
+                handle in (lane["id"], lane["title"])
+                or handle.casefold() == lane["title"].casefold()
+                or handle == slug
+            ):
+                return str(lane["id"])
+        raise AssertionError(f"no lane '{handle}' in {[lane['title'] for lane in lanes]}")
+
     def lane(self, status: str) -> Locator:
-        return self.page.locator(f'[data-lane][data-status="{status}"]')
+        """The section of a lane on the page (``status``: see :meth:`lane_id`). A lane the server does not have yet (a test that adds one through
+        the page and waits for it) is found by its title, ignoring case, until it exists."""
+        try:
+            return self.page.locator(f'[data-lane="{self.lane_id(status)}"]')
+        except AssertionError:
+            title = re.compile(rf"^\s*{re.escape(status).replace('_', '[ _]')}\s*$", re.IGNORECASE)
+            return self.page.locator("[data-lane]").filter(
+                has=self.page.locator("[data-lane-name]", has_text=title)
+            )
 
     def card(self, title: str) -> Locator:
         """A card on the board (the lane settings dialog has sample cards of its own)."""

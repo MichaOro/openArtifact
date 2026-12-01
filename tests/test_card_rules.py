@@ -289,6 +289,46 @@ def test_age_title_text_parent_and_artifact_fields_are_conditions(
         assert not cards["Epic"]["marks"] or field in ("lane",), field
 
 
+def test_the_condition_lane_is_names_the_lane_by_its_id_and_a_stored_key_still_works(
+    client: TestClient, db: Path
+) -> None:
+    """Card #263 (ADR-090, addendum 2): ``Lane is`` takes a lane by name or id and stores the id; the old key is no input, but a rule stored with
+    it before still finds its lane (the key is read as the id of that lane)."""
+    ids = {lane["title"]: lane["id"] for lane in client.get("/api/lanes").json()}
+    inside, outside = card(client, "In", "In Progress"), card(client, "Out", "Done")
+    reply = put_board(
+        client, rule("label", when("lane", "is", "in progress"), text="Hit", tone="blue")
+    )
+    assert reply.status_code == 200, reply.text
+    stored = client.get("/api/board/rules").json()["rules"][0]["when"]["items"][0]
+    assert stored["value"] == ids["In Progress"], "a name is stored as the lane's id"
+    assert visible(client)["In"]["marks"] and not visible(client)["Out"]["marks"]
+    by_id = put_board(
+        client, rule("label", when("lane", "is", ids["Done"]), text="Hit", tone="blue")
+    )
+    assert by_id.status_code == 200
+    assert visible(client)["Out"]["marks"] and not visible(client)["In"]["marks"]
+    refused = put_board(
+        client, rule("label", when("lane", "is", "in_progress"), text="Hit", tone="blue")
+    )
+    assert refused.status_code == 422 and "Unknown lane 'in_progress'" in refused.text
+    preview = client.post(
+        "/api/board/rules/preview",
+        json={"rule": rule("label", when("lane", "is", "nowhere"), text="Hit", tone="blue")},
+    )
+    assert preview.status_code == 422 and "Lanes: Backlog, In Progress, Done" in preview.text
+    # a rule stored before holds the key of the lane: it is read as that lane's id and keeps working
+    with sqlite3.connect(db) as conn:
+        value = conn.execute("SELECT value FROM app_settings WHERE key = 'cards.rules'").fetchone()[
+            0
+        ]
+        old = value.replace(ids["Done"], "done")
+        assert old != value
+        conn.execute("UPDATE app_settings SET value = ? WHERE key = 'cards.rules'", (old,))
+    assert visible(client)["Out"]["marks"] and not visible(client)["In"]["marks"]
+    assert inside["id"] and outside["id"]
+
+
 def test_conflicts_labels_add_up_the_first_colour_wins_and_the_lane_comes_before_the_board(
     client: TestClient,
 ) -> None:

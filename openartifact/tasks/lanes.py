@@ -148,7 +148,8 @@ async def resolve_lane(session: AsyncSession, value: str) -> Lane:
     if len(found) > 1:
         titles = ", ".join(lane.title for lane in found)
         raise LaneError(
-            422, f"'{value}' fits several lanes: {titles}. Use the id or the title exactly as typed."
+            422,
+            f"'{value}' fits several lanes: {titles}. Use the id or the title exactly as typed.",
         )
     if not found:
         raise _unknown(value, rows)

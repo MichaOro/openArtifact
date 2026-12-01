@@ -22,7 +22,7 @@ import {
 } from "../../openartifact/static/js/tasks/grouping-model.js";
 import { matches, parseQuery } from "../../openartifact/static/js/tasks/board-search-model.js";
 
-const card = (number, title, status, parent = null) => ({ id: `id${number}`, number, title, status, parent_id: parent ? `id${parent}` : null });
+const card = (number, title, status, parent = null) => ({ id: `id${number}`, number, title, lane_id: status, parent_id: parent ? `id${parent}` : null });
 /** An epic (#1) with a work package (#6) that has three tasks, one more task directly under the epic, and a card of nobody. */
 const TREE = [
   card(1, "Epic", "next"),

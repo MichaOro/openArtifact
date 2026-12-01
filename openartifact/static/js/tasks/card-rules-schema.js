@@ -120,7 +120,7 @@ const PARAMS = {
 
 /**
  * @param {{fields: object[], consequences: {key: string, available: boolean}[]}} server the schema of the purpose
- * @param {{lanes?: {status: string, title: string}[], scope?: "lane" | "board", states?: {title: string, states: {id: string, name: string}[]}, marks?: () => string[]}} [options]
+ * @param {{lanes?: {id: string, title: string}[], scope?: "lane" | "board", states?: {title: string, states: {id: string, name: string}[]}, marks?: () => string[]}} [options]
  *   the board's lanes (for the field "Lane" of the board's rules); `scope` turns on the choice "Always" / "Only when…" (a rule without a
  *   condition holds for every card); `states` the values of the card state (ADR-097) for the field of that name: its label is the title the
  *   board gave the field, its options the values by id (so a rename changes no rule); `labels` the labels (ADR-098) for the field *Label*, the
@@ -161,7 +161,7 @@ export function buildSchema(server, { lanes = [], scope = null, states = null, l
         default: f.kind === "duration" ? 604800 : 0,
         options:
           f.key === "lane"
-            ? lanes.map((l) => ({ value: l.status, label: l.title }))
+            ? lanes.map((l) => ({ value: l.id, label: l.title }))
             : f.key === "state"
               ? (states?.states ?? []).map((s) => ({ value: s.id, label: s.name }))
               : f.key === "label"

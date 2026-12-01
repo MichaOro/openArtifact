@@ -159,7 +159,9 @@ def test_move_artifacts_takes_a_name_or_an_id_and_says_where_to(api: TestClient)
 def test_the_rest_interface_keeps_its_fields_and_takes_the_new_forms(api: TestClient) -> None:
     lanes = _board(api)
     card = api.get("/api/tasks").json()[0]
-    assert {"status", "lane_name", "lane_id"} <= set(card)  # `status` stays the internal storage key
+    assert {"status", "lane_name", "lane_id"} <= set(
+        card
+    )  # `status` stays the internal storage key
     assert card["lane_name"] == "Optional"
     assert card["lane_id"] == lanes["Optional"]["id"]
     by_id = api.post("/api/tasks", json={"title": "by id", "status": lanes["MVP"]["id"]})
@@ -200,7 +202,9 @@ def test_a_lane_called_like_another_lanes_old_key_is_found_by_its_name(api: Test
     lanes = {lane["title"]: lane for lane in api.get("/api/lanes").json()}
     created = api.post("/api/tasks", json={"title": "x", "status": "done"})
     assert created.status_code == 201
-    assert created.json()["lane_id"] == lanes["done"]["id"], "the name, not the key of the other lane"
+    assert created.json()["lane_id"] == lanes["done"]["id"], (
+        "the name, not the key of the other lane"
+    )
     by_id = api.post("/api/tasks", json={"title": "y", "status": lanes["Shipped"]["id"]})
     assert by_id.json()["lane_name"] == "Shipped", "its id reaches that other lane"
 
@@ -210,7 +214,9 @@ def test_the_web_page_never_shows_a_lane_id(api: TestClient) -> None:
     lanes = _board(api)
     page = api.get("/", headers={"Accept": "text/html"})
     assert page.status_code == 200
-    visible = re.sub(r"<[^>]*>", " ", page.text)  # what is left when the markup, with its attributes, is gone
+    visible = re.sub(
+        r"<[^>]*>", " ", page.text
+    )  # what is left when the markup, with its attributes, is gone
     for lane in lanes.values():
         assert f'data-lane="{lane["id"]}"' in page.text
         assert lane["id"] not in visible
@@ -302,7 +308,10 @@ def test_a_lane_is_found_by_id_by_the_exact_title_and_by_the_title_in_another_ca
         assert moved.status_code == 200 and moved.json()["lane_name"] == "MVP", value
         back = api.patch(f"/api/tasks/{card['id']}", json={"status": "Optional"})
         assert back.json()["lane_name"] == "Optional"
-    assert api.patch(f"/api/tasks/{card['id']}", json={"status": "must have"}).json()["lane_name"] == "Must have"
+    assert (
+        api.patch(f"/api/tasks/{card['id']}", json={"status": "must have"}).json()["lane_name"]
+        == "Must have"
+    )
     failed, listed = _call(api, "list_artifacts", lane="MVP", brief=True)
     assert not failed and listed == []
 
