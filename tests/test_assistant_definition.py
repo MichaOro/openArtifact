@@ -79,6 +79,12 @@ def test_a_setting_that_was_never_set_has_its_defaults_and_nothing_is_stored(
         "check_graph",
         "list_graph_versions",
         "get_graph_version",
+        # card #269: the change log, agents and guards
+        "get_graph_changes",
+        "list_agents",
+        "get_agent",
+        "list_guards",
+        "get_guard",
     ]
     # then the draft tools of graphs (card #260), which change something and are offered only with Allow writes
     drafts = ["create_graph", "add_node", "update_node", "delete_node", "connect", "disconnect"]

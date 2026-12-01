@@ -5,7 +5,7 @@ Every handler calls what the REST routes of ``api/graphs.py`` call (``GraphRepos
 read. The settings of a node come as stored: a secret is the reference ``${secret:NAME}`` and stays one (nothing here resolves it).
 
 The names of nodes and the texts of prompts, headers and code in a graph are text of the user: they are returned as data and never run.
-The frame that marks such text for the model (card #269) is not built here.
+The frame that marks such text for the model (card #269, ``assistant/frame.py``) is put around the answers of the tools that carry it.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact.assistant.frame import DEFINITION
 from openartifact.assistant.tool import AssistantTool, AssistantToolError, ToolContext
 from openartifact.graph import preflight, publishing, versions
 from openartifact.graph.content import graph_of
@@ -322,6 +323,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         "`published_version` null means never published (the draft runs); `kind` narrows the list. Reads only.",
         _object({"kind": _KIND}),
         list_graphs,
+        frames=DEFINITION,
     ),
     AssistantTool(
         "get_graph",
@@ -340,6 +342,7 @@ TOOLS: tuple[AssistantTool, ...] = (
             ["graph"],
         ),
         get_graph,
+        frames=DEFINITION,
     ),
     AssistantTool(
         "list_node_types",
@@ -362,6 +365,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         "warning), code, node and message. Runs nothing and changes nothing. Reads only.",
         _object({"graph": _GRAPH, "kind": _KIND}, ["graph"]),
         check_graph,
+        frames=DEFINITION,
     ),
     AssistantTool(
         "list_graph_versions",
@@ -386,5 +390,6 @@ TOOLS: tuple[AssistantTool, ...] = (
             ["graph", "number"],
         ),
         get_graph_version,
+        frames=DEFINITION,
     ),
 )

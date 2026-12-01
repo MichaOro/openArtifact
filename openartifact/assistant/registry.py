@@ -8,11 +8,19 @@ that is not listed here is not there for the model, whatever the prompt says.
 
 from __future__ import annotations
 
-from openartifact.assistant import tools_defs_edit, tools_graph_edit, tools_graphs
+from openartifact.assistant import (
+    tools_definitions,
+    tools_defs_edit,
+    tools_graph_edit,
+    tools_graphs,
+)
 from openartifact.assistant.tool import AssistantTool
 
 #: The tools that only read.
-ASSISTANT_READ_TOOLS: tuple[AssistantTool, ...] = (*tools_graphs.TOOLS,)
+ASSISTANT_READ_TOOLS: tuple[AssistantTool, ...] = (
+    *tools_graphs.TOOLS,
+    *tools_definitions.TOOLS,
+)
 #: The tools that change something (offered only with *Allow writes*): the draft tools of graphs (card #260) and of agents and guards (card #270). None publishes.
 ASSISTANT_WRITE_TOOLS: tuple[AssistantTool, ...] = (*tools_graph_edit.TOOLS, *tools_defs_edit.TOOLS)
 

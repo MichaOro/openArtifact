@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.agents.tools import Tool
+from openartifact.assistant.frame import frame_run
 from openartifact.comments.schemas import Author
 
 if TYPE_CHECKING:
@@ -85,6 +86,9 @@ class AssistantTool:
     #: The arguments are text that is written into the application's own data and goes nowhere else (the settings of a node in a draft):
     #: the toolbox does not refuse a ``${node.x.output}`` in them as an unresolved reference (``Tool.data_only``, ADR-080).
     data_only: bool = False
+    #: The answer carries text of a user or of a run (names, prompts, texts in a definition): where it comes from, for the frame
+    #: (``assistant/frame.py``). Empty: the answer is the application's own and goes back as it is.
+    frames: str = ""
 
 
 def as_tool(
@@ -105,7 +109,7 @@ def as_tool(
         tool.name,
         tool.description,
         tool.parameters,
-        run,
+        frame_run(run, tool.frames) if tool.frames else run,
         writes=tool.writes,
         data_only=tool.data_only,
         prefix=prefix,

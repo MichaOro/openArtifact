@@ -35,6 +35,7 @@ from openartifact.agents.tools import Tool, Toolbox
 from openartifact.assistant import config as setting
 from openartifact.assistant import registry, store
 from openartifact.assistant.config import AssistantError
+from openartifact.assistant.frame import frame_board_tools
 from openartifact.assistant.freeze import freeze_assistant
 from openartifact.assistant.prompt import SYSTEM_PROMPT
 from openartifact.assistant.tool import ACTOR, ToolContext, WriteBudget, as_tool
@@ -128,6 +129,8 @@ def build_toolbox(
             },
         }
         tools, notes = board_tools(node, board, prefix="assistant", label=ACTOR)
+        # text of users and runs reaches the model as data (card #269); the channels mcp and run never see the frame
+        frame_board_tools(tools)
     # the tools of the assistant itself (card #259): only those the definition names, each with a session of its own
     context = ToolContext(
         database.new_session,

@@ -13,12 +13,13 @@ from fastapi.testclient import TestClient
 from openartifact import database
 from openartifact.app import _create_app
 from openartifact.assistant import config as setting
-from openartifact.assistant import registry, tools_graph_edit
+from openartifact.assistant import registry, tools_graph_edit, tools_graphs
 from openartifact.assistant import session as run
 from openartifact.assistant.freeze import freeze_assistant
 from openartifact.assistant.tool import WRITE_LIMIT
 from openartifact.config import Settings
 from tests.agent_support import HEADERS, SECURE, FakeLlm, completion, fake_llm, make_provider
+from tests.assistant_support import unframed
 from tests.helpers import graph_url, wait_until
 from tests.test_assistant_session import finished, start, tool_call
 
@@ -63,7 +64,10 @@ def use(
         record = await run.build_toolbox(api.app, frozen, session_id=session_id).call(  # type: ignore[arg-type]
             "c1", name, json.dumps(arguments or {})
         )
-        return record.error, record.result if record.error else json.loads(record.result)
+        # the read tools of graphs (card #259) answer inside the frame for foreign text (card #269); the write tools do not
+        return record.error, record.result if record.error else json.loads(
+            unframed(record.result)[1]
+        )
 
     assert api.portal is not None
     result: tuple[bool, Any] = api.portal.call(work)
@@ -124,7 +128,7 @@ def test_the_write_tools_are_the_six_draft_tools_and_nothing_publishes() -> None
     assert (
         registry.write_names()[: len(WRITES)] == WRITES
     )  # the draft tools of agents and guards (card #270) follow
-    every = [t.name for t in (*registry.ASSISTANT_READ_TOOLS, *tools_graph_edit.TOOLS)]
+    every = [t.name for t in (*tools_graphs.TOOLS, *tools_graph_edit.TOOLS)]
     assert len(every) == len(set(every))
     for name in every:
         for word in (
