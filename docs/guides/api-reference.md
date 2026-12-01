@@ -172,7 +172,7 @@ A start of a pipeline whose observation has ended answers `409` with the code `o
 
 | Method | Path | Purpose | Errors |
 |--------|------|---------|--------|
-| GET | `/api/v1/settings/run-limits` | `max_steps`, `time_limit_minutes` (0: none), `list_max_items`, their bounds, `max_concurrent_runs` (read-only, the operator's) and `updated_at` | |
+| GET | `/api/v1/settings/run-limits` | `max_steps`, `time_limit_minutes` (0: none), `list_max_items`, `loop_max_rounds`, their bounds, `max_concurrent_runs` (read-only, the operator's) and `updated_at` | |
 | PUT | `/api/v1/settings/run-limits` | Change one or more limits (10 to 100000 steps, 0 to 10080 minutes, 1 to 1000 items of a list); applies to executions that start afterwards; publishes `settings.changed` | 422 |
 | GET | `/api/v1/settings/runtimes` | Operator only (the *Runtimes* tab of Settings, Personal shows it and is hidden on a 403). The external CLIs (`claude_code`, `opencode`): `installed`, `previous` and `pinned` version, `state` (`not_installed`, `up_to_date`, `update_available`), `can_install` with `reason` and `reason_code` (`not_sandbox`, `network_off`, `runner_unreachable`, `tools_unreadable`) when not, `can_rollback`, `installing` | 403 |
 | POST | `/api/v1/settings/runtimes/{runtime}/install` | Operator only. Installs the **pinned** version (the setting `OPENARTIFACT_EXTERNAL_*_VERSION`; the request names none) through an install job of the runner. `200` `{ok, error, runtime}`, a failed install has `ok` false and a safe `error`. One order at a time. Publishes `settings.changed` with `runtimes`; recorded in the security log | 403, 404, 409 `busy` |

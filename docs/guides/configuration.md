@@ -73,7 +73,7 @@ A loop ([For Each](execution-nodes.md#for-each), [ADR-121](../architecture/adr/1
 |---|---|---|---|
 | `max_steps` | 1000 | 10 to 100000 | Steps one execution may take |
 | `time_limit_minutes` | 0 (none) | 0 to 10080 | How long one execution may run |
-| `loop_max_rounds` | 100 | 1 to 1000 | The most rounds a [Repeat](execution-nodes.md#repeat) runs, whatever its own setting *Most rounds* says: the lower of the two counts, and a Repeat that reaches it leaves by *Limit reached* ([ADR-122](../architecture/adr/122-repeat-rounds-the-progress-rule-and-the-limit.md)). Changed through the API today; the field on the *Execution* page follows (stage 239-B). An execution keeps the value it started with; a snapshot of before has the default. |
+| `loop_max_rounds` | 100 | 1 to 1000 | The most rounds a [Repeat](execution-nodes.md#repeat) runs, whatever its own setting *Most rounds* says: the lower of the two counts, and a Repeat that reaches it leaves by *Limit reached* ([ADR-122](../architecture/adr/122-repeat-rounds-the-progress-rule-and-the-limit.md)). Changed on *Settings > Personal > Execution* (*Rounds per Repeat*, saved with the other limits) or through the API. An execution keeps the value it started with; a snapshot of before has the default. |
 | `list_max_items` | 200 | 1 to 1000 | The most items of a list that Split List and Join List take in; more fails the node with the error kind `limit_reached` ([ADR-120](../architecture/adr/120-lists-are-arrays-in-data.md)). Changed on *Settings > Personal > Execution* (*Items per list*, saved with the other limits) or through the API. An execution keeps the value it started with; a snapshot of before has the default. |
 
 ## Execution history
