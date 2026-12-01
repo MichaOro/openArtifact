@@ -62,7 +62,7 @@ The database is SQLite in WAL mode and stays so ([ADR-020](../architecture/adr/0
 | `OPENARTIFACT_HEARTBEAT_MIN_SPACING_SECONDS` | number | `1` | 0 to 3600 | The shortest spacing of two heartbeats of one execution; a closer one gets `429`. |
 | `OPENARTIFACT_CARD_SWEEP_INTERVAL_SECONDS` | number | `900` | 0 to 86400 | How often the card rules archive and delete cards (also whenever rules are saved); `0`: only then. |
 
-The limits of a single execution (how many steps, how much time, how many items a list may have and how many rounds a Repeat may run) are not environment variables: they are set on
+The limits of a single execution (how many steps, how much time, how many items a list may have, how many rounds a Repeat may run and how many files, how large, a Workbench may keep) are not environment variables: they are set on
 *Settings > Personal > Execution* in the web interface (the old address `/settings/run-limits` redirects there) or with `PUT /api/v1/settings/run-limits`, take effect for the executions
 that start afterwards and are kept in the database ([ADR-039](../architecture/adr/039-edit-fields-switch-rules-and-run-limits.md)).
 
@@ -74,7 +74,12 @@ A loop ([For Each](execution-nodes.md#for-each), [ADR-121](../architecture/adr/1
 | `max_steps` | 1000 | 10 to 100000 | Steps one execution may take |
 | `time_limit_minutes` | 0 (none) | 0 to 10080 | How long one execution may run |
 | `loop_max_rounds` | 100 | 1 to 1000 | The most rounds a [Repeat](execution-nodes.md#repeat) runs, whatever its own setting *Most rounds* says: the lower of the two counts, and a Repeat that reaches it leaves by *Limit reached* ([ADR-122](../architecture/adr/122-repeat-rounds-the-progress-rule-and-the-limit.md)). Changed on *Settings > Personal > Execution* (*Rounds per Repeat*, saved with the other limits) or through the API. An execution keeps the value it started with; a snapshot of before has the default. |
+| `workbench_max_files` | 50 | 1 to 1000 | The most files one execution may keep in the Workbench of its card ([Workbench node](execution-nodes.md#workbench-node), [ADR-123](../architecture/adr/123-the-workbench-of-a-card.md)); one more fails the node with `limit_reached`. Changed on *Settings > Personal > Execution* (*Workbench files*) or through the API |
+| `workbench_max_file_kib` | 1024 | 1 to 10240 | The most KiB of text one Workbench file may hold (*Workbench file size*) |
+| `workbench_max_total_kib` | 5120 | 1 to 102400 | The most KiB of all Workbench files one execution may keep together (*Workbench total size*). Values above the defaults are the user's responsibility |
 | `list_max_items` | 200 | 1 to 1000 | The most items of a list that Split List and Join List take in; more fails the node with the error kind `limit_reached` ([ADR-120](../architecture/adr/120-lists-are-arrays-in-data.md)). Changed on *Settings > Personal > Execution* (*Items per list*, saved with the other limits) or through the API. An execution keeps the value it started with; a snapshot of before has the default. |
+
+The Workbench of an archived card is deleted by the cleaning pass this many days after the card was archived: the personal setting `storage_workbench_days` (*Settings > Personal > Data storage*, *Workbench after archive*, 1 to 36500 days, off by default, switched on to 14; the preview of a pass lists it as *Workbench files of archived cards older than the set days*; see [database size](operations.md#database-size-and-history-retention)). The files of a running execution are never in it.
 
 ## Execution history
 

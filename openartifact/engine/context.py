@@ -70,7 +70,11 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from openartifact.credentials.refs import in_scheme_or_host
-from openartifact.engine.limits import LIST_MAX_ITEMS_DEFAULT, LOOP_MAX_ROUNDS_DEFAULT
+from openartifact.engine.limits import (
+    LIST_MAX_ITEMS_DEFAULT,
+    LOOP_MAX_ROUNDS_DEFAULT,
+    WorkbenchLimits,
+)
 from openartifact.graph import field_schema
 from openartifact.runtime import file_paths
 
@@ -748,6 +752,8 @@ class RunView:
     list_max_items: int = LIST_MAX_ITEMS_DEFAULT
     #: The most rounds a Repeat runs (``RunLimits.loop_max_rounds``, frozen with the execution; card #239); the runner sets it.
     loop_max_rounds: int = LOOP_MAX_ROUNDS_DEFAULT
+    #: The limits of the files a Workbench node keeps (``RunLimits.workbench_*``, frozen with the execution; card #241); the runner sets it.
+    workbench: WorkbenchLimits = field(default_factory=WorkbenchLimits)
     #: Where the node came in from, for the nodes of a loop (card #238): ``engine/loops.py`` ``Arrival``; the runner sets it for the node that runs now.
     arrival: Arrival | None = None
 

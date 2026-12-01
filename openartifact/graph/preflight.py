@@ -43,6 +43,7 @@ from openartifact.graph.observe_state import published_setting
 from openartifact.graph.publishing import graph_for_run
 from openartifact.graph.secret_scan import assigned, shapes
 from openartifact.models import Graph, NodeKind, Secret
+from openartifact.runtime import file_paths
 
 Level = Literal["error", "warning"]
 
@@ -461,6 +462,41 @@ class _Checker:
                 "error", "list_source_empty", node, f"{what} is not set: fill the field '{key}'"
             )
 
+    def check_workbench(self, node: Mapping[str, Any]) -> None:
+        """A Workbench node (card #241): the operation needs its file name, Add needs content too, and a file name written out in full (no
+        reference in it) must be a path the Workbench accepts. Errors, so the user reads them before the run says them."""
+        if node["kind"] != NodeKind.WORKBENCH:
+            return
+        config = node.get("config") or {}
+        operation = str(config.get("operation") or "List")
+        if operation == "List":
+            return
+        name = str(config.get("file_name") or "").strip()
+        if not name:
+            self.add(
+                "error",
+                "workbench_name_empty",
+                node,
+                "the file name is not set: fill the field 'file_name'",
+            )
+        elif "${" not in name:
+            try:
+                file_paths.check_path(name)
+            except file_paths.FilePathError as error:
+                self.add(
+                    "error",
+                    "workbench_name_invalid",
+                    node,
+                    f"the file name is not allowed: {error}",
+                )
+        if operation == "Add" and not str(config.get("source") or "").strip():
+            self.add(
+                "error",
+                "workbench_source_empty",
+                node,
+                "the content is not set: fill the field 'source'",
+            )
+
     def check_list_reference(
         self, node: Mapping[str, Any], shown: str, ref: Reference, whole: bool
     ) -> None:
@@ -696,6 +732,7 @@ async def check(
     for node in content["nodes"]:
         checker.check_node(node)
         checker.check_list_source(node)
+        checker.check_workbench(node)
         checker.check_plaintext(node)
         checker.check_agent_tool(node)
         checker.check_mapping(node)

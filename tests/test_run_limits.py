@@ -144,6 +144,9 @@ def test_an_execution_keeps_the_limits_it_started_with(client: TestClient) -> No
         "time_limit_minutes": 0,
         "list_max_items": 200,  # card #237: frozen with the others
         "loop_max_rounds": 100,  # card #239
+        "workbench_max_files": 50,  # card #241: the limits of the Workbench are frozen too
+        "workbench_max_file_kib": 1024,
+        "workbench_max_total_kib": 5120,
     }
     client.post(f"/api/tasks/{task['id']}/run/stop")
 

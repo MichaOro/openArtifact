@@ -235,3 +235,37 @@ class RunFile(Base):
     sha256: Mapped[str] = mapped_column(String(64))
     content: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column()
+
+
+class WorkbenchFile(Base):
+    """A text file a user chose to keep with a Workbench node (card #241, ADR-123): it belongs to the card and to the execution that wrote it.
+
+    The path is unique per card (``path_key`` is its lower-case form, so ``A.md`` and ``a.md`` are one file). The rows go with the execution
+    that wrote them and with the card (``ON DELETE CASCADE``), and the Workbench of an archived card goes after the days the user set
+    (``engine/storage.py``). ``content`` is the text as UTF-8 compressed with zlib, a blob never run, never read as anything but text and never
+    encrypted; ``size`` is its length in bytes before compressing, ``format`` the lower-case ending of the name (``md``, ``json``, empty for none).
+    A file that is written again (Overwrite) keeps ``created_at`` and takes a new ``modified_at`` and the new writer.
+    """
+
+    __tablename__ = "workbench_files"
+    __table_args__ = (
+        Index("ux_workbench_files_task_path", "task_id", "path_key", unique=True),
+        Index("ix_workbench_files_execution", "execution_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    task_id: Mapped[str] = mapped_column(String(36), ForeignKey("tasks.id", ondelete="CASCADE"))
+    execution_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("executions.id", ondelete="CASCADE")
+    )
+    node_id: Mapped[str] = mapped_column(String(36))
+    #: The name of the writing node as it was (a copy: pipelines change).
+    node_name: Mapped[str] = mapped_column(String(255))
+    path: Mapped[str] = mapped_column(String(255))
+    path_key: Mapped[str] = mapped_column(String(255))
+    format: Mapped[str] = mapped_column(String(32))
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column()
+    modified_at: Mapped[datetime] = mapped_column()

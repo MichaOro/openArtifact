@@ -46,6 +46,7 @@ const CASES = {
   artifact: [{}, { config: { operation: "Add comment" } }],
   context: [{}, { config: { sources: [{ source: "card" }, { source: "comments", count: 5 }, { source: "executions", count: 3 }] } }, { config: { sources: [] } }],
   postgres_tool: [{}, { config: { query: "SELECT 1", tool_name: "find" } }, { config: { query: "DELETE FROM t", allow_write: true } }],
+  workbench: [{}, { config: { operation: "Add", file_name: "report.md" } }, { config: { operation: "Read", file_name: "notes/a.txt", on_failure: "error_output" } }],
 };
 
 const GROUPS = ["Condition 1", "Condition 2", "Case 1", "Case 2", "Case 3", "Model & Generation", "Other"];

@@ -1,4 +1,4 @@
-# Execution nodes: Execute Command, Code, HTTP, GitHub, Postgres, Artifact, If, Switch, Edit Fields, the list nodes, For Each and Repeat
+# Execution nodes: Execute Command, Code, HTTP, GitHub, Postgres, Artifact, Workbench, If, Switch, Edit Fields, the list nodes, For Each and Repeat
 
 The nodes that do work inside an action definition (see [Concepts](concepts.md)). You add them in the
 action editor with the "+" menu and set them in the node's settings (a double click on the node opens them in an overlay); every setting is saved as you type or leave
@@ -1207,6 +1207,37 @@ A loop that never reaches its condition therefore ends at the limit with a clear
 **On the settings page.** *Settings > Personal > Execution* has the field *Rounds per Repeat* (`loop_max_rounds`, 1 to 1000, default 100) next to *Items per list*; see [configuration](configuration.md#run-limits).
 
 **Not built:** a Repeat on stage level, a condition inside the node, an agent as the judge, files per round, parallel rounds, groups nested in groups in the history, the round in the lifecycle view (a concept only).
+
+## Workbench node
+
+The **Workbench** node (cluster *Data*, [ADR-123](../architecture/adr/123-the-workbench-of-a-card.md)) keeps text files **with the card**, so they outlive the execution. A file a Code node returns is gone when its execution ends ([files of a Code node](#code-node)); the Workbench node is how you say "keep this one". Nothing is kept by itself. The files are shown at the card (see *In the card's window* below).
+
+| Setting | Meaning | Default |
+|---|---|---|
+| Operation | *Add*, *Remove*, *List* or *Read* | List |
+| File name | the file, folders allowed (`notes/a.md`); may hold references, for example a path from a List (`${node:ID.data.files.0.path}`); needed by Add, Remove and Read | empty |
+| Content | (Add) the text to keep: a file of another node (`${node:ID.file:report.md}`) or any text with `${node...}`, `${var...}` or `${card...}`; no secrets | empty |
+| Overwrite | (Add) off: a taken name gets `-1`, `-2` and so on; on: the file is replaced | off |
+
+- **Add** keeps the text under the name. The result has `data.path` (the name it was kept under), `data.requested` (the name asked for), `data.size`, `data.renamed` and `data.replaced`; the output says "Kept hello.txt (11 bytes)".
+- **A taken name** (case does not tell names apart) is **never overwritten by itself**: `hello.txt` becomes `hello-1.txt`, then `hello-2.txt`; the run goes on and nothing is lost. The new name is in `data.path` and **in the reason of the step** ("Note: 'hello.txt' is taken in the Workbench, so the file was kept as 'hello-1.txt'"): the application has no list of notes of an execution, the step is its record, and the card's history does not mention it. A later node whose reference names the old name and finds another file may fail: that is a valid failure; the files are in the view. With *Overwrite* on, the file is replaced: it keeps its time of writing and gets a new time of change and the new writer.
+- **Remove** deletes the file. A name that is not there fails the node (`not_found`) and lists what is.
+- **List** gives `data.files`, **a real list** for For Each, Split and Join List and a Code node ([lists](#lists)): per file `path`, `size` (bytes), `format` (the ending of the name, lower case, `md`), `written` and `modified` (UTC, ISO 8601, so the text sorts like the time does), and `data.count`. **Never the content.** The choice ("the newest file", "all since a date") is yours, with If, Switch, Code, For Each and Join List. A card with more files than *Items per list* (or a list longer than 32 KiB as JSON) fails with `limit_reached`.
+- **Read** hands the file back as **a file of the node's result**: `${node:ID.file:notes/a.md}` and the *Input files* of a Code node work as for the files of a Code node, and the carrier of the execution keeps it for the later nodes. `data.path`, `data.size`, `data.files`.
+
+**The files belong to the card and to the execution that wrote them.** A second run finds what the first one kept (that is why a taken name is numbered). Deleting an execution deletes its files; deleting the card deletes its whole Workbench; the setting *Workbench after archive* (*Settings > Personal > Data storage*, off by default) deletes the Workbench of a card that was archived that many days ago, in the cleaning pass ([configuration](configuration.md#run-limits)).
+
+**Text only, and three limits per execution:** a file is UTF-8 text without NUL (a value that is not text is refused with `invalid_input`), a path is plain names (the rules of every file path: relative, no `..`, at most 200 characters, 8 levels), and an execution may keep at most **50 files, 1 MiB each and 5 MiB together** by default. The three limits are on *Settings > Personal > Execution* (*Workbench files*, *Workbench file size*, *Workbench total size*, API `workbench_max_files`, `workbench_max_file_kib`, `workbench_max_total_kib`), are frozen with the execution like the step limit, and larger values are your responsibility. A limit that would be passed fails the node with `limit_reached` and says by how much; nothing of the refused file is kept. A file is compressed in the database, never run and not encrypted.
+
+**In the card's window.** The storage entry *Workbench* in the rail of the card's window (also of an archived card) opens a small read-only explorer: the files by the execution that wrote them (the newest first), folders and files; a click opens a file as **plain text** with its size, node and times, and *Download* saves it. It says that the content is untrusted. Nothing can be written or deleted there; the nodes do that.
+
+**Dry run:** Add and Remove are skipped and say which file they would have kept or removed; List and Read run. **Check before publishing** (errors): no file name (Add, Remove, Read), no content (Add), a file name written out in full that is not a path the Workbench accepts.
+
+**What a file holds is untrusted.** A run made it. The view shows it as plain text, the download is `text/plain`; give it to an agent only through a node that fences it ([Join List](#join-list-node) does by default).
+
+**Example (scenario of the card).** *Code* makes `hello.txt` ("Hello World"); *Workbench* (Add, name `hello.txt`, content `${node:CODE.file:hello.txt}`) keeps it. A second run keeps it as `hello-1.txt`. *Workbench* (List) -> *Code* picks the newest of `data.files` by `modified` -> *Workbench* (Read, name `${var.newest}`) -> an agent gets `${node:READ.file:...}`.
+
+**Not built:** binary files, versions of a file, sharing between cards, editing in the view, a tool of an agent for the Workbench, encryption, a note in the history of the card.
 
 ## Retry on fail
 

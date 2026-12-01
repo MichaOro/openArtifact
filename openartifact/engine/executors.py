@@ -52,6 +52,8 @@ from openartifact.engine.script_runner import (
     resolve_input_files,
 )
 from openartifact.engine.sqlite_runner import APP_SOURCE, DataSource, application_source, run_sqlite
+from openartifact.engine.workbench import Workbench
+from openartifact.engine.workbench_runner import run_workbench
 from openartifact.logging_config import masked_in_logs
 from openartifact.models import NodeKind
 from openartifact.runtime.base import ExecutionRuntime, Job
@@ -126,6 +128,8 @@ class Limits:
     #: The artifacts as the Artifact node changes them (``tasks/node_gateway.py``, ADR-111): gives the gateway when a node needs it
     #: (the artifact service comes after the engine); ``None``: the node's artifact operations fail.
     artifacts: Callable[[], ArtifactsGateway] | None = None
+    #: The files a Workbench node keeps for the card (``engine/workbench.py``, ADR-123); ``None``: the node fails.
+    workbench: Workbench | None = None
 
     @classmethod
     def from_settings(
@@ -139,6 +143,7 @@ class Limits:
         board: Callable[..., object] | None = None,
         artifacts: Callable[[], ArtifactsGateway] | None = None,
         audit: Callable[..., Awaitable[None]] | None = None,
+        workbench: Workbench | None = None,
     ) -> Limits:
         return cls(
             settings.code_nodes_enabled,
@@ -172,6 +177,7 @@ class Limits:
             else LocalRuntime(),
             audit=audit,
             artifacts=artifacts,
+            workbench=workbench,
             files=FileLimits(
                 settings.run_files_max_count,
                 settings.run_files_max_file_bytes,
@@ -438,6 +444,19 @@ async def _artifact(
     )
 
 
+async def _workbench(
+    node: dict[str, Any], limits: Limits, view: RunView | None = None
+) -> NodeResult:
+    """Keep, remove, list or read the text files of the run's own card (``engine/workbench_runner.py``, ADR-123); no secret is involved."""
+    return await run_workbench(
+        node["config"],
+        node_name=str(node["name"]),
+        node_id=str(node.get("id") or ""),
+        view=view or RunView(),
+        workbench=limits.workbench,
+    )
+
+
 async def _context(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:
     """Build the package of the node's sources within its size limit (``engine/context_builder.py``, ADR-078); no secret."""
     return await run_context(
@@ -669,6 +688,7 @@ register_executor(NodeKind.SQLITE, _sqlite)
 register_executor(NodeKind.GITHUB, _github)
 register_executor(NodeKind.ARTIFACT, _artifact)
 register_executor(NodeKind.CONTEXT, _context)
+register_executor(NodeKind.WORKBENCH, _workbench)
 register_executor(NodeKind.SPLIT_LIST, _split_list)
 register_executor(NodeKind.JOIN_LIST, _join_list)
 register_executor(NodeKind.FOR_EACH, _for_each, by_outcome=False)

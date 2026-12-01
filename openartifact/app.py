@@ -59,6 +59,7 @@ from openartifact.api.states import build_states_router
 from openartifact.api.tasks import router as tasks_router
 from openartifact.api.ui_layouts import build_ui_layouts_router
 from openartifact.api.v1 import router as v1_router
+from openartifact.api.workbench import router as workbench_router
 from openartifact.artifact_fields.service import ArtifactFieldService
 from openartifact.comments.service import CommentService
 from openartifact.config import DEFAULT_SECRET_KEY, Settings, get_settings
@@ -70,6 +71,7 @@ from openartifact.engine.executors import Limits
 from openartifact.engine.runner import RunEngine
 from openartifact.engine.storage import Cleaner
 from openartifact.engine.telemetry import Telemetry
+from openartifact.engine.workbench import Workbench
 from openartifact.events import EventBus
 from openartifact.exceptions import (
     ArtifactError,
@@ -267,6 +269,8 @@ def _create_app(settings: Settings) -> FastAPI:
             audit=lambda action, outcome, target, detail: app.state.security_log.record(
                 action, outcome, target, detail, who="engine"
             ),
+            # the files a Workbench node keeps for the card (ADR-123)
+            workbench=Workbench(database.new_session),
         ),
         history_default_keep=settings.execution_history_default_keep,
         guards=GuardSettings(
@@ -395,6 +399,7 @@ def _create_app(settings: Settings) -> FastAPI:
     app.include_router(pipelines_router)
     app.include_router(actions_router)
     app.include_router(runs_router)
+    app.include_router(workbench_router)
     app.include_router(rules_router)
     app.include_router(forms_router)
     app.include_router(

@@ -352,6 +352,8 @@ def build_registry() -> NavigationRegistry:
         ("custom", NavGroupEntry("fields", "tag", order=20, only="edit")),
         # pin the card to the top of its lane (ADR-108); its words turn into "Unpin card" while it is pinned (static/js/tasks/artifact-dialog.js)
         ("actions", NavActionEntry("pin", "pin", toggle=True, order=3, only="edit")),
+        # the files its Workbench nodes kept with the card (card #241, ADR-123): a read-only explorer, also for an archived card
+        ("actions", NavActionEntry("workbench", "folder", order=4, only="edit")),
         ("actions", NavActionEntry("archive", "inbox", order=5, only="edit")),
         ("actions", NavActionEntry("delete", "trash", danger=True, order=10, only="edit")),
         # only drawn in the read-only window of an archived card, in the place of Delete (static/js/tasks/artifact-dialog.js)

@@ -32,6 +32,9 @@ DESCRIPTION = (
     "execution fails. ``list_max_items`` (1 to 1000, default 200): the most items of a list the Split List and Join List nodes take in, "
     "more fails with the error kind ``limit_reached``. ``loop_max_rounds`` (1 to 1000, default 100): the most rounds a Repeat node "
     "runs, whatever its own setting says; the smaller of the two counts, and a Repeat that reaches it leaves by its output Limit reached. "
+    "``workbench_max_files`` (1 to 1000, default 50), ``workbench_max_file_kib`` (1 to 10240, default 1024) and ``workbench_max_total_kib`` "
+    "(1 to 102400, default 5120): the most files an execution may keep in the Workbench of its card, the most KiB of one file and of all its files; "
+    "a Workbench node that would pass one fails with the error kind ``limit_reached``. "
     "An execution keeps the limits it started with. ``max_concurrent_runs`` is the "
     "operator's ``OPENARTIFACT_MAX_CONCURRENT_RUNS`` and read-only."
 )
@@ -51,6 +54,7 @@ PERSONAL = (
 STORAGE_BOUNDS: dict[str, tuple[int, int, str]] = {
     "storage_keep_executions": (0, 100000, "Executions kept per artifact (0 keeps all)"),
     "storage_step_data_days": (1, 36500, "Empty step outputs after (days)"),
+    "storage_workbench_days": (1, 36500, "Delete the Workbench of an archived card after (days)"),
     "storage_run_data_mib": (1, 1000000, "Limit for the data of all executions (MiB)"),
     "storage_step_output_kib": (1, 256, "Longest stored output of a step (KiB)"),
     "storage_run_output_kib": (1, 1024, "Longest stored output of an execution (KiB)"),
@@ -81,6 +85,7 @@ class PersonalSettingsRead(BaseModel):
     max_parallel_executions: int | None = _default("max_parallel_executions")
     storage_keep_executions: int | None = _default("storage_keep_executions")
     storage_step_data_days: int | None = _default("storage_step_data_days")
+    storage_workbench_days: int | None = _default("storage_workbench_days")
     storage_run_data_mib: int | None = _default("storage_run_data_mib")
     storage_step_output_kib: int | None = _default("storage_step_output_kib")
     storage_run_output_kib: int | None = _default("storage_run_output_kib")
@@ -101,6 +106,7 @@ class PersonalSettingsWrite(BaseModel):
     max_parallel_executions: int | None = None
     storage_keep_executions: int | None = None
     storage_step_data_days: int | None = None
+    storage_workbench_days: int | None = None
     storage_run_data_mib: int | None = None
     storage_step_output_kib: int | None = None
     storage_run_output_kib: int | None = None
@@ -283,6 +289,9 @@ def build_settings_router(
             time_limit_minutes=limits.time_limit_minutes,
             list_max_items=limits.list_max_items,
             loop_max_rounds=limits.loop_max_rounds,
+            workbench_max_files=limits.workbench_max_files,
+            workbench_max_file_kib=limits.workbench_max_file_kib,
+            workbench_max_total_kib=limits.workbench_max_total_kib,
             max_concurrent_runs=request.app.state.settings.max_concurrent_runs,
             updated_at=changed,
         )

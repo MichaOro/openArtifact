@@ -440,6 +440,7 @@ def test_the_status_names_what_an_empty_field_stands_for_and_when_the_cleaner_ru
     }
     assert status["on_values"] == {
         "storage_step_data_days": 30,
+        "storage_workbench_days": 14,
         "storage_run_data_mib": 1024,
         "storage_clean_interval_hours": 24,
         "storage_warn_mib": 1024,

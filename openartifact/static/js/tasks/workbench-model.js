@@ -1,0 +1,52 @@
+/* The Workbench of a card (card #241, ADR-123), the part without a page: the files of one execution as folders and files, and sizes in words. */
+
+/**
+ * The files of one execution as a tree: folders first, then files, each by name (case does not matter, numbers count as numbers, so `a-2.txt` comes before `a-10.txt`).
+ * @param {{path: string}[]} files
+ * @returns {({kind: "folder", name: string, path: string, children: any[]} | {kind: "file", name: string, file: object})[]}
+ */
+export function treeOf(files) {
+  const root = [];
+  for (const file of files) {
+    const parts = file.path.split("/");
+    let level = root;
+    parts.slice(0, -1).forEach((name, index) => {
+      const path = parts.slice(0, index + 1).join("/");
+      let folder = level.find((entry) => entry.kind === "folder" && entry.name === name);
+      if (!folder) {
+        folder = { kind: "folder", name, path, children: [] };
+        level.push(folder);
+      }
+      level = folder.children;
+    });
+    level.push({ kind: "file", name: parts.at(-1), file });
+  }
+  return sorted(root);
+}
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+function sorted(level) {
+  level.sort((a, b) => (a.kind === b.kind ? collator.compare(a.name, b.name) : a.kind === "folder" ? -1 : 1));
+  for (const entry of level) if (entry.kind === "folder") sorted(entry.children);
+  return level;
+}
+
+/** A size in bytes in words: "11 B", "1.5 KiB", "2.0 MiB". */
+export function sizeText(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+}
+
+/** The file with this id in the answer of the API, or null. */
+export function findFile(workbench, id) {
+  for (const execution of workbench?.executions ?? []) {
+    const found = execution.files.find((file) => file.id === id);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** The address of a download (the server sends it as an attachment of the type text/plain). */
+export const downloadUrl = (taskId, fileId) => `/api/tasks/${encodeURIComponent(taskId)}/workbench/${encodeURIComponent(fileId)}/download`;

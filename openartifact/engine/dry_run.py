@@ -56,6 +56,8 @@ def would_have(node: dict[str, Any], view: RunView) -> str:
         if config.get("operation") == "Ask yes or no":
             return f"asked the user this yes or no question on the artifact (and the run would have ended there): {_short(text)}"
         return f"added this comment to the artifact: {_short(text)}"
+    if kind == NodeKind.WORKBENCH:
+        return _workbench_would_have(config, view)
     if kind == NodeKind.HTTP:
         method = str(config.get("method") or "GET")
         url = str(config.get("url") or "")
@@ -117,6 +119,21 @@ def _artifact_would_have(operation: str, config: dict[str, Any], view: RunView) 
     if operation == CREATE:
         return f"created an artifact: {_short(said)}"
     return f"changed {card}: {_short(said)}"
+
+
+def _workbench_would_have(config: dict[str, Any], view: RunView) -> str:
+    """What a Workbench node would have done (card #241): its file name and content worked out, nothing kept or removed."""
+    operation = str(config.get("operation") or "List")
+    name = view.render(str(config.get("file_name") or "")).strip()
+    if operation == "Remove":
+        return f"removed the file '{_short(name)}' from the Workbench of this card"
+    text = view.render(str(config.get("source") or ""))
+    verb, rename = (
+        ("replaced", "")
+        if config.get("overwrite")
+        else ("kept", " (under a new name if it is taken)")
+    )
+    return f"{verb} the file '{_short(name)}' of {len(text.encode('utf-8'))} bytes in the Workbench of this card{rename}"
 
 
 def _change_words(row: dict[str, str]) -> str:
