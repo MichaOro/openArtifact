@@ -32,6 +32,24 @@ function sorted(level) {
   return level;
 }
 
+/**
+ * The same tree as the flat rows of a table, in the order they are read: a folder row (its name, its depth) and below it its entries, one level deeper.
+ * @returns {({kind: "folder", name: string, path: string, depth: number} | {kind: "file", name: string, depth: number, file: object})[]}
+ */
+export function rowsOf(files) {
+  const rows = [];
+  const walk = (level, depth) => {
+    for (const entry of level) {
+      if (entry.kind === "folder") {
+        rows.push({ kind: "folder", name: entry.name, path: entry.path, depth });
+        walk(entry.children, depth + 1);
+      } else rows.push({ kind: "file", name: entry.name, depth, file: entry.file });
+    }
+  };
+  walk(treeOf(files), 0);
+  return rows;
+}
+
 /** A size in bytes in words: "11 B", "1.5 KiB", "2.0 MiB". */
 export function sizeText(bytes) {
   if (bytes < 1024) return `${bytes} B`;
