@@ -24,6 +24,7 @@ from openartifact.agents.providers import ProviderService
 from openartifact.agents.service import AgentService
 from openartifact.api.agents import routers as agent_routers
 from openartifact.api.artifact_fields import router as artifact_fields_router
+from openartifact.api.assistant_chat import build_assistant_chat_router
 from openartifact.api.assistant_settings import build_assistant_router
 from openartifact.api.audit import AuditTrail
 from openartifact.api.board_tools import BoardTools
@@ -426,6 +427,9 @@ def _create_app(settings: Settings) -> FastAPI:
         app.include_router(router)
     app.include_router(build_settings_router("/api", ["settings"]))
     app.include_router(build_assistant_router("/api", ["settings"]))  # the browser only (ADR-125)
+    app.include_router(
+        build_assistant_chat_router("/api", ["assistant"])
+    )  # the browser only, refuses a Bearer (card #262)
     app.include_router(build_ui_layouts_router("/api", ["ui-layouts"]))
     app.include_router(
         build_settings_router("/api/v1", ["integration API"], [Depends(require_api_token)])

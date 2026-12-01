@@ -27,6 +27,7 @@ DELETE /api/actions/{graph_id} -> -
 DELETE /api/actions/{graph_id}/edges/{edge_id} -> -
 DELETE /api/actions/{graph_id}/nodes/{node_id} -> -
 DELETE /api/agents/{ref} -> -
+DELETE /api/assistant/sessions/{session_id} -> -
 DELETE /api/board/labels/{label} -> LabelsRead
 DELETE /api/board/states/{state} -> StatesRead
 DELETE /api/credentials/{ref} -> -
@@ -78,6 +79,8 @@ GET /api/agents/{ref}/uses -> AgentUse[]
 GET /api/agents/{ref}/versions -> VersionRead[]
 GET /api/agents/{ref}/versions/{number} -> VersionRead
 GET /api/artifact-fields -> ArtifactFieldsRead
+GET /api/assistant/sessions -> SessionSummary[]
+GET /api/assistant/sessions/{session_id} -> SessionTranscript
 GET /api/board/labels -> LabelsRead
 GET /api/board/lane-header -> LaneHeaderRead
 GET /api/board/rules -> RulesAnswer
@@ -229,6 +232,10 @@ POST /api/agents/{ref}/draft/discard -> AgentDetail
 POST /api/agents/{ref}/preview -> PreviewRead
 POST /api/agents/{ref}/publish -> PublishResult
 POST /api/agents/{ref}/versions/{number}/republish -> PublishResult
+POST /api/assistant/sessions -> SessionState
+POST /api/assistant/sessions/{session_id}/confirm-start -> SessionState
+POST /api/assistant/sessions/{session_id}/messages -> SessionState
+POST /api/assistant/sessions/{session_id}/stop -> SessionState
 POST /api/board/labels -> LabelsRead
 POST /api/board/labels/order -> LabelsRead
 POST /api/board/rules/preview -> CardPreviewRead
