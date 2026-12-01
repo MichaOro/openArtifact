@@ -33,6 +33,8 @@ READ_TOOLS = (
     "list_workbench",
     "get_workbench_file",
     "get_graph_neighbours",
+    "search_docs",
+    "read_doc",
 )
 #: The tools that change something: the node holds them back while *Allow writes* is off.
 WRITE_TOOLS = (
