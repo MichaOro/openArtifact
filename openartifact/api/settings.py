@@ -30,7 +30,9 @@ DESCRIPTION = (
     "their definitions together; a pipeline that loops fails at it. ``time_limit_minutes`` (0 to 10080, "
     "default 0 = none): how long one execution may run; the node that runs then is stopped and the "
     "execution fails. ``list_max_items`` (1 to 1000, default 200): the most items of a list the Split List and Join List nodes take in, "
-    "more fails with the error kind ``limit_reached``. An execution keeps the limits it started with. ``max_concurrent_runs`` is the "
+    "more fails with the error kind ``limit_reached``. ``loop_max_rounds`` (1 to 1000, default 100): the most rounds a Repeat node "
+    "runs, whatever its own setting says; the smaller of the two counts, and a Repeat that reaches it leaves by its output Limit reached. "
+    "An execution keeps the limits it started with. ``max_concurrent_runs`` is the "
     "operator's ``OPENARTIFACT_MAX_CONCURRENT_RUNS`` and read-only."
 )
 
@@ -280,6 +282,7 @@ def build_settings_router(
             max_steps=limits.max_steps,
             time_limit_minutes=limits.time_limit_minutes,
             list_max_items=limits.list_max_items,
+            loop_max_rounds=limits.loop_max_rounds,
             max_concurrent_runs=request.app.state.settings.max_concurrent_runs,
             updated_at=changed,
         )
