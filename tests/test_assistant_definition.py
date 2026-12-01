@@ -99,7 +99,9 @@ def test_a_setting_that_was_never_set_has_its_defaults_and_nothing_is_stored(
     board = [
         n for n in BOARD_TOOLS if n not in RUN_ONLY_TOOLS and n not in ASSISTANT_EXCLUDED_TOOLS
     ]
-    available = board + own + drafts + definitions
+    # and the start of a published pipeline on the user's confirmation (card #271)
+    starts = ["start_pipeline"]
+    available = board + own + drafts + definitions + starts
     assert body == {**DEFAULTS, "available_tools": available}
     assert "ask_yes_no" not in available  # a tool only an agent inside a run has
     assert _stored(api) is None

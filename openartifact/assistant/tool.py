@@ -23,6 +23,7 @@ from openartifact.comments.schemas import Author
 if TYPE_CHECKING:
     from openartifact.agents.service import AgentService
     from openartifact.guards.service import GuardService
+    from openartifact.tasks.service import ArtifactService
 from openartifact.events import EventBus
 
 #: The name the assistant writes under (``Author("assistant", ACTOR)``): the board tools and the draft tools of graphs.
@@ -68,6 +69,9 @@ class ToolContext:
     agents: AgentService | None = None
     guards: GuardService | None = None
     actor: Author | None = None
+    #: The cards and their runs (the start tool, card #271), and the id of the session the call belongs to (whose confirmation it needs).
+    artifacts: ArtifactService | None = None
+    session_id: str = ""
 
 
 Handler = Callable[[ToolContext, dict[str, Any]], Awaitable[dict[str, Any]]]

@@ -96,7 +96,12 @@ def test_the_new_names_are_on_the_allow_list_and_the_registry_is_the_one_place()
     allowed = setting.allowed_tools()
     assert set(NEW) <= set(allowed)
     assert registry.read_names()[: len(NEW)] == NEW  # card #269 adds its own after these
-    assert registry.write_names() == (*WRITE_NEW, "set_agent_draft", "set_guard_draft")
+    assert registry.write_names() == (
+        *WRITE_NEW,
+        "set_agent_draft",
+        "set_guard_draft",
+        "start_pipeline",  # card #271
+    )
     assert not set(NEW) & set(BOARD_TOOLS)  # no name is shared with a board tool
     assert len(allowed) == len(set(allowed))
     assert [t for t in allowed if "secret" in t or "credential" in t] == []
