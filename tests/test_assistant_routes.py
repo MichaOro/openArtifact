@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from openartifact.app import _create_app
-from openartifact.assistant.start_grant import consume_start
+from openartifact.assistant.start_grant import consume_start, has_start
 from openartifact.config import Settings
 from tests.agent_support import HEADERS, SECURE, TOKEN, FakeLlm, completion, fake_llm, make_provider
 from tests.helpers import wait_until
@@ -287,3 +287,58 @@ def test_start_and_confirm_start_are_security_events(browser: TestClient, llm: F
     ]
     assert ("assistant.start", "ok", "") in seen
     assert ("assistant.confirm_start", "ok", session_id) in seen
+
+
+def test_a_message_with_confirm_start_holds_a_token_for_its_run_only(
+    browser: TestClient, llm: FakeLlm
+) -> None:
+    llm.script = [(200, completion("first")), (200, completion("slow"), None, 1.5)]
+    session_id = start(browser)
+    finished(browser, session_id)
+    sent = browser.post(
+        f"{BASE}/{session_id}/messages", json={"message": "Yes, start it.", "confirm_start": True}
+    )
+    assert (sent.status_code, sent.json()) == (202, {"id": session_id, "status": "running"})
+    seen = [(e["action"], e["target"]) for e in browser.get("/api/security-events").json()]
+    assert ("assistant.confirm_start", session_id) in seen
+    assert (
+        has_start(session_id) is True
+    )  # granted before the first model turn, the model is still answering
+    finished(browser, session_id)
+    assert has_start(session_id) is False  # revoked with the end of the run
+    # a plain message, and one with the flag explicitly off, carry no token
+    llm.script = [(200, completion("slow"), None, 1.0), (200, completion("slow"), None, 1.0)]
+    browser.post(f"{BASE}/{session_id}/messages", json={"message": "No, do not start it."})
+    assert has_start(session_id) is False
+    finished(browser, session_id)
+    browser.post(f"{BASE}/{session_id}/messages", json={"message": "again", "confirm_start": False})
+    assert has_start(session_id) is False
+    finished(browser, session_id)
+
+
+def test_confirm_start_in_a_message_is_a_boolean_and_not_for_a_bearer(
+    browser: TestClient, llm: FakeLlm
+) -> None:
+    llm.script = [(200, completion("done"))]
+    session_id = start(browser)
+    finished(browser, session_id)
+    bad = browser.post(
+        f"{BASE}/{session_id}/messages", json={"message": "x", "confirm_start": "maybe"}
+    )
+    assert bad.status_code == 422
+    assert has_start(session_id) is False
+    refused = browser.post(
+        f"{BASE}/{session_id}/messages",
+        json={"message": "x", "confirm_start": True},
+        headers=HEADERS,
+    )
+    assert (refused.status_code, refused.json()["detail"]) == (403, REFUSED)
+    assert has_start(session_id) is False
+    # a confirmation for a session that is busy is refused and leaves nothing behind
+    llm.script = [(200, completion("slow"), None, 1.0)]
+    browser.post(f"{BASE}/{session_id}/messages", json={"message": "go"})
+    busy = browser.post(
+        f"{BASE}/{session_id}/messages", json={"message": "Yes", "confirm_start": True}
+    )
+    assert busy.status_code == 409 and has_start(session_id) is False
+    finished(browser, session_id)
