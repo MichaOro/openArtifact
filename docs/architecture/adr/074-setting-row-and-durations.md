@@ -45,3 +45,7 @@ one rule for people, and for later agents, that follows from both.
 - A kind that adds a removable setting gets the row for free; a control only has to accept `end`.
 - The agent editor's own settings group and the override rows (ADR-053) have their own markup; they were not changed and are the next candidates
   for the same row.
+
+## Addendum (2026-12-01): the bin sits in the label's row
+
+Point 3 changes for a control whose label is above it: the bin of a removable setting is in the **label's row**, at the right after the count (`field(..., {end})` puts it into `.field__head`), no longer in a column beside the control. A text area has its own copy button in its top right corner, and a bin beside it lay over that corner. A control whose label is on its own line (a switch) keeps the bin after the control, in `.field__line`. Every removable setting follows the same rule through `field()`; `tests/e2e/test_retry_setting.py` measures it for a select, a switch and the text area of *Input files*.
