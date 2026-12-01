@@ -6823,5 +6823,283 @@
    },
    "hint": "Joins the items of a list into one text, for example to hand them to an agent. The text is the output of the node. Every item is marked as data, not as instructions, unless you switch that off."
   }
+ },
+ {
+  "kind": "for_each",
+  "label": "For Each",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": true,
+  "ending": false,
+  "inputs": [
+   {
+    "name": "in",
+    "label": "Start"
+   },
+   {
+    "name": "next",
+    "label": "Next item",
+    "side": "bottom"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "each",
+    "label": "Each item"
+   },
+   {
+    "name": "done",
+    "label": "Done"
+   },
+   {
+    "name": "fail",
+    "label": "On Fail",
+    "visible_when": {
+     "setting": "on_failure",
+     "equals": "error_output"
+    }
+   }
+  ],
+  "settings": [
+   {
+    "key": "list",
+    "label": "List",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 20000,
+    "placeholder": "${node:ID.data.paths}",
+    "help": "The list to go through, for example ${node:ID.data.paths}; a JSON array or one item per line also works. No secrets.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "collect",
+    "label": "Collect per item",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 20000,
+    "placeholder": "### ${loop.item}",
+    "help": "A text worked out after every item, with ${loop.item} and the results of the branch, joined into the output. Empty - nothing is collected.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "result",
+    "label": "Collected as",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "text",
+    "stored_in": "config",
+    "options": [
+     "text",
+     "list"
+    ],
+    "option_labels": {
+     "text": "One text",
+     "list": "A list"
+    },
+    "help": "One text: the collected texts are joined into the output. A list: data.results holds one text for each item.",
+    "section": "behaviour",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "separator",
+    "label": "Between texts",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "\\n\\n",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "result",
+     "values": [
+      "text"
+     ]
+    },
+    "max_length": 200,
+    "help": "Text between the collected texts. \\n is a line break and \\t a tab; the default is a blank line.",
+    "section": "behaviour",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "if_skipped",
+    "label": "Skipped items",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "continue",
+    "stored_in": "config",
+    "options": [
+     "continue",
+     "fail"
+    ],
+    "option_labels": {
+     "continue": "Go on",
+     "fail": "Fail"
+    },
+    "help": "An item is skipped when its branch fails and On Fail leads back to Next item. Go on lists them in data.failed; Fail makes the node fail at the end.",
+    "section": "behaviour",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "max_minutes",
+    "label": "Longest time",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1440,
+    "default": 60,
+    "stored_in": "config",
+    "help": "The most minutes the whole loop may take, checked between two items.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "fence",
+    "label": "Mark as data",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "untrusted",
+    "stored_in": "config",
+    "options": [
+     "untrusted",
+     "none"
+    ],
+    "option_labels": {
+     "untrusted": "Yes",
+     "none": "No"
+    },
+    "help": "Yes: every collected text is put between two lines that tell an agent that it is data, not instructions. Switch it off only for data that only a program reads.",
+    "section": "behaviour",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "item_limit",
+    "label": "Longest text",
+    "type": "size",
+    "minimum": 256,
+    "maximum": 16384,
+    "default": 8192,
+    "stored_in": "config",
+    "help": "One collected text is cut to this size (marked …[cut]), so one long text cannot fill the output.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "size_limit",
+    "label": "Size limit",
+    "type": "size",
+    "minimum": 1,
+    "maximum": 32768,
+    "default": 16384,
+    "stored_in": "config",
+    "help": "The most the collected text takes (bytes of UTF-8 text). The context keeps the whole text up to this size.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "on_overflow",
+    "label": "If too long",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "cut"
+    ],
+    "option_labels": {
+     "fail": "Fail",
+     "cut": "Cut it"
+    },
+    "help": "Fail: the node fails with the error kind limit_reached and names the size and the limit. Cut: the text is cut at the limit and marked …[cut].",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "on_failure",
+    "label": "If the node fails",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "error_output"
+    ],
+    "option_labels": {
+     "fail": "Stop the run",
+     "error_output": "Error output"
+    },
+    "help": "Stop the run ends the action as failed; Error output goes on through On Fail, which shows only then. A For Each has no On Pass.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": false,
+  "guardable": true,
+  "produces_result": true,
+  "timed": false,
+  "result_data": [
+   "index",
+   "count",
+   "collected",
+   "skipped",
+   "failed",
+   "cut",
+   "size_bytes",
+   "results"
+  ],
+  "result_lists": [
+   "failed",
+   "results"
+  ],
+  "variables": null,
+  "behaviour": "flow",
+  "menu": {
+   "group": "Flow",
+   "group_index": 7,
+   "order": 4
+  },
+  "menu_icon": "refresh",
+  "ui": {
+   "icon": "refresh",
+   "color": "branch",
+   "caption": {
+    "template": "each of {list|short|default:no list yet}"
+   },
+   "hint": "Runs the branch that leaves by \"Each item\" once for every item of a list, one after the other, and goes on through \"Done\". Lead the end of the branch back to the input \"Next item\". In the branch, ${loop.item} is the item and ${loop.index} its number (from 1); \"Collect\" gathers a text from every round into this node's output."
+  }
  }
 ]

@@ -200,5 +200,7 @@ class RunNodeResult(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     #: Why a failed step failed: a keyword of ``engine/error_kinds.py`` (ADR-112, migration 0080); empty for a step that passed.
     error_kind: Mapped[str] = mapped_column(String(24), default="", server_default="")
+    #: The item of a For Each the step ran for, counted from 1 (card #238, migration 0090); ``None`` outside a For Each.
+    item_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
     started_at: Mapped[datetime] = mapped_column()
     finished_at: Mapped[datetime] = mapped_column()
