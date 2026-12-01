@@ -3,11 +3,15 @@
    navigation (the sign-in page does not extend base.html). It is no window (no `modal(...)`): it does not block the page.
    static/js/assistant/panel.js opens and closes it; the open state is the attribute data-assistant="open" of <html>.
    Extension points: [data-assistant-body] is the conversation and [data-assistant-footer] the input (both drawn by chat.js, card 275;
-   the history of card 274 extends chat.js). The phone layout is the phone card. #}
+   the history of card 274 is history.js: a list in the body, a button of the header). The phone layout is the phone card. #}
 <aside class="assistant-panel" id="assistant-panel" data-assistant-panel tabindex="-1" aria-labelledby="assistant-panel-title">
     <header class="assistant-panel__header">
         <h2 class="assistant-panel__title" id="assistant-panel-title">{{ t('assistant.panel.title') }}</h2>
         <div class="assistant-panel__tools">
+            {# the history of conversations (history.js, card 274): shows the list in the body, a second click goes back to the chat #}
+            <button type="button" class="icon-button" data-assistant-history aria-pressed="false" aria-label="{{ t('assistant.history.title') }}" title="{{ t('assistant.history.title') }}">
+                {{ icon("clock") }}
+            </button>
             {# a new conversation (chat.js shows it once there is one) #}
             <button type="button" class="icon-button" data-assistant-new hidden aria-label="{{ t('assistant.chat.new') }}" title="{{ t('assistant.chat.new') }}">
                 {{ icon("plus") }}
