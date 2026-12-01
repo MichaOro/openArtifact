@@ -6,6 +6,7 @@
 {% block title %}{{ t('page.agents') }} · OpenArtifact{% endblock %}
 {% block page_styles %}<link rel="stylesheet" href="/static/css/editor.css">
 <link rel="stylesheet" href="/static/css/agents.css">
+<link rel="stylesheet" href="/static/css/history.css">{# the timeline rows of the Changes tab (ADR-126) #}
 <link rel="stylesheet" href="/static/css/management.css">{% endblock %}
 {% block content %}
 {{ alert(t('agents.list_page.agents_could_not_be_loaded')) }}

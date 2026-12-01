@@ -244,6 +244,8 @@
 .history-event__jump:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: var(--radius-sm); }
 .history-event[data-kind="run"] .history-event__text,
 .history-event[data-kind="comment_deleted"] .history-event__text { color: var(--color-text-secondary); }
+/* the Changes tab sits in the narrow detail panel of a management page (ADR-126): the time stands under the sentence, as on a phone */
+.history-list[data-changes] .history-event { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .history-collapse { display: flex; align-items: center; min-height: var(--marker); }
 @media (max-width: 640px) {
   .history-event { grid-template-columns: minmax(0, 1fr); gap: 0; }

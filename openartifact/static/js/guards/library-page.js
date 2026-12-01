@@ -12,6 +12,7 @@ import { ManagementPage, cardBody, chip, make } from "../components/management-p
 import { Modal } from "../components/modal.js";
 import * as rules from "../components/rule-model.js";
 import { publicationChip, renderVersions } from "../editor/versions-tab.js";
+import { renderChanges } from "../changes/changes-view.js";
 import { request } from "../http.js";
 import { t } from "../i18n.js";
 import { GuardEditor, loadSchema } from "./editor-window.js";
@@ -208,6 +209,7 @@ const page = new ManagementPage(root, {
       { key: "overview", label: t("graph_list.tab_overview"), render: overview },
       { key: "usage", label: t("graph_list.tab_usage"), render: usage },
       { key: "versions", label: t("guards.tab_versions"), render: versionsTab },
+      { key: "changes", label: t("changes.tab"), render: (body, guard) => renderChanges(body, { objectType: "guard", id: guard.id }) },
       { key: "preview", label: t("guards.panel.tab_preview"), render: previewTab },
     ],
   },

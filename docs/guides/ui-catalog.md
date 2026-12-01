@@ -215,6 +215,7 @@ Use these instead of building a new one. They live in `static/js/components/` un
 | A text edited in place | `inline-name.js` (also the name in the title of a window that saves: rule 6) |
 | A person or system as a round shaded circle | `avatar.js` (the kind is the icon and the accessible name; `initials` for a person later) |
 | The marker of a timeline entry | `tasks/history-marker.js` |
+| The change log of a pipeline, action, guard or agent: the **Changes** tab next to Versions in the detail panel of the four management pages (who, what, when; the assistant has its own icon and name; "Load older" pages by the cursor of the route; a new entry appears after `definition.changed`) | `changes/changes-view.js` (`renderChanges`, `changeRow`: the `history-list` rows of `history.css`, no card parts), `changes/changes-model.js` (pure: `sentenceOf`, `actorName`, `markerOf`, `withFresh`), `tests/js/definition-changes-model.test.mjs`; ADR-126 |
 | A chip with a status | `.history-chip` in `history.css` |
 | A quiet label that is not a control ("Soon") | `.tag` in `components.css` (`--accent-soft` fill, primary text); in a menu: the `tag` option of `action-menu.js` |
 | A bar for selected rows | `selection.js` and `bulk-bar.js`; a page that offers a rerun puts a `[data-bulk-rerun]` button left of *Clear selection* and passes `onRerun` and the `rerun` state of `render()` ([ADR-099](../architecture/adr/099-origin-names-and-rerun.md)) |
