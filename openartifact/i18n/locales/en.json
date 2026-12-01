@@ -2380,6 +2380,7 @@
  "settings.handbook.not_loaded": "Not loaded",
  "settings.handbook.loaded": "Loaded",
  "settings.handbook.version": "Version",
+ "settings.handbook.source_fixed": "Source: {source}",
  "settings.handbook.source": "Source",
  "settings.handbook.fetched": "Fetched",
  "settings.handbook.pages": "Pages",
@@ -2387,10 +2388,5 @@
  "settings.handbook.updated": "Updated: {when}",
  "settings.handbook.up_to_date": "Already up to date: {when}",
  "settings.handbook.failed": "Update failed ({when}): {error}",
- "settings.handbook.repository": "Repository",
- "settings.handbook.repository_help": "The public GitHub repository as owner/name. Only github.com is used.",
- "settings.handbook.branch": "Branch",
- "settings.handbook.branch_help": "The branch the handbook is read from. The default is main.",
- "settings.handbook.saved": "Saved.",
  "settings.handbook.could_not_be_loaded": "The handbook state could not be loaded."
 }

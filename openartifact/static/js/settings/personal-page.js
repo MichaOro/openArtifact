@@ -46,7 +46,7 @@ limits.load();
 /** The Assistant tab: the definition of the assistant, one request with an explicit Save (its own endpoint). */
 const assistant = new AssistantPanel(document.querySelector("[data-assistant-panel]"), { banner });
 assistant.load();
-/** The Handbook section of that tab: the state, the one button that fetches the handbook, the repository and branch. */
+/** The Handbook section of that tab: the state, the one button that fetches the handbook and the fixed source. */
 const handbook = new HandbookPanel(document.querySelector("[data-handbook-panel]"), { banner });
 handbook.load();
 /** One form per tab of the page: the manifest names the tab of each section; the values are shared. */
