@@ -136,10 +136,10 @@ What the table means:
 - **The draft of an agent may hold a refused form.** Saving the draft is not checked; **Publish** is (so is saving a prompt override in a node). Publish is where you learn it.
 - `${loop.item}` in a mapping line is accepted when saved and has a value only in the branch of a For Each.
 
-The messages. The first is the one of a prompt in the agent; the same refusal of a prompt override in the node starts with `Prompt:` instead of `User prompt:`. The doubled braces in `${{card.NAME}}` are how the product writes it today:
+The messages. The first is the one of a prompt in the agent; the same refusal of a prompt override in the node starts with `Prompt:` instead of `User prompt:`.:
 
 ```text expected=refused-in-prompt
-User prompt: ${node.Keep.output} is not allowed, a prompt takes ${input.NAME} and ${{card.NAME}} (a field of the card the run belongs to); for anything else declare an input and map it in the node
+User prompt: ${node.Keep.output} is not allowed, a prompt takes ${input.NAME} and ${card.NAME} (a field of the card the run belongs to); for anything else declare an input and map it in the node
 ```
 
 ```text expected=refused-secret

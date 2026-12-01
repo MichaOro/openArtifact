@@ -60,7 +60,7 @@ def prompt_problems(
         shown = match[0][:60]
         found.append(
             f"{what}: {shown} is not allowed, a prompt takes ${{input.NAME}} and "
-            "${{card.NAME}} (a field of the card the run belongs to); for anything else declare an input and map it in the node"
+            "${card.NAME} (a field of the card the run belongs to); for anything else declare an input and map it in the node"
         )
     for match in _INPUT_LIKE.finditer(text):
         name = PLACEHOLDER.fullmatch(match[0])
