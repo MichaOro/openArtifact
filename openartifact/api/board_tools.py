@@ -23,11 +23,11 @@ from pydantic import ValidationError
 from openartifact.activity.schemas import PAGE_MAX
 from openartifact.activity.service import ActivityService
 from openartifact.agents.board_tool_names import BOARD_TOOLS, READ_TOOLS, WRITE_TOOLS
+from openartifact.agents.schemas import TOOL_RESULT_DEFAULT, TOOL_RESULT_MAX, TOOL_RESULT_MIN
 from openartifact.api.contract import ARTIFACT_EXECUTIONS_MAX_LIMIT
 from openartifact.artifact_fields.service import ArtifactFieldService
 from openartifact.comments.schemas import AUTHOR_MAX_LENGTH, BODY_MAX_LENGTH, Author
 from openartifact.comments.service import CommentService, author_of
-from openartifact.agents.schemas import TOOL_RESULT_DEFAULT, TOOL_RESULT_MAX, TOOL_RESULT_MIN
 from openartifact.engine.context import FILE_BEGIN, FILE_END
 from openartifact.engine.history_query import DEFAULT_LIMIT, MAX_LIMIT
 from openartifact.exceptions import ArtifactError

@@ -40,8 +40,8 @@ from openartifact.comments.questions import open_counts
 from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
 from openartifact.engine import history as history_module
-from openartifact.engine import workbench as workbench_module
 from openartifact.engine import history_query, stop_switch
+from openartifact.engine import workbench as workbench_module
 from openartifact.engine.chain import pipeline_chain
 from openartifact.engine.flow import build_flow
 from openartifact.engine.flow_schemas import ExecutionFlow
