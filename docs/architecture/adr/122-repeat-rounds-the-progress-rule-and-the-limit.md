@@ -61,7 +61,7 @@ Retry ([ADR-073](073-retry-on-fail.md)) is per node and visit, a new try is not 
 
 ### 2.6 Guards
 
-A node is a scope of a guard ([ADR-060](060-guards.md), [ADR-081](081-guard-definitions-and-versions.md)) and its counter `runs` counts every entry; for the Repeat node that is once for the start and once for every finished round. A guard on the Repeat node can therefore step in after n rounds (ask an agent, pause, abort), and a guard on a node of the branch counts one entry per round. The progress rule here is **deterministic and settable**; the judgement of an agent ("is another round worth it?") stays what a guard with the consequence `run_action` is for, no agent guard is added.
+A node is a scope of a guard ([ADR-060](060-guards.md), [ADR-081](081-guard-versions.md)) and its counter `runs` counts every entry; for the Repeat node that is once for the start and once for every finished round. A guard on the Repeat node can therefore step in after n rounds (ask an agent, pause, abort), and a guard on a node of the branch counts one entry per round. The progress rule here is **deterministic and settable**; the judgement of an agent ("is another round worth it?") stays what a guard with the consequence `run_action` is for, no agent guard is added.
 
 ### 2.7 The check before publishing
 
