@@ -26,9 +26,22 @@ function stepFacts(step) {
   const facts = [step.port ? `Port: ${PORTS[step.port] ?? step.port.replace(/^case_(\d)$/, "Case $1")}` : null, step.exit_code != null ? `Exit code: ${step.exit_code}` : null, stepDuration(step)];
   if (step.kind === "agent") facts.push(...agentFacts(step.data), ...handoverFacts(step.data), ...answerFacts(step.data)); // model, tokens and attempts at a glance, the documents handed over
   if (step.kind === "context") facts.push(...contextFacts(step.data)); // how full the package is
+  if (step.kind === "repeat") facts.push(...repeatFacts(step.data)); // the measures of the rounds so far and why the loop stopped
   if (step.data?.output_truncated) facts.push(t("tasks.history_step.output_cut_at_limit_step"));
   if (step.attempts > 1) facts.push(t("tasks.history_step.tries_fact", { n: step.attempts })); // Retry on fail (ADR-073)
   return facts.filter(Boolean);
+}
+
+/** The reasons a Repeat leaves by its limit (`data.stop_reason`, engine/loops.py), each with a text. */
+const STOP_REASONS = ["max_rounds", "no_progress", "time"];
+
+/** "Measures: 3, 1" and "Stopped by: no progress" for a step of a Repeat (card #239): `data.metrics` (the measure at the end of every round so far) and
+ * `data.stop_reason` (`max_rounds`, `no_progress` or `time`; another word is shown as it is). Nothing for data that is not a Repeat's. */
+export function repeatFacts(data) {
+  const facts = [];
+  if (Array.isArray(data?.metrics) && data.metrics.length) facts.push(t("tasks.history_step.repeat_metrics", { values: data.metrics.join(", ") }));
+  if (typeof data?.stop_reason === "string") facts.push(t("tasks.history_step.repeat_stopped", { reason: STOP_REASONS.includes(data.stop_reason) ? t(`tasks.history_step.stop_reason.${data.stop_reason}`) : data.stop_reason }));
+  return facts;
 }
 
 /** "Handed over: Review" for an agent step whose Hand Over Tools accepted a document (ADR-080); the documents are in the data below. */
@@ -107,6 +120,13 @@ export function fillStep(template, step, open = new Set(), { loadDetail = null }
   if (itemFlag) {
     itemFlag.hidden = !Number.isInteger(step.item_index);
     itemFlag.textContent = itemFlag.hidden ? "" : t("tasks.history_step.item_flag", { index: step.item_index });
+  }
+
+  // the round of a Repeat the step ran in (card #239), the same way
+  const roundFlag = item.querySelector("[data-step-round]");
+  if (roundFlag) {
+    roundFlag.hidden = !Number.isInteger(step.round);
+    roundFlag.textContent = roundFlag.hidden ? "" : t("tasks.history_step.round_flag", { round: step.round });
   }
 
   const where = [step.stage_name, step.action_name].filter(Boolean).join(" › ");

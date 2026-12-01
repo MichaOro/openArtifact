@@ -73,8 +73,8 @@ export class HistoryDetail {
     this.renderSummary(detail);
     const open = new Set([...this.steps.querySelectorAll("details[open]")].map((block) => block.dataset.key));
     const groups = groupByItem(detail.steps ?? []);
-    const newest = groups.filter((g) => g.index !== null).at(-1);
-    this.steps.replaceChildren(...groups.flatMap((group) => (group.index === null ? group.steps.map((step) => this.renderStep(step, open)) : [this.#renderGroup(group, open, group === newest)])));
+    const newest = groups.filter((g) => g.kind !== null).at(-1);
+    this.steps.replaceChildren(...groups.flatMap((group) => (group.kind === null ? group.steps.map((step) => this.renderStep(step, open)) : [this.#renderGroup(group, open, group === newest)])));
     this.empty.hidden = !this.loaded || this.steps.children.length > 0;
     this.renderContext(detail.context);
   }
@@ -156,22 +156,25 @@ export class HistoryDetail {
   }
 
   /**
-   * The steps that ran for one item of a For Each (card #238) as a folded group: "Item 3 of 8: src/main.py", marked "failed" when a step of it failed. A group
+   * The steps that ran for one item of a For Each (card #238) or one round of a Repeat (card #239) as a folded group: "Item 3 of 8: src/main.py" or "Round 2 of 5", marked "failed" when a step of it failed. A group
    * that failed and the newest one are open, the others folded; what the user opened or folded stays so when the steps are drawn again.
    */
   #renderGroup(group, open, newest) {
     const { index, count, preview, failed } = describeGroup(group);
+    const { kind } = group;
     const key = `group:${group.steps[0].id}`;
     const item = document.createElement("li");
     item.className = "history-group";
-    item.dataset.itemIndex = String(index);
+    item.dataset.groupKind = kind;
+    if (kind === "item") item.dataset.itemIndex = String(index);
+    else item.dataset.round = String(index);
     const block = document.createElement("details");
     block.dataset.key = key;
     block.open = this.groupState.get(key) ?? (failed || newest);
     const summary = document.createElement("summary");
     summary.addEventListener("click", () => this.groupState.set(key, !block.open)); // the user's choice only: opening it here for a failed item is not one
     summary.className = "history-group__summary";
-    const title = count ? t("tasks.history_detail.item_of", { index, count }) : t("tasks.history_detail.item", { index });
+    const title = kind === "round" ? (count ? t("tasks.history_detail.round_of", { index, count }) : t("tasks.history_detail.round", { index })) : count ? t("tasks.history_detail.item_of", { index, count }) : t("tasks.history_detail.item", { index });
     summary.append(Object.assign(document.createElement("span"), { className: "history-group__title", textContent: preview ? `${title}: ${preview}` : title }));
     if (failed) summary.append(Object.assign(document.createElement("span"), { className: "history-flag", textContent: t("tasks.history_detail.item_failed") }));
     const list = document.createElement("ol");

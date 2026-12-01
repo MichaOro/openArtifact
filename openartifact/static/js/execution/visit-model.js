@@ -99,13 +99,16 @@ export function liveSummary(agent) {
   return { rounds: agent.rounds.length, calls: calls.length, failed: calls.filter((c) => c.state === "failed").length, running: calls.filter((c) => c.state === "running").length, tokens: agent.tokens };
 }
 
-/** How far a loop node got, from one of its steps: `{index, count, done}`: the item it started (`each`: `data.index` of `data.count`), or all of them (`done`: the
- * count), `null` for a step that says neither (it failed before the first item). */
+/** How far a loop node got, from one of its steps. For Each: `{index, count, done}`, the item it started (`data.index` of `data.count`), or all of them (`done`: the
+ * count). Repeat: `{round, maxRounds, done}`, the round it runs (`data.round` of `data.max_rounds`, the limit that counts), `done` when it left by `limit`. `null`
+ * for a step that says neither (it failed before the first item or round). */
 export function loopProgress(step) {
-  const count = step?.data?.count;
+  const data = step?.data;
+  if (Number.isInteger(data?.round) && Number.isInteger(data?.max_rounds)) return { round: data.round, maxRounds: data.max_rounds, done: step.port === "limit" };
+  const count = data?.count;
   if (!Number.isInteger(count)) return null;
   if (step.port === "done") return { index: count, count, done: true };
-  return Number.isInteger(step.data.index) ? { index: step.data.index, count, done: false } : null;
+  return Number.isInteger(data.index) ? { index: data.index, count, done: false } : null;
 }
 
 const FINISHED = { pass: "pass", fail: "fail", running: "running" };

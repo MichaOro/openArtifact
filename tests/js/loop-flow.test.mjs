@@ -65,3 +65,24 @@ test("a group says its item, how many there are and a preview from the step that
   assert.deepEqual(describeGroup(second), { index: 2, count: 8, preview: "src/f2.py", failed: false });
   assert.deepEqual(describeGroup({ index: 3, steps: [step(9, "get", 3)] }), { index: 3, count: null, preview: null, failed: false }, "without the step that starts it: the number alone");
 });
+
+// A Repeat (card #239): the node says the round and the limit that counts; the groups of the history are the rounds.
+const roundStep = (seq, round, max = 5, port = "round", extra = {}) => ({ seq, node_id: "loop", kind: "repeat", port, outcome: "pass", round, data: { round, max_rounds: max, metrics: [], ...extra } });
+const inRound = (seq, node_id, round, outcome = "pass") => ({ seq, node_id, kind: "agent", port: "pass", outcome, round, item_index: null, data: null });
+
+test("a Repeat says the round it runs and the limit that counts; at the limit it says how many rounds it ran", () => {
+  assert.deepEqual(loopProgress(roundStep(1, 3, 5)), { round: 3, maxRounds: 5, done: false });
+  assert.deepEqual(loopProgress(roundStep(9, 3, 5, "limit", { stop_reason: "no_progress" })), { round: 3, maxRounds: 5, done: true });
+  assert.equal(loopProgress({ port: "fail", data: { reason: "x" } }), null, "a failure before the first round says nothing");
+  const running = new FlowModel(flow([roundStep(1, 1), inRound(2, "get", 1), roundStep(3, 2), inRound(4, "get", 2), roundStep(5, 3)], [], "running"));
+  assert.deepEqual(running.describe(running.root).states.get("loop").loop, { round: 3, maxRounds: 5, done: false });
+});
+
+test("the steps are grouped by round; a step with an item belongs to its item and says its round in its chip; the round that comes round again is a group of its own", () => {
+  const steps = [{ seq: 0, node_id: "t" }, roundStep(1, 1), inRound(2, "get", 1), roundStep(3, 2), inRound(4, "get", 2), roundStep(5, 1), { ...each(1, 2, 6), round: 1 }];
+  const groups = groupByItem(steps);
+  assert.deepEqual(groups.map((g) => [g.kind, g.index, g.steps.length]), [[null, null, 1], ["round", 1, 2], ["round", 2, 2], ["round", 1, 1], ["item", 1, 1]]);
+  assert.deepEqual(describeGroup(groups[1]), { index: 1, count: 5, preview: null, failed: false });
+  assert.deepEqual(describeGroup(groupByItem([roundStep(1, 2), inRound(2, "get", 2, "fail")])[0]), { index: 2, count: 5, preview: null, failed: true });
+  assert.equal(describeGroup(groupByItem([inRound(2, "get", 2)])[0]).count, null, "the step that starts the round is not among the steps");
+});

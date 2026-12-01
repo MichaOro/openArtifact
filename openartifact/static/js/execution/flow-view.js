@@ -206,8 +206,9 @@ export class FlowView {
   }
 }
 
-/** "Item 4 of 8" while a loop node is at an item, "8 of 8" when it went through all of them. */
-function loopText({ index, count, done }) {
+/** For Each: "Item 4 of 8" while it is at an item, "8 of 8" when it went through all of them. Repeat: "Round 3 of 5" while it runs, "3 of 5 rounds" when it left by the limit. */
+function loopText({ index, count, done, round, maxRounds }) {
+  if (round !== undefined) return done ? t("execution.flow_view.loop_rounds_done", { round, max: maxRounds }) : t("execution.flow_view.loop_round", { round, max: maxRounds });
   return done ? t("execution.flow_view.loop_done", { index, count }) : t("execution.flow_view.loop_item", { index, count });
 }
 

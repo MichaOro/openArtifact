@@ -2287,5 +2287,19 @@
  "tasks.history_detail.item_of": "Item {index} of {count}",
  "tasks.history_detail.item": "Item {index}",
  "tasks.history_detail.item_failed": "failed",
- "tasks.history_step.item_flag": "Item {index}"
+ "tasks.history_step.item_flag": "Item {index}",
+ "editor.reference_completion.loop_round": "the round, counting from 1",
+ "editor.reference_completion.loop_max_rounds": "the most rounds that run",
+ "execution.flow_view.loop_round": "Round {round} of {max}",
+ "execution.flow_view.loop_rounds_done": "{round} of {max} rounds",
+ "tasks.history_detail.round_of": "Round {index} of {count}",
+ "tasks.history_detail.round": "Round {index}",
+ "tasks.history_step.round_flag": "Round {round}",
+ "tasks.history_step.repeat_metrics": "Measures: {values}",
+ "tasks.history_step.repeat_stopped": "Stopped by: {reason}",
+ "tasks.history_step.stop_reason.max_rounds": "most rounds",
+ "tasks.history_step.stop_reason.no_progress": "no progress",
+ "tasks.history_step.stop_reason.time": "longest time",
+ "run_limits.rounds_per_repeat": "Rounds per Repeat",
+ "run_limits.the_most_rounds_a_repeat_may": "The most rounds a Repeat node runs, whatever its own setting says; the lower of the two counts. A Repeat that reaches it leaves by \"Limit reached\"."
 }

@@ -57,6 +57,11 @@
                     <input class="field__control" id="rl-list-items" name="list_max_items" type="number" min="1" max="1000" step="1" required aria-describedby="rl-list-items-help">
                     <p class="field__help" id="rl-list-items-help">{{ t('run_limits.the_most_items_a_list_may') }}</p>
                 </div>
+                <div class="field">
+                    <label class="field__label" for="rl-loop-rounds">{{ t('run_limits.rounds_per_repeat') }} <span class="field__hint">{{ t('run_limits.1_to_1000') }}</span></label>
+                    <input class="field__control" id="rl-loop-rounds" name="loop_max_rounds" type="number" min="1" max="1000" step="1" required aria-describedby="rl-loop-rounds-help">
+                    <p class="field__help" id="rl-loop-rounds-help">{{ t('run_limits.the_most_rounds_a_repeat_may') }}</p>
+                </div>
                 <p class="st-fact">{{ t('run_limits.runs_at_the_same_time') }} <strong data-concurrent></strong>{{ t('run_limits.this_is_a_setting_of_the') }}<code>OPENARTIFACT_MAX_CONCURRENT_RUNS</code>{{ t('run_limits.and_cannot_be_changed_here') }}</p>
                 <p class="form-error" role="alert" hidden data-limits-error></p>
                 <div class="st-actions">

@@ -51,6 +51,8 @@ const LOOP_DETAILS = {
   item: () => t("editor.reference_completion.loop_item"),
   index: () => t("editor.reference_completion.loop_index"),
   count: () => t("editor.reference_completion.loop_count"),
+  round: () => t("editor.reference_completion.loop_round"),
+  max_rounds: () => t("editor.reference_completion.loop_max_rounds"),
 };
 
 /** The names an Edit Fields node sets (mirror of engine/fields.py: the part before "=" of each line). */

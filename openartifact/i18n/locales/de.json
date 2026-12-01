@@ -3355,5 +3355,19 @@
  "tasks.history_detail.item_of": "Element {index} von {count}",
  "tasks.history_detail.item": "Element {index}",
  "tasks.history_detail.item_failed": "fehlgeschlagen",
- "tasks.history_step.item_flag": "Element {index}"
+ "tasks.history_step.item_flag": "Element {index}",
+ "editor.reference_completion.loop_round": "die Runde, ab 1 gezählt",
+ "editor.reference_completion.loop_max_rounds": "die höchste Zahl der Runden",
+ "execution.flow_view.loop_round": "Runde {round} von {max}",
+ "execution.flow_view.loop_rounds_done": "{round} von {max} Runden",
+ "tasks.history_detail.round_of": "Runde {index} von {count}",
+ "tasks.history_detail.round": "Runde {index}",
+ "tasks.history_step.round_flag": "Runde {round}",
+ "tasks.history_step.repeat_metrics": "Messwerte: {values}",
+ "tasks.history_step.repeat_stopped": "Beendet durch: {reason}",
+ "tasks.history_step.stop_reason.max_rounds": "Rundengrenze",
+ "tasks.history_step.stop_reason.no_progress": "kein Fortschritt",
+ "tasks.history_step.stop_reason.time": "Zeitgrenze",
+ "run_limits.rounds_per_repeat": "Runden je Repeat",
+ "run_limits.the_most_rounds_a_repeat_may": "Die höchste Zahl der Runden, die ein Repeat-Node läuft, was immer seine eigene Einstellung sagt; die kleinere zählt. Ein Repeat, der sie erreicht, geht über „Grenze erreicht“ weiter."
 }

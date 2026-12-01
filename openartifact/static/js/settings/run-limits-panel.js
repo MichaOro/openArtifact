@@ -1,9 +1,9 @@
-/* Settings > Personal > Execution: the run limits (steps, time, items of a list), saved together with an explicit Save (the numbers are one request, so
+/* Settings > Personal > Execution: the run limits (steps, time, items of a list, rounds of a Repeat), saved together with an explicit Save (the numbers are one request, so
  * they do not follow the auto-save of the form view). The server checks the bounds and has the last word. */
 import { request } from "../http.js";
 import { t } from "../i18n.js";
 
-const FIELDS = ["max_steps", "time_limit_minutes", "list_max_items"];
+const FIELDS = ["max_steps", "time_limit_minutes", "list_max_items", "loop_max_rounds"];
 const URL = "/api/settings/run-limits";
 
 export class RunLimitsPanel {
