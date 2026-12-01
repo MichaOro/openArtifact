@@ -17,6 +17,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.agents.tools import Tool
+from openartifact.assistant.frame import frame_run
 
 
 class AssistantToolError(ValueError):
@@ -46,6 +47,9 @@ class AssistantTool:
     handler: Handler
     #: The tool changes something: it is offered only while *Allow writes* is on.
     writes: bool = False
+    #: The answer carries text of a user or of a run (names, prompts, texts in a definition): where it comes from, for the frame
+    #: (``assistant/frame.py``). Empty: the answer is the application's own and goes back as it is.
+    frames: str = ""
 
 
 def as_tool(
@@ -64,7 +68,7 @@ def as_tool(
         tool.name,
         tool.description,
         tool.parameters,
-        run,
+        frame_run(run, tool.frames) if tool.frames else run,
         writes=tool.writes,
         prefix=prefix,
         node_id=node_id,

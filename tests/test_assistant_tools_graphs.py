@@ -20,6 +20,7 @@ from openartifact.assistant.freeze import freeze_assistant
 from openartifact.config import Settings
 from openartifact.graph.node_types import NODE_TYPES
 from tests.agent_support import HEADERS, SECURE, FakeLlm, fake_llm, make_provider
+from tests.assistant_support import use
 from tests.helpers import connect, graph_url, kind_of, node, post
 
 URL = "/api/settings/assistant"
@@ -50,22 +51,6 @@ def api(migrated_settings: Settings, llm: FakeLlm) -> Generator[TestClient, None
         )
         assert response.status_code == 200, response.text
         yield c
-
-
-def use(api: TestClient, name: str, arguments: dict[str, Any] | None = None) -> tuple[bool, Any]:
-    """Call a tool of the toolbox of a session and return (error, the answer as JSON or the error text)."""
-
-    async def work() -> tuple[bool, Any]:
-        async with database.new_session() as db:
-            frozen = await freeze_assistant(db)
-        record = await run.build_toolbox(api.app, frozen).call(  # type: ignore[arg-type]
-            "c1", name, json.dumps(arguments or {})
-        )
-        return record.error, record.result if record.error else json.loads(record.result)
-
-    assert api.portal is not None
-    result: tuple[bool, Any] = api.portal.call(work)
-    return result
 
 
 @pytest.fixture
@@ -108,7 +93,9 @@ def publish(api: TestClient, graph: dict[str, Any]) -> None:
 def test_the_new_names_are_on_the_allow_list_and_the_registry_is_the_one_place() -> None:
     allowed = setting.allowed_tools()
     assert set(NEW) <= set(allowed)
-    assert registry.read_names() == NEW and registry.write_names() == ()
+    assert (
+        registry.read_names()[: len(NEW)] == NEW and registry.write_names() == ()
+    )  # card #269 adds its own after these
     assert not set(NEW) & set(BOARD_TOOLS)  # no name is shared with a board tool
     assert len(allowed) == len(set(allowed))
     assert [t for t in allowed if "secret" in t or "credential" in t] == []
