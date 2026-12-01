@@ -52,6 +52,11 @@
                     <input class="field__control" id="rl-time" name="time_limit_minutes" type="number" min="0" max="10080" step="1" required aria-describedby="rl-time-help">
                     <p class="field__help" id="rl-time-help">{{ t('run_limits.when_the_time_is_up_the') }}</p>
                 </div>
+                <div class="field">
+                    <label class="field__label" for="rl-list-items">{{ t('run_limits.items_per_list') }} <span class="field__hint">{{ t('run_limits.1_to_1000') }}</span></label>
+                    <input class="field__control" id="rl-list-items" name="list_max_items" type="number" min="1" max="1000" step="1" required aria-describedby="rl-list-items-help">
+                    <p class="field__help" id="rl-list-items-help">{{ t('run_limits.the_most_items_a_list_may') }}</p>
+                </div>
                 <p class="st-fact">{{ t('run_limits.runs_at_the_same_time') }} <strong data-concurrent></strong>{{ t('run_limits.this_is_a_setting_of_the') }}<code>OPENARTIFACT_MAX_CONCURRENT_RUNS</code>{{ t('run_limits.and_cannot_be_changed_here') }}</p>
                 <p class="form-error" role="alert" hidden data-limits-error></p>
                 <div class="st-actions">

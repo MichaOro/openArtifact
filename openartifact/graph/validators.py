@@ -107,6 +107,16 @@ def _condition_text(value: str) -> None:
     _text_references(value)
 
 
+def _list_source(value: str) -> None:
+    """The text a list node reads (the text to split, the list to join): the run context only. A secret in it would become data that every
+    later node and the history can read."""
+    if "${secret" in value:
+        raise SettingError(
+            "${secret:NAME} cannot be used here: the list is data that later nodes and the history show"
+        )
+    _text_references(value)
+
+
 def _agent_inputs(value: str) -> None:
     """The input mapping of an agent node: ``name = value`` per line, no secret as a source."""
     try:
@@ -263,6 +273,7 @@ VALIDATORS: dict[str, Callable[[str], None]] = {
     "secret_name": _references(_secret_name),
     "variable_names": _variable_names,
     "condition_text": _condition_text,
+    "list_source": _list_source,
     "agent_inputs": _references(_agent_inputs),
     "agent_prompt": _agent_prompt,
     "input_files": _input_files,

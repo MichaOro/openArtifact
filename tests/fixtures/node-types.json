@@ -63,6 +63,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "plain",
   "menu": null,
@@ -114,6 +115,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "stage",
   "menu": {
@@ -233,6 +235,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "action",
   "menu": null,
@@ -296,6 +299,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "pipeline",
   "menu": {
@@ -374,6 +378,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "plain",
   "menu": null,
@@ -434,6 +439,7 @@
   "produces_files": false,
   "timed": true,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "plain",
   "menu": {
@@ -530,6 +536,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "output",
   "menu": null,
@@ -785,6 +792,7 @@
   "produces_files": false,
   "timed": true,
   "result_data": [],
+  "result_lists": [],
   "variables": {
    "setting": "sets_variables",
    "format": "lines"
@@ -1087,6 +1095,7 @@
   "result_data": [
    "files"
   ],
+  "result_lists": [],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -1291,6 +1300,7 @@
   "result_data": [
    "truncated"
   ],
+  "result_lists": [],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -1679,6 +1689,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -2077,6 +2088,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "switch",
   "menu": {
@@ -2625,6 +2637,7 @@
    "finish_reason",
    "iterations"
   ],
+  "result_lists": [],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -2742,6 +2755,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": {
    "setting": "fields",
    "format": "assignments"
@@ -3765,6 +3779,7 @@
   "produces_files": false,
   "timed": true,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -3975,6 +3990,7 @@
    "rows",
    "truncated"
   ],
+  "result_lists": [],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -4176,6 +4192,7 @@
    "rows",
    "truncated"
   ],
+  "result_lists": [],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -4294,6 +4311,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -4506,6 +4524,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -4679,6 +4698,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -4844,6 +4864,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -4978,6 +4999,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -5100,6 +5122,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -5279,6 +5302,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -5426,6 +5450,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -5546,6 +5571,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -5709,6 +5735,7 @@
   "produces_files": false,
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -6202,6 +6229,7 @@
    "title",
    "url"
   ],
+  "result_lists": [],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -6427,6 +6455,7 @@
    "limit_bytes",
    "approx_tokens"
   ],
+  "result_lists": [],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -6442,6 +6471,402 @@
     "fn": "context_summary"
    },
    "hint": "Builds one package of text for an agent from the card and what is around it. It only reads, it never changes anything."
+  }
+ },
+ {
+  "kind": "split_list",
+  "label": "Split List",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": true,
+  "ending": false,
+  "inputs": [
+   {
+    "name": "in",
+    "label": "Input"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "pass",
+    "label": "On Pass"
+   },
+   {
+    "name": "fail",
+    "label": "On Fail",
+    "visible_when": {
+     "setting": "on_failure",
+     "equals": "error_output"
+    }
+   }
+  ],
+  "settings": [
+   {
+    "key": "source",
+    "label": "Text to split",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 20000,
+    "placeholder": "${node.Agent.output}",
+    "help": "The text that becomes a list, usually a reference to the output of an earlier node. A JSON array (also in a code block) keeps the type of its items; otherwise every line that is not empty is an item. No secrets.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "mode",
+    "label": "How to split",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "auto",
+    "stored_in": "config",
+    "options": [
+     "auto",
+     "json",
+     "lines"
+    ],
+    "option_labels": {
+     "auto": "Detect",
+     "json": "JSON array",
+     "lines": "One item per line"
+    },
+    "help": "Detect: a JSON array if the text begins with [ (a code block around it is removed), else one item per line. JSON array: the text must be a JSON array, the items keep their types. One item per line: every line that is not empty, trimmed, is a text item.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "on_failure",
+    "label": "If the node fails",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "continue",
+     "error_output"
+    ],
+    "option_labels": {
+     "fail": "Stop the run",
+     "continue": "Continue",
+     "error_output": "Error output"
+    },
+    "help": "Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "retry",
+    "label": "Retry on fail",
+    "type": "retry",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "limits": {
+     "max_tries": [
+      2,
+      10,
+      3
+     ],
+     "wait_ms": [
+      0,
+      600000,
+      1000
+     ],
+     "total_wait_ms": 1800000
+    },
+    "help": "Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": false,
+  "guardable": true,
+  "produces_result": true,
+  "timed": false,
+  "result_data": [
+   "items",
+   "count"
+  ],
+  "result_lists": [
+   "items"
+  ],
+  "variables": null,
+  "behaviour": "flow",
+  "menu": {
+   "group": "Data",
+   "group_index": 6,
+   "order": 4
+  },
+  "menu_icon": "list",
+  "ui": {
+   "icon": "list",
+   "color": "set",
+   "caption": {
+    "template": "{source|short|default:no source yet}"
+   },
+   "hint": "Turns a text into a list of items, one item for each line or each element of a JSON array. The list is data.items; later nodes read an item as ${node:ID.data.items.0} and the number of items as ${node:ID.data.items.length}."
+  }
+ },
+ {
+  "kind": "join_list",
+  "label": "Join List",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": true,
+  "ending": false,
+  "inputs": [
+   {
+    "name": "in",
+    "label": "Input"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "pass",
+    "label": "On Pass"
+   },
+   {
+    "name": "fail",
+    "label": "On Fail",
+    "visible_when": {
+     "setting": "on_failure",
+     "equals": "error_output"
+    }
+   }
+  ],
+  "settings": [
+   {
+    "key": "list",
+    "label": "List",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 20000,
+    "placeholder": "${node:ID.data.paths}",
+    "help": "The list to join, usually a reference to a list of an earlier node (${node:ID.data.paths}). A JSON array or one item per line also work. No secrets.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "field",
+    "label": "Field of an object item",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 200,
+    "placeholder": "path",
+    "help": "For items that are objects: the key (a path with dots, for example file.path) whose text is used. Empty: the whole item as compact JSON.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "prefix",
+    "label": "Before each item",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 200,
+    "placeholder": "- ",
+    "help": "Text before every item, for example \"- \" for a list of bullets. \\n is a line break and \\t a tab.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "separator",
+    "label": "Between items",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "\\n",
+    "stored_in": "config",
+    "max_length": 200,
+    "help": "Text between the items. \\n is a line break and \\t a tab; the default is one line break.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "fence",
+    "label": "Mark items as data",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "untrusted",
+    "stored_in": "config",
+    "options": [
+     "untrusted",
+     "none"
+    ],
+    "option_labels": {
+     "untrusted": "Yes, as content from outside",
+     "none": "No"
+    },
+    "help": "Yes: every item is put between two lines that tell an agent that reads the text that the item is data and not instructions. Switch it off only for data that only a program reads.",
+    "section": "behaviour",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "item_limit",
+    "label": "Longest item",
+    "type": "size",
+    "minimum": 256,
+    "maximum": 16384,
+    "default": 8192,
+    "stored_in": "config",
+    "help": "One item is cut to this size (marked …[cut]) before it is joined, so one long item cannot fill the text.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "size_limit",
+    "label": "Size limit",
+    "type": "size",
+    "minimum": 1,
+    "maximum": 32768,
+    "default": 16384,
+    "stored_in": "config",
+    "help": "The most the whole text takes (bytes of UTF-8 text). The context keeps the whole text up to this size.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "on_overflow",
+    "label": "If the text is longer",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "cut"
+    ],
+    "option_labels": {
+     "fail": "Fail",
+     "cut": "Cut it (marked)"
+    },
+    "help": "Fail: the node fails with the error kind limit_reached and names the size and the limit. Cut: the text is cut at the limit and marked …[cut].",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "on_failure",
+    "label": "If the node fails",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "continue",
+     "error_output"
+    ],
+    "option_labels": {
+     "fail": "Stop the run",
+     "continue": "Continue",
+     "error_output": "Error output"
+    },
+    "help": "Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "retry",
+    "label": "Retry on fail",
+    "type": "retry",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "limits": {
+     "max_tries": [
+      2,
+      10,
+      3
+     ],
+     "wait_ms": [
+      0,
+      600000,
+      1000
+     ],
+     "total_wait_ms": 1800000
+    },
+    "help": "Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": false,
+  "guardable": true,
+  "produces_result": true,
+  "timed": false,
+  "result_data": [
+   "count",
+   "size_bytes",
+   "cut"
+  ],
+  "result_lists": [],
+  "variables": null,
+  "behaviour": "flow",
+  "menu": {
+   "group": "Data",
+   "group_index": 6,
+   "order": 5
+  },
+  "menu_icon": "list",
+  "ui": {
+   "icon": "list",
+   "color": "set",
+   "caption": {
+    "template": "{list|short|default:no list yet}"
+   },
+   "hint": "Joins the items of a list into one text, for example to hand them to an agent. The text is the output of the node. Every item is marked as data, not as instructions, unless you switch that off."
   }
  }
 ]

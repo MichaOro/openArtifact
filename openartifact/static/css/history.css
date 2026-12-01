@@ -258,3 +258,6 @@
 .history-step__context-title:empty { display: none; }
 .history-step__context-list { margin: var(--space-1) 0 var(--space-2); padding-left: 1.25rem; }
 .history-step__context-list--omitted li::marker { color: var(--lane-hue-2); }
+
+/* the lists in the data of a step (static/js/tasks/history-step.js, card 237): one folded block per list, the items numbered from 1 */
+.history-step__items { margin: var(--space-2) 0 0; padding-left: 1.75rem; max-height: 12rem; overflow: auto; font-size: 0.75rem; color: var(--color-text-secondary); overflow-wrap: anywhere; }

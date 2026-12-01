@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from alembic import command
+from openartifact.engine.guard_views import install as install_guard_views
 from openartifact.graph.node_types import NODE_TYPES
 from tests.helpers import alembic_config, graph_url, post
 
@@ -79,4 +80,59 @@ def test_migration_0087_allows_script_and_the_downgrade_removes_it(
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT id FROM graph_nodes").fetchall() == [("c",)]
         assert conn.execute("SELECT count(*) FROM graph_edges").fetchone() == (0,)
+    command.upgrade(alembic_config(), "head")
+
+
+def test_migration_0089_allows_the_list_nodes_keeps_the_rest_with_the_guard_views_installed(
+    at_revision: Callable[[str], Path],
+) -> None:
+    db = at_revision("0087")
+    install_guard_views(
+        db
+    )  # the views stand on the run steps; they must not hold the rebuild of graph_nodes up
+    insert = "INSERT INTO graph_nodes (id, graph_id, kind, name) VALUES (?, 'g', ?, ?)"
+    edge = (
+        "INSERT INTO graph_edges (id, graph_id, source_id, source_port, target_id, target_port) "
+        "VALUES (?, 'g', ?, ?, ?, ?)"
+    )
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO graphs (id, name, slug, kind) VALUES ('g', 'G', 'g', 'action')")
+        for kind in ("split_list", "join_list"):
+            with pytest.raises(
+                sqlite3.IntegrityError, match=r"CHECK constraint failed: ck_graph_nodes_kind"
+            ):
+                conn.execute(insert, (kind, kind, "X"))
+        conn.execute(insert, ("s", "script", "S"))
+        conn.execute(insert, ("c", "code", "C"))
+        conn.execute(edge, ("e1", "c", "pass", "s", "in"))
+        views_before = {
+            r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='view'")
+        }
+    assert views_before, "the test has guard views installed"
+    command.upgrade(alembic_config(), "0089")
+    with sqlite3.connect(db) as conn:
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute(insert, ("sp", "split_list", "Split"))
+        conn.execute(insert, ("jo", "join_list", "Join"))
+        conn.execute(edge, ("e2", "sp", "pass", "jo", "in"))
+        assert {r[0] for r in conn.execute("SELECT id FROM graph_nodes")} == {"s", "c", "sp", "jo"}
+        assert conn.execute("SELECT count(*) FROM graph_edges").fetchone() == (2,)
+        with pytest.raises(
+            sqlite3.IntegrityError, match=r"CHECK constraint failed: ck_graph_nodes_kind"
+        ):
+            conn.execute(
+                insert, ("x", "for_each", "Nope")
+            )  # the check is not open: another kind is still refused
+        views_after = {
+            r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='view'")
+        }
+    assert views_after == views_before
+    command.downgrade(alembic_config(), "0087")
+    with sqlite3.connect(db) as conn:
+        assert {r[0] for r in conn.execute("SELECT id FROM graph_nodes")} == {"s", "c"}
+        assert conn.execute("SELECT id FROM graph_edges").fetchall() == [("e1",)]
+        with pytest.raises(
+            sqlite3.IntegrityError, match=r"CHECK constraint failed: ck_graph_nodes_kind"
+        ):
+            conn.execute(insert, ("sp", "split_list", "Split"))
     command.upgrade(alembic_config(), "head")

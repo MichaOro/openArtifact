@@ -549,8 +549,14 @@ def test_create_an_action_definition_from_the_navigation(
         ],
         "Agent MCP": ["MCP Client", "GitHub MCP", "OpenArtifact MCP", "Tavily Search"],  # ADR-079
         "Apps and data": ["GitHub", "Postgres"],
-        "Core": ["Execute Command", "HTTP request"],
-        "Data": ["Edit Fields", "Artifact", "Build Context"],  # ADR-078
+        "Core": ["Execute Command", "HTTP request", "Code"],  # Code: ADR-118
+        "Data": [
+            "Edit Fields",
+            "Artifact",
+            "Build Context",  # ADR-078
+            "Split List",  # card #237, ADR-120
+            "Join List",
+        ],
         "Flow": ["If", "Switch", "Timer"],
     }
 

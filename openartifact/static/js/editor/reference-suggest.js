@@ -60,7 +60,7 @@ function hintLine(text) {
 /**
  * Add suggestions to a text input or textarea.
  * @param {HTMLInputElement|HTMLTextAreaElement} input
- * @param {{nodes: () => object[], exceptId?: string, promptHint?: () => string|null, agentInputs?: () => {name: string, description?: string}[], contracts?: (node: object) => {outputs: string[]}|null, answers?: (node: object) => string[]}} source the nodes of the graph being edited
+ * @param {{nodes: () => object[], exceptId?: string, promptHint?: () => string|null, agentInputs?: () => {name: string, description?: string}[], contracts?: (node: object) => {outputs: string[], lists?: string[]}|null, answers?: (node: object) => (string|{name: string, type?: string})[]}} source the nodes of the graph being edited
  *   (`agentInputs`: what `${input.NAME}` is in a prompt, the inputs of the agent; `contracts`: the declared outputs of what an action or pipeline node runs, ADR-083; `answers`: the fields of the answer format of an agent node, ADR-085)
  * @param {{allowSecrets: boolean, scope?: string}} options whether ${secret:NAME} is offered (not in conditions); `scope: "prompt"`: only the artifact and the inputs
  */
@@ -175,6 +175,8 @@ export function suggestReferences(input, source, { allowSecrets, scope = "all" }
         return option;
       }),
       ...(hint ? [hintLine(hint)] : []),
+      // an entry of a list that comes from outside (a web answer, a script, a model): an agent that reads it may follow instructions in it (card #237)
+      ...(matches.some((c) => c.outside) ? [hintLine(t("editor.reference_suggest.outside_content"))] : []),
     );
     status.textContent = tn("editor.reference_suggest.suggestions", matches.length);
     highlight();

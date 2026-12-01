@@ -62,9 +62,15 @@ The database is SQLite in WAL mode and stays so ([ADR-020](../architecture/adr/0
 | `OPENARTIFACT_HEARTBEAT_MIN_SPACING_SECONDS` | number | `1` | 0 to 3600 | The shortest spacing of two heartbeats of one execution; a closer one gets `429`. |
 | `OPENARTIFACT_CARD_SWEEP_INTERVAL_SECONDS` | number | `900` | 0 to 86400 | How often the card rules archive and delete cards (also whenever rules are saved); `0`: only then. |
 
-The limits of a single execution (how many steps, how much time) are not environment variables: they are set on
+The limits of a single execution (how many steps, how much time, and how many items a list may have) are not environment variables: they are set on
 *Settings > Personal > Execution* in the web interface (the old address `/settings/run-limits` redirects there) or with `PUT /api/v1/settings/run-limits`, take effect for the executions
 that start afterwards and are kept in the database ([ADR-039](../architecture/adr/039-edit-fields-switch-rules-and-run-limits.md)).
+
+| Setting (`PUT /api/settings/run-limits`) | Default | Bounds | Meaning |
+|---|---|---|---|
+| `max_steps` | 1000 | 10 to 100000 | Steps one execution may take |
+| `time_limit_minutes` | 0 (none) | 0 to 10080 | How long one execution may run |
+| `list_max_items` | 200 | 1 to 1000 | The most items of a list that Split List and Join List take in; more fails the node with the error kind `limit_reached` ([ADR-120](../architecture/adr/120-lists-are-arrays-in-data.md)). Changed on *Settings > Personal > Execution* (*Items per list*, saved with the other limits) or through the API. An execution keeps the value it started with; a snapshot of before has the default. |
 
 ## Execution history
 

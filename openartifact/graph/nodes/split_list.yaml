@@ -1,0 +1,66 @@
+schema: 1
+kind: split_list
+label: Split List
+behaviour: flow
+produces_result: true
+result_data:
+- items
+- count
+result_lists:
+- items
+guardable: true
+scopes:
+- action
+addable: true
+chain: true
+menu:
+  group: Data
+  order: 4
+effect:
+  default: none
+ports:
+  inputs:
+  - name: in
+    label: Input
+  outputs:
+  - name: pass
+    label: On Pass
+  - name: fail
+    label: On Fail
+    visible_when:
+      setting: on_failure
+      equals: error_output
+ui:
+  color: set
+  icon: list
+  caption:
+    template: '{source|short|default:no source yet}'
+  hint: Turns a text into a list of items, one item for each line or each element of a JSON array. The list is data.items; later nodes read an item as ${node:ID.data.items.0} and the number of items as ${node:ID.data.items.length}.
+settings:
+- key: source
+  label: Text to split
+  type: lines
+  default: ''
+  max_length: 20000
+  placeholder: ${node.Agent.output}
+  help: The text that becomes a list, usually a reference to the output of an earlier node. A JSON array (also in a code block) keeps the type of its items; otherwise every line that is not empty is an item. No secrets.
+  stored_in: config
+  check: list_source
+  references: context
+- key: mode
+  label: How to split
+  type: select
+  default: auto
+  options:
+  - auto
+  - json
+  - lines
+  option_labels:
+    auto: Detect
+    json: JSON array
+    lines: One item per line
+  help: 'Detect: a JSON array if the text begins with [ (a code block around it is removed), else one item per line. JSON array: the text must be a JSON array, the items keep their types. One item per line: every line that is not empty, trimmed, is a text item.'
+  stored_in: config
+  level: optional
+- use: on_failure
+- use: retry

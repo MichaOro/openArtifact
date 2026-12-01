@@ -90,6 +90,8 @@ class NodeKind(enum.StrEnum):
     ARTIFACT = "artifact"
     CONTEXT = "context"
     KEENABLE_SEARCH = "keenable_search"
+    SPLIT_LIST = "split_list"
+    JOIN_LIST = "join_list"
 
 
 class ProviderKind(enum.StrEnum):

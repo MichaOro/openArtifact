@@ -60,6 +60,7 @@ The table below lists only the early decisions (ADR-001 to ADR-036) as they stoo
 | Security | ADR-008, ADR-016, ADR-017 | ADR-023 (execution nodes), ADR-024 (credential store) |
 | Code node (Python without commands) | ADR-118 (kind `script`, the stricter job kind, the result contract, the module list as depth) | ADR-113, ADR-075 |
 | Files of an execution | ADR-119 (the carrier `run_files`, `${node:ID.file:PATH}`, input files under `in/`, no automatic collection, no excerpt, no encryption; withdraws ADR-118 section 2.7a) | ADR-118, ADR-114 |
+| Lists as the output of a node | ADR-120 (a list is an array in `data`, the path segment `length`, Split List and Join List, the limit `list_max_items`, the error kind `limit_reached`) | ADR-072, ADR-082, ADR-112, ADR-114 |
 | Tools of an agent | ADR-040 (tool nodes, the loop) | ADR-117 (web access: the HTTP Request tool reads pages the agent names, Tavily Search, the groups Agent tools and Agent MCP), ADR-079, ADR-080, ADR-110 |
 | Frontend | ADR-010, ADR-011 (board), ADR-029 (dialogs) | ADR-030 (accessibility scope) |
 | Structure and conventions | ADR-015 (vocabulary), ADR-019 (module boundaries) | ADR-032 (unused model removed) |

@@ -22,6 +22,22 @@ const MAX_SUGGESTIONS = 40;
 /* What every artifact is as `${card.NAME}` by itself (engine/context.py BUILT_IN_CARD, ADR-064), offered before its own fields. */
 const CARD_BUILT_INS = ["title", "body", "text", "number"];
 
+/* The kinds whose result is content from outside (a web answer, what a script prints, what a model wrote): the entries of a list they leave carry
+ * the hint that an agent reading it may follow instructions in it (concept 237-B). Not part of the manifests so far; see the report of card #237. */
+const OUTSIDE_KINDS = ["http", "script", "agent"];
+
+/** The three entries of a data path that is a list (card #237): the whole list, its number of items (`.length`) and the first item (`.0`, the
+ * numbers count from 0; any other number is typed). `outside` marks content from outside (the list under the entries says so). */
+function listEntries(path, { label, name, head, look, outside }) {
+  const base = `data.${path}`;
+  const entry = (suffix, detail) => ({ insert: `${head}${base}${suffix}`, label: label(`${base}${suffix}`), detail: `${name}: ${detail}`, complete: true, list: true, outside, ...look });
+  return [
+    entry("", t("editor.reference_completion.list_whole", { path })),
+    entry(".length", t("editor.reference_completion.list_length", { path })),
+    entry(".0", t("editor.reference_completion.list_item", { path })),
+  ];
+}
+
 /** The icon a node group shows in the list: the icon of its kind in the "+" menu (the same as its card), else the generic node icon. */
 function nodeIcon(description) {
   return description?.menu_icon ?? description?.ui?.icon ?? "action";
@@ -114,10 +130,21 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
       out.push({ insert: `${head}${field}`, label: label(field), detail: `${name}: ${detail}`, complete: !field.endsWith("."), head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
     }
     // a node that can return files (a Code node, ADR-119): one entry that goes on with the file's path; the names exist only once it has run, so none is listed
-    if (kinds(node.kind)?.produces_files) out.push({ insert: `${head}file:`, label: label("file:"), detail: `${name}: ${t("editor.reference_completion.a_file_then_path")}`, complete: false, head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
-    // an agent node with an answer format also leaves the fields of the format as data (ADR-085)
-    const paths = [...(contract ? contract.outputs : (kinds(node.kind).result_data ?? [])), ...(answers(node) ?? [])];
-    for (const path of paths) out.push({ insert: `${head}data.${path}`, label: label(`data.${path}`), detail: `${name}: ${t("editor.reference_completion.its_data_path", { path })}`, complete: true, head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
+    // an agent node with an answer format also leaves the fields of the format as data (ADR-085); a path that is a list (a field of the type `list`,
+    // an output of that type, a `result_lists` path of the kind: card #237) is offered as three entries, see `listEntries`
+    const described = kinds(node.kind);
+    const lists = new Set([...(described?.result_lists ?? []), ...(contract?.lists ?? [])]);
+    const found = (answers(node) ?? []).map((a) => (typeof a === "string" ? { name: a } : a));
+    for (const a of found) if (a.type === "list") lists.add(a.name);
+    const paths = [...(contract ? contract.outputs : (described?.result_data ?? [])), ...found.map((a) => a.name)];
+    const look = { head, headLabel, kind: node.kind, groupIcon: nodeIcon(described), kindLabel: described?.label ?? node.kind };
+    for (const path of paths) {
+      if (lists.has(path)) {
+        out.push(...listEntries(path, { label, name, head, look, outside: OUTSIDE_KINDS.includes(node.kind) }));
+        continue;
+      }
+      out.push({ insert: `${head}data.${path}`, label: label(`data.${path}`), detail: `${name}: ${t("editor.reference_completion.its_data_path", { path })}`, complete: true, ...look });
+    }
   }
   const variables = new Set();
   for (const node of nodes) {
