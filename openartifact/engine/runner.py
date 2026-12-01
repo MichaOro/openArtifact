@@ -1957,7 +1957,9 @@ class RunEngine:
                 runner = (
                     dry_run.skipped
                 )  # what writes is not run; the step says what it would have done (ADR-086)
-            node_view = await self._view_with_files(walk, run_view, current) if record else run_view
+            node_view = (
+                await self._view_with_files(walk, node_view, current) if record else node_view
+            )
             result, earlier = await tried(
                 partial(runner, current, self._limits, node_view),
                 lambda r: (r.reason or "The node failed") if r.outcome == "fail" else None,
