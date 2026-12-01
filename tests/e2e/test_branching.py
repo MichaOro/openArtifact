@@ -74,6 +74,7 @@ def test_the_menu_offers_if_and_switch_after_http(
             "Build Context",  # ADR-078
             "Split List",  # card #237, ADR-120
             "Join List",
+            "Workbench",  # card #241, ADR-123
         ],
         "Flow": ["If", "Switch", "Timer", "For Each", "Repeat"],  # cards #238, #239 (ADR-121, ADR-122)
     }

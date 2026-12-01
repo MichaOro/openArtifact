@@ -172,7 +172,7 @@ A start of a pipeline whose observation has ended answers `409` with the code `o
 
 | Method | Path | Purpose | Errors |
 |--------|------|---------|--------|
-| GET | `/api/v1/settings/run-limits` | `max_steps`, `time_limit_minutes` (0: none), `list_max_items`, `loop_max_rounds`, their bounds, `max_concurrent_runs` (read-only, the operator's) and `updated_at` | |
+| GET | `/api/v1/settings/run-limits` | `max_steps`, `time_limit_minutes` (0: none), `list_max_items`, `loop_max_rounds`, `workbench_max_files`, `workbench_max_file_kib`, `workbench_max_total_kib`, their bounds, `max_concurrent_runs` (read-only, the operator's) and `updated_at` | |
 | PUT | `/api/v1/settings/run-limits` | Change one or more limits (10 to 100000 steps, 0 to 10080 minutes, 1 to 1000 items of a list); applies to executions that start afterwards; publishes `settings.changed` | 422 |
 | GET | `/api/v1/settings/runtimes` | Operator only (the *Runtimes* tab of Settings, Personal shows it and is hidden on a 403). The external CLIs (`claude_code`, `opencode`): `installed`, `previous` and `pinned` version, `state` (`not_installed`, `up_to_date`, `update_available`), `can_install` with `reason` and `reason_code` (`not_sandbox`, `network_off`, `runner_unreachable`, `tools_unreadable`) when not, `can_rollback`, `installing` | 403 |
 | POST | `/api/v1/settings/runtimes/{runtime}/install` | Operator only. Installs the **pinned** version (the setting `OPENARTIFACT_EXTERNAL_*_VERSION`; the request names none) through an install job of the runner. `200` `{ok, error, runtime}`, a failed install has `ok` false and a safe `error`. One order at a time. Publishes `settings.changed` with `runtimes`; recorded in the security log | 403, 404, 409 `busy` |
@@ -189,11 +189,11 @@ needs the personal setting `show_stop_switch` (`GET`/`PUT /api/settings/personal
 | Method | Path | Purpose | Errors |
 |--------|------|---------|--------|
 | GET | `/api/v1/settings/storage` | The database file and its write-ahead log in bytes, pages, free pages, the biggest tables (`dbstat`, else row counts), `run_data_bytes`, `last_clean`, `interval_hours` and `next_clean_at` of the cleaner, `warn_bytes` and `over_warning`; `defaults` (what a field nobody set stands for: the operator's executions kept, 256 and 1024 KiB) and `on_values` (the number a limit that is off starts with when it is switched on) | |
-| POST | `/api/v1/settings/storage/preview` | What a pass would delete or empty now, per kind (`executions_keep`, `executions_rules`, `step_data_age`, `step_data_size`) with `entries` and `bytes`; changes nothing | |
+| POST | `/api/v1/settings/storage/preview` | What a pass would delete or empty now, per kind (`executions_keep`, `executions_rules`, `step_data_age`, `step_data_size`, `workbench_archived`) with `entries` and `bytes`; changes nothing | |
 | POST | `/api/v1/settings/storage/clean` | Carries out exactly that plan, then truncates the write-ahead log; answers the plan, `before` and `after` sizes and `wal` | 409 `busy` |
 | POST | `/api/v1/settings/storage/shrink` | `VACUUM`: rewrites the file; answers `before`, `after` and `wal` | 409 `not_enough_space`, 409 `busy` |
 
-A running execution, cards, comments and their history are never touched. `PUT /api/settings/personal` takes the limits (a number outside its
+A running execution, cards, comments and their history are never touched. The setting `storage_workbench_days` (1 to 36500, `null`: off) is the days after archiving a card at which its [Workbench](execution-nodes.md#workbench-node) is deleted by a pass ([ADR-123](../architecture/adr/123-the-workbench-of-a-card.md)). `PUT /api/settings/personal` takes the limits (a number outside its
 bounds is `422` with the bounds in plain words).
 
 The browser has the same routes under `/api/settings`.
@@ -326,6 +326,9 @@ values together are at most 4 KiB. The refusal for a typo:
 | GET | `/api/runs/{task_id}/results` | Steps inside action definitions with complete outputs | 404 |
 | POST | `/api/tasks/{task_id}/run` | Start; stages before the starting stage count as done; `dry_run`, `inputs`, `version` for a dry run (the draft by default); `201`. `422` with `code: needed_fields` and `fields: [names]` while a card field the pipeline needs (the repository of an external agent) has no value; a dry run is not refused (ADR-116, addendum 3) | 404, 409, 422, 429 |
 | GET | `/api/tasks/{task_id}/needed-fields?pipeline_id=` | The card fields the pipeline needs (ADR-116, addendum 3): `[{name, required, used_by, defined, empty}]`, `defined` false when the artifact has no such field, `empty` when the card has no value (nested `${card.x}` resolved); reads only | 404, 422 |
+| GET | `/api/tasks/{task_id}/workbench` | The Workbench of the card ([ADR-123](../architecture/adr/123-the-workbench-of-a-card.md)): `{executions: [{execution_id, number, status, started_at, files: [{id, path, format, size, node, written, modified}]}], files, bytes}`, the newest execution first, metadata only; reads only | 404, 422 |
+| GET | `/api/tasks/{task_id}/workbench/{file_id}` | One file as text: `{id, path, format, size, text, untrusted: true}`; a file of another card is `404`, a damaged one `409` `damaged` | 404, 409, 422 |
+| GET | `/api/tasks/{task_id}/workbench/{file_id}/download` | The file as an attachment of the type `text/plain` under its own name; never a page | 404, 409, 422 |
 | POST | `/api/tasks/{task_id}/dry-run/check` | What would refuse a dry run started with the same body as the start (`pipeline_id`, `stage_id`, `action_id`, `inputs`, `version`, default `draft`): `{"problems": [text]}`, empty when nothing is in the way; reads only, starts nothing (ADR-086) | 404, 422 |
 | POST | `/api/graphs/{ref}/dry-run` | A dry run of a pipeline, or of an action by itself (from its Trigger to its Output), by id, slug or name (ADR-089). Body optional: `task_id` (a card, id or number; without one the run belongs to the graph's hidden card, made on first use and in no list of the board), `stage_id`, `action_id` (pipelines), `inputs`, `version` (`draft` by default). `201`; `409` while the emergency stop is on | 404, 409, 422, 429 |
 | POST | `/api/graphs/{ref}/dry-run/check` | What would refuse that start, `{"problems": [text]}`; reads only | 404, 422 |

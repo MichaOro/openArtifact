@@ -151,6 +151,7 @@ Use these instead of building a new one. They live in `static/js/components/` un
 | Need | Use |
 |---|---|
 | The card of a node in the graph editor | `.ge-node` keyed by `data-behaviour`, coloured by the manifest's `ui.color` (a `--node-<color>` token), icon inline before the text column: no rule per kind, see [extending](extending.md#the-card-the-colour-and-what-a-node-leaves-behind) |
+| The Workbench of a card ([ADR-123](../architecture/adr/123-the-workbench-of-a-card.md)): the rail's storage entry (`web/navigation.py` `NavActionEntry("workbench", "folder")`, `data-card-action="workbench"`) opens a read-only window with the files by execution as folders and files and the text of the picked file as plain text, a download and the note that the content is untrusted | `tasks/workbench-view.js` (`WorkbenchView`) with the pure `tasks/workbench-model.js` (`treeOf`, `sizeText`) and `templates/components/workbench_modal.html`; the window is a named exception of the window rule (display only) and of the dialog sizes (*wide*: a tree and a text side by side); the icon `folder` is in `icons.html` |
 | A dialog | `modal.js` with `templates/components/modal.html`; a question: `confirm-dialog.js`; input fields: `form-dialog.js`; a dialog that runs a request: `action-dialog.js` |
 | A tab list | `tabs.js` (`.task-tabs` / `.task-tab`); a tab with `disabled` is a place held for what is not built (greyed, skipped by the keys). The window of a Trigger uses it for *Inputs* and *Dry run* (`InspectorBlocks.triggerTabs`, ADR-086 addendum); the tab chosen is kept by the editor, not in the address, because the window is not an address. The window of every node that leaves a result uses it for *Settings* and *Mock* (`InspectorBlocks.mockTabs`, ADR-087); a pencil beside the close button and the pin on the card open the Mock tab |
 | A list of cards to choose one from | `combobox.js` (the test card of the Dry run tab: options by number and title, the lane as the description; `editor/dry-run-panel.js`) |
@@ -314,7 +315,7 @@ exceptions are named, not implied.
   the window that answers a question).
 - `tests/e2e/test_dialog_sizes.py` holds the list of declared exceptions. Adding one is a decision that shows up in a diff:
   the test names the dialog and the owner confirms it. Today: the artifact dialog (`artifact`), the dialog of a node's
-  settings, the guard window, the retention rules, the artifact fields and an agent version (`wide`).
+  settings, the guard window, the retention rules, the artifact fields, an agent version and the Workbench of a card (`wide`).
 - Never set a fixed width on a dialog or on a single dialog's CSS: use the two tokens or declare the exception.
 - A dialog does not become a long column: its sections are components that sit in a two-column grid where the width allows it
   and stack below that (binding rule 2 above).
