@@ -202,7 +202,7 @@ def _status_ok(status: int, spec: str) -> bool:
     return any(low <= status <= high for low, high in parse_status_spec(spec))
 
 
-async def _read_capped(response: httpx.Response, limit: int) -> tuple[str, bool]:
+async def _read_capped_bytes(response: httpx.Response, limit: int) -> tuple[bytes, bool]:
     body = bytearray()
     cut = False
     async for chunk in response.aiter_raw():
@@ -211,6 +211,11 @@ async def _read_capped(response: httpx.Response, limit: int) -> tuple[str, bool]
         if len(chunk) > room:
             cut = True
             break
+    return bytes(body), cut
+
+
+async def _read_capped(response: httpx.Response, limit: int) -> tuple[str, bool]:
+    body, cut = await _read_capped_bytes(response, limit)
     return body.decode("utf-8", errors="replace"), cut
 
 
@@ -298,6 +303,8 @@ class Exchange:
     headers: httpx.Headers
     text: str
     truncated: bool
+    #: The body as bytes, only when the caller asked for it (``raw=True``); then ``text`` is empty.
+    body: bytes = b""
 
 
 async def _exchange(
@@ -311,6 +318,7 @@ async def _exchange(
     addresses: list[IPAddress],
     timeout: float,
     limit: int,
+    raw: bool = False,
 ) -> Exchange:
     """Send one request to the checked addresses of ``host``, one after the other until one connects.
 
@@ -341,13 +349,17 @@ async def _exchange(
                 )
                 response = await client.send(request, stream=True)
                 try:
-                    text, cut = await _read_capped(response, limit)
+                    if raw:
+                        data, cut = await _read_capped_bytes(response, limit)
+                        text = ""
+                    else:
+                        data, (text, cut) = b"", await _read_capped(response, limit)
                 finally:
                     await response.aclose()
         except (httpx.ConnectError, httpx.ConnectTimeout) as error:
             last_error = f"The connection failed ({type(error).__name__})"
             continue
-        return Exchange(response.status_code, response.headers, text, cut)
+        return Exchange(response.status_code, response.headers, text, cut, data)
     raise ConnectFailedError(last_error)
 
 
@@ -360,11 +372,12 @@ async def guarded_exchange(
     timeout: float,
     limit: int,
     allow_private: bool,
+    raw: bool = False,
 ) -> Exchange:
     """One request with every check an HTTP node gets, for the parts of the application that call out
     themselves (the LLM providers): only http(s) without credentials in the address, every address of
     the host vetted (:func:`vetted_addresses`), the connection pinned to a vetted address, no redirect,
-    no proxy, a capped body.
+    no proxy, a capped body. ``raw=True`` keeps the body as bytes in ``Exchange.body`` (an archive), not as text.
 
     Raises ``ValueError`` (the address is not usable), :class:`AddressRefusedError`,
     :class:`ConnectFailedError` and ``httpx.HTTPError``; the caller bounds the time as a whole.
@@ -372,7 +385,7 @@ async def guarded_exchange(
     scheme, host, port = _url_parts(url)
     addresses = await vetted_addresses(host, port, allow_private)
     return await _exchange(
-        method, url, scheme, host, port, headers, body, addresses, timeout, limit
+        method, url, scheme, host, port, headers, body, addresses, timeout, limit, raw
     )
 
 
