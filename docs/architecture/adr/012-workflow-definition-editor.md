@@ -156,3 +156,16 @@ clamped the loop into the middle of the band at the bottom of the stage; the own
 under the nodes.) The inner border is a limit and is not drawn (a first version showed it as a faint dashed line while an
 action or a grip was dragged; the owner did not want it). Stored positions do not change: a stage saved earlier may have an action closer to an edge; the
 limit applies when it is dragged, placed or resized.
+
+### Addendum (2026-12-01, card #248, stage 1): settling on the edges and centres of other nodes
+
+A dragged node also settles on the left, centre or right edge (x) and the top, middle or bottom edge (y) of another node of its own
+level, within the same 8 screen pixels (divided by the zoom). The pure function `snapToNodes` (`geometry.js`, next to `snapY`) takes the
+dragged node's box and the candidates' boxes in the canvas frame (`boxOf`; a stage-relative position is never compared), picks the
+nearest line per direction and returns the shift and the guide (a thin dashed `.ge-align` line, vertical for x and horizontal for y, through
+the node and every candidate sharing the line, drawn like `.ge-guide`). A connected port or stage point (the existing levelling) keeps the
+vertical position when it is as near as the edge; a strictly nearer edge wins. Candidates are the other nodes of the same stage, or, for a
+node free in the graph (a stage among them), the other free nodes; excluded are the nodes moved with it (the primary node decides, the
+others keep their distances), a stage's own header and the nodes of other stages (the recommended same-level rule), and the tools that
+hang below an agent (they are placed freely and also settle on nothing). Alt switches it off with the rest; the guides vanish on
+release and only the new position is stored. Stage 2 (equal spacing) is not built.
