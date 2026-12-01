@@ -39,6 +39,7 @@ from openartifact.agents.schemas import (
 from openartifact.api.changes import add_changes_route
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import AgentsDep, ProvidersDep
+from openartifact.comments.service import author_of
 from openartifact.models import Agent
 from openartifact.security import require_operator
 
@@ -112,7 +113,7 @@ def build_agents_router(
     )
     async def create_agent(payload: AgentCreate, agents: AgentsDep) -> AgentDetail:
         """Create an agent with a draft (optional). Nothing is published yet, so no node can run it."""
-        return await agents.create(payload)
+        return await agents.create(payload, author_of(via))
 
     @router.get(
         "/{ref}",
@@ -135,7 +136,7 @@ def build_agents_router(
     async def update_agent(ref: str, payload: AgentUpdate, agents: AgentsDep) -> AgentDetail:
         """``name``, ``description``, ``active``. An inactive agent is not run: a node that refers to
         it fails in every execution that starts while it is inactive (a running one is not affected)."""
-        return await agents.update(ref, payload)
+        return await agents.update(ref, payload, author_of(via))
 
     @router.delete(
         "/{ref}",
@@ -146,7 +147,7 @@ def build_agents_router(
     )
     async def delete_agent(ref: str, agents: AgentsDep) -> Response:
         """Delete an agent with its versions; 409 (naming the nodes) while agent nodes refer to it."""
-        await agents.delete(ref)
+        await agents.delete(ref, author_of(via))
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @router.put(
@@ -158,7 +159,7 @@ def build_agents_router(
         responses=errors(404, 422, write=True, body=True),
     )
     async def save_draft(ref: str, payload: AgentConfig, agents: AgentsDep) -> AgentDetail:
-        return await agents.save_draft(ref, payload)
+        return await agents.save_draft(ref, payload, author_of(via))
 
     @router.post(
         "/{ref}/draft/discard",
@@ -169,7 +170,7 @@ def build_agents_router(
     )
     async def discard_draft(ref: str, agents: AgentsDep) -> AgentDetail:
         """Make the draft equal to the published version again (409 if nothing is published)."""
-        return await agents.discard_draft(ref)
+        return await agents.discard_draft(ref, author_of(via))
 
     @router.post(
         "/{ref}/publish",
@@ -180,7 +181,7 @@ def build_agents_router(
         responses=errors(404, 422, write=True),
     )
     async def publish(ref: str, agents: AgentsDep) -> PublishResult:
-        return await agents.publish(ref, via)
+        return await agents.publish(ref, via, author_of(via))
 
     @router.get(
         "/{ref}/versions",
@@ -214,7 +215,7 @@ def build_agents_router(
         """A rollback: a **new** version whose content is that of version ``number`` (its
         ``source_number`` says so). No version is changed or removed. 409 if ``number`` is the
         published one already."""
-        return await agents.republish(ref, number, via)
+        return await agents.republish(ref, number, via, author_of(via))
 
     @router.get(
         "/{ref}/uses",
