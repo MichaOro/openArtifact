@@ -23,6 +23,10 @@ from openartifact.api.changes import add_changes_route
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import SessionDep
 from openartifact.api.schemas import ChainEntryRead, ErrorKindRead, NodeTypeRead
+from openartifact.changes import recorder as change_log
+from openartifact.changes.schemas import ChangeRead
+from openartifact.changes.sites import differing, record_for
+from openartifact.comments.service import author_of
 from openartifact.engine.chain import pipeline_chain
 from openartifact.engine.error_kinds import ERROR_KINDS
 from openartifact.engine.executors import CODE_DISABLED_REASON
@@ -64,6 +68,7 @@ from openartifact.i18n.web import language_for
 from openartifact.models import (
     Execution,
     Graph,
+    GraphEdge,
     GraphKind,
     GraphNode,
     GraphVersion,
@@ -105,6 +110,51 @@ async def _refuse_artifact_mapping(
         raise _invalid(
             ValueError(f"input '{name}' comes from the artifact and cannot be mapped in the action")
         )
+
+
+#: The columns of a node a change to it is logged by (its place and size on the canvas are not: moving a node changes no definition).
+_LOGGED_COLUMNS = ("name", "fail_enabled", "seconds", "definition_id")
+
+
+def _node_state(node: GraphNode) -> dict[str, Any]:
+    """What a change of a node is told by: its logged columns and the keys of its config (a copy, so a later merge cannot alter it)."""
+    return {
+        **{column: getattr(node, column) for column in _LOGGED_COLUMNS},
+        **{f"config.{k}": v for k, v in (node.config or {}).items()},
+    }
+
+
+def _field_names(names: list[str]) -> list[str]:
+    """``config.url`` as the setting's own key ``url``: the inspector calls a setting by that."""
+    return [n.removeprefix("config.") for n in names]
+
+
+async def _edge_names(session: AsyncSession, edge: GraphEdge) -> dict[str, Any]:
+    """An edge by what it joins: the names of its two nodes and the two ports."""
+    source = await session.get(GraphNode, edge.source_id)
+    target = await session.get(GraphNode, edge.target_id)
+    return {
+        "source": source.name if source else "",
+        "source_port": edge.source_port,
+        "target": target.name if target else "",
+        "target_port": edge.target_port,
+    }
+
+
+def _own_fields(graph: Graph) -> dict[str, Any]:
+    """The fields of a graph itself that ``PATCH`` changes (a copy)."""
+    return {
+        "name": graph.name,
+        "purpose": graph.purpose,
+        "description": graph.description,
+        "tags": list(graph.tags or []),
+    }
+
+
+def _announce(request: Request, *changes: ChangeRead) -> None:
+    """Tell the browsers about entries written, after the commit."""
+    for change in changes:
+        change_log.announce(request.app.state.event_bus, change)
 
 
 def _invalid(error: ValueError) -> HTTPException:
@@ -151,6 +201,12 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         """A publication or a discarded draft changes what the pipelines that use this graph see as its inputs and outputs (ADR-083 add. 2):
         an editor that shows such a pipeline reads the contract again."""
         request.app.state.event_bus.publish("graph.contract_changed", {"graph_id": graph_id})
+
+    async def _log(
+        session: AsyncSession, graph_id: str, what: str, data: dict[str, Any] | None = None
+    ) -> ChangeRead:
+        """Add an entry of this kind of graph for the request's author, in the transaction of the change."""
+        return await record_for(session, kind.value, graph_id, what, "user", data)
 
     async def _graph(repo: GraphRepository, graph_id: str) -> Graph:
         graph = await repo.get(graph_id)
@@ -212,7 +268,9 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         summary=f"Create a {kind}",
         responses=errors(422, write=True, body=True),
     )
-    async def create_graph(payload: GraphCreate, session: SessionDep) -> GraphRead:
+    async def create_graph(
+        payload: GraphCreate, session: SessionDep, request: Request
+    ) -> GraphRead:
         """Create one; it starts with a trigger (an action definition also with its output). An action is for pipelines or, with
         ``purpose`` ``guard``, only for guards (ADR-067)."""
         try:
@@ -221,7 +279,9 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
             )
         except PurposeError as error:
             raise _invalid(error) from None
+        change = await _log(session, graph.id, "created", {"name": graph.name})
         await session.commit()
+        _announce(request, change)
         return GraphRead.model_validate(graph).model_copy(
             update={"draft_changed": await publishing.draft_changed(session, graph)}
         )
@@ -442,9 +502,14 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
                     code="findings",
                     extra={"findings": [f.as_dict() for f in found]},
                 )
-        version = await publishing.publish(session, graph, "user")
+        channel = author_of(
+            "user"
+        ).kind  # the browser is "user", a call with a token "api" (ADR-126 add. 1)
+        version = await publishing.publish(session, graph, channel)
+        change = await _log(session, graph.id, "published", {"version": version.number})
         await session.commit()
         _announce_contract(request, graph.id)
+        _announce(request, change)
         return await _published(session, graph, version)
 
     @router.post(
@@ -461,8 +526,10 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         repo = GraphRepository(session)
         graph = await _graph(repo, graph_id)
         report = await publishing.discard_draft(session, graph)
+        change = await _log(session, graph.id, "discarded", {"version": graph.published_number})
         await session.commit()
         _announce_contract(request, graph.id)
+        _announce(request, change)
         if report.graphs:
             request.app.state.event_bus.publish(
                 "graph.changed", {"graph_ids": sorted(report.graphs)}
@@ -482,9 +549,13 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         """Publish an earlier version again (a rollback): a new version with that version's content, the history stays and the draft is
         not touched. 409 when it is the published one already."""
         graph = await _graph(GraphRepository(session), graph_id)
-        version = await publishing.republish(session, graph, number, "user")
+        version = await publishing.republish(session, graph, number, author_of("user").kind)
+        change = await _log(
+            session, graph.id, "republished", {"version": version.number, "from_version": number}
+        )
         await session.commit()
         _announce_contract(request, graph.id)
+        _announce(request, change)
         return await _published(session, graph, version)
 
     @router.patch(
@@ -494,12 +565,15 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         summary=f"Change a {kind}: its name, purpose, description or tags",
         responses=errors(404, 409, 422, write=True, body=True),
     )
-    async def rename_graph(graph_id: str, payload: GraphUpdate, session: SessionDep) -> GraphRead:
+    async def rename_graph(
+        graph_id: str, payload: GraphUpdate, session: SessionDep, request: Request
+    ) -> GraphRead:
         """Rename it, and for an action change its purpose (ADR-067): a definition used by a stage cannot become a guard action, one
         run by a guard cannot become a pipeline action, and neither can one that holds a node only the other kind may use; the 409
         answer says where."""
         repo = GraphRepository(session)
         graph = await _graph(repo, graph_id)
+        before = _own_fields(graph)
         if payload.purpose is not None:
             if kind != GraphKind.ACTION:
                 raise _invalid(ValueError("Only an action has a purpose"))
@@ -515,7 +589,17 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
             graph.description = payload.description
         if payload.tags is not None:
             graph.tags = list(payload.tags)
+        after = _own_fields(graph)
+        written: list[ChangeRead] = []
+        if after["name"] != before["name"]:
+            written.append(
+                await _log(session, graph.id, "renamed", {"from": before["name"], "to": graph.name})
+            )
+        settings = [k for k in differing(before, after) if k != "name"]
+        if settings:
+            written.append(await _log(session, graph.id, "settings_changed", {"fields": settings}))
         await session.commit()
+        _announce(request, *written)
         return GraphRead.model_validate(graph)
 
     @router.delete(
@@ -525,11 +609,15 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         summary=f"Delete a {kind}",
         responses=errors(404, 422, write=True),
     )
-    async def delete_graph(graph_id: str, session: SessionDep) -> Response:
+    async def delete_graph(graph_id: str, session: SessionDep, request: Request) -> Response:
         """Delete it with everything in it."""
         repo = GraphRepository(session)
-        await repo.delete(await _graph(repo, graph_id))
+        graph = await _graph(repo, graph_id)
+        name = graph.name
+        await repo.delete(graph)
+        change = await _log(session, graph_id, "deleted", {"name": name})
         await session.commit()
+        _announce(request, change)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @router.post(
@@ -540,7 +628,9 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         summary=f"Add a node to a {kind}",
         responses=errors(404, 422, write=True, body=True),
     )
-    async def add_node(graph_id: str, payload: NodeCreate, session: SessionDep) -> NodeRead:
+    async def add_node(
+        graph_id: str, payload: NodeCreate, session: SessionDep, request: Request
+    ) -> NodeRead:
         """Add a stage, an action (inside a stage), a complete node or an execution node."""
         repo = GraphRepository(session)
         graph = await _graph(repo, graph_id)
@@ -552,7 +642,11 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         except NodeError as error:
             raise _invalid(error) from error
         await repo.touch(graph)
+        change = await _log(
+            session, graph.id, "node_added", {"node": node.name, "node_kind": node.kind}
+        )
         await session.commit()
+        _announce(request, change)
         read = (await _node_reads(repo, [node]))[0]
         read.warnings = await repo.reference_hints(node)
         if node.kind == NodeKind.AGENT:
@@ -613,12 +707,32 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
                     node.id,
                 )
                 known = set()
+        before = _node_state(node)
+        previous_name = node.name
         try:
             report = await repo.update_node(node, payload, known)
         except NodeError as error:
             raise _invalid(error) from error
         await repo.touch(graph)
+        fields = _field_names(differing(before, _node_state(node)))
+        change = (
+            await _log(
+                session,
+                graph.id,
+                "node_changed",
+                {
+                    "node": node.name,
+                    "node_kind": node.kind,
+                    "fields": fields,
+                    **({"was": previous_name} if "name" in fields else {}),
+                },
+            )
+            if fields
+            else None
+        )
         await session.commit()
+        if change is not None:
+            _announce(request, change)
         if report.graphs:
             request.app.state.event_bus.publish(
                 "graph.changed", {"graph_ids": sorted(report.graphs)}
@@ -673,19 +787,26 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         summary=f"Delete a node of a {kind}",
         responses=errors(404, 422, write=True),
     )
-    async def delete_node(graph_id: str, node_id: str, session: SessionDep) -> Response:
+    async def delete_node(
+        graph_id: str, node_id: str, session: SessionDep, request: Request
+    ) -> Response:
         """Delete a node with its edges (and, for a stage, its actions)."""
         repo = GraphRepository(session)
         graph = await _graph(repo, graph_id)
         node = await repo.get_node(graph_id, node_id)
         if node is None:
             raise _not_found("Node")
+        name, node_kind = node.name, node.kind
         try:
             await repo.delete_node(graph, node)
         except NodeError as error:
             raise _invalid(error) from error
         await repo.touch(graph)
+        change = await _log(
+            session, graph.id, "node_removed", {"node": name, "node_kind": node_kind}
+        )
         await session.commit()
+        _announce(request, change)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @router.post(
@@ -696,7 +817,9 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         summary=f"Connect two nodes of a {kind}",
         responses=errors(404, 422, write=True, body=True),
     )
-    async def connect(graph_id: str, payload: EdgeCreate, session: SessionDep) -> EdgeRead:
+    async def connect(
+        graph_id: str, payload: EdgeCreate, session: SessionDep, request: Request
+    ) -> EdgeRead:
         """Connect an output port to an input port; the output's previous edge is replaced."""
         repo = GraphRepository(session)
         graph = await _graph(repo, graph_id)
@@ -705,7 +828,9 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         except (NodeError, EdgeError) as error:
             raise _invalid(error) from error
         await repo.touch(graph)
+        change = await _log(session, graph.id, "edge_added", await _edge_names(session, edge))
         await session.commit()
+        _announce(request, change)
         return EdgeRead.model_validate(edge)
 
     @router.patch(
@@ -716,7 +841,7 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         responses=errors(404, 422, write=True, body=True),
     )
     async def restyle_edge(
-        graph_id: str, edge_id: str, payload: EdgeUpdate, session: SessionDep
+        graph_id: str, edge_id: str, payload: EdgeUpdate, session: SessionDep, request: Request
     ) -> EdgeRead:
         """Change how a connection is drawn (curved, straight or elbow)."""
         repo = GraphRepository(session)
@@ -724,9 +849,20 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         edge = await repo.get_edge(graph_id, edge_id)
         if edge is None:
             raise _not_found("Edge")
+        was = edge.style
         await repo.restyle(edge, payload)
-        await repo.touch(graph)
+        change = None
+        if edge.style != was:
+            await repo.touch(graph)
+            change = await _log(
+                session,
+                graph.id,
+                "edge_changed",
+                {**await _edge_names(session, edge), "fields": ["style"]},
+            )
         await session.commit()
+        if change is not None:
+            _announce(request, change)
         return EdgeRead.model_validate(edge)
 
     @router.delete(
@@ -736,16 +872,21 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         summary=f"Remove an edge of a {kind}",
         responses=errors(404, 422, write=True),
     )
-    async def disconnect(graph_id: str, edge_id: str, session: SessionDep) -> Response:
+    async def disconnect(
+        graph_id: str, edge_id: str, session: SessionDep, request: Request
+    ) -> Response:
         """Remove a connection."""
         repo = GraphRepository(session)
         graph = await _graph(repo, graph_id)
         edge = await repo.get_edge(graph_id, edge_id)
         if edge is None:
             raise _not_found("Edge")
+        names = await _edge_names(session, edge)
         await repo.disconnect(edge)
         await repo.touch(graph)
+        change = await _log(session, graph.id, "edge_removed", names)
         await session.commit()
+        _announce(request, change)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     async def _graph_id(session: AsyncSession, graph_id: str) -> str | None:
