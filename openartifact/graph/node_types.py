@@ -127,6 +127,9 @@ class Ports:
     EACH = "each"
     DONE = "done"
     NEXT = "next"
+    #: The ports of a Repeat (card #239): the branch it repeats every round and its way out when a limit is reached (``next`` is shared).
+    ROUND = "round"
+    LIMIT = "limit"
 
     @staticmethod
     def case(number: int) -> str:

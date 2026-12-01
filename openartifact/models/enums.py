@@ -93,6 +93,7 @@ class NodeKind(enum.StrEnum):
     SPLIT_LIST = "split_list"
     JOIN_LIST = "join_list"
     FOR_EACH = "for_each"
+    REPEAT = "repeat"
 
 
 class ProviderKind(enum.StrEnum):

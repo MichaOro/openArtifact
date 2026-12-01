@@ -202,5 +202,7 @@ class RunNodeResult(Base):
     error_kind: Mapped[str] = mapped_column(String(24), default="", server_default="")
     #: The item of a For Each the step ran for, counted from 1 (card #238, migration 0090); ``None`` outside a For Each.
     item_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: The round of a Repeat the step ran in, counted from 1 (card #239, migration 0091); ``None`` outside a Repeat.
+    round: Mapped[int | None] = mapped_column(Integer, nullable=True)
     started_at: Mapped[datetime] = mapped_column()
     finished_at: Mapped[datetime] = mapped_column()
