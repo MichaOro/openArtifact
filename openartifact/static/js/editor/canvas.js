@@ -13,6 +13,7 @@ import { EDGE_STYLES, actionsOf, clampInStage, boxOf, displayName, nameParts, ca
 import { icon } from "../components/icons.js";
 import { FAILING_PORTS, HEADER, typeOf } from "./node-types.js";
 import { kindOfEdge, kindOfPort } from "./edge-kinds.js";
+import { edgePill } from "./edge-pill.js";
 import { t } from "../i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -253,6 +254,7 @@ export class Canvas {
       const line = svg("path", kind.arrow ? { class: "ge-edge__line", d, "marker-end": `url(#ge-arrow-${FAILING_PORTS.includes(edge.source_port) ? "error" : "pass"})` } : { class: "ge-edge__line", d });
       group.append(...(this.readOnly ? [line] : [svg("path", { class: "ge-edge__hit", d }), line]));
       this.edgeLayer.append(group);
+      if (kind.label) group.append(edgePill(line, kind.label, "ge-edge__label")); // what this kind of connection is called on the line (the way back of a loop)
       this.handlers.onEdgeDrawn?.(edge, group);
       used.add(`${edge.source_id}|${edge.source_port}|${edge.source_slot}`).add(`${edge.target_id}|${edge.target_port}|${edge.target_slot}`);
     }

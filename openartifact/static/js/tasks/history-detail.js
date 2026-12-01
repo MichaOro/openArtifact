@@ -7,6 +7,7 @@ import { contextBlock } from "./context-block.js";
 import { getStep } from "./history-api.js";
 import { RunningClock } from "./history-row.js";
 import { fillStep } from "./history-step.js";
+import { describeGroup, groupByItem } from "./item-groups.js";
 import { t } from "../i18n.js";
 
 export class HistoryDetail {
@@ -33,6 +34,7 @@ export class HistoryDetail {
     this.taskNumber = null; // set by the tab: the flow page's URL names the artifact by its number
     this.execution = null;
     this.loaded = false;
+    this.groupState = new Map(); // which groups of items the user opened or folded (key -> open), kept while the steps are drawn again
     // the whole run time counts up while the execution runs (from its start time, once a second)
     this.clock = new RunningClock(() => this.#tickDuration());
     root.querySelector("[data-detail-back]").addEventListener("click", () => onBack());
@@ -70,7 +72,9 @@ export class HistoryDetail {
     this.loaded = true;
     this.renderSummary(detail);
     const open = new Set([...this.steps.querySelectorAll("details[open]")].map((block) => block.dataset.key));
-    this.steps.replaceChildren(...(detail.steps ?? []).map((step) => this.renderStep(step, open)));
+    const groups = groupByItem(detail.steps ?? []);
+    const newest = groups.filter((g) => g.index !== null).at(-1);
+    this.steps.replaceChildren(...groups.flatMap((group) => (group.index === null ? group.steps.map((step) => this.renderStep(step, open)) : [this.#renderGroup(group, open, group === newest)])));
     this.empty.hidden = !this.loaded || this.steps.children.length > 0;
     this.renderContext(detail.context);
   }
@@ -149,6 +153,33 @@ export class HistoryDetail {
     time.title = iso;
     time.dateTime = iso;
     return time;
+  }
+
+  /**
+   * The steps that ran for one item of a For Each (card #238) as a folded group: "Item 3 of 8: src/main.py", marked "failed" when a step of it failed. A group
+   * that failed and the newest one are open, the others folded; what the user opened or folded stays so when the steps are drawn again.
+   */
+  #renderGroup(group, open, newest) {
+    const { index, count, preview, failed } = describeGroup(group);
+    const key = `group:${group.steps[0].id}`;
+    const item = document.createElement("li");
+    item.className = "history-group";
+    item.dataset.itemIndex = String(index);
+    const block = document.createElement("details");
+    block.dataset.key = key;
+    block.open = this.groupState.get(key) ?? (failed || newest);
+    const summary = document.createElement("summary");
+    summary.addEventListener("click", () => this.groupState.set(key, !block.open)); // the user's choice only: opening it here for a failed item is not one
+    summary.className = "history-group__summary";
+    const title = count ? t("tasks.history_detail.item_of", { index, count }) : t("tasks.history_detail.item", { index });
+    summary.append(Object.assign(document.createElement("span"), { className: "history-group__title", textContent: preview ? `${title}: ${preview}` : title }));
+    if (failed) summary.append(Object.assign(document.createElement("span"), { className: "history-flag", textContent: t("tasks.history_detail.item_failed") }));
+    const list = document.createElement("ol");
+    list.className = "history-steps history-group__steps";
+    list.append(...group.steps.map((step) => this.renderStep(step, open)));
+    block.append(summary, list);
+    item.append(block);
+    return item;
   }
 
   /** One step as a list item. `open` holds the keys of the blocks the user had opened. */

@@ -270,6 +270,9 @@
 .ge-port[data-side="bottom"]::after { top: 16px; left: 50%; transform: translateX(-50%); white-space: nowrap; }
 .ge-port--tool,
 .ge-port--tools { border-style: dashed; }
+/* the input a loop node is led back to (kind "loop", edge-kinds.js): dashed like the line that arrives there, its name beside the line, not under it */
+.ge-port--next { border-style: dashed; }
+.ge-port--next[data-side="bottom"]::after { left: 12px; transform: none; }
 /* a stage has three points per side; only used ones show, all of them while hovering or connecting */
 .ge-node--stage > .ge-port { opacity: 0; pointer-events: none; }
 .ge-node--stage > .ge-port.is-used { opacity: 1; pointer-events: auto; }
@@ -341,6 +344,10 @@
 .ge-edge-bar__style[aria-pressed="true"] { background: var(--accent-soft); color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--accent-ring); }
 .ge-edge__line--draft { stroke: var(--color-accent); stroke-dasharray: 4 4; }
 .ge-edge--attachment .ge-edge__line { stroke: var(--color-text-muted); stroke-dasharray: 5 5; }
+/* the way back of a loop: the line of a flow edge (same width and arrow), dashed, with its name or its count in a pill (edge-pill.js) */
+.ge-edge--loop .ge-edge__line { stroke-dasharray: 8 4; }
+.ge-edge__pill rect { fill: var(--color-surface); stroke: var(--color-text-secondary); stroke-width: 1.5; }
+.ge-edge__pill text { fill: var(--color-text-primary); font-size: 10px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
 .ge-arrow { fill: var(--color-text-secondary); }
 .ge-arrow--pass { fill: var(--edge-pass); }
 .ge-arrow--error { fill: var(--color-danger); }
