@@ -16,6 +16,7 @@ The indexes and constraints declared here are the ones the migrations create; ``
 """
 
 from openartifact.models.agents import Agent, AgentVersion, LlmModel, LlmProvider
+from openartifact.models.assistant import AssistantMessage, AssistantSession
 from openartifact.models.board import (
     ArtifactField,
     CardLabel,
@@ -65,6 +66,8 @@ __all__ = [
     "AgentVersion",
     "AppSetting",
     "ArtifactField",
+    "AssistantMessage",
+    "AssistantSession",
     "BrowserSession",
     "CardLabel",
     "CardState",
