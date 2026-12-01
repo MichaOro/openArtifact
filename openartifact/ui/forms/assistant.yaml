@@ -3,8 +3,8 @@
 # fields: the prompt is fixed in the code and the assistant always uses the internal runtime.
 schema: 1
 name: assistant
-columns: 1
-width: 44
+columns: 2
+width: 60
 sections:
   - key: model
     title: Model
@@ -16,13 +16,13 @@ sections:
         help: The provider the assistant asks. Empty uses the default provider.
         config: {options_from_code: true}
       - key: model
-        widget: text
+        widget: select
         label: Model
         help: A model enabled for the provider. Empty uses the default model of the provider.
-        config: {max_length: 200}
+        config: {options_from_code: true, depends_on: [provider_id]}
   - key: rights
     title: Tools
-    column: 1
+    column: 2
     fields:
       - key: enabled_tools
         widget: chips
