@@ -1,5 +1,5 @@
 /* The handbook section of Settings > Personal > Assistant without the DOM (card #283): what the state says, what the last update says,
- * and whether the repository and branch fields differ from what is saved. The texts come from the dictionary; `when` formats a UTC
+ * and the fixed source as a read-only line. The texts come from the dictionary; `when` formats a UTC
  * timestamp of the server ("2026-12-01 08:00:00") as the visitor's local time. */
 import { t } from "../i18n.js";
 
@@ -30,7 +30,7 @@ export function resultLine(last, when = local) {
   return { kind: "ok", text: last.status === "updated" ? t("settings.handbook.updated", { when: at }) : t("settings.handbook.up_to_date", { when: at }) };
 }
 
-/** True when the fields differ from the saved choice (after trimming). */
-export function isDirty(values, state) {
-  return values.repository.trim() !== state.repository || values.ref.trim() !== state.ref;
+/** The fixed source as one read-only line ("Source: MichaOro/openArtifact, main"); the server's `source` is `owner/name@branch`. */
+export function sourceLine(state) {
+  return t("settings.handbook.source_fixed", { source: String(state.source ?? "").replace("@", ", ") });
 }

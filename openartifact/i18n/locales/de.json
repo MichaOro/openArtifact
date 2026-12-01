@@ -3499,6 +3499,7 @@
  "settings.handbook.not_loaded": "Nicht geladen",
  "settings.handbook.loaded": "Geladen",
  "settings.handbook.version": "Version",
+ "settings.handbook.source_fixed": "Quelle: {source}",
  "settings.handbook.source": "Quelle",
  "settings.handbook.fetched": "Abgerufen",
  "settings.handbook.pages": "Seiten",
@@ -3506,10 +3507,5 @@
  "settings.handbook.updated": "Aktualisiert: {when}",
  "settings.handbook.up_to_date": "Bereits aktuell: {when}",
  "settings.handbook.failed": "Aktualisierung fehlgeschlagen ({when}): {error}",
- "settings.handbook.repository": "Repository",
- "settings.handbook.repository_help": "Das öffentliche GitHub-Repository als Eigner/Name. Es wird nur github.com benutzt.",
- "settings.handbook.branch": "Zweig",
- "settings.handbook.branch_help": "Der Zweig, aus dem das Handbuch gelesen wird. Vorgabe ist main.",
- "settings.handbook.saved": "Gespeichert.",
  "settings.handbook.could_not_be_loaded": "Der Stand des Handbuchs konnte nicht geladen werden."
 }

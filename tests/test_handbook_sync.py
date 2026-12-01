@@ -17,7 +17,7 @@ import pytest
 from openartifact.config import Settings
 from openartifact.handbook import store, sync
 from openartifact.handbook.fetch import guarded_fetch
-from openartifact.handbook.sync import Download, FetchError, SettingsError, SyncResult, SyncSettings
+from openartifact.handbook.sync import Download, FetchError, SyncResult, SyncSettings
 from tests.handbook_sync_support import (
     PATH,
     TOP,
@@ -54,7 +54,7 @@ class Server:
 
 
 def run(conn: sqlite3.Connection, fetch: object, **changes: object) -> SyncResult:
-    settings = SyncSettings(**{"repository": "MichaOro/openArtifact", "ref": "main", **changes})  # type: ignore[arg-type]
+    settings = SyncSettings(**changes)  # type: ignore[arg-type]
     return asyncio.run(sync.sync(conn, settings, fetch))  # type: ignore[arg-type]
 
 
@@ -86,9 +86,9 @@ def test_the_url_is_the_fixed_host_over_https_and_the_request_is_conditional(
     conn: sqlite3.Connection,
 ) -> None:
     server = Server(archive(pages()))
-    run(conn, server, repository="a-b/c.d", ref="release/1.x")
+    run(conn, server)
     assert server.calls[0] == (
-        "https://codeload.github.com/a-b/c.d/tar.gz/refs/heads/release/1.x",
+        "https://codeload.github.com/MichaOro/openArtifact/tar.gz/refs/heads/main",
         None,
     )
 
@@ -330,82 +330,32 @@ def test_a_failing_write_rolls_back_the_old_set_stays(conn: sqlite3.Connection) 
     assert len(ids(conn)) == 3
 
 
-@pytest.mark.parametrize("repository", ["owner/name", "a.b_c-d/e.f", "A1/b2"])
-def test_a_repository_is_owner_slash_name(repository: str) -> None:
-    assert sync.check_repository(f" {repository} ") == repository
-
-
-@pytest.mark.parametrize(
-    "repository",
-    [
-        "",
-        "name",
-        "a/b/c",
-        "../x",
-        "x/..",
-        "./x",
-        "a b/c",
-        "a/b?x=1",
-        "a/b#",
-        "http://evil/x/y",
-        "a@evil.com/b",
-        "ä/b",
-    ],
-)
-def test_a_bad_repository_is_refused(repository: str) -> None:
-    with pytest.raises(SettingsError, match="Repository"):
-        sync.check_repository(repository)
-
-
-@pytest.mark.parametrize("ref", ["main", "release/1.2", "v1.0.0", "feat/x_y-z"])
-def test_a_branch_is_a_safe_name(ref: str) -> None:
-    assert sync.check_ref(ref) == ref
-
-
-@pytest.mark.parametrize(
-    "ref",
-    [
-        "",
-        "-x",
-        "a..b",
-        "../main",
-        "a//b",
-        "/a",
-        "a/",
-        ".hidden",
-        "a/.b",
-        "x.lock",
-        "a b",
-        "a?b",
-        "a#b",
-        "a%2e",
-        "x" * 101,
-        "a\\b",
-        "a:b",
-    ],
-)
-def test_a_bad_branch_is_refused(ref: str) -> None:
-    with pytest.raises(SettingsError, match="Branch"):
-        sync.check_ref(ref)
-
-
-def test_a_bad_setting_makes_a_failed_result_without_a_request(conn: sqlite3.Connection) -> None:
-    server = Server(archive(pages()))
-    result = run(conn, server, repository="../x/y")
-    assert result.status == "failed" and "Repository" in (result.error or "")
-    assert server.calls == []
-
-
-def test_the_host_cannot_be_chosen_by_the_settings() -> None:
-    # no setting takes a host or a scheme: whatever a user types is checked as owner/name and branch and put behind the fixed host
-    for hostile in ("evil.com:443/x", "x@evil.com/y", "https://evil.com/x/y", "//evil.com/x"):
-        with pytest.raises(SettingsError):
-            sync.archive_url(hostile, "main")
-    # a host-like owner is only a name behind the fixed host
-    assert sync.archive_url("evil.com/x", "main") == (
-        "https://codeload.github.com/evil.com/x/tar.gz/refs/heads/main"
+def test_the_source_is_fixed_in_code() -> None:
+    assert (sync.HOST, sync.SOURCE_REPOSITORY, sync.SOURCE_REF) == (
+        "codeload.github.com",
+        "MichaOro/openArtifact",
+        "main",
     )
-    assert sync.archive_url("a/b", "main").startswith("https://codeload.github.com/a/b/")
+    assert sync.SOURCE == "MichaOro/openArtifact@main"
+
+
+def test_the_url_is_built_only_from_the_constants() -> None:
+    assert (
+        sync.archive_url()
+        == "https://codeload.github.com/MichaOro/openArtifact/tar.gz/refs/heads/main"
+    )
+    # the only thing that can differ is the test base (scheme and host), set by the environment of the tests, never by a user
+    assert sync.archive_url("http://127.0.0.1:1") == (
+        "http://127.0.0.1:1/MichaOro/openArtifact/tar.gz/refs/heads/main"
+    )
+
+
+def test_what_the_sync_is_told_has_no_repository_or_branch() -> None:
+    assert sorted(SyncSettings.__dataclass_fields__) == ["base", "etag"]
+    with pytest.raises(TypeError):
+        SyncSettings(repository="evil/x", ref="other")  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        sync.archive_url("evil/x", "other")  # type: ignore[call-arg]
 
 
 def test_the_guarded_request_sends_the_etag_and_reads_the_archive_from_a_fake_server(

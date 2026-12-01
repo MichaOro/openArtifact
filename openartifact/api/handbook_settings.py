@@ -13,38 +13,23 @@ from contextlib import closing
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from openartifact.api.assistant_chat import browser_only
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import SessionDep
 from openartifact.handbook import state
 from openartifact.handbook.fetch import guarded_fetch
-from openartifact.handbook.sync import (
-    DEFAULT_REF,
-    DEFAULT_REPOSITORY,
-    Fetch,
-    SettingsError,
-    SyncResult,
-    loaded,
-    sync,
-)
+from openartifact.handbook.sync import SOURCE, Fetch, SyncResult, loaded, sync
 from openartifact.security import require_operator
 
 DESCRIPTION = (
     "The handbook (ADR-124) and its manual sync from the public repository (card #283), for the browser only: a request with an "
     "``Authorization: Bearer`` header is refused with ``403``, and these routes are neither on ``/api/v1`` nor in the MCP server. "
-    "``repository`` (``owner/name``) and ``ref`` (a branch, default ``main``) are the only settings; the host is fixed to "
-    "``codeload.github.com`` over HTTPS."
+    "The source is fixed in code (``MichaOro/openArtifact``, branch ``main``, host ``codeload.github.com`` over HTTPS): there is no "
+    "setting and no route to change it, the user can only update."
 )
 BUSY = "A handbook update is already running."
-
-
-class HandbookWrite(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    repository: str = Field(max_length=200, description="owner/name of the public repository")
-    ref: str = Field(max_length=100, description="The branch, for example main")
 
 
 class SyncResultRead(BaseModel):
@@ -57,8 +42,7 @@ class SyncResultRead(BaseModel):
 
 
 class HandbookRead(BaseModel):
-    repository: str
-    ref: str
+    source: str = Field(description="The fixed source, read-only: owner/name@branch")
     loaded: bool = Field(description="False until the first successful update")
     pages: int
     source_version: str | None = Field(description="handbook_version of the page index")
@@ -81,13 +65,11 @@ def _database(request: Request) -> sqlite3.Connection:
 
 
 async def _read(request: Request, session: Any) -> HandbookRead:
-    repository, ref = await state.load_choice(session)
     last = await state.load_last(session)
     with closing(_database(request)) as conn:
         count, version, source_ref, fetched_at = loaded(conn)
     return HandbookRead(
-        repository=repository,
-        ref=ref,
+        source=SOURCE,
         loaded=count > 0,
         pages=count,
         source_version=version,
@@ -117,33 +99,10 @@ def build_handbook_router(prefix: str, tags: Sequence[str]) -> APIRouter:
         "",
         response_model=HandbookRead,
         name="get_handbook",
-        summary="Get the handbook's settings and state",
-        description=DESCRIPTION
-        + f" Without a saved choice: ``{DEFAULT_REPOSITORY}`` and ``{DEFAULT_REF}``.",
+        summary="Get the state of the handbook",
+        description=DESCRIPTION + " ``source`` is shown for display only.",
     )
     async def get_handbook(request: Request, session: SessionDep) -> HandbookRead:
-        return await _read(request, session)
-
-    @router.put(
-        "",
-        response_model=HandbookRead,
-        name="put_handbook",
-        summary="Change the repository and branch of the handbook",
-        description=DESCRIPTION
-        + " A repository or branch that does not pass the check is ``422``.",
-        responses=errors(422, write=True, body=True),
-        dependencies=[Depends(require_operator)],
-    )
-    async def put_handbook(
-        payload: HandbookWrite, request: Request, session: SessionDep
-    ) -> HandbookRead:
-        log = request.app.state.security_log
-        try:
-            repository, ref = await state.save_choice(session, payload.repository, payload.ref)
-        except SettingsError as error:
-            raise HTTPException(422, str(error)) from None
-        await session.commit()
-        await log.record("handbook.settings", "ok", repository, {"ref": ref})
         return await _read(request, session)
 
     @router.post(
@@ -173,12 +132,12 @@ def build_handbook_router(prefix: str, tags: Sequence[str]) -> APIRouter:
                 result: SyncResult = await sync(conn, settings, _fetch(request))
             finally:
                 conn.close()
-            await state.save_result(session, settings, result)
+            await state.save_result(session, result)
             await session.commit()
         await request.app.state.security_log.record(
             "handbook.sync",
             "ok" if result.status != "failed" else "failed",
-            f"{settings.repository}@{settings.ref}",
+            SOURCE,
             {"status": result.status, "pages": result.pages, "error": result.error},
         )
         return SyncResultRead(**result.public())  # type: ignore[arg-type]

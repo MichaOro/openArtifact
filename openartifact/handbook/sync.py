@@ -2,7 +2,8 @@
 
 The user presses *Update handbook* (Personal > Assistant); nothing else calls :func:`sync`: no job, no timer, no call at the start and
 no tool of the assistant. One request fetches the archive of the whole branch from ``codeload.github.com`` (the host and the scheme are
-fixed in code; only the repository ``owner/name`` and the branch are settings, and both are validated). The request is conditional
+fixed in code, and so are the repository and the branch: :data:`SOURCE_REPOSITORY` and :data:`SOURCE_REF`; the user can only press the
+button, nothing about the source is a setting). The request is conditional
 (``If-None-Match`` with the ETag of the last successful sync), so an unchanged branch costs one ``304``.
 
 The archive is read as a stream and **only** the ``.md`` files below ``<top directory>/docs/handbook/`` are looked at; nothing is
@@ -29,10 +30,13 @@ from pathlib import PurePosixPath
 from openartifact.handbook.index import COVER_ID, HandbookError, Page, parse_page
 from openartifact.handbook.store import PAGE_MAX_BYTES, HandbookStoreError, SetMeta, replace_all
 
-#: The only host and scheme the archive is fetched from. Not a setting: neither the user nor the assistant can choose another.
+#: The only host and scheme the archive is fetched from, and the only repository and branch. Constants, not settings: neither the user
+#: nor the assistant can choose another (owner's decision of card #283, 2026-12-01). The ETag is stored with them (``SOURCE``).
 HOST = "codeload.github.com"
-DEFAULT_REPOSITORY = "MichaOro/openArtifact"
-DEFAULT_REF = "main"
+SOURCE_REPOSITORY = "MichaOro/openArtifact"
+SOURCE_REF = "main"
+#: The source as shown (read-only) in the state: ``owner/name@branch``.
+SOURCE = f"{SOURCE_REPOSITORY}@{SOURCE_REF}"
 
 #: Where the handbook is in the repository.
 HANDBOOK_DIR = ("docs", "handbook")
@@ -42,51 +46,18 @@ UNPACKED_MAX_BYTES = 256 * 1024 * 1024
 FILES_MAX = 500
 TIMEOUT_SECONDS = 60
 
-_REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
-_REF_MAX = 100
 _COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
 
 
-class SettingsError(ValueError):
-    """A repository or branch that is not accepted; the message says why."""
-
-
-def check_repository(value: str) -> str:
-    """``owner/name`` (letters, digits, ``_``, ``.``, ``-``); a part made only of dots is refused (it would climb in the address)."""
-    value = value.strip()
-    if not _REPOSITORY.match(value) or any(set(part) == {"."} for part in value.split("/")):
-        raise SettingsError("Repository: use owner/name (letters, digits, '.', '_' and '-')")
-    return value
-
-
-def check_ref(value: str) -> str:
-    """A branch name: letters, digits, ``.``, ``_``, ``-`` and ``/``; no ``..``, no empty or dotted part, no ``.lock`` ending."""
-    value = value.strip()
-    parts = value.split("/")
-    if (
-        not value
-        or len(value) > _REF_MAX
-        or not _REF.match(value)
-        or any(not part or part.startswith(".") for part in parts)
-        or ".." in value
-        or value.endswith((".lock", "."))
-    ):
-        raise SettingsError("Branch: use a branch name (letters, digits, '.', '_', '-' and '/')")
-    return value
-
-
-def archive_url(repository: str, ref: str, base: str | None = None) -> str:
-    """The address of the archive of a branch. ``base`` (scheme and host) exists for the tests of this card only."""
-    return f"{base or f'https://{HOST}'}/{check_repository(repository)}/tar.gz/refs/heads/{check_ref(ref)}"
+def archive_url(base: str | None = None) -> str:
+    """The address of the archive: built only from the constants. ``base`` (scheme and host) exists for the tests of this card only."""
+    return f"{base or f'https://{HOST}'}/{SOURCE_REPOSITORY}/tar.gz/refs/heads/{SOURCE_REF}"
 
 
 @dataclass(frozen=True)
 class SyncSettings:
-    """What the sync is told: the repository, the branch and the ETag of the last successful sync (``None``: none)."""
+    """What the sync is told: the ETag of the last successful sync (``None``: none). The source itself is not an input."""
 
-    repository: str = DEFAULT_REPOSITORY
-    ref: str = DEFAULT_REF
     etag: str | None = None
     #: Scheme and host of the archive; set by the tests only, ``None`` is the fixed host.
     base: str | None = None
@@ -259,10 +230,7 @@ async def sync(conn: sqlite3.Connection, settings: SyncSettings, fetch: Fetch) -
     def failed(reason: str) -> SyncResult:
         return SyncResult("failed", fetched_at=stamp, error=reason)
 
-    try:
-        url = archive_url(settings.repository, settings.ref, settings.base)
-    except SettingsError as error:
-        return failed(str(error))
+    url = archive_url(settings.base)
     count, version, ref, _ = loaded(conn)
     etag = settings.etag if count else None  # an empty table is filled, whatever the ETag says
     try:
@@ -280,7 +248,7 @@ async def sync(conn: sqlite3.Connection, settings: SyncSettings, fetch: Fetch) -
         )
     if got.status == 404:
         return failed(
-            f"the repository or the branch was not found ({settings.repository}, {settings.ref})"
+            f"the repository or the branch was not found ({SOURCE_REPOSITORY}, {SOURCE_REF})"
         )
     if got.status != 200:
         return failed(f"the repository answered with status {got.status}")
@@ -289,7 +257,7 @@ async def sync(conn: sqlite3.Connection, settings: SyncSettings, fetch: Fetch) -
             f"the archive is larger than the limit of {ARCHIVE_MAX_BYTES // (1024 * 1024)} MiB"
         )
     try:
-        pages, source_ref = await asyncio.to_thread(read_archive, got.body, settings.ref)
+        pages, source_ref = await asyncio.to_thread(read_archive, got.body, SOURCE_REF)
         cover = next(p for p in pages if p.id == COVER_ID)
         meta = SetMeta(cover.handbook_version, source_ref, fetched_at=stamp)
         written = await asyncio.to_thread(replace_all, conn, pages, meta)
@@ -309,20 +277,18 @@ async def sync(conn: sqlite3.Connection, settings: SyncSettings, fetch: Fetch) -
 
 __all__ = [
     "ARCHIVE_MAX_BYTES",
-    "DEFAULT_REF",
-    "DEFAULT_REPOSITORY",
     "FILES_MAX",
     "HOST",
+    "SOURCE",
+    "SOURCE_REF",
+    "SOURCE_REPOSITORY",
     "UNPACKED_MAX_BYTES",
     "Download",
     "Fetch",
     "FetchError",
-    "SettingsError",
     "SyncResult",
     "SyncSettings",
     "archive_url",
-    "check_ref",
-    "check_repository",
     "loaded",
     "read_archive",
     "sync",

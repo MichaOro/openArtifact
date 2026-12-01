@@ -347,7 +347,6 @@ PUT /api/lanes/{lane}/rules -> RulesAnswer
 PUT /api/pipelines/{ref}/observe -> ObserveRead
 PUT /api/secrets/{name} -> SecretRead
 PUT /api/settings/assistant -> AssistantRead
-PUT /api/settings/handbook -> HandbookRead
 PUT /api/settings/personal -> PersonalSettingsRead
 PUT /api/settings/retention -> RulesSaved
 PUT /api/settings/run-limits -> RunLimitsRead

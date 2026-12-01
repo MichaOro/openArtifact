@@ -2,7 +2,7 @@
 
 The archive comes from a local fake server (the application is started with ``handbook_test_base`` pointing to it); nothing reaches the
 network. The section says *Not loaded*, the button fetches the handbook and the state shows version and number of pages, a second click
-is *Already up to date*, and a broken archive shows its reason and leaves the state as it was.
+is *Already up to date*, and a broken archive shows its reason and leaves the state as it was. The source is read-only text.
 """
 
 from __future__ import annotations
@@ -52,8 +52,12 @@ def test_the_handbook_is_not_loaded_then_updated_then_up_to_date_and_a_failure_k
     facts = section.locator("[data-handbook-facts]")
     expect(facts).to_contain_text("Not loaded")
     expect(section.locator("[data-handbook-result]")).to_be_hidden()
-    expect(section.locator("[data-handbook-repository]")).to_have_value("MichaOro/openArtifact")
-    expect(section.locator("[data-handbook-ref]")).to_have_value("main")
+    # the source is fixed: plain text, and nothing in the section to type or save
+    expect(section.locator("[data-handbook-source]")).to_have_text(
+        "Source: MichaOro/openArtifact, main"
+    )
+    expect(section.locator("input, select, textarea")).to_have_count(0)
+    expect(section.get_by_role("button")).to_have_count(1)
     assert codeload.requests == []  # opening the page fetches nothing
 
     section.get_by_role("button", name="Update handbook").click()
@@ -86,12 +90,3 @@ def test_the_handbook_is_not_loaded_then_updated_then_up_to_date_and_a_failure_k
     page.screenshot(
         path="/tmp/claude-30992/-home-orologas-repos-openArtifact/07b65536-73f3-497e-8f6d-4b8145fd6121/scratchpad/screens/handbook-failed.png"
     )
-
-    # the settings are checked by the server and shown under the fields
-    section.locator("[data-handbook-repository]").fill("evil.com:443/x")
-    section.get_by_role("button", name="Save").click()
-    expect(section.locator("[data-handbook-error]")).to_contain_text("Repository")
-    section.locator("[data-handbook-repository]").fill("someone/else")
-    section.get_by_role("button", name="Save").click()
-    expect(section.locator("[data-handbook-saved]")).to_have_text("Saved.")
-    expect(section.locator("[data-handbook-repository]")).to_have_value("someone/else")

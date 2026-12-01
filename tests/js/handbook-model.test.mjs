@@ -1,12 +1,12 @@
 /* The handbook section of Settings > Personal > Assistant without the DOM (static/js/settings/handbook-model.js): what the state and the last
- * update say, and when the two fields differ from what is saved. */
+ * update say, and the fixed source line. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { factRows, isDirty, parseUtc, resultLine } from "../../openartifact/static/js/settings/handbook-model.js";
+import { factRows, parseUtc, resultLine, sourceLine } from "../../openartifact/static/js/settings/handbook-model.js";
 
 const when = (text) => `at ${text}`;
-const LOADED = { loaded: true, pages: 3, source_version: "0.2.0", source_ref: "main@0123456", fetched_at: "2026-12-01 08:00:00", repository: "a/b", ref: "main" };
+const LOADED = { loaded: true, pages: 3, source_version: "0.2.0", source_ref: "main@0123456", fetched_at: "2026-12-01 08:00:00", source: "MichaOro/openArtifact@main" };
 
 test("a handbook that is not loaded says so and nothing else", () => {
   assert.deepEqual(factRows({ loaded: false, pages: 0 }, when), [["State", "Not loaded"]]);
@@ -37,9 +37,7 @@ test("the server's timestamp is read as UTC", () => {
   assert.equal(parseUtc("2026-12-01 08:00:00").toISOString(), "2026-12-01T08:00:00.000Z");
 });
 
-test("the fields are dirty only when they differ from the saved choice", () => {
-  assert.equal(isDirty({ repository: "a/b", ref: "main" }, LOADED), false);
-  assert.equal(isDirty({ repository: " a/b ", ref: "main " }, LOADED), false);
-  assert.equal(isDirty({ repository: "a/c", ref: "main" }, LOADED), true);
-  assert.equal(isDirty({ repository: "a/b", ref: "dev" }, LOADED), true);
+test("the fixed source is one read-only line with the repository and the branch", () => {
+  assert.equal(sourceLine(LOADED), "Source: MichaOro/openArtifact, main");
+  assert.equal(sourceLine({ loaded: false }), "Source: ");
 });
