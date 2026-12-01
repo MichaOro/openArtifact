@@ -23,6 +23,8 @@ CLIENT = JS / "tasks" / "events.js"
 SERVER_ONLY = {
     "guards.changed": "the guard pages and popups read the guards again over REST after their own change",
     "guard.fired": "the pages see a firing as the activity.created entry published right before it (engine/runner.py)",
+    "assistant.turn": "the run of an assistant session (card #268) only publishes it; the chat window that shows the rounds is a later card",
+    "assistant.tool_call": "the run of an assistant session (card #268) only publishes it; the chat window that shows the tool calls is a later card",
     "definition.changed": "the core of the change log (card #253) only publishes it; the open editor that listens to it is card #255",
 }
 

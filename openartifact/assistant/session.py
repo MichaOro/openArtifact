@@ -1,0 +1,411 @@
+"""The run of one assistant session (card #268, ADR-127 addendum): the turn loop of the agent runtime, without a pipeline.
+
+A session needs no card and no execution. :func:`start_session` freezes the definition (ADR-125), stores the user's first message and runs
+``agents.loop.run_turns`` as a background task with a toolbox of its own: the **allow-list** of the frozen definition, nothing else, and the
+write tools only when *Allow writes* is on. The transcript goes through ``assistant/store.py``. Only ONE session runs at a time
+(:class:`AssistantBusyError`).
+
+What ends a session: the answer (``done``), a limit of the definition (iterations, token budget, time: ``limit``, the model still writes a
+last answer from what it found, see ``agents/loop.py``), :func:`stop_session` or the emergency stop (``stopped``), any other failure
+(``failed``). ``run_turns`` does not look at the emergency stop, so a watcher task of the session does (every :data:`WATCH_SECONDS`) and
+cancels the loop. A session that a crash left ``running`` is closed as ``failed`` by :func:`recover` at the start of the application.
+
+The provider's key is resolved here like ``engine/executors._with_secrets`` does and masked in everything that leaves the run: the stored
+transcript, the error text and (by construction) the events, which carry ids, names, counts and states, never an argument or a text.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import FastAPI
+
+from openartifact import database
+from openartifact.agents import client
+from openartifact.agents.board_tool_names import RUN_ONLY_TOOLS, WRITE_TOOLS
+from openartifact.agents.board_toolbox import board_tools
+from openartifact.agents.client import UNENCRYPTED_REFUSED
+from openartifact.agents.loop import run_turns
+from openartifact.agents.runtime import endpoint_of, settings_of
+from openartifact.agents.tools import Toolbox
+from openartifact.assistant import config as setting
+from openartifact.assistant import store
+from openartifact.assistant.config import AssistantError
+from openartifact.assistant.freeze import freeze_assistant
+from openartifact.assistant.prompt import SYSTEM_PROMPT
+from openartifact.credentials.refs import mask_text
+from openartifact.credentials.store import SecretResolveError
+from openartifact.engine import stop_switch
+from openartifact.logging_config import masked_in_logs
+from openartifact.models import ProviderKind
+
+logger = logging.getLogger(__name__)
+
+#: How often a running session looks at the emergency stop (the loop itself never does).
+WATCH_SECONDS = 1.0
+INTERRUPTED = "Interrupted by restart"
+EMERGENCY = "Emergency stop"
+#: The name the board tools write under (``Author("assistant", NAME)``).
+ACTOR = "Assistant"
+#: The tool node id every tool of the assistant carries, so the loop reports its calls as events.
+TOOL_NODE = "assistant"
+
+_TURN_KEYS = ("turn", "state", "finish_reason", "tokens", "total_tokens", "tool_calls", "wrap_up")
+_TOOL_KEYS = ("turn", "state", "tool", "ok", "duration_ms")
+
+
+class AssistantBusyError(RuntimeError):
+    """A session runs already: only one runs at a time."""
+
+
+class AssistantStateError(RuntimeError):
+    """The session cannot take a message now (it is unknown, it still runs or it was never finished)."""
+
+
+@dataclass
+class _Run:
+    session_id: str = ""
+    task: asyncio.Task[None] | None = None
+    loop: asyncio.Task[Any] | None = None
+    #: Why the loop was cancelled: ``stopped`` (the user) or ``emergency``; ``None`` while nothing ended it from outside.
+    reason: str | None = None
+
+    def alive(self) -> bool:
+        return self.task is None or not self.task.done()
+
+
+def _current(app: FastAPI) -> _Run | None:
+    run: _Run | None = getattr(app.state, "assistant_run", None)
+    return run if run is not None and run.alive() else None
+
+
+def allowed_names(frozen: dict[str, Any]) -> list[str]:
+    """The tools the session may use: the frozen names that are on the allow-list of the assistant (and no tool of a run only), and
+    that are no write tool unless *Allow writes* is on. Anything else is neither offered nor callable."""
+    listed = set(setting.allowed_tools())
+    writes = bool(frozen.get("allow_writes"))
+    return [
+        n
+        for n in frozen.get("tools") or []
+        if n in listed and n not in RUN_ONLY_TOOLS and (writes or n not in WRITE_TOOLS)
+    ]
+
+
+def build_toolbox(app: FastAPI, frozen: dict[str, Any], mask: Any = None) -> Toolbox:
+    """The toolbox of a session: the board tools of :func:`allowed_names`, acting as ``Author("assistant", ...)``."""
+    names = allowed_names(frozen)
+    if not names:
+        return Toolbox([], mask=mask)
+    board = app.state.assistant_board(
+        ACTOR
+    )  # made by app.py: the domain does not import the API layer
+    node = {
+        "node_id": TOOL_NODE,
+        "config": {
+            "tools_mode": "selected",
+            "tool_names": "\n".join(names),
+            "allow_write": bool(frozen.get("allow_writes")),
+        },
+    }
+    tools, notes = board_tools(node, board, prefix="assistant", label=ACTOR)
+    return Toolbox(tools, mask=mask, notes=notes)
+
+
+async def start_session(app: FastAPI, first_message: str) -> str:
+    """Start a session with the user's first message; the run goes on in the background. Returns the id of the session.
+
+    :class:`AssistantBusyError` when a session runs, :class:`AssistantError` when the definition cannot run (or the emergency stop is on).
+    """
+    if not first_message.strip():
+        raise ValueError("The message is empty")
+    run = _claim(app)
+    try:
+        frozen = await _prepare()
+        async with database.new_session() as db:
+            created = await store.create_session(db, store.snapshot_of(frozen), first_message)
+            await store.append_message(db, created.id, "user", first_message)
+            await db.commit()
+        run.session_id = created.id
+        _launch(app, run, frozen, [{"role": "user", "content": first_message}], 0, 0)
+    except BaseException:
+        app.state.assistant_run = None
+        raise
+    return created.id
+
+
+async def send_message(app: FastAPI, session_id: str, text: str) -> None:
+    """Continue a finished session with one more user message. What the model reads is the SAID part of the transcript (the messages of
+    the user and the answers of the assistant): the tool calls and their results are not replayed, the store keeps their arguments cut."""
+    if not text.strip():
+        raise ValueError("The message is empty")
+    run = _claim(app)
+    try:
+        frozen = await _prepare()
+        async with database.new_session() as db:
+            found = await store.get_session(
+                db, session_id
+            )  # SessionNotFoundError for an unknown id
+            if found.status == "running":
+                raise AssistantStateError("The session is still running")
+            history: list[dict[str, Any]] = [
+                {"role": m.role, "content": m.text}
+                for m in found.messages or []
+                if m.role in ("user", "assistant") and m.text.strip()
+            ]
+            await store.reopen_session(db, session_id)
+            await store.append_message(db, session_id, "user", text)
+            await db.commit()
+        run.session_id = session_id
+        _launch(
+            app,
+            run,
+            frozen,
+            [*history, {"role": "user", "content": text}],
+            found.tokens_in,
+            found.tokens_out,
+        )
+    except BaseException:
+        app.state.assistant_run = None
+        raise
+
+
+async def stop_session(app: FastAPI, session_id: str) -> bool:
+    """Stop the running session cleanly: the loop is cancelled, the transcript so far is stored and the status is ``stopped``.
+    Returns whether this session was running."""
+    run = _current(app)
+    if run is None or run.session_id != session_id or run.task is None:
+        return False
+    run.reason = run.reason or "stopped"
+    if run.loop is not None:
+        run.loop.cancel()
+    await asyncio.shield(_wait(run.task))
+    return True
+
+
+async def wait_session(app: FastAPI, session_id: str) -> None:
+    """Wait until the session that runs now has ended (a no-op when it does not run)."""
+    run = _current(app)
+    if run is not None and run.session_id == session_id and run.task is not None:
+        await asyncio.shield(_wait(run.task))
+
+
+async def recover() -> int:
+    """At the start of the application: every session that is still ``running`` was cut off by a restart; closed as ``failed``."""
+    async with database.new_session() as db:
+        closed = await store.close_running(db, INTERRUPTED)
+        await db.commit()
+    return closed
+
+
+async def _wait(task: asyncio.Task[None]) -> None:
+    await asyncio.wait({task})
+
+
+def _claim(app: FastAPI) -> _Run:
+    """Take the one place for a session (no ``await`` between the check and the claim, so two starts cannot both pass)."""
+    if _current(app) is not None:
+        raise AssistantBusyError("A session of the assistant is running already")
+    run = _Run()
+    app.state.assistant_run = run
+    return run
+
+
+async def _prepare() -> dict[str, Any]:
+    async with database.new_session() as db:
+        if (await stop_switch.load(db))[0]:
+            raise AssistantError(stop_switch.MESSAGE)
+        return await freeze_assistant(db)
+
+
+def _launch(
+    app: FastAPI,
+    run: _Run,
+    frozen: dict[str, Any],
+    conversation: list[dict[str, Any]],
+    tokens_in: int,
+    tokens_out: int,
+) -> None:
+    run.task = asyncio.create_task(
+        _supervise(app, run, frozen, conversation, tokens_in, tokens_out),
+        name=f"assistant-session-{run.session_id}",
+    )
+
+
+def _publish_turn(app: FastAPI, session_id: str, payload: dict[str, Any]) -> None:
+    data = {k: payload[k] for k in _TURN_KEYS if k in payload}
+    if "error" in payload:
+        data["error"] = True  # the text of an error can hold what the provider echoed
+    app.state.event_bus.publish("assistant.turn", {"session_id": session_id, **data})
+
+
+def _publish_tool_call(app: FastAPI, session_id: str, payload: dict[str, Any]) -> None:
+    data = {k: payload[k] for k in _TOOL_KEYS if k in payload}
+    app.state.event_bus.publish("assistant.tool_call", {"session_id": session_id, **data})
+
+
+async def _watch(app: FastAPI, run: _Run) -> None:
+    """The loop does not look at the emergency stop: this does, and cancels the loop when it is on."""
+    while True:
+        await asyncio.sleep(WATCH_SECONDS)
+        try:
+            async with database.new_session() as db:
+                active = (await stop_switch.load(db))[0]
+        except Exception:  # a failed read must not end the watch
+            logger.exception("The assistant could not read the emergency stop")
+            continue
+        if active:
+            run.reason = run.reason or "emergency"
+            if run.loop is not None:
+                run.loop.cancel()
+            return
+
+
+async def _supervise(
+    app: FastAPI,
+    run: _Run,
+    frozen: dict[str, Any],
+    conversation: list[dict[str, Any]],
+    tokens_in: int,
+    tokens_out: int,
+) -> None:
+    session_id = run.session_id
+    provider = frozen["provider"]
+    secret = provider.get("secret_name")
+    values: list[str] = []
+    detail: dict[str, Any] = {"turns": []}
+    data: dict[str, Any] = {"usage": None}
+    status, error = "failed", None
+    watcher: asyncio.Task[None] | None = None
+    try:
+        try:
+            resolved = await app.state.secret_store.resolve([secret] if secret else [])
+        except SecretResolveError as problem:
+            error = str(problem)
+            return
+        values = [v for v in resolved.values() if v]
+        with masked_in_logs(values):
+            if (
+                provider.get("kind") != ProviderKind.OPENROUTER
+                and str(provider.get("base_url") or "").startswith("http://")
+                and not provider.get("allow_http")
+            ):
+                error = UNENCRYPTED_REFUSED
+                return
+            box = build_toolbox(
+                app, frozen, mask=(lambda text: mask_text(text, values)) if values else None
+            )
+            detail["tool_notes"] = list(box.notes)
+            settings = settings_of(frozen)
+            messages: list[dict[str, Any]] = [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                *conversation,
+            ]
+            run.loop = asyncio.create_task(
+                run_turns(
+                    time.monotonic(),
+                    endpoint_of(provider, resolved.get(secret) if secret else None),
+                    str(frozen["model"]),
+                    messages,
+                    settings,
+                    box,
+                    data,
+                    detail,
+                    complete=client.complete,
+                    sleep=asyncio.sleep,
+                    signal=lambda event, payload: (
+                        _publish_turn if event == "turn" else _publish_tool_call
+                    )(app, session_id, payload),
+                )
+            )
+            watcher = asyncio.create_task(_watch(app, run))
+            if run.reason is not None:  # stopped between the start and here
+                run.loop.cancel()
+            try:
+                result = await run.loop
+            except asyncio.CancelledError:
+                if run.reason is None:  # the application ends: not a stop of the user
+                    status, error = "failed", INTERRUPTED
+                    raise
+                status = "stopped"
+                error = EMERGENCY if run.reason == "emergency" else None
+            else:
+                limited = [
+                    t.get("wrap_up")
+                    for t in detail["turns"]
+                    if t.get("wrap_up") and t.get("wrap_up") != "a failed request"
+                ]
+                if result.outcome == "pass":
+                    status = "limit" if limited else "done"
+                else:
+                    status = "limit" if limited else "failed"
+                    error = result.reason or "The session failed"
+    except asyncio.CancelledError:
+        raise
+    except Exception as problem:  # the text of an exception may hold a URL or an echoed key
+        status, error = "failed", f"The session failed ({type(problem).__name__})"
+        logger.exception("An assistant session failed")
+    finally:
+        if watcher is not None:
+            watcher.cancel()
+        try:
+            await _record(session_id, detail, data, values, status, error, tokens_in, tokens_out)
+        except Exception:
+            logger.exception("The transcript of an assistant session could not be stored")
+        if getattr(app.state, "assistant_run", None) is run:
+            app.state.assistant_run = None
+
+
+def _mask(text: str | None, values: list[str]) -> str:
+    return mask_text(text or "", values) if values else (text or "")
+
+
+async def _record(
+    session_id: str,
+    detail: dict[str, Any],
+    data: dict[str, Any],
+    values: list[str],
+    status: str,
+    error: str | None,
+    tokens_in: int,
+    tokens_out: int,
+) -> None:
+    """Write the turns of the run as messages (the model's text with its tool calls, then one message per tool result) and close the
+    session. Every text is masked for the provider's key first."""
+    usage = data.get("usage") or {}
+    async with database.new_session() as db:
+        for turn in detail["turns"]:
+            calls = turn.get("tool_calls") or []
+            text = _mask(turn.get("text"), values)
+            if text.strip() or calls:
+                await store.append_message(
+                    db,
+                    session_id,
+                    "assistant",
+                    text,
+                    tool_calls=[
+                        {
+                            "name": c.get("tool", ""),
+                            "arguments": _mask(c.get("arguments"), values),
+                            "ok": not c.get("error"),
+                        }
+                        for c in calls
+                    ],
+                    tokens=int(turn.get("tokens") or 0),
+                )
+            for call in calls:
+                await store.append_message(
+                    db, session_id, "tool", _mask(call.get("result"), values)
+                )
+        await store.finish_session(
+            db,
+            session_id,
+            status,
+            tokens_in=tokens_in + int(usage.get("prompt_tokens") or 0),
+            tokens_out=tokens_out + int(usage.get("completion_tokens") or 0),
+            error=_mask(error, values) if error else None,
+        )
+        await db.commit()
