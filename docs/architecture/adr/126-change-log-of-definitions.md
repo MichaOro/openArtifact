@@ -72,3 +72,11 @@ The sites that change a definition now write the log. Only the writing: the tab 
 - **`data` holds names only**: the names of nodes, ports and fields, the version numbers, the names of the object. A setting is told by its key (`url`, `body`), never by its value; a description by the word `description`. `clean` stays the safety net.
 - **Guard attachments are told on two objects**: on the guard (`attached`, `detached`, `activated`, `deactivated`: where it is attached and for which scope) and on the pipeline or action that holds it (`guard_attached`, `guard_detached`, `guard_activated`, `guard_deactivated`: which guard). An attachment acts at once and is not versioned, so it is the only trace of it in the holder's log.
 - **The observe door** (`graph/observe_service.py`) writes `settings_changed` (`fields: ["observe"]`) and, with `publish`, `published` for the channel it is called by.
+
+## Addendum 2 (2026-12-01): the open editor notices a change (card #255)
+
+No new event and no server code: the open pipeline or action editor listens to `definition.changed` for its own `object_type` and `object_id` (`editor/error-output-sync.js` `followDraftChanges`, rules in `editor/draft-follow-model.js`).
+
+- **Own change.** `http.js` `request` counts the writes of the page (not GET): in flight and the time the last one ended. An event while a write is in flight, or within 2 seconds after the last one, is the editor's own echo and shows nothing. Not a request id: the channel `user` is the same for the editor and for a second browser, so the channel cannot tell them apart. A foreign change inside that window is not noticed (the next one is).
+- **Foreign change, nothing being edited:** the editor calls its `load()` at once (the nodes appear live) and shows a short info bar "The draft was changed by {actor}." (4 seconds). **Busy** (a window is open, or a drag or connection gesture is running): the bar stays with the button "Refresh", which calls `load()`. An open window blocks the page behind it, so the button works once the window is closed.
+- **Not built:** the agent editor and the guard editor (the agent editor already reloads on `agents.changed` without overwriting typing; `guards.changed` is not in `EVENT_TYPES`), a `revision` counter and a 409 on a stale write (the owner decided: first only notice and refresh).

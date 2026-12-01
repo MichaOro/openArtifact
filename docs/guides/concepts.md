@@ -193,7 +193,7 @@ version can be shown read-only (the *Graph* tab draws it) and published again (a
 stays, the draft is not touched). A pipeline follows the published versions of its actions. See
 [ADR-070](../architecture/adr/070-versions-of-actions-and-pipelines.md).
 
-The **Changes** tab next to *Versions* (on *Pipelines*, *Actions*, *Guards* and *Agents*) lists the change log of the object, newest first: who changed what and when, with the assistant marked by its own icon and name, and "Load older" for more; a new entry appears without reloading. See [ADR-126](../architecture/adr/126-change-log-of-definitions.md)).
+The **Changes** tab next to *Versions* (on *Pipelines*, *Actions*, *Guards* and *Agents*) lists the change log of the object, newest first: who changed what and when, with the assistant marked by its own icon and name, and "Load older" for more; a new entry appears without reloading. When someone else (another client or the assistant) changes the draft you have open in the editor, the editor loads the change and says who made it; while a window is open it shows a bar with **Refresh** instead, and your own changes say nothing. See [ADR-126](../architecture/adr/126-change-log-of-definitions.md)).
 
 **Execution nodes.** The nodes of an action definition that do work:
 

@@ -74,8 +74,8 @@ async def stream_events(bus: EventBusDep) -> StreamingResponse:
     ``"pipeline_id"`` for an attachment) and ``guard.fired`` (``{"task_id", "execution_id"}`` and the firing; the pages show the
     ``activity.created`` entry published with it), and ``definition.changed`` (``{"object_type", "object_id", "kind",
     "actor_kind", "actor_name"}``: an entry was added to the change log of a pipeline, action, guard or agent, see
-    ``GET /api/{pipelines|actions|guards|agents}/{id}/changes``; sent after the commit, never with values; the open editor
-    will listen to it, card #255).
+    ``GET /api/{pipelines|actions|guards|agents}/{id}/changes``; sent after the commit, never with values; the open pipeline and action
+    editors listen to it for their own graph, card #255).
 
     Clients that (re)connect should reload ``GET /api/tasks`` to resync, because
     events that happened while disconnected are not replayed.

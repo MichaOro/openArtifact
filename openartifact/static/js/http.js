@@ -29,7 +29,24 @@ function signIn() {
   return new ApiError(t("http.your_sign_has_expired_please"), 401);
 }
 
+/** The writes of this page (not GET): how many are in flight and when the last one ended (ms). The open editor reads it to tell its own
+ * change from a foreign one (editor/draft-follow-model.js). */
+export const writes = { pending: 0, last: 0 };
+
 export async function request(url, options = {}) {
+  const writing = Boolean(options.method) && options.method !== "GET";
+  if (writing) writes.pending += 1;
+  try {
+    return await send(url, options);
+  } finally {
+    if (writing) {
+      writes.pending -= 1;
+      writes.last = Date.now();
+    }
+  }
+}
+
+async function send(url, options) {
   let response;
   try {
     response = await fetch(url, {

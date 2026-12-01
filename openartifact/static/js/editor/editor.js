@@ -38,7 +38,10 @@ import { nodeWindowStructure } from "./node-layout.js";
 import { loopNamesAt } from "./loop-model.js";
 import { addableIn, loadNodeTypes, placeholderOf, typeOf } from "./node-types.js";
 import { forgetOpened } from "./settings-layout.js";
-import { followContracts, followGraphChanges, needsReload, noticeText } from "./error-output-sync.js";
+import { followContracts, followDraftChanges, followGraphChanges, needsReload, noticeText } from "./error-output-sync.js";
+import { decide, isOwnChange } from "./draft-follow-model.js";
+import { writes } from "../http.js";
+import { actorName } from "../changes/changes-model.js";
 import { t, tn } from "../i18n.js";
 
 export class GraphEditor {
@@ -125,6 +128,7 @@ export class GraphEditor {
     this.#setUpBar(root);
     this.#setUpGuards(root);
     followGraphChanges(this.model.id, () => this.load()); // a definition or a use changed elsewhere (ADR-061 addendum)
+    followDraftChanges(this.model.kind, this.model.id, (entry) => this.#draftChanged(entry)); // the draft was changed by another client or the assistant (card #255)
     followContracts((graphId) => this.#contractChanged(graphId)); // an action this pipeline places was published or its draft discarded (ADR-083 add. 2)
     root.querySelector("[data-zoom-in]").addEventListener("click", () => this.canvas.zoomBy(1.2));
     root.querySelector("[data-zoom-out]").addEventListener("click", () => this.canvas.zoomBy(1 / 1.2));
@@ -146,6 +150,16 @@ export class GraphEditor {
   }
 
   // ── loading ────────────────────────────────────────────────────────
+
+  /** A change of this draft that this editor did not make: load it at once when nothing is being edited, else offer "Refresh" (card #255). */
+  #draftChanged(entry) {
+    const busy = Boolean(document.querySelector("dialog[open]")) || Boolean(this.canvas?.gesture);
+    const action = decide({ own: isOwnChange(writes, Date.now()), busy });
+    if (action === "ignore") return;
+    const message = t("editor.draft.changed", { actor: actorName(entry) });
+    if (action === "ask") return this.alert.show(message, { retry: true, retryLabel: t("editor.draft.refresh"), tone: "info" });
+    this.load().then(() => this.alert.show(message, { autoHide: 4000, tone: "info" }));
+  }
 
   async load({ fit = false } = {}) {
     try {

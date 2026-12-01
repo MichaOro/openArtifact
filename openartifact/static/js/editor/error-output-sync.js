@@ -4,6 +4,7 @@
  * lets an open editor follow the changes of another tab. */
 import { connectEvents } from "../tasks/events.js";
 import { plural } from "../i18n.js";
+import { isForGraph } from "./draft-follow-model.js";
 
 /** "Flow › Stage 1 › Action": where something happened, as the server named it. */
 export function placeText(place) {
@@ -41,6 +42,23 @@ export function followGraphChanges(graphId, reload) {
   return connectEvents({
     onEvent: (type, data) => {
       if (type === "graph.changed" && Array.isArray(data.graph_ids) && data.graph_ids.includes(graphId)) reload();
+    },
+    onOpen: () => {},
+    onClosed: () => {},
+  });
+}
+
+/**
+ * Hear a change of the draft of this graph (`definition.changed`, card #255): the entry of the change log, as the server announces it.
+ * @param {"pipeline"|"action"} kind
+ * @param {string} graphId
+ * @param {(entry: object) => void} onChange called with the event's data (`actor_kind`, `actor_name`, `kind`)
+ * @returns {() => void} stop following
+ */
+export function followDraftChanges(kind, graphId, onChange) {
+  return connectEvents({
+    onEvent: (type, data) => {
+      if (type === "definition.changed" && isForGraph(data, kind, graphId)) onChange(data);
     },
     onOpen: () => {},
     onClosed: () => {},
