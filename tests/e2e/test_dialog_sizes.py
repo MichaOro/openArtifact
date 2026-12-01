@@ -26,7 +26,7 @@ EXCEPTIONS = {
     "retention-modal": "wide",
     "card-rules-modal": "wide",
     "version-modal": "wide",
-    "workbench-modal": "wide",  # a tree of files and the text of the opened file side by side (card #241)
+    "workbench-modal": "wide",  # a six-column table of files and the text of the opened file below it (card #241)
     "reader-modal": "reader",  # the whole text of a block that scrolls (ADR-096): the artifact dialog's shape
     "answer-modal": "rail",  # a form column and the card navigation on the right (ADR-103 add.): the shared start target rail
 }

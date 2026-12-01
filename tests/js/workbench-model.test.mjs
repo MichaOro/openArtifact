@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { downloadUrl, findFile, sizeText, treeOf } from "../../openartifact/static/js/tasks/workbench-model.js";
+import { downloadUrl, findFile, rowsOf, sizeText, treeOf } from "../../openartifact/static/js/tasks/workbench-model.js";
 
 const file = (path, id = path) => ({ id, path, size: 1 });
 
@@ -36,6 +36,19 @@ test("a file is found by its id in any execution, and a missing one is null", ()
   assert.equal(findFile(data, "3").path, "c");
   assert.equal(findFile(data, "9"), null);
   assert.equal(findFile(null, "1"), null);
+});
+
+test("the rows of a table follow the tree: a folder row, then its entries one level deeper", () => {
+  const rows = rowsOf([file("b.txt"), file("notes/a.md"), file("notes/deep/x.json")]);
+  assert.deepEqual(rows.map((r) => [r.kind, r.name, r.depth]), [
+    ["folder", "notes", 0],
+    ["folder", "deep", 1],
+    ["file", "x.json", 2],
+    ["file", "a.md", 1],
+    ["file", "b.txt", 0],
+  ]);
+  assert.equal(rows[2].file.path, "notes/deep/x.json");
+  assert.deepEqual(rowsOf([]), []);
 });
 
 test("the download address names the card and the file, escaped", () => {
