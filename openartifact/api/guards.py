@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from openartifact.api.changes import add_changes_route
 from openartifact.api.contract import errors
 from openartifact.api.deps import get_engine
+from openartifact.comments.service import author_of
 from openartifact.engine.runner import RunEngine
 from openartifact.guards.schemas import (
     AttachmentCreate,
@@ -106,7 +107,7 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
     async def create_guard(
         payload: GuardDefinitionCreate, service: GuardsDep
     ) -> GuardDefinitionRead:
-        return await service.create(payload)
+        return await service.create(payload, author_of(via))
 
     if editor:
 
@@ -163,7 +164,7 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
     async def update_guard(
         guard_id: str, payload: GuardDefinitionWrite, service: GuardsDep
     ) -> GuardDefinitionRead:
-        return await service.update(guard_id, payload)
+        return await service.update(guard_id, payload, author_of(via))
 
     @router.get(
         "/guards/{guard_id}/versions",
@@ -201,7 +202,7 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
         responses=errors(404, 409, 422, write=True),
     )
     async def publish_guard(guard_id: str, service: GuardsDep) -> PublishedGuard:
-        return await service.publish(guard_id, via)
+        return await service.publish(guard_id, via, author_of(via))
 
     @router.post(
         "/guards/{guard_id}/versions/{number}/republish",
@@ -213,7 +214,7 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
         responses=errors(404, 409, 422, write=True),
     )
     async def republish_guard(guard_id: str, number: int, service: GuardsDep) -> PublishedGuard:
-        return await service.republish(guard_id, number, via)
+        return await service.republish(guard_id, number, via, author_of(via))
 
     @router.post(
         "/guards/{guard_id}/draft/discard",
@@ -225,7 +226,7 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
         responses=errors(404, 409, 422, write=True),
     )
     async def discard_guard_draft(guard_id: str, service: GuardsDep) -> GuardDefinitionRead:
-        return await service.discard_draft(guard_id)
+        return await service.discard_draft(guard_id, author_of(via))
 
     @router.delete(
         "/guards/{guard_id}",
@@ -236,7 +237,7 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
         responses=errors(404, 409, 422, write=True),
     )
     async def delete_guard(guard_id: str, service: GuardsDep) -> Response:
-        await service.delete(guard_id)
+        await service.delete(guard_id, author_of(via))
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @router.get(
@@ -264,7 +265,7 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
         responses=errors(404, 409, 422, write=True, body=True),
     )
     async def attach_guard(payload: AttachmentCreate, service: GuardsDep) -> AttachmentRead:
-        return await service.attach(payload)
+        return await service.attach(payload, author_of(via))
 
     @router.get(
         "/guard-attachments/{attachment_id}",
@@ -287,7 +288,7 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
     async def set_guard_enabled(
         attachment_id: str, payload: GuardEnabled, service: GuardsDep
     ) -> AttachmentRead:
-        return await service.set_enabled(attachment_id, payload.enabled)
+        return await service.set_enabled(attachment_id, payload.enabled, author_of(via))
 
     @router.delete(
         "/guard-attachments/{attachment_id}",
@@ -298,7 +299,7 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
         responses=errors(404, 422, write=True),
     )
     async def detach_guard(attachment_id: str, service: GuardsDep) -> Response:
-        await service.detach(attachment_id)
+        await service.detach(attachment_id, author_of(via))
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     if editor:  # the change log is read in the editor, not through the integration API (ADR-126)

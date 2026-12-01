@@ -170,7 +170,13 @@ def test_publishing_makes_a_new_unchangeable_version_each_time(
     assert result["version"]["number"] == 2 and result["version"]["current"] is True
     assert result["changed"] == ["user_prompt", "max_tokens"]
     assert result["agent"]["published_number"] == 2 and result["agent"]["draft_changed"] is False
-    assert [e[0] for e in published] == ["agents.changed", "agents.changed"]
+    # each of the two writes (saving the draft, publishing) tells the change log's event, then the list's (card #254)
+    assert [e[0] for e in published] == [
+        "definition.changed",
+        "agents.changed",
+        "definition.changed",
+        "agents.changed",
+    ]
     versions = api.get(f"/api/agents/{agent['id']}/versions").json()
     assert [(v["number"], v["current"]) for v in versions] == [(2, True), (1, False)]
     assert versions[1]["config"] == first["config"]  # version 1 is as it was

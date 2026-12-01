@@ -55,6 +55,8 @@ from openartifact.agents.schemas import (
     VersionRead,
 )
 from openartifact.artifact_fields.service import field_specs
+from openartifact.changes.sites import Entries, differing
+from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
 from openartifact.engine.context import RunContext, RunView, card_problems
 from openartifact.events import EventBus
@@ -327,7 +329,7 @@ class AgentService:
             raise ArtifactError(409, f'An agent named "{taken.name}" exists already')
         return name
 
-    async def create(self, data: AgentCreate) -> AgentDetail:
+    async def create(self, data: AgentCreate, actor: Author | None = None) -> AgentDetail:
         """Create an agent with a draft (nothing is published yet); 409 for a name that exists."""
         async with self._session() as session:
             count = await session.scalar(select(func.count()).select_from(Agent))
@@ -341,42 +343,67 @@ class AgentService:
                 draft=(data.draft or AgentConfig()).dumps(),
             )
             session.add(agent)
+            entries = Entries(actor)
             try:
+                await entries.add(session, "agent", agent.id, "created", {"name": agent.name})
                 await session.commit()
             except IntegrityError as error:  # two requests with the same name at once
                 raise ArtifactError(409, "An agent with this name exists already") from error
             detail = await self._detail(session, agent)
+        entries.announce(self._bus)
         self._changed()
         return detail
 
-    async def update(self, ref: str, data: AgentUpdate) -> AgentDetail:
+    async def update(self, ref: str, data: AgentUpdate, actor: Author | None = None) -> AgentDetail:
         """Rename, describe, or switch an agent on or off. Switching it off takes effect for the
         executions that start from then on; one that is running keeps what it started with."""
         async with self._session() as session:
             agent = await self._find(session, ref)
+            was = (agent.name, agent.description, agent.active)
             if data.name is not None:
                 agent.name = await self._free_name(session, data.name, agent.id)
             if data.description is not None:
                 agent.description = data.description
             if data.active is not None:
                 agent.active = data.active
+            entries = Entries(actor)
+            if agent.name != was[0]:
+                await entries.add(
+                    session, "agent", agent.id, "renamed", {"from": was[0], "to": agent.name}
+                )
+            if agent.description != was[1]:
+                await entries.add(
+                    session, "agent", agent.id, "settings_changed", {"fields": ["description"]}
+                )
+            if agent.active != was[2]:
+                await entries.add(
+                    session, "agent", agent.id, "activated" if agent.active else "deactivated"
+                )
             await session.commit()
             detail = await self._detail(session, agent)
+        entries.announce(self._bus)
         self._changed()
         return detail
 
-    async def save_draft(self, ref: str, config: AgentConfig) -> AgentDetail:
+    async def save_draft(
+        self, ref: str, config: AgentConfig, actor: Author | None = None
+    ) -> AgentDetail:
         """Replace the draft. Nothing that runs reads it; ``problems`` says what publishing would refuse."""
         async with self._session() as session:
             agent = await self._find(session, ref)
+            fields = differing(AgentConfig.loads(agent.draft).model_dump(), config.model_dump())
             agent.draft = config.dumps()
             agent.updated_at = datetime.now(UTC)
+            entries = Entries(actor)
+            if fields:  # a save that changes nothing writes nothing
+                await entries.add(session, "agent", agent.id, "draft_saved", {"fields": fields})
             await session.commit()
             detail = await self._detail(session, agent)
+        entries.announce(self._bus)
         self._changed()
         return detail
 
-    async def discard_draft(self, ref: str) -> AgentDetail:
+    async def discard_draft(self, ref: str, actor: Author | None = None) -> AgentDetail:
         """Make the draft equal to the published version again (409 if nothing is published)."""
         async with self._session() as session:
             agent = await self._find(session, ref)
@@ -387,8 +414,13 @@ class AgentService:
             current = await self._version(session, agent, agent.published_number)
             agent.draft = AgentConfig.loads(current.config).dumps()
             agent.updated_at = datetime.now(UTC)
+            entries = Entries(actor)
+            await entries.add(
+                session, "agent", agent.id, "discarded", {"version": agent.published_number}
+            )
             await session.commit()
             detail = await self._detail(session, agent)
+        entries.announce(self._bus)
         self._changed()
         return detail
 
@@ -399,6 +431,7 @@ class AgentService:
         config: AgentConfig,
         via: str,
         source_number: int | None,
+        entries: Entries,
     ) -> PublishResult:
         before = None
         if agent.published_number is not None:
@@ -422,6 +455,16 @@ class AgentService:
         new = config.model_dump()
         changed = [k for k in (*OVERRIDABLE, "inputs") if before and old.get(k) != new.get(k)]
         uses = await self._uses(session, agent.id)
+        if source_number is None:
+            await entries.add(session, "agent", agent.id, "published", {"version": row.number})
+        else:
+            await entries.add(
+                session,
+                "agent",
+                agent.id,
+                "republished",
+                {"version": row.number, "from_version": source_number},
+            )
         await session.commit()
         return PublishResult(
             agent=await self._detail(session, agent),
@@ -430,7 +473,7 @@ class AgentService:
             overriding=[u for u in uses if set(u.overrides) & set(changed)],
         )
 
-    async def publish(self, ref: str, via: str) -> PublishResult:
+    async def publish(self, ref: str, via: str, actor: Author | None = None) -> PublishResult:
         """Publish the draft as a new version (422 with the reasons if it is not complete).
 
         Executions that start from now on use it; nodes keep the fields they set for themselves
@@ -440,11 +483,15 @@ class AgentService:
             config = AgentConfig.loads(agent.draft)
             if problems := publish_problems(config, await load_providers(session)):
                 raise ArtifactError(422, "\n".join(problems))
-            result = await self._new_version(session, agent, config, via, None)
+            entries = Entries(actor)
+            result = await self._new_version(session, agent, config, via, None, entries)
+        entries.announce(self._bus)
         self._changed()
         return result
 
-    async def republish(self, ref: str, number: int, via: str) -> PublishResult:
+    async def republish(
+        self, ref: str, number: int, via: str, actor: Author | None = None
+    ) -> PublishResult:
         """Publish an earlier version again (a rollback): a new version with that version's content.
 
         The history stays as it is. A draft without changes of its own follows to the republished
@@ -462,11 +509,13 @@ class AgentService:
             current = await self._version(session, agent, agent.published_number or number)
             if AgentConfig.loads(agent.draft).dumps() == AgentConfig.loads(current.config).dumps():
                 agent.draft = config.dumps()
-            result = await self._new_version(session, agent, config, via, number)
+            entries = Entries(actor)
+            result = await self._new_version(session, agent, config, via, number, entries)
+        entries.announce(self._bus)
         self._changed()
         return result
 
-    async def delete(self, ref: str) -> None:
+    async def delete(self, ref: str, actor: Author | None = None) -> None:
         """Delete an agent with its versions; 409 (naming the nodes) while agent nodes refer to it."""
         async with self._session() as session:
             agent = await self._find(session, ref)
@@ -478,8 +527,11 @@ class AgentService:
                     "1 agent node refers" if len(uses) == 1 else f"{len(uses)} agent nodes refer"
                 )
                 raise ArtifactError(409, f"{nodes} to this agent: {where}{more}")
+            entries = Entries(actor)
+            await entries.add(session, "agent", agent.id, "deleted", {"name": agent.name})
             await session.delete(agent)
             await session.commit()
+        entries.announce(self._bus)
         self._changed()
 
     # ── preview ───────────────────────────────────────────────────────
