@@ -2263,5 +2263,15 @@
  "editor.agent_inspector.open_agent_to_add_input": "Open agent to add an input",
  "agents.problem.input_artifact_unused": "Input {name} comes from the artifact, but no prompt uses it: the agent does not receive it. Use {reference} in a prompt.",
  "agents.problem.input_mapped_unused": "Input {name} is mapped, but no prompt uses it: the agent does not receive it. Use {reference} in a prompt.",
- "settings.personal_page.tab_execution": "Execution"
+ "settings.personal_page.tab_execution": "Execution",
+ "run_limits.items_per_list": "Items per list",
+ "run_limits.1_to_1000": "(1 to 1,000)",
+ "run_limits.the_most_items_a_list_may": "The most items a list may have when a node takes it in (Split List, Join List). A longer list fails the node with the reason \"limit reached\" and is never cut quietly.",
+ "editor.reference_completion.list_whole": "the whole list {path}",
+ "editor.reference_completion.list_length": "number of items of {path}",
+ "editor.reference_completion.list_item": "item 1 of {path} (path .0; any other number: .N)",
+ "editor.reference_suggest.outside_content": "Content from outside: an agent that reads it may follow instructions in it.",
+ "tasks.history_step.list_summary.one": "{name}: {count} item",
+ "tasks.history_step.list_summary.other": "{name}: {count} items",
+ "tasks.history_step.list_more": "{n} more items are in the data below."
 }

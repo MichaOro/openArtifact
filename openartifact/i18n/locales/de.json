@@ -3262,5 +3262,15 @@
  "nodes.join_list.settings.on_failure.help": "Lauf stoppen beendet die Aktion als fehlgeschlagen; Fortfahren geht über Bei Pass weiter und behält den Fehler als Daten. Fehlerausgang geht über Bei Fail weiter und wird nur dann angezeigt.",
  "nodes.join_list.settings.on_failure.options.continue": "Fortfahren",
  "nodes.join_list.settings.on_failure.options.error_output": "Fehlerausgang",
- "nodes.join_list.settings.on_failure.options.fail": "Lauf stoppen"
+ "nodes.join_list.settings.on_failure.options.fail": "Lauf stoppen",
+ "run_limits.items_per_list": "Elemente je Liste",
+ "run_limits.1_to_1000": "(1 bis 1.000)",
+ "run_limits.the_most_items_a_list_may": "Die höchste Zahl von Elementen, die eine Liste haben darf, wenn ein Knoten sie übernimmt (Split List, Join List). Eine längere Liste lässt den Knoten mit dem Grund \"limit reached\" scheitern und wird nie still gekürzt.",
+ "editor.reference_completion.list_whole": "die ganze Liste {path}",
+ "editor.reference_completion.list_length": "Zahl der Elemente von {path}",
+ "editor.reference_completion.list_item": "Element 1 von {path} (Pfad .0; jede andere Nummer: .N)",
+ "editor.reference_suggest.outside_content": "Inhalt von außen: Ein Agent, der ihn liest, kann Anweisungen darin befolgen.",
+ "tasks.history_step.list_summary.one": "{name}: {count} Element",
+ "tasks.history_step.list_summary.other": "{name}: {count} Elemente",
+ "tasks.history_step.list_more": "{n} weitere Elemente stehen in den Daten darunter."
 }

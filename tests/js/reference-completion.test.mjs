@@ -198,6 +198,42 @@ test("an agent node with an answer format offers its fields as data, other nodes
   assert.ok(!candidatesFor(nodes, { kinds }).map(shown).includes("(Review).data.passed"), "without a format nothing is added");
 });
 
+test("a data path that is a list is offered three times: the whole list, its number of items and the first item (card #237)", () => {
+  const nodes = [{ id: "s", kind: "split_list", name: "Split" }];
+  const mine = candidatesFor(nodes, { kinds }).filter((c) => c.insert.includes("data.") && !c.insert.endsWith("data."));
+  assert.deepEqual(mine.map(shown), ["(Split).data.items", "(Split).data.items.length", "(Split).data.items.0", "(Split).data.count"], "the list by result_lists of the manifest, count stays one entry");
+  assert.deepEqual(mine.map((c) => c.insert).slice(0, 3), ["node:Split.data.items", "node:Split.data.items.length", "node:Split.data.items.0"]);
+  assert.ok(mine.slice(0, 3).every((c) => c.complete), "each is a whole reference: the closing brace is added");
+  assert.match(mine[2].detail, /item 1 of items \(path \.0; any other number: \.N\)/, "the first item says it counts from 0 and that any number can be typed");
+  assert.ok(!mine[3].list, "a path that is no list is a plain entry");
+  const typed = filterCandidates(candidatesFor(nodes, { kinds }), "node:Split.data.items.l").map((c) => c.insert);
+  assert.deepEqual(typed, ["node:Split.data.items.length"], "typing the path narrows to one entry");
+});
+
+test("a field of the answer format of the type list and an output of that type are lists as well, a text field is not (card #237)", () => {
+  const nodes = [
+    { id: "a", kind: "agent", name: "Pick" },
+    { id: "p", kind: "action", name: "Use", definition_name: "Use", definition_id: "d1" },
+  ];
+  const answers = (node) => (node.kind === "agent" ? [{ name: "paths", type: "list" }, { name: "verdict", type: "text" }, "legacy"] : []);
+  const contracts = (node) => (node.definition_id === "d1" ? { outputs: ["files", "title"], lists: ["files"] } : null);
+  const inserts = candidatesFor(nodes, { kinds, answers, contracts }).map(shown);
+  for (const wanted of ["(Pick).data.paths", "(Pick).data.paths.length", "(Pick).data.paths.0", "(Use).data.files", "(Use).data.files.length", "(Use).data.files.0"]) assert.ok(inserts.includes(wanted), wanted);
+  for (const none of ["(Pick).data.verdict.length", "(Pick).data.legacy.0", "(Use).data.title.length"]) assert.ok(!inserts.includes(none), none);
+  assert.ok(inserts.includes("(Pick).data.verdict") && inserts.includes("(Pick).data.legacy"), "a plain name (older callers) still works");
+});
+
+test("the entries of a list that comes from outside (http, script, agent) carry the hint, those of a data node do not (card #237)", () => {
+  const nodes = [
+    { id: "a", kind: "agent", name: "Pick" },
+    { id: "s", kind: "split_list", name: "Split" },
+  ];
+  const answers = (node) => (node.kind === "agent" ? [{ name: "paths", type: "list" }] : []);
+  const all = candidatesFor(nodes, { kinds, answers });
+  assert.ok(all.filter((c) => c.insert.startsWith("node:Pick.data.paths")).every((c) => c.outside === true));
+  assert.ok(all.filter((c) => c.insert.startsWith("node:Split.data.items")).every((c) => c.outside === false), "Split List only cuts text that is already in the run");
+});
+
 test("the prompt of an agent offers the card, the inputs the AGENT declares and then those of the trigger it does not declare itself, and neither node results, variables nor secrets (card #209)", () => {
   const nodes = [...NODES, { id: "t", kind: "trigger", name: "Start", config: { inputs: [{ name: "who" }] } }];
   const fields = [{ name: "repository", label: "Repository" }];

@@ -10,7 +10,8 @@ import { mockOfStep } from "../editor/mock-model.js";
 import { formatBytes } from "../editor/sources-model.js";
 import { request } from "../http.js";
 import { formatDuration, secondsBetween, setChip } from "./history-format.js";
-import { t } from "../i18n.js";
+import { listFields } from "./list-model.js";
+import { t, tn } from "../i18n.js";
 
 const PORTS = { pass: t("tasks.history_step.pass"), fail: t("tasks.history_step.fail"), out: t("tasks.history_step.next"), yes: t("tasks.field_rail.yes"), no: "No", else: t("tasks.history_step.else") };
 
@@ -124,12 +125,34 @@ export function fillStep(template, step, open = new Set(), { loadDetail = null }
   item.querySelector("[data-step-truncated]").hidden = !step.output_truncated;
   const data = step.data == null ? "" : JSON.stringify(step.data, null, 2);
   fillBlock(item.querySelector("[data-step-data]"), `${step.id}:data`, data, open, Boolean(data));
+  fillLists(item.querySelector("[data-step-lists]"), step, open);
   fillMock(item, step, loadDetail);
   fillSkip(item, step);
   fillContext(item.querySelector("[data-step-context]"), step);
   fillAgent(item.querySelector("[data-step-agent]"), step, open, loadDetail);
   fillTries(item.querySelector("[data-step-tries]"), step, open, loadDetail);
   return item;
+}
+
+/** The lists in the data of a step (card #237): each field of `data` that is a list is a folded block "paths: 8 items" with the items numbered from 1, each cut at
+ * 200 characters (tasks/list-model.js); the whole list stays in the data block below. Text only. A Build Context step has its own view. */
+function fillLists(box, step, open) {
+  if (!box) return; // a page with an older template
+  const lists = step.kind === "context" ? [] : listFields(step.data);
+  box.hidden = lists.length === 0;
+  box.replaceChildren(
+    ...lists.map((list) => {
+      const details = el("details", "history-step__block");
+      details.dataset.key = `${step.id}:list:${list.name}`;
+      details.open = open.has(details.dataset.key);
+      details.append(el("summary", null, tn("tasks.history_step.list_summary", list.count, { name: list.name })));
+      const rows = el("ol", "history-step__items");
+      for (const line of list.items) rows.append(el("li", null, line));
+      details.append(rows);
+      if (list.hidden) details.append(el("p", "field__help", t("tasks.history_step.list_more", { n: list.hidden })));
+      return details;
+    }),
+  );
 }
 
 /** The skip marker beside the outcome of a step a dry run (or an observed run) skipped: the icon with what it would have done as its tooltip. The
