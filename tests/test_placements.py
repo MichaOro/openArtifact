@@ -121,3 +121,28 @@ def test_a_published_pipeline_keeps_the_numbers_it_was_published_with(client: Te
     version = client.get(f"/api/pipelines/{pipeline['id']}/versions/1").json()
     kept = {n["id"]: n["number"] for n in version["nodes"] if n["kind"] == "action"}
     assert kept == {a1["id"]: 1, a3["id"]: 3}  # the gap stays: #3 is still #3 in what runs
+
+
+def test_other_nodes_that_share_a_name_are_numbered_like_actions_and_a_unique_name_has_none() -> None:
+    nodes: list[dict[str, Any]] = [
+        {"id": "a", "kind": "code", "name": "Run"},
+        {"id": "b", "kind": "artifact", "name": " Run "},
+        {"id": "c", "kind": "code", "name": "Alone"},
+        {"id": "s1", "kind": "stage", "name": "Stage"},
+        {"id": "s2", "kind": "stage", "name": "Stage"},
+        {"id": "e", "kind": "code", "name": ""},
+        {"id": "f", "kind": "code", "name": ""},
+    ]
+    # stages and unnamed nodes are left out; the order of the nodes decides, nothing is kept
+    assert numbers_of(nodes) == {"a": 1, "b": 2}
+
+
+def test_two_code_nodes_of_one_name_come_back_with_numbers_from_the_api(client: TestClient) -> None:
+    pipeline = post(client, "/api/actions", name="Flow")
+    first = node(client, pipeline, "code", name="Build")
+    second = node(client, pipeline, "code", name="Build")
+    alone = node(client, pipeline, "code", name="Test")
+    numbers = {n["id"]: n["placement_number"] for n in client.get(graph_url(pipeline)).json()["nodes"]}
+    assert numbers[first["id"]] == 1
+    assert numbers[second["id"]] == 2
+    assert numbers[alone["id"]] is None

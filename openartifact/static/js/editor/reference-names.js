@@ -5,7 +5,7 @@
  *   const names = new ReferenceNames(() => nodes);
  *   names.display(stored)    stored text -> what the field shows     names.stored(shown)    what the field shows -> stored text
  *
- * Names that nodes share get ` (1)`, ` (2)` ... after them, in the order of the nodes, so the way back is unambiguous. An id that no node has
+ * Names that nodes share carry ` #1`, ` #2` ... after them (the marker of an action placed twice, for every kind), so the way back is unambiguous. An id that no node has
  * any more is shown as `(deleted node)` (`(deleted node 2)` for a second one) and goes back to its own id when the field is saved: a reference to a
  * deleted node is not destroyed by a save, the publish check reports it. A readable form that names no node stays as written (text the user
  * typed that the check will report). The old form `${(Name).field}` is neither shown differently nor changed. */

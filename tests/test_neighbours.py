@@ -55,8 +55,11 @@ def _neighbours(client: TestClient, graph: dict[str, Any], **query: Any) -> dict
 
 
 def _editor_name(node: dict[str, Any]) -> str:
-    """What the editor writes on a node (``nameOf`` of the page: a linked node carries the name of what it links to)."""
-    return str(node.get("definition_name") or node["name"])
+    """What the editor writes on a node (``displayName`` of the page: a linked node carries the name of what it links to, and a name the graph
+    holds more than once carries its number, ``Timer #2``)."""
+    name = str(node.get("definition_name") or node["name"])
+    number = node.get("placement_number")
+    return f"{name} #{number}" if number else name
 
 
 def _port_labels(client: TestClient) -> dict[tuple[str, str], str]:

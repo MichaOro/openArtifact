@@ -823,25 +823,20 @@ class GraphRepository:
         return config
 
     async def placement_numbers(self, nodes: Sequence[GraphNode]) -> dict[str, int]:
-        """The placement numbers (ADR-082) of the action nodes among ``nodes``, worked out against all action nodes of their graphs."""
-        graph_ids = {
-            n.graph_id for n in nodes if n.kind == NodeKind.ACTION.value and n.definition_id
-        }
+        """The placement numbers (ADR-082) of the nodes among ``nodes``, worked out against all nodes of their graphs."""
+        graph_ids = {n.graph_id for n in nodes}
         if not graph_ids:
             return {}
         rows = await self._session.scalars(
             select(GraphNode)
-            .where(
-                GraphNode.graph_id.in_(graph_ids),
-                GraphNode.kind == NodeKind.ACTION.value,
-                GraphNode.definition_id.is_not(None),
-            )
+            .where(GraphNode.graph_id.in_(graph_ids))
             .order_by(GraphNode.created_at, GraphNode.id)
         )
         everything = [
             {
                 "id": n.id,
                 "kind": n.kind,
+                "name": n.name,
                 "definition_id": n.definition_id,
                 "number": (n.config or {}).get(placements.KEY),
             }

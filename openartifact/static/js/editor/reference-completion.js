@@ -187,8 +187,11 @@ function clean(label) {
   return String(label ?? "").replace(/\s*[}\r\n]+\s*/g, " ").trim();
 }
 
-/** The unique display label of every node, by id (`Map`): the label as the card shows it; nodes that share a label are told apart by ` (1)`,
- * ` (2)` ... in the order of the nodes (so the bare shared label names none of them: typed by hand it is left alone for the check to report). */
+/** The unique display label of every node, by id (`Map`): the label as the card shows it; the server marks every node whose name another node
+ * shares with ` #1`, ` #2` ... (`placement_number`, ADR-082 / ADR-114 addendum: the marker of an action placed twice and of any other node alike), so a
+ * label is unique already. A label that is still shared (a number the server has not sent yet, e.g. a node added since the last load) gets the same
+ * ` #n` in the order of the nodes, so the way back is unambiguous; the bare shared label names none of them (typed by hand it is left alone for the
+ * check to report). */
 export function labelsFor(nodes) {
   const bases = nodes.filter((n) => n?.id).map((n) => [n.id, clean(nodeLabel(n)) || clean(n.name) || "node"]);
   const total = new Map();
@@ -198,7 +201,7 @@ export function labelsFor(nodes) {
   for (const [id, base] of bases) {
     const count = (seen.get(base) ?? 0) + 1;
     seen.set(base, count);
-    labels.set(id, total.get(base) > 1 ? `${base} (${count})` : base);
+    labels.set(id, total.get(base) > 1 ? `${base} #${count}` : base);
   }
   return labels;
 }
