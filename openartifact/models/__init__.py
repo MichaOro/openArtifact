@@ -50,6 +50,7 @@ from openartifact.models.enums import (
 )
 from openartifact.models.graphs import Graph, GraphEdge, GraphNode, GraphVersion
 from openartifact.models.guards import GuardAttachment, GuardDefinition, GuardVersion
+from openartifact.models.handbook import HandbookPage
 from openartifact.models.runs import (
     Execution,
     PipelineRun,
@@ -87,6 +88,7 @@ __all__ = [
     "GuardAttachment",
     "GuardDefinition",
     "GuardVersion",
+    "HandbookPage",
     "InternalCredential",
     "InternalToken",
     "Lane",

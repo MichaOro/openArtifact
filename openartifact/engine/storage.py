@@ -70,6 +70,7 @@ VISIBLE_TABLES = frozenset(
         "guard_attachments",
         "guard_definitions",
         "guard_versions",
+        "handbook_pages",  # the pages of the handbook (ADR-124): replaced as a whole by the user's update from the repository; 512 KiB a page, 16 MiB together
         "internal_credentials",
         "internal_tokens",  # the managed tokens, listed on the credentials page
         "lanes",
@@ -88,6 +89,9 @@ VISIBLE_TABLES = frozenset(
         "tasks",
     }
 )
+#: Tables SQLite derives from a visible table and the application keeps in step with it (they are not models): the FTS5 index of the
+#: handbook (``handbook_fts``; the tables ``handbook_fts_*`` SQLite makes for it belong to it). It holds nothing ``handbook_pages`` does not.
+DERIVED_TABLES = frozenset({"handbook_fts"})
 #: Tables nobody can reach: bookkeeping of the application itself. Nothing in them grows (one row each), except ``create_requests`` (the
 #: idempotency keys of ADR-111): a row goes when the next key is stored once it is older than the window, so it never outgrows a few days.
 TECHNICAL_TABLES = frozenset({"alembic_version", "task_number_seq", "create_requests"})

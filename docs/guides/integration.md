@@ -238,7 +238,7 @@ Tools (39; all go through the same service as the browser and the REST API; argu
 | `get_graph_neighbours(graph, kind?, version?)` | Predecessors and successors of every node of a pipeline or an action |
 | `list_workbench(artifact)` | The files the card's Workbench nodes kept, by execution, with their ids (no content) |
 | `get_workbench_file(artifact, file_id, max_chars?, offset?)` | The text of one Workbench file, marked untrusted and framed, cut with a notice when long |
-| `search_docs(query, limit?)` | Keyword search in the handbook that ships with the application: id, title, since, excerpt |
+| `search_docs(query, limit?)` | Keyword search in the handbook the user has loaded into the application (Personal > Assistant): id, title, summary, since, excerpt |
 | `read_doc(id, section?, max_chars?, offset?)` | A handbook page or section, marked untrusted and framed; a page newer than the running version is marked |
 | `list_secrets()` | Names and dates of credentials |
 
