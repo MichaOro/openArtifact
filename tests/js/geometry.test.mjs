@@ -290,3 +290,65 @@ test("at the least size of a stage the loop, with its corner, still lies inside 
   assert.equal(Math.max(...ys), lowest + g.DETOUR, "DETOUR below the lowest action");
   assert.ok(Math.max(...ys) <= stage.y + least.height - g.CORNER, "and inside the outer border at the least size");
 });
+
+const rect = (x, y, width = 100, height = 60) => ({ x, y, width, height });
+
+test("snapToNodes: left, centre and right edges settle the horizontal position, with a vertical guide through both nodes", () => {
+  const other = rect(200, 300); // lines 200, 250, 300
+  const left = g.snapToNodes(rect(195, 0), [other], 8);
+  assert.deepEqual(left.x, { delta: 5, at: 200, from: 0, to: 360 });
+  assert.equal(left.y, null);
+  assert.equal(g.snapToNodes(rect(228, 0, 40), [other], 8).x.at, 250, "centre (248) on the centre (250)");
+  assert.equal(g.snapToNodes(rect(306, 0, 40), [other], 8).x.at, 300, "left edge (306) on the right edge (300)");
+  assert.deepEqual(g.snapToNodes(rect(105, 0, 90), [other], 8).x.delta, 5, "its right edge (195) on the left edge (200)");
+  assert.equal(g.snapToNodes(rect(209, 0, 10), [other], 8).x, null, "outside the threshold");
+});
+
+test("snapToNodes: top, middle and bottom settle the vertical position, with a horizontal guide", () => {
+  const other = rect(200, 300); // lines 300, 330, 360
+  assert.deepEqual(g.snapToNodes(rect(0, 296, 100, 20), [other], 8).y, { delta: 4, at: 300, from: 0, to: 300 });
+  assert.equal(g.snapToNodes(rect(0, 303, 100, 20), [other], 8).y.at, 300, "top on top");
+  assert.equal(g.snapToNodes(rect(0, 322, 100, 20), [other], 8).y.at, 330, "top (322) on the middle (330); its middle (332) is 2 from it");
+  assert.equal(g.snapToNodes(rect(0, 366, 100, 20), [other], 8).y.at, 360, "top (366) on the bottom (360)");
+  assert.equal(g.snapToNodes(rect(0, 0), [other], 8).y, null);
+});
+
+test("snapToNodes: the nearest line wins, the first candidate when equally near", () => {
+  assert.equal(g.snapToNodes(rect(200, 0), [rect(206, 700), rect(203, 500)], 8).x.at, 203);
+  assert.equal(g.snapToNodes(rect(200, 0), [rect(196, 500), rect(204, 700)], 8).x.at, 196, "the first of two equally near");
+});
+
+test("snapToNodes: a connected port wins over an edge when equally near, an edge only when strictly nearer", () => {
+  const other = rect(0, 304);
+  assert.equal(g.snapToNodes(rect(500, 300), [other], 8, 4).y, null, "equal: the port keeps it");
+  assert.equal(g.snapToNodes(rect(500, 300), [other], 8, -4).y, null, "equally near on the other side");
+  assert.equal(g.snapToNodes(rect(500, 300), [other], 8, 6).y.delta, 4, "the edge is nearer than the port");
+  assert.equal(g.snapToNodes(rect(500, 300), [other], 8, null).y.delta, 4, "no port");
+  assert.equal(g.snapToNodes(rect(200, 300), [rect(204, 0)], 8, 2).x.delta, 4, "the port only concerns the vertical position");
+});
+
+test("snapToNodes: nothing near, or no candidates, gives null in both directions", () => {
+  assert.deepEqual(g.snapToNodes(rect(0, 0), [rect(500, 500)], 8), { x: null, y: null });
+  assert.deepEqual(g.snapToNodes(rect(0, 0), [], 8), { x: null, y: null });
+});
+
+test("snapToNodes: the threshold in world units is 8 screen pixels divided by the zoom", () => {
+  const other = rect(0, 0);
+  assert.equal(g.snapToNodes(rect(12, 500), [other], 8 / 1).x, null, "zoom 1: 12 > 8");
+  assert.equal(g.snapToNodes(rect(12, 500), [other], 8 / 0.5).x.delta, -12, "zoom 0.5: 16 world units");
+  assert.equal(g.snapToNodes(rect(6, 500), [other], 8 / 2).x, null, "zoom 2: 4 world units");
+  assert.equal(g.snapToNodes(rect(4, 500), [other], 8 / 2).x.delta, -4);
+});
+
+test("snapToNodes: the guide spans every node that shares the line", () => {
+  assert.deepEqual(g.snapToNodes(rect(197, 600), [rect(200, 100), rect(200, 400)], 8).x, { delta: 3, at: 200, from: 100, to: 660 });
+});
+
+test("snapToNodes: nodes of a stage are compared on the canvas, not by their stage-relative position", () => {
+  const a = action("a", 24);
+  const b = action("b", 300, { y: 100 });
+  const nodes = nodesOf(stage, a, b); // the stage is at x 100: b is at 400 on the canvas, a at 124
+  const dragged = { ...g.boxOf(a, nodes), x: g.boxOf(b, nodes).x - 5 };
+  assert.equal(g.snapToNodes(dragged, [g.boxOf(b, nodes)], 8).x.delta, 5);
+  assert.equal(g.snapToNodes({ ...dragged, x: 295 }, [g.boxOf(b, nodes)], 8).x, null, "295 is near b's relative 300 but 105 from its place on the canvas");
+});

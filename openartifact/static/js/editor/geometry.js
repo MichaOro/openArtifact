@@ -251,3 +251,39 @@ export function slotPairs(node, nodes) {
   }
   return pairs;
 }
+
+const LINES = { x: (b) => [b.x, b.x + b.width / 2, b.x + b.width], y: (b) => [b.y, b.y + b.height / 2, b.y + b.height] }; // left/centre/right, top/middle/bottom
+
+/**
+ * Where a dragged node settles on the edges and centres of other nodes. `box` is the node's rectangle and `candidates` are the
+ * other nodes' rectangles, all in ONE frame (the canvas: use `boxOf`, never a stage-relative position). The horizontal position
+ * settles when a left, centre or right line of the node lies within `threshold` of such a line of a candidate, the vertical one
+ * likewise with top, middle and bottom. The nearest line wins per direction (the first candidate when equally near).
+ * `portDelta` is how far a connected port would move the node vertically (`snapY`, or null): a port wins over an edge unless
+ * the edge is strictly nearer, and then `y` is null (the port's own guide shows it).
+ * Returns `{ x, y }`, each null or `{ delta, at, from, to }`: how far to move, the coordinate of the shared line and the
+ * span (on the other axis) of the guide that runs through the node and every candidate sharing that line.
+ */
+export function snapToNodes(box, candidates, threshold, portDelta = null) {
+  const result = { x: null, y: null };
+  for (const axis of ["x", "y"]) {
+    const across = axis === "x" ? ["y", "height"] : ["x", "width"];
+    let best = null;
+    for (const other of candidates) {
+      for (const theirs of LINES[axis](other)) {
+        for (const mine of LINES[axis](box)) {
+          const delta = theirs - mine;
+          if (Math.abs(delta) <= threshold && (!best || Math.abs(delta) < Math.abs(best.delta))) best = { delta, at: theirs };
+        }
+      }
+    }
+    if (!best || (axis === "y" && portDelta !== null && Math.abs(portDelta) <= Math.abs(best.delta))) continue;
+    // the guide spans the node (where it settles) and every candidate that has a line there
+    const placed = { ...box, [axis]: box[axis] + best.delta };
+    const sharing = [placed, ...candidates.filter((c) => LINES[axis](c).some((line) => Math.abs(line - best.at) < 0.5))];
+    best.from = Math.min(...sharing.map((b) => b[across[0]]));
+    best.to = Math.max(...sharing.map((b) => b[across[0]] + b[across[1]]));
+    result[axis] = best;
+  }
+  return result;
+}

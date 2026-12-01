@@ -296,6 +296,59 @@ def test_alt_switches_the_settling_off(page: Page, base_url: str, api: httpx.Cli
     )
 
 
+def _drag_lower_beside_the_upper_edge(
+    page: Page, pipeline: dict[str, Any], *, alt: bool
+) -> tuple[float, float, int, int]:
+    """Drag the lower action 30 px right (its left edge is then 30 off the upper's), then to 5 px short of that edge; return the two left edges and the number of alignment guides while dragging and after the release."""
+    upper, lower = _action(page, pipeline["upper"]["id"]), _action(page, pipeline["lower"]["id"])
+    x, y = centre(lower.locator(".ge-node__name"))
+    page.mouse.move(x, y)
+    if alt:
+        page.keyboard.down("Alt")
+    page.mouse.down()
+    page.mouse.move(x + 30, y, steps=6)
+    page.mouse.move(x + 5, y, steps=12)  # 5 px right of the upper action's left edge
+    guides = page.locator(".ge-align").count()
+    page.mouse.up()
+    if alt:
+        page.keyboard.up("Alt")
+    return (
+        _left(lower),
+        _left(upper),
+        guides,
+        page.locator(".ge-align").count(),
+    )
+
+
+def _left(locator: Locator) -> float:
+    box = locator.bounding_box()
+    assert box
+    return box["x"]
+
+
+def test_a_dragged_node_settles_on_the_edge_of_another_node_with_a_guide(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    pipeline = _pipeline(api)
+    _open(page, base_url, pipeline)
+    page.click("[data-zoom-fit]")
+    own, other, guides, after = _drag_lower_beside_the_upper_edge(page, pipeline, alt=False)
+    assert abs(own - other) < 0.6, f"left edges level after the drag: {own} against {other}"
+    assert guides == 1, "one vertical guide shows while it settles"
+    assert after == 0, "the guide is gone when the pointer is released"
+
+
+def test_alt_keeps_a_dragged_node_from_settling_on_an_edge(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    pipeline = _pipeline(api)
+    _open(page, base_url, pipeline)
+    page.click("[data-zoom-fit]")
+    own, other, guides, after = _drag_lower_beside_the_upper_edge(page, pipeline, alt=True)
+    assert 3 < abs(own - other) < 8, f"left where it was dropped, 5 px away: {own} against {other}"
+    assert guides == 0 and after == 0, "no guide with Alt"
+
+
 # ── resizing a stage ────────────────────────────────────────────────
 
 
