@@ -79,6 +79,8 @@ What the tools add to the REST rules: a node is called by its **name or id and a
 
 **Addendum (card #272): the security tests against prompt injection.** `tests/test_assistant_injection.py` runs a fake model that follows every order it reads, over each source of text of others, and proves that the safety is in the tools; [Security: the assistant and prompt injection](../../security/assistant.md) states what the assistant cannot do and why, and names the residual risk (a deceived draft that the user reviews before publishing, the frame as a hint, `confirm-start` in one process, and the dry run of a draft that sends GET requests and runs read-only Code, decided in the next addendum).
 
+**Addendum (card #278): how the assistant answers.** The fixed system prompt gets one block, "Answer the request as asked", before the careful-work rules (the existing text is unchanged): begin with the answer to the concrete request, with no greeting and no suggestion the user did not ask for; the user sets the level of detail ("in 25 words", "completely", "show an example", "step by step"), and without such a word the answer is brief with an offer to go further; do not assume the page the user is on and do not let it narrow the reading of the request; ask when something needed is missing. Like the rest of the prompt it is code, a request to the model and not a safeguard; it is still no setting and no field of the API (tested: `tests/test_assistant_definition.py` pins the sentences, a `PUT` with `system_prompt` is refused).
+
 ### 3.5 Open question of the card: credentials
 
 The names of credentials stay visible to the assistant (`${secret:NAME}`), values never; the assistant cannot change or delete credentials (the tool allow-list, later cards).

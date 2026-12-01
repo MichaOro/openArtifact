@@ -342,6 +342,25 @@ def test_the_prompt_is_defensive_and_says_what_the_card_requires() -> None:
     )  # no placeholder is left for a formatter
 
 
+def test_the_prompt_answers_the_request_as_asked_with_the_detail_the_user_sets() -> None:
+    text = " ".join(SYSTEM_PROMPT.split())
+    for sentence in (
+        "Answer the request as asked.",
+        "Begin with the answer to the concrete request. Do not open with a greeting, and do not add a suggestion or a "
+        "recommendation that the user did not ask for.",
+        'The user decides the level of detail. Follow what the request says ("in 25 words", "completely", '
+        '"show an example", "step by step");',
+        "Do not assume which page of the application the user is on, and do not let the current page narrow how you "
+        "read the request.",
+        "When something you need to carry out the request is missing, ask the user for it instead of guessing.",
+    ):
+        assert sentence in text, sentence
+    # the old rules stay and the new block comes before the careful-work rules
+    assert text.index("Answer the request as asked.") < text.index(
+        "Work carefully and conservatively."
+    )
+
+
 def test_the_form_manifest_declares_the_fields_of_the_setting_with_its_defaults_and_bounds() -> (
     None
 ):
