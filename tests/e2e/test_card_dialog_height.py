@@ -32,6 +32,12 @@ MEASURE = """
 """
 
 
+#: A window the whole rail fits in. The rail is as high as its entries need: with the Workbench entry (card #241, ADR-123) and two fields it needs
+#: 777 px, more than the 768 px (800 minus the dialog's margin) of the suite's usual window, and a rail higher than the window scrolls by design (the
+#: limit in artifact-dialog.js, modal.css). These two tests are about a rail that fits, so they ask for a window it fits in.
+TALL_WINDOW = {"width": 1280, "height": 1000}
+
+
 def _define(board: Board, fields: list[dict[str, str]]) -> None:
     board.api.put("/api/artifact-fields", json={"fields": fields}).raise_for_status()
 
@@ -43,6 +49,7 @@ def _measure(dialog: Dialog) -> dict[str, Any]:
 
 def test_a_short_body_gives_the_dialog_at_least_the_height_of_its_rail(board: Board) -> None:
     _define(board, FIELDS)
+    board.page.set_viewport_size(TALL_WINDOW)
     board.create("Short", body="one line")
     board.open()
     sizes = _measure(board.open_card("Short"))
@@ -52,6 +59,7 @@ def test_a_short_body_gives_the_dialog_at_least_the_height_of_its_rail(board: Bo
 
 def test_a_long_body_scrolls_inside_the_window_and_the_rail_does_not(board: Board) -> None:
     _define(board, FIELDS)
+    board.page.set_viewport_size(TALL_WINDOW)
     board.create("Long", body="\n\n".join(f"paragraph {i} " + "words " * 30 for i in range(30)))
     board.open()
     sizes = _measure(board.open_card("Long"))
