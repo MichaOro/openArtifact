@@ -4,9 +4,10 @@
  * editor from offering what that check would refuse. tests/test_loop_mirror.py and tests/js/loop-model.test.mjs read the same cases and hold both equal.
  * Pure functions over the plain nodes and edges of the editor (no DOM). */
 
-/** The loop kinds, the output each leaves its branch by and the names of `${loop.NAME}` its branch may read. Repeat (card #239) adds its row. */
+/** The loop kinds, the output each leaves its branch by and the names of `${loop.NAME}` its branch may read. */
 export const LOOPS = {
   for_each: { port: "each", names: ["item", "index", "count"] },
+  repeat: { port: "round", names: ["round", "max_rounds"] },
 };
 
 /** The ids of the nodes reached from the connection at `port` of `loopId`, without going through `loopId` itself. */

@@ -1,6 +1,9 @@
 {
   "_note": "The cases of graph/loops.py body_of and of the editor's mirror (static/js/editor/loop-model.js): tests/test_loop_mirror.py and tests/js/loop-model.test.mjs read this file, so both stay equal.",
-  "kinds": { "for_each": { "port": "each", "names": ["item", "index", "count"] } },
+  "kinds": {
+    "for_each": { "port": "each", "names": ["item", "index", "count"] },
+    "repeat": { "port": "round", "names": ["round", "max_rounds"] }
+  },
   "cases": [
     {
       "name": "a branch of two nodes that leads back to next",
