@@ -42,7 +42,7 @@ ports:
       equals: error_output
 ui:
   color: branch
-  icon: rerun
+  icon: repeat
   caption:
     template: 'up to {max_rounds|default:5} rounds'
   hint: Runs the branch that leaves by "Run round" again and again, until the branch leaves it by another way (an If, for example) or a limit is reached, and then goes on through "Limit reached". Lead the end of the branch back to the input "Next round". In the branch, ${loop.round} is the round (from 1) and ${loop.max_rounds} the most rounds.

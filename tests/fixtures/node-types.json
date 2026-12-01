@@ -7329,9 +7329,9 @@
    "group_index": 7,
    "order": 5
   },
-  "menu_icon": "rerun",
+  "menu_icon": "repeat",
   "ui": {
-   "icon": "rerun",
+   "icon": "repeat",
    "color": "branch",
    "caption": {
     "template": "up to {max_rounds|default:5} rounds"
