@@ -249,7 +249,12 @@ def test_the_header_buttons_keep_their_order_and_names(
     names = page.locator(".assistant-panel__tools button").evaluate_all(
         "els => els.filter(e => !e.hidden).map(e => e.getAttribute('aria-label'))"
     )
-    assert names == ["History", "New conversation", "Close assistant"]
+    assert names == [
+        "History",
+        "New conversation",
+        "Undock",
+        "Close assistant",
+    ]  # card 277 adds Undock before Close
     # the history does not disable "New conversation": it shows the chat and clears it
     _history(page)
     page.get_by_role("button", name="New conversation").click()
