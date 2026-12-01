@@ -165,7 +165,7 @@ def test_the_test_card_is_not_on_the_form_until_it_is_added_and_the_start_does_n
 ) -> None:
     pipeline, _ = _commenting_pipeline(api)
     post(api, "/api/tasks", title="First card", status="backlog")
-    second = post(api, "/api/tasks", title="Second card", status="in_progress")
+    second = post(api, "/api/tasks", title="Second card", status="In Progress")
     panel = _dry_run_tab(_open_trigger(page, base_url, api, pipeline))
     expect(panel.get_by_role("combobox", name="Test card")).to_be_hidden()
     start = panel.get_by_role("button", name="Start dry run")
