@@ -1,4 +1,4 @@
-# Execution nodes: Execute Command, Code, HTTP, GitHub, Postgres, Artifact, If, Switch, Edit Fields and the list nodes
+# Execution nodes: Execute Command, Code, HTTP, GitHub, Postgres, Artifact, If, Switch, Edit Fields, the list nodes and For Each
 
 The nodes that do work inside an action definition (see [Concepts](concepts.md)). You add them in the
 action editor with the "+" menu and set them in the node's settings (a double click on the node opens them in an overlay); every setting is saved as you type or leave
@@ -31,6 +31,8 @@ When a run reaches an action that is linked to a definition, the engine walks th
 4. If a leaving port has no connection (a dead end), the action fails.
 5. Actions and the nodes of their definitions count against one limit of 1000 steps per run; a run that
    exceeds it (a loop through On Error that never ends) fails with "The pipeline does not come to an end".
+   A loop of the definition (a [For Each](#for-each)) is walked the same way: its branch is visited once for every item, so a
+   loop of 100 items with 5 nodes in the branch takes about 600 steps.
 
 Back in the pipeline, a **passed** action leaves by its **On Pass** connection and a **failed** one by its
 **On Error** connection. If the connection that is needed does not exist, the run fails with a note naming
@@ -85,7 +87,7 @@ condition compares as text (ADR-112). There is no extra output for it: the node 
 | `unavailable` | the service could not be reached or failed on its side: no connection, HTTP 5xx, 408 or 429 |
 | `timeout` | a time limit of the node or of its request was reached |
 | `budget_tokens`, `budget_time`, `iterations_limit`, `stalled` | an agent reached its token budget, the time of its node, its limit of rounds, or made no progress (with *On limit: Fail*) |
-| `limit_reached` | a limit of a list was reached: more items than `list_max_items`, a list or a joined text that is too long ([Lists](#lists)) |
+| `limit_reached` | a limit of a list or a loop was reached: more items than `list_max_items`, a list, a joined text or a collected text that is too long ([Lists](#lists), [For Each](#for-each)) |
 | `unknown` | a failure that fits no other word |
 
 The word of a failed step is shown beside its name in the History and the flow, and a mock may name the word of the failure it simulates, so a dry run reads the same.
@@ -1078,7 +1080,55 @@ Agent *Pick files* (answer format: `paths`, a list) -> Join List (*List* `${node
 ### Before publishing, and what is not built
 
 The check before publishing ([ADR-082](../architecture/adr/082-references-by-id-and-the-publish-check.md)) reports as errors a Split List without text and a Join List without a list, and a reference read as a list (`.length`, or the list of a Join List) that names a field the node does not leave as a list
-(for an agent with an answer format, and for kinds that declare their lists). Not built yet: For Each and Repeat (cards #238 and #239), the suggestions in the editor, the display of a list in the step detail, the field for `list_max_items` on the settings page, files (card #236).
+(for an agent with an answer format, and for kinds that declare their lists). Not built yet: Repeat (card #239), the suggestions in the editor, the display of a list in the step detail, the field for `list_max_items` on the settings page, files (card #236).
+
+## For Each
+
+**For Each** (cluster *Flow*, [ADR-121](../architecture/adr/121-for-each-as-a-branch-with-a-back-edge.md)) runs a **branch** of the action definition once for every item of a list, **one after the other**, and collects what the branch made. It is one node and
+one connection that leads back, not a container:
+
+```
+Trigger -> Pick files (Agent) -> For Each --(Done)--> Summarise (Agent) -> Output
+                                  |   ^
+                        (Each item)   | (Next item, the input at the bottom)
+                                  v   |
+                                 Get (HTTP) --(On Pass)--+   and   --(On Fail)--+  both back to Next item
+```
+
+- **Start** (`in`) starts the loop. **Each item** leaves for the branch. The **end of the branch is connected to the input *Next item*** (`next`, drawn at the bottom): that is how the walk comes back and the node knows an item is finished. **Done** leaves when the last item is finished (or at once for an empty list). *On Fail* exists with *If the node fails: Error output*; there is no On Pass.
+- In the branch **`${loop.item}`** is the current item (text as it is, anything else as compact JSON; `${loop.item.path}` reads a field of an object item), **`${loop.index}`** its number **from 1** and **`${loop.count}`** the number of items. Outside the branch they fail ("there is no For Each here ..."). Items in `${node:ID.data.paths.N}` are still counted from 0.
+  An item is data: it is put in as it is and never read for references (an item `${secret:TOKEN}` stays that text).
+- **In a URL** the `/` of an item is kept, so `http://host/repo/${loop.item}` with the item `src/app/main.py` asks `/repo/src/app/main.py`. An item that is not a safe path is refused by the node that puts it in a URL: `..` or `.` as a segment, a first character `/` or `\`, a control character ("the item is not a safe path"). Everything else is encoded as always.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| List | a reference to a list (`${node:ID.data.paths}`), a JSON array, or one item per line; at most `list_max_items` items, else the node fails with `limit_reached` **before the first item** | empty (an error when publishing) |
+| Collect per item | a text worked out after every finished item (it may use `${loop.item}` and the results of the branch); empty: nothing is collected | empty |
+| Collected as | *One text* (the output) or *A list* (`data.results`, one text per collected item) | One text |
+| Between texts | between the collected texts (`\n` and `\t` are a line break and a tab) | a blank line |
+| Skipped items | *Go on* through Done and report them, or *Fail* at the end | Go on |
+| Longest time | minutes for the whole loop, 1 to 1440, checked between two items | 60 |
+| Mark as data, Longest text, Size limit, If too long | as for [Join List](#join-list-node): every collected text between two lines that mark it as data; a text over *Longest text* is cut and marked; over *Size limit* (at most 32 KiB, 16 KiB by default) the node fails with `limit_reached` or, with *Cut it*, the text is cut and marked `…[cut]` | yes, 8 KiB, 16 KiB, fail |
+
+**Errors.** A node of the branch that fails **ends the action**, as anywhere (the message is the node's, its step carries the item). To **skip** the item instead, set the node's *If the node fails* to *Error output* and connect its **On Fail to *Next item***. The item is then reported:
+`data.failed` (at most 20: `index`, `reason`, `error_kind`), the `reason` of the step ("7 of 8 items done, 1 skipped: item 3: HTTP 404 is not an accepted status"), and with *Skipped items: Fail* the node fails at the end with the error kind of the first skipped item.
+
+**Result.** The step of *Done* has `data` with `count`, `collected`, `skipped`, `failed`, `cut`, `size_bytes` (and `results` for a list); the output is the collected text (the context keeps it up to the size limit). Every visit of the node is a step: *Each item* has `data.index`, `data.count` and a preview of the item. Every step of the branch carries the **item number** (`item_index` in the
+step, `NodeResultRead`), and the replay counts how often an edge was gone along (`TraversedEdge.count`: the edge back has the number of items).
+
+**Limits and what to know.**
+
+- One after the other, in one walk with one context: **no parallel items**. There is **no isolation per item**: the variables and the latest result of every node are shared, so an item sees what an earlier one left. A node that writes for good (an HTTP write, the Artifact node, GitHub) writes for every item; a
+  [dry run](#dry-run-testlauf) goes through every item and skips what writes, for every item.
+- It cannot run for ever: at most `list_max_items` items (default 200, [configuration](configuration.md#run-limits)), *Longest time* (between two items; a node of the branch is limited by its own time limit), the step limit of the run (1000 by default, [How an action definition runs](#how-an-action-definition-runs)) and the time limit of the run.
+- **A question cannot be asked in the branch**: *Ask yes or no* of the Artifact node and the question of an agent end the run and the answer starts a new one, which has no loop. In a loop such a node fails ("A question cannot be asked inside a loop"), and the check before publishing says so for the Artifact node. A **restart** or a **stop** ends the run in the middle of a loop; there is no way to go on from the middle.
+- Where a **guard** is attached to a node of the branch, its `runs` counter counts every visit ([Guards](guards.md)).
+- A branch that is left by another path than *Next item* ("break") leaves `${loop.*}` readable until the definition ends.
+
+**Check before publishing.** Errors: nothing connected to *Each item*; `${loop.item}`, `${loop.index}` or `${loop.count}` outside a branch of a For Each (and `${loop.round}`, which is for the Repeat of card #239, anywhere); a For Each in the branch of another; an Artifact node with *Ask yes or no* in the branch; an empty *List*. Warnings: nothing leads back to *Next item* (the branch runs for the first item only); a node of the branch that reads a node that comes later in the branch (it has no result in the first round).
+
+**Example (scenario B of the card).** *Pick files* (an agent, answer format `paths`: a list of 8) -> *For Each* (List `${node:PICK.data.paths}`, Collect `### ${loop.item}` and, below it, `${node:GET.output}`) -> *Get* (HTTP, `http://host/repo/${loop.item}`, *If the node fails: Error output*, On Pass and On Fail both to *Next item*) ; *Done* -> *Summarise* (an agent, input `bundle = ${node:EACH.output}`). The agent reads eight sections, each marked as data. Not built yet: the editor draws the connection like any other (stage 238-B), the history groups the rounds only by the number in the step,
+and the content of a file as the item and the result as a file wait for card #236.
 
 ## Retry on fail
 

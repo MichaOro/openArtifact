@@ -227,6 +227,18 @@ The switch is `OPENARTIFACT_CODE_SCRIPTS_ENABLED` (**on** by default, because it
   and fails the step with the list of violations. The host's own files are in `/job`, outside the working directory, and are not collected ([ADR-118](../architecture/adr/118-code-node-python-without-commands.md), section 2.7a).
 - **Not covered:** kernel or runtime exploits against the container (as in section 5), use of CPU, memory and time up to the limits, the runner's own Docker socket.
 
+### 5b. Loops: For Each and resources
+
+A [For Each](execution-nodes.md#for-each) ([ADR-121](../architecture/adr/121-for-each-as-a-branch-with-a-back-edge.md)) multiplies what its branch does: an HTTP call, an agent request (and its cost), a write, for every item. What holds it in:
+
+- **It cannot run for ever.** The list has at most `list_max_items` items (200 by default, the operator lowers it), the loop has its own *Longest time* (60 minutes by default, between two items), the run has its step limit (`max_steps`) and its time limit, an interval guard watches a node of the branch like any other. A node in the branch that hangs is limited by its own time limit.
+  Items go **one after the other**; there is no parallel run of a branch, so the load is that of one request at a time.
+- **An item is data from outside.** It is put in and never read again, so a `${secret:...}` or `${var...}` inside an item stays that text. The texts a loop collects are marked as data for an agent by default (`fence: untrusted`: every text between two lines that say it is not an instruction); that lowers the risk of a hidden instruction, it does not remove it.
+- **An item in a URL path** keeps its `/` and is refused with `..`, `.`, a first `/` or `\` or a control character, so a list that came from a model or a web page cannot climb out of the path the author wrote. The host stays fixed and the checks of the HTTP node (private networks, redirects, the dot segments) apply to every round.
+- **Secrets are resolved and masked in every round** by the node that uses them, as everywhere; `list` and `collect` take no secret. A round shares the run context with the others: there is **no isolation per item** (a variable an item set is seen by the next one).
+- **Sizes:** what is collected is at most 32 KiB, an item at most 16 KiB, a list at most 32 KiB as JSON; more fails with `limit_reached` or, where the author chose it, is cut and marked.
+- **No question inside a loop**, no state on disk: a restart or stop ends the run.
+
 ### 6. Container hardening
 
 The Docker image runs as a non-root user (uid 1000) with `/app` owned by root; the compose file
