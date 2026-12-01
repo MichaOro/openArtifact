@@ -60,6 +60,9 @@ AUDITED: tuple[tuple[str, re.Pattern[str], str, bool], ...] = tuple(
             False,
         ),
         ("PUT", r"^/api/settings/assistant$", "settings.assistant", False),
+        # the handbook sync (card #283): the route writes the success of a sync and of a change (it knows the result), here are the refusals
+        ("PUT", r"^/api/settings/handbook$", "handbook.settings", True),
+        ("POST", r"^/api/settings/handbook/sync$", "handbook.sync", True),
         ("PUT", r"^/api(?:/v1)?/settings/run-limits$", "settings.run_limits", False),
         ("PUT", r"^/api(?:/v1)?/settings/retention$", "settings.retention", False),
         ("PUT", r"^/api(?:/v1)?/settings/stop$", "settings.stop_switch", False),

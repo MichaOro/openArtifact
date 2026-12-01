@@ -180,6 +180,14 @@ A start of a pipeline whose observation has ended answers `409` with the code `o
 
 The assistant's setting ([ADR-125](../architecture/adr/125-the-definition-of-the-assistant.md)) is for the browser only and is **not** on `/api/v1`: `GET`/`PUT /api/settings/assistant`, and `GET /api/settings/assistant/options`, the lists the settings page chooses from: `providers` (`id`, `name`, `kind`, `active`, `default`, `secret_name`, and the `models` with `name`, `label`, `enabled`, `available`, `default`), `tools` (`name`, `kind` `read` or `write`, a one-line `description`), `limits` (`default`, `minimum`, `maximum` of each limit) and `current` (what the saved setting resolves to, with `problems`). Never a key or a secret value.
 
+The handbook's sync ([ADR-124](../architecture/adr/124-the-handbook-in-the-image-and-its-read-tools.md), card #283) is for the browser only and is **not** on `/api/v1` and not in the MCP server; a request with an `Authorization: Bearer` header is refused with `403`. The sync runs only on the `POST`: no job, no timer, no tool of the assistant.
+
+| Method | Path | Meaning | Errors |
+|--------|------|---------|--------|
+| GET | `/api/settings/handbook` | The settings `repository` (`owner/name`, default `MichaOro/openArtifact`) and `ref` (branch, default `main`), the state of the loaded handbook (`loaded`, `pages`, `source_version`, `source_ref`, `fetched_at`) and `last_result` (`status` `updated`, `up_to_date` or `failed`, `pages`, `source_version`, `source_ref`, `fetched_at`, `error`; `null` before the first update) | 401, 403 |
+| PUT | `/api/settings/handbook` | Operator only. Saves `repository` and `ref`; the host is fixed to `codeload.github.com` and is not a setting. Both are checked (`422` with the reason) | 401, 403, 413, 415, 422 |
+| POST | `/api/settings/handbook/sync` | Operator only. Fetches the archive of the branch with the ETag of the last update (`If-None-Match`) and replaces the loaded pages in one transaction. `200` with the result, also when `status` is `failed` (then `error` says why and the pages stay as they were) | 401, 403, 409 (a sync is running) |
+
 The assistant's conversation ([ADR-127](../architecture/adr/127-assistant-session-store.md), section 5) is reachable **only from the application window**: a request with an `Authorization: Bearer` header (an API token, also a valid one, also a managed one) is refused with `403` "The assistant is only available from the application window." on every route below, and they are neither on `/api/v1` nor in the MCP server. The browser's session cookie is the way in; an instance with no token configured is open, as for every other route. One session runs at a time.
 
 | Method | Path | What it does | Errors |

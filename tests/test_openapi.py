@@ -133,6 +133,7 @@ GET /api/security-events -> SecurityEventRead[]
 GET /api/sessions -> SessionRead[]
 GET /api/settings/assistant -> AssistantRead
 GET /api/settings/assistant/options -> AssistantOptionsRead
+GET /api/settings/handbook -> HandbookRead
 GET /api/settings/personal -> PersonalSettingsRead
 GET /api/settings/retention -> RulesRead
 GET /api/settings/run-limits -> RunLimitsRead
@@ -275,6 +276,7 @@ POST /api/providers/test -> CheckResult
 POST /api/providers/{ref}/models -> ProviderRead
 POST /api/providers/{ref}/models/refresh -> ProviderRead
 POST /api/providers/{ref}/test -> CheckResult
+POST /api/settings/handbook/sync -> SyncResultRead
 POST /api/settings/retention/preview -> RulesPreview
 POST /api/settings/runtimes/{runtime}/install -> RuntimeOrderRead
 POST /api/settings/runtimes/{runtime}/rollback -> RuntimeOrderRead
@@ -345,6 +347,7 @@ PUT /api/lanes/{status}/rules -> RulesAnswer
 PUT /api/pipelines/{ref}/observe -> ObserveRead
 PUT /api/secrets/{name} -> SecretRead
 PUT /api/settings/assistant -> AssistantRead
+PUT /api/settings/handbook -> HandbookRead
 PUT /api/settings/personal -> PersonalSettingsRead
 PUT /api/settings/retention -> RulesSaved
 PUT /api/settings/run-limits -> RunLimitsRead

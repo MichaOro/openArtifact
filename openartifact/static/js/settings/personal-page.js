@@ -9,6 +9,7 @@ import { t } from "../i18n.js";
 import { connectEvents } from "../tasks/events.js";
 import { Tabs } from "../components/tabs.js";
 import { AssistantPanel } from "./assistant-panel.js";
+import { HandbookPanel } from "./handbook-panel.js";
 import { RunLimitsPanel } from "./run-limits-panel.js";
 import { RuntimesPanel } from "./runtimes-panel.js";
 import { StoragePanel } from "./storage-panel.js";
@@ -45,6 +46,9 @@ limits.load();
 /** The Assistant tab: the definition of the assistant, one request with an explicit Save (its own endpoint). */
 const assistant = new AssistantPanel(document.querySelector("[data-assistant-panel]"), { banner });
 assistant.load();
+/** The Handbook section of that tab: the state, the one button that fetches the handbook, the repository and branch. */
+const handbook = new HandbookPanel(document.querySelector("[data-handbook-panel]"), { banner });
+handbook.load();
 /** One form per tab of the page: the manifest names the tab of each section; the values are shared. */
 let forms = [];
 let context = {};
@@ -131,12 +135,13 @@ banner.onRetry(() => {
   load();
   limits.load();
   assistant.load();
+  handbook.load();
 });
 load();
 
 connectEvents({
   onClosed: () => {},
-  onOpen: () => forms.length && (load(), runtimes.load(), limits.load(), assistant.load()), // a reconnect: events may have been missed (the first load is already on its way)
+  onOpen: () => forms.length && (load(), runtimes.load(), limits.load(), assistant.load(), handbook.load()), // a reconnect: events may have been missed (the first load is already on its way)
   onEvent: (type, data) => {
     if (type === "settings.changed" && data.personal && !saving) show(data.personal);
     if (type === "settings.changed" && data.run_limits) limits.show(data.run_limits); // another tab saved them
