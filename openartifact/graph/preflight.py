@@ -310,7 +310,8 @@ class _Checker:
                     "error",
                     "loop_no_branch",
                     node,
-                    f"'{name}' has nothing connected to its output '{port}': there is no branch to run for each item",
+                    f"'{name}' has nothing connected to its output '{port}': there is no branch to run "
+                    + ("for each round" if kind == NodeKind.REPEAT else "for each item"),
                 )
             if not any(
                 e["target_id"] == node["id"] and e["target_port"] == Ports.NEXT for e in self.edges
@@ -319,7 +320,18 @@ class _Checker:
                     "warning",
                     "loop_no_next",
                     node,
-                    f"nothing leads back to the input 'next' of '{name}', so the branch runs only for the first item",
+                    f"nothing leads back to the input 'next' of '{name}', so the branch runs only for the first "
+                    + ("round" if kind == NodeKind.REPEAT else "item"),
+                )
+            if kind == NodeKind.REPEAT and not any(
+                e["source_id"] == node["id"] and e["source_port"] == Ports.LIMIT for e in self.edges
+            ):
+                self.add(
+                    "warning",
+                    "loop_no_limit",
+                    node,
+                    f"nothing is connected to the output '{Ports.LIMIT}' of '{name}': when its limit of rounds is reached (or a round brings "
+                    "no progress) the node fails, so connect it to say what happens then",
                 )
             for other_id, body in self.bodies.items():
                 inner = self.by_id.get(other_id)
@@ -327,13 +339,20 @@ class _Checker:
                     inner is not None
                     and other_id != str(node["id"])
                     and str(node["id"]) in body
-                    and str(inner["kind"]) == kind
+                    and (str(inner["kind"]) == kind or other_id in self.bodies[str(node["id"])])
                 ):
+                    # a loop inside another of its own kind, or two loops that have each other in their branch (a For Each in a Repeat and a
+                    # Repeat in a For Each is fine: only one of them is in the branch of the other)
                     self.add(
                         "error",
                         "loop_nested",
                         node,
-                        f"'{name}' is in the branch of '{_label(inner)}': a {NODE_TYPES[NodeKind(kind)].label} cannot be inside another one",
+                        f"'{name}' is in the branch of '{_label(inner)}': "
+                        + (
+                            f"a {NODE_TYPES[NodeKind(kind)].label} cannot be inside another one"
+                            if str(inner["kind"]) == kind
+                            else "the two loops cannot have each other in their branch"
+                        ),
                     )
         for loop_id, body in self.bodies.items():
             loop = self.by_id[loop_id]
@@ -363,12 +382,12 @@ class _Checker:
                 and (str(node["id"]) in body or str(node["id"]) == loop_id)
             ):
                 return
-        what = NODE_TYPES[NodeKind(kind)].label if kind in LOOP_KINDS else "Repeat"
+        what = NODE_TYPES[NodeKind(kind)].label
         self.add(
             "error",
             "loop_outside",
             node,
-            f"{shown} works only in the branch of a {what} node (what its output '{LOOP_KINDS[kind][0] if kind in LOOP_KINDS else 'round'}' leads to)",
+            f"{shown} works only in the branch of a {what} node (what its output '{LOOP_KINDS[kind][0]}' leads to)",
         )
 
     def check_branch_order(self, node: Mapping[str, Any], shown: str, ref: Reference) -> None:
