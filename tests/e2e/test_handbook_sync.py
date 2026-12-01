@@ -53,7 +53,9 @@ def test_the_handbook_is_not_loaded_then_updated_then_up_to_date_and_a_failure_k
     expect(facts).to_contain_text("Not loaded")
     expect(section.locator("[data-handbook-result]")).to_be_hidden()
     # the source is fixed: plain text, and nothing in the section to type or save
-    expect(section.locator("[data-handbook-source]")).to_have_text("Source: MichaOro/openArtifact, main")
+    expect(section.locator("[data-handbook-source]")).to_have_text(
+        "Source: MichaOro/openArtifact, main"
+    )
     expect(section.locator("input, select, textarea")).to_have_count(0)
     expect(section.get_by_role("button")).to_have_count(1)
     assert codeload.requests == []  # opening the page fetches nothing
