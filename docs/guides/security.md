@@ -227,7 +227,7 @@ The switch is `OPENARTIFACT_CODE_SCRIPTS_ENABLED` (**on** by default, because it
   and fails the step with the list of violations. The host's own files are in `/job`, outside the working directory, and are not collected ([ADR-118](../architecture/adr/118-code-node-python-without-commands.md), section 2.7a).
 - **Not covered:** kernel or runtime exploits against the container (as in section 5), use of CPU, memory and time up to the limits, the runner's own Docker socket.
 
-### 5b. Loops: For Each and resources
+### 5b. Loops: For Each, Repeat and resources
 
 A [For Each](execution-nodes.md#for-each) ([ADR-121](../architecture/adr/121-for-each-as-a-branch-with-a-back-edge.md)) multiplies what its branch does: an HTTP call, an agent request (and its cost), a write, for every item. What holds it in:
 
@@ -238,6 +238,8 @@ A [For Each](execution-nodes.md#for-each) ([ADR-121](../architecture/adr/121-for
 - **Secrets are resolved and masked in every round** by the node that uses them, as everywhere; `list` and `collect` take no secret. A round shares the run context with the others: there is **no isolation per item** (a variable an item set is seen by the next one).
 - **Sizes:** what is collected is at most 32 KiB, an item at most 16 KiB, a list at most 32 KiB as JSON; more fails with `limit_reached` or, where the author chose it, is cut and marked.
 - **No question inside a loop**, no state on disk: a restart or stop ends the run.
+
+A [Repeat](execution-nodes.md#repeat) ([ADR-122](../architecture/adr/122-repeat-rounds-the-progress-rule-and-the-limit.md)) repeats what its branch does (an agent request and its cost, a write) round after round, so it is bounded in a way that needs no care of the author: **it always has a limit of rounds** (*Most rounds*, 5 by default, at most 100; there is no "unlimited"), the operator lowers it for all Repeats with `loop_max_rounds` (*Settings > Personal > Execution*, API `PUT /api/settings/run-limits`, frozen in the snapshot of an execution), *Longest time* (60 minutes by default, between two rounds), the step limit and the time limit of the run and, where the author sets a *Progress measure*, the rule for the marginal gain, which ends a loop that no longer gets better. A loop that never reaches its condition ends at its limit with a clear message (the error kind `limit_reached`) and not in a silent dead end. The *Progress measure* is read as a number and nothing else (a text that is not a plain number fails the node), and it takes no secret. A branch that is wired back to *Start* instead of *Next round*, or a cycle through nodes without a Repeat, is not a loop with a counter: only the step limit ends it.
 
 ### 6. Container hardening
 

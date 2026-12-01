@@ -51,3 +51,5 @@ tells one failure from another without searching the free text of `reason`. A co
 (`tests/test_result_contract.py`) is joined by `tests/test_error_kinds.py`, which fails when a failure site names no keyword.
 
 **Addendum 2026-12-01 (ADR-121).** The contract of a result is unchanged. A **step** (not the result in the run context) also knows the item of a For Each it ran for: `run_node_results.item_index` (from 1, null outside a loop; migration 0090), `NodeResultRead.item_index`. A For Each chooses its port itself (`each`, `done`, `fail`) like If and Switch and has the same result fields as any node.
+
+**Addendum 2026-12-01 (ADR-122).** A step also knows the round of a Repeat it ran in: `run_node_results.round` (from 1, null outside a Repeat; migration 0091), `NodeResultRead.round`. A Repeat chooses its port itself (`round`, `limit`, `fail`); its `data` is `{round, max_rounds, metrics, stalled}` and, at `limit`, `stop_reason`.

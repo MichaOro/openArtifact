@@ -32,6 +32,8 @@ URL). Every start leaves an execution in the history.
 
 **Loop, For Each.** A **For Each** node runs a branch of an action definition once for every item of a list, one after the other; the end of the branch is connected back to its input *Next item*. In the branch `${loop.item}` is the item and `${loop.index}` its number (from 1). It collects a text from every round into its output. A failure in the branch ends the action unless its On Fail leads back to *Next item* (the item is then skipped and reported); a question cannot be asked in a loop. See [execution nodes](execution-nodes.md#for-each).
 
+**Loop, Repeat.** A **Repeat** node runs a branch of an action definition round after round; the end of the branch is connected back to its input *Next round*. The condition that ends the loop is an ordinary If or Switch in the branch (for example "no gaps found"); the node itself counts the rounds (`${loop.round}` from 1, `${loop.max_rounds}`), limits them (*Most rounds*, 5 by default, and the operator's `loop_max_rounds`) and has a **rule for the marginal gain**: it reads a number (the *Progress measure*) at the end of every round and leaves by *Limit reached* when the measure has not got better by *Least gain* for *Patience* rounds in a row (the measure after round 1 is only the baseline). Without a connection at *Limit reached* the node fails with a clear message instead of ending in a dead end. Every step of the branch carries its round. See [execution nodes](execution-nodes.md#repeat).
+
 **Mock data.** The result a node of the draft hands over in a dry run instead of running (outcome, output, data, reason). A real run and a published version never hold or use it (ADR-087). See [execution nodes](execution-nodes.md#mock-data).
 
 **Hidden card.** A dry run started without a card belongs to a technical card of its graph that is in no list, count or rule of the board; an action's dry run runs the action by itself, from its Trigger to its Output (ADR-089). See [execution nodes](execution-nodes.md#dry-run-testlauf).
@@ -196,6 +198,7 @@ stays, the draft is not touched). A pipeline follows the published versions of i
 | Split List | Turns a text into a list (one item per line, or a JSON array) | On Pass or On Fail |
 | Join List | Joins a list to one text, every item marked as data | On Pass or On Fail |
 | For Each | Runs a branch once for every item of a list, one after the other, and collects a text from every round | Each item, then Done (and On Fail) |
+| Repeat | Runs a branch round after round until an If in the branch leaves it or a limit (rounds, time, marginal gain) is reached | Run round, then Limit reached (and On Fail) |
 | Agent | Asks a language model for an [agent](agents.md); the tools attached below it can be called by the model | On Pass or On Fail |
 | GitHub | Reads GitHub (repository, issues, pull requests, files, comments) and, if allowed, comments, without a model | On Pass or On Fail |
 | Postgres | Runs one SQL statement on a Postgres database, read-only unless changes are allowed; returns the rows as a list | On Pass or On Fail |
