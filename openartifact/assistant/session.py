@@ -26,7 +26,11 @@ from fastapi import FastAPI
 
 from openartifact import database
 from openartifact.agents import client
-from openartifact.agents.board_tool_names import BOARD_TOOLS, RUN_ONLY_TOOLS
+from openartifact.agents.board_tool_names import (
+    ASSISTANT_EXCLUDED_TOOLS,
+    BOARD_TOOLS,
+    RUN_ONLY_TOOLS,
+)
 from openartifact.agents.board_toolbox import board_tools
 from openartifact.agents.client import UNENCRYPTED_REFUSED
 from openartifact.agents.loop import run_turns
@@ -37,6 +41,7 @@ from openartifact.assistant import registry, store
 from openartifact.assistant.config import AssistantError
 from openartifact.assistant.frame import frame_board_tools
 from openartifact.assistant.freeze import freeze_assistant
+from openartifact.assistant.limits import limit_board_tools
 from openartifact.assistant.prompt import SYSTEM_PROMPT
 from openartifact.assistant.tool import ACTOR, ToolContext, WriteBudget, as_tool
 from openartifact.comments.schemas import Author
@@ -92,7 +97,10 @@ def allowed_names(frozen: dict[str, Any]) -> list[str]:
     return [
         n
         for n in frozen.get("tools") or []
-        if n in listed and n not in RUN_ONLY_TOOLS and (writes or n not in setting.write_tools())
+        if n in listed
+        and n not in RUN_ONLY_TOOLS
+        and n not in ASSISTANT_EXCLUDED_TOOLS
+        and (writes or n not in setting.write_tools())
     ]
 
 
@@ -113,6 +121,7 @@ def build_toolbox(
     """The toolbox of a session: the tools of :func:`allowed_names`, nothing else. The board tools act as ``Author("assistant", ...)``;
     the tools of ``assistant/registry.py`` (card #259) read through a session of their own."""
     names = allowed_names(frozen)
+    budget = _budget(app, session_id)
     board_names = [n for n in names if n in BOARD_TOOLS]
     tools: list[Tool] = []
     notes: list[str] = []
@@ -131,12 +140,14 @@ def build_toolbox(
         tools, notes = board_tools(node, board, prefix="assistant", label=ACTOR)
         # text of users and runs reaches the model as data (card #269); the channels mcp and run never see the frame
         frame_board_tools(tools)
+        # every write call spends the budget of the session and a bulk call holds at most ten cards (card #261)
+        limit_board_tools(tools, budget)
     # the tools of the assistant itself (card #259): only those the definition names, each with a session of its own
     context = ToolContext(
         database.new_session,
         lambda: app.state.secret_store.plain_values(),
         app.state.event_bus,
-        _budget(app, session_id),
+        budget,
         agents=app.state.agents,
         guards=app.state.guards,
         actor=Author("assistant", ACTOR),

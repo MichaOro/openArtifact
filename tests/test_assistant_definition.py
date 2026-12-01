@@ -11,7 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from openartifact import database
-from openartifact.agents.board_tool_names import BOARD_TOOLS, READ_TOOLS, RUN_ONLY_TOOLS
+from openartifact.agents.board_tool_names import (
+    ASSISTANT_EXCLUDED_TOOLS,
+    BOARD_TOOLS,
+    READ_TOOLS,
+    RUN_ONLY_TOOLS,
+)
 from openartifact.app import _create_app
 from openartifact.assistant import config as setting
 from openartifact.assistant.config import AssistantConfig, AssistantError, AssistantWrite
@@ -90,7 +95,11 @@ def test_a_setting_that_was_never_set_has_its_defaults_and_nothing_is_stored(
     drafts = ["create_graph", "add_node", "update_node", "delete_node", "connect", "disconnect"]
     # and the draft tools of agents and guards (card #270)
     definitions = ["set_agent_draft", "set_guard_draft"]
-    available = [n for n in BOARD_TOOLS if n not in RUN_ONLY_TOOLS] + own + drafts + definitions
+    # card #261: the tools that start or stop work are not on the list of the assistant
+    board = [
+        n for n in BOARD_TOOLS if n not in RUN_ONLY_TOOLS and n not in ASSISTANT_EXCLUDED_TOOLS
+    ]
+    available = board + own + drafts + definitions
     assert body == {**DEFAULTS, "available_tools": available}
     assert "ask_yes_no" not in available  # a tool only an agent inside a run has
     assert _stored(api) is None
@@ -321,6 +330,7 @@ def test_the_prompt_is_defensive_and_says_what_the_card_requires() -> None:
         "ask before you change anything",
         "drafts",
         "say what you changed",
+        "before you change more than three cards, first run the tool with dry_run",
     ):
         assert phrase in text, phrase
     assert "{" not in SYSTEM_PROMPT.replace(
