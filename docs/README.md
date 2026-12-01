@@ -38,7 +38,7 @@ How to run, use, change and test the application.
 | [Extending the application](guides/extending.md) | A new node kind, a new navigation entry |
 | [Testing](guides/testing.md) | Unit and browser tests, coverage, quality checks |
 | [CI/CD and releases](guides/CI-CD.md) | Pipelines, image name and tags, release procedure |
-| [Handbook](handbook/) | Tested, step-by-step chapters for people who do not read the source, such as [the Code node](handbook/code-node.md) |
+| [Handbook](handbook/) | Tested, step-by-step chapters for people who do not read the source, such as [the Code node](handbook/code-node.md) and [lists and loops](handbook/lists-and-loops.md) |
 
 ## Architecture
 
