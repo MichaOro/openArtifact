@@ -18,6 +18,10 @@ Block                                                   Meaning
 ```text expected-file=NAME path=hello.txt```            A file the script returns, with its content. When one is given the
                                                         files returned must be exactly those given.
 ```text expected-error=NAME```                          The script must fail, and this is the reason the step shows.
+```text expected=NAME step=Node```                     Also ``expected-data`` and ``expected-error``, and ``comments``, ``files``,
+                                                        ``check`` or ``note`` (of the run) instead of ``step=``: the block is about a whole pipeline, not
+                                                        about the script. It is kept in :attr:`Example.observed` for a test that
+                                                        builds the pipeline, and :func:`check_example` ignores it.
 ```text setting=NAME.key```                             A setting of the node in a pipeline example (a test that builds the node
                                                         reads it with :meth:`Example.settings`). ``key`` may hold dots: the page
                                                         of a pipeline with several nodes writes ``setting=NAME.Node.key``.
@@ -58,6 +62,10 @@ from tests.script_support import HostRuntime
 OUTPUT_LIMIT = 64 * 1024
 REQUIRED_KEYS = ("id", "title", "summary", "order", "since")
 OPTIONAL_KEYS = ("until", "tags", "handbook_version")
+#: A block of ``expected``, ``expected-data`` or ``expected-error`` with one of these words in its info string is about a whole pipeline (the step of
+#: a node, the comments of the card, the files of the Workbench, the findings of the check before publishing, the note of the run), not about the script: it is kept in
+#: :attr:`Example.observed` for a test that builds the pipeline, and :func:`check_example` leaves it alone.
+PIPELINE_ATTRS = ("step", "comments", "files", "check", "note")
 _FENCE = re.compile(r"^(?P<indent> {0,3})(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
 _ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 _VERSION = re.compile(r"^\d+(\.\d+){1,3}([-+.][0-9A-Za-z.]+)?$")
@@ -93,6 +101,8 @@ class Example:
     files: list[tuple[str, str]] = field(default_factory=list)
     error: Block | None = None
     _settings: dict[str, str] = field(default_factory=dict)
+    #: The blocks that look at a whole pipeline (see :data:`PIPELINE_ATTRS`): ``(kind, block)``, in the order of the page. A test of the pipeline reads them.
+    observed: list[tuple[str, Block]] = field(default_factory=list)
 
     def settings(self) -> dict[str, str]:
         """The ``setting=NAME.key`` blocks of the example, by key."""
@@ -228,7 +238,10 @@ def examples(path: Path) -> dict[str, Example]:
                 raise HandbookError(
                     f"{path.name} line {block.line}: '{kind}={name}' has no example={name} block"
                 )
-            _attach(found[name], kind, block)
+            if kind.startswith("expected") and any(word in block.attrs for word in PIPELINE_ATTRS):
+                found[name].observed.append((kind, block))
+            else:
+                _attach(found[name], kind, block)
         if "setting" in block.attrs:
             name, _, key = block.attrs["setting"].partition(".")
             if name not in found or not key:
