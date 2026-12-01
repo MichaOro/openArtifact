@@ -14,6 +14,7 @@ import { createGraph, deleteGraph, listGraphs, loadGraph, updateGraph, usesOf, v
 import { loadNodeTypes, typeOf } from "./node-types.js";
 import { formatDateTime as when, formatDay as day } from "../tasks/history-format.js";
 import { publicationChip, publicationOf, publicationText, renderVersions } from "./versions-tab.js";
+import { renderChanges } from "../changes/changes-view.js";
 import { t } from "../i18n.js";
 
 const root = document.querySelector("[data-management]");
@@ -201,6 +202,7 @@ const page = new ManagementPage(root, {
       { key: "overview", label: t("graph_list.tab_overview"), render: overview },
       { key: "graph", label: t("graph_list.tab_graph"), render: graphTab },
       { key: "versions", label: t("graph_list.tab_versions"), render: versionsTab },
+      { key: "changes", label: t("changes.tab"), render: (body, graph) => renderChanges(body, { objectType: kind, id: graph.id }) },
       { key: "usage", label: t("graph_list.tab_usage"), render: usageTab },
     ],
   },

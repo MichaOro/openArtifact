@@ -12,6 +12,7 @@ import { formatDateTime as when, formatDay as day } from "../tasks/history-forma
 import { agentUses, createAgent, deleteAgent, getAgent, listAgents, listProviders, updateAgent } from "./api.js";
 import { agentChips, fieldLabel, limitRows, optionsOf, showValue, useText } from "./model.js";
 import { t, tn } from "../i18n.js";
+import { renderChanges } from "../changes/changes-view.js";
 
 const root = document.querySelector("[data-management]");
 const banner = new AlertBar();
@@ -197,6 +198,7 @@ const page = new ManagementPage(root, {
       { key: "overview", label: t("graph_list.tab_overview"), render: overview },
       { key: "usage", label: t("graph_list.tab_usage"), render: usage },
       { key: "versions", label: t("graph_list.tab_versions"), render: versions },
+      { key: "changes", label: t("changes.tab"), render: (body, agent) => renderChanges(body, { objectType: "agent", id: agent.id }) },
     ],
   },
   onOpen: (agent) => window.location.assign(editorUrl(agent)),

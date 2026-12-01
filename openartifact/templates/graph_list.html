@@ -5,6 +5,7 @@
 {% from "components/icons.html" import icon %}
 {% block title %}{{ t('page.' ~ section.key ~ 's') }} · OpenArtifact{% endblock %}
 {% block page_styles %}<link rel="stylesheet" href="/static/css/editor.css">
+<link rel="stylesheet" href="/static/css/history.css">{# the timeline rows of the Changes tab (ADR-126) #}
 <link rel="stylesheet" href="/static/css/management.css">{% endblock %}
 {% block content %}
 {{ alert(t('graph.' ~ section.key ~ '.load_error')) }}
