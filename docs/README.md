@@ -39,6 +39,7 @@ How to run, use, change and test the application.
 | [Testing](guides/testing.md) | Unit and browser tests, coverage, quality checks |
 | [CI/CD and releases](guides/CI-CD.md) | Pipelines, image name and tags, release procedure |
 | [Handbook](handbook/) | Tested, step-by-step chapters for people who do not read the source, such as [the Code node](handbook/code-node.md) |
+| [Catching a lazy agent](handbook/lazy-agent.md) | Handbook chapter: check that an agent got its input and did real work, repeat it, stop with a clear message |
 
 ## Architecture
 
