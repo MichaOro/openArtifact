@@ -44,7 +44,7 @@ runtimes.load();
 const limits = new RunLimitsPanel(document.querySelector("#st-panel-execution"), { banner });
 limits.load();
 /** The Assistant tab: the definition of the assistant, one request with an explicit Save (its own endpoint). */
-const assistant = new AssistantPanel(document.querySelector("[data-assistant-panel]"), { banner });
+const assistant = new AssistantPanel(document.querySelector("[data-assistant-settings]"), { banner });
 assistant.load();
 /** The Handbook section of that tab: the state, the one button that fetches the handbook and the fixed source. */
 const handbook = new HandbookPanel(document.querySelector("[data-handbook-panel]"), { banner });
