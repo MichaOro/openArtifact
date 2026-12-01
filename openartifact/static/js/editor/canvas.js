@@ -9,7 +9,7 @@
  *    takes every node it touches; Shift adds) and moves the selected nodes together; wheel or the zoom buttons zoom;
  *  - read-only: dragging the background with the left button pans;
  *  - click a node or an edge to select it. */
-import { EDGE_STYLES, actionsOf, clampInStage, boxOf, displayName, nameParts, canConnectFrom, edgePath, fitStage, minStageSize, originOf, portPoint, sizeOf, slotPairs, snapToNodes, snapY } from "./geometry.js";
+import { EDGE_STYLES, actionsOf, clampInStage, boxOf, displayName, nameParts, canConnectFrom, edgePath, fitStage, minStageSize, originOf, portPoint, sizeOf, slotPairs, snapSpacing, snapToNodes, snapY } from "./geometry.js";
 import { icon } from "../components/icons.js";
 import { FAILING_PORTS, HEADER, typeOf } from "./node-types.js";
 import { kindOfEdge, kindOfPort } from "./edge-kinds.js";
@@ -653,13 +653,32 @@ export class Canvas {
     const hit = snapY(pairs, threshold);
     const hanging = this.#hanging();
     // a tool hanging below its agent is placed freely: it settles on nothing and nothing settles on it
-    const aligned = hanging.has(g.node.id) ? { x: null, y: null } : snapToNodes(boxOf(g.node, this.nodes), this.#alignCandidates(g.node, moving, hanging), threshold, hit ? hit.delta : null);
-    const dx = aligned.x ? aligned.x.delta : 0;
-    const dy = aligned.y ? aligned.y.delta : hit ? hit.delta : 0;
+    const free = hanging.has(g.node.id);
+    const box = boxOf(g.node, this.nodes);
+    const candidates = free ? [] : this.#alignCandidates(g.node, moving, hanging);
+    const aligned = free ? { x: null, y: null } : snapToNodes(box, candidates, threshold, hit ? hit.delta : null);
+    // equal gaps (stage 2) only where they are strictly nearer than an edge alignment or a connected port: one snap per direction
+    const beaten = { x: aligned.x ? Math.abs(aligned.x.delta) : null, y: aligned.y ? Math.abs(aligned.y.delta) : hit ? Math.abs(hit.delta) : null };
+    const spaced = free ? { x: null, y: null } : snapSpacing(box, candidates, threshold, beaten);
+    const dx = spaced.x ? spaced.x.delta : aligned.x ? aligned.x.delta : 0;
+    const dy = spaced.y ? spaced.y.delta : aligned.y ? aligned.y.delta : hit ? hit.delta : 0;
     if (dx !== 0 || dy !== 0) for (const { node } of g.items) this.#moveNode(node, node.x + dx, node.y + dy);
-    if (!aligned.y && hit) this.#guide(pairs.find((pair) => pair.other === hit.y));
-    if (aligned.x) this.#alignGuide("x", aligned.x);
-    if (aligned.y) this.#alignGuide("y", aligned.y);
+    if (!aligned.y && !spaced.y && hit) this.#guide(pairs.find((pair) => pair.other === hit.y));
+    if (aligned.x && !spaced.x) this.#alignGuide("x", aligned.x);
+    if (aligned.y && !spaced.y) this.#alignGuide("y", aligned.y);
+    for (const axis of ["x", "y"]) if (spaced[axis]) this.#gapMarkers(axis, spaced[axis]);
+  }
+
+  /** The markers of equal gaps: in each gap a short segment along the axis with a tick across at both ends. */
+  #gapMarkers(axis, hit) {
+    const tick = 5 / this.view.zoom;
+    for (const { from, to, at } of hit.gaps) {
+      const [a, b] = from < to ? [from, to] : [to, from];
+      const d = axis === "x"
+        ? `M ${a} ${at} L ${b} ${at} M ${a} ${at - tick} L ${a} ${at + tick} M ${b} ${at - tick} L ${b} ${at + tick}`
+        : `M ${at} ${a} L ${at} ${b} M ${at - tick} ${a} L ${at + tick} ${a} M ${at - tick} ${b} L ${at + tick} ${b}`;
+      this.edgeLayer.append(svg("path", { class: "ge-gap", d }));
+    }
   }
 
   /** The ids of the tools that hang below an agent. */
@@ -699,7 +718,7 @@ export class Canvas {
 
   /** Show (or, given null, remove) the guide line of an alignment. */
   #guide(pair) {
-    this.edgeLayer.querySelectorAll(".ge-guide, .ge-align").forEach((line) => line.remove());
+    this.edgeLayer.querySelectorAll(".ge-guide, .ge-align, .ge-gap").forEach((line) => line.remove());
     if (!pair) return;
     const [left, right] = [Math.min(pair.from, pair.to) - 24, Math.max(pair.from, pair.to) + 24];
     this.edgeLayer.append(svg("line", { class: "ge-guide", x1: left, x2: right, y1: pair.other, y2: pair.other }));

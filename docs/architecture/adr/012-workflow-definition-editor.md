@@ -168,4 +168,17 @@ vertical position when it is as near as the edge; a strictly nearer edge wins. C
 node free in the graph (a stage among them), the other free nodes; excluded are the nodes moved with it (the primary node decides, the
 others keep their distances), a stage's own header and the nodes of other stages (the recommended same-level rule), and the tools that
 hang below an agent (they are placed freely and also settle on nothing). Alt switches it off with the rest; the guides vanish on
-release and only the new position is stored. Stage 2 (equal spacing) is not built.
+release and only the new position is stored.
+
+### Addendum (2026-12-01, card #248, stage 2): equal gaps
+
+While dragged, a node also settles so that gaps are equal, horizontally (gaps between boxes of a row) and vertically (boxes of a column), within
+the same 8 screen pixels divided by the zoom. The pure function `snapSpacing` (`geometry.js`, next to `snapToNodes`) takes the node's box and the
+same candidates in the canvas frame (`boxOf`) and knows two cases, both only with neighbours that overlap the node in the other direction: (1) "between":
+the node lies between a neighbour before it and one after it and settles where both gaps are equal; (2) "pair": the gap to one neighbour becomes the
+gap of an existing pair of neighbouring candidates (nothing in between) in that row or column (the draw.io "same distance"). A position that would lie on a
+node is not offered. Priority: one snap per direction, the nearest wins; spacing only wins when STRICTLY nearer than an edge alignment or a connected
+port of that direction (`beaten`), so the older snaps keep ties and their exact behaviour; between two spacing options "between" comes first.
+The gaps that are equal are marked (`.ge-gap`: a segment with a tick at each end, three quarters down the shared span so it stays clear of the ports'
+lines; the colour and thinness of `.ge-guide`, solid so the ticks stay crisp); markers vanish on release and nothing but the position is stored. Candidates, exclusions, Alt and
+the primary node are as in stage 1. Not built: selections of several nodes distributed evenly, and gaps measured to the stage's border.

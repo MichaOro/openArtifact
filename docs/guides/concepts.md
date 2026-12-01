@@ -115,7 +115,9 @@ So a line from the top or the bottom point to an action there runs horizontally,
 the lower points move with the bottom edge when you resize the stage. A node you drag settles level with a port it is
 connected to or with a point of its stage, and on the left, centre or right edge and the top, middle or bottom edge of another node
 of the same stage (of the free nodes, for one that is not in a stage), as soon as it comes within 8 pixels (a thin dashed line shows it;
-with a connected port as near as an edge, the port wins); hold **Alt** to move it freely. A
+with a connected port as near as an edge, the port wins). It also settles so that **gaps are equal**: between two nodes of a row
+(or a column) so that both gaps match, or at the same distance from a neighbour as two other neighbours have from each other; short
+markers with a tick at each end show the equal gaps (only when that is strictly nearer than an edge or a port). Hold **Alt** to move it freely. A
 stage has grips on its right edge, its bottom edge and its bottom-right corner (shown when it is hovered or selected,
 also reachable with Tab): drag one to make the stage larger or smaller, never smaller than its actions plus the band (below); arrow keys
 on a grip change the size by 10 (Shift: 40), a double click or Enter fits the stage to its actions. There are no grips
