@@ -38,6 +38,7 @@ from openartifact.assistant.config import AssistantError
 from openartifact.assistant.freeze import freeze_assistant
 from openartifact.assistant.prompt import SYSTEM_PROMPT
 from openartifact.assistant.tool import ToolContext, as_tool
+from openartifact.comments.schemas import Author
 from openartifact.credentials.refs import mask_text
 from openartifact.credentials.store import SecretResolveError
 from openartifact.engine import stop_switch
@@ -117,7 +118,13 @@ def build_toolbox(app: FastAPI, frozen: dict[str, Any], mask: Any = None) -> Too
         }
         tools, notes = board_tools(node, board, prefix="assistant", label=ACTOR)
     # the tools of the assistant itself (card #259): only those the definition names, each with a session of its own
-    context = ToolContext(database.new_session, lambda: app.state.secret_store.plain_values())
+    context = ToolContext(
+        database.new_session,
+        lambda: app.state.secret_store.plain_values(),
+        agents=app.state.agents,
+        guards=app.state.guards,
+        actor=Author("assistant", ACTOR),
+    )
     for name in names:
         own = registry.registered(name)
         if own is not None:

@@ -12,11 +12,16 @@ import json
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.agents.tools import Tool
+from openartifact.comments.schemas import Author
+
+if TYPE_CHECKING:
+    from openartifact.agents.service import AgentService
+    from openartifact.guards.service import GuardService
 
 
 class AssistantToolError(ValueError):
@@ -31,6 +36,11 @@ class ToolContext:
 
     session: Callable[[], AbstractAsyncContextManager[AsyncSession]]
     secret_values: Callable[[], Awaitable[Mapping[str, str]]]
+    #: The services a write tool changes things through and the author they record (`Author("assistant", name)`, card #270); without
+    #: them (a context of a read-only caller) a write tool refuses.
+    agents: AgentService | None = None
+    guards: GuardService | None = None
+    actor: Author | None = None
 
 
 Handler = Callable[[ToolContext, dict[str, Any]], Awaitable[dict[str, Any]]]
@@ -46,6 +56,9 @@ class AssistantTool:
     handler: Handler
     #: The tool changes something: it is offered only while *Allow writes* is on.
     writes: bool = False
+    #: The arguments are text of a definition that is only stored (a prompt with `${input.NAME}`), so the toolbox does not refuse a
+    #: reference in them as an unresolved one (card #270).
+    data_only: bool = False
 
 
 def as_tool(
@@ -66,6 +79,7 @@ def as_tool(
         tool.parameters,
         run,
         writes=tool.writes,
+        data_only=tool.data_only,
         prefix=prefix,
         node_id=node_id,
         node_name=label,

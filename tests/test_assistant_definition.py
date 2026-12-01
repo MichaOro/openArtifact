@@ -70,7 +70,7 @@ def test_a_setting_that_was_never_set_has_its_defaults_and_nothing_is_stored(
     api: TestClient,
 ) -> None:
     body = api.get(URL).json()
-    # the board tools without those of a run only, then the tools of the assistant itself (card #259: graphs, node types, check, versions)
+    # the board tools without those of a run only, then the tools of the assistant itself (card #259: graphs, node types, check, versions; card #270: the two draft tools)
     own = [
         "list_graphs",
         "get_graph",
@@ -79,6 +79,8 @@ def test_a_setting_that_was_never_set_has_its_defaults_and_nothing_is_stored(
         "check_graph",
         "list_graph_versions",
         "get_graph_version",
+        "set_agent_draft",
+        "set_guard_draft",
     ]
     available = [n for n in BOARD_TOOLS if n not in RUN_ONLY_TOOLS] + own
     assert body == {**DEFAULTS, "available_tools": available}
