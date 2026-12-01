@@ -41,6 +41,7 @@ from openartifact.engine.fields import run_set
 from openartifact.engine.github_runner import run_github
 from openartifact.engine.http_runner import run_http
 from openartifact.engine.lists import ListError, join_items, parse_list, unescape
+from openartifact.engine.loops import run_for_each
 from openartifact.engine.postgres_runner import run_postgres
 from openartifact.engine.results import FileLimits, NodeResult, failed
 from openartifact.engine.script_runner import (
@@ -542,6 +543,14 @@ async def _join_list(
     )
 
 
+async def _for_each(
+    node: dict[str, Any], limits: Limits, view: RunView | None = None
+) -> NodeResult:
+    """For Each: one visit of the loop, by where the walk came from (``engine/loops.py``, card #238); no secret is involved. It chooses its
+    port itself (``each``, ``done``, ``fail``), so the engine neither retries it nor leaves it by On Pass."""
+    return run_for_each(node, view or RunView())
+
+
 def _agent_events(limits: Limits, view: RunView) -> Callable[[str, dict[str, Any]], None] | None:
     """What an agent node tells the application while it runs, with the artifact and the execution: ``agent.tool_call`` (a call of a
     tool node started or ended: the flow page shows the node working) and ``agent.turn`` (a request started or ended, with the start
@@ -656,3 +665,4 @@ register_executor(NodeKind.ARTIFACT, _artifact)
 register_executor(NodeKind.CONTEXT, _context)
 register_executor(NodeKind.SPLIT_LIST, _split_list)
 register_executor(NodeKind.JOIN_LIST, _join_list)
+register_executor(NodeKind.FOR_EACH, _for_each, by_outcome=False)

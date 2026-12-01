@@ -222,6 +222,8 @@ arguments and results (cut to 16 KiB). A step of a node that was tried again (*R
 
 Every step and every node in the run `context` has the result contract ([ADR-072](../architecture/adr/072-result-contract.md)): `success`, `outcome`, `reason`, `output`, `data`, `attempts`, `error_kind` (the keyword of a failure, empty on a success: [ADR-112](../architecture/adr/112-error-kind-of-a-node-result.md)) and, in the context, `duration_ms`. `GET /api/error-kinds` lists the keywords with their meaning.
 
+A step has `item_index` (a whole number from 1, `null` outside a loop): the item of a [For Each](execution-nodes.md#for-each) it ran for ([ADR-121](../architecture/adr/121-for-each-as-a-branch-with-a-back-edge.md)). In the flow of an execution (`GET .../executions/{id}/flow`) an edge in `visits[].edges` has `count`, how often the execution went along it (1 for an older answer).
+
 An agent node's settings are keys of its `config` (`PATCH /api/actions/{id}/nodes/{node_id}`): `agent_id`, `inputs`
 (`name = value` per line) and the overrides `system_prompt_enabled`, `system_prompt`, `user_prompt`, `provider_id`,
 `model`, `temperature`, `max_tokens`, `request_timeout_seconds`, `total_timeout_seconds`, `retries`, `max_iterations`,

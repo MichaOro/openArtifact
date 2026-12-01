@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-29
 - **Amends:** [ADR-108](108-pinned-cards.md) (the pin shows in the dialog)
+- **Amended by:** [ADR-120](120-lists-are-arrays-in-data.md) (`.length`), [ADR-121](121-for-each-as-a-branch-with-a-back-edge.md) (the reference kind `loop`)
 - **Relates to:** [ADR-064](064-the-card-is-a-source-of-the-run.md) (the card as a source), [ADR-102](102-secrets-only-through-credentials.md) (no secret in a text),
   [ADR-089](089-card-less-dry-run-and-action-by-itself.md), [ADR-040](040-agent-tools.md) (the tool loop)
 - **Implemented in:** `engine/context.py` (`RunView._through`, `unresolved_references`), `agents/tools.py`, `agents/runtime.py`, `agents/loop.py` (section 1); `graph/nodes/agent.yaml`, `editor/reference-completion.js`, `agents/editor-page.js` (2); `web/navigation.py`, `templates/components/nav.html`, `task-dialog.css` (3, 5); `components.css`, `header-tools.js`, `tasks/pin-model.js`, `tasks/artifact-dialog.js` (4); tests `tests/test_nested_references.py`, `tests/js/reference-completion.test.mjs`, `tests/e2e/test_dialog.py`
@@ -135,3 +136,5 @@ no prompt uses stay English in the API; the page maps them to its language (`pro
 whose text resolves to nothing counts as empty (`engine/needed_fields.py`), a circle or too deep a chain as a field that does not resolve. The rail gets one more entry between
 *Pipeline* and *Stage*, **Needed fields** (`NavGroupEntry("needed")`, `only="edit"`), which reuses the component and the save path of *Fields*.
 
+**Addendum 2026-12-01 (ADR-121).** A fifth kind of reference, `${loop.NAME}` (`item`, `index`, `count`, and `round`, `max_rounds` for the Repeat of card #239), reads the frame of the innermost loop (`RunContext.loop`) and fails outside a loop with a text that says where it works. It is in the one pass of `RunView.render` like the others: its value is put in and never read again.
+In the path of a URL its `/` is kept and an unsafe path is refused. The grammar (`CANDIDATE`, `_ANY`, `_LEFTOVER`, `parse`), the check before publishing and the prompts of an agent (a prompt takes no `${loop...}`) know the kind.

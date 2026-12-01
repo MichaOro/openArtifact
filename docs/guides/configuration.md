@@ -66,6 +66,9 @@ The limits of a single execution (how many steps, how much time, and how many it
 *Settings > Personal > Execution* in the web interface (the old address `/settings/run-limits` redirects there) or with `PUT /api/v1/settings/run-limits`, take effect for the executions
 that start afterwards and are kept in the database ([ADR-039](../architecture/adr/039-edit-fields-switch-rules-and-run-limits.md)).
 
+A loop ([For Each](execution-nodes.md#for-each), [ADR-121](../architecture/adr/121-for-each-as-a-branch-with-a-back-edge.md)) is held in by three of these limits and one of its own: `list_max_items` (the items), `max_steps` (every visit of a node in the branch is a step: a loop of 100 items with 5 nodes takes about 600 of the 1000 steps, so raise
+`max_steps` for long loops or lower the list), `time_limit_minutes`, and the setting *Longest time* of the node itself (`max_minutes`, 60 by default, 1 to 1440, checked between two items). The sizes of what a loop collects are settings of the node (`size_limit` at most 32 KiB, `item_limit`), not of the application.
+
 | Setting (`PUT /api/settings/run-limits`) | Default | Bounds | Meaning |
 |---|---|---|---|
 | `max_steps` | 1000 | 10 to 100000 | Steps one execution may take |

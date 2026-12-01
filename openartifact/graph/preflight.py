@@ -36,7 +36,8 @@ from openartifact.engine.fields import FieldsError, parse_fields
 from openartifact.engine.run_files import file_users
 from openartifact.graph.content import graph_of
 from openartifact.graph.contract import consumer_findings
-from openartifact.graph.node_types import NODE_TYPES
+from openartifact.graph.loops import LOOP_KINDS, NAME_OF_KIND, bodies
+from openartifact.graph.node_types import NODE_TYPES, Ports
 from openartifact.graph.observe import describe, of_content
 from openartifact.graph.observe_state import published_setting
 from openartifact.graph.publishing import graph_for_run
@@ -154,8 +155,8 @@ def _declared(graph: Mapping[str, Any] | None, kind: str, key: str) -> list[dict
     return []
 
 
-#: The settings of the list nodes that name the text they read, by kind (card #237): empty is an error, it cannot work.
-_LIST_SOURCES = {"split_list": "source", "join_list": "list"}
+#: The settings of the list nodes (and the For Each of card #238) that name the text they read, by kind (card #237): empty is an error, it cannot work.
+_LIST_SOURCES = {"split_list": "source", "join_list": "list", "for_each": "list"}
 
 
 def _list_fields(target: Mapping[str, Any]) -> set[str] | None:
@@ -220,6 +221,11 @@ class _Checker:
         self.findings: list[Finding] = []
         #: ``{node id: ids of the nodes whose settings refer to one of its files}`` (ADR-119)
         self.file_users = file_users([graph])
+        #: The branch of every loop node (card #238), by the id of the loop node.
+        self.bodies = bodies(self.nodes, self.edges)
+        self._forward: list[Mapping[str, Any]] = [
+            e for e in self.edges if e["target_port"] != Ports.NEXT
+        ]
 
     def readable(self, message: str) -> str:
         """The message without an id: a reference written ``${node:<uuid>.field}`` reads ``${node:<name>.field}`` (the node's name; an id no
@@ -305,6 +311,7 @@ class _Checker:
                 else:
                     self.check_reference(node, shown, ref, before)
                     self.check_list_reference(node, shown, ref, whole=False)
+                    self.check_branch_order(node, shown, ref)
         if (
             node["kind"] == NodeKind.JOIN_LIST
         ):  # the list of a Join List is read as a list (card #237)
@@ -313,6 +320,110 @@ class _Checker:
                 if ref is not None and shown == joined:
                     self.check_list_reference(node, shown, ref, whole=True)
 
+    # ── loops (card #238) ────────────────────────────────────────────
+
+    def check_loops(self) -> None:
+        """The wiring of the loops of the graph: each has a branch, the branch comes back, no loop of a kind inside another of its kind, and
+        no question in a branch (the answer would start a new run, which has no loop)."""
+        for node in self.nodes:
+            kind = str(node["kind"])
+            if kind not in LOOP_KINDS:
+                continue
+            port = LOOP_KINDS[kind][0]
+            name = _label(node)
+            if not any(
+                e["source_id"] == node["id"] and e["source_port"] == port for e in self.edges
+            ):
+                self.add(
+                    "error",
+                    "loop_no_branch",
+                    node,
+                    f"'{name}' has nothing connected to its output '{port}': there is no branch to run for each item",
+                )
+            if not any(
+                e["target_id"] == node["id"] and e["target_port"] == Ports.NEXT for e in self.edges
+            ):
+                self.add(
+                    "warning",
+                    "loop_no_next",
+                    node,
+                    f"nothing leads back to the input 'next' of '{name}', so the branch runs only for the first item",
+                )
+            for other_id, body in self.bodies.items():
+                inner = self.by_id.get(other_id)
+                if (
+                    inner is not None
+                    and other_id != str(node["id"])
+                    and str(node["id"]) in body
+                    and str(inner["kind"]) == kind
+                ):
+                    self.add(
+                        "error",
+                        "loop_nested",
+                        node,
+                        f"'{name}' is in the branch of '{_label(inner)}': a {NODE_TYPES[NodeKind(kind)].label} cannot be inside another one",
+                    )
+        for loop_id, body in self.bodies.items():
+            loop = self.by_id[loop_id]
+            for member in body:
+                asking = self.by_id.get(member)
+                if (
+                    asking is not None
+                    and asking["kind"] == NodeKind.ARTIFACT
+                    and (asking.get("config") or {}).get("operation") == "Ask yes or no"
+                ):
+                    self.add(
+                        "error",
+                        "loop_question",
+                        asking,
+                        f"'{_label(asking)}' asks a question in the branch of '{_label(loop)}': a question cannot be asked inside a loop "
+                        "(the answer starts a new run, which does not have the loop)",
+                    )
+
+    def check_loop_reference(self, node: Mapping[str, Any], shown: str, ref: Reference) -> None:
+        """``${loop.NAME}`` works in the branch of the loop node that makes NAME, and in that loop node itself (its ``collect`` reads it)."""
+        kind = NAME_OF_KIND[ref.name]
+        for loop_id, body in self.bodies.items():
+            loop = self.by_id.get(loop_id)
+            if (
+                loop is not None
+                and str(loop["kind"]) == kind
+                and (str(node["id"]) in body or str(node["id"]) == loop_id)
+            ):
+                return
+        what = NODE_TYPES[NodeKind(kind)].label if kind in LOOP_KINDS else "Repeat"
+        self.add(
+            "error",
+            "loop_outside",
+            node,
+            f"{shown} works only in the branch of a {what} node (what its output '{LOOP_KINDS[kind][0] if kind in LOOP_KINDS else 'round'}' leads to)",
+        )
+
+    def check_branch_order(self, node: Mapping[str, Any], shown: str, ref: Reference) -> None:
+        """A node of a branch that reads the result of a node that comes later in the same branch gets it from the second item on only: the
+        check says so (a warning). Without the connections that lead back, the later node is not in front of this one."""
+        if ref.kind != "node":
+            return
+        target = self.by_id.get(ref.node_id) if ref.node_id else None
+        if target is None and not ref.node_id:
+            found = self.by_key.get(ref.name, [])
+            target = found[0] if len(found) == 1 else None
+        if target is None or str(target["id"]) == str(node["id"]):
+            return
+        for body in self.bodies.values():
+            if (
+                str(node["id"]) in body
+                and str(target["id"]) in body
+                and str(target["id"]) not in _ancestors(str(node["id"]), self._forward)
+            ):
+                self.add(
+                    "warning",
+                    "loop_later_in_branch",
+                    node,
+                    f"{shown}: '{_label(target)}' comes later in the branch, so it has not run yet for the first item and works from the second item on",
+                )
+                return
+
     def check_list_source(self, node: Mapping[str, Any]) -> None:
         """Split List and Join List: the text to split and the list to join must be set (card #237). The error is the check's own so that the
         user reads it before the run says it."""
@@ -320,7 +431,13 @@ class _Checker:
         if key is None:
             return
         if not str((node.get("config") or {}).get(key) or "").strip():
-            what = "the text to split" if key == "source" else "the list to join"
+            what = (
+                "the text to split"
+                if key == "source"
+                else "the list to go through"
+                if node["kind"] == NodeKind.FOR_EACH
+                else "the list to join"
+            )
             self.add(
                 "error", "list_source_empty", node, f"{what} is not set: fill the field '{key}'"
             )
@@ -372,6 +489,8 @@ class _Checker:
                     node,
                     f"{shown}: this {self.graph['kind']} declares no input '{ref.name}' (its inputs: {listed}); declare it on the Trigger",
                 )
+        elif ref.kind == "loop":
+            self.check_loop_reference(node, shown, ref)
         elif ref.kind == "var":
             if self.variables is not None and ref.name not in self.variables:
                 self.add(
@@ -562,6 +681,7 @@ async def check(
         checker.check_agent_tool(node)
         checker.check_mapping(node)
         checker.check_unused_files(node)
+    checker.check_loops()
     found = sorted(checker.findings, key=lambda f: (f.level != "error", f.node_name, f.code))
     mocks = sum(1 for n in content["nodes"] if (n.get("mock") or {}).get("enabled"))
     if mocks:  # a mock lives in the draft only (ADR-087): the owner should know it stays behind

@@ -49,3 +49,5 @@ The core has a seventh field, `error_kind` ([ADR-112](112-error-kind-of-a-node-r
 empty on a failure (`unknown` when a failure names none). It is in the step, in the run context and in the API, and `${(Node).error_kind}` reads it as text, so a condition
 tells one failure from another without searching the free text of `reason`. A context stored before it gives the empty text. The contract test
 (`tests/test_result_contract.py`) is joined by `tests/test_error_kinds.py`, which fails when a failure site names no keyword.
+
+**Addendum 2026-12-01 (ADR-121).** The contract of a result is unchanged. A **step** (not the result in the run context) also knows the item of a For Each it ran for: `run_node_results.item_index` (from 1, null outside a loop; migration 0090), `NodeResultRead.item_index`. A For Each chooses its port itself (`each`, `done`, `fail`) like If and Switch and has the same result fields as any node.

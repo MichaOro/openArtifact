@@ -208,7 +208,8 @@ def test_the_json_schema_of_a_manifest_can_be_exported() -> None:
 def test_the_menu_clusters_and_the_kind_order_come_from_the_menu_file() -> None:
     assert manifest.menu_groups()[:2] == ["Structure", "AI"]
     flow = [t for t in NODE_TYPES.values() if t.menu and t.menu["group"] == "Flow"]
-    assert sorted((t.menu or {})["order"] for t in flow) == [1, 2, 3]
+    # If, Switch, Timer and, since card #238, For Each: each kind of the group has its own place
+    assert sorted((t.menu or {})["order"] for t in flow) == [1, 2, 3, 4]
     assert all(
         t.menu is None for t in NODE_TYPES.values() if not t.addable
     )  # what cannot be added has no place in the menu
@@ -393,6 +394,7 @@ RESULT_KINDS = {
     "timer",
     "split_list",
     "join_list",
+    "for_each",
 }
 
 

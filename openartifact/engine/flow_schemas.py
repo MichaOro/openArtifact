@@ -69,6 +69,9 @@ class TraversedEdge(BaseModel):
     source_port: str
     target_id: str
     target_port: str
+    #: How many times the execution went along the edge (card #238): more than once for an edge that leads back, as the end of the branch of a
+    #: For Each does. A flow written before it has none, which reads as once.
+    count: int = 1
 
 
 class EnteredVia(BaseModel):

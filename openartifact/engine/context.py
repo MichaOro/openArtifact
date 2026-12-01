@@ -9,6 +9,10 @@ read both through references in their settings::
     ${node.NAME.data}    ${node.NAME.data.key.sub.0}    ${var.name}    ${card.name}
     ${node.NAME.data.list.0}  (an item of a list, counted from 0)    ${node.NAME.data.list.length}  (its number of items)
 
+Inside the branch of a For Each (card #238, ADR-121) ``${loop.item}`` (``${loop.item.path}`` for an object), ``${loop.index}`` (counted from 1) and
+``${loop.count}`` are the item the branch runs for, its number and the number of items; ``${loop.round}`` and ``${loop.max_rounds}`` are the
+names a Repeat will use. They are read from the **frames** of ``RunContext.loop``; outside a loop they fail with a message that says so.
+
 ``success``, ``attempts`` and ``duration_ms`` are part of the result contract every node keeps (ADR-072, ``engine/results.py``): ``success`` is
 ``true`` or ``false`` (it reads as that text in a condition: ``is true``), ``attempts`` a whole number, ``duration_ms`` milliseconds.
 A context stored before the contract has none of them: ``success`` is then derived from ``outcome`` and ``attempts`` is 1. ``error_kind`` (ADR-112) is a keyword
@@ -70,6 +74,7 @@ from openartifact.graph import field_schema
 from openartifact.runtime import file_paths
 
 if TYPE_CHECKING:
+    from openartifact.engine.loops import Arrival
     from openartifact.engine.results import NodeResult
     from openartifact.engine.run_files import RunFiles
 
@@ -147,11 +152,17 @@ _VAR_REFERENCE = re.compile(r"var\.(?P<name>[a-z][a-z0-9_]{0,63})")
 _CARD_REFERENCE = re.compile(r"card\.(?P<name>[a-z][a-z0-9_]{0,31})")
 #: An input of the action or pipeline that is running (ADR-083): ``input.name``.
 _INPUT_REFERENCE = re.compile(r"input\.(?P<name>[a-z][a-z0-9_]{0,31})")
+#: The item, its number and the number of items of a For Each, the round and its limit of a Repeat (card #238): ``loop.item.path`` reads a field of
+#: an object item.
+LOOP_NAMES = ("item", "index", "count", "round", "max_rounds")
+_LOOP_REFERENCE = re.compile(
+    rf"loop\.(?P<name>{'|'.join(LOOP_NAMES)})(?P<path>(?:\.[A-Za-z0-9_-]{{1,64}}){{0,8}})"
+)
 #: What looks like a context reference; :func:`parse` then decides strictly whether it is one.
-CANDIDATE = re.compile(r"\$\{((?:(?:node|var|card|input)\.|node:|\()[^}\r\n]{0,400})\}")
+CANDIDATE = re.compile(r"\$\{((?:(?:node|var|card|input|loop)\.|node:|\()[^}\r\n]{0,400})\}")
 #: One pass over a text for both kinds of references (so that no replaced value is scanned again).
 _ANY = re.compile(
-    r"\$\{(?:secret:([^}\r\n]{0,80})|((?:(?:node|var|card|input)\.|node:|\()[^}\r\n]{0,400}))\}"
+    r"\$\{(?:secret:([^}\r\n]{0,80})|((?:(?:node|var|card|input|loop)\.|node:|\()[^}\r\n]{0,400}))\}"
 )
 _NESTED_CARD = "${card."
 _CARD_ONLY = re.compile(r"\$\{card\.([a-z][a-z0-9_]{0,31})\}")
@@ -287,6 +298,15 @@ class RunContext:
             if isinstance(raw_nodes, dict)
             else {}
         )
+        raw_loop = data.get("loop")
+        #: The frames of the loops the walk is inside now (card #238): ``{"node_id", "kind": "each" | "repeat", ...}``, the innermost last. A
+        #: For Each frame holds ``index`` (from 1), ``count`` and ``item``. Empty outside a loop; the engine empties it where the definition ends.
+        self.loop: list[dict[str, Any]] = (
+            [dict(f) for f in raw_loop if isinstance(f, dict)] if isinstance(raw_loop, list) else []
+        )
+        #: What a loop node keeps between its visits, by the id of the node (the items, where it is, what it collected). Only in memory:
+        #: never stored and never part of a dump, so a restart does not bring it back (card #238).
+        self.loop_state: dict[str, Any] = {}
 
     @classmethod
     def initial(cls, card: Mapping[str, Any]) -> RunContext:
@@ -306,7 +326,22 @@ class RunContext:
         data: dict[str, Any] = {"vars": self.vars, "card": self.card, "nodes": self.nodes}
         if self.inputs:  # the shape of a context that was stored before inputs stays as it was
             data["inputs"] = self.inputs
+        if self.loop:  # likewise for a context outside a loop
+            data["loop"] = self.loop
         return data
+
+    def end_loops(self) -> None:
+        """Forget every loop: the frames and what the loop nodes kept. Where an action definition ends (or starts) nothing of a loop is left."""
+        self.loop = []
+        self.loop_state = {}
+
+    def frame(self, kind: str) -> dict[str, Any] | None:
+        """The innermost frame of a loop of this kind (``each`` or ``repeat``), ``None`` outside one."""
+        return next((f for f in reversed(self.loop) if f.get("kind") == kind), None)
+
+    def drop_frame(self, node_id: str) -> None:
+        """Remove the frame of the loop node ``node_id`` (the loop was left or starts again)."""
+        self.loop = [f for f in self.loop if f.get("node_id") != node_id]
 
     def dumps(self) -> str:
         return _json(self.to_data())
@@ -469,7 +504,8 @@ class NodeIndex:
 
 @dataclass(frozen=True)
 class Reference:
-    """A parsed ``${node...}``, ``${var...}``, ``${card...}`` or ``${input...}``: ``kind`` is ``node``, ``var``, ``card`` or ``input``."""
+    """A parsed ``${node...}``, ``${var...}``, ``${card...}``, ``${input...}`` or ``${loop...}``: ``kind`` is ``node``, ``var``, ``card``,
+    ``input`` or ``loop`` (for a loop ``name`` is ``item``, ``index``, ``count``, ``round`` or ``max_rounds``)."""
 
     kind: str
     name: str  # the node key or the variable name ("" for a node named by its id)
@@ -481,7 +517,7 @@ class Reference:
 
 #: What still reads like a reference after rendering: one that was not resolved (a ``${secret:...}`` that a field held, a card field
 #: that does not exist, a malformed spelling such as ``${card/repository}``). Plain ``${HOME}`` is not one.
-_LEFTOVER = re.compile(r"\$\{(?:secret:|(?:node|var|card|input)[./:]|\()[^}\r\n]{0,200}\}")
+_LEFTOVER = re.compile(r"\$\{(?:secret:|(?:node|var|card|input|loop)[./:]|\()[^}\r\n]{0,200}\}")
 
 
 def texts_of(value: Any) -> Iterator[str]:
@@ -529,6 +565,11 @@ def parse(body: str) -> Reference:
         except file_paths.FilePathError as error:
             raise ContextError(f"malformed reference ${{{body[:80]}}}: {error}") from error
         return Reference("node", "", "file", (), by_file["id"], file_path)
+    if match := _LOOP_REFERENCE.fullmatch(body):
+        loop_path = tuple(match["path"].split(".")[1:]) if match["path"] else ()
+        if loop_path and match["name"] != "item":  # only an item can have fields
+            raise ContextError(f"malformed reference ${{{body[:80]}}}: {SYNTAX_HINT}")
+        return Reference("loop", match["name"], "", loop_path)
     if by_id := _ID_REFERENCE.fullmatch(body):
         id_path = tuple(by_id["path"].split(".")[1:]) if by_id["path"] else ()
         if id_path and by_id["field"] != "data":
@@ -602,6 +643,22 @@ def _skipped_in_dry_run(entry: Mapping[str, Any], ref: Reference) -> str | None:
     return None
 
 
+#: What ``${loop.NAME}`` says outside the branch of the node that makes NAME (card #238).
+_NO_LOOP = "there is no {node} here: ${{loop.{name}}} works only in the branch of a {node} node"
+
+
+def _resolve_loop(ref: Reference, context: RunContext) -> Any:
+    """``${loop.item}``, ``${loop.index}``, ``${loop.count}`` (the innermost For Each) and ``${loop.round}``, ``${loop.max_rounds}`` (the innermost
+    Repeat); :class:`ContextError` outside such a loop. An item is read as it is, never for references (a ``${secret:X}`` in it stays that text)."""
+    each = ref.name in ("item", "index", "count")
+    frame = context.frame("each" if each else "repeat")
+    if frame is None:
+        raise ContextError(_NO_LOOP.format(node="For Each" if each else "Repeat", name=ref.name))
+    if ref.name not in frame:
+        raise ContextError(f"the loop has no '{ref.name}'")
+    return _walk(frame[ref.name], ref.path, "the current item")
+
+
 def resolve(ref: Reference, context: RunContext, index: NodeIndex) -> Any:
     """The value a reference stands for; :class:`ContextError` if it cannot be resolved."""
     if ref.kind == "var":
@@ -613,6 +670,8 @@ def resolve(ref: Reference, context: RunContext, index: NodeIndex) -> Any:
             known = ", ".join(context.inputs) or "none"
             raise ContextError(f"there is no input '{ref.name}' here (the inputs are: {known})")
         return context.inputs[ref.name]
+    if ref.kind == "loop":
+        return _resolve_loop(ref, context)
     if ref.kind == "card":
         if ref.name == "text" and "title" in context.card:
             return card_text(context.card)
@@ -658,6 +717,17 @@ def resolve(ref: Reference, context: RunContext, index: NodeIndex) -> Any:
     return _walk(value, ref.path, f'the data of node "{label}"')
 
 
+def _check_item_path(value: str) -> None:
+    """:class:`ContextError` unless ``value`` is a path that stays where the URL puts it: no ``.`` or ``..`` segment, no ``/`` or ``\\`` at the
+    start and no control character (card #238). The value is put into a URL path with its ``/`` kept."""
+    if (
+        any(ord(c) < 32 or ord(c) == 127 for c in value)
+        or value.startswith(("/", "\\"))
+        or any(segment in (".", "..") for segment in value.split("/"))
+    ):
+        raise ContextError("the item is not a safe path")
+
+
 @dataclass(frozen=True)
 class RunView:
     """What a node may read of its run: the context and the nodes of the frozen pipeline."""
@@ -675,6 +745,8 @@ class RunView:
     mark_files: bool = False
     #: The most items of a list a list node takes in (``RunLimits.list_max_items``, frozen with the execution); the runner sets it.
     list_max_items: int = LIST_MAX_ITEMS_DEFAULT
+    #: Where the node came in from, for the nodes of a loop (card #238): ``engine/loops.py`` ``Arrival``; the runner sets it for the node that runs now.
+    arrival: Arrival | None = None
 
     def render(
         self,
@@ -690,6 +762,7 @@ class RunView:
         """
 
         def put(match: re.Match[str]) -> str:
+            safe = ""
             if match[1] is not None:
                 value = (secrets or {}).get(match[1])
                 if value is None:
@@ -707,9 +780,14 @@ class RunView:
                     )
                     if ref.kind == "card" and _NESTED_CARD in value:
                         value = self._through(value, (ref.name,))
+                    if ref.kind == "loop" and percent_encode:
+                        # an item of a loop is often a path (``src/app/main.py``): its ``/`` stays, so a download by path works, and a
+                        # path that climbs out or starts at the root is refused (card #238)
+                        _check_item_path(value)
+                        safe = "/"
                 except ContextError as error:
                     raise ContextError(f"{match[0]}: {error}") from error
-            return quote(value, safe="") if percent_encode else value
+            return quote(value, safe=safe) if percent_encode else value
 
         return _ANY.sub(put, text)
 

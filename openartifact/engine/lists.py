@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -179,8 +180,10 @@ def join_items(
     size_limit: int = 16 * 1024,
     on_overflow: str = "fail",
     fence: str = "untrusted",
+    numbers: Sequence[int] | None = None,
 ) -> Joined:
-    """The items as one text.
+    """The items as one text. ``numbers`` are the numbers the fence and the messages call the items by (counted from 1; default: their
+    position), for a loop that leaves some items out.
 
     Every item is cut to ``item_limit`` bytes with :data:`CUT_MARK`, then ``prefix`` goes before it and, with ``fence: untrusted``, it is
     put between two lines that say it is data and not instructions. The result is at most ``size_limit`` bytes: more fails with the error
@@ -193,7 +196,8 @@ def join_items(
         raise ListError(f"'{fence}' is not a fence (use: {', '.join(FENCE_MODES)})")
     cut = False
     parts: list[str] = []
-    for number, item in enumerate(items, start=1):
+    for position, item in enumerate(items):
+        number = numbers[position] if numbers is not None else position + 1
         try:
             text = item_text(item, field)
         except ListError as error:

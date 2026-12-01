@@ -30,6 +30,8 @@ URL). Every start leaves an execution in the history.
 
 **List.** A JSON array under a name in the `data` of a node's result (`data.paths` of an agent with an answer format, `data.items` of Split List): no type of its own. `${node:ID.data.paths}` is the whole list as JSON, `${node:ID.data.paths.0}` its first item (counted from 0), `${node:ID.data.paths.length}` the number of items. An item is text, a number, true, false, an object or a list. A list has at most `list_max_items` items (default 200); more fails the node with the error kind `limit_reached`. The reference menu offers a list as the whole list, `.length` and the first item (`.0`); the step detail shows it as a folded, numbered list; the limit is set on *Settings > Personal > Execution* (*Items per list*). See [execution nodes](execution-nodes.md#lists).
 
+**Loop, For Each.** A **For Each** node runs a branch of an action definition once for every item of a list, one after the other; the end of the branch is connected back to its input *Next item*. In the branch `${loop.item}` is the item and `${loop.index}` its number (from 1). It collects a text from every round into its output. A failure in the branch ends the action unless its On Fail leads back to *Next item* (the item is then skipped and reported); a question cannot be asked in a loop. See [execution nodes](execution-nodes.md#for-each).
+
 **Mock data.** The result a node of the draft hands over in a dry run instead of running (outcome, output, data, reason). A real run and a published version never hold or use it (ADR-087). See [execution nodes](execution-nodes.md#mock-data).
 
 **Hidden card.** A dry run started without a card belongs to a technical card of its graph that is in no list, count or rule of the board; an action's dry run runs the action by itself, from its Trigger to its Output (ADR-089). See [execution nodes](execution-nodes.md#dry-run-testlauf).
@@ -196,6 +198,7 @@ stays, the draft is not touched). A pipeline follows the published versions of i
 | Edit Fields | Sets variables of the run from text and references, without code | On Pass or On Fail |
 | Split List | Turns a text into a list (one item per line, or a JSON array) | On Pass or On Fail |
 | Join List | Joins a list to one text, every item marked as data | On Pass or On Fail |
+| For Each | Runs a branch once for every item of a list, one after the other, and collects a text from every round | Each item, then Done (and On Fail) |
 | Agent | Asks a language model for an [agent](agents.md); the tools attached below it can be called by the model | On Pass or On Fail |
 | GitHub | Reads GitHub (repository, issues, pull requests, files, comments) and, if allowed, comments, without a model | On Pass or On Fail |
 | Postgres | Runs one SQL statement on a Postgres database, read-only unless changes are allowed; returns the rows as a list | On Pass or On Fail |

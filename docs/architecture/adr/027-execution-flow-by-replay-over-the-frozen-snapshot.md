@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-025](025-execution-history-and-retention.md)  
-**Amended by:** —  
+**Amended by:** [ADR-121](121-for-each-as-a-branch-with-a-back-edge.md) (the count of an edge)  
 **Implemented in:** `engine/flow.py`, `engine/flow_schemas.py`, `engine/snapshot.py`, `engine/neighbours.py`, `engine/neighbour_schemas.py` (add. 1); endpoints `.../executions/{id}/flow` and `.../steps/{step_id}`; page `/artifacts/{ref}/executions/{id}` (`static/js/execution/`); no migration  
 **Affected chapters:** [06.09](../arc42/06-runtime-view/06.09-history-retention-and-flow.md), [05.04](../arc42/05-building-block-view/05.04-frontend-components.md); guide [execution history](../../guides/execution-history.md)
 
@@ -58,3 +58,7 @@ and successors, and an execution knows where it is, askable without the page.
   inside the action keeps its step's *pass*, the stop shows on the action node of the pipeline) is the view's own, not an invention of the API.
 - Read only, no migration; an unknown graph, version or execution is 404 like the neighbouring endpoints, an invalid `version` is 422.
 
+## Update (2026-12-01): an edge back is gone along more than once (ADR-121)
+
+A **For Each** leads the end of its branch back to its own input, so the same edge is gone along once for every item. The replay already followed this (it visits a node more than once and links two steps by the edge of the port the first one left by, [ADR-121](121-for-each-as-a-branch-with-a-back-edge.md)); what it did not do was say how often.
+`_Visit.add_edge` now **counts** every pass over an edge and still lists the edge once; `TraversedEdge.count` (`engine/flow_schemas.py`, default 1, so an older answer reads as once) carries the number. A loop between the actions of a stage ([ADR-060](060-guards.md)) is counted the same way. The steps carry the item (`run_node_results.item_index`, migration 0090) so that the display can group them; the display itself is stage 238-B.

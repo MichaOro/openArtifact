@@ -34,7 +34,7 @@ Timer, If, Switch, Agent, Edit Fields, Postgres, GitHub and Artifact (not the tr
 
 **Counters.** Per scope and run the engine counts `runs` (entries: the rounds of a looping stage), `passes` and `errors`
 (actions in it left by On Pass / On Error), the last action's status and the time since the entry; per guard,
-`guard.runs` (times it fired). They are never reset within a run; a new start is a new run. A called pipeline counts per
+`guard.runs` (times it fired). They are never reset within a run; a new start is a new run. A node in the branch of a [For Each](execution-nodes.md#for-each) is entered once for every item, and `runs` counts every entry (the loop node itself: one for the start and one for every finished item), so a guard on the node can step in after n items (not covered by a test of its own). A guard that fires in the middle of a loop and hands the run over ([ADR-110](../architecture/adr/110-guard-handover-and-questions-are-not-answered-by-tools.md)) cannot go on in the loop: the state of a loop is not kept. A called pipeline counts per
 call. The counters are kept with the execution (`guard_state`) and shown in its flow.
 
 ## The Guards page (the library)

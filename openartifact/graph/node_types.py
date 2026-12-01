@@ -123,6 +123,10 @@ class Ports:
     YES = "yes"
     NO = "no"
     ELSE = "else"
+    #: The ports of a For Each (card #238): the branch it repeats for every item, its way out, and the input the branch comes back to.
+    EACH = "each"
+    DONE = "done"
+    NEXT = "next"
 
     @staticmethod
     def case(number: int) -> str:

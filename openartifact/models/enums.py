@@ -92,6 +92,7 @@ class NodeKind(enum.StrEnum):
     KEENABLE_SEARCH = "keenable_search"
     SPLIT_LIST = "split_list"
     JOIN_LIST = "join_list"
+    FOR_EACH = "for_each"
 
 
 class ProviderKind(enum.StrEnum):
