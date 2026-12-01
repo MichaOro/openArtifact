@@ -36,7 +36,9 @@ def index(version: str = "0.2.0") -> str:
     )
 
 
-def pages(extra: Mapping[str, str] | None = None, version: str = "0.2.0") -> dict[str, str]:
+def pages(
+    extra: Mapping[str, str | bytes] | None = None, version: str = "0.2.0"
+) -> dict[str, str | bytes]:
     """Three pages of the contract (``index`` and two chapters) plus ``extra`` files by their name below ``docs/handbook/``."""
     return {
         "index.md": index(version),

@@ -36,6 +36,7 @@ from openartifact.api.executions import router as executions_router
 from openartifact.api.forms import router as forms_router
 from openartifact.api.graphs import actions_router, node_types_router, pipelines_router
 from openartifact.api.guards import build_guards_router
+from openartifact.api.handbook_settings import build_handbook_router
 from openartifact.api.hardening import (
     BodyLimit,
     CrossSiteGuard,
@@ -230,6 +231,7 @@ def _create_app(settings: Settings) -> FastAPI:
     app.state.event_bus = EventBus(max_subscribers=settings.max_sse_subscribers)
     #: The security events (WP-06): a row per event and a JSON line on the logger ``openartifact.security``.
     app.state.security_log = SecurityLog(database.new_session, settings.security_events_keep_days)
+    app.state.handbook_lock = asyncio.Lock()  # one handbook sync at a time (card #283)
     app.state.secret_store = SecretStore(database.new_session, settings)
     app.state.credentials = CredentialService(
         database.new_session, app.state.secret_store, settings, app.state.event_bus
@@ -432,6 +434,7 @@ def _create_app(settings: Settings) -> FastAPI:
         app.include_router(router)
     app.include_router(build_settings_router("/api", ["settings"]))
     app.include_router(build_assistant_router("/api", ["settings"]))  # the browser only (ADR-125)
+    app.include_router(build_handbook_router("/api", ["settings"]))  # the browser only (card #283)
     app.include_router(
         build_assistant_chat_router("/api", ["assistant"])
     )  # the browser only, refuses a Bearer (card #262)
