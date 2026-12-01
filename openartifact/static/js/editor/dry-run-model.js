@@ -10,14 +10,14 @@ export const cardKey = (graphId) => `oa-dry-run-card-${graphId}`;
 
 /** The choices of the card list: the cards of the board that are not archived, each by number and title, with its lane beside it. */
 export function cardOptions(tasks, lanes) {
-  const titles = new Map((lanes ?? []).map((lane) => [lane.status, lane.title]));
+  const titles = new Map((lanes ?? []).map((lane) => [lane.id, lane.title]));
   return (tasks ?? [])
     .filter((task) => !task.archived_at)
     .sort((a, b) => a.number - b.number)
     .map((task) => ({
       value: task.id,
       label: `#${task.number} ${task.title}`,
-      description: titles.get(task.status) ?? task.status,
+      description: titles.get(task.lane_id) ?? task.lane_id,
       keywords: String(task.number),
     }));
 }

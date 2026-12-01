@@ -20,6 +20,7 @@ from tests.test_mcp import _call
 def api(migrated_settings: Settings) -> Generator[TestClient, None, None]:
     settings = migrated_settings.model_copy(update={"api_token": TOKEN, "secret_key": "k" * 40})
     with TestClient(_create_app(settings), headers=HEADERS) as c:
+        c.db = settings.data_dir / settings.database_filename  # type: ignore[attr-defined]  # for _board
         yield c
 
 
@@ -55,14 +56,25 @@ def test_the_route_writes_the_positions_and_every_interface_shows_the_new_order(
     )
 
 
-def test_it_takes_names_ids_and_old_keys_and_changes_no_card(api: TestClient) -> None:
+def test_it_takes_names_and_ids_not_old_keys_and_changes_no_card(api: TestClient) -> None:
     _board(api)
     lanes = {lane["title"]: lane for lane in api.get("/api/lanes").json()}
-    before = {t["title"]: t["status"] for t in api.get("/api/tasks").json()}
-    order = [lanes["MVP"]["id"], "done_2", "must have", "backlog"]
+    before = {t["title"]: t["lane_id"] for t in api.get("/api/tasks").json()}
+    old_keys = [
+        lanes["MVP"]["id"],
+        "done_2",
+        "must have",
+        "optional",
+    ]  # `done_2` is the key of DONE
+    refused = api.post("/api/lanes/order", json={"lanes": old_keys})
+    assert refused.status_code == 422 and "Unknown lane 'done_2'" in refused.text
+    assert _titles(api) == ["Optional", "Must have", "MVP", "DONE"], (
+        "a refused list changes nothing"
+    )
+    order = [lanes["MVP"]["id"], "DONE", "must have", "optional"]
     assert api.post("/api/lanes/order", json={"lanes": order}).status_code == 200
     assert _titles(api) == ["MVP", "DONE", "Must have", "Optional"]
-    after = {t["title"]: t["status"] for t in api.get("/api/tasks").json()}
+    after = {t["title"]: t["lane_id"] for t in api.get("/api/tasks").json()}
     assert after == before, "a card keeps its lane"
     assert {lane["title"]: lane["id"] for lane in api.get("/api/lanes").json()} == {
         title: lane["id"] for title, lane in lanes.items()
@@ -112,10 +124,12 @@ def test_a_reorder_publishes_board_lanes_with_the_new_order(api: TestClient) -> 
 
 
 def test_a_lane_that_is_called_order_still_has_its_own_routes(api: TestClient) -> None:
-    """The route is a POST: a lane titled *Order* (key ``order``) is still renamed and deleted by ``PUT``/``DELETE /api/lanes/order``."""
-    assert api.post("/api/lanes", json={"title": "Order"}).status_code == 201
+    """The route is a POST: a lane titled *Order* is still renamed and deleted by ``PUT``/``DELETE /api/lanes/{lane}``, by its title or its id."""
+    added = api.post("/api/lanes", json={"title": "Order"})
+    assert added.status_code == 201
+    lane_id = next(lane["id"] for lane in added.json() if lane["title"] == "Order")
     assert api.put("/api/lanes/order", json={"title": "Orders"}).status_code == 200
-    assert api.delete("/api/lanes/order").status_code == 200
+    assert api.delete(f"/api/lanes/{lane_id}").status_code == 200
 
 
 def test_mcp_has_no_tool_that_reorders(api: TestClient) -> None:

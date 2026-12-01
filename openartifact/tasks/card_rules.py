@@ -538,7 +538,7 @@ async def load_rules(session: AsyncSession) -> CardRules:
         _skip("all", 0, ValueError("the stored rules are not an object"))
         return CardRules()
     lanes = raw.get("lanes")
-    return CardRules(
+    loaded = CardRules(
         lanes={
             str(lane): found
             for lane, items in (lanes.items() if isinstance(lanes, dict) else [])
@@ -546,6 +546,35 @@ async def load_rules(session: AsyncSession) -> CardRules:
         },
         board=_read_list(raw.get("board", []), "board"),
     )
+    await _lane_conditions_by_id(session, loaded)
+    return loaded
+
+
+def _conditions(group: Any) -> Iterable[Any]:
+    for item in group.items:
+        if item.type == "group":
+            yield from _conditions(item)
+        else:
+            yield item
+
+
+async def _lane_conditions_by_id(session: AsyncSession, rules: CardRules) -> None:
+    """A condition on the fact ``lane`` names the lane by its **id** (ADR-090, addendum 2). A rule stored before that holds the lane's old key:
+    it is read as the id of that lane, so no stored rule stops working (stage 2 of card #263 turns the stored value into the id for good)."""
+    every = [*rules.board, *(r for found in rules.lanes.values() for r in found)]
+    conditions = [c for r in every for c in _conditions(r.when) if c.field == "lane"]
+    if not conditions:
+        return
+    ids = {lane.key: lane.uuid for lane in (await session.scalars(select(Lane))).all() if lane.uuid}
+
+    def fix(value: str | int | float) -> str | int | float:
+        return ids.get(value, value) if isinstance(value, str) else value
+
+    for condition in conditions:
+        if isinstance(condition.value, list):
+            condition.value = [fix(v) for v in condition.value]
+        else:
+            condition.value = fix(condition.value)
 
 
 async def _store(session: AsyncSession, rules: CardRules) -> None:
@@ -750,13 +779,14 @@ async def load_facts(
 
         carried = await card_labels.label_ids_by_task(session, ids)
     meanings = await lane_meanings(session) if phase else {}
+    lane_ids = {lane.key: lane.uuid for lane in (await session.scalars(select(Lane))).all()}
     facts: dict[str, dict[str, Any]] = {}
     for task in tasks:
         created = _aware(task.created_at)
         since = max(entered.get(task.id, created), created)
         latest = max(active.get(task.id, created), _aware(task.updated_at), created)
         found: dict[str, Any] = {
-            "lane": task.status,
+            "lane": lane_ids.get(task.status) or task.status,  # the lane's id (ADR-090, addendum 2)
             "state": task.state_id,
             "in_lane": max((now - since).total_seconds(), 0.0),
             "idle": max((now - latest).total_seconds(), 0.0),

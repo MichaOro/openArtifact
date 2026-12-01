@@ -116,7 +116,7 @@ test("the choice Always / Only when is there for card rules only, and a rule tha
 });
 
 test("the board's lanes are the choices of the field Lane", () => {
-  const schema = buildSchema(SERVER, { lanes: [{ status: "backlog", title: "Optional" }, { status: "done_2", title: "Done" }] });
+  const schema = buildSchema(SERVER, { lanes: [{ id: "backlog", title: "Optional" }, { id: "done_2", title: "Done" }] });
   const lane = schema.fields.find((f) => f.key === "lane");
   assert.equal(lane.kind, "choice");
   assert.deepEqual(lane.options, [{ value: "backlog", label: "Optional" }, { value: "done_2", label: "Done" }]);

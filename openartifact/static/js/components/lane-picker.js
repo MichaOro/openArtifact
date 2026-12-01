@@ -64,8 +64,8 @@ export class LanePicker {
    * Open (or close, if already open for the same trigger).
    * @param {object} options
    * @param {HTMLElement} options.trigger
-   * @param {{status: string, title: string, hue?: number|string}[]} [options.lanes] lanes in board order
-   * @param {string} [options.current] with `lanes`: status of the current lane (not offered)
+   * @param {{id: string, title: string, hue?: number|string}[]} [options.lanes] lanes in board order
+   * @param {string} [options.current] with `lanes`: id of the current lane (not offered)
    * @param {{value: string, label: string, hue?: number|string, selected?: boolean, sticky?: boolean}[]} [options.items]
    *   generic choices (instead of `lanes`), e.g. the possible parents; a `sticky` one stays when a search filters the list ("No parent")
    * @param {{placeholder: string, emptyText: string, parse: (query: string) => any, matches: (item: object, plan: any) => boolean}} [options.search]
@@ -85,8 +85,8 @@ export class LanePicker {
     const choices =
       items ??
       lanes
-        .filter((lane) => lane.status !== current)
-        .map((lane) => ({ value: lane.status, label: lane.title, hue: lane.hue, lane: true }));
+        .filter((lane) => lane.id !== current)
+        .map((lane) => ({ value: lane.id, label: lane.title, hue: lane.hue, lane: true }));
     if (choices.length === 0) return;
 
     this.close({ restoreFocus: false });
@@ -100,7 +100,7 @@ export class LanePicker {
       option.type = "button";
       option.setAttribute("role", "option");
       option.dataset.value = item.value;
-      if (item.lane) option.dataset.status = item.value; // lane options keep the status hook
+      if (item.lane) option.dataset.laneId = item.value; // lane options carry the lane's id
       option.textContent = item.label;
       option.title = item.label;
       option.setAttribute("aria-selected", String(Boolean(item.selected)));

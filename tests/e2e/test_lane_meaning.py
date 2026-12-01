@@ -84,8 +84,8 @@ def test_the_rule_editor_offers_the_three_lane_actions_and_saves_their_settings(
         ("set_state", {"state": closed}),
         ("labels", {"labels": {shipped: "add"}, "others": "keep"}),
     ]
-    lanes = {lane["status"]: lane["meaning"] for lane in board.api.get("/api/lanes").json()}
-    assert lanes["done"] == "done"
+    lanes = {lane["title"]: lane["meaning"] for lane in board.api.get("/api/lanes").json()}
+    assert lanes["Done"] == "done"
 
 
 def _lane_dialog(board: Board):  # type: ignore[no-untyped-def]

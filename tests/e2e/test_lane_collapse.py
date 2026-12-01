@@ -104,8 +104,8 @@ def test_every_lane_folds_on_its_own_and_the_state_is_the_lanes_on_the_server(bo
     _collapse(board, "done")
     expect(board.lane("backlog")).not_to_have_class(COLLAPSED)
     eventually(
-        lambda: {lane["status"]: lane["collapsed"] for lane in board.api.get("/api/lanes").json()}[
-            "done"
+        lambda: {lane["title"]: lane["collapsed"] for lane in board.api.get("/api/lanes").json()}[
+            "Done"
         ],
         True,
     )

@@ -126,7 +126,7 @@ def test_update_sets_lane_state_labels_parent_start_and_a_field_of_its_own_card_
         == 200
     )
     states = client.get("/api/board/states").json()["states"]
-    lanes = [lane["status"] for lane in client.get("/api/lanes").json()]
+    lanes = [lane["id"] for lane in client.get("/api/lanes").json()]
     parent = make_task(client, "Parent")
     later = build_pipeline(client, stages=1, name="Later")
     task = post(client, "/api/tasks", title="Item", status="backlog", labels=["red", "blue"])
@@ -146,7 +146,7 @@ def test_update_sets_lane_state_labels_parent_start_and_a_field_of_its_own_card_
     )
     assert step["outcome"] == "pass", step
     card = _card(client, task)
-    assert card["status"] == lanes[1] and card["parent_id"] == parent["id"]
+    assert card["lane_id"] == lanes[1] and card["parent_id"] == parent["id"]
     assert card["state_name"] == states[-1]["name"]
     assert sorted(label["name"] for label in card["labels"]) == ["blue", "green"]
     assert card["pipeline_id"] == later["id"] and card["fields"]["score"] == 7

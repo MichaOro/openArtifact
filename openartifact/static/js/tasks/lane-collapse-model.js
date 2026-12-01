@@ -3,7 +3,7 @@
 
 /** The lanes that are folded, by key, from the lanes the server sent. */
 export function collapsedOf(lanes) {
-  return new Set(lanes.filter((lane) => lane.collapsed).map((lane) => lane.status));
+  return new Set(lanes.filter((lane) => lane.collapsed).map((lane) => lane.id));
 }
 
 /**

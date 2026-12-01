@@ -109,7 +109,7 @@ def test_a_deleted_lane_leaves_nothing_behind_and_a_save_publishes_the_set(
 ) -> None:
     created = client.post("/api/lanes", json={"title": "Review"}).json()
     client.put(PATH, json={"default": ALL, "lanes": [{"lane": "Review", "count": False}]})
-    client.delete(f"/api/lanes/{created[-1]['status']}")
+    client.delete(f"/api/lanes/{created[-1]['id']}")
     assert [lane["name"] for lane in client.get(PATH).json()["lanes"]] == [
         "Backlog",
         "In Progress",

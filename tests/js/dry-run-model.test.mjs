@@ -61,11 +61,11 @@ test("the rows and the Stop belong to the chosen card, else to the hidden card o
 
 test("the cards are those of the board that are not archived, by number, with the lane beside them", () => {
   const tasks = [
-    { id: "b", number: 2, title: "Second", status: "doing" },
-    { id: "a", number: 1, title: "First", status: "todo" },
-    { id: "z", number: 3, title: "Old", status: "todo", archived_at: "2026-11-01T00:00:00Z" },
+    { id: "b", number: 2, title: "Second", lane_id: "doing" },
+    { id: "a", number: 1, title: "First", lane_id: "todo" },
+    { id: "z", number: 3, title: "Old", lane_id: "todo", archived_at: "2026-11-01T00:00:00Z" },
   ];
-  const lanes = [{ status: "todo", title: "To do" }, { status: "doing", title: "In progress" }];
+  const lanes = [{ id: "todo", title: "To do" }, { id: "doing", title: "In progress" }];
   const options = m.cardOptions(tasks, lanes);
   assert.deepEqual(options.map((o) => [o.value, o.label, o.description]), [["a", "#1 First", "To do"], ["b", "#2 Second", "In progress"]]);
   assert.equal(options[0].keywords, "1");

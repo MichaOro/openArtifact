@@ -26,7 +26,7 @@ READ_DESCRIPTION = (
     "elements together into one popup; nothing of that is stored."
 )
 WRITE_DESCRIPTION = (
-    "Replace the whole set (the answer is what a read gives): ``default`` and ``lanes`` (each lane by ``lane``: its id, its title or its key, with the "
+    "Replace the whole set (the answer is what a read gives): ``default`` and ``lanes`` (each lane by ``lane``: its id or its title, with the "
     "elements it decides itself; a lane that is not listed, or an element left out or ``null``, follows the default). 422 for an unknown lane, a lane "
     "named twice, an element that is not a boolean and an element that does not exist (the context menu is not configurable). Publishes "
     "``board.lane_header``."

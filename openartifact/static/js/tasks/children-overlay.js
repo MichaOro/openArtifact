@@ -16,8 +16,8 @@ export class ChildrenOverlay {
    * @param {(parent: object) => object[]} options.activeChildren the children of a card that are on the board now
    * @param {(task: object, parent: object) => void} options.onPickActive a row of a card on the board was clicked
    * @param {(task: object, parent: object) => void} options.onPickArchived a row of an archived card was clicked
-   * @param {(status: string|null) => string|null} [options.laneHue] the hue of the dot of a lane, by its key
-   * @param {(status: string|null) => string} [options.laneTitle] the name of a lane, by its key
+   * @param {(status: string|null) => string|null} [options.laneHue] the hue of the dot of a lane, by its id
+   * @param {(status: string|null) => string} [options.laneTitle] the name of a lane, by its id
    * @param {(task: object) => HTMLElement|null} [options.runNote] what a row of the board says about the run of its card
    * @param {(task: object) => void} [options.onRestored] a card was taken out of the archive from here (the board takes it in)
    * @param {(message: string) => void} [options.onError]
@@ -120,12 +120,12 @@ export class ChildrenOverlay {
   }
 
   #activeRow(task) {
-    const lane = this.laneTitle(task.status);
+    const lane = this.laneTitle(task.lane_id);
     return longRow({
       title: task.title,
       number: task.number,
       lane,
-      laneHue: this.laneHue(task.status),
+      laneHue: this.laneHue(task.lane_id),
       note: this.runNote(task),
       bordered: true,
       data: { childId: task.id },
@@ -141,7 +141,7 @@ export class ChildrenOverlay {
       title: task.title,
       number: task.number,
       lane,
-      laneHue: this.laneHue(task.archived_from_status),
+      laneHue: this.laneHue(task.archived_from_lane_id),
       laneTitle: t("archived_children.lane_title", { lane }),
       note: task.archived_at ? formatDay(task.archived_at) : null,
       bordered: true,

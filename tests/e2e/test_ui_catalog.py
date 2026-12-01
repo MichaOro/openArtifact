@@ -296,7 +296,7 @@ def test_every_button_of_the_main_pages_comes_from_the_catalog_and_is_readable(
         dialog.root.locator(f'[role=tab][id$="-{tab}"]').click()
         check(f"artifact dialog / {tab}")
     dialog.root.locator("[data-modal-close]").first.click()
-    page.locator('[data-create-task][data-status="backlog"]').click()
+    page.locator('[data-create-task][data-lane-title="Backlog"]').click()
     check("create dialog")
     page.keyboard.press("Escape")
     for path in (

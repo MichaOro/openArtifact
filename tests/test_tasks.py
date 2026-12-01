@@ -43,7 +43,7 @@ def test_a_task_with_an_unknown_parent_is_not_created(client: TestClient) -> Non
 
 def test_create_task_returns_201_with_all_fields(client: TestClient) -> None:
     response = client.post(
-        "/api/tasks", json={"title": "Write docs", "body": "Details", "status": "in_progress"}
+        "/api/tasks", json={"title": "Write docs", "body": "Details", "status": "In Progress"}
     )
     assert response.status_code == 201
     data = response.json()
@@ -62,6 +62,7 @@ def test_create_task_returns_201_with_all_fields(client: TestClient) -> None:
             "action_id",
             "archived_at",
             "archived_from_lane",
+            "archived_from_lane_id",
             "lane_name",
             "lane_id",
             "archived_from_status",
@@ -101,7 +102,7 @@ def test_create_task_returns_201_with_all_fields(client: TestClient) -> None:
     assert data["fields"] == {}  # no artifact fields are defined yet
     assert data["title"] == "Write docs"
     assert data["body"] == "Details"
-    assert data["status"] == "in_progress"
+    assert data["lane_name"] == "In Progress"
     assert data["created_at"].endswith("Z")
     assert len(data["id"]) == 36
 
@@ -218,14 +219,14 @@ def test_changes_are_published_as_events(
     client: TestClient, published: list[tuple[str, dict[str, Any]]]
 ) -> None:
     task = _create(client, title="evt")
-    client.patch(f"/api/tasks/{task['id']}", json={"status": "in_progress"})
+    client.patch(f"/api/tasks/{task['id']}", json={"status": "In Progress"})
     client.delete(f"/api/tasks/{task['id']}")
 
     events = _task_events(published)
     assert [t for t, _ in events] == ["task.created", "task.moved", "task.deleted"]
     assert events[0][1]["id"] == task["id"]
-    assert events[0][1]["status"] == "backlog"
-    assert events[1][1]["status"] == "in_progress"
+    assert events[0][1]["lane_name"] == "Backlog"
+    assert events[1][1]["lane_name"] == "In Progress"
     assert events[2][1] == {"id": task["id"]}
 
 

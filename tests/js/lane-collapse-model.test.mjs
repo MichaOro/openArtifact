@@ -5,11 +5,11 @@ import { test } from "node:test";
 
 import { collapsedOf, trackList } from "../../openartifact/static/js/tasks/lane-collapse-model.js";
 
-test("the folded lanes are the ones the server marks, by key", () => {
+test("the folded lanes are the ones the server marks, by id", () => {
   const lanes = [
-    { status: "backlog", collapsed: false },
-    { status: "in_progress", collapsed: true },
-    { status: "done" }, // an answer of an older server: not folded
+    { id: "backlog", collapsed: false },
+    { id: "in_progress", collapsed: true },
+    { id: "done" }, // an answer of an older server: not folded
   ];
   assert.deepEqual([...collapsedOf(lanes)], ["in_progress"]);
 });

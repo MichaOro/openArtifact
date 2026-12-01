@@ -59,14 +59,12 @@ def test_the_default_lanes(client: TestClient) -> None:
     lanes = client.get("/api/lanes").json()
     ids = [
         lane.pop("id") for lane in lanes
-    ]  # a uuid each, never shown in the web page (ADR-090); the rest is as it was
+    ]  # a uuid each (ADR-090); the key the lanes were made from is not in the answer (addendum 2), nor is `status`
     assert len(set(ids)) == 3 and all(len(i) == 36 for i in ids)
     assert (
         lanes
         == [
             {
-                "status": "backlog",
-                "key": "backlog",
                 "title": "Backlog",
                 "position": 0,
                 "hue": 1,
@@ -77,8 +75,6 @@ def test_the_default_lanes(client: TestClient) -> None:
                 "meaning": None,  # what the lane means (ADR-109, card #185): nothing until a lane rule says
             },
             {
-                "status": "in_progress",
-                "key": "in-progress",
                 "title": "In Progress",
                 "position": 1,
                 "hue": 2,
@@ -89,8 +85,6 @@ def test_the_default_lanes(client: TestClient) -> None:
                 "meaning": None,
             },
             {
-                "status": "done",
-                "key": "done",
                 "title": "Done",
                 "position": 2,
                 "hue": 3,
@@ -104,12 +98,22 @@ def test_the_default_lanes(client: TestClient) -> None:
     )
 
 
-def test_a_lane_is_added_at_the_end_with_a_key_from_its_title(client: TestClient) -> None:
+def _stored_keys(settings: Settings) -> list[str]:
+    """The keys the lanes carry in storage (not in any answer, ADR-090 addendum 2), in board order."""
+    path = settings.data_dir / settings.database_filename
+    with sqlite3.connect(path) as conn:
+        return [row[0] for row in conn.execute("SELECT key FROM lanes ORDER BY position")]
+
+
+def test_a_lane_is_added_at_the_end_with_a_key_from_its_title(
+    client: TestClient, migrated_settings: Settings
+) -> None:
     response = _add(client, "  Code Review ")
     assert response.status_code == 201
     lanes = response.json()
     assert _titles(lanes) == ["Backlog", "In Progress", "Done", "Code Review"]
-    assert lanes[3]["status"] == "code_review" and lanes[3]["key"] == "code-review"
+    assert _stored_keys(migrated_settings)[3] == "code_review"  # storage only
+    assert "status" not in lanes[3] and "key" not in lanes[3]
     assert lanes[3]["position"] == 3 and lanes[3]["hue"] == 4
     assert _titles(client.get("/api/lanes").json()) == _titles(lanes)
 
@@ -127,15 +131,16 @@ def test_keys_are_unique_valid_and_short() -> None:
 
 
 def test_a_deleted_lanes_key_can_be_used_again_and_titles_in_other_cases_get_a_suffix(
-    client: TestClient,
+    client: TestClient, migrated_settings: Settings
 ) -> None:
     _add(client, "Review")
     lanes = client.delete("/api/lanes/review").json()
     assert _titles(lanes) == ["Backlog", "In Progress", "Done"]
-    assert _add(client, "Review").json()[3]["status"] == "review"
+    _add(client, "Review")
     # same key, different title: "Re-view" and "Re view" both start from review
-    assert _add(client, "Re view").json()[4]["status"] == "re_view"
-    assert _add(client, "Re_view").json()[5]["status"] == "re_view_2"
+    _add(client, "Re view")
+    _add(client, "Re_view")
+    assert _stored_keys(migrated_settings)[3:] == ["review", "re_view", "re_view_2"]
 
 
 def test_the_lane_limit(client: TestClient) -> None:
@@ -148,7 +153,7 @@ def test_the_lane_limit(client: TestClient) -> None:
 
 
 def test_title_rules_apply_to_adding_and_renaming(client: TestClient) -> None:
-    for send in (_add, lambda c, t: _rename(c, "in_progress", t)):
+    for send in (_add, lambda c, t: _rename(c, "In Progress", t)):
         for taken in ("done", "DONE", "  Done ", "backlog"):
             response = send(client, taken)
             assert response.status_code == 422, taken
@@ -167,13 +172,15 @@ def test_title_rules_apply_to_adding_and_renaming(client: TestClient) -> None:
 
 
 def test_a_lane_is_renamed_trimmed_and_its_key_stays(client: TestClient) -> None:
-    task = _task(client, "in_progress")
-    lanes = _rename(client, "in_progress", "  Review  ").json()
+    task = _task(client, "In Progress")
+    before = [lane["id"] for lane in client.get("/api/lanes").json()]
+    lanes = _rename(client, "In Progress", "  Review  ").json()
     assert _titles(lanes) == ["Backlog", "Review", "Done"]
-    assert [lane["status"] for lane in lanes] == ["backlog", "in_progress", "done"]
-    assert client.get(f"/api/tasks/{task['id']}").json()["status"] == "in_progress"
+    assert [lane["id"] for lane in lanes] == before  # the id stays
+    moved = client.get(f"/api/tasks/{task['id']}").json()
+    assert (moved["lane_id"], moved["lane_name"]) == (before[1], "Review")
     # a lane may take another case of its own title
-    assert _titles(_rename(client, "done", "DONE").json())[2] == "DONE"
+    assert _titles(_rename(client, "Done", "DONE").json())[2] == "DONE"
 
 
 def _restyle(client: TestClient, status: str, prefix: str = "/api/lanes", **body: Any) -> Any:
@@ -184,7 +191,7 @@ def test_a_lane_is_normal_until_its_style_is_changed(client: TestClient) -> None
     assert {lane["style"] for lane in client.get("/api/lanes").json()} == {"normal"}
     assert _titles(_add(client, "Review").json())[3] == "Review"
     assert _add(client, "Review 2").json()[4]["style"] == "normal"
-    lanes = _restyle(client, "done", style="finished").json()
+    lanes = _restyle(client, "Done", style="finished").json()
     assert [lane["style"] for lane in lanes[:3]] == ["normal", "normal", "finished"]
     assert [lane["style"] for lane in client.get("/api/lanes").json()[:3]] == [
         "normal",
@@ -193,21 +200,21 @@ def test_a_lane_is_normal_until_its_style_is_changed(client: TestClient) -> None
     ]
     assert 'class="lane glass lane--finished"' in client.get("/").text
     # a rename keeps the style, a style change keeps the title; both can come together
-    assert _rename(client, "done", "Shipped").json()[2]["style"] == "finished"
-    both = _restyle(client, "done", title="Closed", style="normal").json()[2]
+    assert _rename(client, "Done", "Shipped").json()[2]["style"] == "finished"
+    both = _restyle(client, "Shipped", title="Closed", style="normal").json()[2]
     assert (both["title"], both["style"]) == ("Closed", "normal")
-    assert _restyle(client, "done", style="normal").json()[2]["title"] == "Closed"
+    assert _restyle(client, "Closed", style="normal").json()[2]["title"] == "Closed"
 
 
 def test_changing_a_lane_needs_a_title_or_a_style_and_a_known_style(client: TestClient) -> None:
-    assert _restyle(client, "done").status_code == 422
-    assert _restyle(client, "done", title=None, style=None).status_code == 422
-    unknown = _restyle(client, "done", style="done")
+    assert _restyle(client, "Done").status_code == 422
+    assert _restyle(client, "Done", title=None, style=None).status_code == 422
+    unknown = _restyle(client, "Done", style="done")
     assert unknown.status_code == 422
     assert "Valid styles: normal, finished" in unknown.text
-    assert _restyle(client, "done", color="red").status_code == 422
+    assert _restyle(client, "Done", color="red").status_code == 422
     assert _restyle(client, "nope", style="finished").status_code == 404
-    assert _restyle(client, "done", title="Backlog", style="finished").status_code == 422
+    assert _restyle(client, "Done", title="Backlog", style="finished").status_code == 422
     assert (
         client.get("/api/lanes").json()[2]["style"] == "normal"
     )  # a refused change changes nothing
@@ -220,14 +227,14 @@ def test_an_unknown_lane_is_404(client: TestClient) -> None:
 
 def test_counts_and_deletable_follow_the_artifacts(client: TestClient) -> None:
     _task(client, "done")
-    lanes = {lane["status"]: lane for lane in client.get("/api/lanes").json()}
-    assert lanes["done"]["artifact_count"] == 1 and lanes["done"]["deletable"] is False
-    assert lanes["backlog"]["artifact_count"] == 0 and lanes["backlog"]["deletable"] is True
+    lanes = {lane["title"]: lane for lane in client.get("/api/lanes").json()}
+    assert lanes["Done"]["artifact_count"] == 1 and lanes["Done"]["deletable"] is False
+    assert lanes["Backlog"]["artifact_count"] == 0 and lanes["Backlog"]["deletable"] is True
 
 
 def test_a_lane_with_artifacts_cannot_be_deleted(client: TestClient) -> None:
     _task(client, "done")
-    response = client.delete("/api/lanes/done")
+    response = client.delete("/api/lanes/Done")
     assert response.status_code == 409 and response.json()["detail"] == NOT_EMPTY
     assert len(client.get("/api/lanes").json()) == 3
 
@@ -235,43 +242,43 @@ def test_a_lane_with_artifacts_cannot_be_deleted(client: TestClient) -> None:
 def test_an_emptied_lane_can_be_deleted_and_the_hues_follow_the_places(
     client: TestClient,
 ) -> None:
-    task = _task(client, "in_progress")
-    assert client.delete("/api/lanes/in_progress").status_code == 409
-    client.patch(f"/api/tasks/{task['id']}", json={"status": "backlog"})
-    lanes = client.delete("/api/lanes/in_progress").json()
-    assert [(lane["status"], lane["hue"]) for lane in lanes] == [("backlog", 1), ("done", 2)]
-    assert client.delete("/api/lanes/in_progress").status_code == 404
+    task = _task(client, "In Progress")
+    assert client.delete("/api/lanes/In Progress").status_code == 409
+    client.patch(f"/api/tasks/{task['id']}", json={"status": "Backlog"})
+    lanes = client.delete("/api/lanes/In Progress").json()
+    assert [(lane["title"], lane["hue"]) for lane in lanes] == [("Backlog", 1), ("Done", 2)]
+    assert client.delete("/api/lanes/In Progress").status_code == 404
 
 
 def test_the_last_lane_cannot_be_deleted(client: TestClient) -> None:
-    client.delete("/api/lanes/in_progress")
-    client.delete("/api/lanes/done")
+    client.delete("/api/lanes/In Progress")
+    client.delete("/api/lanes/Done")
     lanes = client.get("/api/lanes").json()
     assert [lane["deletable"] for lane in lanes] == [False]
-    response = client.delete("/api/lanes/backlog")
+    response = client.delete("/api/lanes/Backlog")
     assert response.status_code == 409 and "last lane" in response.json()["detail"]
 
 
 def test_new_artifacts_without_a_lane_go_to_the_first_lane(client: TestClient) -> None:
     first = _task(client)
-    assert first["status"] == "backlog"
-    client.patch(f"/api/tasks/{first['id']}", json={"status": "done"})
-    client.delete("/api/lanes/backlog")
-    assert _task(client)["status"] == "in_progress"
-    assert client.post("/api/tasks", json={"title": "x", "status": None}).json()["status"] == (
-        "in_progress"
+    assert first["lane_name"] == "Backlog"
+    client.patch(f"/api/tasks/{first['id']}", json={"status": "Done"})
+    client.delete("/api/lanes/Backlog")
+    assert _task(client)["lane_name"] == "In Progress"
+    assert client.post("/api/tasks", json={"title": "x", "status": None}).json()["lane_name"] == (
+        "In Progress"
     )
 
 
 def test_artifacts_can_be_created_in_and_moved_to_a_custom_lane(client: TestClient) -> None:
     _add(client, "Review")
     created = _task(client, "review")
-    assert created["status"] == "review"
+    assert created["lane_name"] == "Review"
     other = _task(client, "backlog", "B")
     moved = client.patch(f"/api/tasks/{other['id']}", json={"status": "review"})
-    assert moved.status_code == 200 and moved.json()["status"] == "review"
-    counts = {lane["status"]: lane["artifact_count"] for lane in client.get("/api/lanes").json()}
-    assert counts["review"] == 2
+    assert moved.status_code == 200 and moved.json()["lane_name"] == "Review"
+    counts = {lane["title"]: lane["artifact_count"] for lane in client.get("/api/lanes").json()}
+    assert counts["Review"] == 2
 
 
 def test_an_unknown_lane_key_is_422_and_lists_the_valid_ones(client: TestClient) -> None:
@@ -327,12 +334,14 @@ def test_a_lane_deleted_between_the_check_and_the_write_is_a_conflict(
 
 
 def test_the_board_page_renders_the_lanes_from_the_database(client: TestClient) -> None:
-    _rename(client, "in_progress", "Review")
-    _add(client, "Code Review")
+    _rename(client, "In Progress", "Review")
+    ids = {lane["title"]: lane["id"] for lane in _add(client, "Code Review").json()}
     html = client.get("/").text
     assert ">Review</span></h2>" in html and ">In Progress</span></h2>" not in html
-    assert 'data-lane="code-review" data-status="code_review" data-lane-hue="4"' in html
-    assert 'data-status="in_progress" data-lane-title="Review"' in html
+    # the page addresses a lane by its id and shows no key (ADR-090, addendum 2)
+    assert f'data-lane="{ids["Code Review"]}" data-lane-hue="4"' in html
+    assert f'data-lane-id="{ids["Review"]}" data-lane-title="Review"' in html
+    assert "data-status=" not in html and 'data-lane="code-review"' not in html
     assert 'aria-label="Add artifact to Code Review"' in html
     assert 'aria-label="Options for lane Review"' in html
     assert html.count("data-lane-menu") == 5  # four lanes and the template
@@ -343,7 +352,7 @@ def test_the_board_page_renders_the_lanes_from_the_database(client: TestClient) 
 def test_every_change_publishes_board_lanes(client: TestClient) -> None:
     queue = _bus(client).subscribe()
     _add(client, "Review")
-    _rename(client, "done", "Shipped")
+    _rename(client, "Done", "Shipped")
     client.delete("/api/lanes/review")
     events = [queue.get_nowait() for _ in range(3)]
     assert [event.type for event in events] == ["board.lanes"] * 3
@@ -351,7 +360,7 @@ def test_every_change_publishes_board_lanes(client: TestClient) -> None:
     assert _titles(events[1].data["lanes"])[2] == "Shipped"
     assert _titles(events[2].data["lanes"]) == ["Backlog", "In Progress", "Shipped"]
     assert queue.empty()  # a lane change never moves an artifact
-    _restyle(client, "done", style="finished")
+    _restyle(client, "Shipped", style="finished")
     event = queue.get_nowait()
     assert event.type == "board.lanes" and event.data["lanes"][2]["style"] == "finished"
     description = client.get("/openapi.json").json()["paths"]["/api/events"]["get"]["description"]
@@ -361,9 +370,9 @@ def test_every_change_publishes_board_lanes(client: TestClient) -> None:
 def test_a_refused_change_publishes_nothing(client: TestClient) -> None:
     _task(client, "done")
     queue = _bus(client).subscribe()
-    _rename(client, "done", "Backlog")
+    _rename(client, "Done", "Backlog")
     _add(client, "")
-    client.delete("/api/lanes/done")
+    client.delete("/api/lanes/Done")
     client.delete("/api/lanes/nope")
     assert queue.empty()
 
@@ -373,25 +382,25 @@ def test_the_integration_api_mirrors_the_lanes_and_needs_the_token(secured: Test
     assert _titles(secured.get(v1).json()) == ["Backlog", "In Progress", "Done"]
     added = _add(secured, "Review", v1)
     assert added.status_code == 201 and _titles(added.json())[3] == "Review"
-    assert _titles(_rename(secured, "backlog", "Ideas", v1).json())[0] == "Ideas"
+    assert _titles(_rename(secured, "Backlog", "Ideas", v1).json())[0] == "Ideas"
     assert _titles(secured.get("/api/lanes").json())[0] == "Ideas"
     assert _rename(secured, "nope", "x", v1).status_code == 404
-    assert _rename(secured, "done", "Ideas", v1).status_code == 422
-    styled = _restyle(secured, "done", v1, style="finished")
+    assert _rename(secured, "Done", "Ideas", v1).status_code == 422
+    styled = _restyle(secured, "Done", v1, style="finished")
     assert styled.status_code == 200 and styled.json()[2]["style"] == "finished"
     assert secured.get("/api/lanes").json()[2]["style"] == "finished"
-    assert _restyle(secured, "done", v1, style="shiny").status_code == 422
-    assert _restyle(secured, "done", v1).status_code == 422
+    assert _restyle(secured, "Done", v1, style="shiny").status_code == 422
+    assert _restyle(secured, "Done", v1).status_code == 422
     assert _add(secured, "ideas", v1).status_code == 422
     artifact = secured.post("/api/v1/artifacts", json={"title": "x", "status": "review"})
     assert artifact.status_code == 201
     assert secured.delete(f"{v1}/review").status_code == 409
-    assert secured.delete(f"{v1}/done").status_code == 200
+    assert secured.delete(f"{v1}/Done").status_code == 200
     anonymous = TestClient(secured.app)
     assert anonymous.get(v1).status_code == 401
     assert _add(anonymous, "Shipped", v1).status_code == 401
-    assert _rename(anonymous, "backlog", "Shipped", v1).status_code == 401
-    assert anonymous.delete(f"{v1}/backlog").status_code == 401
+    assert _rename(anonymous, "Backlog", "Shipped", v1).status_code == 401
+    assert anonymous.delete(f"{v1}/Backlog").status_code == 401
     assert anonymous.get("/api/lanes").status_code == 401
 
 
@@ -407,12 +416,12 @@ def _mcp(client: TestClient, name: str, **arguments: Any) -> dict[str, Any]:
 
 def test_the_mcp_tools_follow_the_current_lanes(secured: TestClient) -> None:
     _add(secured, "Review")
-    _rename(secured, "in_progress", "Doing")
-    _restyle(secured, "done", style="finished")
+    _rename(secured, "In Progress", "Doing")
+    _restyle(secured, "Done", style="finished")
     result = _mcp(secured, "list_lanes")
     lanes = [json.loads(item["text"]) for item in result["content"]]
     assert [lane["name"] for lane in lanes] == ["Backlog", "Doing", "Done", "Review"], (
-        "the tools speak names: the key `in_progress` of the lane now called Doing is not shown (ADR-090)"
+        "the tools speak names: no key of the lane now called Doing is shown (ADR-090)"
     )
     assert [lane["style"] for lane in lanes] == ["normal", "normal", "finished", "normal"]
     created = _mcp(secured, "create_artifact", title="x", lane="review")
@@ -430,9 +439,9 @@ def test_the_mcp_tools_follow_the_current_lanes(secured: TestClient) -> None:
 def test_the_openapi_text_for_the_lane_routes(client: TestClient) -> None:
     paths = client.get("/openapi.json").json()["paths"]
     assert set(paths["/api/lanes"]) == {"get", "post"}
-    assert set(paths["/api/lanes/{status}"]) == {"put", "delete"}
-    assert "409" in paths["/api/lanes/{status}"]["delete"]["responses"]
-    assert NOT_EMPTY in paths["/api/lanes/{status}"]["delete"]["description"]
+    assert set(paths["/api/lanes/{lane}"]) == {"put", "delete"}
+    assert "409" in paths["/api/lanes/{lane}"]["delete"]["responses"]
+    assert NOT_EMPTY in paths["/api/lanes/{lane}"]["delete"]["description"]
 
 
 def _tables(db: Path) -> set[str]:

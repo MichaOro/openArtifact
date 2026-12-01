@@ -55,12 +55,12 @@ const search = new BoardSearch({ board, root: document.querySelector("[data-boar
  *   beforeId: place before this task, null = end of the lane, undefined = keep (same lane) or
  *   top (other lane). position: the sort key that matches that placement, for the optimistic view.
  */
-async function moveTaskTo(task, { status = task.status, beforeId, position } = {}) {
+async function moveTaskTo(task, { status = task.lane_id, beforeId, position } = {}) {
   if (board.locked.has(task.id)) return false;
-  const laneChanged = status !== task.status;
+  const laneChanged = status !== task.lane_id;
   if (!laneChanged && beforeId === undefined) return true;
   const previous = task;
-  board.upsert({ ...task, status, position: position ?? board.landingPosition(status, task) });
+  board.upsert({ ...task, lane_id: status, position: position ?? board.landingPosition(status, task) });
   board.announce(
     laneChanged
       ? t("tasks.main.title_moved_lanetitle", { title: task.title, laneTitle: board.laneTitle(status) })
@@ -196,8 +196,8 @@ function showTask(task, { follow = false } = {}) {
   neededRail.setLocked(board.locked.has(task.id));
   artifactDialog.openView(
     task,
-    board.laneTitle(task.status),
-    board.laneHue(task.status),
+    board.laneTitle(task.lane_id),
+    board.laneHue(task.lane_id),
     board.parentLabel(task),
     trail.length > 0,
   );
@@ -337,7 +337,7 @@ cardNavRoot.querySelector('[data-card-action="workbench"]').addEventListener("cl
 async function showArchived(task) {
   processing.show(task.id);
   trail.length = 0;
-  artifactDialog.openView(task, task.archived_from_lane ?? "–", board.laneHue(task.archived_from_status), board.parentLabel(task), false, { readOnly: true });
+  artifactDialog.openView(task, task.archived_from_lane ?? "–", board.laneHue(task.archived_from_lane_id), board.parentLabel(task), false, { readOnly: true });
   fieldRail.show(task);
   fieldRail.setLocked(true);
   neededRail.show(task);
@@ -402,7 +402,7 @@ function pickLane(trigger, placement, variant = "list") {
     label: t("modal.move_to_lane"),
     current: artifactDialog.currentStatus(),
     lanes: board.statuses.map((status) => ({
-      status,
+      id: status,
       title: board.laneTitle(status),
       hue: board.laneHue(status),
     })),
@@ -427,7 +427,7 @@ new ReferencePicker({
     board
       .inBoardOrder()
       .filter((t) => t.id !== artifactDialog.editing?.id)
-      .map((t) => ({ number: t.number, title: t.title, hue: board.laneHue(t.status) })),
+      .map((t) => ({ number: t.number, title: t.title, hue: board.laneHue(t.lane_id) })),
 });
 
 // Parent: any other artifact except the task itself and everything below it (no cycles).
@@ -460,7 +460,7 @@ cardNavRoot.querySelector('[data-card-field="parent"]').addEventListener("click"
     blocked,
     currentParentId: task.parent_id,
     noParentLabel: t("tasks.main.no_parent"),
-    hueOf: (card) => board.laneHue(card.status),
+    hueOf: (card) => board.laneHue(card.lane_id),
   });
   lanePicker.toggle({
     trigger: event.currentTarget,
@@ -585,7 +585,7 @@ cardNavRoot.querySelector('[data-card-action="delete"]').addEventListener("click
 
 board.element.addEventListener("click", (event) => {
   const button = event.target.closest("[data-create-task]");
-  if (button) artifactDialog.openCreate(button.dataset.status, button.dataset.laneTitle, board.laneHue(button.dataset.status));
+  if (button) artifactDialog.openCreate(button.dataset.laneId, button.dataset.laneTitle, board.laneHue(button.dataset.laneId));
 });
 
 board.element.addEventListener("click", (event) => {
@@ -609,8 +609,8 @@ function markDone(task, trigger) {
   const check = closeCheck(task, board.laneMeanings(), { locked: board.locked.has(task.id) });
   if (!check.visible || check.blocked) return;
   const go = (status) => moveTaskTo(task, { status });
-  if (check.targets.length === 1) go(check.targets[0].status);
-  else doneMenu.toggle(trigger, check.targets.map((lane) => ({ label: lane.title, onSelect: () => go(lane.status) })), t("tasks.board.mark_done_menu"));
+  if (check.targets.length === 1) go(check.targets[0].id);
+  else doneMenu.toggle(trigger, check.targets.map((lane) => ({ label: lane.title, onSelect: () => go(lane.id) })), t("tasks.board.mark_done_menu"));
 }
 
 /** The progress of a parent follows its children: a child that arrived, moved or went is a reason to read its parent again (ADR-109). */
@@ -663,7 +663,7 @@ board.element.addEventListener("keydown", (event) => {
     showTask(task);
   } else if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
     event.preventDefault();
-    const index = board.statuses.indexOf(task.status) + (event.key === "ArrowLeft" ? -1 : 1);
+    const index = board.statuses.indexOf(task.lane_id) + (event.key === "ArrowLeft" ? -1 : 1);
     const status = board.statuses[index];
     if (status) moveTaskTo(task, { status }).then(focusAgain);
   } else if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {

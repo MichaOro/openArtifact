@@ -10,11 +10,11 @@ const L = await import("../../openartifact/static/js/components/rule-list-model.
 const M = await import("../../openartifact/static/js/components/rule-model.js");
 
 const LANES = [
-  { status: "backlog", title: "Backlog", meaning: null },
-  { status: "doing", title: "Doing", meaning: "in_progress" },
-  { status: "done", title: "Done", meaning: "done" },
+  { id: "backlog", title: "Backlog", meaning: null },
+  { id: "doing", title: "Doing", meaning: "in_progress" },
+  { id: "done", title: "Done", meaning: "done" },
 ];
-const parent = (over = {}) => ({ id: "p", status: "doing", phase: "in_progress", archived_at: null, children_total: 3, children_done: 3, all_children_done: true, ...over });
+const parent = (over = {}) => ({ id: "p", lane_id: "doing", phase: "in_progress", archived_at: null, children_total: 3, children_done: 3, all_children_done: true, ...over });
 
 // ── the progress ──
 
@@ -34,7 +34,7 @@ test("a count that does not fit is kept inside the bar", () => {
 test("the check mark is shown for a parent whose children are all done and that is not done itself, and it names the done lane", () => {
   const check = P.closeCheck(parent(), LANES);
   assert.equal(check.visible, true);
-  assert.deepEqual(check.targets.map((l) => l.status), ["done"]);
+  assert.deepEqual(check.targets.map((l) => l.id), ["done"]);
   assert.equal(check.blocked, null);
 });
 
@@ -52,7 +52,7 @@ test("no check mark when a child is archived: the server never counts it as done
 });
 
 test("no check mark once the parent itself stands in a done lane, whether its lane or its phase says so", () => {
-  assert.equal(P.closeCheck(parent({ status: "done" }), LANES).visible, false, "its lane means done");
+  assert.equal(P.closeCheck(parent({ lane_id: "done" }), LANES).visible, false, "its lane means done");
   assert.equal(P.closeCheck(parent({ phase: "done" }), LANES).visible, false, "a rule of its lane names the phase done");
 });
 
@@ -68,13 +68,13 @@ test("no check mark for an archived parent", () => {
 });
 
 test("with several done lanes the check mark offers all of them, in board order, so one click or a small menu decides", () => {
-  const two = [...LANES, { status: "wont", title: "Won't do", meaning: "done" }];
-  assert.deepEqual(P.closeCheck(parent(), two).targets.map((l) => l.status), ["done", "wont"]);
+  const two = [...LANES, { id: "wont", title: "Won't do", meaning: "done" }];
+  assert.deepEqual(P.closeCheck(parent(), two).targets.map((l) => l.id), ["done", "wont"]);
 });
 
 test("a parent that stands in one done lane is offered no lane it is in, and one that is in a done lane has no check mark at all", () => {
-  const two = [...LANES, { status: "wont", title: "Won't do", meaning: "done" }];
-  assert.equal(P.closeCheck(parent({ status: "wont" }), two).visible, false);
+  const two = [...LANES, { id: "wont", title: "Won't do", meaning: "done" }];
+  assert.equal(P.closeCheck(parent({ lane_id: "wont" }), two).visible, false);
 });
 
 test("while a run works on the parent the check mark is shown but cannot be used, and says why", () => {
@@ -230,7 +230,7 @@ test("the setting Parent progress shows the bar and the number by default, only 
   assert.deepEqual(P.shownIn("both"), { bar: true, number: true });
   assert.deepEqual(P.shownIn("bar"), { bar: true, number: false });
   assert.deepEqual(P.shownIn("number"), { bar: false, number: true });
-  const parent = { status: "a", all_children_done: true, children_total: 2 };
-  const lanes = [{ status: "a", title: "A" }, { status: "d", title: "D", meaning: "done" }];
+  const parent = { lane_id: "a", all_children_done: true, children_total: 2 };
+  const lanes = [{ id: "a", title: "A" }, { id: "d", title: "D", meaning: "done" }];
   assert.equal(P.closeCheck(parent, lanes).visible, true, "the check mark does not depend on the mode");
 });

@@ -1,4 +1,4 @@
-"""Card rule routes (ADR-071): the rules of a lane (``/api/lanes/{status}/rules``) and of the board (``/api/board/rules``).
+"""Card rule routes (ADR-071): the rules of a lane (``/api/lanes/{lane}/rules``) and of the board (``/api/board/rules``).
 
 The conditions and actions are described by ``GET /api/rules/schemas`` (purposes ``lane`` and ``board``).
 """
@@ -83,7 +83,7 @@ def _preview(found: Any) -> CardPreviewRead:
 
 
 @router.get(
-    "/lanes/{status}/rules",
+    "/lanes/{lane}/rules",
     response_model=RulesAnswer,
     summary="The rules of a lane",
     description=RULES_DESCRIPTION.format(
@@ -92,12 +92,12 @@ def _preview(found: Any) -> CardPreviewRead:
     ),
     responses=errors(404, 422),
 )
-async def lane_rules(status: str, service: ServiceDep) -> RulesAnswer:
-    return RulesAnswer(rules=await service.lane_card_rules(status))
+async def lane_rules(lane: str, service: ServiceDep) -> RulesAnswer:
+    return RulesAnswer(rules=await service.lane_card_rules(lane))
 
 
 @router.put(
-    "/lanes/{status}/rules",
+    "/lanes/{lane}/rules",
     response_model=RulesAnswer,
     summary="Replace the rules of a lane",
     description=RULES_DESCRIPTION.format(
@@ -108,21 +108,21 @@ async def lane_rules(status: str, service: ServiceDep) -> RulesAnswer:
     "lane does not offer. Publishes ``cards.rules.changed``, ``board.lanes`` and ``board.resync``; archiving is done at once.",
     responses=errors(404, 422, write=True, body=True),
 )
-async def put_lane_rules(status: str, payload: RuleList, service: ServiceDep) -> RulesAnswer:
-    return RulesAnswer(rules=await service.save_lane_rules(status, payload.rules))
+async def put_lane_rules(lane: str, payload: RuleList, service: ServiceDep) -> RulesAnswer:
+    return RulesAnswer(rules=await service.save_lane_rules(lane, payload.rules))
 
 
 @router.post(
-    "/lanes/{status}/rules/preview",
+    "/lanes/{lane}/rules/preview",
     response_model=CardPreviewRead,
     summary="How many cards a rule of a lane would hit",
     description="Reads only: the cards of this lane the rule would hit now (``count``, ten of them in ``cards``).",
     responses=errors(404, 422, write=True, body=True),
 )
 async def preview_lane_rule(
-    status: str, payload: CardPreviewWrite, service: ServiceDep
+    lane: str, payload: CardPreviewWrite, service: ServiceDep
 ) -> CardPreviewRead:
-    return _preview(await service.preview_rule(payload.rule, status))
+    return _preview(await service.preview_rule(payload.rule, lane))
 
 
 @router.get(

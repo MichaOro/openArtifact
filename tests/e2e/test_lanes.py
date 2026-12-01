@@ -78,7 +78,7 @@ def test_a_lane_is_added_at_the_end_focused_and_stays_after_a_reload(board: Boar
     expect(review.locator(".lane__count")).to_have_text("0")
     expect(_name(board, "review")).to_be_focused()
     expect(_live(board)).to_have_text("Lane Review added")
-    assert lanes.nth(3).get_attribute("data-status") == "review"
+    assert lanes.nth(3).get_attribute("data-lane") == board.lane_id("review")
     board.page.reload()
     expect(board.page.locator(".lane")).to_have_count(4)
     expect(_title(board, "review")).to_have_text("Review", use_inner_text=False)
@@ -278,16 +278,16 @@ def test_an_empty_lane_is_deleted_after_a_confirmation(board: Board) -> None:
     expect(board.page.locator(".lane")).to_have_count(3)
     expect(board.lane("review")).to_have_count(0)
     expect(_live(board)).to_have_text("Lane Review deleted")
-    assert [lane["status"] for lane in board.api.get("/api/lanes").json()] == [
-        "backlog",
-        "in_progress",
-        "done",
+    assert [lane["title"] for lane in board.api.get("/api/lanes").json()] == [
+        "Backlog",
+        "In Progress",
+        "Done",
     ]
 
 
 def test_the_last_lane_cannot_be_deleted(board: Board) -> None:
-    board.api.delete("/api/lanes/in_progress").raise_for_status()
-    board.api.delete("/api/lanes/done").raise_for_status()
+    board.api.delete(f"/api/lanes/{board.lane_id('in_progress')}").raise_for_status()
+    board.api.delete(f"/api/lanes/{board.lane_id('done')}").raise_for_status()
     board.open_with_lanes(1)
     _kebab(board, "backlog").click()
     delete = _item(board.page, "Delete")
@@ -376,7 +376,9 @@ def test_a_second_tab_follows_added_renamed_and_deleted_lanes(board: Board) -> N
     expect(other.page.locator(".lane")).to_have_count(3)
     expect(other.lane("review")).to_have_count(0)
     # a change through the API reaches the open tabs as well
-    board.api.put("/api/lanes/backlog", json={"title": "Backlog"}).raise_for_status()
+    board.api.put(
+        f"/api/lanes/{board.lane_id('backlog')}", json={"title": "Backlog"}
+    ).raise_for_status()
     expect(_title(other, "backlog")).to_have_text("Backlog", use_inner_text=False)
 
 

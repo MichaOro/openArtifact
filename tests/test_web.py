@@ -265,13 +265,15 @@ def test_no_hex_colors_outside_tokens() -> None:
 # ── Create-task UI markup ─────────────────────────────────────────────
 
 
-def test_each_lane_has_an_add_button_with_its_status(client: TestClient) -> None:
-    """Every lane gets a + button that carries the lane's API status."""
+def test_each_lane_has_an_add_button_with_its_id(client: TestClient) -> None:
+    """Every lane gets a + button that carries the lane's id (ADR-090, addendum 2), never its key."""
     html = client.get("/").text
     assert html.count("data-create-task") == 4  # three lanes and the template for new ones
-    for status, title in (("backlog", "Backlog"), ("in_progress", "In Progress"), ("done", "Done")):
-        assert f'data-status="{status}" data-lane-title="{title}"' in html
+    for lane in client.get("/api/lanes").json():
+        title = lane["title"]
+        assert f'data-lane-id="{lane["id"]}" data-lane-title="{title}"' in html
         assert f'aria-label="Add artifact to {title}"' in html
+    assert "data-status=" not in html
 
 
 def test_create_task_modal_markup(client: TestClient) -> None:
@@ -387,14 +389,14 @@ def test_task_dialog_has_collapsed_card_navigation_with_delete(client: TestClien
 
 
 def test_board_renders_lanes_from_the_database(client: TestClient) -> None:
-    """Lane order, titles and API status come from the ``lanes`` table."""
+    """Lane order, titles and ids come from the ``lanes`` table; the page addresses a lane by its id."""
     html = client.get("/").text
     lanes = client.get("/api/lanes").json()
-    assert [lane["key"] for lane in lanes] == ["backlog", "in-progress", "done"]
-    positions = [html.index(f'data-status="{lane["status"]}"') for lane in lanes]
+    assert [lane["title"] for lane in lanes] == ["Backlog", "In Progress", "Done"]
+    positions = [html.index(f'data-lane="{lane["id"]}"') for lane in lanes]
     assert positions == sorted(positions)
     for lane in lanes:
-        assert f'data-lane="{lane["key"]}" data-status="{lane["status"]}"' in html
+        assert f'data-lane="{lane["id"]}" data-lane-hue=' in html
         assert f">{lane['title']}</span></h2>" in html
 
 
@@ -420,10 +422,7 @@ def test_each_lane_gets_its_own_hue(client: TestClient) -> None:
     html = client.get("/").text
     for index, lane in enumerate(client.get("/api/lanes").json()):
         hue = index % LANE_HUES + 1
-        assert (
-            f'data-lane="{lane["key"]}" data-status="{lane["status"]}" data-lane-hue="{hue}"'
-            in html
-        )
+        assert f'data-lane="{lane["id"]}" data-lane-hue="{hue}"' in html
 
 
 def test_palette_tokens_exist_for_both_themes_and_every_hue() -> None:

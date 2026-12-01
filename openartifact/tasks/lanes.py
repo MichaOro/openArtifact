@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable
+from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import func, select, update
@@ -93,7 +95,6 @@ async def effective_lanes(session: AsyncSession) -> list[LaneRead]:
         LaneRead(
             id=lane.uuid,
             status=lane.key,
-            key=lane.key.replace("_", "-"),
             title=lane.title,
             position=lane.position,
             hue=index % LANE_HUES + 1,
@@ -118,36 +119,72 @@ def _unknown(value: str, rows: list[Lane]) -> LaneError:
     )
 
 
-def pick_lane(rows: list[Lane], value: str) -> Lane | None:
-    """The lane a value names, or ``None``. A value that fits several lanes is taken in this order: (1) a title written exactly as typed, (2) the
-    old **key** exactly as stored (the web page sends keys: after a rename a key says nothing, but a key like ``done`` must stay the lane that
-    was made as ``done`` even when another lane is now titled *DONE*), (3) the **id** (the uuid), (4) a title with trimming and case ignored
-    (titles are unique), so *must have* finds *Must have*."""
+def _fits(rows: list[Lane], value: str) -> list[Lane]:
+    """The lanes a value names, from the first rule that finds any: the **id** (the uuid), the **title** exactly as typed, the title with trimming and
+    case ignored. Titles are unique ignoring case (the unique index), so more than one lane means the data broke that rule."""
     wanted = value.strip()
-    exact = next((r for r in rows if r.title == wanted), None)
-    if exact is not None:
-        return exact
-    by_key = next((r for r in rows if r.key == wanted), None)
-    if by_key is not None:
-        return by_key
-    by_id = next((r for r in rows if r.uuid and r.uuid.casefold() == wanted.casefold()), None)
-    if by_id is not None:
-        return by_id
-    return next((r for r in rows if r.title.casefold() == wanted.casefold()), None)
+    for found in (
+        [r for r in rows if r.uuid and r.uuid.casefold() == wanted.casefold()],
+        [r for r in rows if r.title == wanted],
+        [r for r in rows if r.title.casefold() == wanted.casefold()],
+    ):
+        if found:
+            return found
+    return []
+
+
+def pick_lane(rows: list[Lane], value: str) -> Lane | None:
+    """The lane a value names, or ``None`` (no lane, or an ambiguous title: never a guess). A lane is named by its **id** or its **title**
+    (:func:`_fits`). The old **key** is not an input (ADR-090 addendum 2): after a rename it names another lane's meaning (``done`` is the lane
+    titled *MVP*), so a key is an unknown value like any other."""
+    found = _fits(rows, value)
+    return found[0] if len(found) == 1 else None
 
 
 async def resolve_lane(session: AsyncSession, value: str) -> Lane:
-    """The lane a name, an id or an old key stands for; else a :class:`LaneError` (422) that lists the lanes by name."""
+    """The lane an id or a name stands for; else a :class:`LaneError` (422) that lists the lanes by name (or says that a title fits several)."""
     rows = await _rows(session)
-    lane = pick_lane(rows, value)
-    if lane is None:
+    found = _fits(rows, value)
+    if len(found) > 1:
+        titles = ", ".join(lane.title for lane in found)
+        raise LaneError(
+            422,
+            f"'{value}' fits several lanes: {titles}. Use the id or the title exactly as typed.",
+        )
+    if not found:
         raise _unknown(value, rows)
-    return lane
+    return found[0]
 
 
 async def require_lane(session: AsyncSession, value: str) -> str:
-    """The **key** (what ``tasks.status`` holds) of the lane a name, an id or an old key stands for; else a :class:`LaneError` (422)."""
+    """The **key** (what ``tasks.status`` holds) of the lane an id or a name stands for; else a :class:`LaneError` (422)."""
     return (await resolve_lane(session, value)).key
+
+
+async def check_rules(session: AsyncSession, rules: Iterable[card_rules.Rule]) -> None:
+    """A rule that tests the lane (``Lane is …``) names it by id or name: each value becomes the lane's **id**; an unknown one is a :class:`LaneError`
+    (422) that lists the lane names."""
+    lanes = await _rows(session)
+
+    def walk(group: Any) -> Iterable[Any]:
+        for item in group.items:
+            if item.type == "group":
+                yield from walk(item)
+            else:
+                yield item
+
+    for rule in rules:
+        for condition in walk(rule.when):
+            if condition.field != "lane":
+                continue
+            values = condition.value if isinstance(condition.value, list) else [condition.value]
+            found = []
+            for value in values:
+                lane = pick_lane(lanes, str(value))
+                if lane is None:
+                    raise _unknown(str(value), lanes)
+                found.append(lane.uuid)
+            condition.value = found if isinstance(condition.value, list) else found[0]
 
 
 async def first_lane(session: AsyncSession) -> str:
@@ -156,7 +193,7 @@ async def first_lane(session: AsyncSession) -> str:
 
 
 async def reorder_lanes(session: AsyncSession, values: list[str]) -> list[LaneRead]:
-    """Put the lanes in the order of ``values`` (each a name, an id or an old key, ADR-090): every lane exactly once, else a :class:`LaneError`
+    """Put the lanes in the order of ``values`` (each a name or an id, ADR-090): every lane exactly once, else a :class:`LaneError`
     (422) that says what is wrong. ``position`` becomes 0..n-1 in one commit. The first lane is where a new card goes."""
     rows = await _rows(session)
     chosen: list[Lane] = []
@@ -214,7 +251,7 @@ async def update_lane(
     style: str | None,
     collapsed: bool | None = None,
 ) -> list[LaneRead]:
-    """Change a lane's title, style and/or collapsed state (its key stays).
+    """Change a lane's title, style and/or collapsed state (its id stays).
 
     Raises :class:`LaneError`: 404 unknown, 422 for nothing to change, a bad title or an unknown style.
     """

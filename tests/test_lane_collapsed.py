@@ -12,7 +12,7 @@ def _put(client: TestClient, status: str, **body: Any) -> Any:
 
 
 def _lane(client: TestClient, status: str) -> dict[str, Any]:
-    return next(lane for lane in client.get("/api/lanes").json() if lane["status"] == status)
+    return next(lane for lane in client.get("/api/lanes").json() if lane["title"].lower() == status)
 
 
 def test_a_lane_is_expanded_until_it_is_collapsed_and_the_state_is_kept(client: TestClient) -> None:
@@ -29,9 +29,9 @@ def test_collapsing_is_a_change_of_its_own_and_keeps_the_title_and_the_style(
     client: TestClient,
 ) -> None:
     _put(client, "done", title="Shipped", style="finished").raise_for_status()
-    lane = _put(client, "done", collapsed=True).json()[2]
+    lane = _put(client, "shipped", collapsed=True).json()[2]
     assert (lane["title"], lane["style"], lane["collapsed"]) == ("Shipped", "finished", True)
-    renamed = _put(client, "done", title="Closed").json()[2]
+    renamed = _put(client, lane["id"], title="Closed").json()[2]
     assert (renamed["title"], renamed["collapsed"]) == ("Closed", True), "a rename keeps the state"
 
 
