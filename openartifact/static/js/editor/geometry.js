@@ -287,3 +287,65 @@ export function snapToNodes(box, candidates, threshold, portDelta = null) {
   }
   return result;
 }
+
+/** How far two spans [a0, a1] and [b0, b1] overlap (zero or less when they do not meet). */
+const overlap = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0);
+
+/**
+ * Where a dragged node settles so that gaps are equal (card #248, stage 2): horizontal gaps between boxes of a row, vertical gaps
+ * between boxes of a column. Like `snapToNodes` it works on rectangles of ONE frame (`boxOf`). Per direction there are two cases,
+ * both only with neighbours that overlap the node in the OTHER direction:
+ * 1. "between": the node lies between a neighbour before it and one after it and settles where both gaps are equal;
+ * 2. "pair": the gap to one neighbour becomes the gap of an existing pair of neighbouring candidates (no candidate in between) of that row or column.
+ * The shift must be within `threshold`; the nearest wins, the first found when equally near ("between" before "pair"), and a position
+ * that would lie on a node is not offered. `beaten` is, per direction, the distance of a snap that already exists there (an edge
+ * alignment or a connected port): spacing is used only when STRICTLY nearer, so each direction keeps one snap and the older one wins ties.
+ * Returns `{ x, y }`, each null or `{ delta, rule, gaps }`: how far to move, the case, and the gaps to mark as segments
+ * `{ from, to, at }` along the direction (`at` is the coordinate on the other axis, the middle of the overlap of the two boxes).
+ */
+export function snapSpacing(box, candidates, threshold, beaten = { x: null, y: null }) {
+  const result = { x: null, y: null };
+  for (const axis of ["x", "y"]) {
+    const [pos, size, cross, span] = axis === "x" ? ["x", "width", "y", "height"] : ["y", "height", "x", "width"];
+    const end = (b) => b[pos] + b[size];
+    const meets = (a, b) => overlap(a[cross], a[cross] + a[span], b[cross], b[cross] + b[span]) > 0;
+    const middle = (a, b) => (Math.max(a[cross], b[cross]) + Math.min(a[cross] + a[span], b[cross] + b[span])) / 2;
+    const row = candidates.filter((c) => meets(box, c));
+    const centre = box[pos] + box[size] / 2;
+    const options = [];
+    // 1. between the nearest neighbour before and the nearest one after
+    const before = row.filter((c) => c[pos] + c[size] / 2 < centre).sort((a, b) => end(b) - end(a))[0];
+    const after = row.filter((c) => c[pos] + c[size] / 2 > centre).sort((a, b) => a[pos] - b[pos])[0];
+    if (before && after && after[pos] - end(before) >= box[size]) {
+      const target = (end(before) + after[pos] - box[size]) / 2;
+      options.push({ target, gaps: (placed) => [{ from: end(before), to: target, at: middle(before, placed) }, { from: end(placed), to: after[pos], at: middle(placed, after) }], rule: "between" });
+    }
+    // 2. the same gap as an existing pair
+    for (const a of candidates) {
+      for (const b of candidates) {
+        const gap = b[pos] - end(a);
+        if (a === b || gap <= 0 || !meets(a, b)) continue;
+        const crowded = candidates.some((c) => c !== a && c !== b && c[pos] < b[pos] && end(c) > end(a) && (meets(c, a) || meets(c, b)));
+        if (crowded) continue; // something lies in the gap: it is not a gap of the row
+        for (const n of row) {
+          for (const target of [end(n) + gap, n[pos] - gap - box[size]]) {
+            const reference = { from: end(a), to: b[pos], at: middle(a, b) };
+            options.push({ target, rule: "pair", gaps: (placed) => [target > n[pos] ? { from: end(n), to: target, at: middle(n, placed) } : { from: end(placed), to: n[pos], at: middle(placed, n) }, reference] });
+          }
+        }
+      }
+    }
+    let best = null;
+    for (const option of options) {
+      const delta = option.target - box[pos];
+      if (Math.abs(delta) > threshold || (best && Math.abs(delta) >= Math.abs(best.delta))) continue;
+      const placed = { ...box, [pos]: option.target };
+      if (candidates.some((c) => meets(placed, c) && overlap(placed[pos], end(placed), c[pos], end(c)) > 0)) continue; // it would lie on a node
+      best = { ...option, delta, placed };
+    }
+    const older = beaten[axis];
+    if (!best || (older !== null && older !== undefined && Math.abs(best.delta) >= older)) continue;
+    result[axis] = { delta: best.delta, rule: best.rule, gaps: best.gaps(best.placed) };
+  }
+  return result;
+}

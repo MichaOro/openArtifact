@@ -352,3 +352,86 @@ test("snapToNodes: nodes of a stage are compared on the canvas, not by their sta
   assert.equal(g.snapToNodes(dragged, [g.boxOf(b, nodes)], 8).x.delta, 5);
   assert.equal(g.snapToNodes({ ...dragged, x: 295 }, [g.boxOf(b, nodes)], 8).x, null, "295 is near b's relative 300 but 105 from its place on the canvas");
 });
+
+// ── snapSpacing: equal gaps (card #248, stage 2) ──
+
+test("snapSpacing: between two neighbours it settles where both gaps are equal, and marks both gaps", () => {
+  const set = [rect(0, 0), rect(300, 0)]; // room 200 for a node 100 wide: 50 each side, so x 150
+  const hit = g.snapSpacing(rect(146, 0), set, 8);
+  assert.deepEqual(hit.x, { delta: 4, rule: "between", gaps: [{ from: 100, to: 150, at: 30 }, { from: 250, to: 300, at: 30 }] });
+  assert.equal(hit.y, null, "no neighbour above or below");
+  assert.equal(g.snapSpacing(rect(140, 0), set, 8).x, null, "10 away is outside the threshold");
+});
+
+test("snapSpacing: equal gaps in a column are the vertical direction", () => {
+  const hit = g.snapSpacing(rect(0, 156), [rect(0, 0), rect(0, 300)], 8); // room 240 for 60: 90 each, so y 150
+  assert.deepEqual(hit.y, { delta: -6, rule: "between", gaps: [{ from: 60, to: 150, at: 50 }, { from: 210, to: 300, at: 50 }] });
+  assert.equal(hit.x, null);
+});
+
+test("snapSpacing: the gap to a neighbour becomes the gap of an existing pair, in a row", () => {
+  const pair = [rect(0, 0), rect(160, 0)]; // gap 60
+  const right = g.snapSpacing(rect(325, 0), pair, 8).x;
+  assert.deepEqual(right, { delta: -5, rule: "pair", gaps: [{ from: 260, to: 320, at: 30 }, { from: 100, to: 160, at: 30 }] }, "the new gap and the one it copies");
+  const left = g.snapSpacing(rect(-165, 0), pair, 8).x;
+  assert.deepEqual([left.delta, left.rule, left.gaps[0]], [5, "pair", { from: -60, to: 0, at: 30 }], "left of the pair: x -160");
+});
+
+test("snapSpacing: the same gap as a pair, in a column", () => {
+  const hit = g.snapSpacing(rect(0, 207), [rect(0, 0), rect(0, 100)], 8).y; // gap 40, so y 200
+  assert.deepEqual([hit.delta, hit.rule], [-7, "pair"]);
+});
+
+test("snapSpacing: the nearest wins, and 'between' before 'pair' when equally near", () => {
+  const row = [rect(0, 0), rect(160, 0), rect(600, 0)]; // pair gap 60 (x 320); between the 2nd and 3rd: x 380
+  assert.deepEqual([g.snapSpacing(rect(382, 0), row, 8).x.rule, g.snapSpacing(rect(382, 0), row, 8).x.delta], ["between", -2]);
+  assert.equal(g.snapSpacing(rect(322, 0), row, 8).x.rule, "pair");
+  // both give x 400: the gap of the first two (100) is also the gap each side of a node of 50 between the others
+  const tie = [rect(0, 0), rect(200, 0), rect(550, 0)];
+  const hit = g.snapSpacing(rect(397, 0, 50), tie, 8).x;
+  assert.deepEqual([hit.rule, hit.delta], ["between", 3]);
+});
+
+test("snapSpacing: an existing snap is beaten only when spacing is strictly nearer", () => {
+  const set = [rect(0, 0), rect(300, 0)]; // spacing is 4 away
+  assert.equal(g.snapSpacing(rect(146, 0), set, 8, { x: 4, y: null }).x, null, "as near: the older snap keeps the direction");
+  assert.equal(g.snapSpacing(rect(146, 0), set, 8, { x: 3, y: null }).x, null, "the older is nearer");
+  assert.equal(g.snapSpacing(rect(146, 0), set, 8, { x: 5, y: null }).x.delta, 4, "strictly nearer wins");
+  assert.equal(g.snapSpacing(rect(146, 0), set, 8, { x: null, y: 0 }).x.delta, 4, "the other direction does not matter");
+});
+
+test("snapSpacing: neighbours must overlap the node in the other direction", () => {
+  const set = [rect(0, 0), rect(300, 0)];
+  assert.deepEqual(g.snapSpacing(rect(146, 0), [], 8), { x: null, y: null }, "no candidates");
+  assert.equal(g.snapSpacing(rect(146, 500), set, 8).x, null, "the neighbours are in another row");
+  assert.equal(g.snapSpacing(rect(146, 60), set, 8).x, null, "touching is no overlap");
+  assert.equal(g.snapSpacing(rect(146, 40), set, 8).x.delta, 4, "an overlap of 20 is enough");
+  assert.equal(g.snapSpacing(rect(146, 0), [rect(0, 0), rect(300, 500)], 8).x, null, "one of the two is in another row");
+});
+
+test("snapSpacing: a node in the gap spoils the pair and a place on a node is never offered", () => {
+  const crowded = [rect(0, 0), rect(300, 0), rect(150, 0, 50)]; // the gap of the outer two (200) holds the third
+  assert.equal(g.snapSpacing(rect(604, 0), crowded, 8).x, null, "x 600 would copy a gap that is not one");
+  assert.equal(g.snapSpacing(rect(46, 0), [rect(0, 0), rect(160, 0)], 8).x, null, "no room between: it would lie on a node");
+});
+
+test("snapSpacing: the threshold in world units is 8 screen pixels divided by the zoom", () => {
+  const set = [rect(0, 0), rect(300, 0)]; // x 150
+  assert.equal(g.snapSpacing(rect(134, 0), set, 8 / 0.5).x.delta, 16, "zoom 0.5: 16 world units");
+  assert.equal(g.snapSpacing(rect(144, 0), set, 8 / 2).x, null, "zoom 2: 4 world units, 6 away");
+  assert.equal(g.snapSpacing(rect(147, 0), set, 8 / 2).x.delta, 3);
+});
+
+test("snapSpacing: boxes of different stages' frames are compared on the canvas", () => {
+  const a = action("a", 24); // on the canvas at x 124 (the stage is at 100)
+  const b = { id: "b", kind: "action", name: "Action", x: 600, y: 132 }; // free: its x is its place on the canvas
+  const nodes = nodesOf(stage, a, b);
+  const [boxA, boxB] = [g.boxOf(a, nodes), g.boxOf(b, nodes)];
+  assert.deepEqual([boxA.x, boxB.x], [124, 600]);
+  const width = boxA.width;
+  const target = (boxA.x + width + boxB.x - width) / 2; // 362 on the canvas; with a at its relative 24 it would be 312
+  assert.ok(boxB.x - (boxA.x + width) >= width, "room for the node");
+  const dragged = { ...boxA, x: target - 3 };
+  assert.equal(g.snapSpacing(dragged, [boxA, boxB], 8).x.delta, 3);
+  assert.equal(g.snapSpacing(dragged, [{ ...boxA, x: a.x }, boxB], 8).x, null, "the relative position would put it 50 away");
+});
