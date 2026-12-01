@@ -235,7 +235,7 @@ Trigger -> Names -> For Each --(Each item)--> [branch] --+
 - **Each item** (`each`) leads to the first node of the **branch**: the nodes that run for every entry.
 - The end of the branch is connected back to **Next item** (`next`), the small input on the bottom edge of the For Each card. This is the **back edge**: it tells the node that an entry is finished. To draw it, drag from **On Pass** of the last node of the branch to that small port (or the other way round). The editor draws it as a dashed line below the nodes with the word *repeats*.
 - **Done** (`done`) leaves when the last entry is finished, or at once for an empty list.
-- **On Fail** (`fail`) exists only when **If the node fails** is set to Error output, for a list that cannot be read.
+- **On Fail** (`fail`) exists only when **If the node fails** is set to Error output, for a failure of the node itself, such as a list that cannot be read or is too long.
 
 In the branch, three references work:
 

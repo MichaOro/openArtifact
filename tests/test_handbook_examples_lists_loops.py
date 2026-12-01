@@ -143,6 +143,7 @@ ENDS = {
     "err-question": "failed",
     "err-big-run": "failed",
     "steps": "failed",
+    "err-wrong-loop": "failed",
 }
 
 #: Code of a node, by the python example of the page (the nodes whose script is a block of the page).
@@ -528,3 +529,36 @@ def test_the_list_made_by_a_code_node_runs_although_the_check_says_it_is_no_list
     assert built.findings() == ["error: ${(Names).data.names}: 'names' of 'Names' is not a list"]
     _run(client, built, "code-list-join", tmp_path)
     assert _comments(client, built.task) == ["Anna\nBen\nCem"]
+
+
+def test_the_length_of_the_list_of_a_code_node_gets_the_same_finding(client: TestClient) -> None:
+    built = _build(client, "code-list-join")
+    patched = client.patch(
+        f"{graph_url(built.action)}/nodes/{built.nodes['Note']['id']}",
+        json={"config": {"operation": "Add comment", "text": "${(Names).data.names.length}"}},
+    )
+    assert patched.status_code == 200, patched.text
+    assert "error: ${(Names).data.names.length}: 'names' of 'Names' is not a list" in (
+        built.findings()
+    )
+
+
+def test_an_item_of_a_for_each_in_the_branch_of_a_repeat_fails_as_the_page_says(
+    client: TestClient, tmp_path: Path
+) -> None:
+    action = post(client, "/api/actions", name="Wrong loop")
+    trigger, output = kind_of(client, action, "trigger"), kind_of(client, action, "output")
+    for edge in client.get(graph_url(action)).json()["edges"]:
+        client.delete(f"{graph_url(action)}/edges/{edge['id']}")
+    again = node(client, action, "repeat", name="Again", config={"max_rounds": 2})
+    config = {"operation": "Add comment", "text": "${loop.item}"}
+    note = node(client, action, "artifact", name="Note", config=config)
+    connect(client, action, trigger, "out", again, "in")
+    connect(client, action, again, "round", note, "in")
+    connect(client, action, note, "pass", again, "next")
+    connect(client, action, again, "limit", output, "pass")
+    built = Built(client, action)
+    built.nodes = {"Note": note}
+    _run(client, built, "err-wrong-loop", tmp_path)
+    assert "there is no For Each here" in built.steps("Note")[-1]["reason"]
+    assert 'fails with "there is no For Each here"' in TEXT
