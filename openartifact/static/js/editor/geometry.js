@@ -76,6 +76,7 @@ const TIGHT = 48; // a forward connection with less room than this would bend to
  */
 export function edgePath(from, to, fromBox, toBox, { routed = true, style = "curved", kind = EDGE_KINDS.flow } = {}) {
   if (kind.route === "hang") return attachmentPath(from, to, fromBox, toBox, { routed, style }); // the route of the kind (edge-kinds.js)
+  if (kind.route === "back") return backPath(from, to, fromBox, toBox, { routed, style });
   const dx = to.x - from.x;
   const level = Math.abs(to.y - from.y) < 1; // a straight run needs no room to bend: it is drawn as it is
   if (routed && dx < TIGHT && !(dx > 0 && level)) {
@@ -90,6 +91,20 @@ export function edgePath(from, to, fromBox, toBox, { routed = true, style = "cur
   }
   const reach = Math.min(Math.max(dx / 2, 48), 220);
   return `M ${from.x} ${from.y} C ${from.x + reach} ${from.y}, ${to.x - reach} ${to.y}, ${to.x} ${to.y}`;
+}
+
+/**
+ * The line that leads the end of a loop's branch back to the loop node's input at its bottom (kind `loop`): out to the right of the last node of the
+ * branch, down below both nodes, left under the loop node and up into its bottom port, in the corner style of the other routed lines (rounded for curved and
+ * elbow, sharp for straight). It always runs below the two nodes it joins, so it reads as the way back whatever the nodes' places are. While it is dragged
+ * (`routed` false, no second box yet) it runs below the lower of the two points.
+ */
+export function backPath(from, to, fromBox, toBox, { routed = true, style = "curved" } = {}) {
+  const floor = routed && fromBox && toBox ? Math.max(fromBox.y + fromBox.height, toBox.y + toBox.height) : Math.max(from.y, to.y);
+  const low = floor + DETOUR;
+  const out = from.x + DETOUR;
+  const points = [from, { x: out, y: from.y }, { x: out, y: low }, { x: to.x, y: low }, to];
+  return polyline(points, style === "straight" ? 0 : CORNER);
 }
 
 /** How far below the bottom of the agent the tool's top must be for the short direct line (a tool lower than this hangs below its agent). */

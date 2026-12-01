@@ -1,7 +1,8 @@
 """Every connection of the canvas is drawn, selected, restyled, deleted and pasted by the same code; a kind of connection (a flow edge, a tool's attachment, a
 later one) differs only by a row of the table in ``static/js/editor/edge-kinds.js`` (ADR-093). This test fails when the editor's or the flow page's JavaScript
 branches on a kind or writes the ports of the tool attachment outside that file: add a field to the table and read the field instead, which is how the tool
-connection once came to have its own look, no line style to choose and its own bar."""
+connection once came to have its own look, no line style to choose and its own bar. The way back of a loop (card #238) is the kind ``loop``: the
+connection that arrives at the input ``next``; its names stand in the table only."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ TABLE = "editor/edge-kinds.js"
 CHECKED = ("editor", "execution")
 
 #: What may not stand outside the table: the ports of the tool attachment as text, and the names of the kinds as text.
-FORBIDDEN = re.compile(r"""["'](?:tools|attachment|flow)["']""")
+FORBIDDEN = re.compile(r"""["'](?:tools|attachment|flow|loop|next)["']""")
 #: A comparison with a port's name on an edge's side.
 PORT_COMPARISON = re.compile(r"""(?:source_port|target_port)\s*[!=]==?\s*["']""")
 
@@ -34,7 +35,16 @@ def _files() -> list[Path]:
 
 def test_the_table_exists_and_names_every_kind_with_the_same_fields() -> None:
     text = (ROOT / TABLE).read_text(encoding="utf-8")
-    for field in ("route", "arrow", "styles", "hangs", "levelsPorts", "flowDecoration", "cssName"):
+    for field in (
+        "route",
+        "arrow",
+        "styles",
+        "hangs",
+        "levelsPorts",
+        "flowDecoration",
+        "cssName",
+        "label",
+    ):
         assert text.count(f"    {field}:") >= 2, f"each kind declares {field}"
 
 
