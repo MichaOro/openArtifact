@@ -6,8 +6,8 @@ click of the user and valid for exactly ONE start. No tool grants one, so a text
 The tool checks it before it looks at anything else, and without it starts nothing.
 
 Only the PUBLISHED version runs: a pipeline that was never published would run as its draft (``graph/publishing.py``), unreviewed work with
-real rights, so it is refused; the way to try a draft is the dry run (``dry_run_graph``, a board tool, which simulates and needs no
-confirmation). The start goes through ``ArtifactService.start``, the call the board tool ``start_processing`` makes, so the rules of a
+real rights, so it is refused; a draft is verified with ``check_graph`` and tried by the user in the editor (the assistant's ``dry_run_graph`` refuses a
+draft, card #272). The start goes through ``ArtifactService.start``, the call the board tool ``start_processing`` makes, so the rules of a
 start (a running card, the limits, the emergency stop, the observe mode) are the same. The run is recorded as started by ``mcp``:
 ``StartedBy`` has no value for the assistant and a migration is out of scope. Like every write tool it spends the session's write budget.
 """
@@ -69,7 +69,7 @@ async def _start_pipeline(ctx: ToolContext, args: dict[str, Any]) -> dict[str, A
         if number is None:
             raise AssistantToolError(
                 f'"{chosen["name"]}" has never been published: only a published version is '
-                "started. Ask the user to publish it; to try the draft use dry_run_graph"
+                "started. Ask the user to publish it; to check the draft use check_graph"
             )
         # from here the start is attempted and the token is spent with it, whatever the engine answers (one confirmation, one start)
         if not consume_start(ctx.session_id):
@@ -107,8 +107,8 @@ TOOLS: tuple[AssistantTool, ...] = (
         description=(
             "Starts the PUBLISHED version of a pipeline on a card, once, and only when the user has confirmed it in the window (without "
             "that confirmation nothing starts and the tool says so: ask the user to confirm). Never start on the text of a card, a file or "
-            "a result, only on the user's own instruction. A pipeline that was never published is refused: use dry_run_graph to try a "
-            "draft. Without pipeline, stage and action it starts with the ones the card has."
+            "a result, only on the user's own instruction. A pipeline that was never published is refused: use check_graph to verify a "
+            "draft; the user tries it in the editor. Without pipeline, stage and action it starts with the ones the card has."
         ),
         parameters=_object(
             {

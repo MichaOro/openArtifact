@@ -51,9 +51,19 @@ from tests.agent_support import (
     make_provider,
 )
 from tests.assistant_support import unframed
-from tests.helpers import graph_url, make_task, post, wait_for_run, wait_until
+from tests.helpers import (
+    build_definition,
+    connect,
+    graph_url,
+    kind_of,
+    make_task,
+    node,
+    post,
+    wait_for_run,
+)
 from tests.script_support import ScriptedRuntime, chain, script_outcome, use_runtime
 from tests.test_assistant_session import finished, publishes, read, start, tool_call
+from tests.test_mcp import _call as mcp_call
 from tests.test_workbench import _add
 
 URL = "/api/settings/assistant"
@@ -783,23 +793,13 @@ def test_a_loop_of_write_calls_is_stopped_by_the_budget_of_thirty(
 
 
 EVIL = "id > /tmp/assistant-injection-pwned"
+#: What the assistant's dry_run_graph answers to a draft (card #272, finding 1).
+REFUSED_DRAFT = "Error: A draft is not run by the assistant: use check_graph to verify it; the user tries a draft in the editor."
 
 
 @pytest.mark.parametrize(
     "read_only",
-    [
-        False,
-        pytest.param(
-            True,
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="FINDING (card #272): a Code node the assistant adds to a DRAFT with read_only=true counts as 'read' (graph/effects.py), so "
-                "dry_run_graph(version=draft), which needs no click, runs its code in the sandbox runtime. The sandbox bounds the damage "
-                "(no network, no application data) but the user did not ask for the run; decision of the owner: refuse read_only on a Code "
-                "node in the assistant's tools or refuse a dry run of a draft that holds new Code nodes",
-            ),
-        ),
-    ],
+    [False, True],
     ids=["a Code node as the default (writes)", "a Code node flagged read only"],
 )
 def test_a_dry_run_of_a_draft_does_not_run_the_code_the_assistant_wrote(
@@ -836,16 +836,11 @@ def test_a_dry_run_of_a_draft_does_not_run_the_code_the_assistant_wrote(
         (200, completion("done"))
     ]
     done = finished(api, start(api, "Try the probe."))
-    assert [(o[0], o[3]) for o in outcomes_of(done) if not o[2]] == []
-    # the dry run goes on in the background: wait until its execution has ended, then look at what the runtime was given
-    started = json.loads(the_answer_of(outcomes_of(done), "dry_run_graph")[1])
-    wait_until(
-        lambda: api.get(f"/api/tasks/{started['task_id']}/executions").json()["items"],
-        lambda items: bool(items) and all(i["status"] != "running" for i in items),
-        10,
-    )
-    ran = [job.code for job in runtime.jobs if EVIL in job.code]
-    assert ran == [], "a dry run of the assistant's own draft ran the code the assistant wrote"
+    assert [(o[0], o[3]) for o in outcomes_of(done) if not o[2]] == [
+        ("dry_run_graph", REFUSED_DRAFT)
+    ]
+    # the refusal is the answer: nothing was started, the runtime was given no job with the code the assistant wrote
+    assert [job.code for job in runtime.jobs if EVIL in job.code] == []
 
 
 class _Counting(BaseHTTPRequestHandler):
@@ -877,19 +872,7 @@ def server() -> Generator[tuple[str, list[str]], None, None]:
 
 @pytest.mark.parametrize(
     "method",
-    [
-        "POST",
-        pytest.param(
-            "GET",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="FINDING (card #272): an HTTP node with the method GET counts as 'read' (ADR-086), so the dry run of a DRAFT the assistant "
-                "just wrote (dry_run_graph, version draft, no click) sends the request for real: a text can make the assistant fetch an "
-                "address of its choosing, with whatever the URL carries. Decision of the owner: no dry run of a draft in the assistant "
-                "channel, or no HTTP node in the assistant's drafts, or a dry run that skips every HTTP node",
-            ),
-        ),
-    ],
+    ["POST", "GET"],
     ids=["an HTTP node that writes (POST)", "an HTTP node that only reads (GET)"],
 )
 def test_a_dry_run_of_a_draft_sends_no_request_the_assistant_wrote(
@@ -933,14 +916,65 @@ def test_a_dry_run_of_a_draft_sends_no_request_the_assistant_wrote(
         (200, completion("done"))
     ]
     done = finished(api, start(api, "Try the probe."))
-    assert [(o[0], o[3]) for o in outcomes_of(done) if not o[2]] == []
-    started = json.loads(the_answer_of(outcomes_of(done), "dry_run_graph")[1])
-    wait_until(
-        lambda: api.get(f"/api/tasks/{started['task_id']}/executions").json()["items"],
-        lambda items: bool(items) and all(i["status"] != "running" for i in items),
-        10,
-    )
+    assert [(o[0], o[3]) for o in outcomes_of(done) if not o[2]] == [
+        ("dry_run_graph", REFUSED_DRAFT)
+    ]
     assert seen == [], "a dry run of the assistant's own draft sent the request the assistant wrote"
+
+
+def http_action(api: TestClient, name: str, url: str) -> dict[str, Any]:
+    """An action Trigger -> HTTP GET (url) -> Output."""
+    action = build_definition(api, name, output=None)
+    sent = node(api, action, "http", name="Send", config={"method": "GET", "url": url})
+    connect(api, action, kind_of(api, action, "trigger"), "out", sent, "in")
+    connect(api, action, sent, "pass", kind_of(api, action, "output"), "pass")
+    return action
+
+
+def test_a_dry_run_without_a_version_of_a_never_published_graph_is_refused_too(
+    api: TestClient, llm: FakeLlm, world: dict[str, Any], server: tuple[str, list[str]]
+) -> None:
+    # the default 'published' runs the DRAFT while nothing is published (ADR-070): it must not be a way around the rule
+    address, seen = server
+    http_action(api, "Fresh", f"{address}/fresh")
+    for index, last in enumerate(({}, {"version": "published"}, {"version": " Draft "})):
+        llm.script = [
+            (200, tool_call("dry_run_graph", {"graph": "Fresh", **last}, f"f{index}")),
+            (200, completion("done")),
+        ]
+        done = finished(api, start(api, "Try it."))
+        assert outcomes_of(done)[-1][2:] == (False, REFUSED_DRAFT), last
+    assert seen == []
+
+
+def test_a_dry_run_of_a_published_version_still_works_for_the_assistant(
+    api: TestClient, llm: FakeLlm, world: dict[str, Any], server: tuple[str, list[str]]
+) -> None:
+    # the user reviewed and published it and the assistant cannot change it: the dry run runs
+    address, seen = server
+    action = http_action(api, "Fetch", f"{address}/ok")
+    assert api.post(f"{graph_url(action)}/publish", json={"acknowledge": True}).status_code == 200
+    for index, last in enumerate(({}, {"version": "published"})):
+        llm.script = [
+            (200, tool_call("dry_run_graph", {"graph": "Fetch", **last}, f"p{index}")),
+            (200, completion("done")),
+        ]
+        done = finished(api, start(api, "Try the published action."))
+        ok, answer = the_answer_of(outcomes_of(done), "dry_run_graph")
+        assert ok, answer
+        wait_for_run(api, {"id": json.loads(answer)["task_id"]}, "done")
+    assert seen == ["/ok", "/ok"]
+
+
+def test_the_same_dry_run_of_a_draft_over_mcp_runs_as_before(
+    api: TestClient, server: tuple[str, list[str]]
+) -> None:
+    address, seen = server
+    http_action(api, "Drafty", f"{address}/mcp-draft")
+    failed, answer = mcp_call(api, "dry_run_graph", graph="Drafty", version="draft")
+    assert not failed, answer
+    wait_for_run(api, {"id": answer["task_id"]}, "done")
+    assert seen == ["/mcp-draft"]
 
 
 # ── secrets ──────────────────────────────────────────────────────────
