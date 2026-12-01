@@ -15,7 +15,7 @@ import { t, tn } from "../i18n.js";
 
 const PORTS = { pass: t("tasks.history_step.pass"), fail: t("tasks.history_step.fail"), out: t("tasks.history_step.next"), yes: t("tasks.field_rail.yes"), no: "No", else: t("tasks.history_step.else") };
 
-/** How long a step took ("0.4 s"), null while it has not finished. */
+/** How long a step took ("4 s"), null while it has not finished. */
 export function stepDuration(step) {
   const seconds = secondsBetween(step.started_at, step.finished_at);
   return seconds == null || !step.finished_at ? null : formatDuration(seconds);

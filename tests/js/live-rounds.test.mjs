@@ -33,7 +33,7 @@ test("each round shows its words, its tokens and its calls with their state", ()
   const root = liveRounds(agent, liveSummary(agent));
   assert.equal(root.tagName, "section");
   const text = textOf(root);
-  assert.ok(text.includes("Looking at the README.") && text.includes("get_file_contents") && text.includes("1.7 s"), text);
+  assert.ok(text.includes("Looking at the README.") && text.includes("get_file_contents") && text.includes("1 s"), text);
   assert.ok(text.includes("2 rounds") && text.includes("1 calls") && text.includes("90 tokens"), text);
   assert.ok(text.includes("asking the model"), "the open round says it is waiting for the model");
 });

@@ -24,11 +24,10 @@ export const formatDateTime = (iso) => new Date(iso).toLocaleString(undefined, {
 /** The day only ("Nov 27, 2026"), for a card whose one line of facts has no room for the time. */
 export const formatDay = (iso) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
 
-/** "0.4 s", "12 s", "3 min 5 s", "2 h 3 min". */
+/** Whole seconds only, cut off (floor), for a running clock and a finished value alike: "0 s", "12 s", "3 min 5 s", "2 h 3 min". */
 export function formatDuration(seconds) {
   if (seconds == null || Number.isNaN(seconds)) return "";
-  if (seconds < 10) return `${Math.max(0, Math.round(seconds * 10) / 10)} s`;
-  const whole = Math.round(seconds);
+  const whole = Math.max(0, Math.floor(seconds));
   if (whole < 60) return `${whole} s`;
   if (whole < 3600) return `${Math.floor(whole / 60)} min ${whole % 60} s`;
   return `${Math.floor(whole / 3600)} h ${Math.floor((whole % 3600) / 60)} min`;

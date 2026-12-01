@@ -10,6 +10,7 @@
  */
 import { icon } from "./icons.js";
 import { t } from "../i18n.js";
+import { formatDuration } from "../tasks/history-format.js";
 
 function el(tag, className = "", text = null) {
   const node = document.createElement(tag);
@@ -29,7 +30,7 @@ function callItem(call) {
   item.append(mark, el("span", "live-rounds__tool", call.tool));
   const state = call.state === "running" ? t("execution.live_rounds.working") : call.state === "failed" ? t("execution.live_rounds.call_failed") : t("execution.live_rounds.call_ok");
   item.append(el("span", "visually-hidden", ` ${state}`));
-  if (call.ms != null) item.append(el("span", "live-rounds__time", `${(call.ms / 1000).toFixed(call.ms < 10000 ? 1 : 0)} s`));
+  if (call.ms != null) item.append(el("span", "live-rounds__time", formatDuration(call.ms / 1000)));
   return item;
 }
 

@@ -324,7 +324,7 @@ def test_an_opened_round_is_left_aligned_with_its_time_at_the_far_right_of_the_t
     for g in geometry:
         assert "0 s" not in g["text"] and "0.0 s" not in g["text"], (
             g
-        )  # a duration under a tenth of a second is left out
+        )  # a duration under a second (it would read 0 s) is left out
         if g["titleLeft"] is not None:
             assert abs(g["titleLeft"] - g["left"]) <= 2, (
                 g

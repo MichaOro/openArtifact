@@ -3,6 +3,7 @@
  * agents/render.py); these functions only display what it sent and build what is sent to it. */
 
 import { t, tn } from "../i18n.js";
+import { formatDuration } from "../tasks/history-format.js";
 /** The names of the agent's fields as the agent pages and the step details show them. (The node's dialog gets its
  * labels, bounds and kinds from the server's description of the node, GET /api/node-types; only the names live here.) */
 const LABELS = {
@@ -204,9 +205,9 @@ const STATES = {
 /** How an input got its value, for a table cell. */
 export const inputStateText = (state) => STATES[state] ?? state;
 
-/** "3.0 s" from milliseconds. */
+/** "3 s" from milliseconds (the one format of history-format.js). */
 export function seconds(ms) {
-  return ms == null ? "" : `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`;
+  return ms == null ? "" : formatDuration(ms / 1000);
 }
 
 /** The rows of the tool calls of an agent step (ADR-040): turn, tool, arguments, result, time. */

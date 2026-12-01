@@ -144,7 +144,7 @@ test("the state of an input and a duration are words", () => {
   assert.equal(inputStateText("unset"), "not set (empty)");
   assert.equal(inputStateText("pending"), "known when the node runs");
   assert.equal(inputStateText("other"), "other");
-  assert.equal(seconds(1234), "1.2 s");
+  assert.equal(seconds(1234), "1 s");
   assert.equal(seconds(45000), "45 s");
   assert.equal(seconds(null), "");
 });
@@ -156,8 +156,8 @@ test("the tool calls of a step: turn, tool, arguments, result (an error marked) 
     { attempts: [], tool_calls: [] },
   ];
   assert.deepEqual(toolCallRows(turns), [
-    ["1", "get_issue", '{"number": 7}', { text: "Issue #7", state: "" }, "1.5 s"],
-    ["2", "nothere", "{}", { text: "Error: there is no tool named nothere", state: "error" }, "0.0 s"],
+    ["1", "get_issue", '{"number": 7}', { text: "Issue #7", state: "" }, "1 s"],
+    ["2", "nothere", "{}", { text: "Error: there is no tool named nothere", state: "error" }, "0 s"],
   ]);
   assert.deepEqual(toolCallRows(undefined), []); // a step from before tools
 });
