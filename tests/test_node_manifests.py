@@ -396,6 +396,7 @@ RESULT_KINDS = {
     "join_list",
     "for_each",
     "repeat",
+    "workbench",  # card #241: it leaves a result (path, size, files)
 }
 
 

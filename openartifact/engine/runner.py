@@ -1815,6 +1815,7 @@ class RunEngine:
             or RunView(walk.context, walk.index, walk.task_id, walk.execution_id, walk.dry_run),
             list_max_items=walk.limits.list_max_items,  # the limit the execution froze (card #237)
             loop_max_rounds=walk.limits.loop_max_rounds,  # likewise (card #239)
+            workbench=walk.limits.workbench(),  # likewise (card #241)
         )
         nodes = {n["id"]: n for n in definition["nodes"]}
         current = next(n for n in definition["nodes"] if n["kind"] == NodeKind.TRIGGER)

@@ -108,6 +108,16 @@ sections:
         config:
           unit: days
           on_value: 30
+      - key: storage_workbench_days
+        widget: optional-number
+        label: "Workbench after archive"
+        help: "The kept files of a card (its Workbench) are deleted this many days after the card is archived. Default: off."
+        default: null
+        min: 1
+        max: 36500
+        config:
+          unit: days
+          on_value: 14
       - key: storage_run_data_mib
         widget: optional-number
         label: "Limit for the data of all executions"

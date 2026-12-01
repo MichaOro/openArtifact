@@ -14,7 +14,8 @@ A pass is a :class:`Plan` made by :func:`plan` (the preview shows it) and carrie
 2. the *outputs and details of the steps* (and the run context) of finished executions older than N days: the execution and its steps
    stay, the heavy text goes and each step says so in ``data.data_pruned``;
 3. the same for the oldest finished executions until the data of all executions fits the size limit;
-4. a write-ahead log checkpoint with ``TRUNCATE`` (technical).
+4. the Workbench files of cards archived longer ago than the user's days (ADR-123), never those of a running execution;
+5. a write-ahead log checkpoint with ``TRUNCATE`` (technical).
 A running execution is never touched.
 """
 
@@ -74,6 +75,7 @@ VISIBLE_TABLES = frozenset(
         "pipeline_runs",  # the state of a run
         "run_files",  # the files of the nodes of a running execution, removed when it ends (ADR-119)
         "run_node_results",  # the steps of an execution
+        "workbench_files",  # the files a user kept with a Workbench node: removed by the days after archiving the card (ADR-123)
         "run_stages",
         "secrets",  # the names, listed by the API and by MCP
         "security_events",  # sign-ins, refused tokens, changes of credentials and settings (WP-06)
@@ -100,6 +102,7 @@ _MIB = 1024 * 1024
 #: suggestion the user changes.
 ON_VALUES: dict[str, int] = {
     "storage_step_data_days": 30,
+    "storage_workbench_days": 14,
     "storage_run_data_mib": 1024,
     "storage_clean_interval_hours": 24,
     "storage_warn_mib": 1024,
@@ -145,6 +148,7 @@ class StoragePolicy:
 
     keep_executions: int | None
     step_data_days: int | None
+    workbench_days: int | None
     run_data_bytes: int | None
     step_output_chars: int
     run_output_chars: int
@@ -162,6 +166,7 @@ class StoragePolicy:
         return cls(
             keep_executions=number("storage_keep_executions"),
             step_data_days=number("storage_step_data_days"),
+            workbench_days=number("storage_workbench_days"),
             run_data_bytes=mib * _MIB if mib else None,
             step_output_chars=min(kib * 1024, STEP_OUTPUT_CHARS) if kib else STEP_OUTPUT_CHARS,
             run_output_chars=min(run_kib * 1024, RUN_OUTPUT_CHARS) if run_kib else RUN_OUTPUT_CHARS,
@@ -281,6 +286,8 @@ class Plan:
     by_rules: dict[str, list[str]] = field(default_factory=dict)
     by_age: list[str] = field(default_factory=list)
     by_size: list[str] = field(default_factory=list)
+    #: The ids of the Workbench files of cards archived longer ago than the user's days (ADR-123).
+    workbench: list[str] = field(default_factory=list)
     categories: list[Category] = field(default_factory=list)
 
     @property
@@ -386,7 +393,49 @@ async def plan(
                 sum(by_id[i].step_bytes + by_id[i].context_bytes - _EMPTY_CONTEXT for i in ids),
             )
         )
+    result.workbench, workbench_bytes = await _archived_workbench(session, policy, now)
+    result.categories.append(
+        Category(
+            "workbench_archived",
+            "Workbench files of archived cards older than the set days",
+            len(result.workbench),
+            workbench_bytes,
+        )
+    )
     return result
+
+
+async def _archived_workbench(
+    session: AsyncSession, policy: StoragePolicy, now: datetime
+) -> tuple[list[str], int]:
+    """The files of the Workbench of every card archived more than ``policy.workbench_days`` days ago (none while the setting is empty), and
+    their size in bytes. The files of a running execution are never in it."""
+    if not policy.workbench_days:
+        return [], 0
+    cutoff = (now - timedelta(days=policy.workbench_days)).replace(tzinfo=None)
+    rows = (
+        await session.execute(
+            text(
+                "SELECT f.id, f.size FROM workbench_files f "
+                "JOIN tasks t ON t.id = f.task_id JOIN executions e ON e.id = f.execution_id "
+                "WHERE t.archived_at IS NOT NULL AND t.archived_at < :cutoff AND e.status != :running "
+                "ORDER BY f.id"
+            ),
+            {"cutoff": cutoff, "running": RunStatus.RUNNING.value},
+        )
+    ).all()
+    return [row.id for row in rows], sum(int(row.size) for row in rows)
+
+
+async def remove_workbench(session: AsyncSession, file_ids: list[str]) -> None:
+    """Delete these Workbench files (the pass carries out what :func:`plan` found)."""
+    for i in range(0, len(file_ids), _CHUNK):
+        await session.execute(
+            text("DELETE FROM workbench_files WHERE id IN :ids").bindparams(
+                bindparam("ids", expanding=True)
+            ),
+            {"ids": file_ids[i : i + _CHUNK]},
+        )
 
 
 #: ``"{}"``, what an emptied context holds.
@@ -454,6 +503,7 @@ async def clean(
     for task_id, ids in made.by_rules.items():
         await history.remove(session, task_id, ids, changes, RULES)
     await empty_step_data(session, made.by_age + made.by_size)
+    await remove_workbench(session, made.workbench)
     await session.commit()
     history.publish(changes)
     wal = await asyncio.to_thread(checkpoint_truncate, db_path)

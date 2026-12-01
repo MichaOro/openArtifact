@@ -94,6 +94,7 @@ class NodeKind(enum.StrEnum):
     JOIN_LIST = "join_list"
     FOR_EACH = "for_each"
     REPEAT = "repeat"
+    WORKBENCH = "workbench"
 
 
 class ProviderKind(enum.StrEnum):

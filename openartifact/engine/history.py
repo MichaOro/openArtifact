@@ -33,7 +33,14 @@ from openartifact.engine.context import RunContext
 from openartifact.engine.schemas import ExecutionRead
 from openartifact.events import EventBus
 from openartifact.graph.publishing import published_numbers
-from openartifact.models import Execution, PipelineRun, RunNodeResult, RunStatus, Task
+from openartifact.models import (
+    Execution,
+    PipelineRun,
+    RunNodeResult,
+    RunStatus,
+    Task,
+    WorkbenchFile,
+)
 
 #: Rows per ``IN`` list when deleting (SQLite limits the number of variables of a statement).
 _CHUNK = 500
@@ -254,6 +261,10 @@ class ExecutionHistory:
             gone.extend((row.id, row.number, row.started_at) for row in rows)
             await session.execute(
                 delete(RunNodeResult).where(RunNodeResult.execution_id.in_(chunk))
+            )
+            # the files its Workbench nodes kept belong to it and go with it (card #241, ADR-123; the foreign key says the same)
+            await session.execute(
+                delete(WorkbenchFile).where(WorkbenchFile.execution_id.in_(chunk))
             )
             await session.execute(
                 update(PipelineRun)

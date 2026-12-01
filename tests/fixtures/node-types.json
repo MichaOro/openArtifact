@@ -7338,5 +7338,211 @@
    },
    "hint": "Runs the branch that leaves by \"Run round\" again and again, until the branch leaves it by another way (an If, for example) or a limit is reached, and then goes on through \"Limit reached\". Lead the end of the branch back to the input \"Next round\". In the branch, ${loop.round} is the round (from 1) and ${loop.max_rounds} the most rounds."
   }
+ },
+ {
+  "kind": "workbench",
+  "label": "Workbench",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": true,
+  "ending": false,
+  "inputs": [
+   {
+    "name": "in",
+    "label": "Input"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "pass",
+    "label": "On Pass"
+   },
+   {
+    "name": "fail",
+    "label": "On Fail",
+    "visible_when": {
+     "setting": "on_failure",
+     "equals": "error_output"
+    }
+   }
+  ],
+  "settings": [
+   {
+    "key": "operation",
+    "label": "Operation",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "List",
+    "stored_in": "config",
+    "options": [
+     "Add",
+     "Remove",
+     "List",
+     "Read"
+    ],
+    "line": "kind",
+    "help": "Add keeps a file, Remove deletes one, List gives the files with size, type and times (no content), Read hands one file to later nodes.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "file_name",
+    "label": "File name",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Add",
+      "Remove",
+      "Read"
+     ]
+    },
+    "max_length": 200,
+    "placeholder": "report.md",
+    "help": "The name of the file, folders allowed (notes/a.md). May hold ${node...} references, for example a path from List.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "source",
+    "label": "Content",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Add"
+     ]
+    },
+    "max_length": 20000,
+    "placeholder": "${node:ID.file:report.md}",
+    "help": "The text to keep: a file of another node (${node:ID.file:PATH}) or any text with ${node...}, ${var...} or ${card...} references. Text only, no secrets.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "overwrite",
+    "label": "Overwrite",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Add"
+     ]
+    },
+    "help": "Off: a name that is taken gets -1, -2 and so on, and the new name is in the result. On: the file is replaced.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "on_failure",
+    "label": "If the node fails",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "continue",
+     "error_output"
+    ],
+    "option_labels": {
+     "fail": "Stop the run",
+     "continue": "Continue",
+     "error_output": "Error output"
+    },
+    "help": "Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "retry",
+    "label": "Retry on fail",
+    "type": "retry",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "limits": {
+     "max_tries": [
+      2,
+      10,
+      3
+     ],
+     "wait_ms": [
+      0,
+      600000,
+      1000
+     ],
+     "total_wait_ms": 1800000
+    },
+    "help": "Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": false,
+  "guardable": true,
+  "produces_result": true,
+  "produces_files": false,
+  "timed": false,
+  "result_data": [
+   "path",
+   "requested",
+   "size",
+   "renamed",
+   "replaced",
+   "files",
+   "count"
+  ],
+  "result_lists": [
+   "files"
+  ],
+  "variables": null,
+  "behaviour": "flow",
+  "menu": {
+   "group": "Data",
+   "group_index": 6,
+   "order": 6
+  },
+  "menu_icon": "folder",
+  "ui": {
+   "icon": "folder",
+   "color": "artifact",
+   "caption": {
+    "template": "{operation|default:List}{?file_name: · }{file_name|trim|short}"
+   },
+   "hint": "Keeps text files with the card, so they outlive the execution. Add keeps a file, Remove deletes one, List gives all files as a list, Read hands one file to later nodes."
+  }
  }
 ]
