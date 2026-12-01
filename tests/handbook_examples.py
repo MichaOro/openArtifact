@@ -19,7 +19,12 @@ Block                                                   Meaning
                                                         files returned must be exactly those given.
 ```text expected-error=NAME```                          The script must fail, and this is the reason the step shows.
 ```text setting=NAME.key```                             A setting of the node in a pipeline example (a test that builds the node
-                                                        reads it with :meth:`Example.settings`).
+                                                        reads it with :meth:`Example.settings`). ``key`` may hold dots: the page
+                                                        of a pipeline with several nodes writes ``setting=NAME.Node.key``.
+```text example=NAME```                                 A pipeline example that has no script of its own (a block of any language
+                                                        but python, often the drawing of the pipeline): the name that its
+                                                        ``expected``, ``setting`` and other blocks tie to. It is always ``app``:
+                                                        a test builds the pipeline, :func:`run_page` leaves it alone.
 ======================================================  ==========================================================================
 
 On an ``expected``, ``expected-data`` or ``expected-error`` block, ``match=regex`` makes the body a regular expression that must match the
@@ -191,15 +196,22 @@ def parse_blocks(text: str) -> list[Block]:
 
 
 def examples(path: Path) -> dict[str, Example]:
-    """The examples of the page at ``path`` by name. A name used by a block that has no ``python example=NAME`` block, or by two, is an error."""
+    """The examples of the page at ``path`` by name. A name used by a block that has no ``example=NAME`` block (a ``python`` block, or a block of another
+    language for a pipeline example), or by two, is an error."""
     blocks = parse_blocks(split_front_matter(path.read_text(encoding="utf-8"))[1])
     found: dict[str, Example] = {}
     for block in blocks:
-        if block.language == "python" and "example" in block.attrs:
+        if "example" in block.attrs:
             name = block.attrs["example"]
             if name in found:
-                raise HandbookError(f"{path.name}: two python blocks for the example '{name}'")
-            found[name] = Example(name, path, block.text, block.line, app="app" in block.attrs)
+                raise HandbookError(f"{path.name}: two blocks for the example '{name}'")
+            found[name] = Example(
+                name,
+                path,
+                block.text,
+                block.line,
+                app="app" in block.attrs or block.language != "python",
+            )
     for block in blocks:
         for kind in (
             "context",
@@ -214,7 +226,7 @@ def examples(path: Path) -> dict[str, Example]:
             name = block.attrs[kind]
             if name not in found:
                 raise HandbookError(
-                    f"{path.name} line {block.line}: '{kind}={name}' has no python example={name} block"
+                    f"{path.name} line {block.line}: '{kind}={name}' has no example={name} block"
                 )
             _attach(found[name], kind, block)
         if "setting" in block.attrs:
