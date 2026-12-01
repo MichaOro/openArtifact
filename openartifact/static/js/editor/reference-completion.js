@@ -130,6 +130,7 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
       out.push({ insert: `${head}${field}`, label: label(field), detail: `${name}: ${detail}`, complete: !field.endsWith("."), head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
     }
     // a node that can return files (a Code node, ADR-119): one entry that goes on with the file's path; the names exist only once it has run, so none is listed
+    if (kinds(node.kind)?.produces_files) out.push({ insert: `${head}file:`, label: label("file:"), detail: `${name}: ${t("editor.reference_completion.a_file_then_path")}`, complete: false, head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
     // an agent node with an answer format also leaves the fields of the format as data (ADR-085); a path that is a list (a field of the type `list`,
     // an output of that type, a `result_lists` path of the kind: card #237) is offered as three entries, see `listEntries`
     const described = kinds(node.kind);
