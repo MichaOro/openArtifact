@@ -144,7 +144,7 @@ def test_the_settings_menu_has_no_run_limits_entry_and_personal_holds_the_limits
 
 def test_the_personal_page_script_opens_the_execution_tab_by_its_hash(client: TestClient) -> None:
     script = client.get("/static/js/settings/personal-page.js").text
-    assert 'const TABS = ["general", "storage", "execution", "runtimes"]' in script
+    assert 'const TABS = ["general", "storage", "execution", "runtimes", "assistant"]' in script
     assert client.get("/static/js/settings/run-limits-page.js").status_code == 404
 
 
@@ -380,7 +380,7 @@ def test_task_dialog_has_collapsed_card_navigation_with_delete(client: TestClien
     # "Remove from archive" is in the rail too: only the read-only window of an archived card shows it, in the place of Delete
     assert html.count('data-card-action="unarchive"') == 1
     assert html.count('data-card-action="pin"') == 1  # Pin card / Unpin card (ADR-108)
-    assert html.count("data-card-action=") == 5  # run (footer), pin, archive, delete, unarchive
+    assert html.count("data-card-action=") == 6  # run (footer), pin, workbench (card #241), archive, delete, unarchive
     assert "collapsible-nav.js" in client.get("/static/js/tasks/main.js").text
     assert client.get("/static/js/components/collapsible-nav.js").status_code == 200
 

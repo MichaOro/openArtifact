@@ -1407,7 +1407,7 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .help-doc__module { font-family: var(--font-mono); font-size: 0.8125rem; overflow-wrap: anywhere; }
 @media (max-width: 30rem) { .help-doc__groups { grid-template-columns: 1fr; } }
 
-/* The Workbench of a card (card #241, ADR-123): the kept files as tables (the shared .ag-table), one per execution, above the text of the picked file; each row is
+/* The Workbench of a card (card 241, ADR-123): the kept files as tables (the shared .ag-table), one per execution, above the text of the picked file; each row is
    plainly clickable (pointer, hover, link-style name, a chevron at its end, a ring on focus, a tint while it is the open file). */
 .workbench { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-height: 12rem; }
 .workbench__side { min-width: 0; max-height: min(22rem, 40vh); overflow-y: auto; }

@@ -1,6 +1,6 @@
 {% from "components/modal.html" import modal %}
 {% from "components/icons.html" import icon %}
-{# The Workbench of a card (card #241, ADR-123; behaviour in static/js/tasks/workbench-view.js): the files its Workbench nodes kept, one table with a folding row per execution above
+{# The Workbench of a card (card 241, ADR-123; behaviour in static/js/tasks/workbench-view.js): the files its Workbench nodes kept, one table with a folding row per execution above
    the text of the picked file. Read only: nothing here writes. #}
 {% call modal("workbench-modal", t('workbench.title'), size="wide", reason="a table of files with six columns and, below it, the text of the opened file") %}
 <div class="modal__body">
