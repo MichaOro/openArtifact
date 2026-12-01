@@ -150,7 +150,7 @@ def test_the_runtimes_tab_is_the_fourth_tab_of_the_personal_page_after_the_execu
     _fake(page, [_row("claude_code"), _row("opencode")])
     page.goto(f"{agents_url}/settings/personal")
     tabs = page.locator("[data-st-tabs]").get_by_role("tab")
-    expect(tabs).to_have_text(["General", "Data storage", "Execution", "Runtimes"])
+    expect(tabs).to_have_text(["General", "Data storage", "Execution", "Runtimes", "Assistant"])
     expect(tabs.nth(0)).to_have_attribute("aria-selected", "true")
     tabs.nth(2).focus()
     page.keyboard.press("ArrowRight")  # the keys of the shared tabs reach it
@@ -177,7 +177,7 @@ def test_someone_who_may_not_read_the_runtimes_has_no_tab_and_the_page_still_wor
     )
     page.goto(f"{agents_url}/settings/personal#runtimes")  # a link to the tab opens General
     expect(page.locator("[data-st-tabs]").get_by_role("tab")).to_have_text(
-        ["General", "Data storage", "Execution"]
+        ["General", "Data storage", "Execution", "Assistant"]
     )
     expect(page.get_by_role("tab", name="General")).to_have_attribute("aria-selected", "true")
     expect(page.get_by_label("Mark resolved references")).to_be_visible()

@@ -145,7 +145,7 @@ def test_there_are_four_tabs_the_tab_is_in_the_address_and_an_old_database_link_
     page.goto(f"{base_url}/settings/personal")
     tabs = page.get_by_role("tablist").first
     expect(tabs.get_by_role("tab")).to_have_text(
-        ["General", "Data storage", "Execution", "Runtimes"]
+        ["General", "Data storage", "Execution", "Runtimes", "Assistant"]
     )  # the Database tab is gone: it is part of Data storage; Execution holds the run limits; Runtimes is the operator's (this session is)
     expect(tabs.get_by_role("tab", name="General")).to_have_attribute("aria-selected", "true")
     page.get_by_role("tab", name="Data storage").click()
