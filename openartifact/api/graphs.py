@@ -6,10 +6,8 @@ change is saved at once (there is no separate "save"): the editor sends what the
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
-import weakref
 from collections.abc import Sequence
 from typing import Annotated, Any, Literal
 
@@ -17,7 +15,6 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from openartifact.agents.service import artifact_inputs_mapped
 from openartifact.agents.service import node_hints as agent_node_hints
 from openartifact.api.changes import add_changes_route
 from openartifact.api.contract import GATED, errors
@@ -37,6 +34,11 @@ from openartifact.exceptions import ArtifactError
 from openartifact.graph import contract as graph_contract
 from openartifact.graph import observe_state, preflight, publishing, versions
 from openartifact.graph.content import graph_of
+from openartifact.graph.editing import artifact_mapping_error
+from openartifact.graph.editing import edge_names as _edge_names
+from openartifact.graph.editing import field_names as _field_names
+from openartifact.graph.editing import graph_writes as _graph_writes
+from openartifact.graph.editing import node_state as _node_state
 from openartifact.graph.localize import localize
 from openartifact.graph.mock import CASES_KEY, MOCK_KEY
 from openartifact.graph.node_types import NODE_TYPES, node_type
@@ -68,7 +70,6 @@ from openartifact.i18n.web import language_for
 from openartifact.models import (
     Execution,
     Graph,
-    GraphEdge,
     GraphKind,
     GraphNode,
     GraphVersion,
@@ -78,18 +79,6 @@ from openartifact.models import (
 from openartifact.ui import layout as ui_layout
 
 logger = logging.getLogger(__name__)
-
-#: A lock per graph whose nodes are being changed, held only while a change runs (weak: an idle graph keeps none).
-_writing: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
-
-
-def _graph_writes(graph_id: str) -> asyncio.Lock:
-    """The lock that makes changes to the nodes of one graph run one after the other."""
-    lock = _writing.get(graph_id)
-    if lock is None:
-        lock = _writing[graph_id] = asyncio.Lock()
-    return lock
-
 
 _LABELS: dict[GraphKind, str] = {GraphKind.PIPELINE: "Pipeline", GraphKind.ACTION: "Action"}
 
@@ -102,43 +91,9 @@ async def _refuse_artifact_mapping(
     session: AsyncSession, kind: str, agent_id: Any, config: dict[str, Any] | None
 ) -> None:
     """An agent node cannot map an input that comes from the artifact: the agent's definition fixes it (ADR-064)."""
-    if kind != NodeKind.AGENT or not config or not str(config.get("inputs") or "").strip():
-        return
-    if not isinstance(agent_id, str) or not agent_id:
-        return
-    for name in await artifact_inputs_mapped(session, agent_id, str(config["inputs"])):
-        raise _invalid(
-            ValueError(f"input '{name}' comes from the artifact and cannot be mapped in the action")
-        )
-
-
-#: The columns of a node a change to it is logged by (its place and size on the canvas are not: moving a node changes no definition).
-_LOGGED_COLUMNS = ("name", "fail_enabled", "seconds", "definition_id")
-
-
-def _node_state(node: GraphNode) -> dict[str, Any]:
-    """What a change of a node is told by: its logged columns and the keys of its config (a copy, so a later merge cannot alter it)."""
-    return {
-        **{column: getattr(node, column) for column in _LOGGED_COLUMNS},
-        **{f"config.{k}": v for k, v in (node.config or {}).items()},
-    }
-
-
-def _field_names(names: list[str]) -> list[str]:
-    """``config.url`` as the setting's own key ``url``: the inspector calls a setting by that."""
-    return [n.removeprefix("config.") for n in names]
-
-
-async def _edge_names(session: AsyncSession, edge: GraphEdge) -> dict[str, Any]:
-    """An edge by what it joins: the names of its two nodes and the two ports."""
-    source = await session.get(GraphNode, edge.source_id)
-    target = await session.get(GraphNode, edge.target_id)
-    return {
-        "source": source.name if source else "",
-        "source_port": edge.source_port,
-        "target": target.name if target else "",
-        "target_port": edge.target_port,
-    }
+    problem = await artifact_mapping_error(session, kind, agent_id, config)
+    if problem is not None:
+        raise _invalid(ValueError(problem))
 
 
 def _own_fields(graph: Graph) -> dict[str, Any]:

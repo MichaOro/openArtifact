@@ -33,6 +33,8 @@ NEW = (
     "get_graph_version",
 )
 SECRET_VALUE = "svc-secret-value-98765"
+#: The draft tools of card #260 (they are registered as write tools; their own tests are in test_assistant_tools_graph_edit.py).
+WRITE_NEW = ("create_graph", "add_node", "update_node", "delete_node", "connect", "disconnect")
 
 
 @pytest.fixture
@@ -109,6 +111,7 @@ def test_the_new_names_are_on_the_allow_list_and_the_registry_is_the_one_place()
     allowed = setting.allowed_tools()
     assert set(NEW) <= set(allowed)
     assert registry.read_names() == NEW and registry.write_names() == (
+        *WRITE_NEW,
         "set_agent_draft",
         "set_guard_draft",
     )

@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from openartifact import database
 from openartifact.app import _create_app
 from openartifact.assistant import config as setting
-from openartifact.assistant import registry
+from openartifact.assistant import registry, tools_defs_edit
 from openartifact.assistant import session as run
 from openartifact.assistant.freeze import freeze_assistant
 from openartifact.config import Settings
@@ -88,12 +88,15 @@ def draft_of(api: TestClient, agent_id: str) -> dict[str, Any]:
 
 
 def test_the_registry_has_the_two_draft_tools_and_nothing_that_publishes_or_activates() -> None:
-    assert registry.write_names() == TOOLS
+    assert (
+        registry.write_names()[-len(TOOLS) :] == TOOLS
+    )  # after the draft tools of graphs (card #260)
     assert set(TOOLS) <= set(setting.write_tools())
     bad = ("publish", "activate", "attach", "detach", "delete", "restore", "discard", "enable")
-    assert [n for n in setting.allowed_tools() if any(word in n for word in bad)] == []
+    # the tools of graphs (card #260) have their own checks: delete_node deletes a node of a draft, not an object
+    assert [t.name for t in tools_defs_edit.TOOLS if any(word in t.name for word in bad)] == []
     assert all(t.writes for t in registry.ASSISTANT_WRITE_TOOLS)
-    for tool in registry.ASSISTANT_WRITE_TOOLS:
+    for tool in tools_defs_edit.TOOLS:
         assert tool.description.split(".")[0].endswith("; the user publishes it")
         assert tool.description.startswith("Edits the draft")
 

@@ -37,7 +37,7 @@ from openartifact.assistant import registry, store
 from openartifact.assistant.config import AssistantError
 from openartifact.assistant.freeze import freeze_assistant
 from openartifact.assistant.prompt import SYSTEM_PROMPT
-from openartifact.assistant.tool import ToolContext, as_tool
+from openartifact.assistant.tool import ACTOR, ToolContext, WriteBudget, as_tool
 from openartifact.comments.schemas import Author
 from openartifact.credentials.refs import mask_text
 from openartifact.credentials.store import SecretResolveError
@@ -51,8 +51,6 @@ logger = logging.getLogger(__name__)
 WATCH_SECONDS = 1.0
 INTERRUPTED = "Interrupted by restart"
 EMERGENCY = "Emergency stop"
-#: The name the board tools write under (``Author("assistant", NAME)``).
-ACTOR = "Assistant"
 #: The tool node id every tool of the assistant carries, so the loop reports its calls as events.
 TOOL_NODE = "assistant"
 
@@ -97,7 +95,20 @@ def allowed_names(frozen: dict[str, Any]) -> list[str]:
     ]
 
 
-def build_toolbox(app: FastAPI, frozen: dict[str, Any], mask: Any = None) -> Toolbox:
+def _budget(app: FastAPI, session_id: str) -> WriteBudget:
+    """The write calls of a session (card #260): one budget per session, kept while the process runs, so a message that continues the
+    session does not start a new count. Without an id (a toolbox built for a test) a new one."""
+    if not session_id:
+        return WriteBudget()
+    budgets: dict[str, WriteBudget] | None = getattr(app.state, "assistant_write_budgets", None)
+    if budgets is None:
+        budgets = app.state.assistant_write_budgets = {}
+    return budgets.setdefault(session_id, WriteBudget())
+
+
+def build_toolbox(
+    app: FastAPI, frozen: dict[str, Any], mask: Any = None, session_id: str = ""
+) -> Toolbox:
     """The toolbox of a session: the tools of :func:`allowed_names`, nothing else. The board tools act as ``Author("assistant", ...)``;
     the tools of ``assistant/registry.py`` (card #259) read through a session of their own."""
     names = allowed_names(frozen)
@@ -121,6 +132,8 @@ def build_toolbox(app: FastAPI, frozen: dict[str, Any], mask: Any = None) -> Too
     context = ToolContext(
         database.new_session,
         lambda: app.state.secret_store.plain_values(),
+        app.state.event_bus,
+        _budget(app, session_id),
         agents=app.state.agents,
         guards=app.state.guards,
         actor=Author("assistant", ACTOR),
@@ -313,7 +326,10 @@ async def _supervise(
                 error = UNENCRYPTED_REFUSED
                 return
             box = build_toolbox(
-                app, frozen, mask=(lambda text: mask_text(text, values)) if values else None
+                app,
+                frozen,
+                mask=(lambda text: mask_text(text, values)) if values else None,
+                session_id=session_id,
             )
             detail["tool_notes"] = list(box.notes)
             settings = settings_of(frozen)
