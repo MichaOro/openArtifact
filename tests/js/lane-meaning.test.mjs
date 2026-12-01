@@ -46,9 +46,16 @@ test("no check mark while one child stands elsewhere", () => {
   assert.equal(P.closeCheck(parent({ children_done: 2, all_children_done: false }), LANES).visible, false);
 });
 
-test("no check mark when a child is archived: the server never counts it as done, so the parent is not complete", () => {
-  // 2 children are done, the third is in the archive: children_total 3, children_done 2, all_children_done false (the server's rule, card #185)
+test("no check mark when a child was archived from a lane that is not done: the parent is not complete", () => {
+  // 2 children are done, the third was archived from a not-done lane: children_total 3, children_done 2, all_children_done false
   assert.equal(P.closeCheck(parent({ children_total: 3, children_done: 2, all_children_done: false }), LANES).visible, false);
+});
+
+test("seven children, three of them archived from the done lane: the bar says 7 of 7 and the check mark is offered", () => {
+  // the server counts an archived child as it was when archived (card #232 read 4 of 7 before)
+  const seven = parent({ children_total: 7, children_done: 7, all_children_done: true });
+  assert.deepEqual(P.progressOf(seven), { done: 7, total: 7, ratio: 1 });
+  assert.equal(P.closeCheck(seven, LANES).visible, true);
 });
 
 test("no check mark once the parent itself stands in a done lane, whether its lane or its phase says so", () => {

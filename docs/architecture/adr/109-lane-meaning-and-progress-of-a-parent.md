@@ -41,9 +41,9 @@ The owner's decisions (card #185, 2026-11-28):
   in a lane whose rules were written later, are not touched (the rules act on entering, not on existing).
   A change by the rules makes the event `task.updated` (not the move-only `task.moved`), so other windows draw the state and labels.
 - **The progress of a parent** is derived with one grouped pass over the children of the cards that are read: `children_total` (all direct children, an archived one included,
-  technical cards not), `children_done` (the children **not archived** whose phase is `done`) and `all_children_done` (`children_total > 0` and all done).
-  **An archived child is never done** (the owner's decision: archiving means "not worked on any more", not "finished"), so a parent with an archived child is never complete;
-  the user then moves or archives the parent by hand. **Each card keeps its own state:** a child that leaves the done lane lowers the count; the parent stays where it is.
+  technical cards not), `children_done` (the children not archived whose phase is `done`, plus the archived children whose `archived_from_status` lane means done) and `all_children_done` (`children_total > 0` and all done).
+  **An archived child counts as it did when it was archived** (addendum 2026-12-01, replacing "never done" of card #185 after the live card #232 read "4 of 7" with all seven done):
+  archived from a lane that means done it stays done; archived from any other lane it is not done; once taken out of the archive it counts by its current lane. **Each card keeps its own state:** a child that leaves the done lane lowers the count; the parent stays where it is.
 - **The check mark** on a parent card in the board (`[data-done-task]`, the shared quiet icon button, next to the bar and "3 of 5") is shown only when
   `all_children_done`, the parent itself is not finished (its lane does not mean done, its phase is not `done`), it is not archived and the board has a done lane
   (`closeCheck` in `tasks/progress-model.js`, a pure function with its tests). One click moves the parent into the done lane through the normal move (`moveTaskTo`: the rules of
