@@ -522,25 +522,24 @@ def test_the_steps_of_the_loop_carry_the_item_and_the_round_numbers_the_page_nam
     assert [s["round"] for s in repeat.steps("Note")] == [1, 2, 3]
 
 
-def test_the_list_made_by_a_code_node_runs_although_the_check_says_it_is_no_list(
+def test_the_list_made_by_a_code_node_passes_the_check_and_runs(
     client: TestClient, tmp_path: Path
 ) -> None:
+    # the check used to report "'names' of 'Names' is not a list" for it (card #243); the product is corrected, the page says so
     built = _build(client, "code-list-join")
-    assert built.findings() == ["error: ${(Names).data.names}: 'names' of 'Names' is not a list"]
+    assert built.findings() == []
     _run(client, built, "code-list-join", tmp_path)
     assert _comments(client, built.task) == ["Anna\nBen\nCem"]
 
 
-def test_the_length_of_the_list_of_a_code_node_gets_the_same_finding(client: TestClient) -> None:
+def test_the_length_of_the_list_of_a_code_node_passes_the_check_too(client: TestClient) -> None:
     built = _build(client, "code-list-join")
     patched = client.patch(
         f"{graph_url(built.action)}/nodes/{built.nodes['Note']['id']}",
         json={"config": {"operation": "Add comment", "text": "${(Names).data.names.length}"}},
     )
     assert patched.status_code == 200, patched.text
-    assert "error: ${(Names).data.names.length}: 'names' of 'Names' is not a list" in (
-        built.findings()
-    )
+    assert built.findings() == []
 
 
 def test_an_item_of_a_for_each_in_the_branch_of_a_repeat_fails_as_the_page_says(

@@ -168,7 +168,32 @@ result = {"data": {"names": ["Anna", "Ben", "Cem"]}}
 {"names": ["Anna", "Ben", "Cem"]}
 ```
 
-Read it as `${(Names).data.names}` when the node is named `Names`; a following For Each, a Join List or a Code node can use it like the list of Split List. One thing to know: the check before publishing cannot see into the data of a Code node and may report a finding such as `'names' of 'Names' is not a list` for a Join List or a `.length` that reads it (see section 5). The run itself works.
+Read it as `${(Names).data.names}` when the node is named `Names`; a following For Each, a Join List or a Code node can use it like the list of Split List. The check before publishing accepts it: the `data` of a Code node is whatever the script returns, so the check cannot tell which keys are lists and does not judge a Join List, a For Each or a `.length` that reads it. (An earlier version reported `'names' of 'Names' is not a list` here although the run worked; that was a mistake of the check and is corrected.) Here a Join List reads the list of a Code node named **Names**:
+
+```text example=code-list-join
+Trigger.out -> Names.in
+Names.pass -> Join.in
+Join.pass -> Note.in
+Note.pass -> Output.pass
+```
+
+```text setting=code-list-join.Join.list
+${(Names).data.names}
+```
+
+```text setting=code-list-join.Note.text
+${(Join).output}
+```
+
+The check before publishing finds nothing, and the comment of the run is the list, one name per line:
+
+```text expected=code-list-join comments
+Anna
+Ben
+Cem
+```
+
+The check still judges what a node declares: a field that a node declares as text or a number (for example the `count` of a Split List) is no list, and a Join List or `.length` that reads it is reported.
 
 ### A list in a Code node: use `data`, not a file
 
@@ -892,37 +917,6 @@ error: 'Inner' is in the branch of 'Outer': a For Each cannot be inside another 
 ```
 
 **Fix:** do the inner work in one node, or make the inner list a text that the outer entry carries, or put the inner loop in a **Repeat** (a Repeat inside a For Each is allowed).
-
-### The check says a Code node's list "is not a list"
-
-With a list in the `data` of a **Code** node (section 1), a Join List or a `.length` that reads it gets a finding before publishing, although the run works:
-
-```text example=code-list-join
-Trigger.out -> Names.in
-Names.pass -> Join.in
-Join.pass -> Note.in
-Note.pass -> Output.pass
-```
-
-```text setting=code-list-join.Join.list
-${(Names).data.names}
-```
-
-```text setting=code-list-join.Note.text
-${(Join).output}
-```
-
-```text expected=code-list-join check
-error: ${(Names).data.names}: 'names' of 'Names' is not a list
-```
-
-```text expected=code-list-join comments
-Anna
-Ben
-Cem
-```
-
-The check can tell lists only for the nodes that say which keys of their `data` are lists (Split List, Workbench List) and for an agent with an answer format; for a Code node it assumes there are none. The finding is a false alarm here: read the comment above, which is the real result of the run. Read the finding, then publish anyway (the window before publishing lets you do that).
 
 ## 6. A worked example: process every file of the Workbench
 
