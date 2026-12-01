@@ -154,3 +154,65 @@ def test_for_each_over_a_list_gives_every_round_its_file_and_the_length_is_read_
     ]
     steps = [s for s in done["node_results"] if s["kind"] == "script"]
     assert [s["item_index"] for s in steps] == [1, 2, 3]
+
+
+def test_repeat_gives_every_round_its_file_reads_it_in_the_branch_and_ends_through_the_condition(
+    client: TestClient,
+) -> None:
+    """Cards #236 and #239 in one run: a Repeat whose branch is a Code node that returns a file for its round, a comment that reads that
+    file by reference together with ``${loop.round}``, and an If that leaves in round 3. The measure is ``${loop.round}`` itself."""
+    runtime = ScriptedRuntime()
+    use_runtime(client, runtime)
+    action = post(client, "/api/actions", name="Repeat with files")
+    trigger, output = kind_of(client, action, "trigger"), kind_of(client, action, "output")
+    for edge in client.get(graph_url(action)).json()["edges"]:
+        client.delete(f"{graph_url(action)}/edges/{edge['id']}")
+    repeat = node(
+        client,
+        action,
+        "repeat",
+        name="Again",
+        config={"max_rounds": 5, "metric": "${loop.round}", "direction": "higher"},
+    )
+    script = node(client, action, "script", name="Make", config={"code": "result = 1"})
+    inside = node(
+        client,
+        action,
+        "artifact",
+        name="Inside",
+        config={
+            "operation": "Add comment",
+            "text": f"round ${{loop.round}}: ${{node:{script['id']}.file:round.txt}}",
+        },
+    )
+    branch = node(
+        client,
+        action,
+        "if",
+        name="Round 3",
+        config={"left_1": "${loop.round}", "operator_1": "equals", "right_1": "3"},
+    )
+    connect(client, action, trigger, "out", repeat, "in")
+    connect(client, action, repeat, "round", script, "in")
+    connect(client, action, script, "pass", inside, "in")
+    connect(client, action, inside, "pass", branch, "in")
+    connect(client, action, branch, "yes", output, "pass")
+    connect(client, action, branch, "no", repeat, "next")
+    pipeline = build_pipeline(client, stages=1)
+    link(client, pipeline, pipeline["stages"][0][1], action)
+
+    async def answer(job: Any) -> Any:
+        number = len(runtime.jobs)  # the n-th job is the n-th round
+        return script_outcome({"files": [{"path": "round.txt", "content": f"file-{number}"}]})
+
+    runtime.answers[script["id"]] = answer
+    task = make_task(client)
+    post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+    done = wait_for_run(client, task, "done")
+    assert _comments(client, task) == [
+        "round 1: file-1",
+        "round 2: file-2",
+        "round 3: file-3",
+    ]
+    steps = [s for s in done["node_results"] if s["kind"] == "script"]
+    assert [s["round"] for s in steps] == [1, 2, 3]
