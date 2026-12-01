@@ -6,7 +6,17 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from tests.helpers import connect, graph_url, kind_of, make_task, node, post, wait_for_run
+from tests.helpers import (
+    build_pipeline,
+    connect,
+    graph_url,
+    kind_of,
+    link,
+    make_task,
+    node,
+    post,
+    wait_for_run,
+)
 from tests.script_support import ScriptedRuntime, chain, script_outcome, use_runtime
 
 
@@ -73,3 +83,74 @@ def test_the_check_tests_both_kinds_of_reference_of_one_setting(client: TestClie
     ]
     codes = {f["code"] for f in found if f["node_name"] == "Reader" and f["level"] == "error"}
     assert codes == {"not_a_list", "node_no_files"}
+
+
+def test_for_each_over_a_list_gives_every_round_its_file_and_the_length_is_read_outside(
+    client: TestClient,
+) -> None:
+    """Cards #236, #237 and #238 in one run: Split List -> For Each; the branch is a Code node that returns a file for its item and a comment
+    that reads that file by reference; after the loop a comment reads the length of the list."""
+    runtime = ScriptedRuntime()
+    use_runtime(client, runtime)
+    action = post(client, "/api/actions", name="Each with files")
+    trigger, output = kind_of(client, action, "trigger"), kind_of(client, action, "output")
+    for edge in client.get(graph_url(action)).json()["edges"]:
+        client.delete(f"{graph_url(action)}/edges/{edge['id']}")
+    split = node(
+        client, action, "split_list", name="Split", config={"source": "a\nb\nc", "mode": "lines"}
+    )
+    each = node(
+        client,
+        action,
+        "for_each",
+        name="Each",
+        config={"list": f"${{node:{split['id']}.data.items}}"},
+    )
+    script = node(client, action, "script", name="Make", config={"code": "result = 1"})
+    inside = node(
+        client,
+        action,
+        "artifact",
+        name="Inside",
+        config={
+            "operation": "Add comment",
+            "text": f"inside ${{node:{script['id']}.file:item.txt}}",
+        },
+    )
+    after = node(
+        client,
+        action,
+        "artifact",
+        name="After",
+        config={
+            "operation": "Add comment",
+            "text": f"after n=${{node:{split['id']}.data.items.length}}",
+        },
+    )
+    connect(client, action, trigger, "out", split, "in")
+    connect(client, action, split, "pass", each, "in")
+    connect(client, action, each, "each", script, "in")
+    connect(client, action, script, "pass", inside, "in")
+    connect(client, action, inside, "pass", each, "next")
+    connect(client, action, each, "done", after, "in")
+    connect(client, action, after, "pass", output, "pass")
+    pipeline = build_pipeline(client, stages=1)
+    link(client, pipeline, pipeline["stages"][0][1], action)
+
+    async def answer(job: Any) -> Any:
+        # the n-th job (the n-th round) makes the n-th file
+        number = len(runtime.jobs)
+        return script_outcome({"files": [{"path": "item.txt", "content": f"file-{number}"}]})
+
+    runtime.answers[script["id"]] = answer
+    task = make_task(client)
+    post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+    done = wait_for_run(client, task, "done")
+    assert _comments(client, task) == [
+        "inside file-1",
+        "inside file-2",
+        "inside file-3",
+        "after n=3",
+    ]
+    steps = [s for s in done["node_results"] if s["kind"] == "script"]
+    assert [s["item_index"] for s in steps] == [1, 2, 3]
