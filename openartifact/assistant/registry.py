@@ -1,0 +1,32 @@
+"""The tools of the assistant that are not board tools: the one place that lists them (card #259, ADR-125 addendum).
+
+``allowed_tools()`` (``assistant/config.py``) is the board tools without those only a run has, plus the names listed here; the toolbox of a
+session offers a registered tool only when the frozen definition names it. A later card adds its own module of tools (changes, agents and
+guards, draft writing) by one line in :data:`ASSISTANT_READ_TOOLS` or :data:`ASSISTANT_WRITE_TOOLS`; nothing else needs to know of it. A tool
+that is not listed here is not there for the model, whatever the prompt says.
+"""
+
+from __future__ import annotations
+
+from openartifact.assistant import tools_graphs
+from openartifact.assistant.tool import AssistantTool
+
+#: The tools that only read.
+ASSISTANT_READ_TOOLS: tuple[AssistantTool, ...] = (*tools_graphs.TOOLS,)
+#: The tools that change something (offered only with *Allow writes*). None yet: the draft tools come with card #260.
+ASSISTANT_WRITE_TOOLS: tuple[AssistantTool, ...] = ()
+
+
+def read_names() -> tuple[str, ...]:
+    return tuple(t.name for t in ASSISTANT_READ_TOOLS)
+
+
+def write_names() -> tuple[str, ...]:
+    return tuple(t.name for t in ASSISTANT_WRITE_TOOLS)
+
+
+def registered(name: str) -> AssistantTool | None:
+    """The registered tool of this name (read or write), or ``None``."""
+    return next(
+        (t for t in (*ASSISTANT_READ_TOOLS, *ASSISTANT_WRITE_TOOLS) if t.name == name), None
+    )

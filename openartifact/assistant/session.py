@@ -26,17 +26,18 @@ from fastapi import FastAPI
 
 from openartifact import database
 from openartifact.agents import client
-from openartifact.agents.board_tool_names import RUN_ONLY_TOOLS, WRITE_TOOLS
+from openartifact.agents.board_tool_names import BOARD_TOOLS, RUN_ONLY_TOOLS
 from openartifact.agents.board_toolbox import board_tools
 from openartifact.agents.client import UNENCRYPTED_REFUSED
 from openartifact.agents.loop import run_turns
 from openartifact.agents.runtime import endpoint_of, settings_of
-from openartifact.agents.tools import Toolbox
+from openartifact.agents.tools import Tool, Toolbox
 from openartifact.assistant import config as setting
-from openartifact.assistant import store
+from openartifact.assistant import registry, store
 from openartifact.assistant.config import AssistantError
 from openartifact.assistant.freeze import freeze_assistant
 from openartifact.assistant.prompt import SYSTEM_PROMPT
+from openartifact.assistant.tool import ToolContext, as_tool
 from openartifact.credentials.refs import mask_text
 from openartifact.credentials.store import SecretResolveError
 from openartifact.engine import stop_switch
@@ -91,27 +92,36 @@ def allowed_names(frozen: dict[str, Any]) -> list[str]:
     return [
         n
         for n in frozen.get("tools") or []
-        if n in listed and n not in RUN_ONLY_TOOLS and (writes or n not in WRITE_TOOLS)
+        if n in listed and n not in RUN_ONLY_TOOLS and (writes or n not in setting.write_tools())
     ]
 
 
 def build_toolbox(app: FastAPI, frozen: dict[str, Any], mask: Any = None) -> Toolbox:
-    """The toolbox of a session: the board tools of :func:`allowed_names`, acting as ``Author("assistant", ...)``."""
+    """The toolbox of a session: the tools of :func:`allowed_names`, nothing else. The board tools act as ``Author("assistant", ...)``;
+    the tools of ``assistant/registry.py`` (card #259) read through a session of their own."""
     names = allowed_names(frozen)
-    if not names:
-        return Toolbox([], mask=mask)
-    board = app.state.assistant_board(
-        ACTOR
-    )  # made by app.py: the domain does not import the API layer
-    node = {
-        "node_id": TOOL_NODE,
-        "config": {
-            "tools_mode": "selected",
-            "tool_names": "\n".join(names),
-            "allow_write": bool(frozen.get("allow_writes")),
-        },
-    }
-    tools, notes = board_tools(node, board, prefix="assistant", label=ACTOR)
+    board_names = [n for n in names if n in BOARD_TOOLS]
+    tools: list[Tool] = []
+    notes: list[str] = []
+    if board_names:
+        board = app.state.assistant_board(
+            ACTOR
+        )  # made by app.py: the domain does not import the API layer
+        node = {
+            "node_id": TOOL_NODE,
+            "config": {
+                "tools_mode": "selected",
+                "tool_names": "\n".join(board_names),
+                "allow_write": bool(frozen.get("allow_writes")),
+            },
+        }
+        tools, notes = board_tools(node, board, prefix="assistant", label=ACTOR)
+    # the tools of the assistant itself (card #259): only those the definition names, each with a session of its own
+    context = ToolContext(database.new_session, lambda: app.state.secret_store.plain_values())
+    for name in names:
+        own = registry.registered(name)
+        if own is not None:
+            tools.append(as_tool(own, context, prefix="assistant", node_id=TOOL_NODE, label=ACTOR))
     return Toolbox(tools, mask=mask, notes=notes)
 
 

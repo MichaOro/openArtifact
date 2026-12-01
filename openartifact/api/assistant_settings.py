@@ -13,13 +13,13 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from openartifact.agents.board_tool_names import WRITE_TOOLS
 from openartifact.agents.freeze import load_providers
 from openartifact.agents.resolve import pick_provider
 from openartifact.api.board_tools import BoardTools
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import ProvidersDep, SessionDep
 from openartifact.assistant import config as setting
+from openartifact.assistant import registry
 from openartifact.assistant.config import (
     BOUNDS,
     AssistantConfig,
@@ -98,7 +98,8 @@ class AssistantOptionsRead(BaseModel):
 
 def first_sentence(name: str) -> str:
     """The first sentence of a board tool's description, in one line; the name when there is none."""
-    doc = inspect.getdoc(getattr(BoardTools, name, None)) or ""
+    own = registry.registered(name)
+    doc = own.description if own else inspect.getdoc(getattr(BoardTools, name, None)) or ""
     text = " ".join(doc.split())
     cut = text.find(". ")
     text = text[: cut + 1] if cut != -1 else text
@@ -162,7 +163,7 @@ def build_assistant_router(prefix: str, tags: Sequence[str]) -> APIRouter:
             tools=[
                 ToolOption(
                     name=name,
-                    kind="write" if name in WRITE_TOOLS else "read",
+                    kind="write" if name in setting.write_tools() else "read",
                     description=first_sentence(name),
                 )
                 for name in setting.allowed_tools()

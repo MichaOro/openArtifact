@@ -12,7 +12,6 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.agents import runtimes
-from openartifact.agents.board_tool_names import READ_TOOLS
 from openartifact.agents.freeze import load_providers
 from openartifact.agents.resolve import pick_provider
 from openartifact.assistant import config as setting
@@ -38,7 +37,8 @@ async def freeze_assistant(session: AsyncSession) -> dict[str, Any]:
     tools = [
         name
         for name in setting.allowed_tools()
-        if name in config.enabled_tools and (config.allow_writes or name in READ_TOOLS)
+        if name in config.enabled_tools
+        and (config.allow_writes or name not in setting.write_tools())
     ]
     limits = {
         "max_iterations": config.max_iterations,
