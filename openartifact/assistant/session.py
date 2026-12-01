@@ -206,8 +206,12 @@ async def start_session(app: FastAPI, first_message: str) -> str:
     return created.id
 
 
-async def send_message(app: FastAPI, session_id: str, text: str) -> None:
-    """Continue a finished session with one more user message. What the model reads is the SAID part of the transcript (the messages of
+async def send_message(
+    app: FastAPI, session_id: str, text: str, *, confirm_start: bool = False
+) -> None:
+    """Continue a finished session with one more user message. With ``confirm_start`` (the user's click on "Confirm" in the panel, card
+    #275) the new run is granted a token for ONE start, atomically: after the claim and before the first model turn, and it is revoked
+    with the end of that run like any other. A plain message carries no token. What the model reads is the SAID part of the transcript (the messages of
     the user and the answers of the assistant): the tool calls and their results are not replayed, the store keeps their arguments cut."""
     if not text.strip():
         raise ValueError("The message is empty")
@@ -229,6 +233,8 @@ async def send_message(app: FastAPI, session_id: str, text: str) -> None:
             await store.append_message(db, session_id, "user", text)
             await db.commit()
         run.session_id = session_id
+        if confirm_start:
+            grant_start(session_id)
         _launch(
             app,
             run,
@@ -238,6 +244,7 @@ async def send_message(app: FastAPI, session_id: str, text: str) -> None:
             found.tokens_out,
         )
     except BaseException:
+        revoke_start(session_id)  # a token of a run that did not start must not stay
         app.state.assistant_run = None
         raise
 

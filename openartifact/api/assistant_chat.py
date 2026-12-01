@@ -59,6 +59,13 @@ class MessageWrite(BaseModel):
         return value
 
 
+class FollowUpWrite(MessageWrite):
+    confirm_start: bool = Field(
+        default=False,
+        description="The user's click on Confirm: the new run may start ONE pipeline (the token is for this run only)",
+    )
+
+
 class SessionState(BaseModel):
     id: str
     status: str
@@ -159,14 +166,18 @@ def build_assistant_chat_router(prefix: str, tags: Sequence[str]) -> APIRouter:
         name="send_assistant_message",
         summary="Send a message to a finished assistant session",
         description=DESCRIPTION
-        + " Continues a session that is not running; the answer is read from the transcript. ``409`` while this or another session runs.",
+        + " Continues a session that is not running; the answer is read from the transcript. ``409`` while this or another session runs. "
+        "``confirm_start: true`` is the user's click on Confirm (card #275): the new run holds a token for ONE start of a pipeline, "
+        "granted before its first model turn and revoked when that run ends; a message without the flag carries no token.",
         responses=errors(404, 409, 422, write=True, body=True),
     )
     async def send_message(
-        session_id: str, payload: MessageWrite, request: Request
+        session_id: str, payload: FollowUpWrite, request: Request
     ) -> SessionState:
         try:
-            await run.send_message(request.app, session_id, payload.message)
+            await run.send_message(
+                request.app, session_id, payload.message, confirm_start=payload.confirm_start
+            )
         except (
             AssistantBusyError,
             AssistantStateError,
@@ -175,6 +186,10 @@ def build_assistant_chat_router(prefix: str, tags: Sequence[str]) -> APIRouter:
             ValueError,
         ) as error:
             raise _refusal(error) from None
+        if payload.confirm_start:  # a confirmation is a security event, here as on confirm-start (the audit middleware reads no body)
+            await request.app.state.security_log.record(
+                "assistant.confirm_start", "ok", session_id, {"with_message": True}
+            )
         return SessionState(id=session_id, status="running")
 
     @router.post(

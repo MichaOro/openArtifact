@@ -1,6 +1,7 @@
 /* The assistant panel of the shell (card #273, ADR-125): opens and closes the overlay next to the main navigation and keeps it open from page
- * to page. Loaded by main.js, so every page with the navigation has it. The conversation (card #275) and its lifecycle (#274) fill the
- * body and the footer slots; they listen to `assistantpanelchange` on `document` (detail: `{ open }`).
+ * to page. Loaded by main.js, so every page with the navigation has it. The conversation (chat.js, card #275) and its lifecycle (#274) fill the
+ * body and the footer slots; they listen to `assistantpanelchange` on `document` (detail: `{ open }`) and to `assistantconfigured`
+ * (detail: `{ configured }`, after each check of the options).
  *
  * The open state is the attribute `data-assistant="open"` of <html> (set before first paint by early.js, so the CSS needs no script) and
  * `sessionStorage` (this tab only; closing does not delete anything). */
@@ -30,7 +31,11 @@ async function showNotice() {
   } catch {
     options = null;
   }
-  if (mine === checked) notice.hidden = !notConfigured(options);
+  if (mine !== checked) return;
+  const missing = notConfigured(options);
+  notice.hidden = !missing;
+  panel.dataset.configured = missing ? "no" : "yes"; // the chat reads this at its start and hears the event after it
+  document.dispatchEvent(new CustomEvent("assistantconfigured", { detail: { configured: !missing } }));
 }
 
 function render(open) {

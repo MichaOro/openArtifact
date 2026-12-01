@@ -20,7 +20,7 @@ from openartifact.assistant.tool import WRITE_LIMIT
 from openartifact.config import Settings
 from tests.agent_support import HEADERS, SECURE, FakeLlm, completion, fake_llm, make_provider
 from tests.helpers import build_pipeline, graph_url, post, wait_for_run
-from tests.test_assistant_session import finished, start
+from tests.test_assistant_session import call, finished, start, tool_call
 
 URL = "/api/settings/assistant"
 SESSION = "session-under-test"
@@ -167,6 +167,60 @@ def test_a_confirmation_expires(monkeypatch: pytest.MonkeyPatch) -> None:
     assert start_grant.has_start(SESSION) is True
     now[0] += start_grant.TTL_SECONDS
     assert start_grant.consume_start(SESSION) is False
+
+
+def test_a_confirmed_message_gives_its_run_one_start_and_nothing_after(
+    api: TestClient, llm: FakeLlm, flow: dict[str, Any]
+) -> None:
+    """Card #275: the click on Confirm sends the next message with the flag; that run (and only that run) may start ONE pipeline."""
+    publish(api, flow)
+    task = card(api, flow)
+    arguments = {"artifact": str(task["number"])}
+    llm.script = [
+        (200, tool_call("start_pipeline", arguments)),
+        (200, completion("I need your confirmation to start it.")),
+    ]
+    session_id = start(api, "Start the pipeline on my card")
+    asked = finished(api, session_id)
+    assert asked.status == "done" and executions(api, task) == []
+    assert NEEDS in next(m.text for m in asked.messages or [] if m.role == "tool")
+    assert (
+        start_grant.has_start(session_id) is False
+    )  # the end of the run revoked what was never there
+    # the click: the same session, a short message, the flag
+    llm.script = [
+        (200, tool_call("start_pipeline", arguments, "c1")),
+        (200, tool_call("start_pipeline", arguments, "c2")),
+        (200, completion("Started once.")),
+    ]
+    call(api, lambda: run.send_message(api.app, session_id, "Yes, start it.", confirm_start=True))  # type: ignore[arg-type]
+    done = finished(api, session_id)
+    assert done.status == "done"
+    tool_texts = [m.text for m in done.messages or [] if m.role == "tool"]
+    assert json.loads(tool_texts[1])["started"] is True  # the first start of the confirmed run
+    assert tool_texts[2] == f"Error: {NEEDS}"  # one confirmation, one start
+    wait_for_run(api, task, "done")
+    assert len(executions(api, task)) == 1
+    assert start_grant.has_start(session_id) is False  # revoked at the end of that run
+    # a plain message afterwards carries no token: a model that asks again starts nothing
+    llm.script = [
+        (200, tool_call("start_pipeline", arguments)),
+        (200, completion("I need your confirmation again.")),
+    ]
+    call(api, lambda: run.send_message(api.app, session_id, "Again please"))  # type: ignore[arg-type]
+    again = finished(api, session_id)
+    assert [m.text for m in again.messages or [] if m.role == "tool"][-1] == f"Error: {NEEDS}"
+    assert len(executions(api, task)) == 1
+
+
+def test_a_refused_confirmed_message_leaves_no_token(api: TestClient, llm: FakeLlm) -> None:
+    llm.script = [(200, completion("slow"), None, 1.0)]
+    session_id = start(api)
+    # a second run while one runs is refused at the claim: nothing is granted
+    with pytest.raises(run.AssistantBusyError):
+        call(api, lambda: run.send_message(api.app, session_id, "Yes", confirm_start=True))  # type: ignore[arg-type]
+    assert start_grant.has_start(session_id) is False
+    finished(api, session_id)
 
 
 # ── only the published version ───────────────────────────────────────

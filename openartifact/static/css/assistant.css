@@ -66,9 +66,11 @@
   border-bottom: 1px solid var(--glass-border);
 }
 .assistant-panel__title { margin: 0; font-size: 1rem; font-weight: 600; }
+.assistant-panel__tools { display: flex; align-items: center; gap: var(--space-1); }
+.assistant-panel__tools [hidden] { display: none; }
 
-/* The conversation goes here (the chat card). */
-.assistant-panel__body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-4); }
+/* The conversation (assistant/chat.js, card 275). */
+.assistant-panel__body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-4); overflow-wrap: anywhere; }
 .assistant-panel__notice {
   margin: 0;
   padding: var(--space-2) var(--space-3);
@@ -81,10 +83,60 @@
 .assistant-panel__link { color: var(--color-accent); text-decoration: underline; }
 .assistant-panel__link:hover { text-decoration: none; }
 
-/* The input goes here (the chat card). */
+/* The input (assistant/chat.js). */
 .assistant-panel__footer { flex: none; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--glass-border); }
 .assistant-panel__footer[hidden] { display: none; }
 
 /* The divider that sets the assistant entry apart in the main navigation. */
 .nav-divider { height: 1px; background: var(--glass-border); list-style: none; }
 .sidebar .nav-divider { margin: var(--space-2) var(--space-1); }
+
+/* ── the conversation (card 275): a quiet list, tokens only ─────────────────────────────────────────── */
+.assistant-chat { display: flex; flex-direction: column; gap: var(--space-3); }
+.assistant-chat__log { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.assistant-chat__log:empty { display: none; }
+.assistant-msg { max-width: 100%; }
+.assistant-msg--user { align-self: flex-end; max-width: 88%; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--accent-soft); color: var(--color-text-primary); }
+.assistant-msg__text { margin: 0; white-space: pre-wrap; }
+.assistant-msg--assistant { display: flex; flex-direction: column; gap: var(--space-1); }
+.assistant-msg__body { color: var(--color-text-primary); }
+.assistant-msg__tools { display: flex; align-items: center; gap: var(--space-1); }
+.assistant-msg__tools .copy-button__status.visually-hidden { position: absolute; }
+
+/* a tool call: one quiet line, open for the cut arguments and the result as plain text */
+.assistant-tool { font-size: 0.8125rem; color: var(--color-text-secondary); }
+.assistant-tool__line { display: flex; align-items: center; gap: var(--space-2); cursor: pointer; list-style: none; min-width: 0; }
+.assistant-tool__line::-webkit-details-marker { display: none; }
+.assistant-tool__line:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+.assistant-tool__chevron { width: 0.875rem; height: 0.875rem; transition: transform var(--transition-fast); }
+.assistant-tool__details[open] .assistant-tool__chevron { transform: rotate(90deg); }
+.assistant-tool__name { font-family: var(--font-mono); font-size: 0.75rem; flex: none; }
+.assistant-tool__summary { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-muted); }
+.assistant-tool__mark { display: inline-flex; flex: none; margin-left: auto; }
+.assistant-tool__mark .icon { width: 0.875rem; height: 0.875rem; }
+.assistant-tool__mark[data-ok="false"] { color: var(--color-danger); }
+.assistant-tool__full { margin: var(--space-1) 0 0 1.375rem; }
+.assistant-tool__label { margin: var(--space-1) 0 2px; font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-text-muted); }
+.assistant-tool__text { margin: 0; padding: var(--space-2); max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.75rem; border: 1px solid var(--glass-border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--color-text-primary) 5%, transparent); }
+
+/* the confirmation of a start */
+.assistant-ask { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-2) 0 0 1.375rem; padding: var(--space-3); border: 1px solid var(--glass-border); border-left: 3px solid var(--color-accent); border-radius: var(--radius-md); color: var(--color-text-primary); }
+.assistant-ask__title, .assistant-ask__text, .assistant-ask__facts { margin: 0; }
+.assistant-ask__title { font-weight: 600; }
+.assistant-ask__facts { display: flex; flex-direction: column; font-size: 0.8125rem; color: var(--color-text-secondary); }
+.assistant-ask__buttons { display: flex; gap: var(--space-2); }
+
+.assistant-chat__working { display: flex; align-items: center; gap: var(--space-1); margin: 0; font-size: 0.8125rem; color: var(--color-text-muted); }
+.assistant-chat__working[hidden], .assistant-chat__note[hidden] { display: none; }
+.assistant-chat__dots::after { content: "..."; }
+@media (prefers-reduced-motion: no-preference) {
+  .assistant-chat__dots { animation: assistant-pulse 1.6s ease-in-out infinite; }
+}
+@keyframes assistant-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+.assistant-chat__note { margin: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-sm); font-size: 0.8125rem; color: var(--color-text-secondary); }
+.assistant-chat__note[data-tone="error"] { border-color: var(--danger-ring); background: var(--danger-soft); color: var(--color-danger); }
+
+.assistant-chat__form { display: flex; flex-direction: column; gap: var(--space-2); }
+textarea.assistant-chat__input { min-height: 3.5rem; max-height: 9rem; field-sizing: content; }
+.assistant-chat__actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.assistant-chat__actions [hidden] { display: none; }
