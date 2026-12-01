@@ -8,6 +8,7 @@ import { request } from "../http.js";
 import { t } from "../i18n.js";
 import { connectEvents } from "../tasks/events.js";
 import { Tabs } from "../components/tabs.js";
+import { AssistantPanel } from "./assistant-panel.js";
 import { RunLimitsPanel } from "./run-limits-panel.js";
 import { RuntimesPanel } from "./runtimes-panel.js";
 import { StoragePanel } from "./storage-panel.js";
@@ -19,7 +20,7 @@ const errorLine = root.querySelector("[data-form-error]");
 const banner = new AlertBar();
 const NUMBER_PAUSE_MS = 700;
 const storage = new StoragePanel(document.querySelector("[data-storage-panel]"));
-const TABS = ["general", "storage", "execution", "runtimes"];
+const TABS = ["general", "storage", "execution", "runtimes", "assistant"];
 /** `#database` was a tab of its own once: a link to it opens the storage tab, where the database now is. */
 const fromHash = () => {
   const name = location.hash.slice(1) === "database" ? "storage" : location.hash.slice(1);
@@ -41,6 +42,9 @@ runtimes.load();
 /** The Execution tab: the run limits, one request with an explicit Save (their own endpoint, not the auto-saved personal settings). */
 const limits = new RunLimitsPanel(document.querySelector("#st-panel-execution"), { banner });
 limits.load();
+/** The Assistant tab: the definition of the assistant, one request with an explicit Save (its own endpoint). */
+const assistant = new AssistantPanel(document.querySelector("[data-assistant-panel]"), { banner });
+assistant.load();
 /** One form per tab of the page: the manifest names the tab of each section; the values are shared. */
 let forms = [];
 let context = {};
@@ -126,16 +130,18 @@ async function send(key, value, typing) {
 banner.onRetry(() => {
   load();
   limits.load();
+  assistant.load();
 });
 load();
 
 connectEvents({
   onClosed: () => {},
-  onOpen: () => forms.length && (load(), runtimes.load(), limits.load()), // a reconnect: events may have been missed (the first load is already on its way)
+  onOpen: () => forms.length && (load(), runtimes.load(), limits.load(), assistant.load()), // a reconnect: events may have been missed (the first load is already on its way)
   onEvent: (type, data) => {
     if (type === "settings.changed" && data.personal && !saving) show(data.personal);
     if (type === "settings.changed" && data.run_limits) limits.show(data.run_limits); // another tab saved them
     if (type === "settings.changed" && data.runtimes) runtimes.show(data.runtimes); // an install in this or another tab
+    if (type === "settings.changed" && data.assistant) assistant.show(data.assistant); // another tab saved it
     if (type === "storage.cleaned") storage.refresh(); // a pass of the background cleaner
   },
 });

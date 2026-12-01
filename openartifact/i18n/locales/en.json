@@ -2355,5 +2355,19 @@
  "changes.sentence.edge_removed": "removed a connection",
  "changes.sentence.edge_removed_names": "disconnected {names}",
  "changes.sentence.published": "published a version",
- "changes.sentence.published_names": "published version {names}"
+ "changes.sentence.published_names": "published version {names}",
+ "settings.assistant.tab": "Assistant",
+ "settings.assistant.intro": "The assistant works with the board for you. Its instructions are fixed in the code and cannot be changed here.",
+ "settings.assistant.could_not_be_loaded": "The assistant settings could not be loaded.",
+ "settings.assistant.saved": "Saved. New sessions use this definition.",
+ "settings.assistant.default_provider_name": "Default provider ({name})",
+ "settings.assistant.default_provider_none": "Default provider (none set)",
+ "settings.assistant.inactive": "{name} (inactive)",
+ "settings.assistant.deleted_provider": "(deleted provider)",
+ "settings.assistant.no_provider": "No provider",
+ "settings.assistant.default_model_name": "Default model ({name})",
+ "settings.assistant.default_model_none": "Default model (none set)",
+ "settings.assistant.not_enabled": "{name} (not enabled)",
+ "settings.assistant.group_read": "Read",
+ "settings.assistant.group_write": "Write (only with Allow writes)"
 }

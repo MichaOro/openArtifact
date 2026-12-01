@@ -118,8 +118,13 @@ registerWidget("choice", (ctx) => {
 registerWidget("chips", (ctx) => {
   const chosen = new Set(ctx.value ?? []);
   const group = make("div", "rb-choices");
+  let lastGroup = null;
   for (const option of ctx.options) {
+    // an option may name its group (`group`): a heading on a line of its own before the first chip of each group; `title` is its tooltip
+    if (option.group && option.group !== lastGroup) group.append(make("span", "rb-choices__group", option.group));
+    lastGroup = option.group ?? null;
     const wrap = make("label", "rb-chip");
+    if (option.title) wrap.title = option.title;
     const box = Object.assign(make("input", "rb-chip__input"), { type: "checkbox", checked: chosen.has(option.value) });
     box.dataset.choice = option.value;
     box.dataset.fieldKey = ctx.field.key;
