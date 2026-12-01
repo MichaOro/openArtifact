@@ -83,6 +83,9 @@ def _settings(frozen: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+#: The settings of a frozen agent as the loop reads them (the assistant runs the loop without a node, card #268).
+settings_of = _settings
+
 NO_AGENT = "This execution has no agent for the node"
 #: What the prompt of an agent gets, and only then, when its run started because the user answered the yes/no question it asked in an
 #: earlier run (ADR-111). The answer itself is on the card: the agent reads it with its board tools.
