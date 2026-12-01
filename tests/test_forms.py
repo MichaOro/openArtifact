@@ -163,6 +163,7 @@ def test_the_forms_endpoint_serves_the_manifest_in_english_and_404s_for_an_unkno
         "agent",
         "answer",
         "approval",
+        "assistant",
         "credential",
         "guard",
         "personal",

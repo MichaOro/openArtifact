@@ -124,6 +124,7 @@ GET /api/secrets -> SecretRead[]
 GET /api/secrets/{name}/uses -> SecretUse[]
 GET /api/security-events -> SecurityEventRead[]
 GET /api/sessions -> SessionRead[]
+GET /api/settings/assistant -> AssistantRead
 GET /api/settings/personal -> PersonalSettingsRead
 GET /api/settings/retention -> RulesRead
 GET /api/settings/run-limits -> RunLimitsRead
@@ -331,6 +332,7 @@ PUT /api/lanes/{status} -> LaneRead[]
 PUT /api/lanes/{status}/rules -> RulesAnswer
 PUT /api/pipelines/{ref}/observe -> ObserveRead
 PUT /api/secrets/{name} -> SecretRead
+PUT /api/settings/assistant -> AssistantRead
 PUT /api/settings/personal -> PersonalSettingsRead
 PUT /api/settings/retention -> RulesSaved
 PUT /api/settings/run-limits -> RunLimitsRead
