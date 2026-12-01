@@ -124,8 +124,8 @@ def test_the_if_offers_the_words_for_the_value_of_a_comparison_on_the_error_kind
     value.focus()
     expect(value).to_have_attribute("list", "error-kinds-list")
     options = page.locator("#error-kinds-list option")
-    expect(options).to_have_count(15)
-    values = [options.nth(i).get_attribute("value") for i in range(15)]
+    expect(options).to_have_count(16)  # limit_reached, card #237
+    values = [options.nth(i).get_attribute("value") for i in range(16)]
     assert {"result_missing", "result_invalid", "timeout", "not_found", "unknown"} <= set(values)
     value.fill("something_else")  # free text stays possible
     expect(value).to_have_value("something_else")

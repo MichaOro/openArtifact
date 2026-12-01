@@ -557,7 +557,7 @@ def test_create_an_action_definition_from_the_navigation(
             "Split List",  # card #237, ADR-120
             "Join List",
         ],
-        "Flow": ["If", "Switch", "Timer"],
+        "Flow": ["If", "Switch", "Timer", "For Each", "Repeat"],  # cards #238, #239 (ADR-121, ADR-122)
     }
 
 

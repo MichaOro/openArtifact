@@ -232,7 +232,7 @@ def test_the_plus_menu_still_works_and_is_not_filtered_after_a_cancelled_line(
     page.fill(".ge-add__search", "code")
     assert sorted(
         el.get_attribute("data-add") or "" for el in page.locator(".ge-add__menu [data-add]").all()
-    ) == ["code", "code_tool"]
+    ) == ["code", "code_tool", "script"]  # script is the Code node (ADR-118)
     page.click(".ge-add__menu [data-add=code]")
     eventually(lambda: sum(1 for n in _nodes(api, graph).values() if n["kind"] == "code"), 1)
 

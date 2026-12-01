@@ -159,9 +159,9 @@ def test_the_add_menu_has_closed_clusters_to_find_your_way_and_a_search_over_the
             "Agent tools5",
             "Agent MCP4",
             "Apps and data2",
-            "Core2",
-            "Data3",
-            "Flow3",
+            "Core3",
+            "Data5",
+            "Flow5",
         ]
     )  # Structure holds only the Guard here: nothing else of it can be added to an action (ADR-060); SQLite and its tool are switched off on this instance (ADR-075)
     expect(menu.locator("[data-add]")).to_have_count(0)  # closed: the list stays short
@@ -173,7 +173,7 @@ def test_the_add_menu_has_closed_clusters_to_find_your_way_and_a_search_over_the
     )  # the single tools; the MCP nodes are their own cluster
     groups.nth(7).click()  # ...and the one before closes: one at a time
     expect(groups.nth(2)).to_have_attribute("aria-expanded", "false")
-    expect(menu.locator("[data-add]")).to_have_text(["If", "Switch", "Timer"])
+    expect(menu.locator("[data-add]")).to_have_text(["If", "Switch", "Timer", "For Each", "Repeat"])
     groups.nth(7).click()
     expect(menu.locator("[data-add]")).to_have_count(0)
 

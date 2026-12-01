@@ -75,7 +75,7 @@ def test_the_menu_offers_if_and_switch_after_http(
             "Split List",  # card #237, ADR-120
             "Join List",
         ],
-        "Flow": ["If", "Switch", "Timer"],
+        "Flow": ["If", "Switch", "Timer", "For Each", "Repeat"],  # cards #238, #239 (ADR-121, ADR-122)
     }
 
 
