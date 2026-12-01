@@ -6,7 +6,10 @@
    the history of card 274 is history.js: a list in the body, a button of the header). The phone layout is the phone card. #}
 <aside class="assistant-panel" id="assistant-panel" data-assistant-panel tabindex="-1" aria-labelledby="assistant-panel-title">
     <header class="assistant-panel__header">
-        <h2 class="assistant-panel__title" id="assistant-panel-title">{{ t('assistant.panel.title') }}</h2>
+        {# the handle of the floating window (dock.js, card 277): the title bar; focusable and named only while the panel floats #}
+        <div class="assistant-panel__handle" data-assistant-handle role="group" data-label="{{ t('assistant.dock.move') }}">
+            <h2 class="assistant-panel__title" id="assistant-panel-title">{{ t('assistant.panel.title') }}</h2>
+        </div>
         <div class="assistant-panel__tools">
             {# the history of conversations (history.js, card 274): shows the list in the body, a second click goes back to the chat #}
             <button type="button" class="icon-button" data-assistant-history aria-pressed="false" aria-label="{{ t('assistant.history.title') }}" title="{{ t('assistant.history.title') }}">
@@ -15,6 +18,10 @@
             {# a new conversation (chat.js shows it once there is one) #}
             <button type="button" class="icon-button" data-assistant-new hidden aria-label="{{ t('assistant.chat.new') }}" title="{{ t('assistant.chat.new') }}">
                 {{ icon("plus") }}
+            </button>
+            {# docked <-> floating window (dock.js, card 277); not on a phone, where the panel is the whole screen #}
+            <button type="button" class="icon-button" data-assistant-dock-toggle aria-pressed="false" data-label-undock="{{ t('assistant.dock.undock') }}" data-label-dock="{{ t('assistant.dock.dock') }}" aria-label="{{ t('assistant.dock.undock') }}" title="{{ t('assistant.dock.undock') }}">
+                {{ icon("window") }}
             </button>
             <button type="button" class="icon-button" data-assistant-close aria-label="{{ t('assistant.panel.close') }}" title="{{ t('assistant.panel.close') }}">
                 {{ icon("x") }}
