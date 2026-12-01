@@ -102,6 +102,13 @@ export function fillStep(template, step, open = new Set(), { loadDetail = null }
     kind.dataset.errorKind = step.error_kind;
   }
 
+  // the item of a For Each the step ran for (card #238): a word and its number, the first line of the group in the history says the rest
+  const itemFlag = item.querySelector("[data-step-item]");
+  if (itemFlag) {
+    itemFlag.hidden = !Number.isInteger(step.item_index);
+    itemFlag.textContent = itemFlag.hidden ? "" : t("tasks.history_step.item_flag", { index: step.item_index });
+  }
+
   const where = [step.stage_name, step.action_name].filter(Boolean).join(" › ");
   const whereEl = item.querySelector("[data-step-where]");
   whereEl.textContent = where;

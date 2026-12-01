@@ -261,3 +261,10 @@
 
 /* the lists in the data of a step (static/js/tasks/history-step.js, card 237): one folded block per list, the items numbered from 1 */
 .history-step__items { margin: var(--space-2) 0 0; padding-left: 1.75rem; max-height: 12rem; overflow: auto; font-size: 0.75rem; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+
+/* the steps of one item of a For Each, folded as a group (static/js/tasks/history-detail.js, card 238) */
+.history-group { list-style: none; }
+.history-group > details { border: 1px solid var(--glass-border); border-radius: var(--radius-md); }
+.history-group__summary { padding: var(--space-2) var(--space-3); cursor: pointer; font-weight: 500; overflow-wrap: anywhere; }
+.history-group__summary .history-flag { margin-left: var(--space-2); }
+.history-group__steps { padding: 0 var(--space-3) var(--space-3); }

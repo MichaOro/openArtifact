@@ -7,6 +7,7 @@ import { shieldButton, updateShield } from "../components/guard-shield.js";
 import { Canvas } from "../editor/canvas.js";
 import { typeOf } from "../editor/node-types.js";
 import { kindOfEdge } from "../editor/edge-kinds.js";
+import { edgePill } from "../editor/edge-pill.js";
 import { addBubbles, FAILING_PORTS } from "./flow-bubbles.js";
 import { placeState, shieldTitle } from "./flow-guards.js";
 import { nameOf } from "./visit-model.js";
@@ -113,11 +114,13 @@ export class FlowView {
     badge.replaceChildren(...(glyph ? [icon(glyph)] : []));
     if (info.passes > 1) badge.append(`×${info.passes}`);
     if (info.tool && info.calls > 1) badge.append(`×${info.calls}`);
+    const progress = info.loop ? loopText(info.loop) : null; // a loop node: the item it is at while it runs, how many it went through when it is done
+    if (progress) badge.append(progress);
     badge.dataset.state = info.state;
     badge.title = word;
 
     const calls = info.tool ? toolCallsText(info) : null;
-    const facts = [word, calls, info.step?.exit_code != null ? t("execution.flow_panel.exit_code_exit_code", { exit_code: info.step.exit_code }) : null, info.passes > 1 ? `${info.passes} passes` : null, info.passes ? t("execution.flow_panel.enter_opens") : null];
+    const facts = [word, calls, info.step?.exit_code != null ? t("execution.flow_panel.exit_code_exit_code", { exit_code: info.step.exit_code }) : null, info.passes > 1 ? `${info.passes} passes` : null, progress, info.passes ? t("execution.flow_panel.enter_opens") : null];
     el.setAttribute("aria-label", `${typeOf(node).label}: ${nameOf(node)}, ${facts.filter(Boolean).join(", ")}`);
     el.title = info.state === "not-run" ? t("execution.flow_view.not_run") : calls ?? "";
     this.#decorateSkip(node, el, info);
@@ -164,16 +167,28 @@ export class FlowView {
     group.classList.toggle("is-idle", order === undefined);
     if (order === undefined) return;
     const line = group.querySelector(".ge-edge__line");
-    const middle = line.getPointAtLength(line.getTotalLength() / 2);
-    const mark = document.createElementNS("http://www.w3.org/2000/svg", "g");
-    mark.setAttribute("class", "ef-edge__order");
-    mark.setAttribute("transform", `translate(${middle.x} ${middle.y})`);
-    const disc = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-    disc.setAttribute("r", "9");
-    const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    text.textContent = String(order);
-    mark.append(disc, text);
-    group.append(mark);
+    const count = this.walk?.edgeCount?.get(edge.id) ?? 1;
+    const decoration = kindOfEdge(edge).flowDecoration;
+    if (decoration === "count" || count > 1) {
+      // an edge that was gone along more than once (the way back of a loop, or a loop between actions) says how often; the way back says only that
+      group.querySelector(".ge-edge__label")?.remove();
+      const pill = edgePill(line, decoration === "count" ? `×${count}` : `${order} ×${count}`, "ef-edge__count");
+      const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+      title.textContent = plural("execution.flow_view.edge_walked", count);
+      pill.append(title);
+      group.append(pill);
+    } else {
+      const middle = line.getPointAtLength(line.getTotalLength() / 2);
+      const mark = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      mark.setAttribute("class", "ef-edge__order");
+      mark.setAttribute("transform", `translate(${middle.x} ${middle.y})`);
+      const disc = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      disc.setAttribute("r", "9");
+      const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      text.textContent = String(order);
+      mark.append(disc, text);
+      group.append(mark);
+    }
     if (this.live) addBubbles(group, line, FAILING_PORTS.includes(edge.source_port));
   }
 
@@ -189,6 +204,11 @@ export class FlowView {
     const line = group.querySelector(".ge-edge__line");
     addBubbles(group, line, false, { reverse: true }); // the agent asks the tool: from the agent down to it
   }
+}
+
+/** "Item 4 of 8" while a loop node is at an item, "8 of 8" when it went through all of them. */
+function loopText({ index, count, done }) {
+  return done ? t("execution.flow_view.loop_done", { index, count }) : t("execution.flow_view.loop_item", { index, count });
 }
 
 /** "9 calls" or "9 calls, 1 failed": what the node of a tool says about what was asked of it. */
