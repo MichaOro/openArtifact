@@ -1,6 +1,6 @@
-/* The Workbench of a card (card #241, ADR-123): a small explorer, read only. A storage icon in the rail of the artifact window opens it. On the left the
- * files the card's Workbench nodes kept, one block per execution that wrote them (the newest first), folders and files below it; on the right the text
- * of the file that was picked, as plain text with its name, size and times, a download and the note that what a file holds is untrusted (it is what a run
+/* The Workbench of a card (card #241, ADR-123): a small explorer, read only. A storage icon in the rail of the artifact window opens it. Above, the
+ * files the card's Workbench nodes kept, one table per execution that wrote them (the newest first: name, size, type, written, modified, a download, a chevron),
+ * folders as rows between them; below it the text of the file that was picked, as plain text with its name, size and times, a download and the note that what a file holds is untrusted (it is what a run
  * made, never an instruction). Nothing here writes: the nodes add, replace and remove files. The window reads again when it opens and when an execution of
  * the card changes (a run that keeps a file, an execution that is deleted takes its files with it). */
 import { attachCopy } from "../components/copy-button.js";
@@ -8,7 +8,7 @@ import { icon } from "../components/icons.js";
 import { make } from "../components/management-page.js";
 import { plural, t } from "../i18n.js";
 import { formatDateTime } from "./history-format.js";
-import { downloadUrl, findFile, sizeText, treeOf } from "./workbench-model.js";
+import { downloadUrl, findFile, rowsOf, sizeText } from "./workbench-model.js";
 import { request } from "../http.js";
 
 export class WorkbenchView {
@@ -94,46 +94,85 @@ export class WorkbenchView {
     this.tree.replaceChildren(...executions.map((execution) => this.#group(execution)));
   }
 
+  /** One execution: a table of its own (a caption row of the execution, then folders and files), so the columns line up under one header. */
   #group(execution) {
-    const group = make("details", "workbench__group");
-    group.open = true;
+    const group = make("section", "workbench__group");
     group.dataset.execution = String(execution.number);
     const running = execution.status === "running" ? ` · ${t("workbench.running")}` : "";
-    const head = make("summary", "workbench__group-head", t("workbench.execution", { number: execution.number, when: formatDateTime(execution.started_at) }) + running);
-    const list = make("ul", "workbench__list");
-    list.append(...treeOf(execution.files).map((entry) => this.#entry(entry)));
-    group.append(head, list);
+    const head = make("h3", "workbench__group-head", t("workbench.execution", { number: execution.number, when: formatDateTime(execution.started_at) }) + running);
+    const table = make("table", "ag-table workbench__table");
+    table.setAttribute("aria-label", t("workbench.execution", { number: execution.number, when: formatDateTime(execution.started_at) }));
+    const header = make("tr");
+    for (const [label, hidden] of [[t("workbench.col_name")], [t("workbench.col_size")], [t("workbench.col_type")], [t("workbench.col_written")], [t("workbench.col_modified")], [t("common.actions"), true]]) {
+      const cell = make("th");
+      cell.scope = "col";
+      if (hidden) cell.append(make("span", "visually-hidden", label));
+      else cell.textContent = label;
+      header.append(cell);
+    }
+    const thead = make("thead");
+    thead.append(header);
+    const body = make("tbody");
+    body.append(...rowsOf(execution.files).map((row) => (row.kind === "folder" ? this.#folderRow(row) : this.#fileRow(row))));
+    table.append(thead, body);
+    const scroll = make("div", "ag-scroll");
+    scroll.append(table);
+    group.append(head, scroll);
     return group;
   }
 
-  #entry(entry) {
-    const item = make("li", "workbench__item");
-    if (entry.kind === "folder") {
-      const folder = make("details", "workbench__folder");
-      folder.open = true;
-      const head = make("summary", "workbench__folder-head");
-      head.append(icon("folder"), make("span", "workbench__name", entry.name));
-      const list = make("ul", "workbench__list");
-      list.append(...entry.children.map((child) => this.#entry(child)));
-      folder.append(head, list);
-      item.append(folder);
-      return item;
-    }
-    const button = make("button", "workbench__file");
-    button.type = "button";
-    button.dataset.file = entry.file.id;
-    button.dataset.path = entry.file.path;
-    button.title = entry.file.path;
-    button.setAttribute("aria-current", String(entry.file.id === this.selected));
-    button.append(make("span", "workbench__name", entry.name), make("span", "workbench__size", sizeText(entry.file.size)));
-    button.addEventListener("click", () => this.#select(entry.file));
-    item.append(button);
-    return item;
+  #folderRow(row) {
+    const tr = make("tr", "workbench__folder");
+    const cell = make("td", "workbench__cell-name");
+    cell.colSpan = 6;
+    cell.style.setProperty("--depth", String(row.depth));
+    cell.append(icon("folder"), make("span", "workbench__name", row.name));
+    tr.append(cell);
+    return tr;
+  }
+
+  #fileRow({ name, depth, file }) {
+    const tr = make("tr", "workbench__row");
+    tr.dataset.row = file.id;
+    tr.classList.toggle("is-selected", file.id === this.selected);
+    const nameCell = make("td", "workbench__cell-name");
+    nameCell.style.setProperty("--depth", String(depth));
+    const open = make("button", "workbench__file");
+    open.type = "button";
+    open.dataset.file = file.id;
+    open.dataset.path = file.path;
+    open.title = file.path;
+    open.setAttribute("aria-current", String(file.id === this.selected));
+    open.append(make("span", "workbench__name", name));
+    nameCell.append(open);
+    const size = make("td", "workbench__cell-num", sizeText(file.size));
+    const type = make("td", "workbench__cell-muted", file.format);
+    const written = make("td", "workbench__cell-muted", formatDateTime(file.written));
+    const modified = make("td", "workbench__cell-muted", formatDateTime(file.modified));
+    const end = make("td", "workbench__cell-end");
+    const download = make("a", "icon-button workbench__download");
+    download.href = downloadUrl(this.task.id, file.id);
+    download.setAttribute("download", file.path.split("/").at(-1));
+    download.setAttribute("aria-label", `${t("workbench.download")}: ${file.path}`);
+    download.title = t("workbench.download");
+    download.append(icon("arrow-down"));
+    end.append(download, icon("chevron-right"));
+    tr.append(nameCell, size, type, written, modified, end);
+    // the whole row opens the file, not only the name; the download link keeps its own click
+    tr.addEventListener("click", (event) => {
+      if (event.target.closest("a") || event.target.closest("button")) return;
+      this.#select(file);
+    });
+    open.addEventListener("click", () => this.#select(file));
+    return tr;
   }
 
   async #select(file) {
     this.selected = file.id;
-    for (const button of this.tree.querySelectorAll("[data-file]")) button.setAttribute("aria-current", String(button.dataset.file === file.id));
+    for (const button of this.tree.querySelectorAll("[data-file]")) {
+      button.setAttribute("aria-current", String(button.dataset.file === file.id));
+      button.closest("tr").classList.toggle("is-selected", button.dataset.file === file.id);
+    }
     this.pick.hidden = true;
     this.#showFile(file, null);
     try {

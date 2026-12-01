@@ -3,6 +3,7 @@ storage entry of the rail, the files by execution, the text of one file, the dow
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import httpx
@@ -118,15 +119,44 @@ def test_the_explorer_shows_the_files_by_execution_opens_one_as_text_and_downloa
     expect(groups.nth(1).locator(".workbench__group-head")).to_contain_text("Execution #1")
     expect(window.locator("[data-wb-summary]")).to_have_text("4 files · 64 B")
     newest = groups.nth(0)
+    # a real table: named columns, and a last column for the download
+    expect(newest.get_by_role("table")).to_be_visible()
+    expect(newest.get_by_role("columnheader")).to_have_text(
+        ["File name", "Size", "Type", "Written", "Modified", "Actions"]
+    )
     expect(newest.locator("[data-file]")).to_have_text(
-        ["two-1.md21 B", "hello-1.txt11 B"]
-    )  # a taken name is numbered, nothing is replaced
-    expect(newest.locator(".workbench__folder-head")).to_have_text("notes")
+        ["two-1.md", "hello-1.txt"]
+    )  # a taken name is numbered, nothing is replaced (the size has its own column now)
+    row = newest.get_by_role("row").filter(has=page.locator('[data-path="hello-1.txt"]'))
+    expect(row.get_by_role("cell")).to_have_count(6)
+    expect(row.get_by_role("cell").nth(1)).to_have_text("11 B")
+    expect(row.get_by_role("cell").nth(2)).to_have_text("txt")
+    expect(newest.locator(".workbench__folder")).to_have_text("notes")
+    # the row shows that it is clickable: a pointer and a tint under the mouse
+    expect(row).to_have_css("cursor", "pointer")
+    normal = row.evaluate("e => getComputedStyle(e).backgroundColor")
+    row.hover()
+    eventually(lambda: row.evaluate("e => getComputedStyle(e).backgroundColor") != normal, True)
     first = groups.nth(1)
     expect(first.locator('[data-file][data-path="hello.txt"]')).to_be_visible()
     expect(first.locator('[data-file][data-path="notes/two.md"]')).to_be_visible()
     expect(window.locator("[data-wb-pick]")).to_be_visible()
     expect(window.locator("[data-wb-file]")).to_be_hidden()
+    expect(window.locator('[data-file][aria-current="true"]')).to_have_count(0)
+    # the keyboard opens a file: focus the name, press Enter; the file is marked as the open one
+    two = first.locator('[data-file][data-path="notes/two.md"]')
+    two.focus()
+    two.press("Enter")
+    expect(window.locator("[data-wb-text]")).to_have_text("# Two\n<b>not html</b>")
+    expect(two).to_have_attribute("aria-current", "true")
+    expect(two.locator("xpath=ancestor::tr")).to_have_class(re.compile(r"is-selected"))
+    # the row, not only its name, opens a file; only the open one is marked
+    first.locator("[data-row]").filter(has=page.locator('[data-path="hello.txt"]')).locator(
+        "td"
+    ).nth(3).click()
+    expect(window.locator("[data-wb-text]")).to_have_text(HELLO)
+    expect(window.locator('[data-file][aria-current="true"]')).to_have_count(1)
+    expect(window.locator("tr.is-selected")).to_have_count(1)
     first.locator('[data-file][data-path="hello.txt"]').click()
     expect(window.locator("[data-wb-name]")).to_have_text("hello.txt")
     expect(window.locator("[data-wb-text]")).to_have_text(HELLO)

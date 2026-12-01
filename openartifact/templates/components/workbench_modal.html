@@ -1,8 +1,8 @@
 {% from "components/modal.html" import modal %}
 {% from "components/icons.html" import icon %}
-{# The Workbench of a card (card #241, ADR-123; behaviour in static/js/tasks/workbench-view.js): the files its Workbench nodes kept, a tree on the left and
-   the text of the picked file on the right. Read only: nothing here writes. #}
-{% call modal("workbench-modal", t('workbench.title'), size="wide", reason="a tree of files and the text of the opened file side by side") %}
+{# The Workbench of a card (card #241, ADR-123; behaviour in static/js/tasks/workbench-view.js): the files its Workbench nodes kept, a table per execution above
+   the text of the picked file. Read only: nothing here writes. #}
+{% call modal("workbench-modal", t('workbench.title'), size="wide", reason="a table of files with six columns and, below it, the text of the opened file") %}
 <div class="modal__body">
     <div class="workbench">
         <section class="workbench__side" aria-label="{{ t('workbench.files') }}">
