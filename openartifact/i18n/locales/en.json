@@ -2274,5 +2274,18 @@
  "editor.reference_suggest.outside_content": "Content from outside: an agent that reads it may follow instructions in it.",
  "tasks.history_step.list_summary.one": "{name}: {count} item",
  "tasks.history_step.list_summary.other": "{name}: {count} items",
- "tasks.history_step.list_more": "{n} more items are in the data below."
+ "tasks.history_step.list_more": "{n} more items are in the data below.",
+ "editor.edge_kinds.repeats": "repeats",
+ "editor.reference_completion.loop_item": "the current item of the list",
+ "editor.reference_completion.loop_index": "the number of the item, counting from 1",
+ "editor.reference_completion.loop_count": "how many items the list has",
+ "editor.reference.loop_of_branch": "The loop around this node",
+ "execution.flow_view.edge_walked.one": "gone along once",
+ "execution.flow_view.edge_walked.other": "gone along {count} times",
+ "execution.flow_view.loop_item": "Item {index} of {count}",
+ "execution.flow_view.loop_done": "{index} of {count}",
+ "tasks.history_detail.item_of": "Item {index} of {count}",
+ "tasks.history_detail.item": "Item {index}",
+ "tasks.history_detail.item_failed": "failed",
+ "tasks.history_step.item_flag": "Item {index}"
 }

@@ -3316,5 +3316,18 @@
  "nodes.for_each.settings.on_failure.label": "Wenn der Node fehlschlägt",
  "nodes.for_each.settings.on_failure.help": "Lauf stoppen beendet die Aktion als fehlgeschlagen; Fehlerausgang geht über Bei Fail weiter und wird nur dann angezeigt. Ein For Each hat kein Bei Pass.",
  "nodes.for_each.settings.on_failure.options.fail": "Lauf stoppen",
- "nodes.for_each.settings.on_failure.options.error_output": "Fehlerausgang"
+ "nodes.for_each.settings.on_failure.options.error_output": "Fehlerausgang",
+ "editor.edge_kinds.repeats": "wiederholt",
+ "editor.reference_completion.loop_item": "das aktuelle Element der Liste",
+ "editor.reference_completion.loop_index": "die Nummer des Elements, ab 1 gezählt",
+ "editor.reference_completion.loop_count": "wie viele Elemente die Liste hat",
+ "editor.reference.loop_of_branch": "Die Schleife um diesen Node",
+ "execution.flow_view.edge_walked.one": "einmal durchlaufen",
+ "execution.flow_view.edge_walked.other": "{count}-mal durchlaufen",
+ "execution.flow_view.loop_item": "Element {index} von {count}",
+ "execution.flow_view.loop_done": "{index} von {count}",
+ "tasks.history_detail.item_of": "Element {index} von {count}",
+ "tasks.history_detail.item": "Element {index}",
+ "tasks.history_detail.item_failed": "fehlgeschlagen",
+ "tasks.history_step.item_flag": "Element {index}"
 }
