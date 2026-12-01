@@ -13,6 +13,7 @@
         <button type="button" class="task-tab" role="tab" id="st-tab-storage" data-tab="storage" aria-controls="st-panel-storage" aria-selected="false">{{ icon("settings") }}<span>{{ t('settings.personal_page.tab_storage') }}</span></button>
         <button type="button" class="task-tab" role="tab" id="st-tab-execution" data-tab="execution" aria-controls="st-panel-execution" aria-selected="false">{{ icon("clock") }}<span>{{ t('settings.personal_page.tab_execution') }}</span></button>
         <button type="button" class="task-tab" role="tab" id="st-tab-runtimes" data-tab="runtimes" aria-controls="st-panel-runtimes" aria-selected="false" hidden>{{ icon("code") }}<span>{{ t('settings.personal_page.tab_runtimes') }}</span></button>
+        <button type="button" class="task-tab" role="tab" id="st-tab-assistant" data-tab="assistant" aria-controls="st-panel-assistant" aria-selected="false">{{ icon("message") }}<span>{{ t('settings.assistant.tab') }}</span></button>
     </div>
     <div class="st-card glass">
         <section role="tabpanel" id="st-panel-general" aria-labelledby="st-tab-general" class="st-panel">
@@ -88,6 +89,16 @@
         <section role="tabpanel" id="st-panel-runtimes" aria-labelledby="st-tab-runtimes" class="st-panel" data-runtimes-panel hidden>
             <p class="st-intro">{{ t('settings.runtimes.lead') }}</p>
             <ul class="st-rows" data-runtime-list></ul>
+        </section>
+        <section role="tabpanel" id="st-panel-assistant" aria-labelledby="st-tab-assistant" class="st-panel" data-assistant-panel hidden>
+            <p class="st-intro">{{ t('settings.assistant.intro') }}</p>
+            <p class="st-warning" role="status" hidden data-assistant-problems></p>
+            <div class="form-view" data-assistant-form></div>
+            <p class="form-error" role="alert" hidden data-assistant-error></p>
+            <div class="st-actions">
+                <span class="st-status" aria-live="polite" data-assistant-status></span>
+                <button type="button" class="button button--primary" data-assistant-save disabled>{{ t('common.save') }}</button>
+            </div>
         </section>
         <p class="form-error" role="alert" hidden data-form-error></p>
         <div class="st-actions">

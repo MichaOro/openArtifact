@@ -3449,5 +3449,19 @@
  "forms.assistant.fields.total_timeout_seconds.label": "Zeitlimit",
  "forms.assistant.fields.total_timeout_seconds.help": "Die höchste Zahl Sekunden, die eine Sitzung laufen darf.",
  "forms.assistant.fields.max_parallel_sessions.label": "Parallele Sitzungen",
- "forms.assistant.fields.max_parallel_sessions.help": "Wie viele Sitzungen gleichzeitig laufen dürfen. Vorerst ist es eine."
+ "forms.assistant.fields.max_parallel_sessions.help": "Wie viele Sitzungen gleichzeitig laufen dürfen. Vorerst ist es eine.",
+ "settings.assistant.tab": "Assistent",
+ "settings.assistant.intro": "Der Assistent arbeitet für Sie mit dem Board. Seine Anweisungen sind fest im Code und hier nicht änderbar.",
+ "settings.assistant.could_not_be_loaded": "Die Einstellungen des Assistenten konnten nicht geladen werden.",
+ "settings.assistant.saved": "Gespeichert. Neue Sitzungen nutzen diese Definition.",
+ "settings.assistant.default_provider_name": "Standard-Anbieter ({name})",
+ "settings.assistant.default_provider_none": "Standard-Anbieter (keiner gesetzt)",
+ "settings.assistant.inactive": "{name} (inaktiv)",
+ "settings.assistant.deleted_provider": "(gelöschter Anbieter)",
+ "settings.assistant.no_provider": "Kein Anbieter",
+ "settings.assistant.default_model_name": "Standard-Modell ({name})",
+ "settings.assistant.default_model_none": "Standard-Modell (keines gesetzt)",
+ "settings.assistant.not_enabled": "{name} (nicht freigegeben)",
+ "settings.assistant.group_read": "Lesen",
+ "settings.assistant.group_write": "Schreiben (nur mit „Schreiben erlauben“)"
 }
