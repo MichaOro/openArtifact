@@ -1,11 +1,14 @@
 """The routes of the handbook sync (card #283): browser only (a Bearer header is refused with 403), the sync against a local fake server,
-one sync at a time (409), the audit entries, the settings with their checks, and that nothing but this POST starts a sync."""
+one sync at a time (409), the audit entries, that the source is fixed (no route and no setting changes it), and that nothing but this POST starts a sync."""
 
 from __future__ import annotations
 
 import ast
+import json
+import sqlite3
 import threading
 from collections.abc import Generator, Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -54,8 +57,7 @@ def audit(client: TestClient, action: str) -> list[dict[str, Any]]:
 def test_before_the_first_update_nothing_is_loaded(browser: TestClient) -> None:
     state = browser.get(URL).json()
     assert state == {
-        "repository": "MichaOro/openArtifact",
-        "ref": "main",
+        "source": "MichaOro/openArtifact@main",
         "loaded": False,
         "pages": 0,
         "source_version": None,
@@ -150,7 +152,6 @@ def test_the_routes_refuse_a_bearer_header_and_are_not_on_the_token_api(
 ) -> None:
     for method, path, body in (
         ("GET", URL, None),
-        ("PUT", URL, {"repository": "a/b", "ref": "main"}),
         ("POST", f"{URL}/sync", None),
     ):
         response = browser.request(method, path, json=body, headers=HEADERS)
@@ -164,41 +165,64 @@ def test_the_routes_refuse_a_bearer_header_and_are_not_on_the_token_api(
     assert [p for p in paths if "handbook" in p and p.startswith("/api/v1")] == []
 
 
-def test_the_choice_is_checked_saved_and_audited(browser: TestClient) -> None:
-    saved = browser.put(URL, json={"repository": "someone/else", "ref": "release/1"})
-    assert saved.status_code == 200, saved.text
-    assert (saved.json()["repository"], saved.json()["ref"]) == ("someone/else", "release/1")
-    assert browser.get(URL).json()["repository"] == "someone/else"
-    for bad in (
-        {"repository": "evil.com:443/x", "ref": "main"},
-        {"repository": "../x/y", "ref": "main"},
-        {"repository": "a/b", "ref": "../main"},
-        {"repository": "a/b", "ref": "x y"},
-    ):
-        refused = browser.put(URL, json=bad)
-        assert refused.status_code == 422, bad
-        assert "Repository" in refused.json()["detail"] or "Branch" in refused.json()["detail"]
-    # a host or any other field is not a setting
-    extra = {"repository": "a/b", "ref": "main", "host": "evil.com"}
-    assert browser.put(URL, json=extra).status_code == 422
-    assert browser.get(URL).json()["repository"] == "someone/else"  # nothing refused changed it
-    outcomes = [e["outcome"] for e in audit(browser, "handbook.settings")]
-    assert outcomes.count("ok") == 1 and outcomes.count("failed") == 5  # the 422s
-
-
-def test_a_changed_branch_drops_the_etag_and_the_sync_is_audited(
+def test_the_source_cannot_be_changed_by_a_route_or_a_setting(
     browser: TestClient, codeload: FakeCodeload
 ) -> None:
+    # no route writes the source: PUT (and PATCH, DELETE) are refused, whatever the body
+    for method in ("PUT", "PATCH", "DELETE"):
+        refused = browser.request(
+            method, URL, json={"repository": "someone/else", "ref": "other", "host": "evil.com"}
+        )
+        assert refused.status_code == 405, method
+    for path in (f"{URL}/source", f"{URL}/settings", "/api/settings/handbook/repository"):
+        assert browser.put(path, json={"repository": "a/b"}).status_code in (404, 405)
+    assert browser.get(URL).json()["source"] == "MichaOro/openArtifact@main"
+    assert audit(browser, "handbook.settings") == []
+    # the sync takes no body: a body with a source is not read
+    browser.post(f"{URL}/sync", json={"repository": "someone/else", "ref": "other"})
+    assert codeload.requests == [("/MichaOro/openArtifact/tar.gz/refs/heads/main", None)]
+    # the documented API has no write route for it
+    methods = browser.get("/openapi.json").json()["paths"][URL]
+    assert sorted(methods) == ["get"]
+
+
+def test_no_app_setting_alters_the_host_the_repository_or_the_branch(
+    browser: TestClient, codeload: FakeCodeload, migrated_settings: Settings
+) -> None:
+    """Rows a user (or an old version) could have left in ``app_settings`` are not read: the URL comes from the constants only."""
+
+    path = migrated_settings.data_dir / migrated_settings.database_filename
+    hostile = '{"repository": "evil.com/x", "ref": "other", "host": "evil.com", "base": "http://evil.com"}'
+    with closing(sqlite3.connect(path)) as conn:
+        for key in ("handbook.settings", "handbook.repository", "handbook.ref", "handbook.host"):
+            conn.execute(
+                "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)",
+                (key, hostile),
+            )
+        conn.commit()
+    assert browser.get(URL).json()["source"] == "MichaOro/openArtifact@main"
+    assert browser.post(f"{URL}/sync").json()["status"] == "updated"
+    assert codeload.requests == [("/MichaOro/openArtifact/tar.gz/refs/heads/main", None)]
+
+
+def test_an_etag_of_another_source_is_not_sent_and_the_sync_is_audited(
+    browser: TestClient, codeload: FakeCodeload, migrated_settings: Settings
+) -> None:
+
     browser.post(f"{URL}/sync")
-    browser.put(URL, json={"repository": "MichaOro/openArtifact", "ref": "other"})
-    browser.post(f"{URL}/sync")  # the branch "other" is not on the fake server: 404
-    assert codeload.requests[-1] == ("/MichaOro/openArtifact/tar.gz/refs/heads/other", None)
+    path = migrated_settings.data_dir / migrated_settings.database_filename
+    # the ETag is stored with its source; one stored for another source (a later change of the constants) never matches
+    other = json.dumps(
+        {"repository": "MichaOro/openArtifact", "ref": "other", "etag": codeload.etag}
+    )
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute("UPDATE app_settings SET value = ? WHERE key = 'handbook.etag'", (other,))
+        conn.commit()
+    browser.post(f"{URL}/sync")
+    assert codeload.requests[-1] == ("/MichaOro/openArtifact/tar.gz/refs/heads/main", None)
     entries = audit(browser, "handbook.sync")
-    assert sorted(e["outcome"] for e in entries) == ["failed", "ok"]
-    assert {e["target"] for e in entries} == {
-        "MichaOro/openArtifact@main",
-        "MichaOro/openArtifact@other",
-    }
+    assert [e["outcome"] for e in entries] == ["ok", "ok"]
+    assert {e["target"] for e in entries} == {"MichaOro/openArtifact@main"}
 
 
 def _imports_sync(tree: ast.AST) -> bool:
