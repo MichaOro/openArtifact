@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const JS = "../../openartifact/static/js/";
-const { OPEN_KEY, notConfigured, readOpen, writeOpen } = await import(`${JS}assistant/panel-model.js`);
+const { OPEN_KEY, notConfigured, readOpen, visibleBox, writeOpen } = await import(`${JS}assistant/panel-model.js`);
 
 /** A stand-in for sessionStorage. */
 function memory(initial = {}) {
@@ -58,6 +58,21 @@ test("the notice shows without a provider, without a model, or with a problem; n
   assert.equal(notConfigured({ current: { provider_id: "p1", model: null, problems: [] } }), true);
   assert.equal(notConfigured({ current: { provider_id: null, model: "large", problems: [] } }), true);
   assert.equal(notConfigured({ current: { provider_id: "p1", model: "large", problems: ["the model is not enabled"] } }), true);
+});
+
+test("the visible box follows the on-screen keyboard, not the toolbar of the browser (card #276)", () => {
+  assert.deepEqual(visibleBox({ height: 480.4, offsetTop: 0 }, 844), { height: 480, top: 0 });
+  assert.deepEqual(visibleBox({ height: 480, offsetTop: 12.6 }, 844), { height: 480, top: 13 });
+  assert.equal(visibleBox({ height: 800, offsetTop: 0 }, 844), null, "a toolbar is no keyboard");
+  assert.equal(visibleBox({ height: 844, offsetTop: 0 }, 844), null);
+});
+
+test("no visual viewport, no height or a negative offset decide nothing wrong", () => {
+  assert.equal(visibleBox(null, 844), null);
+  assert.equal(visibleBox({ height: 0, offsetTop: 0 }, 844), null);
+  assert.equal(visibleBox({ height: 400, offsetTop: 0 }, 0), null);
+  assert.deepEqual(visibleBox({ height: 400, offsetTop: -5 }, 844), { height: 400, top: 0 });
+  assert.deepEqual(visibleBox({ height: 400 }, 844), { height: 400, top: 0 });
 });
 
 test("an answer that was not read decides nothing", () => {

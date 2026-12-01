@@ -13,6 +13,18 @@ export function readOpen(storage) {
   }
 }
 
+/**
+ * The box of the panel on a phone while the on-screen keyboard is up (card #276). `visual` is `window.visualViewport` (`height`,
+ * `offsetTop`), `layoutHeight` the height of the layout viewport (`window.innerHeight`). Returns `{ height, top }` in pixels when the
+ * visible area is smaller than the layout one by a real amount (the keyboard), else null: the CSS then keeps `100dvh`. A browser
+ * without `visualViewport` (null) gives null.
+ */
+export function visibleBox(visual, layoutHeight) {
+  if (!visual || !(visual.height > 0) || !(layoutHeight > 0)) return null;
+  if (layoutHeight - visual.height < 80) return null; // the toolbar of the browser moves by less than a keyboard
+  return { height: Math.round(visual.height), top: Math.max(0, Math.round(visual.offsetTop ?? 0)) };
+}
+
 /** Remember the state for this tab; a storage that refuses the write is no error (the panel still works, it just is not remembered). */
 export function writeOpen(storage, open) {
   try {
