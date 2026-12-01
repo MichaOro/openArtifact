@@ -72,6 +72,7 @@ VISIBLE_TABLES = frozenset(
         "llm_models",
         "llm_providers",
         "pipeline_runs",  # the state of a run
+        "run_files",  # the files of the nodes of a running execution, removed when it ends (ADR-119)
         "run_node_results",  # the steps of an execution
         "run_stages",
         "secrets",  # the names, listed by the API and by MCP

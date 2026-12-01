@@ -52,6 +52,9 @@ def test_the_kinds_that_run_something_offer_it_and_the_others_do_not() -> None:
     offering = {k.value for k, t in NODE_TYPES.items() if any(s.key == "retry" for s in t.settings)}
     assert offering == {
         "code",
+        "script",
+        "split_list",
+        "join_list",
         "http",
         "agent",
         "postgres",
