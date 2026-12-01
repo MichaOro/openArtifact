@@ -199,7 +199,7 @@ guard runs no action of its own and offers **Run an action when it fires**.
 | Tokens of the agents (`agent.tokens`) | The tokens the agent step has used so far |
 | Time since the last agent activity (`agent.idle`) | Seconds since an agent last started or finished a round or a tool call |
 | Time since the last tool call (`agent.since_tool_call`) | Seconds since a tool call last started or finished |
-| Artifacts in lane (`lane.NAME`) | How many artifacts are in the lane `NAME` (its status key, e.g. `backlog`, `in_progress`, `done_2`); looked up only when a condition names a lane |
+| Artifacts in lane (`lane.ID`) | How many artifacts are in a lane (0 for an empty one); the editor offers the lanes **by title** and stores the lane's id, so a rename does not break the guard. Through the API `lane.<id>` or `lane.<title>` is saved as the id; an unknown lane is 422 with the lane names. Looked up only when a condition names a lane |
 
 A fact that is missing makes every condition on it false: an execution without an agent has no `agent.*` facts (they exist once an agent has
 done something), so a condition on one never fires there. The `agent.*` facts come from the **runtime telemetry** of the application, kept in
@@ -242,7 +242,7 @@ and the fallback pauses the run.
 | The agent asks for the **same README 10 times** in a row | `agent.repeat` at least 10 |
 | The agent opens **ten different websites** with one tool | not unhealthy: `agent.same_tool` is 10, `agent.repeat` is 1 |
 | Too many tool calls fail | `agent.tool_errors` at least 5 (and, if you like, `agent.tool_calls` at least 20) |
-| The pipeline runs but the **backlog is empty** | `lane.backlog` equals 0 |
+| The pipeline runs but the **backlog is empty** | Artifacts in lane *Backlog* equals 0 (`lane.<id of Backlog>`) |
 | Any of these | a group *any* of the conditions; *all* for a combination |
 
 A guard of rules only (pauses the run at 5 minutes of quiet or 10 identical calls) and a guard with a guard action (when quiet, a call repeated 5 times or 5 failed calls, the action judges: a **SQLite** node reads the recent tool calls
