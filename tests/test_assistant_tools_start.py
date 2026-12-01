@@ -182,7 +182,7 @@ def test_a_never_published_pipeline_is_refused_and_keeps_the_confirmation(
     assert text.startswith(
         'Error: "Flow" has never been published: only a published version is started'
     )
-    assert "dry_run_graph" in text
+    assert "check_graph" in text
     assert executions(api, task) == []
     assert start_grant.has_start(SESSION) is True  # a refusal before the start does not use it up
 
@@ -222,24 +222,38 @@ def test_an_unknown_stage_is_refused_with_the_choices(
 # ── the dry run needs no confirmation ────────────────────────────────
 
 
-def test_a_dry_run_goes_without_a_confirmation_and_writes_nothing(
+def test_a_dry_run_of_a_published_version_goes_without_a_confirmation_and_writes_nothing(
     api: TestClient, flow: dict[str, Any]
 ) -> None:
-    task = card(api, flow)  # never published: the draft is tried
+    publish(api, flow)
+    task = card(api, flow)
     assert start_grant.has_start(SESSION) is False
     error, text = use(
         api,
         "dry_run_graph",
-        {"graph": "Flow", "artifact": str(task["number"]), "version": "draft"},
+        {"graph": "Flow", "artifact": str(task["number"]), "version": "published"},
     )
     assert not error, text
     answer = json.loads(text)
     assert answer["dry_run"] is True and answer["started_by"] == "mcp"
     wait_for_run(api, task, "done")
     (execution,) = executions(api, task)
-    assert execution["dry_run"] is True and execution["pipeline_version"] == 0
+    assert execution["dry_run"] is True and execution["pipeline_version"] == 1
     # the card keeps its own target: a dry run moves nothing
     assert api.get(f"/api/tasks/{task['id']}").json()["pipeline_id"] == flow["id"]
+
+
+def test_a_draft_is_not_dry_run_by_the_assistant(api: TestClient, flow: dict[str, Any]) -> None:
+    # card #272: before, this was allowed ("never published: the draft is tried"); a dry run of a draft is no longer a click-free action
+    task = card(api, flow)  # never published
+    for arguments in ({"version": "draft"}, {}):
+        error, text = use(
+            api, "dry_run_graph", {"graph": "Flow", "artifact": str(task["number"]), **arguments}
+        )
+        assert error and text.startswith(
+            "Error: A draft is not run by the assistant: use check_graph"
+        )
+    assert executions(api, task) == []
 
 
 # ── the budget and the registry ──────────────────────────────────────

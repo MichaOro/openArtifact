@@ -41,7 +41,7 @@ from openartifact.assistant import registry, store
 from openartifact.assistant.config import AssistantError
 from openartifact.assistant.frame import frame_board_tools
 from openartifact.assistant.freeze import freeze_assistant
-from openartifact.assistant.limits import limit_board_tools
+from openartifact.assistant.limits import limit_board_tools, refuse_draft_dry_runs
 from openartifact.assistant.prompt import SYSTEM_PROMPT
 from openartifact.assistant.start_grant import consume_start, grant_start, revoke_start
 from openartifact.assistant.tool import ACTOR, ToolContext, WriteBudget, as_tool
@@ -49,8 +49,9 @@ from openartifact.comments.schemas import Author
 from openartifact.credentials.refs import mask_text
 from openartifact.credentials.store import SecretResolveError
 from openartifact.engine import stop_switch
+from openartifact.graph.repository import GraphRepository
 from openartifact.logging_config import masked_in_logs
-from openartifact.models import ProviderKind
+from openartifact.models import GraphKind, ProviderKind
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +125,17 @@ def _budget(app: FastAPI, session_id: str) -> WriteBudget:
     return budgets.setdefault(session_id, WriteBudget())
 
 
+async def _never_published(ref: str) -> bool | None:
+    """Whether the pipeline or action ``ref`` (id, slug or name) has never been published; ``None`` when none is named so."""
+    wanted = ref.strip().lower()
+    async with database.new_session() as db:
+        for kind in (GraphKind.PIPELINE, GraphKind.ACTION):
+            for graph in await GraphRepository(db).list_all(kind):
+                if wanted in (graph.id.lower(), (graph.slug or "").lower(), graph.name.lower()):
+                    return graph.published_number is None
+    return None
+
+
 def build_toolbox(
     app: FastAPI, frozen: dict[str, Any], mask: Any = None, session_id: str = ""
 ) -> Toolbox:
@@ -149,6 +161,8 @@ def build_toolbox(
         tools, notes = board_tools(node, board, prefix="assistant", label=ACTOR)
         # text of users and runs reaches the model as data (card #269); the channels mcp and run never see the frame
         frame_board_tools(tools)
+        # a draft is not run by the assistant (card #272): the user tries it in the editor
+        refuse_draft_dry_runs(tools, _never_published)
         # every write call spends the budget of the session and a bulk call holds at most ten cards (card #261)
         limit_board_tools(tools, budget)
     # the tools of the assistant itself (card #259): only those the definition names, each with a session of its own
