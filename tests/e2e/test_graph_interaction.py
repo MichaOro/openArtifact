@@ -160,7 +160,7 @@ def test_the_add_menu_has_closed_clusters_to_find_your_way_and_a_search_over_the
             "Agent MCP4",
             "Apps and data2",
             "Core3",
-            "Data5",
+            "Data6",
             "Flow5",
         ]
     )  # Structure holds only the Guard here: nothing else of it can be added to an action (ADR-060); SQLite and its tool are switched off on this instance (ADR-075)
