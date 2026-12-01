@@ -1,0 +1,52 @@
+# ADR-126: The change log of pipelines, actions, guards and agents: the core (table, recorder, read route, event)
+
+**Status:** Accepted  
+**Date:** 2026-12-01  
+**Supersedes:** —  
+**Superseded by:** —  
+**Amends:** [ADR-084](084-data-storage.md) (a table that the user can see, removed only by its cap), [ADR-055](055-comments-on-artifacts.md) (the author kind `assistant`)  
+**Amended by:** —  
+**Implemented in:** migration `0093_definition_changes`; `models/changes.py` (`DefinitionChange`), `changes/recorder.py` (`record`, `announce`, `clean`), `changes/service.py`, `changes/schemas.py`, `api/changes.py` (`add_changes_route`) and its use in `api/graphs.py`, `api/guards.py`, `api/agents.py`, `comments/schemas.py` (`assistant`), `engine/storage.py` (`definition_changes`)  
+**Affected chapters:** guides [API reference](../../guides/api-reference.md); arc42 [9](../arc42/09-architecture-decisions.md)
+
+Card #253, the first of the assistant cards (#175). Nothing in the application records yet; the sites that change a definition are card #254, the open editor that listens is card #255.
+
+## 1. Context
+
+A card has an activity ([ADR-058](058-activity-log-of-artifacts.md)): who changed what and when. A pipeline, an action, a guard and an agent have only the versions that were published (`graph_versions`, `guard_versions`, `agent_versions`). The draft is not a row of its own or is replaced as a whole, and nobody is named for a change of it. The assistant (card #175) will change drafts, so the owner wants to see who did what, the assistant included. `task_activity` cannot hold this: its `task_id` belongs to a card and its `kind` has 16 characters.
+
+## 2. Decision
+
+### 2.1 One table for the four kinds of object
+
+`definition_changes` (migration 0093, `CREATE TABLE` only): `id`, `object_type` (`pipeline`, `action`, `guard`, `agent`), `object_id`, `kind` (up to 32 characters, chosen by the writer, not a fixed list: card #254 names its kinds), `actor_kind`, `actor_name`, `data` (JSON text), `created_at`; the index `(object_type, object_id, created_at)`. A pipeline and an action are both rows of `graphs`, but they are kept apart so the entry says what it is.
+
+### 2.2 Names, never values
+
+`data` holds the names of nodes and fields (and counts). `changes.recorder.clean` enforces it for every writer: a text is cut to 80 characters (`short()` of the activity), a list to 50 items, nesting to 3 levels (deeper only the key names remain), and the value under a key whose name says secret, password, token, api key, authorization, credential or private key is replaced by `***`. A secret can still not be recognised under an innocent name, so a caller passes names and not values; `clean` is the net under that rule.
+
+### 2.3 The cap and the deleted object
+
+At most **500 entries per object**; the oldest go when a new one is written (same as the activity). There is **no foreign key** to the object, so the entries of a deleted object are **kept**: the log says what happened to it, and `GET .../{id}/changes` answers an id that no longer names an object but still has entries. An id that never had any is a 404. Under [ADR-084](084-data-storage.md) the table is **visible** (a user can read it through the API), so the cleaning pass never touches it; the cap is the only rule that removes entries, like for `task_activity`. Entries of an object that is gone stay until the cap or a later owner's rule (a setting of days) removes them; none exists yet.
+
+### 2.4 The recorder
+
+`changes.recorder.record(session, object_type, object_id, kind, actor, data=None)` has the shape of `activity.recorder.record`: it writes in the caller's transaction (flush, no commit), prunes the cap and returns the entry. An unknown object type or a kind of 0 or more than 32 characters is a `ValueError`. After its commit the caller calls `announce(bus, entry)`.
+
+### 2.5 The author kind `assistant`
+
+`Author` gets the kind `assistant` (`comments/schemas.py`, `AUTHOR_KINDS`). No database constraint listed the kinds (the columns are plain strings), so no table changes.
+
+### 2.6 The read route
+
+`GET /api/pipelines/{graph_id}/changes`, `/api/actions/{graph_id}/changes`, `/api/guards/{guard_id}/changes` and `/api/agents/{ref}/changes` (an agent by id or name) answer `{items, next}`: newest first, `limit` 1 to 200 (default 50), `before` the cursor of the previous page (the cursor of the activity). They are in the editor's routers, so they have the same gating as the routes beside them (the API token or the browser session). They are **not** under `/api/v1`: reading them there is a decision for later (the assistant is only reachable from the front end, card #175).
+
+### 2.7 The event
+
+`definition.changed` (`{object_type, object_id, kind, actor_kind, actor_name}`, never `data`), published by `announce` after the commit. No page listens to it yet, so it is in `SERVER_ONLY` of `tests/test_event_contract.py`; card #255 moves it to `EVENT_TYPES` of `static/js/tasks/events.js` together with the editor's handling.
+
+## 3. Consequences
+
+- The table is empty until card #254 hooks the writing sites; the route answers empty pages for every existing object.
+- No cascade on the object: deleting a pipeline leaves its entries, a few kilobytes at most per object (500 short rows).
+- A later card may add a user setting that removes the entries of deleted objects after N days (ADR-084: the user sets it).

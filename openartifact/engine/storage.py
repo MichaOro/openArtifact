@@ -57,6 +57,7 @@ VISIBLE_TABLES = frozenset(
         "card_labels",  # the labels of the board (ADR-097)
         "card_states",  # the states of the cards (ADR-097)
         "credential_events",  # the history of a credential
+        "definition_changes",  # the change log of pipelines, actions, guards and agents: only the cap of 500 per object removes entries (ADR-126)
         "credentials",
         "executions",
         "external_credentials",

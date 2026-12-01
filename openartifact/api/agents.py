@@ -13,6 +13,8 @@ from typing import Any
 
 from fastapi import APIRouter, Response, status
 from fastapi.params import Depends
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.agents import runtimes as agent_runtimes
 from openartifact.agents.schemas import (
@@ -34,8 +36,10 @@ from openartifact.agents.schemas import (
     RuntimeCatalog,
     VersionRead,
 )
+from openartifact.api.changes import add_changes_route
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import AgentsDep, ProvidersDep
+from openartifact.models import Agent
 from openartifact.security import require_operator
 
 #: The dependency of the routes only the operator may use (SA-02): a managed token gets 403.
@@ -236,6 +240,18 @@ def build_agents_router(
         inputs; with ``node_id`` the overrides and the input mapping of that agent node are applied
         (an input whose mapping reads the run is ``pending`` unless an example is given)."""
         return await agents.preview(ref, payload)
+
+    if (
+        via == "user"
+    ):  # the change log is read in the editor, not through the integration API (ADR-126)
+
+        async def _agent_id(session: AsyncSession, ref: str) -> str | None:
+            agent = await session.get(Agent, ref)
+            if agent is None:
+                agent = await session.scalar(select(Agent).where(Agent.name == ref.strip()))
+            return agent.id if agent is not None else None
+
+        add_changes_route(router, "agent", "ref", _agent_id, name="list_agent_changes")
 
     return router
 

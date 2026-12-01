@@ -62,6 +62,7 @@ DELETE /api/v1/ui-layouts/{kind}/{name} -> LayoutRead
 GET /api/actions -> GraphListRead[]
 GET /api/actions/{action_id}/placements -> DryRunTarget[]
 GET /api/actions/{graph_id} -> GraphDetail
+GET /api/actions/{graph_id}/changes -> ChangePage
 GET /api/actions/{graph_id}/check -> PublishCheck
 GET /api/actions/{graph_id}/contract -> GraphContract
 GET /api/actions/{graph_id}/neighbours -> GraphNeighbours
@@ -72,6 +73,7 @@ GET /api/actions/{graph_id}/versions/{number} -> GraphVersionDetail
 GET /api/agents -> AgentRead[]
 GET /api/agents/runtime-catalog -> RuntimeCatalog
 GET /api/agents/{ref} -> AgentDetail
+GET /api/agents/{ref}/changes -> ChangePage
 GET /api/agents/{ref}/uses -> AgentUse[]
 GET /api/agents/{ref}/versions -> VersionRead[]
 GET /api/agents/{ref}/versions/{number} -> VersionRead
@@ -97,6 +99,7 @@ GET /api/guard-attachments -> AttachmentRead[]
 GET /api/guard-attachments/{attachment_id} -> AttachmentRead
 GET /api/guards -> GuardDefinitionRead[]
 GET /api/guards/{guard_id} -> GuardDefinitionRead
+GET /api/guards/{guard_id}/changes -> ChangePage
 GET /api/guards/{guard_id}/versions -> GuardVersionRead[]
 GET /api/guards/{guard_id}/versions/{number} -> GuardVersionDetail
 GET /api/info -> InfoRead
@@ -105,6 +108,7 @@ GET /api/lanes/{status}/rules -> RulesAnswer
 GET /api/node-types -> NodeTypeRead[]
 GET /api/pipelines -> GraphListRead[]
 GET /api/pipelines/{graph_id} -> GraphDetail
+GET /api/pipelines/{graph_id}/changes -> ChangePage
 GET /api/pipelines/{graph_id}/check -> PublishCheck
 GET /api/pipelines/{graph_id}/contract -> GraphContract
 GET /api/pipelines/{graph_id}/neighbours -> GraphNeighbours

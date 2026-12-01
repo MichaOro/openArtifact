@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.agents.service import artifact_inputs_mapped
 from openartifact.agents.service import node_hints as agent_node_hints
+from openartifact.api.changes import add_changes_route
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import SessionDep
 from openartifact.api.schemas import ChainEntryRead, ErrorKindRead, NodeTypeRead
@@ -746,6 +747,12 @@ def build_graph_router(kind: GraphKind) -> APIRouter:
         await repo.touch(graph)
         await session.commit()
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    async def _graph_id(session: AsyncSession, graph_id: str) -> str | None:
+        graph = await session.get(Graph, graph_id)
+        return graph.id if graph is not None and graph.kind == kind else None
+
+    add_changes_route(router, kind.value, "graph_id", _graph_id, name=f"list_{kind}_changes")
 
     return router
 
