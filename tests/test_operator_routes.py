@@ -101,6 +101,7 @@ GUARDED: list[tuple[str, str, Any]] = [
     ("PATCH", "/api/providers/nope/models/m1", {"enabled": False}),
     ("DELETE", "/api/providers/nope/models/m1", None),
     ("PUT", "/api/settings/personal", {}),
+    ("PUT", "/api/settings/assistant", {"allow_writes": True}),
     ("PUT", "/api/settings/run-limits", {"max_steps": 10, "time_limit_minutes": 0}),
     ("PUT", "/api/v1/settings/run-limits", {"max_steps": 10, "time_limit_minutes": 0}),
     ("PUT", "/api/settings/retention", {}),

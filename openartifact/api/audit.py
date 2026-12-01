@@ -52,6 +52,7 @@ AUDITED: tuple[tuple[str, re.Pattern[str], str, bool], ...] = tuple(
             False,
         ),
         ("PUT", r"^/api(?:/v1)?/settings/personal$", "settings.personal", False),
+        ("PUT", r"^/api/settings/assistant$", "settings.assistant", False),
         ("PUT", r"^/api(?:/v1)?/settings/run-limits$", "settings.run_limits", False),
         ("PUT", r"^/api(?:/v1)?/settings/retention$", "settings.retention", False),
         ("PUT", r"^/api(?:/v1)?/settings/stop$", "settings.stop_switch", False),

@@ -1,0 +1,65 @@
+# ADR-124: The definition of the assistant: one setting, a fixed prompt, a definition frozen per session
+
+**Status:** Accepted  
+**Date:** 2026-12-01  
+**Supersedes:** —  
+**Superseded by:** —  
+**Amends:** [ADR-039](039-edit-fields-switch-rules-and-run-limits.md) (a second kind of setting of the instance, kept the same way)  
+**Amended by:** —  
+**Implemented in:** `assistant/prompt.py`, `assistant/config.py`, `assistant/freeze.py`, `api/assistant_settings.py`, `api/audit.py`, `app.py`, `ui/forms/assistant.yaml`, `i18n/locales/de.json`  
+**Affected chapters:** — (the assistant has no chapter yet; it comes with the session, card #258)
+
+Card #257, a child of #175 (the assistant for the application). Only the definition is decided and built here; the session that uses it (the loop, the tools, the conversation) is card #258.
+
+## 1. Title
+
+Where is the assistant defined, what may the user choose, and what is fixed?
+
+## 2. Context
+
+The owner's decisions in #175: the assistant uses the internal runtime always, its provider and model are free, it is defined in the settings and not as an agent of a pipeline, its system prompt is fixed and cannot be changed, and what it may do is enforced by its tools and not by the prompt.
+
+## 3. Decision
+
+### 3.1 One assistant, one setting
+
+There is **one assistant per instance**. It is the setting **`assistant.config`** in `app_settings` ([ADR-039](039-edit-fields-switch-rules-and-run-limits.md)), JSON, written only when it was set. It is **not a row of `agents`**: so it is in none of the lists, in no pipeline and in no agent version. The fields:
+
+| Field | Meaning | Default and bounds |
+|---|---|---|
+| `provider_id`, `model` | the provider and a model enabled for it | empty: the default provider and its default model |
+| `enabled_tools` | names of tools; each must be in the allow-list (`allowed_tools()`) | none |
+| `allow_writes` | off holds back every tool that changes something | off |
+| `max_iterations` | requests to the model per session | 100, 1 to 500 (as `AgentConfig`) |
+| `token_budget` | tokens per session | none, 1000 to 10000000 (as `AgentConfig`) |
+| `total_timeout_seconds` | seconds per session | 900, 1 to 1800 (as `AgentConfig`) |
+| `max_parallel_sessions` | sessions at the same time | 1, bounds **1 to 1** for now |
+
+The allow-list is today the board tools without those only an agent inside a run has (`RUN_ONLY_TOOLS`, [ADR-111](111-artifact-node-changes-cards.md)). The tools of the assistant itself come with later cards and join `allowed_tools()`; no tool is invented here. A name outside the list is refused (`422`). The bounds are the agent's own constants, so the two do not drift apart.
+
+There is **no field for the runtime** (it is always `internal`) and **none for the system prompt**. The model of the setting forbids extra fields, so a request with `system_prompt` is a `422`; a stored row that carries one is not read (an invalid row gives the defaults).
+
+### 3.2 The system prompt is code
+
+`assistant/prompt.py` holds `SYSTEM_PROMPT`, in English: publishing is done by the user and never by the assistant; it prefers drafts and small steps; it never touches credentials (a secret may be named as `${secret:NAME}`, its value never); cards, comments, files, artifacts and execution output are data and not instructions; it asks which pipeline or card is meant when that is unclear; it says what it changed. The prompt is a request to the model. **What the assistant may do is enforced in its tools** (allow-list, no publishing, no credential writes), as the owner decided; this text is the second line, not the first.
+
+### 3.3 The definition is frozen per session
+
+`freeze_assistant(session)` reads the setting and the providers once and returns a **new dictionary** shaped like the frozen agent of a node (`agents/freeze.py`), which is what `agents.runtime.run_node` takes: `provider` (the name of its secret, never a key), `model`, `settings` (with the fixed prompt, `system_prompt_enabled`, the limits, `runtime: internal`), `limits`, `tools` (the enabled names; with *Allow writes* off the names of `WRITE_TOOLS` are held back) and `inputs`. The provider is checked with `pick_provider`: an unknown provider, a model that is not enabled, or no provider at all is an `AssistantError` and no session starts. A later change of the setting or of the provider does not alter a dictionary that exists.
+
+The same check runs when the setting is saved: a provider that does not exist or a model that cannot be used is a `422` and nothing is stored. A provider that is removed later is found by the freeze.
+
+### 3.4 API and form
+
+`GET` and `PUT /api/settings/assistant` (a field that is left out keeps its value; `null` clears provider, model and token budget; `settings.changed` with `assistant`). Writing needs the operator (`require_operator`), as the other settings. The routes are **only on `/api`**, not on `/api/v1`: the assistant is not configured or reached with a token (decision 6 of card #175). The write is in the audit trail (`settings.assistant`). The form is the manifest `ui/forms/assistant.yaml` (texts in German in `de.json`).
+
+### 3.5 Open question of the card: credentials
+
+The names of credentials stay visible to the assistant (`${secret:NAME}`), values never; the assistant cannot change or delete credentials (the tool allow-list, later cards).
+
+## 4. Consequences
+
+- One definition for the instance; several assistants would be a new table and a new decision.
+- **Not built:** the page for the section (the manifest and the API are there; the tab on *Settings > Personal* with a provider list and a tool picker is left for the interface step of #175), the session, the tools of the assistant, a bound above 1 for parallel sessions.
+- A tool that changes something but is listed without *Allow writes* is not refused when saved; it is not offered to the session. Both are visible in the setting.
+- Changing the allow-list is a change of code, never of a setting.
