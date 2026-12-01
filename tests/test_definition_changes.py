@@ -1,5 +1,6 @@
 """The change log of pipelines, actions, guards and agents (card #253, ADR-126): the table, the recorder, the read route, the event and
-the migration. The mutation sites are not hooked yet (card #254), so these tests write the entries themselves."""
+the migration. These tests write the entries themselves; the mutation sites that write them on their own are in
+``tests/test_definition_changes_sites.py`` (card #254)."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete
 
 from alembic import command
 from openartifact.activity.recorder import SHORT
@@ -59,6 +61,18 @@ def _create(client: TestClient, url: str, body: dict[str, Any]) -> dict[str, Any
     return response.json()  # type: ignore[no-any-return]
 
 
+def _clear(client: TestClient) -> None:
+    """Remove every entry the creation of the objects wrote, so a test counts only its own."""
+    opener = client.app.state.engine._session  # type: ignore[attr-defined]
+
+    async def work() -> None:
+        async with opener() as session:
+            await session.execute(delete(DefinitionChange))
+            await session.commit()
+
+    _call(client, work)
+
+
 def _objects(client: TestClient) -> dict[str, tuple[str, str]]:
     """One object of each type: object type -> (id, URL of its collection)."""
     pipeline = _create(client, "/api/pipelines", {"name": "P"})
@@ -78,6 +92,9 @@ def _objects(client: TestClient) -> dict[str, tuple[str, str]]:
         },
     )
     agent = _create(client, "/api/agents", {"name": "Helper"})
+    _clear(
+        client
+    )  # creating them wrote their own "created" entries (card #254): these tests count only what they write
     return {
         "pipeline": (pipeline["id"], "/api/pipelines"),
         "action": (action["id"], "/api/actions"),
@@ -262,9 +279,18 @@ def test_the_entries_of_a_deleted_object_stay_and_are_still_read(client: TestCli
     for url in (f"{base}/{guard_id}", f"{agent_base}/{agent_id}", f"{pipeline_base}/{pipeline_id}"):
         assert client.delete(url).status_code == 204, url
         assert client.get(url).status_code == 404, f"{url} is deleted"
-    for url in (f"{base}/{guard_id}", f"{agent_base}/{agent_id}", f"{pipeline_base}/{pipeline_id}"):
+    # the delete of each object wrote its own "deleted" entry (card #254), newest first; the entry written before stays
+    names = {guard_id: "G", agent_id: "Helper", pipeline_id: "P"}
+    for object_id, url in (
+        (guard_id, f"{base}/{guard_id}"),
+        (agent_id, f"{agent_base}/{agent_id}"),
+        (pipeline_id, f"{pipeline_base}/{pipeline_id}"),
+    ):
         entries = client.get(f"{url}/changes").json()["items"]
-        assert [(e["kind"], e["data"]) for e in entries] == [("created", {"name": "gone"})], url
+        assert [(e["kind"], e["data"]) for e in entries] == [
+            ("deleted", {"name": names[object_id]}),
+            ("created", {"name": "gone"}),
+        ], url
 
 
 def test_an_id_that_never_existed_is_a_404_with_the_name_of_the_object(client: TestClient) -> None:

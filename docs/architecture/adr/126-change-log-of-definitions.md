@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-084](084-data-storage.md) (a table that the user can see, removed only by its cap), [ADR-055](055-comments-on-artifacts.md) (the author kind `assistant`)  
-**Amended by:** —  
+**Amended by:** Addendum 1 (the writing sites, card #254)  
 **Implemented in:** migration `0093_definition_changes`; `models/changes.py` (`DefinitionChange`), `changes/recorder.py` (`record`, `announce`, `clean`), `changes/service.py`, `changes/schemas.py`, `api/changes.py` (`add_changes_route`) and its use in `api/graphs.py`, `api/guards.py`, `api/agents.py`, `comments/schemas.py` (`assistant`), `engine/storage.py` (`definition_changes`)  
 **Affected chapters:** guides [API reference](../../guides/api-reference.md); arc42 [9](../arc42/09-architecture-decisions.md)
 
@@ -47,6 +47,19 @@ At most **500 entries per object**; the oldest go when a new one is written (sam
 
 ## 3. Consequences
 
-- The table is empty until card #254 hooks the writing sites; the route answers empty pages for every existing object.
+- The table is empty until card #254 hooks the writing sites (Addendum 1); the route answers empty pages for every existing object.
 - No cascade on the object: deleting a pipeline leaves its entries, a few kilobytes at most per object (500 short rows).
 - A later card may add a user setting that removes the entries of deleted objects after N days (ADR-084: the user sets it).
+
+## Addendum 1 (2026-12-01): the writing sites (card #254)
+
+The sites that change a definition now write the log. Only the writing: the tab "Changes" that shows it is card #267, the browser's handling of the event card #255.
+
+- **One entry per real change.** A call that changes nothing (the same name, the same setting, the same edge style, a draft equal to the saved one, switching an attachment to the state it has) writes nothing. Moving or resizing a node is layout and not logged; it would fill the 500 entries of a graph while someone drags.
+- **Author.** `author_of(channel)`: a call with a token is `api` (an MCP tool `mcp`), the browser without a token is `user` ("You"). The assistant author is set later by the assistant's own tools through the same `changes.record`.
+- **Same transaction, event after the commit.** The entry is written with the change (`changes/sites.py`: `record_for` for one entry, `Entries` for a service that collects them), and `definition.changed` goes out after the commit. A refused change (422, 409) writes no entry and no event. A service called without an author (not a request) writes nothing.
+- **The real channel when publishing.** `publishing.publish` and `republish` get the channel of the request (`user` or `api`) instead of the fixed `"user"`, so a version published with a token says `api` in "Published by" (`components/origin.js` knows `user`, `api` and `mcp`; nothing to add). Guards and agents already took the channel of their route.
+- **The kinds** (fixed words, at most 32 characters): `created`, `renamed` (`from`, `to`), `settings_changed` (`fields`), `node_added`, `node_changed` (`node`, `node_kind`, `fields`, `was` on a rename), `node_removed`, `edge_added`, `edge_changed` (`fields: ["style"]`), `edge_removed` (the two node names and ports), `draft_saved` (agent: `fields`), `published` and `republished` (`version`, `from_version`), `discarded` (`version`), `deleted` (`name`), `activated` and `deactivated` (an agent; a guard attachment), `attached`, `detached`.
+- **`data` holds names only**: the names of nodes, ports and fields, the version numbers, the names of the object. A setting is told by its key (`url`, `body`), never by its value; a description by the word `description`. `clean` stays the safety net.
+- **Guard attachments are told on two objects**: on the guard (`attached`, `detached`, `activated`, `deactivated`: where it is attached and for which scope) and on the pipeline or action that holds it (`guard_attached`, `guard_detached`, `guard_activated`, `guard_deactivated`: which guard). An attachment acts at once and is not versioned, so it is the only trace of it in the holder's log.
+- **The observe door** (`graph/observe_service.py`) writes `settings_changed` (`fields: ["observe"]`) and, with `publish`, `published` for the channel it is called by.
