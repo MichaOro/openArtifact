@@ -1152,16 +1152,23 @@ def _agent_dialog(page: Page, agents_url: str, api: httpx.Client, agent: dict[st
     return inspector
 
 
-def _settled_box(page: Page, locator: Locator) -> Any:
-    """The box of an element once two measurements in a row agree (the window animates when it opens)."""
+_BOXES = """(selectors) => selectors.map((selector) => {
+  const r = document.querySelector(selector).getBoundingClientRect();
+  return {x: r.x, y: r.y, width: r.width, height: r.height};
+})"""
+
+
+def _settled_boxes(page: Page, *selectors: str) -> list[Any]:
+    """The boxes of the elements, all read in one instant, once two such readings in a row agree (the window animates when it opens). Read one after
+    the other, two boxes of a moving window come from two moments and differ by the distance it moved in between."""
     last: Any = None
     for _ in range(60):
-        now = locator.bounding_box()
+        now = page.evaluate(_BOXES, list(selectors))
         if now == last:
-            return now
+            return now  # type: ignore[no-any-return]
         last = now
         page.wait_for_timeout(50)
-    return last
+    return last  # type: ignore[no-any-return]
 
 
 def test_the_version_is_a_badge_next_to_the_close_button_and_opens_the_agent_after_a_question(
@@ -1175,9 +1182,10 @@ def test_the_version_is_a_badge_next_to_the_close_button_and_opens_the_agent_aft
     expect(badge).to_have_text("v1")
     expect(badge).to_have_attribute("title", re.compile(r"^Version published at .+\d"))
     # the window may still be opening: measure when both boxes stand still (a measurement in the middle of the animation made this flaky)
-    close = _settled_box(page, page.locator("#node-modal [data-modal-close]"))
-    box = _settled_box(page, badge)
-    assert close and box and box["x"] + box["width"] <= close["x"] + 1, "left of the X"
+    close, box = _settled_boxes(
+        page, "#node-modal [data-modal-close]", "#node-modal [data-node-version]"
+    )
+    assert box["x"] + box["width"] <= close["x"] + 1, "left of the X"
     assert abs(box["y"] + box["height"] / 2 - (close["y"] + close["height"] / 2)) < 6, "same line"
     expect(inspector.locator(".ag-node__status")).to_have_count(0)  # the line of text is gone
     expect(inspector.get_by_role("link", name="Open agent")).to_have_count(0)

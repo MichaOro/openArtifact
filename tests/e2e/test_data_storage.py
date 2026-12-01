@@ -167,7 +167,7 @@ def test_there_are_four_tabs_the_tab_is_in_the_address_and_an_old_database_link_
 
 _GEOMETRY = """() => {
   const box = (sel) => { const e = document.querySelector(sel); const r = e.getBoundingClientRect(); return {l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width}; };
-  const buttons = [...document.querySelectorAll('.st-buttons button')].map((b) => { const r = b.getBoundingClientRect(); return {text: b.textContent.trim(), l: r.left, r: r.right, t: r.top, b: r.bottom}; });
+  const buttons = [...document.querySelectorAll('.st-col--database .st-buttons button')].map((b) => { const r = b.getBoundingClientRect(); return {text: b.textContent.trim(), l: r.left, r: r.right, t: r.top, b: r.bottom}; });
   const col = box('.st-col--database');
   const intros = [...document.querySelectorAll('#st-panel-storage .st-intro')].map((e) => e.getBoundingClientRect().width);
   const colpad = parseFloat(getComputedStyle(document.querySelector('.st-col--database')).paddingLeft) || 0;

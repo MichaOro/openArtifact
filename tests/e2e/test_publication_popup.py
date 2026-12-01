@@ -102,6 +102,9 @@ def test_a_refusal_of_the_server_is_shown_in_the_popup_and_the_popup_stays_open(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
     action = _changed_action(api, "Refused")
+    # The open editor follows a change of its draft made elsewhere (card #255): it would load the publication at once and the popup would close. The
+    # page here is one that never heard of it (the event stream is cut), so its mark is stale and the server's refusal is what the popup shows.
+    page.route("**/api/events", lambda route: route.abort())
     page.goto(f"{base_url}/actions/{action['slug']}")
     page.locator(TRIGGER).click()
     api.post(
