@@ -190,7 +190,7 @@ export class WorkbenchView {
     const written = make("td", "workbench__cell-muted", formatDateTime(file.written));
     const modified = make("td", "workbench__cell-muted", formatDateTime(file.modified));
     const end = make("td", "workbench__cell-end");
-    const download = make("a", "icon-button workbench__download");
+    const download = make("a", "icon-button icon-button--sm workbench__download");
     download.href = downloadUrl(this.task.id, file.id);
     download.setAttribute("download", file.path.split("/").at(-1));
     download.setAttribute("aria-label", `${t("workbench.download")}: ${file.path}`);
