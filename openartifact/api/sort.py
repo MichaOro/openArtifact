@@ -27,7 +27,7 @@ READ_DESCRIPTION = (
     "of the values first to last; for ``phase`` the words ``backlog``, ``in_progress``, ``done``). The criteria are kept in every mode; ids of values that were deleted are left out."
 )
 WRITE_DESCRIPTION = (
-    "Replace the whole set (the answer is what a read gives): ``default`` and ``lanes`` (each lane by ``lane``: its id, its title or its key; a "
+    "Replace the whole set (the answer is what a read gives): ``default`` and ``lanes`` (each lane by ``lane``: its id or its title; a "
     "lane that is not listed takes the board's default). 422 for an unknown mode, criterion, direction or lane, a criterion used twice, an "
     "``order`` that names an unknown or a repeated value or sits on a criterion that has none, and a ``rule`` without criteria. Publishes "
     "``board.sort``."

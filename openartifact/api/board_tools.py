@@ -185,7 +185,7 @@ class BoardTools:
         (a uuid: stable, says nothing, survives a rename; ``lane`` takes it too), ``style`` (``normal`` or ``finished``),
         ``meaning`` (``backlog``, ``in_progress`` or ``done`` when a lane rule gives the lane that meaning, else ``null``; a card in a ``done`` lane is finished),
         ``artifact_count``, ``position`` and ``deletable``. Lanes are named and renamed freely by the user, so the name is the
-        meaning, not its position or an old key. Read only: lanes are managed in the browser or through the REST API."""
+        meaning, not its position (the key a lane was made from is not taken). Read only: lanes are managed in the browser or through the REST API."""
         return [
             {
                 "name": lane.title,
@@ -1061,7 +1061,7 @@ class BoardTools:
         async def act(card: TaskRead) -> None:
             if card.status != key:
                 await self._service.update(
-                    card.id, TaskUpdate(status=key), actor=self._actor(), run=self._run
+                    card.id, TaskUpdate(status=target.id), actor=self._actor(), run=self._run
                 )
 
         return await self._each(artifacts, dry_run, check, act, {"to": target.title})

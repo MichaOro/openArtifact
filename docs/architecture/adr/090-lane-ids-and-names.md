@@ -30,7 +30,7 @@ That is not a mistake of the agent: the interface gave it a name that lies and t
   order (corrected 2026-11-27, see addendum 1): a **title exactly as typed**, the **old key** exactly as stored, the **id**, a **title with trimming and case
   ignored**. An unknown value is an error that lists the lanes **by name**:
   `Unknown lane 'in-progress'. Lanes: Optional, Must have, MVP, DONE, Platform` (422 in REST, an error text in MCP), never an empty answer.
-  The old key is accepted everywhere the resolver is used, so no script that sends a key breaks; the tools do not show it any more.
+  *(Superseded by addendum 2: the old key is no input any more.)*
 - **MCP speaks names and ids.** `list_lanes` answers `name`, `id`, `style`, `artifact_count`, `position`, `deletable` (no `status`, no `key`, no `hue`). A card
   record (`list_artifacts` brief and full, `get_artifact`, `create_artifact`, `update_artifact`) has `lane` (the **name**) and `lane_id`; the storage
   key (`status`, `archived_from_status`) is not shown. `list_artifacts`, `count_artifacts`, `search_artifacts`, `create_artifact`, `update_artifact` and
@@ -60,3 +60,27 @@ The first order put a title (case ignored) before the old key. The board's lanes
 (key `done_2`): the web page sends the key of the lane a card is dropped on, so dropping a card on *MVP* sent `done`, which matched the **title** *DONE* and the
 card landed in the wrong lane. Now an exact title wins, then an exact key, then the id, then a title with another case: `done` (as the page sends it) is MVP,
 `DONE` (as typed) is the lane titled DONE, `must have` still finds *Must have*. A test covers it (`test_a_key_the_web_page_sends_is_not_taken_for_another_lanes_title`).
+
+## Addendum 2: the old key is no input any more (2026-12-01, card #263, stage 1)
+
+On 2026-12-01 cards landed in the lane titled *MVP* because they were sent with `status: "done"`: that lane was made as `done`, and the resolver took
+the old key before a title in another case. The key says nothing after a rename, so it cannot be an input at all. Decisions of this stage (the
+storage is untouched; replacing the key as the foreign key of `tasks.status` is stage 2 of card #263 and not built):
+
+- **The resolver takes the id, the title exactly as typed, then the title with trimming and case ignored.** The old key is an unknown value like any
+  other: 422 in REST and an error text in MCP, `Unknown lane 'done'. Lanes: Optional, Must have, MVP`. A value that fits more than one lane
+  (possible only if the unique index on the titles were broken) is refused too (`fits several lanes`), never guessed. This holds everywhere the
+  resolver is used: a card's `status` on create and update, the lane in `/api/lanes/{lane}`, `/rules` and `/rules/preview`, `POST /api/lanes/order`,
+  the lane in the sort and the lane-header sets, and every MCP tool with a `lane`.
+- **The responses stop showing the key.** `LaneRead` has no `key` and its `status` is excluded from the answer (the attribute stays for the code, it is not
+  serialised); the web page's `data-lane` is the lane's **id** (the add button has `data-lane-id`), the page takes cards to their lane by `lane_id`.
+  A card keeps `status` in its answer: **it is internal, the storage key, not an input** and not what a client should read (use `lane_id` and
+  `lane_name`); removing it would change hundreds of reads in the tests and clients for no gain before stage 2, which replaces the column. A card
+  also carries `archived_from_lane_id` (the id of the lane it was archived from; `archived_from_status` is internal like `status`).
+- **The card rules' condition `Lane is …` names the lane by its id** (as *State is* names a state by its id). Saving a board rule resolves a name to the
+  id (an unknown lane is 422 with the names); a rule stored before holds the key and is read as the id of that lane, so no stored rule stops
+  working. The fact `lane` is the lane's id.
+- **The artifact node's output `lane` is the lane's name**, not the key.
+- **The web page never shows an id as text**; it uses it as the address of a lane in the DOM (`data-lane`, element ids) and in requests.
+- *Not built (stage 2):* a column `lane_id` instead of the key in `tasks`, the rules table, `archived_from_status` and the guards' view (`lane.<key>`), and
+  the removal of `lanes.key`.

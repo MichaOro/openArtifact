@@ -269,6 +269,7 @@ class ArtifactService:
                 self._set_progress(read, kids, named)
                 read.archived_from_lane = titles.get(read.archived_from_status or "")
                 read.lane_id, read.lane_name = named.get(read.status, (None, None))
+                read.archived_from_lane_id = named.get(read.archived_from_status or "", (None,))[0]
                 read.state_name = state_names.get(read.state_id or "")
                 read.archived_children = archived_children.get(read.id, 0)
                 read.open_questions = questions.get(read.id, 0)
@@ -366,9 +367,9 @@ class ArtifactService:
             read.archived_from_lane = (await self._lane_titles(session)).get(
                 task.archived_from_status or ""
             )
-            read.lane_id, read.lane_name = (await self._lane_names(session)).get(
-                task.status, (None, None)
-            )
+            names = await self._lane_names(session)
+            read.lane_id, read.lane_name = names.get(task.status, (None, None))
+            read.archived_from_lane_id = names.get(task.archived_from_status or "", (None,))[0]
             read.state_name = (await self._state_names(session)).get(task.state_id or "")
             read.labels = (await label_rules.labels_of(session, [task.id])).get(task.id, [])
             read.archived_children = (await self._archived_children(session, {task.id})).get(
@@ -457,9 +458,9 @@ class ArtifactService:
         read.archived_from_lane = (await self._lane_titles(session)).get(
             task.archived_from_status or ""
         )
-        read.lane_id, read.lane_name = (await self._lane_names(session)).get(
-            task.status, (None, None)
-        )
+        names = await self._lane_names(session)
+        read.lane_id, read.lane_name = names.get(task.status, (None, None))
+        read.archived_from_lane_id = names.get(task.archived_from_status or "", (None,))[0]
         read.state_name = (await self._state_names(session)).get(task.state_id or "")
         read.labels = (await label_rules.labels_of(session, [task.id])).get(task.id, [])
         read.archived_children = (await self._archived_children(session, {task.id})).get(task.id, 0)
@@ -475,7 +476,7 @@ class ArtifactService:
             return await lane_rules.effective_lanes(session)
 
     async def lane(self, value: str) -> LaneRead:
-        """The lane a name, an id or an old key stands for (ADR-090); 422 with the names of the lanes when it is none."""
+        """The lane an id or a name stands for (ADR-090; the old key is not taken); 422 with the names of the lanes when it is none."""
         async with self._session() as session:
             try:
                 key = await lane_rules.require_lane(session, value)
@@ -1358,10 +1359,11 @@ class ArtifactService:
         """Replace the rules of the board (422 for an action the board does not offer); a sweep follows."""
         async with self._session() as session:
             try:
+                await lane_rules.check_rules(session, rules)
                 await states.check_rules(session, rules)
                 await label_rules.check_rules(session, rules)
                 stored = await card_rules.save_board_rules(session, rules)
-            except (states.StateError, label_rules.LabelError) as error:
+            except (lane_rules.LaneError, states.StateError, label_rules.LabelError) as error:
                 raise ArtifactError(error.code, error.message) from error
             except ValueError as error:
                 raise ArtifactError(422, str(error)) from error
@@ -1382,6 +1384,10 @@ class ArtifactService:
                     lane = await lane_rules.require_lane(session, lane)
                 except lane_rules.LaneError as error:
                     raise ArtifactError(404, error.message) from error
+            try:
+                await lane_rules.check_rules(session, [rule])
+            except lane_rules.LaneError as error:
+                raise ArtifactError(error.code, error.message) from error
             return await card_sweeper.preview(session, rule, lane)
 
     async def sweep(self, dry_run: bool = False) -> card_sweeper.Plan:

@@ -35,11 +35,11 @@
 <div class="archive-view" data-archive-view hidden></div>
 <div class="board" role="group" aria-label="{{ t('index.kanban_board') }}">
     {% for board_lane in lanes %}
-    {{ lane(board_lane.title, board_lane.key, board_lane.status, count=board_lane.artifact_count, hue=board_lane.hue, style=board_lane.style, collapsed=board_lane.collapsed) }}
+    {{ lane(board_lane.title, board_lane.id, count=board_lane.artifact_count, hue=board_lane.hue, style=board_lane.style, collapsed=board_lane.collapsed) }}
     {% endfor %}
 </div>
 
-<template id="lane-template">{{ lane("", "", "") }}</template>
+<template id="lane-template">{{ lane("", "") }}</template>
 
 <template id="task-card-template">
     <li class="task-card" tabindex="0" aria-keyshortcuts="Enter Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Delete" aria-haspopup="dialog">

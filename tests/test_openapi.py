@@ -33,7 +33,7 @@ DELETE /api/board/states/{state} -> StatesRead
 DELETE /api/credentials/{ref} -> -
 DELETE /api/guard-attachments/{attachment_id} -> -
 DELETE /api/guards/{guard_id} -> -
-DELETE /api/lanes/{status} -> LaneRead[]
+DELETE /api/lanes/{lane} -> LaneRead[]
 DELETE /api/pipelines/{graph_id} -> -
 DELETE /api/pipelines/{graph_id}/edges/{edge_id} -> -
 DELETE /api/pipelines/{graph_id}/nodes/{node_id} -> -
@@ -54,7 +54,7 @@ DELETE /api/v1/artifacts/{ref}/executions/{execution_id} -> -
 DELETE /api/v1/guard-attachments/{attachment_id} -> -
 DELETE /api/v1/guards/{guard_id} -> -
 DELETE /api/v1/labels/{label} -> LabelsRead
-DELETE /api/v1/lanes/{status} -> LaneRead[]
+DELETE /api/v1/lanes/{lane} -> LaneRead[]
 DELETE /api/v1/providers/{ref} -> -
 DELETE /api/v1/providers/{ref}/models/{model_id} -> -
 DELETE /api/v1/secrets/{name} -> -
@@ -107,7 +107,7 @@ GET /api/guards/{guard_id}/versions -> GuardVersionRead[]
 GET /api/guards/{guard_id}/versions/{number} -> GuardVersionDetail
 GET /api/info -> InfoRead
 GET /api/lanes -> LaneRead[]
-GET /api/lanes/{status}/rules -> RulesAnswer
+GET /api/lanes/{lane}/rules -> RulesAnswer
 GET /api/node-types -> NodeTypeRead[]
 GET /api/pipelines -> GraphListRead[]
 GET /api/pipelines/{graph_id} -> GraphDetail
@@ -261,7 +261,7 @@ POST /api/guards/{guard_id}/publish -> PublishedGuard
 POST /api/guards/{guard_id}/versions/{number}/republish -> PublishedGuard
 POST /api/lanes -> LaneRead[]
 POST /api/lanes/order -> LaneRead[]
-POST /api/lanes/{status}/rules/preview -> CardPreviewRead
+POST /api/lanes/{lane}/rules/preview -> CardPreviewRead
 POST /api/pipelines -> GraphRead
 POST /api/pipelines/{graph_id}/draft/discard -> GraphDetail
 POST /api/pipelines/{graph_id}/edges -> EdgeRead
@@ -340,8 +340,8 @@ PUT /api/board/states/title -> StatesRead
 PUT /api/board/states/{state} -> StatesRead
 PUT /api/credentials/{ref}/enabled -> CredentialRead
 PUT /api/guard-attachments/{attachment_id}/enabled -> AttachmentRead
-PUT /api/lanes/{status} -> LaneRead[]
-PUT /api/lanes/{status}/rules -> RulesAnswer
+PUT /api/lanes/{lane} -> LaneRead[]
+PUT /api/lanes/{lane}/rules -> RulesAnswer
 PUT /api/pipelines/{ref}/observe -> ObserveRead
 PUT /api/secrets/{name} -> SecretRead
 PUT /api/settings/assistant -> AssistantRead
@@ -355,7 +355,7 @@ PUT /api/v1/artifact-fields -> ArtifactFieldsRead
 PUT /api/v1/guard-attachments/{attachment_id}/enabled -> AttachmentRead
 PUT /api/v1/labels/{label} -> LabelsRead
 PUT /api/v1/lane-header -> LaneHeaderRead
-PUT /api/v1/lanes/{status} -> LaneRead[]
+PUT /api/v1/lanes/{lane} -> LaneRead[]
 PUT /api/v1/pipelines/{ref}/observe -> ObserveRead
 PUT /api/v1/secrets/{name} -> SecretRead
 PUT /api/v1/settings/personal -> PersonalSettingsRead

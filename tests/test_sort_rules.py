@@ -253,7 +253,7 @@ def test_the_mcp_tool_reads_the_rules_and_there_is_no_tool_that_writes_them(
 def test_a_card_says_since_when_it_is_in_its_lane(client: TestClient) -> None:
     made = client.post("/api/tasks", json={"title": "mover"}).json()
     assert made["lane_since"], "a new card is in its lane since its creation"
-    other = next(lane for lane in client.get("/api/lanes").json() if lane["key"] != made["status"])
+    other = next(lane for lane in client.get("/api/lanes").json() if lane["id"] != made["lane_id"])
     moved = client.patch(f"/api/tasks/{made['id']}", json={"status": other["title"]}).json()
     assert moved["lane_since"] >= made["lane_since"]
     listed = next(t for t in client.get("/api/tasks").json() if t["id"] == made["id"])

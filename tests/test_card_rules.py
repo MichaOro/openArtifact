@@ -197,12 +197,12 @@ def test_set_as_done_without_a_condition_marks_every_card_of_the_lane_and_the_st
     assert cards["In"]["marks"]["done"] is True
     assert cards["Out"]["marks"] is None
     assert client.get(f"/api/tasks/{inside['id']}").json()["marks"]["done"] is True
-    styles = {lane["status"]: lane["style"] for lane in client.get("/api/lanes").json()}
-    assert styles["done"] == "finished" and styles["backlog"] == "normal"
+    styles = {lane["title"]: lane["style"] for lane in client.get("/api/lanes").json()}
+    assert styles["Done"] == "finished" and styles["Backlog"] == "normal"
     assert outside["id"]
     put_lane(client, "done")  # no rules
     assert visible(client)["In"]["marks"] is None
-    assert {x["status"]: x["style"] for x in client.get("/api/lanes").json()}["done"] == "normal"
+    assert {x["title"]: x["style"] for x in client.get("/api/lanes").json()}["Done"] == "normal"
 
 
 def test_the_old_style_switch_is_the_rule_set_as_done(client: TestClient) -> None:
@@ -247,7 +247,7 @@ def test_a_move_through_the_api_restarts_the_time_in_the_lane(client: TestClient
         client, rule("label", when("in_lane", "at_least", 7 * DAY), text="Long", tone="yellow")
     )
     assert visible(client)["Walker"]["marks"]["labels"]
-    client.patch(f"/api/tasks/{c['id']}", json={"status": "in_progress"}).raise_for_status()
+    client.patch(f"/api/tasks/{c['id']}", json={"status": "In Progress"}).raise_for_status()
     assert visible(client)["Walker"]["marks"] is None
 
 
@@ -376,7 +376,7 @@ def test_a_lane_rule_archives_cards_that_have_been_there_too_long_and_a_move_mak
     assert client.get(f"/api/tasks/%23{old['number']}").json()["title"] == "Old"
     assert fresh["id"]
     assert (
-        client.patch(f"/api/tasks/{old['id']}", json={"status": "in_progress"}).status_code == 409
+        client.patch(f"/api/tasks/{old['id']}", json={"status": "In Progress"}).status_code == 409
     )  # read-only
     client.post(f"/api/tasks/{old['id']}/unarchive").raise_for_status()  # the way back
     back = visible(client)["Old"]
@@ -502,7 +502,7 @@ def test_a_dry_run_changes_nothing_and_says_what_it_would_do(client: TestClient,
 def test_a_preview_counts_what_a_rule_of_a_lane_would_hit(client: TestClient, db: Path) -> None:
     old = card(client, "Old")
     card(client, "New")
-    other = card(client, "Elsewhere", "in_progress")
+    other = card(client, "Elsewhere", "In Progress")
     for c in (old, other):
         age(db, c["id"], 20, moved=20)
     body = {"rule": rule("archive", when("in_lane", "at_least", 7 * DAY))}
@@ -572,21 +572,21 @@ def test_migration_0058_without_a_finished_lane_stores_no_rules(
 def test_archiving_by_hand_remembers_the_lane_and_unarchiving_puts_the_card_on_top(
     client: TestClient,
 ) -> None:
-    first, second = card(client, "First", "in_progress"), card(client, "Second", "in_progress")
+    first, second = card(client, "First", "In Progress"), card(client, "Second", "In Progress")
     gone = client.post(f"/api/tasks/{second['id']}/archive")
     assert gone.status_code == 200
     body = gone.json()
-    assert body["archived_at"] and body["archived_from_status"] == "in_progress"
-    assert body["archived_from_lane"] == "In Progress"
+    assert body["archived_at"] and body["archived_from_lane"] == "In Progress"
+    assert body["archived_from_lane_id"] == body["lane_id"]
     assert set(visible(client)) == {"First"}
     # the card meanwhile lost its place: put another one on top, then take it back
     back = client.post(f"/api/tasks/{second['id']}/unarchive").json()
     assert (
-        back["status"] == "in_progress"
+        back["lane_name"] == "In Progress"
         and back["archived_at"] is None
-        and back["archived_from_status"] is None
+        and back["archived_from_lane"] is None
     )
-    order = [t["title"] for t in client.get("/api/tasks").json() if t["status"] == "in_progress"]
+    order = [t["title"] for t in client.get("/api/tasks").json() if t["lane_name"] == "In Progress"]
     assert order == ["Second", "First"]  # the very top: the smallest position
     assert (
         back["position"] < first["position"]
@@ -600,17 +600,17 @@ def test_archiving_by_hand_remembers_the_lane_and_unarchiving_puts_the_card_on_t
 def test_a_card_comes_back_to_the_first_lane_when_its_lane_is_gone(
     client: TestClient, db: Path
 ) -> None:
-    c = card(client, "Wanderer", "in_progress")
+    c = card(client, "Wanderer", "In Progress")
     client.post(f"/api/tasks/{c['id']}/archive").raise_for_status()
     assert (
-        client.delete("/api/lanes/in_progress").status_code == 409
+        client.delete("/api/lanes/In Progress").status_code == 409
     )  # a lane that holds an archived card stays
     with sqlite3.connect(db) as conn:  # the lane is gone anyway (an older backup, an edit by hand)
         conn.execute("UPDATE tasks SET archived_from_status = 'vanished' WHERE id = ?", (c["id"],))
     shown = client.get(f"/api/tasks/{c['id']}").json()
     assert shown["archived_from_status"] == "vanished" and shown["archived_from_lane"] is None
     back = client.post(f"/api/tasks/{c['id']}/unarchive").json()
-    assert back["status"] == client.get("/api/lanes").json()[0]["status"]
+    assert back["lane_id"] == client.get("/api/lanes").json()[0]["id"]
 
 
 def test_an_archived_card_is_read_only_and_says_archived(client: TestClient) -> None:
@@ -654,12 +654,12 @@ def test_a_card_that_is_being_processed_cannot_be_archived(client: TestClient, d
 
 
 def test_a_rule_remembers_the_lane_too(client: TestClient, db: Path) -> None:
-    c = card(client, "Old", "in_progress")
+    c = card(client, "Old", "In Progress")
     age(db, c["id"], 30, moved=30)
-    put_lane(client, "in_progress", rule("archive", when("in_lane", "at_least", 14 * DAY)))
+    put_lane(client, "In Progress", rule("archive", when("in_lane", "at_least", 14 * DAY)))
     got = client.get(f"/api/tasks/{c['id']}").json()
-    assert got["archived_from_status"] == "in_progress"
-    assert client.post(f"/api/tasks/{c['id']}/unarchive").json()["status"] == "in_progress"
+    assert got["archived_from_lane"] == "In Progress"
+    assert client.post(f"/api/tasks/{c['id']}/unarchive").json()["lane_name"] == "In Progress"
     # back in the lane it counts from now, so the rule does not take it away again at once
     assert "Old" in visible(client)
     assert client.post("/api/board/rules/sweep").json()["archive"] == 0

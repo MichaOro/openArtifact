@@ -207,11 +207,11 @@ def test_a_state_or_a_label_that_a_lane_rule_names_cannot_be_deleted(client: Tes
 def test_a_lane_without_a_condition_means_what_its_rule_says_and_its_cards_have_that_phase(
     client: TestClient,
 ) -> None:
-    before = {lane["status"]: lane["meaning"] for lane in client.get("/api/lanes").json()}
+    before = {lane["title"]: lane["meaning"] for lane in client.get("/api/lanes").json()}
     assert set(before.values()) == {None}
     assert put_rules(client, "done", meaning("done")).status_code == 200
-    lanes = {lane["status"]: lane["meaning"] for lane in client.get("/api/lanes").json()}
-    assert lanes["done"] == "done" and lanes["backlog"] is None
+    lanes = {lane["title"]: lane["meaning"] for lane in client.get("/api/lanes").json()}
+    assert lanes["Done"] == "done" and lanes["Backlog"] is None
     in_done, elsewhere = card(client, "in done", "done"), card(client, "elsewhere")
     assert read(client, in_done)["phase"] == "done"
     assert read(client, in_done)["marks"]["phase"] == "done"
@@ -238,11 +238,11 @@ def test_a_rule_with_a_condition_names_the_phase_of_some_cards_but_does_not_make
             "items": [{"type": "condition", "field": "title", "op": "contains", "value": "ship"}],
         },
     }
-    assert put_rules(client, "in_progress", only_marked).status_code == 200
-    assert {lane["status"]: lane["meaning"] for lane in client.get("/api/lanes").json()}[
-        "in_progress"
+    assert put_rules(client, "In Progress", only_marked).status_code == 200
+    assert {lane["title"]: lane["meaning"] for lane in client.get("/api/lanes").json()}[
+        "In Progress"
     ] is None
-    shipped, other = card(client, "ship it", "in_progress"), card(client, "other", "in_progress")
+    shipped, other = card(client, "ship it", "In Progress"), card(client, "other", "In Progress")
     assert read(client, shipped)["phase"] == "done" and read(client, other)["phase"] is None
 
 
@@ -250,13 +250,13 @@ def test_several_lanes_may_mean_done_and_a_switched_off_rule_means_nothing(
     client: TestClient,
 ) -> None:
     assert put_rules(client, "done", meaning("done")).status_code == 200
-    assert put_rules(client, "in_progress", meaning("done")).status_code == 200
-    meanings = {lane["status"]: lane["meaning"] for lane in client.get("/api/lanes").json()}
-    assert meanings["done"] == meanings["in_progress"] == "done"
+    assert put_rules(client, "In Progress", meaning("done")).status_code == 200
+    meanings = {lane["title"]: lane["meaning"] for lane in client.get("/api/lanes").json()}
+    assert meanings["Done"] == meanings["In Progress"] == "done"
     off = {**meaning("done"), "enabled": False}
-    assert put_rules(client, "in_progress", off).status_code == 200
-    assert {lane["status"]: lane["meaning"] for lane in client.get("/api/lanes").json()}[
-        "in_progress"
+    assert put_rules(client, "In Progress", off).status_code == 200
+    assert {lane["title"]: lane["meaning"] for lane in client.get("/api/lanes").json()}[
+        "In Progress"
     ] is None
 
 
@@ -507,7 +507,7 @@ def test_a_parent_says_where_its_children_stand_in_the_order_of_the_lanes_with_t
     card(client, "later", "done", parent_id=parent["id"])
     card(client, "first", "backlog", parent_id=parent["id"])
     card(client, "also later", "done", parent_id=parent["id"])
-    gone = card(client, "gone", "in_progress", parent_id=parent["id"])
+    gone = card(client, "gone", "In Progress", parent_id=parent["id"])
     assert client.post(f"/api/tasks/{gone['id']}/archive").status_code == 200
     stands = read(client, parent)["children_by_lane"]
     assert [(e["lane"], e["count"], e["archived"]) for e in stands] == [

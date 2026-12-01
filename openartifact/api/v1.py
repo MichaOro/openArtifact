@@ -134,25 +134,25 @@ async def order_lanes(payload: LaneOrder, service: ServiceDep) -> list[LaneRead]
 
 
 @router.put(
-    "/lanes/{status}",
+    "/lanes/{lane}",
     response_model=list[LaneRead],
     summary="Change a lane",
     description=UPDATE_DESCRIPTION,
     responses=errors(404, 422, write=True, body=True),
 )
-async def update_lane(status: str, payload: LaneUpdate, service: ServiceDep) -> list[LaneRead]:
-    return await service.update_lane(status, payload.title, payload.style, payload.collapsed)
+async def update_lane(lane: str, payload: LaneUpdate, service: ServiceDep) -> list[LaneRead]:
+    return await service.update_lane(lane, payload.title, payload.style, payload.collapsed)
 
 
 @router.delete(
-    "/lanes/{status}",
+    "/lanes/{lane}",
     response_model=list[LaneRead],
     summary="Delete a lane",
     description=DELETE_DESCRIPTION,
     responses=errors(404, 409, 422, write=True),
 )
-async def delete_lane(status: str, service: ServiceDep) -> list[LaneRead]:
-    return await service.delete_lane(status)
+async def delete_lane(lane: str, service: ServiceDep) -> list[LaneRead]:
+    return await service.delete_lane(lane)
 
 
 @router.get(
@@ -249,8 +249,8 @@ async def unarchive_artifact(ref: str, service: ServiceDep) -> TaskRead:
 async def create_artifact(
     payload: TaskCreate, service: ServiceDep, idempotency_key: IdempotencyKey = None
 ) -> TaskRead:
-    """Create an artifact: title, body, lane (a key of ``GET /lanes``, default the first lane; an unknown
-    one is 422 and lists the valid keys), parent and the pipeline it starts with (its first stage and
+    """Create an artifact: title, body, lane (an id or a name of ``GET /lanes``, default the first lane; an unknown
+    one is 422 and lists the lane names), parent and the pipeline it starts with (its first stage and
     action unless chosen), optionally ``fields`` ({name: value} of the artifact fields, checked now, 422
     names the field; defaults fill the rest). It is not started; call ``POST /artifacts/{ref}/run`` for that.
 

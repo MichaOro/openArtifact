@@ -37,8 +37,8 @@ def patch(client: TestClient, card: dict[str, Any], **changes: Any) -> Any:
     return client.patch(f"/api/tasks/{card['id']}", json=changes)
 
 
-def order(client: TestClient, lane: str = "backlog") -> list[str]:
-    cards = [t for t in client.get("/api/tasks").json() if t["status"] == lane]
+def order(client: TestClient, lane: str = "Backlog") -> list[str]:
+    cards = [t for t in client.get("/api/tasks").json() if t["lane_name"] == lane]
     return [t["title"] for t in cards]
 
 
@@ -167,13 +167,13 @@ def test_a_pinned_card_moved_to_another_lane_stays_pinned_after_the_pins_there(
     client: TestClient,
 ) -> None:
     cards = four(client)
-    other = make(client, "there", "in_progress")
-    make(client, "free", "in_progress")
+    other = make(client, "there", "In Progress")
+    make(client, "free", "In Progress")
     patch(client, other, pinned=True)
     patch(client, cards["A"], pinned=True)
-    moved = patch(client, cards["A"], status="in_progress").json()
+    moved = patch(client, cards["A"], status="In Progress").json()
     assert moved["pinned"] is True
-    assert order(client, "in_progress") == ["there", "A", "free"], "the end of the pinned block"
+    assert order(client, "In Progress") == ["there", "A", "free"], "the end of the pinned block"
     assert order(client) == ["D", "C", "B"]
 
 
@@ -181,12 +181,12 @@ def test_an_unpinned_card_moved_to_another_lane_lands_below_that_lanes_pins(
     client: TestClient,
 ) -> None:
     cards = four(client)
-    other = make(client, "there", "in_progress")
+    other = make(client, "there", "In Progress")
     patch(client, other, pinned=True)
-    free = make(client, "free", "in_progress")
-    moved = patch(client, cards["A"], status="in_progress").json()
+    free = make(client, "free", "In Progress")
+    moved = patch(client, cards["A"], status="In Progress").json()
     assert moved["pinned"] is False
-    assert order(client, "in_progress") == ["there", "A", free["title"]]
+    assert order(client, "In Progress") == ["there", "A", free["title"]]
 
 
 def test_the_lists_give_the_pinned_cards_first(client: TestClient) -> None:

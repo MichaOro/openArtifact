@@ -44,7 +44,7 @@ class TaskCreate(BaseModel):
 
     title: Title
     body: Body = None
-    #: Lane key (the service checks it against the lanes); ``null`` or left out: the first lane.
+    #: The lane by its id or its name (the service resolves it; the key a lane was made from is not taken, ADR-090); ``null`` or left out: the first lane.
     status: str | None = None
     #: The card's state (ADR-097) by name or id (``null`` or left out: the default state).
     state: str | None = None
@@ -64,7 +64,7 @@ class TaskCreate(BaseModel):
 class TaskUpdate(BaseModel):
     """Partial update: only the fields that are sent are changed.
 
-    ``status`` moves the task to another lane, ``title``/``body`` edit its content.
+    ``status`` moves the task to another lane (its id or its name), ``title``/``body`` edit its content.
     ``body: null`` (or blank) clears the description; ``title`` and ``status`` cannot be null.
     """
 
@@ -259,7 +259,10 @@ class TaskRead(BaseModel):
     #: The lane key the card was archived from, and that lane's title now (``null`` when the lane is gone): where it goes back to.
     archived_from_status: str | None = None
     archived_from_lane: str | None = None
-    #: The lane the card is in, by name and by id (ADR-090): ``status`` stays the storage key the web page uses; after a rename it says nothing.
+    #: The id of the lane the card was archived from (``null`` when the lane is gone): the web page and programs use it, not the key.
+    archived_from_lane_id: str | None = None
+    #: The lane the card is in, by name and by id (ADR-090): the web page and programs use these. ``status`` stays the storage key: INTERNAL, not an
+    #: input (a lane is given by id or name), and it says nothing after a rename; it goes with stage 2 of card #263.
     lane_name: str | None = None
     lane_id: str | None = None
     #: The card's state by id and by name (ADR-097); the name is what the user gave the value and changes with a rename, the id does not.
@@ -316,13 +319,13 @@ class TaskRead(BaseModel):
 
 
 class LaneRead(BaseModel):
-    """A board lane: ``status`` is the key artifacts carry, ``title`` what the user sees."""
+    """A board lane: ``id`` is its address (a uuid), ``title`` its name, what the user sees."""
 
-    #: The id of the lane (a uuid, ADR-090): never changes, says nothing, survives a rename. Interfaces for agents speak names and ids.
+    #: The id of the lane (a uuid, ADR-090): never changes, says nothing, survives a rename. Programs and the web page address a lane by it.
     id: str
-    status: str
-    #: DOM-friendly form of ``status`` (``in-progress``): for the web page only.
-    key: str
+    #: The key ``tasks.status`` holds (storage, ADR-090 addendum 2): INTERNAL, never serialised (``exclude``) and not an input anywhere.
+    #: It goes with stage 2 of card #263, when the storage points at the id.
+    status: str = Field(exclude=True)
     title: str
     #: Order on the board, ascending (gaps are possible after a deletion).
     position: int
@@ -349,7 +352,7 @@ class LaneWrite(BaseModel):
 
 
 class LaneOrder(BaseModel):
-    """Payload for putting the lanes in a new order: every lane exactly once, by name or id (the old key is taken too)."""
+    """Payload for putting the lanes in a new order: every lane exactly once, by name or id."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -566,7 +569,7 @@ class LaneHeaderRead(BaseModel):
 
 
 class LaneHeaderLaneWrite(LaneHeaderOverride):
-    """A lane's choices in a request: the lane by its id, its title or its key."""
+    """A lane's choices in a request: the lane by its id or its title."""
 
     lane: str
 
@@ -581,7 +584,7 @@ class LaneHeaderWrite(BaseModel):
 
 
 class LaneSortWrite(SortRule):
-    """A lane's rule in a request: the lane by its id, its title or its key."""
+    """A lane's rule in a request: the lane by its id or its title."""
 
     lane: str
 

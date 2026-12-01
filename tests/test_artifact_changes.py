@@ -125,7 +125,7 @@ def test_archive_false_is_refused(client: TestClient) -> None:
 def test_the_run_of_a_card_may_move_it_but_the_user_and_another_run_may_not(
     client: TestClient,
 ) -> None:
-    lanes = [lane["status"] for lane in client.get("/api/lanes").json()]
+    lanes = [lane["id"] for lane in client.get("/api/lanes").json()]
     task, other = make_task(client), make_task(client, "Other")
     execution = _running(client, task)
     refused = client.patch(f"/api/tasks/{task['id']}", json={"status": lanes[1]})
@@ -136,9 +136,9 @@ def test_the_run_of_a_card_may_move_it_but_the_user_and_another_run_may_not(
     except ArtifactError as error:
         assert error.status == 409 and "being processed" in error.message
     moved = _update(client, task, execution, status=lanes[1])
-    assert moved.status == lanes[1]
+    assert moved.lane_id == lanes[1]
     # the run of one card does not claim another card: it may change a card nobody processes
-    assert _update(client, other, execution, status=lanes[1]).status == lanes[1]
+    assert _update(client, other, execution, status=lanes[1]).lane_id == lanes[1]
 
 
 def test_archiving_its_own_card_waits_for_the_end_of_the_run(client: TestClient) -> None:

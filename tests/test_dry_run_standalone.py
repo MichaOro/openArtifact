@@ -100,7 +100,7 @@ def test_the_hidden_card_is_made_once_per_graph_and_reached_by_its_own_route(
 
 def test_the_hidden_card_is_in_no_list_count_or_rule_of_the_board(api: TestClient) -> None:
     visible = make_task(api, "Visible")
-    lanes_before = {lane["status"]: lane["artifact_count"] for lane in api.get("/api/lanes").json()}
+    lanes_before = {lane["id"]: lane["artifact_count"] for lane in api.get("/api/lanes").json()}
     action = _echo(api)
     started = _by_itself(api, action)
     wait_for_run(api, {"id": started["task_id"]}, "done")
@@ -108,7 +108,7 @@ def test_the_hidden_card_is_in_no_list_count_or_rule_of_the_board(api: TestClien
         ids = [c["id"] for c in api.get("/api/tasks", params={"archived": archived}).json()]
         assert started["task_id"] not in ids, archived
     assert [c["id"] for c in api.get("/api/tasks").json()] == [visible["id"]]
-    now = {lane["status"]: lane["artifact_count"] for lane in api.get("/api/lanes").json()}
+    now = {lane["id"]: lane["artifact_count"] for lane in api.get("/api/lanes").json()}
     assert now == lanes_before
     ids_v1 = [c["id"] for c in api.get("/api/v1/artifacts", params={"archived": "include"}).json()]
     assert ids_v1 and started["task_id"] not in ids_v1
@@ -123,17 +123,17 @@ def test_the_hidden_card_is_in_no_list_count_or_rule_of_the_board(api: TestClien
 def test_a_lane_is_deletable_although_a_hidden_card_sits_in_it_and_the_card_moves(
     api: TestClient,
 ) -> None:
-    first = api.get("/api/lanes").json()[0]["status"]
+    first = api.get("/api/lanes").json()[0]["id"]
     action = _echo(api)
     started = _by_itself(api, action)
     wait_for_run(api, {"id": started["task_id"]}, "done")
-    assert api.get(f"/api/tasks/{started['task_id']}").json()["status"] == first
+    assert api.get(f"/api/tasks/{started['task_id']}").json()["lane_id"] == first
     for card in api.get("/api/tasks").json():
-        if card["status"] == first:
+        if card["lane_id"] == first:
             api.delete(f"/api/tasks/{card['id']}")
     deleted = api.delete(f"/api/lanes/{first}")
     assert deleted.status_code in (200, 204), deleted.text
-    assert api.get(f"/api/tasks/{started['task_id']}").json()["status"] != first
+    assert api.get(f"/api/tasks/{started['task_id']}").json()["lane_id"] != first
 
 
 def test_a_dry_run_of_the_action_never_enters_a_pipeline_or_its_published_placement(

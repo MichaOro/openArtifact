@@ -37,11 +37,11 @@ def _create(api: TestClient, **body: Any) -> dict[str, Any]:
 
 
 def test_an_artifact_is_created_with_title_body_lane_and_origin(api: TestClient) -> None:
-    created = _create(api, title="Analyse", body="Details", status="in_progress")
-    assert (created["title"], created["body"], created["status"]) == (
+    created = _create(api, title="Analyse", body="Details", status="In Progress")
+    assert (created["title"], created["body"], created["lane_name"]) == (
         "Analyse",
         "Details",
-        "in_progress",
+        "In Progress",
     )
     assert (created["created_by"], created["number"]) == ("api", 1)
     assert (created["pipeline_id"], created["stage_id"], created["action_id"]) == (None, None, None)
@@ -235,14 +235,14 @@ def test_an_agent_follows_an_artifact(api: TestClient) -> None:
 def test_an_agent_lists_pipelines_and_artifacts_and_reads_one(api: TestClient) -> None:
     pipeline = build_pipeline(api, stages=2)
     first = _create(api, title="First", status="backlog")
-    _create(api, title="Second", status="in_progress")
+    _create(api, title="Second", status="In Progress")
 
     pipelines = _content(_tool(api, "list_pipelines"))
     mine = next(p for p in pipelines if p["id"] == pipeline["id"])
     assert [s["name"] for s in mine["stages"]] == ["Stage 1", "Stage 2"]
 
     assert len(_content(_tool(api, "list_artifacts"))) == 2
-    in_progress = _content(_tool(api, "list_artifacts", lane="in_progress"))
+    in_progress = _content(_tool(api, "list_artifacts", lane="In Progress"))
     assert [a["title"] for a in in_progress] == ["Second"]
     assert _content(_tool(api, "list_artifacts", lane="done")) == []
 

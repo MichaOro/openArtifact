@@ -177,9 +177,9 @@ def test_the_stored_changes_run_in_the_order_of_the_rule_and_the_marks_from_the_
 
     first = entry_kinds(made)
     assert sorted(first) == ["labels", "state"]
-    put_lane(client, "in_progress", rule(*reversed(both)))
+    put_lane(client, "In Progress", rule(*reversed(both)))
     other = card(client, "other")
-    client.patch(f"/api/tasks/{other['id']}", json={"status": "in_progress"})
+    client.patch(f"/api/tasks/{other['id']}", json={"status": "In Progress"})
     assert entry_kinds(other) == list(reversed(first)), (
         "the order of the list is the order of the changes"
     )
