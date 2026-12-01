@@ -7,6 +7,7 @@ export class AlertBar {
     this.text = root.querySelector("[data-alert-text]");
     this.retryButton = root.querySelector("[data-alert-retry]");
     this.timer = null;
+    this.retryLabel = this.retryButton?.textContent ?? "";
   }
 
   /** @param {() => void} callback what Retry does */
@@ -16,11 +17,11 @@ export class AlertBar {
 
   /**
    * @param {string} message
-   * @param {{retry?: boolean, autoHide?: number, tone?: "info"}} options retry: offer Retry; autoHide: hide after
+   * @param {{retry?: boolean, retryLabel?: string, autoHide?: number, tone?: "info"}} options retry: offer Retry; autoHide: hide after
    *   this many ms; tone "info": a message that is news, not an error: a calm colour, and it floats above an open
    *   window (the popover layer), because a window's backdrop would cover the bar and the news would go unseen
    */
-  show(message, { retry = false, autoHide = 0, tone = "" } = {}) {
+  show(message, { retry = false, retryLabel = "", autoHide = 0, tone = "" } = {}) {
     this.#closePopover();
     this.text.textContent = message;
     if (tone) this.root.dataset.tone = tone;
@@ -28,7 +29,10 @@ export class AlertBar {
     const floats = tone === "info" && typeof this.root.showPopover === "function";
     if (floats) this.root.setAttribute("popover", "manual");
     else this.root.removeAttribute("popover");
-    if (this.retryButton) this.retryButton.hidden = !retry;
+    if (this.retryButton) {
+      this.retryButton.hidden = !retry;
+      this.retryButton.textContent = retryLabel || this.retryLabel; // another label, e.g. "Refresh"
+    }
     this.root.hidden = false;
     if (floats) this.root.showPopover();
     window.clearTimeout(this.timer);
