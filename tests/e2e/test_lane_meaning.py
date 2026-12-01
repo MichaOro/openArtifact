@@ -1,6 +1,6 @@
 """What a lane means, what it gives a card and the progress of a parent in the browser (ADR-109, card #185): the rule editor offers the three lane
 actions and saves them; a card dragged into a done lane comes out with its state; a parent shows "3 of 5" and, once every child is done, the check mark
-that moves it into the done lane with one click (and never earlier, never with an archived child); with two done lanes the check mark asks where."""
+that moves it into the done lane with one click (and never earlier, never with a child archived from a lane that is not done); with two done lanes the check mark asks where."""
 
 from __future__ import annotations
 
@@ -325,15 +325,26 @@ def test_the_check_mark_can_be_used_from_the_keyboard(board: Board) -> None:
     eventually(lambda: board.stored()["Epic"]["status"], board.lane_id("done"))
 
 
-def test_no_check_mark_when_a_child_is_in_the_archive(board: Board) -> None:
-    """Archiving says "not worked on any more", not "finished": a parent with an archived child is not complete (card #185)."""
+def test_no_check_mark_when_a_child_was_archived_from_a_lane_that_is_not_done(board: Board) -> None:
+    """An archived child counts as it did when it was archived (ADR-109 addendum of 2026-12-01, replacing "never done" of card #185): from a lane that
+    is not done it is not done, so the parent is not complete."""
     _done_lane(board)
-    _family(board, done=5)
-    board.api.post(f"/api/tasks/{board.stored()['Child 5']['id']}/archive").raise_for_status()
+    _family(board, done=4)
+    board.api.post(f"/api/tasks/{board.stored()['Child 5']['id']}/archive").raise_for_status()  # Child 5 is in the backlog
     board.open()
     progress = board.card("Epic").locator("[data-progress-text]")
     expect(progress).to_have_text("4 of 5")
     expect(_check(board)).to_be_hidden()
+
+
+def test_a_child_archived_from_the_done_lane_still_counts_as_done_and_the_check_mark_is_offered(board: Board) -> None:
+    """The owner's case of card #232 (a parent read "4 of 7" with all seven done): the archived child was done when it was archived (ADR-109 addendum)."""
+    _done_lane(board)
+    _family(board, done=5)
+    board.api.post(f"/api/tasks/{board.stored()['Child 5']['id']}/archive").raise_for_status()  # Child 5 is in the done lane
+    board.open()
+    expect(board.card("Epic").locator("[data-progress-text]")).to_have_text("5 of 5")
+    expect(_check(board)).to_be_visible()
 
 
 def test_no_check_mark_while_the_board_has_no_done_lane(board: Board) -> None:
@@ -442,7 +453,7 @@ def test_the_tooltip_of_the_bar_says_where_the_children_stand_and_a_screen_reade
     board.api.post(f"/api/tasks/{three['id']}/archive").raise_for_status()
     board.open()
     bar = board.card("Epic").locator("[data-progress-bar]")
-    expected = "1 of 3 child cards are done. Where they stand: 1 in Backlog, 1 in Done, 1 archived"
+    expected = "2 of 3 child cards are done. Where they stand: 1 in Backlog, 1 in Done, 1 archived"  # Three was archived from the done lane: it still counts (ADR-109 addendum)
     expect(bar).to_have_attribute("title", expected)
     expect(bar).to_have_attribute("aria-label", expected)
     # the narrow card does not grow for it: the row is the one line it was
