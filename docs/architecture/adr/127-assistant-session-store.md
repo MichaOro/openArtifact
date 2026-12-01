@@ -37,7 +37,21 @@ The newest **50 sessions** stay (`MAX_SESSIONS`); creating one more deletes the 
 
 ## 3. Consequences
 
-- No route, no UI, no event and no loop yet: nothing writes these tables until card #268.
+- No route and no UI yet; the run is in the addendum (section 4).
 - A running session is not protected from the cap; with 50 kept and one session at a time it is never the oldest.
 - A crash leaves a session `running`; closing such sessions at start is for card #268.
 - Datetimes are stored naive, as in the other tables.
+
+## 4. Addendum (card #268, 2026-12-01): the run of a session
+
+`assistant/session.py` runs a session with the turn loop of the agent runtime (`agents/loop.py:run_turns`), without a pipeline, a card or an execution. `run_node` is not used: it fills the user prompt as a template (a `${...}` in the user's message would be resolved) and takes one prompt, no history.
+
+- **API (no route yet):** `start_session(app, first_message) -> id`, `send_message(app, id, text)`, `stop_session(app, id) -> bool`, `wait_session`, `recover()`. The run is a background task; the registry is `app.state.assistant_run`.
+- **One at a time:** a second start or message while one runs raises `AssistantBusyError` (the place is claimed before the first `await`). The emergency stop being on refuses a start (`AssistantError`, the message of `stop_switch`).
+- **Toolbox, an allow-list:** `allowed_names` keeps the frozen names that are on `assistant.config.allowed_tools()`, are no run-only tool and, unless *Allow writes* is on, no write tool; `board_toolbox.board_tools` builds only those from `BoardTools(channel="assistant")`. A name outside is not offered and the loop answers a call of it with "there is no tool named ...". The channel `assistant` acts as `Author("assistant", "Assistant")` and, having no run, is held to the rules of `mcp` (a card that is processed is locked for it); cards it creates count as made by the MCP channel until a later card needs a value of its own.
+- **Limits:** the iterations, the token budget and the total time of the frozen definition are the `Budget` of the loop. A limit does not fail the session: the model writes a last answer without tools and the session ends as `limit` (`done` when no limit was hit, `failed` when a request failed for good).
+- **Stop and emergency stop:** `run_turns` looks at neither. `stop_session` cancels the loop; a watcher task of the session reads the emergency stop every `WATCH_SECONDS` (1 s) and cancels it too. Both end the session as `stopped` (the emergency stop with the error "Emergency stop"); what was done up to then is stored.
+- **Transcript:** written when the loop has ended (also after a stop), from the turns: the user's message first (so a crash leaves it), then per request the assistant message with its tool calls (name, cleaned and cut arguments, ok) and one `tool` message per result. A crash during the run therefore keeps only the user's message; a live view of the rounds is the events. A continued session (`send_message`) is set back to `running` (`store.reopen_session`), the token totals add up, and the model reads only the user messages and answers of the transcript, not the tool calls (their arguments are cut in the store).
+- **Secret:** the provider's key is resolved like `_with_secrets` and masked (`mask_text`) in every text before it is stored, in the error and in the tool results; the log filter is on while the run lasts.
+- **Events:** `assistant.turn` and `assistant.tool_call` carry the session id, the turn, the state, counts, tokens and the tool name; never an argument, a result or a text (an error is only `true`). No page listens yet (`SERVER_ONLY`).
+- **Recovery:** `recover()` runs at the start of the application beside `engine.recover()` and sets every `running` session to `failed` with the error "Interrupted by restart" (`store.close_running`).

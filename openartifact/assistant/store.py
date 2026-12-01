@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.changes.recorder import clean
@@ -244,6 +244,26 @@ async def finish_session(
     row.error = None if error is None else error[:ERROR_MAX]
     await session.flush()
     return _read(row)
+
+
+async def reopen_session(session: AsyncSession, session_id: str) -> None:
+    """Set a finished session back to ``running`` for the next user message (card #268); the token totals stay."""
+    row = await _row(session, session_id)
+    row.status = "running"
+    row.ended_at = None
+    row.error = None
+    await session.flush()
+
+
+async def close_running(session: AsyncSession, error: str, *, at: datetime | None = None) -> int:
+    """Close every session that is still ``running`` as ``failed`` with ``error`` (a crash or restart left it); returns how many."""
+    done = await session.execute(
+        update(AssistantSession)
+        .where(AssistantSession.status == "running")
+        .values(status="failed", ended_at=at or datetime.now(UTC), error=error[:ERROR_MAX])
+    )
+    await session.flush()
+    return int(getattr(done, "rowcount", 0) or 0)
 
 
 async def list_sessions(

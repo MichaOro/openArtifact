@@ -110,7 +110,10 @@ class BoardTools:
 
     ``run`` is the execution the agent works in, given by the engine when it makes the tools for that run (ADR-111), never by the
     caller: with it the agent may change the card its own run works on, which is locked for everybody else. ``agent`` is the name of
-    the agent node, the actor of what it does."""
+    the agent node, the actor of what it does.
+
+    The channel ``assistant`` (card #268) is the assistant of ADR-125: it has no run, so it is held to the rules of ``mcp`` (a card
+    that is being processed is locked for it), but it acts as ``Author("assistant", name)``."""
 
     def __init__(
         self,
@@ -118,7 +121,7 @@ class BoardTools:
         artifact_fields: ArtifactFieldService,
         comments: CommentService,
         activity: ActivityService,
-        channel: Literal["mcp", "run"] = "mcp",
+        channel: Literal["mcp", "run", "assistant"] = "mcp",
         run: str | None = None,
         agent: str | None = None,
     ) -> None:
@@ -137,6 +140,8 @@ class BoardTools:
     def _actor(self, requested: str | None = None) -> Author:
         if self._channel == "run":
             return Author("run", self._agent, self._run)
+        if self._channel == "assistant":
+            return Author("assistant", self._agent)
         return author_of("mcp", requested)
 
     @property

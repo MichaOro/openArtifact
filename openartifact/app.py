@@ -62,6 +62,7 @@ from openartifact.api.ui_layouts import build_ui_layouts_router
 from openartifact.api.v1 import router as v1_router
 from openartifact.api.workbench import router as workbench_router
 from openartifact.artifact_fields.service import ArtifactFieldService
+from openartifact.assistant import session as assistant_session
 from openartifact.comments.service import CommentService
 from openartifact.config import DEFAULT_SECRET_KEY, Settings, get_settings
 from openartifact.credentials.service import CredentialService
@@ -165,6 +166,7 @@ def _create_app(settings: Settings) -> FastAPI:
         await app.state.security_log.prune()  # the events older than the retention (WP-06)
         try:
             await app.state.engine.recover()  # no run survives a restart as "running"
+            await assistant_session.recover()  # nor does a session of the assistant (card #268)
             await (
                 app.state.engine.refresh_parallel_limit()
             )  # the user's limit of parallel executions (ADR-100)
@@ -281,6 +283,15 @@ def _create_app(settings: Settings) -> FastAPI:
             heartbeat_spacing_seconds=settings.heartbeat_min_spacing_seconds,
         ),
         telemetry=app.state.telemetry,
+    )
+    # the board tools of an assistant session (card #268): channel ``assistant``, no run; the domain code gets them from here
+    app.state.assistant_board = lambda agent: BoardTools(
+        app.state.artifacts,
+        app.state.artifact_fields,
+        app.state.comments,
+        app.state.activity,
+        channel="assistant",
+        agent=agent,
     )
     #: The data storage pass, the shrink and the numbers the Data storage section shows (ADR-084).
     app.state.storage = Cleaner(

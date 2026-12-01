@@ -65,6 +65,11 @@ async def stream_events(bus: EventBusDep) -> StreamingResponse:
       first 300 characters of the answer, the tokens of the request and in all, the number of tool calls it asked for,
       or ``error``); the flow page shows the rounds.
 
+    - ``assistant.turn`` (``{"session_id", "turn", "state", "finish_reason", "tokens", "total_tokens", "tool_calls", "wrap_up",
+      "error"}``) and ``assistant.tool_call`` (``{"session_id", "turn", "state", "tool", "ok", "duration_ms"}``): what a session of
+      the assistant does (card #268, ADR-127), the same shape as ``agent.turn`` and ``agent.tool_call`` but with the session
+      instead of the execution; ``error`` is only ``true``; never an argument, a result or a text. No page listens to them yet.
+
     Also on the stream, but no page listens to them: ``guards.changed`` (``{"guard_id"}``, with ``"graph_id"`` and its old name
     ``"pipeline_id"`` for an attachment) and ``guard.fired`` (``{"task_id", "execution_id"}`` and the firing; the pages show the
     ``activity.created`` entry published with it), and ``definition.changed`` (``{"object_type", "object_id", "kind",
