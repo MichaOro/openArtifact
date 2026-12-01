@@ -30,8 +30,22 @@ class FilePathError(ValueError):
     """The path breaks a rule; the message says which and is for the person."""
 
 
+#: What is added to the reason when a name looks like a whole item of a list (an object with a ``path``) instead of its path (card #249).
+OBJECT_HINT = "Did you mean ${loop.item.path}?"
+
+
 def check_path(path: Any) -> str:
-    """The path of a file as it was given, or :class:`FilePathError`: relative, plain segments, no ``..``, limited in length."""
+    """The path of a file as it was given, or :class:`FilePathError`: relative, plain segments, no ``..``, limited in length. A name that looks like
+    a JSON object with a ``"path"`` (``${loop.item}`` instead of ``${loop.item.path}``) gets the hint :data:`OBJECT_HINT` with the reason."""
+    try:
+        return _check_path(path)
+    except FilePathError as error:
+        if isinstance(path, str) and path.lstrip().startswith("{") and '"path"' in path:
+            raise FilePathError(f"{error}. {OBJECT_HINT}") from None
+        raise
+
+
+def _check_path(path: Any) -> str:
     if not isinstance(path, str) or not path:
         raise FilePathError("A file needs a path that is text")
     if len(path) > MAX_PATH_CHARS:
