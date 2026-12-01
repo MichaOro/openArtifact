@@ -39,7 +39,7 @@ settings:
   - keenable
   default: ''
   max_length: 64
-  help: Optional. An API key for the Keenable search service, kept in the credentials. Without one the service's free keyless access is used (1000 requests per hour for each IP address, shared with everyone behind it).
+  help: Optional API key for the Keenable search service, kept in the credentials. Without one the free keyless access is used (1000 requests per hour per IP address, shared with everyone behind it).
   stored_in: config
   check: secret_name
 - key: max_results
@@ -56,7 +56,7 @@ settings:
   type: lines
   default: ''
   max_length: 5000
-  placeholder: 'mode: "search" or "read";  query: search query;  url: page address (for read, must be from a search result);  recency: day, week, month or year'
+  placeholder: 'recency: day, week, month or year'
   help: 'One ''name: description'' per line; the model fills them. Names: lowercase letters, digits and _.'
   stored_in: config
   check: tool_parameters

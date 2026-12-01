@@ -43,7 +43,7 @@ settings:
   default: ''
   max_length: 20000
   placeholder: ${node.Agent.output}
-  help: The text that becomes a list, usually a reference to the output of an earlier node. A JSON array (also in a code block) keeps the type of its items; otherwise every line that is not empty is an item. No secrets.
+  help: The text that becomes a list, usually a reference to the output of an earlier node. A JSON array (also in a code block) keeps its item types, else each non-empty line is an item; no secrets.
   stored_in: config
   check: list_source
   references: context
@@ -58,8 +58,8 @@ settings:
   option_labels:
     auto: Detect
     json: JSON array
-    lines: One item per line
-  help: 'Detect: a JSON array if the text begins with [ (a code block around it is removed), else one item per line. JSON array: the text must be a JSON array, the items keep their types. One item per line: every line that is not empty, trimmed, is a text item.'
+    lines: Item per line
+  help: 'Detect: a JSON array if the text begins with [ (a code block around it is removed), else one item per line. JSON array: the text must be one, items keep their types; item per line: each non-empty line, trimmed.'
   stored_in: config
   level: optional
 - use: on_failure

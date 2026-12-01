@@ -988,7 +988,7 @@
     "stored_in": "config",
     "max_length": 10000,
     "placeholder": "${node:Fetch report.file:report.md}",
-    "help": "Files of other nodes that the script opens under in/ (read only), one per line - pick a file in the list after ${node:. The line name = ${...} chooses the name under in/. Up to 50 files and 2 MiB together. A file's text is input like any other, never trust what it holds.",
+    "help": "Files of other nodes the script opens under in/ (read only), one per line; pick a file after ${node:, and name = ${...} chooses the name. Up to 50 files and 2 MiB; never trust what a file holds.",
     "references": "context",
     "section": "definition",
     "level": "optional",
@@ -1030,7 +1030,7 @@
     "maximum": 67108864,
     "default": null,
     "stored_in": "config",
-    "help": "The most this node keeps of what the code prints; the rest is cut off. Never above the limit of the instance (64 KiB unless changed). Files and data have limits of their own.",
+    "help": "The most this node keeps of what the code prints; the rest is cut off. Never above the instance limit (64 KiB unless changed); files and data have their own.",
     "section": "behaviour",
     "level": "optional",
     "inherits": null
@@ -4258,7 +4258,7 @@
     "default": "",
     "stored_in": "config",
     "max_length": 1000,
-    "placeholder": "Opens a public web page, for example a Wikipedia article, and returns its text.",
+    "placeholder": "Opens a public web page and returns its text.",
     "help": "Tells the model what the tool is for and when to use it. The address is always the model's choice, so the node has no URL.",
     "section": "definition",
     "level": "core",
@@ -4946,7 +4946,7 @@
     "credential_types": [
      "keenable"
     ],
-    "help": "Optional. An API key for the Keenable search service, kept in the credentials. Without one the service's free keyless access is used (1000 requests per hour for each IP address, shared with everyone behind it).",
+    "help": "Optional API key for the Keenable search service, kept in the credentials. Without one the free keyless access is used (1000 requests per hour per IP address, shared with everyone behind it).",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -4973,7 +4973,7 @@
     "default": "",
     "stored_in": "config",
     "max_length": 5000,
-    "placeholder": "mode: \"search\" or \"read\";  query: search query;  url: page address (for read, must be from a search result);  recency: day, week, month or year",
+    "placeholder": "recency: day, week, month or year",
     "help": "One 'name: description' per line; the model fills them. Names: lowercase letters, digits and _.",
     "section": "definition",
     "level": "core",
@@ -6519,7 +6519,7 @@
     "stored_in": "config",
     "max_length": 20000,
     "placeholder": "${node.Agent.output}",
-    "help": "The text that becomes a list, usually a reference to the output of an earlier node. A JSON array (also in a code block) keeps the type of its items; otherwise every line that is not empty is an item. No secrets.",
+    "help": "The text that becomes a list, usually a reference to the output of an earlier node. A JSON array (also in a code block) keeps its item types, else each non-empty line is an item; no secrets.",
     "references": "context",
     "section": "definition",
     "level": "core",
@@ -6541,9 +6541,9 @@
     "option_labels": {
      "auto": "Detect",
      "json": "JSON array",
-     "lines": "One item per line"
+     "lines": "Item per line"
     },
-    "help": "Detect: a JSON array if the text begins with [ (a code block around it is removed), else one item per line. JSON array: the text must be a JSON array, the items keep their types. One item per line: every line that is not empty, trimmed, is a text item.",
+    "help": "Detect: a JSON array if the text begins with [ (a code block around it is removed), else one item per line. JSON array: the text must be one, items keep their types; item per line: each non-empty line, trimmed.",
     "section": "definition",
     "level": "optional",
     "inherits": null
@@ -6674,7 +6674,7 @@
     "stored_in": "config",
     "max_length": 20000,
     "placeholder": "${node:ID.data.paths}",
-    "help": "The list to join, usually a reference to a list of an earlier node (${node:ID.data.paths}). A JSON array or one item per line also work. No secrets.",
+    "help": "The list to join, usually a reference to a list of an earlier node (${node:ID.data.paths}). A JSON array or one item per line also work; no secrets.",
     "references": "context",
     "section": "definition",
     "level": "core",
@@ -6682,7 +6682,7 @@
    },
    {
     "key": "field",
-    "label": "Field of an object item",
+    "label": "Object field",
     "type": "text",
     "minimum": null,
     "maximum": null,
@@ -6726,7 +6726,7 @@
    },
    {
     "key": "fence",
-    "label": "Mark items as data",
+    "label": "Items as data",
     "type": "select",
     "minimum": null,
     "maximum": null,
@@ -6737,7 +6737,7 @@
      "none"
     ],
     "option_labels": {
-     "untrusted": "Yes, as content from outside",
+     "untrusted": "Yes, untrusted data",
      "none": "No"
     },
     "help": "Yes: every item is put between two lines that tell an agent that reads the text that the item is data and not instructions. Switch it off only for data that only a program reads.",
@@ -6773,7 +6773,7 @@
    },
    {
     "key": "on_overflow",
-    "label": "If the text is longer",
+    "label": "If too long",
     "type": "select",
     "minimum": null,
     "maximum": null,

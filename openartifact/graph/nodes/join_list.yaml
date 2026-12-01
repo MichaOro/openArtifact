@@ -42,12 +42,12 @@ settings:
   default: ''
   max_length: 20000
   placeholder: ${node:ID.data.paths}
-  help: The list to join, usually a reference to a list of an earlier node (${node:ID.data.paths}). A JSON array or one item per line also work. No secrets.
+  help: The list to join, usually a reference to a list of an earlier node (${node:ID.data.paths}). A JSON array or one item per line also work; no secrets.
   stored_in: config
   check: list_source
   references: context
 - key: field
-  label: Field of an object item
+  label: Object field
   type: text
   default: ''
   max_length: 200
@@ -70,14 +70,14 @@ settings:
   help: 'Text between the items. \n is a line break and \t a tab; the default is one line break.'
   stored_in: config
 - key: fence
-  label: Mark items as data
+  label: Items as data
   type: select
   default: untrusted
   options:
   - untrusted
   - none
   option_labels:
-    untrusted: Yes, as content from outside
+    untrusted: Yes, untrusted data
     none: 'No'
   help: 'Yes: every item is put between two lines that tell an agent that reads the text that the item is data and not instructions. Switch it off only for data that only a program reads.'
   stored_in: config
@@ -103,7 +103,7 @@ settings:
   section: behaviour
   level: optional
 - key: on_overflow
-  label: If the text is longer
+  label: If too long
   type: select
   default: fail
   options:

@@ -49,8 +49,8 @@ settings:
   default: ''
   max_length: 10000
   placeholder: "${node:Fetch report.file:report.md}"
-  help: Files of other nodes that the script opens under in/ (read only), one per line - pick a file in the list after ${node:. The line
-    name = ${...} chooses the name under in/. Up to 50 files and 2 MiB together. A file's text is input like any other, never trust what it holds.
+  help: Files of other nodes the script opens under in/ (read only), one per line; pick a file after ${node:, and name = ${...} chooses
+    the name. Up to 50 files and 2 MiB; never trust what a file holds.
   stored_in: config
   check: input_files
   references: context
@@ -80,8 +80,8 @@ settings:
   minimum: 1024
   maximum: 67108864
   default: null
-  help: The most this node keeps of what the code prints; the rest is cut off. Never above the limit of the instance (64 KiB unless
-    changed). Files and data have limits of their own.
+  help: The most this node keeps of what the code prints; the rest is cut off. Never above the instance limit (64 KiB unless
+    changed); files and data have their own.
   stored_in: config
   section: behaviour
   level: optional

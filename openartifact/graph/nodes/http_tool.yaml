@@ -37,7 +37,7 @@ settings:
   type: lines
   default: ''
   max_length: 1000
-  placeholder: Opens a public web page, for example a Wikipedia article, and returns its text.
+  placeholder: Opens a public web page and returns its text.
   help: Tells the model what the tool is for and when to use it. The address is always the model's choice, so the node has no URL.
   stored_in: config
 - key: success_status
