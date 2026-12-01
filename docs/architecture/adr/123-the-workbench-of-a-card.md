@@ -82,4 +82,13 @@ Errors: *Add*, *Remove* and *Read* without a file name (`workbench_name_empty`);
 
 ## 4. Not built (on purpose)
 
-Binary files, versions of a file, sharing between cards, editing in the explorer, a tool of an agent for the Workbench, encryption, a secret in a file, a folder operation (a folder exists by the paths of its files), a way to delete a file in the explorer (Remove is the node's), an event when a file is kept (the window reads again on the events of the execution), a note in the history of the card, the German name of the feature (the interface says *Workbench* in both languages until the owner names it).
+Binary files, versions of a file, sharing between cards, editing in the explorer, a tool for an agent to write the Workbench (reading is built, see the addendum), encryption, a secret in a file, a folder operation (a folder exists by the paths of its files), a way to delete a file in the explorer (Remove is the node's), an event when a file is kept (the window reads again on the events of the execution), a note in the history of the card, the German name of the feature (the interface says *Workbench* in both languages until the owner names it).
+
+## Addendum (card #247): reading the Workbench over MCP
+
+Two read tools of the board tools (ADR-079), in `READ_TOOLS`: so the MCP server of the application and the agent node *OpenArtifact MCP* offer them without a special path, and *Allow writes* does not concern them. They read through the same code as the REST view (`engine/workbench.explorer` and `file_of`, by two methods of `ArtifactService`), and reach any card the token may read, by number, like `get_artifact`.
+
+- `list_workbench(artifact)`: the answer of `GET /api/tasks/{id}/workbench` (executions newest first with their files and the totals, metadata only; files of a running execution are listed).
+- `get_workbench_file(artifact, file_id, max_chars=12000, offset=0)`: the text, `untrusted: true`, framed by the `FILE_BEGIN` and `FILE_END` lines of ADR-119. A file longer than `max_chars` (500 to 100000, the bounds of the agent setting *tool result limit*) is cut and says so (`truncated`, `notice` with the range and the `offset` for the rest); nothing is cut silently. The tool does not know the setting of the calling agent, so `max_chars` is its own argument with the default of that setting. An unknown id, an id of another card and an id of a deleted execution (its files are deleted with it) are the error `not_found: File not found`; a damaged file is `damaged`.
+
+Not built: writing or removing over MCP, several files in one call, a search in the content, the sharing with cards of other token roles (roles are later, card #99). Tests: `tests/test_workbench_mcp.py`.

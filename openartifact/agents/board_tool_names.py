@@ -30,6 +30,8 @@ READ_TOOLS = (
     "get_execution",
     "get_execution_flow",
     "get_execution_position",
+    "list_workbench",
+    "get_workbench_file",
     "get_graph_neighbours",
 )
 #: The tools that change something: the node holds them back while *Allow writes* is off.
