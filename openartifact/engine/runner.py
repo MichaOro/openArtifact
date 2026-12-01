@@ -140,6 +140,13 @@ def _item_index(context: RunContext) -> int | None:
     return index if isinstance(index, int) else None
 
 
+def _round(context: RunContext) -> int | None:
+    """The round (from 1) of the innermost Repeat the walk is in, for the step that is recorded; ``None`` outside one."""
+    frame = context.frame("repeat")
+    number = frame.get("round") if frame else None
+    return number if isinstance(number, int) else None
+
+
 def _failed_message(node: Mapping[str, Any], reason: str) -> str:
     """Why a run stops at a failed action: its name and, when the last node said one, the reason."""
     base = f'"{node["label"]}" failed'
@@ -1807,6 +1814,7 @@ class RunEngine:
             view
             or RunView(walk.context, walk.index, walk.task_id, walk.execution_id, walk.dry_run),
             list_max_items=walk.limits.list_max_items,  # the limit the execution froze (card #237)
+            loop_max_rounds=walk.limits.loop_max_rounds,  # likewise (card #239)
         )
         nodes = {n["id"]: n for n in definition["nodes"]}
         current = next(n for n in definition["nodes"] if n["kind"] == NodeKind.TRIGGER)
@@ -2287,6 +2295,7 @@ class RunEngine:
                     if outcome == "fail"
                     else "",
                     item_index=_item_index(walk.context),
+                    round=_round(walk.context),
                     started_at=started,
                     finished_at=datetime.now(UTC),
                 )

@@ -62,17 +62,18 @@ The database is SQLite in WAL mode and stays so ([ADR-020](../architecture/adr/0
 | `OPENARTIFACT_HEARTBEAT_MIN_SPACING_SECONDS` | number | `1` | 0 to 3600 | The shortest spacing of two heartbeats of one execution; a closer one gets `429`. |
 | `OPENARTIFACT_CARD_SWEEP_INTERVAL_SECONDS` | number | `900` | 0 to 86400 | How often the card rules archive and delete cards (also whenever rules are saved); `0`: only then. |
 
-The limits of a single execution (how many steps, how much time, and how many items a list may have) are not environment variables: they are set on
+The limits of a single execution (how many steps, how much time, how many items a list may have and how many rounds a Repeat may run) are not environment variables: they are set on
 *Settings > Personal > Execution* in the web interface (the old address `/settings/run-limits` redirects there) or with `PUT /api/v1/settings/run-limits`, take effect for the executions
 that start afterwards and are kept in the database ([ADR-039](../architecture/adr/039-edit-fields-switch-rules-and-run-limits.md)).
 
 A loop ([For Each](execution-nodes.md#for-each), [ADR-121](../architecture/adr/121-for-each-as-a-branch-with-a-back-edge.md)) is held in by three of these limits and one of its own: `list_max_items` (the items), `max_steps` (every visit of a node in the branch is a step: a loop of 100 items with 5 nodes takes about 600 of the 1000 steps, so raise
-`max_steps` for long loops or lower the list), `time_limit_minutes`, and the setting *Longest time* of the node itself (`max_minutes`, 60 by default, 1 to 1440, checked between two items). The sizes of what a loop collects are settings of the node (`size_limit` at most 32 KiB, `item_limit`), not of the application.
+`max_steps` for long loops or lower the list), `time_limit_minutes`, and the setting *Longest time* of the node itself (`max_minutes`, 60 by default, 1 to 1440, checked between two items). A [Repeat](execution-nodes.md#repeat) ([ADR-122](../architecture/adr/122-repeat-rounds-the-progress-rule-and-the-limit.md)) has its own *Most rounds* (5 by default, 1 to 100) and the operator's `loop_max_rounds` below caps it; it is checked between two rounds like the time. The sizes of what a loop collects are settings of the node (`size_limit` at most 32 KiB, `item_limit`), not of the application.
 
 | Setting (`PUT /api/settings/run-limits`) | Default | Bounds | Meaning |
 |---|---|---|---|
 | `max_steps` | 1000 | 10 to 100000 | Steps one execution may take |
 | `time_limit_minutes` | 0 (none) | 0 to 10080 | How long one execution may run |
+| `loop_max_rounds` | 100 | 1 to 1000 | The most rounds a [Repeat](execution-nodes.md#repeat) runs, whatever its own setting *Most rounds* says: the lower of the two counts, and a Repeat that reaches it leaves by *Limit reached* ([ADR-122](../architecture/adr/122-repeat-rounds-the-progress-rule-and-the-limit.md)). Changed through the API today; the field on the *Execution* page follows (stage 239-B). An execution keeps the value it started with; a snapshot of before has the default. |
 | `list_max_items` | 200 | 1 to 1000 | The most items of a list that Split List and Join List take in; more fails the node with the error kind `limit_reached` ([ADR-120](../architecture/adr/120-lists-are-arrays-in-data.md)). Changed on *Settings > Personal > Execution* (*Items per list*, saved with the other limits) or through the API. An execution keeps the value it started with; a snapshot of before has the default. |
 
 ## Execution history

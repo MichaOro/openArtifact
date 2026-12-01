@@ -79,6 +79,23 @@ def test_the_list_limit_has_its_default_and_bounds_and_an_older_snapshot_gets_th
     assert RunLimits.of_snapshot({"limits": {"list_max_items": 7}}).list_max_items == 7
 
 
+def test_the_round_limit_has_its_default_and_bounds_and_an_older_snapshot_gets_the_default(
+    client: TestClient,
+) -> None:
+    limits = client.get(URL).json()
+    assert limits["loop_max_rounds"] == 100 and limits["loop_max_rounds_bounds"] == [1, 1000]
+    assert client.put(URL, json={"loop_max_rounds": 3}).json()["loop_max_rounds"] == 3
+    assert client.get(URL).json()["list_max_items"] == 200  # the others are kept
+    for body in ({"loop_max_rounds": 0}, {"loop_max_rounds": 1001}, {"loop_max_rounds": "many"}):
+        assert client.put(URL, json=body).status_code == 422, body
+    assert client.get(URL).json()["loop_max_rounds"] == 3
+    older = {
+        "limits": {"max_steps": 20, "time_limit_minutes": 3, "list_max_items": 9}
+    }  # before card #239
+    assert RunLimits.of_snapshot(older) == RunLimits(20, 3, 9, 100)
+    assert RunLimits.of_snapshot({"limits": {"loop_max_rounds": 7}}).loop_max_rounds == 7
+
+
 def test_the_integration_api_has_them_too(migrated_settings: Settings) -> None:
     token = "limits-token-" + "x" * 24
     settings = migrated_settings.model_copy(update={"api_token": token, "secret_key": "k" * 40})
@@ -126,6 +143,7 @@ def test_an_execution_keeps_the_limits_it_started_with(client: TestClient) -> No
         "max_steps": 500,
         "time_limit_minutes": 0,
         "list_max_items": 200,  # card #237: frozen with the others
+        "loop_max_rounds": 100,  # card #239
     }
     client.post(f"/api/tasks/{task['id']}/run/stop")
 

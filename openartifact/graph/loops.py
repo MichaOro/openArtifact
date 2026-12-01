@@ -17,17 +17,18 @@ from openartifact.models import NodeKind
 
 Edge = Mapping[str, Any]
 
-#: The loop kinds, the output each leaves its branch by, and the names of ``${loop.NAME}`` the branch may read (card #238, #239).
+#: The loop kinds, the output each leaves its branch by, and the names of ``${loop.NAME}`` the branch may read (cards #238 and #239).
 LOOP_KINDS: Final[dict[str, tuple[str, tuple[str, ...]]]] = {
     NodeKind.FOR_EACH.value: (Ports.EACH, ("item", "index", "count")),
+    NodeKind.REPEAT.value: (Ports.ROUND, ("round", "max_rounds")),
 }
-#: The loop kind that makes each name of ``${loop.NAME}``: ``round`` and ``max_rounds`` belong to a Repeat, which is not built yet.
+#: The loop kind that makes each name of ``${loop.NAME}``: ``round`` and ``max_rounds`` belong to a Repeat.
 NAME_OF_KIND: Final[dict[str, str]] = {
     "item": NodeKind.FOR_EACH.value,
     "index": NodeKind.FOR_EACH.value,
     "count": NodeKind.FOR_EACH.value,
-    "round": "repeat",
-    "max_rounds": "repeat",
+    "round": NodeKind.REPEAT.value,
+    "max_rounds": NodeKind.REPEAT.value,
 }
 
 

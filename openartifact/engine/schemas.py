@@ -60,6 +60,8 @@ class NodeResultRead(BaseModel):
     error_kind: str = ""
     #: The item of a For Each the step ran for, counted from 1 (card #238); ``None`` for a step outside a For Each.
     item_index: int | None = None
+    #: The round of a Repeat the step ran in, counted from 1 (card #239); ``None`` for a step outside a Repeat.
+    round: int | None = None
     started_at: UtcDateTime
     finished_at: UtcDateTime
 
@@ -97,6 +99,7 @@ class NodeResultRead(BaseModel):
             attempts=row.attempts,
             error_kind=row.error_kind,
             item_index=row.item_index,
+            round=row.round,
             started_at=row.started_at,
             finished_at=row.finished_at,
         )

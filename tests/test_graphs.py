@@ -522,6 +522,7 @@ def test_node_types_are_served_under_their_own_path(client: TestClient) -> None:
         "split_list",
         "join_list",
         "for_each",
+        "repeat",
     }
     timer = by_kind["timer"]
     assert (timer["scopes"], timer["addable"], timer["fixed"]) == (["action"], True, False)

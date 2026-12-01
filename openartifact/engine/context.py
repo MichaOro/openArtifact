@@ -10,8 +10,9 @@ read both through references in their settings::
     ${node.NAME.data.list.0}  (an item of a list, counted from 0)    ${node.NAME.data.list.length}  (its number of items)
 
 Inside the branch of a For Each (card #238, ADR-121) ``${loop.item}`` (``${loop.item.path}`` for an object), ``${loop.index}`` (counted from 1) and
-``${loop.count}`` are the item the branch runs for, its number and the number of items; ``${loop.round}`` and ``${loop.max_rounds}`` are the
-names a Repeat will use. They are read from the **frames** of ``RunContext.loop``; outside a loop they fail with a message that says so.
+``${loop.count}`` are the item the branch runs for, its number and the number of items. Inside the branch of a Repeat (card #239, ADR-122)
+``${loop.round}`` (counted from 1) and ``${loop.max_rounds}`` are the round it runs now and the most rounds it may run. They are read from the
+**frames** of ``RunContext.loop``; outside a loop they fail with a message that says so.
 
 ``success``, ``attempts`` and ``duration_ms`` are part of the result contract every node keeps (ADR-072, ``engine/results.py``): ``success`` is
 ``true`` or ``false`` (it reads as that text in a condition: ``is true``), ``attempts`` a whole number, ``duration_ms`` milliseconds.
@@ -69,7 +70,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from openartifact.credentials.refs import in_scheme_or_host
-from openartifact.engine.limits import LIST_MAX_ITEMS_DEFAULT
+from openartifact.engine.limits import LIST_MAX_ITEMS_DEFAULT, LOOP_MAX_ROUNDS_DEFAULT
 from openartifact.graph import field_schema
 from openartifact.runtime import file_paths
 
@@ -745,6 +746,8 @@ class RunView:
     mark_files: bool = False
     #: The most items of a list a list node takes in (``RunLimits.list_max_items``, frozen with the execution); the runner sets it.
     list_max_items: int = LIST_MAX_ITEMS_DEFAULT
+    #: The most rounds a Repeat runs (``RunLimits.loop_max_rounds``, frozen with the execution; card #239); the runner sets it.
+    loop_max_rounds: int = LOOP_MAX_ROUNDS_DEFAULT
     #: Where the node came in from, for the nodes of a loop (card #238): ``engine/loops.py`` ``Arrival``; the runner sets it for the node that runs now.
     arrival: Arrival | None = None
 

@@ -452,8 +452,9 @@ def test_the_frame_is_stored_with_the_context_only_inside_a_loop() -> None:
     assert context.loop == [] and context.loop_state == {} and "loop" not in context.to_data()
 
 
-def test_a_for_each_is_the_only_loop_kind_of_this_stage() -> None:
-    assert frozenset({NodeKind.FOR_EACH}) == LOOP_KINDS
+def test_the_loop_kinds_are_for_each_and_since_card_239_repeat() -> None:
+    """The test named For Each as the only loop kind of its stage (card #238); Repeat (card #239, tests/test_repeat.py) is the second."""
+    assert frozenset({NodeKind.FOR_EACH, NodeKind.REPEAT}) == LOOP_KINDS
 
 
 # ── the item in a URL path ───────────────────────────────────────────

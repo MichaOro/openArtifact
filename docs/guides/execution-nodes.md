@@ -1,4 +1,4 @@
-# Execution nodes: Execute Command, Code, HTTP, GitHub, Postgres, Artifact, If, Switch, Edit Fields, the list nodes and For Each
+# Execution nodes: Execute Command, Code, HTTP, GitHub, Postgres, Artifact, If, Switch, Edit Fields, the list nodes, For Each and Repeat
 
 The nodes that do work inside an action definition (see [Concepts](concepts.md)). You add them in the
 action editor with the "+" menu and set them in the node's settings (a double click on the node opens them in an overlay); every setting is saved as you type or leave
@@ -31,7 +31,7 @@ When a run reaches an action that is linked to a definition, the engine walks th
 4. If a leaving port has no connection (a dead end), the action fails.
 5. Actions and the nodes of their definitions count against one limit of 1000 steps per run; a run that
    exceeds it (a loop through On Error that never ends) fails with "The pipeline does not come to an end".
-   A loop of the definition (a [For Each](#for-each)) is walked the same way: its branch is visited once for every item, so a
+   A loop of the definition (a [For Each](#for-each) or a [Repeat](#repeat)) is walked the same way: its branch is visited once for every item or round, so a
    loop of 100 items with 5 nodes in the branch takes about 600 steps.
 
 Back in the pipeline, a **passed** action leaves by its **On Pass** connection and a **failed** one by its
@@ -87,7 +87,7 @@ condition compares as text (ADR-112). There is no extra output for it: the node 
 | `unavailable` | the service could not be reached or failed on its side: no connection, HTTP 5xx, 408 or 429 |
 | `timeout` | a time limit of the node or of its request was reached |
 | `budget_tokens`, `budget_time`, `iterations_limit`, `stalled` | an agent reached its token budget, the time of its node, its limit of rounds, or made no progress (with *On limit: Fail*) |
-| `limit_reached` | a limit of a list or a loop was reached: more items than `list_max_items`, a list, a joined text or a collected text that is too long ([Lists](#lists), [For Each](#for-each)) |
+| `limit_reached` | a limit of a list or a loop was reached: more items than `list_max_items`, a list, a joined text or a collected text that is too long, a [Repeat](#repeat) that reached its limit of rounds, or its progress rule, with nothing connected to *Limit reached* ([Lists](#lists), [For Each](#for-each)) |
 | `unknown` | a failure that fits no other word |
 
 The word of a failed step is shown beside its name in the History and the flow, and a mock may name the word of the failure it simulates, so a dry run reads the same.
@@ -1097,7 +1097,7 @@ Agent *Pick files* (answer format: `paths`, a list) -> Join List (*List* `${node
 ### Before publishing, and what is not built
 
 The check before publishing ([ADR-082](../architecture/adr/082-references-by-id-and-the-publish-check.md)) reports as errors a Split List without text and a Join List without a list, and a reference read as a list (`.length`, or the list of a Join List) that names a field the node does not leave as a list
-(for an agent with an answer format, and for kinds that declare their lists). Not built yet: Repeat (card #239), the suggestions in the editor, the display of a list in the step detail, the field for `list_max_items` on the settings page, files (card #236).
+(for an agent with an answer format, and for kinds that declare their lists). Not built yet: the suggestions in the editor, the display of a list in the step detail, the field for `list_max_items` on the settings page, files (card #236).
 
 ## For Each
 
@@ -1142,10 +1142,60 @@ step, `NodeResultRead`), and the replay counts how often an edge was gone along 
 - Where a **guard** is attached to a node of the branch, its `runs` counter counts every visit ([Guards](guards.md)).
 - A branch that is left by another path than *Next item* ("break") leaves `${loop.*}` readable until the definition ends.
 
-**Check before publishing.** Errors: nothing connected to *Each item*; `${loop.item}`, `${loop.index}` or `${loop.count}` outside a branch of a For Each (and `${loop.round}`, which is for the Repeat of card #239, anywhere); a For Each in the branch of another; an Artifact node with *Ask yes or no* in the branch; an empty *List*. Warnings: nothing leads back to *Next item* (the branch runs for the first item only); a node of the branch that reads a node that comes later in the branch (it has no result in the first round).
+**Check before publishing.** Errors: nothing connected to *Each item*; `${loop.item}`, `${loop.index}` or `${loop.count}` outside a branch of a For Each (and `${loop.round}` or `${loop.max_rounds}`, which are for a [Repeat](#repeat), outside a Repeat); a For Each in the branch of another; an Artifact node with *Ask yes or no* in the branch; an empty *List*. Warnings: nothing leads back to *Next item* (the branch runs for the first item only); a node of the branch that reads a node that comes later in the branch (it has no result in the first round).
 
 **Example (scenario B of the card).** *Pick files* (an agent, answer format `paths`: a list of 8) -> *For Each* (List `${node:PICK.data.paths}`, Collect `### ${loop.item}` and, below it, `${node:GET.output}`) -> *Get* (HTTP, `http://host/repo/${loop.item}`, *If the node fails: Error output*, On Pass and On Fail both to *Next item*) ; *Done* -> *Summarise* (an agent, input `bundle = ${node:EACH.output}`). The agent reads eight sections, each marked as data. Not built yet: the editor draws the connection like any other (stage 238-B), the history groups the rounds only by the number in the step,
 and the content of a file as the item and the result as a file wait for card #236.
+
+## Repeat
+
+**Repeat** (cluster *Flow*, [ADR-122](../architecture/adr/122-repeat-rounds-the-progress-rule-and-the-limit.md)) runs a **branch** of the action definition round after round until the branch leaves it or a limit is reached. It is the same mechanism as [For Each](#for-each) (one node, one connection that leads back, no container) with another rule: it counts rounds, limits them and measures progress. **It does not judge the result: an ordinary
+If (or Switch) in the branch does, where you place it.**
+
+```
+Trigger -> Repeat --(Run round)--> Gap Analyzer (Agent) -> If "no gaps" --(yes)--> Output (On Pass)
+              ^   |                                           \--(no)--> Gap Resolver (Agent) --+
+              |   +--(Limit reached)--> Output (On Fail)                                         |
+              +------------------------ Next round (the input at the bottom) ------------------+
+```
+
+- **Start** (`in`) starts the loop and **Run round** leaves for the branch (round 1). The **end of the branch is connected to the input *Next round*** (`next`, drawn at the bottom). **Limit reached** (`limit`) is the way out when a limit ends the loop. *On Fail* exists with *If the node fails: Error output*; there is no On Pass.
+- The condition that ends the loop is the If in the branch (`${node:ANALYZER.data.gap_count}` *equals* `0`); put it **before** the node that does the work, so a round that found nothing to do ends the loop at once. Its *yes* leads to whatever follows (Output On Pass here); the walk simply goes on from there.
+- In the branch **`${loop.round}`** is the round, **from 1**, and **`${loop.max_rounds}`** the most rounds (the limit that counts). Outside the branch they fail ("there is no Repeat here ..."). A step of the node has `data.round`, and `${node:ID.data.metrics}` is the list of measures.
+
+| Setting | Meaning | Default |
+|---|---|---|
+| Most rounds | the most rounds that run, 1 to 100; the operator's `loop_max_rounds` ([configuration](configuration.md#run-limits)) counts when it is lower | 5 |
+| Progress measure | a reference that gives **a number**, read at the end of every round (`${node:ANALYZER.data.gap_count}`); empty: no progress rule, only the limits count; no secrets | empty |
+| Better is | *Lower* or *Higher*: the direction of progress | Lower |
+| Least gain | how much better than the round before a round must be to count as progress (0 or more; decimals are exact) | 1 |
+| Patience | how many rounds **in a row** without that gain end the loop, 1 to 10 | 2 |
+| Longest time | minutes for the whole loop, 1 to 1440, checked between two rounds | 60 |
+
+**The marginal gain (progress rule).** At the end of every round the measure is read and kept (`data.metrics`). The measure **after round 1 is only the baseline**. From round 2 on a round **without gain** (the measure got better by less than *Least gain*, stayed or got worse) raises `data.stalled` by one, a round with a gain sets it to 0.
+When `stalled` reaches *Patience* the node leaves by **Limit reached** with `data.stop_reason` `no_progress`. With the defaults (patience 2) the loop that finds the same 2 gaps again and again ends after round 3: round 1 baseline, rounds 2 and 3 without gain. A measure that is not a plain number (`3`, `-1.5`, `2e3`) fails the node with `invalid_input` and says what it got.
+
+**The limits, in this order at the end of a round:** the progress rule (`stop_reason: no_progress`), *Most rounds* (`max_rounds`), *Longest time* (`time`); else the next round starts. A Repeat **always has a limit of rounds** (there is no "unlimited"), and the operator can lower it for all Repeats with `loop_max_rounds` (*Settings > Personal > Execution*, API
+`PUT /api/settings/run-limits`). The step limit and the time limit of the run apply on top.
+
+**Leaving by Limit reached.** With a connection it is a normal exit (a pass through the port `limit`): lead it to Output *On Pass* to accept what was reached, to *On Fail* to fail, or to an If on `${node:REPEAT.data.stop_reason}`. **Without a connection the node fails** with the error kind `limit_reached` and says why: "Repeat 'Refine' stopped after 5 rounds without leaving through its condition (stop reason: max_rounds): ... Connect its output 'Limit reached' to go on from here".
+A loop that never reaches its condition therefore ends at the limit with a clear message, never in a silent dead end. The check before publishing warns when nothing is connected there.
+
+**What is passed from round to round.** What the context holds: the latest result of every node (a node of round 2 sees the Analyzer of round 2) and the variables. Earlier rounds are in the history, not in a reference; to keep results of earlier rounds collect them with *Edit Fields* into a variable. Every step of the branch carries its **round** (`round` in the step, `NodeResultRead`; null outside a Repeat) and the replay counts how often the edge back was gone along.
+
+**Errors, guards, nesting.**
+
+- A node of the branch that fails **ends the action**, as anywhere. To go on, set its *If the node fails* to *Error output* and connect **On Fail to *Next round***: the round is over like any other and the measure is read (a measure read from a node that failed is what the context holds, or the failure of the reference).
+- A **guard** on the Repeat node counts every entry in `runs` (one for the start, one for every finished round), so it can step in after n rounds ([Guards](guards.md)); the judgement of an agent ("is another round worth it?") is what a guard with *Run an action* is for, there is no agent in the node. Retry of a node in the branch is per visit; a new try is not a new round.
+- A **For Each in a Repeat** and a **Repeat in a For Each** are allowed (each reads its own names); a Repeat in a Repeat is an error when publishing.
+- A **question cannot be asked in the branch**, as in a For Each. A restart or a stop ends the run in the middle of a loop; there is no way to go on from there. Where the branch is left by another path than *Next round* ("break"), `${loop.round}` stays readable until the definition ends.
+- A Repeat works **inside one action definition**. A connection that leads back between the **actions of a stage** (a loop through On Error) stays as it was and has no round counter.
+
+**Check before publishing.** Errors: nothing connected to *Run round*; `${loop.round}` or `${loop.max_rounds}` outside the branch of a Repeat; a Repeat in the branch of another one (or two loops that have each other in their branch); an Artifact node with *Ask yes or no* in the branch. Warnings: nothing leads back to *Next round* (one round only); nothing at *Limit reached* (the node fails there); a node that reads a node later in the branch.
+
+**Example (scenario C of the card).** *Refine epic*: Trigger -> *Refine* (Repeat: *Most rounds* 5, *Progress measure* `${node:ANALYZER.data.gap_count}`, *Better is* Lower, *Least gain* 1, *Patience* 2) -> *Gap Analyzer* (an agent, answer format `gap_count` and `gaps`) -> *No gaps* (If `${node:ANALYZER.data.gap_count}` equals `0`: *yes* to Output On Pass; *no* to) *Gap Resolver*
+(an agent, input `gaps = ${node:ANALYZER.data.gaps}`, may use `${loop.round}`) -> back to *Next round*; *Limit reached* to Output On Fail. With 3, 1, 0 gaps the action ends after round 3 through On Pass, with always 2 gaps after round 3 through On Fail (`no_progress`), and never later than round 5. Not built yet: the editor draws the connection like any other
+(stage 239-B), the history groups the rounds only by the number in the step, and the field for `loop_max_rounds` on the settings page waits for 239-B (the API has it).
 
 ## Retry on fail
 
