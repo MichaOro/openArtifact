@@ -142,6 +142,9 @@ async def test_a_job_creates_attaches_starts_sends_waits_and_removes_in_that_ord
         "code": "echo hi",
         "context_json": '{"a": 1}',
         "env": {"API_KEY": "secret-value"},
+        # the kind (ADR-116, ADR-118) and the input files (ADR-119) are part of the documented job: the entry reads both
+        "kind": "code",
+        "input_files": [],
     }
     assert "secret-value" not in json.dumps(docker.definitions[0])  # the value went to stdin only
 
