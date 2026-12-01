@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -27,7 +28,8 @@ from tests.helpers import post
 
 ASSISTANT = Author("assistant", "assistant")
 YOU = Author("user", "user")
-START = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+#: After today, so that the entries seeded here are newer than the `created` entry that creating an object writes by itself (card #254).
+START = datetime(2027, 1, 1, 8, 0, tzinfo=UTC)
 
 #: Keeps every EventSource of the page, so that a test can hand it a frame as the server sends it.
 SPY = """
@@ -39,6 +41,12 @@ SPY = """
   };
 })();
 """
+
+
+def _forget(database: Path, object_id: str) -> None:
+    """Remove the entries of one object: an object made before the log existed has none (creating one now writes its own `created`)."""
+    with sqlite3.connect(database) as connection:
+        connection.execute("DELETE FROM definition_changes WHERE object_id = ?", (object_id,))
 
 
 def _record(
@@ -106,10 +114,11 @@ def test_the_tab_lists_entries_loads_older_ones_and_refreshes_on_the_event(
     page.add_init_script(SPY)
     pipeline = post(api, "/api/pipelines", name="Flow")
     other = post(api, "/api/pipelines", name="Other")
-    first: list[tuple[str, Author, dict[str, Any], int]] = [("created", YOU, {}, 0)] + [
+    first: list[tuple[str, Author, dict[str, Any], int]] = [
         ("node_added", ASSISTANT, {"nodes": [f"Step {i}"]}, i) for i in range(1, 55)
     ]
-    _record(database, "pipeline", pipeline["id"], first)  # 55 entries: a page of 50 and one of 5
+    # 54 seeded entries and the `created` entry the creation wrote itself: a page of 50 and one of 5
+    _record(database, "pipeline", pipeline["id"], first)
     panel = _changes(page, base_url, "pipelines", "Flow")
     rows = panel.locator("[data-changes] > li")
     # the newest 50 first, with who and what; the assistant is marked
@@ -118,12 +127,12 @@ def test_the_tab_lists_entries_loads_older_ones_and_refreshes_on_the_event(
     expect(newest).to_contain_text("Assistant added Step 54")
     expect(newest).to_have_attribute("data-actor", "assistant")
     expect(newest.locator(".history-marker")).to_have_attribute("data-tone", "accent")
-    expect(newest.locator("time")).to_have_attribute("datetime", "2026-12-01T08:54:00Z")
+    expect(newest.locator("time")).to_have_attribute("datetime", "2027-01-01T08:54:00Z")
     expect(panel.locator("[data-changes-older]")).to_be_visible()
     # older ones are asked for by the cursor, the button goes with the last page
     panel.locator("[data-changes-older]").click()
     expect(rows).to_have_count(55)
-    expect(rows.last).to_contain_text("User created it")
+    expect(rows.last).to_contain_text("You created it")
     expect(rows.last).to_have_attribute("data-actor", "user")
     expect(panel.locator("[data-changes-older]")).to_be_hidden()
     # a new entry shows up with the event of this object, not with one of another object
@@ -136,13 +145,14 @@ def test_the_tab_lists_entries_loads_older_ones_and_refreshes_on_the_event(
     _frame(page, "pipeline", pipeline["id"])
     expect(rows).to_have_count(56)
     expect(rows.first).to_contain_text("Assistant connected A to B")
-    expect(rows.last).to_contain_text("User created it")  # the older page stayed
+    expect(rows.last).to_contain_text("You created it")  # the older page stayed
 
 
 def test_an_object_without_entries_says_so_and_a_kind_nobody_knows_is_readable(
     page: Page, base_url: str, api: httpx.Client, database: Path
 ) -> None:
     action = post(api, "/api/actions", name="Gap")
+    _forget(database, action["id"])  # as an action made before the log: creating it wrote a `created` entry
     panel = _changes(page, base_url, "actions", "Gap")
     expect(panel).to_contain_text("No changes recorded yet.")
     expect(panel.locator("[data-changes-older]")).to_be_hidden()
@@ -150,7 +160,7 @@ def test_an_object_without_entries_says_so_and_a_kind_nobody_knows_is_readable(
     page.reload()
     page.locator(".mg-card", has_text="Gap").click()
     page.locator(".mg__panel").get_by_role("tab", name="Changes").click()
-    expect(page.locator(".mg__panel [data-changes] > li")).to_have_text(
+    expect(page.locator(".mg__panel [data-changes] > li").first).to_have_text(
         re.compile(r"User tags set: a, b")
     )
 
@@ -163,10 +173,10 @@ def test_a_guard_and_an_agent_have_the_tab_too(
     _record(database, "guard", guard["id"], [("draft", ASSISTANT, {"fields": ["when"]}, 1)])
     _record(database, "agent", agent["id"], [("draft", YOU, {"fields": ["user_prompt"]}, 1)])
     panel = _changes(page, base_url, "guards", "Gate")
-    expect(panel.locator("[data-changes] > li")).to_have_text(
+    expect(panel.locator("[data-changes] > li").first).to_have_text(
         re.compile(r"Assistant changed the draft: when")
     )
     panel = _changes(page, base_url, "agents", "Triage")
-    expect(panel.locator("[data-changes] > li")).to_have_text(
+    expect(panel.locator("[data-changes] > li").first).to_have_text(
         re.compile(r"User changed the draft: user_prompt")
     )
