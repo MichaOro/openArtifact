@@ -97,7 +97,10 @@ def test_a_child_is_a_row_under_its_parent_while_the_view_is_grouped_and_a_card_
     tree.page.keyboard.press("Escape")
 
     stored = tree.stored()["Task"]  # presentation only: the card is as it was
-    assert (stored["status"], stored["parent_id"]) == ("done", tree.stored()["Package"]["id"])
+    assert (stored["status"], stored["parent_id"]) == (
+        tree.lane_id("done"),
+        tree.stored()["Package"]["id"],
+    )
 
     tree.api.put(URL, json={"board_view": "classic"}).raise_for_status()
     expect(tree.card("Task")).to_be_visible()  # back in its lane, at once
