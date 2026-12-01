@@ -903,8 +903,9 @@ class Progress:
 
 async def progress(session: AsyncSession, parent_ids: Sequence[str]) -> dict[str, Progress]:
     """Per parent that has children: its :class:`Progress` over its direct children (ADR-109). A child is done while its own marks say its phase is
-    ``done`` (it stands in a lane that means done); an archived child is never done (archiving says "not worked on any more", not "finished"), but
-    it counts in the total, so a parent with an archived child is never complete. The count per lane comes from the same pass. Two queries per
+    ``done`` (it stands in a lane that means done); an archived child counts as it did when it was archived (owner's rule of 2026-12-01, supersedes
+    card #185): done when the lane it was archived from (``archived_from_status``) means done, else not done; it counts in the total either way.
+    The count per lane comes from the same pass. Two queries per
     chunk and one grouped pass over the children."""
     found: dict[str, Progress] = {}
     for chunk in _chunks(list(parent_ids)):
@@ -916,11 +917,16 @@ async def progress(session: AsyncSession, parent_ids: Sequence[str]) -> dict[str
         if not children:
             continue
         marks = await marks_for(session, [c for c in children if c.archived_at is None])
+        meanings = (
+            await lane_meanings(session) if any(c.archived_at is not None for c in children) else {}
+        )
         for child in children:
             known = found.setdefault(child.parent_id or "", Progress())
             known.total += 1
             if child.archived_at is not None:
                 known.archived += 1
+                if meanings.get(child.archived_from_status or "") == "done":
+                    known.done += 1
                 continue
             known.lanes[child.status] = known.lanes.get(child.status, 0) + 1
             if (mark := marks.get(child.id)) is not None and mark.phase == "done":

@@ -1,7 +1,7 @@
 /* The progress of a parent card and the check mark that closes it (ADR-109), without the page, so it is tested alone.
  *
  * The server says how far a parent is: `children_total` (its direct children, an archived one included), `children_done` (the ones that stand in a lane
- * that means done; an archived child is never done) and `all_children_done`. The lanes say what they mean (`meaning`: "backlog", "in_progress" or
+ * that means done; an archived child counts as it did when it was archived: done when its lane meant done) and `all_children_done`. The lanes say what they mean (`meaning`: "backlog", "in_progress" or
  * "done"). Nothing here decides that a parent is done: the check mark only offers to move it into a done lane, and the user clicks it. */
 
 /** The progress to draw on a parent, or null for a card without children: `{done, total, ratio}`. */

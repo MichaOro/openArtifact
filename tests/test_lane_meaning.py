@@ -1,6 +1,6 @@
 """What a lane means and what it gives a card that comes in (ADR-109): the lane rules *Lane meaning*, *Set the state* and *Labels*, the
 card's ``phase`` derived from them, the stored change when a card enters the lane from every path (a move, the MCP tool, creation, the archive) and the
-progress of a parent (an archived child is never done; a child that leaves the done lane lowers the count)."""
+progress of a parent (an archived child counts as it did when archived; a child that leaves the done lane lowers the count)."""
 
 from __future__ import annotations
 
@@ -485,17 +485,47 @@ def test_a_parent_with_all_children_done_says_so_and_a_card_without_children_nev
     )
 
 
-def test_an_archived_child_is_never_done_so_the_parent_is_never_complete(
+def test_an_archived_child_from_a_done_lane_stays_done_so_seven_of_seven(
     client: TestClient,
 ) -> None:
-    """The owner's decision (card #185): archiving says "not worked on any more", not "finished"."""
+    """The owner's rule of 2026-12-01 (live card #232 read "4 of 7" with all seven done): an archived child counts as it did when archived."""
+    assert put_rules(client, "done", meaning("done")).status_code == 200
+    parent = card(client, "parent")
+    for n in range(4):
+        card(client, f"active {n}", "done", parent_id=parent["id"])
+    for n in range(3):
+        gone = card(client, f"archived {n}", "done", parent_id=parent["id"])
+        assert client.post(f"/api/tasks/{gone['id']}/archive").status_code == 200
+    now = read(client, parent)
+    assert (now["children_done"], now["children_total"], now["all_children_done"]) == (7, 7, True)
+    listed = next(t for t in client.get("/api/tasks").json() if t["id"] == parent["id"])
+    assert (listed["children_done"], listed["children_total"]) == (7, 7)
+
+
+def test_archived_children_from_a_lane_that_is_not_done_do_not_count(client: TestClient) -> None:
     assert put_rules(client, "done", meaning("done")).status_code == 200
     parent = card(client, "parent")
     card(client, "a", "done", parent_id=parent["id"])
-    archived = card(client, "b", "done", parent_id=parent["id"])
-    assert client.post(f"/api/tasks/{archived['id']}/archive").status_code == 200
+    card(client, "b", "done", parent_id=parent["id"])
+    for lane in ("backlog", "In Progress"):
+        gone = card(client, f"gone {lane}", lane, parent_id=parent["id"])
+        assert client.post(f"/api/tasks/{gone['id']}/archive").status_code == 200
     now = read(client, parent)
-    assert (now["children_done"], now["children_total"], now["all_children_done"]) == (1, 2, False)
+    assert (now["children_done"], now["children_total"], now["all_children_done"]) == (2, 4, False)
+
+
+def test_a_child_archived_from_done_and_restored_elsewhere_counts_by_its_current_lane(
+    client: TestClient,
+) -> None:
+    assert put_rules(client, "done", meaning("done")).status_code == 200
+    parent = card(client, "parent")
+    mine = card(client, "mine", "done", parent_id=parent["id"])
+    assert client.post(f"/api/tasks/{mine['id']}/archive").status_code == 200
+    assert read(client, parent)["children_done"] == 1
+    assert client.post(f"/api/tasks/{mine['id']}/unarchive").status_code == 200
+    assert client.patch(f"/api/tasks/{mine['id']}", json={"status": "backlog"}).status_code == 200
+    now = read(client, parent)
+    assert (now["children_done"], now["children_total"], now["all_children_done"]) == (0, 1, False)
 
 
 def test_a_parent_says_where_its_children_stand_in_the_order_of_the_lanes_with_the_archived_last(
