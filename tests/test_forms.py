@@ -67,7 +67,11 @@ def test_the_shipped_forms_are_valid_and_the_guard_form_has_its_sections() -> No
 
 def test_every_widget_a_shipped_form_names_is_one_the_browser_registers() -> None:
     registered: set[str] = set()
-    for path in (JS / "components" / "form-widgets.js", JS / "guards" / "widgets.js"):
+    for path in (
+        JS / "components" / "form-widgets.js",
+        JS / "components" / "tool-picker.js",
+        JS / "guards" / "widgets.js",
+    ):
         registered |= set(
             re.findall(r'registerWidget\("([a-z-]+)"', path.read_text(encoding="utf-8"))
         )

@@ -18,8 +18,8 @@ export function groupState(tools, chosen, kind) {
 /** The list after a click on a group switch: all of the group on when it was not on, else all of it off; the other group is kept. */
 export function toggleGroup(tools, chosen, kind) {
   const names = groupNames(tools, kind);
-  const rest = chosen.filter((name) => !names.includes(name));
-  return tools.map((tool) => tool.name).filter((name) => (groupState(tools, chosen, kind).on ? false : names.includes(name)) || rest.includes(name));
+  const on = groupState(tools, chosen, kind).on;
+  return tools.map((tool) => tool.name).filter((name) => (names.includes(name) ? !on : chosen.includes(name)));
 }
 
 /** The list after a click on one tool, in the server's order. */

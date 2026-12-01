@@ -4,6 +4,7 @@
  * from GET /api/settings/assistant/options, the model list follows the provider (settings/assistant-model.js). The system prompt is
  * not here: it is fixed in the code. The server checks everything and has the last word: its refusal is shown at the field. */
 import { FormView } from "../components/form-view.js";
+import "../components/tool-picker.js"; // registers the widget `tool-picker`
 import { request } from "../http.js";
 import { t } from "../i18n.js";
 import { formValues, isDirty, modelAfterProvider, modelChoices, payloadOf, problemLines, providerChoices, refusalFields, toolChoices, withLimits } from "./assistant-model.js";

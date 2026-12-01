@@ -25,7 +25,7 @@ sections:
     column: 2
     fields:
       - key: enabled_tools
-        widget: chips
+        widget: tool-picker
         label: Enabled tools
         help: The tools the assistant may use. A tool that is off does not exist for it.
         default: []
