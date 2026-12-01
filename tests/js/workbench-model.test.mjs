@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { downloadUrl, findFile, rowsOf, sizeText, treeOf } from "../../openartifact/static/js/tasks/workbench-model.js";
+import { downloadUrl, findFile, isExpanded, rowsOf, sizeText, summaryOf, totalsOf, treeOf } from "../../openartifact/static/js/tasks/workbench-model.js";
 
 const file = (path, id = path) => ({ id, path, size: 1 });
 
@@ -53,4 +53,25 @@ test("the rows of a table follow the tree: a folder row, then its entries one le
 
 test("the download address names the card and the file, escaped", () => {
   assert.equal(downloadUrl("t 1", "f/2"), "/api/tasks/t%201/workbench/f%2F2/download");
+});
+
+test("a group row says how many files an execution wrote and their bytes together", () => {
+  assert.deepEqual(summaryOf({ files: [{ size: 39 }, { size: 78 }] }), { files: 2, bytes: 117 });
+  assert.deepEqual(summaryOf({ files: [] }), { files: 0, bytes: 0 });
+});
+
+test("the footer counts the executions, and takes the files and bytes the API summed", () => {
+  assert.deepEqual(totalsOf({ executions: [{}, {}, {}], files: 5, bytes: 195 }), { executions: 3, files: 5, bytes: 195 });
+  assert.deepEqual(totalsOf(null), { executions: 0, files: 0, bytes: 0 });
+});
+
+test("only the newest execution is open until the user chooses, and a choice wins either way", () => {
+  const choices = new Map();
+  const [a, b] = [{ execution_id: "a" }, { execution_id: "b" }];
+  assert.equal(isExpanded(choices, a, 0), true);
+  assert.equal(isExpanded(choices, b, 1), false);
+  choices.set("a", false);
+  choices.set("b", true);
+  assert.equal(isExpanded(choices, a, 0), false);
+  assert.equal(isExpanded(choices, b, 1), true);
 });

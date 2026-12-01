@@ -1412,10 +1412,19 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .workbench { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-height: 12rem; }
 .workbench__side { min-width: 0; max-height: min(22rem, 40vh); overflow-y: auto; }
 .workbench__main { min-width: 0; }
-.workbench__summary, .workbench__meta, .workbench__empty, .workbench__pick { margin: 0 0 var(--space-2); font-size: 0.8125rem; color: var(--color-text-muted); }
+.workbench__summary { margin: 0 auto 0 0; align-self: center; font-size: 0.8125rem; color: var(--color-text-muted); } /* the counts, at the left of the footer */
+.workbench__meta, .workbench__empty, .workbench__pick { margin: 0 0 var(--space-2); font-size: 0.8125rem; color: var(--color-text-muted); }
 .workbench__summary[hidden], .workbench__empty[hidden], .workbench__pick[hidden], .workbench__viewer[hidden] { display: none; }
-.workbench__group { margin-bottom: var(--space-3); }
-.workbench__group-head { margin: 0 0 var(--space-1); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; color: var(--color-text-muted); }
+.workbench__group-row td { padding: 0; background: color-mix(in srgb, var(--color-text-primary) 5%, transparent); }
+.workbench__toggle { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: var(--space-2); border: 0; background: none; color: var(--color-text-primary); font: inherit; text-align: left; cursor: pointer; }
+.workbench__toggle:hover { background: var(--nav-hover-bg); }
+.workbench__toggle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.workbench__chevron { display: inline-flex; color: var(--color-text-muted); transition: transform var(--transition-fast); }
+.workbench__toggle[aria-expanded="true"] .workbench__chevron { transform: rotate(90deg); }
+.workbench__group-title { font-weight: 600; white-space: nowrap; }
+.workbench__group-when, .workbench__group-count { white-space: nowrap; color: var(--color-text-secondary); }
+.workbench__group-count { margin-left: auto; }
+.workbench__table tr[hidden] { display: none; }
 .workbench__table { table-layout: auto; }
 .workbench__table th { position: sticky; top: 0; background: var(--color-surface, transparent); }
 .workbench__table td { vertical-align: middle; }

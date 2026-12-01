@@ -66,5 +66,22 @@ export function findFile(workbench, id) {
   return null;
 }
 
+/** What a group row says of one execution: how many files it wrote and their bytes together. */
+export function summaryOf(execution) {
+  return { files: execution.files.length, bytes: execution.files.reduce((sum, file) => sum + file.size, 0) };
+}
+
+/** The counts of the footer: executions, files and bytes over everything the window lists. */
+export function totalsOf(workbench) {
+  return { executions: workbench?.executions?.length ?? 0, files: workbench?.files ?? 0, bytes: workbench?.bytes ?? 0 };
+}
+
+/**
+ * Whether the group of an execution is open: what the user chose (`choices`, execution id to true or false) wins; without a choice only the newest
+ * execution (index 0, the API sends the newest first) is open.
+ * @param {Map<string, boolean>} choices
+ */
+export const isExpanded = (choices, execution, index) => choices.get(execution.execution_id) ?? index === 0;
+
 /** The address of a download (the server sends it as an attachment of the type text/plain). */
 export const downloadUrl = (taskId, fileId) => `/api/tasks/${encodeURIComponent(taskId)}/workbench/${encodeURIComponent(fileId)}/download`;
