@@ -99,6 +99,33 @@
                 <span class="st-status" aria-live="polite" data-assistant-status></span>
                 <button type="button" class="button button--primary" data-assistant-save disabled>{{ t('common.save') }}</button>
             </div>
+            <section class="st-handbook" aria-labelledby="st-handbook-title" data-handbook-panel>
+                <h3 class="st-heading" id="st-handbook-title">{{ t('settings.handbook.title') }}</h3>
+                <p class="st-intro">{{ t('settings.handbook.intro') }}</p>
+                <dl class="st-facts" data-handbook-facts></dl>
+                <p class="st-fact" role="status" hidden data-handbook-result></p>
+                <div class="st-buttons">
+                    <button type="button" class="button button--primary" data-handbook-update>{{ t('settings.handbook.update') }}</button>
+                    <span class="st-status" aria-live="polite" data-handbook-status></span>
+                </div>
+                <div class="st-handbook__fields">
+                    <div class="field">
+                        <label class="field__label" for="hb-repository">{{ t('settings.handbook.repository') }}</label>
+                        <input class="field__control" id="hb-repository" type="text" maxlength="200" spellcheck="false" autocomplete="off" aria-describedby="hb-repository-help" data-handbook-repository>
+                        <p class="field__help" id="hb-repository-help">{{ t('settings.handbook.repository_help') }}</p>
+                    </div>
+                    <div class="field">
+                        <label class="field__label" for="hb-ref">{{ t('settings.handbook.branch') }}</label>
+                        <input class="field__control" id="hb-ref" type="text" maxlength="100" spellcheck="false" autocomplete="off" aria-describedby="hb-ref-help" data-handbook-ref>
+                        <p class="field__help" id="hb-ref-help">{{ t('settings.handbook.branch_help') }}</p>
+                    </div>
+                </div>
+                <p class="form-error" role="alert" hidden data-handbook-error></p>
+                <div class="st-actions">
+                    <span class="st-status" aria-live="polite" data-handbook-saved></span>
+                    <button type="button" class="button button--primary" data-handbook-save disabled>{{ t('common.save') }}</button>
+                </div>
+            </section>
         </section>
         <p class="form-error" role="alert" hidden data-form-error></p>
         <div class="st-actions">

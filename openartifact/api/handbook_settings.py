@@ -141,9 +141,6 @@ def build_handbook_router(prefix: str, tags: Sequence[str]) -> APIRouter:
         try:
             repository, ref = await state.save_choice(session, payload.repository, payload.ref)
         except SettingsError as error:
-            await log.record(
-                "handbook.settings", "refused", payload.repository[:100], {"reason": str(error)}
-            )
             raise HTTPException(422, str(error)) from None
         await session.commit()
         await log.record("handbook.settings", "ok", repository, {"ref": ref})

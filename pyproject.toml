@@ -119,7 +119,10 @@ asyncio_mode = "auto"
 timeout = 120
 # Browser tests are slow and need a browser: run them explicitly with `pytest -m e2e`.
 addopts = "-m 'not e2e'"
-markers = ["e2e: browser tests against a running application (pytest -m e2e)"]
+markers = [
+  "e2e: browser tests against a running application (pytest -m e2e)",
+  "live: manual tests that reach a real service over the internet (opt in with the env var the test names)",
+]
 filterwarnings = [
     "error",
     "ignore::DeprecationWarning",

@@ -183,7 +183,7 @@ def test_the_choice_is_checked_saved_and_audited(browser: TestClient) -> None:
     assert browser.put(URL, json=extra).status_code == 422
     assert browser.get(URL).json()["repository"] == "someone/else"  # nothing refused changed it
     outcomes = [e["outcome"] for e in audit(browser, "handbook.settings")]
-    assert outcomes.count("ok") == 1 and outcomes.count("refused") == 4
+    assert outcomes.count("ok") == 1 and outcomes.count("failed") == 5  # the 422s
 
 
 def test_a_changed_branch_drops_the_etag_and_the_sync_is_audited(

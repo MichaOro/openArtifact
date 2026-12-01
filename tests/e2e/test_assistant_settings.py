@@ -71,7 +71,7 @@ def test_the_assistant_is_set_saved_refused_at_the_field_and_is_there_after_a_re
     expect(panel.locator("textarea")).to_have_count(0)
     expect(panel).not_to_contain_text(re.compile("system prompt|runtime", re.IGNORECASE))
     expect(_field(page, "max_parallel_sessions")).to_have_count(0)
-    expect(panel.get_by_role("button", name="Save")).to_be_disabled()
+    expect(panel.locator("[data-assistant-save]")).to_be_disabled()
 
     # the provider decides the models: the default provider has small and large, an empty choice is the provider's default
     model = _field(page, "model").locator("select")
@@ -95,7 +95,7 @@ def test_the_assistant_is_set_saved_refused_at_the_field_and_is_there_after_a_re
     # a number outside the bounds: the server's message stands at the field and nothing is stored
     iterations = _field(page, "max_iterations").locator("input")
     iterations.fill("9999")
-    panel.get_by_role("button", name="Save").click()
+    panel.locator("[data-assistant-save]").click()
     error = _field(page, "max_iterations").locator("[data-error-for]")
     expect(error).to_contain_text("Requests per session: use a number from 1 to 500")
     assert api.get(URL).json()["provider_id"] is None
@@ -103,7 +103,7 @@ def test_the_assistant_is_set_saved_refused_at_the_field_and_is_there_after_a_re
 
     iterations.fill("40")
     expect(error).to_be_hidden()
-    panel.get_by_role("button", name="Save").click()
+    panel.locator("[data-assistant-save]").click()
     expect(panel.locator("[data-assistant-status]")).to_contain_text("Saved")
     stored = api.get(URL).json()
     assert (stored["provider_id"], stored["model"], stored["max_iterations"]) == (
@@ -112,7 +112,7 @@ def test_the_assistant_is_set_saved_refused_at_the_field_and_is_there_after_a_re
         40,
     )
     assert stored["allow_writes"] is True and stored["enabled_tools"] == [read, write]
-    expect(panel.get_by_role("button", name="Save")).to_be_disabled()
+    expect(panel.locator("[data-assistant-save]")).to_be_disabled()
 
     # after a reload the stored values are there
     page.reload()
