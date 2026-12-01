@@ -8,7 +8,9 @@
 * **List** gives ``data.files``, a real list (For Each, Split and Join List and a Code node read it): per file its ``path``, ``size``, ``format``
   (the ending of the name), ``written`` and ``modified`` (UTC, ISO 8601). Never the content.
 * **Read** hands the file *File name* back as a file of the node's result (``${node:ID.file:PATH}``, the input files of a Code node), exactly the way
-  a Code node's files are, so the carrier of ADR-119 keeps it for the later nodes of the execution.
+  a Code node's files are, so the carrier of ADR-119 keeps it for the later nodes of the execution. With *Hand over as* (card #249) the file is
+  handed over **also** under that fixed name, whatever the file is called (``data.path`` stays the real name): a later node of a loop reads
+  ``${node:ID.file:NAME}`` without knowing the name the loop item has.
 
 The files are the card's and not the execution's: a second run finds what the first one kept. No secret is involved: a ``${secret:...}`` in a
 setting is refused when the node is saved, and what a reference renders is text of the run.
@@ -24,6 +26,7 @@ from typing import Any
 from openartifact.engine.context import ContextError, RunView
 from openartifact.engine.results import NodeResult, ResultFile, failed
 from openartifact.engine.workbench import Workbench, WorkbenchError
+from openartifact.runtime import file_paths
 
 ADD = "Add"
 REMOVE = "Remove"
@@ -68,7 +71,7 @@ async def run_workbench(
         if operation == REMOVE:
             path = await workbench.remove(view.task_id, name)
             return NodeResult("pass", output=f"Removed {path}", data={"path": path})
-        return await _read(name, view, workbench)
+        return await _read(name, str(config.get("hand_over_as") or "").strip(), view, workbench)
     except WorkbenchError as error:
         return _fail(error)
 
@@ -142,12 +145,31 @@ async def _list(view: RunView, workbench: Workbench) -> NodeResult:
     )
 
 
-async def _read(name: str, view: RunView, workbench: Workbench) -> NodeResult:
+def _alias(alias: str, path: str) -> str | None:
+    """The fixed name *Hand over as* gives a Read file (card #249), checked with the rules of every file name; ``None`` when there is none to add
+    (not set, or the file's own name). :class:`WorkbenchError` for a name that is not allowed or that only differs from the file's name in case."""
+    if not alias:
+        return None
+    if "${" in alias:
+        raise WorkbenchError(
+            "'Hand over as' is a fixed name: write it out, without a ${...} reference"
+        )
+    try:
+        file_paths.check_path(alias)
+        if alias != path:
+            file_paths.check_distinct([path, alias])
+    except file_paths.FilePathError as error:
+        raise WorkbenchError(f"'Hand over as': {error}") from None
+    return None if alias == path else alias
+
+
+async def _read(name: str, alias: str, view: RunView, workbench: Workbench) -> NodeResult:
     path, text = await workbench.read(view.task_id or "", name)
+    handed = _alias(alias, path)
     raw = text.encode("utf-8")
     result = NodeResult(
         "pass",
-        output=f"Read {path} ({len(raw)} bytes)",
+        output=f"Read {path} ({len(raw)} bytes)" + (f", handed over as {handed}" if handed else ""),
         data={
             "path": path,
             "size": len(raw),
@@ -155,4 +177,6 @@ async def _read(name: str, view: RunView, workbench: Workbench) -> NodeResult:
         },
     )
     result.files = [ResultFile(path, text)]
+    if handed:
+        result.files.append(ResultFile(handed, text))
     return result

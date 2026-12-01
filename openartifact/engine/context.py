@@ -537,6 +537,13 @@ def texts_of(value: Any) -> Iterator[str]:
             yield from texts_of(item)
 
 
+def _is_workbench_read(kind: str, entry: Mapping[str, Any]) -> bool:
+    """Whether a result is the one of a Workbench Read (card #249): its data has the file's ``path`` and the ``files`` of the one file it read
+    (an Add has no ``files``, a List has no ``path``)."""
+    data = entry.get("data")
+    return kind == "workbench" and isinstance(data, Mapping) and "path" in data and "files" in data
+
+
 def file_references(config: Any) -> set[tuple[str, str]]:
     """The files (``(node id, path)``) the references in a node's configuration name (ADR-119); the engine loads them before the node runs."""
     found: set[tuple[str, str]] = set()
@@ -821,9 +828,12 @@ class RunView:
             have = files.listing.get(ref.node_id, []) if files is not None else []
             if have:
                 shown = ", ".join(have[:10]) + (", ..." if len(have) > 10 else "")
-                raise ContextError(
+                message = (
                     f'node "{found.name}" returned no file "{ref.file}" (it returned: {shown})'
                 )
+                if len(have) == 1 and _is_workbench_read(found.kind, entry):
+                    message += ". Hand over under a fixed name with 'Hand over as' (Workbench Read)"
+                raise ContextError(message)
             raise ContextError(
                 f'node "{found.name}" returned no file "{ref.file}": it has none in this execution (a node returns files in '
                 'result["files"]; they last until the execution ends, which a question to a person also does)'

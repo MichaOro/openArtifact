@@ -62,6 +62,8 @@ def test_a_setting_without_a_help_document_is_described_as_before() -> None:
         for setting in kind.describe()["settings"]:
             if (kind.kind, setting["key"]) == ("script", "code"):
                 assert setting["help_doc"]["id"] == "script_code"
+            elif (kind.kind, setting["key"]) == ("workbench", "hand_over_as"):  # card #249
+                assert setting["help_doc"]["id"] == "workbench_read"
             else:
                 assert "help_doc" not in setting, (kind.kind, setting["key"])
     timeout = next(

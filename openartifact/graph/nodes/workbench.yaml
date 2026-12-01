@@ -14,6 +14,7 @@ result_data:
 result_lists:
 - files
 guardable: true
+produces_files: true
 scopes:
 - action
 addable: true
@@ -76,6 +77,21 @@ settings:
     values:
     - Add
     - Remove
+    - Read
+- key: hand_over_as
+  label: Hand over as
+  type: text
+  default: ''
+  max_length: 200
+  placeholder: current
+  help: 'Also hands the file over under this fixed name, so a later node reads ${node:ID.file:NAME} whatever the file is called. Empty: only under its own name.'
+  help_doc: workbench_read
+  stored_in: config
+  check: hand_over_name
+  level: optional
+  shown_when:
+    setting: operation
+    values:
     - Read
 - key: source
   label: Content

@@ -227,6 +227,25 @@ def _file_path(value: str) -> None:
         raise SettingError("A path must not contain '..'")
 
 
+def _hand_over_name(value: str) -> None:
+    """The fixed name a Workbench Read hands a file over under (card #249): a plain file path, written out in full (no reference), no secret."""
+    if "${secret" in value:
+        raise SettingError(
+            "${secret:NAME} cannot be used in this setting: a secret is not a value of the run"
+        )
+    name = value.strip()
+    if not name:
+        return
+    if "${" in name:
+        raise SettingError(
+            "The name is fixed: write it out (for example current), without a ${...} reference"
+        )
+    try:
+        file_paths.check_path(name)
+    except file_paths.FilePathError as error:
+        raise SettingError(f"The name is not allowed: {error}") from None
+
+
 def _sql_query(value: str) -> None:
     """The SQL is a fixed text: values come in as parameters, never as text of the statement."""
     if "${" in value:
@@ -285,6 +304,7 @@ VALIDATORS: dict[str, Callable[[str], None]] = {
     "github_id": _github_id,
     "github_release": _github_release,
     "file_path": _file_path,
+    "hand_over_name": _hand_over_name,
     "sql_query": _sql_query,
     "query_values": _query_values,
     "blocked_list": _blocked_list,

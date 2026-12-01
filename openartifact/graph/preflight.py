@@ -489,6 +489,19 @@ class _Checker:
                     node,
                     f"the file name is not allowed: {error}",
                 )
+        alias = str(config.get("hand_over_as") or "").strip()
+        if operation == "Read" and alias:
+            try:
+                if "${" in alias:
+                    raise file_paths.FilePathError("write it out, without a ${...} reference")
+                file_paths.check_path(alias)
+            except file_paths.FilePathError as error:
+                self.add(
+                    "error",
+                    "workbench_alias_invalid",
+                    node,
+                    f"'Hand over as' is not allowed: {error}",
+                )
         if operation == "Add" and not str(config.get("source") or "").strip():
             self.add(
                 "error",
@@ -580,7 +593,9 @@ class _Checker:
                 f"{shown}: '{name}' is not in front of this node on every path, so it may not have run yet",
             )
         if ref.field == "file":
-            if not _produces_files(str(target["kind"])):
+            if target["kind"] == NodeKind.WORKBENCH:
+                self.check_workbench_file(node, shown, ref, target)
+            elif not _produces_files(str(target["kind"])):
                 self.add(
                     "error",
                     "node_no_files",
@@ -592,6 +607,43 @@ class _Checker:
             self.check_placement_output(node, shown, ref, target)
         elif target["kind"] in NO_RESULT_KINDS:
             self.add("error", "node_no_result", node, f"{shown}: '{name}' leaves no result to read")
+
+    def check_workbench_file(
+        self, node: Mapping[str, Any], shown: str, ref: Reference, target: Mapping[str, Any]
+    ) -> None:
+        """A reference to a file of a Workbench node (card #249): only a Read hands files over, the file under its own name (when that is written
+        out in full) and under the fixed name of *Hand over as*. A name nobody hands over is an error; when the Read's own name changes from run to
+        run (a reference in it) only the fixed name is certain, and any other name is a warning."""
+        name = _label(target)
+        config = target.get("config") or {}
+        if str(config.get("operation") or "List") != "Read":
+            self.add(
+                "error",
+                "node_no_files",
+                node,
+                f"{shown}: '{name}' hands over a file only with the operation Read, so there is no file to read",
+            )
+            return
+        alias = str(config.get("hand_over_as") or "").strip()
+        own = str(config.get("file_name") or "").strip()
+        if ref.file == alias or (own and "${" not in own and ref.file == own):
+            return
+        if "${" in own:
+            fixed = f"'{alias}' (Hand over as)" if alias else "none (set 'Hand over as')"
+            self.add(
+                "warning",
+                "file_name_varies",
+                node,
+                f"{shown}: the file name of '{name}' changes with the run, so only a fixed name is certain; the fixed names it hands over: {fixed}",
+            )
+            return
+        handed = ", ".join(f"'{n}'" for n in dict.fromkeys(n for n in (own, alias) if n)) or "none"
+        self.add(
+            "error",
+            "file_not_handed",
+            node,
+            f"{shown}: '{name}' does not hand over a file '{ref.file}' (it hands over: {handed})",
+        )
 
     def check_placement_output(
         self, node: Mapping[str, Any], shown: str, ref: Reference, target: Mapping[str, Any]
