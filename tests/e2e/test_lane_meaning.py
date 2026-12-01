@@ -330,18 +330,24 @@ def test_no_check_mark_when_a_child_was_archived_from_a_lane_that_is_not_done(bo
     is not done it is not done, so the parent is not complete."""
     _done_lane(board)
     _family(board, done=4)
-    board.api.post(f"/api/tasks/{board.stored()['Child 5']['id']}/archive").raise_for_status()  # Child 5 is in the backlog
+    board.api.post(
+        f"/api/tasks/{board.stored()['Child 5']['id']}/archive"
+    ).raise_for_status()  # Child 5 is in the backlog
     board.open()
     progress = board.card("Epic").locator("[data-progress-text]")
     expect(progress).to_have_text("4 of 5")
     expect(_check(board)).to_be_hidden()
 
 
-def test_a_child_archived_from_the_done_lane_still_counts_as_done_and_the_check_mark_is_offered(board: Board) -> None:
+def test_a_child_archived_from_the_done_lane_still_counts_as_done_and_the_check_mark_is_offered(
+    board: Board,
+) -> None:
     """The owner's case of card #232 (a parent read "4 of 7" with all seven done): the archived child was done when it was archived (ADR-109 addendum)."""
     _done_lane(board)
     _family(board, done=5)
-    board.api.post(f"/api/tasks/{board.stored()['Child 5']['id']}/archive").raise_for_status()  # Child 5 is in the done lane
+    board.api.post(
+        f"/api/tasks/{board.stored()['Child 5']['id']}/archive"
+    ).raise_for_status()  # Child 5 is in the done lane
     board.open()
     expect(board.card("Epic").locator("[data-progress-text]")).to_have_text("5 of 5")
     expect(_check(board)).to_be_visible()
