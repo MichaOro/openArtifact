@@ -704,7 +704,9 @@ def test_a_dragged_node_settles_with_equal_gaps_and_the_gaps_are_marked(
     assert got["markers"] == 2, "one marker in each of the two equal gaps while it settles"
     assert got["after"] == 0, "the markers are gone when the pointer is released"
     middle_id = pipeline["middle"]["id"]
-    eventually(lambda: _stored(api, pipeline, middle_id)["x"], 348, page=page)  # only the position changes
+    eventually(
+        lambda: _stored(api, pipeline, middle_id)["x"], 348, page=page
+    )  # only the position changes
 
 
 def test_alt_keeps_a_dragged_node_from_settling_with_equal_gaps(
