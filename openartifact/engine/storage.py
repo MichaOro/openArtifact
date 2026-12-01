@@ -51,6 +51,8 @@ VISIBLE_TABLES = frozenset(
     {
         "agent_versions",
         "agents",
+        "assistant_messages",  # the transcript of an assistant session: removed with its session, the newest 50 sessions stay (ADR-127)
+        "assistant_sessions",  # the sessions of the assistant: only the cap of 50 removes them (ADR-127)
         "app_settings",
         "artifact_fields",
         "browser_sessions",  # the signed-in browsers, listed for the operator (WP-05)
