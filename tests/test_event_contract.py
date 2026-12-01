@@ -23,6 +23,7 @@ CLIENT = JS / "tasks" / "events.js"
 SERVER_ONLY = {
     "guards.changed": "the guard pages and popups read the guards again over REST after their own change",
     "guard.fired": "the pages see a firing as the activity.created entry published right before it (engine/runner.py)",
+    "definition.changed": "the core of the change log (card #253) only publishes it; the open editor that listens to it is card #255",
 }
 
 #: Wrappers whose first parameter is passed on to the bus as the event name: (file, function) -> why that is covered. Their callers

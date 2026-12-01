@@ -8,7 +8,9 @@ from enum import Enum
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact.api.changes import add_changes_route
 from openartifact.api.contract import errors
 from openartifact.api.deps import get_engine
 from openartifact.engine.runner import RunEngine
@@ -28,6 +30,7 @@ from openartifact.guards.schemas import (
     PublishedGuard,
 )
 from openartifact.guards.service import GuardService
+from openartifact.models import GuardDefinition
 
 DESCRIPTION = (
     "A guard definition (the library) says what a guard is; it watches nothing until it is attached to a scope "
@@ -297,6 +300,16 @@ def build_guards_router(prefix: str, tags: list[str | Enum], *, editor: bool) ->
     async def detach_guard(attachment_id: str, service: GuardsDep) -> Response:
         await service.detach(attachment_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    if editor:  # the change log is read in the editor, not through the integration API (ADR-124)
+
+        async def _guard_id(session: AsyncSession, guard_id: str) -> str | None:
+            guard = await session.get(GuardDefinition, guard_id)
+            return guard.id if guard is not None else None
+
+        add_changes_route(
+            router, "guard", "guard_id", _guard_id, name="list_guard_changes", collection="/guards"
+        )
 
     return router
 
