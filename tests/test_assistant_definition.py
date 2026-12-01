@@ -79,6 +79,12 @@ def test_a_setting_that_was_never_set_has_its_defaults_and_nothing_is_stored(
         "check_graph",
         "list_graph_versions",
         "get_graph_version",
+        # card #269: the change log, agents and guards
+        "get_graph_changes",
+        "list_agents",
+        "get_agent",
+        "list_guards",
+        "get_guard",
     ]
     available = [n for n in BOARD_TOOLS if n not in RUN_ONLY_TOOLS] + own
     assert body == {**DEFAULTS, "available_tools": available}
