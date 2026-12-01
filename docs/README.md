@@ -40,6 +40,7 @@ How to run, use, change and test the application.
 | [CI/CD and releases](guides/CI-CD.md) | Pipelines, image name and tags, release procedure |
 | [Handbook](handbook/) | Tested, step-by-step chapters for people who do not read the source, such as [the Code node](handbook/code-node.md) |
 | [Catching a lazy agent](handbook/lazy-agent.md) | Handbook chapter: check that an agent got its input and did real work, repeat it, stop with a clear message |
+| [Agents and prompts](handbook/agents-and-prompts.md) | Handbook chapter: what an agent sees, the card and its number in the prompt, tools, limits, model, dry run, reading a run |
 
 ## Architecture
 
