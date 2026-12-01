@@ -87,6 +87,17 @@ class NavAction(NavItem):
 
 
 @dataclass(frozen=True)
+class NavPanel(NavItem):
+    """An entry that is no page: a button that opens and closes a panel over the content (the assistant, card #273).
+
+    ``panel`` is the id of the panel it controls (``aria-controls``)."""
+
+    panel: str = ""
+
+    kind = "panel"
+
+
+@dataclass(frozen=True)
 class NavDivider:
     """A line between groups of entries."""
 
@@ -217,6 +228,17 @@ class NavActionEntry(NavEntry):
         return NavAction(self.key, self.icon, self.only, danger=self.danger, toggle=self.toggle)
 
 
+class NavPanelEntry(NavEntry):
+    """A button of the sidebar that toggles a panel; it has no page, so it never is the active entry."""
+
+    def __init__(self, key: str, icon: str, panel: str, *, order: int = 0) -> None:
+        super().__init__(key, icon, order=order)
+        self.panel = panel
+
+    def to_item(self, children: tuple[NavItem, ...] = ()) -> NavPanel:
+        return NavPanel(self.key, self.icon, panel=self.panel)
+
+
 class NavDividerEntry(NavEntry):
     """A line between entries."""
 
@@ -324,6 +346,9 @@ def build_registry() -> NavigationRegistry:
             NavLinkEntry("executions", "list", "/executions", paths=("/artifacts",), order=30),
         ),
         (SIDEBAR, NavLinkEntry("settings", "settings", "/settings/providers", order=40)),
+        # the one entry of the assistant (card #273, ADR-125): after a divider, no page of its own; it toggles the panel of the shell
+        (SIDEBAR, NavDividerEntry("div-assistant", order=90)),
+        (SIDEBAR, NavPanelEntry("assistant", "message", "assistant-panel", order=100)),
         ("pipeline", NavLinkEntry("actions", "action", "/actions", order=10)),
         ("pipeline", NavLinkEntry("guards", "shield", "/guards", order=20)),
         ("pipeline", NavLinkEntry("agents", "agent", "/agents", order=30)),

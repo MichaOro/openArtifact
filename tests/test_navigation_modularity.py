@@ -32,7 +32,10 @@ NO_ENTRY = {
     "/settings/run-limits": "a redirect to the Execution tab of Settings > Personal (the old address)",
 }
 #: Templates that may link to a page of the sidebar without being the navigation, with the reason.
-LINKS_ALLOWED = {"agent_editor.html": "the back link of the agent page (a way back, not an entry)"}
+LINKS_ALLOWED = {
+    "agent_editor.html": "the back link of the agent page (a way back, not an entry)",
+    "components/assistant_panel.html": "the notice of the assistant panel points to the Assistant tab of Personal settings (a deep link, not an entry; card #273)",
+}
 LINK = re.compile(r'href="/(settings/|pipelines"|actions"|agents"|executions"|guards")')
 
 
@@ -72,7 +75,14 @@ def test_every_page_of_the_application_has_an_entry_or_a_reason() -> None:
 def test_the_shipped_sidebar_and_rail() -> None:
     registry = build_registry()
     sidebar = registry.build_sidebar()
-    assert [item.key for item in sidebar] == ["board", "pipeline", "executions", "settings"]
+    assert [item.key for item in sidebar] == [
+        "board",
+        "pipeline",
+        "executions",
+        "settings",
+        "div-assistant",  # the line that sets the assistant apart (card #273)
+        "assistant",  # no page: the button that toggles the panel of the shell
+    ]
     by_key = {item.key: item for item in sidebar}
     assert [c.key for c in by_key["pipeline"].children] == ["actions", "guards", "agents"]  # type: ignore[union-attr]  # the entries of the sidebar are links
     assert [c.key for c in by_key["settings"].children] == [  # type: ignore[union-attr]  # the entries of the sidebar are links

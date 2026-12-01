@@ -48,8 +48,17 @@
             <span class="nav-link__label">{{ t('nav.' ~ item.key ~ '.label') }}</span>
         </button>
     </li>
+{% elif item.kind == "panel" %}
+    {# Not a page: a button that toggles the panel of the shell (static/js/assistant/panel.js sets aria-expanded). #}
+    <li>
+        <button type="button" class="nav-link" data-panel-toggle="{{ item.key }}" aria-expanded="false"
+                aria-controls="{{ item.panel }}" title="{{ t('nav.' ~ item.key ~ '.tooltip') }}">
+            {{ icon(item.icon) }}
+            <span class="nav-link__label">{{ t('nav.' ~ item.key ~ '.label') }}</span>
+        </button>
+    </li>
 {% elif item.kind == "divider" %}
-    <li class="card-nav__divider" role="separator"{% if item.only %} data-nav-only="{{ item.only }}"{% endif %}></li>
+    <li class="card-nav__divider nav-divider" role="separator"{% if item.only %} data-nav-only="{{ item.only }}"{% endif %}></li>
 {% endif %}
 {%- endmacro %}
 

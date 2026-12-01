@@ -90,7 +90,7 @@ def test_navigation_shows_the_pipeline_entries_only_inside_the_pipeline(client: 
     sidebar = html[
         html.index('class="sidebar"') : html.index("</aside>")
     ]  # the rail of the dialog has its own entries
-    assert sidebar.count('class="nav-link"') == 4
+    assert sidebar.count('<a class="nav-link"') == 4  # the pages; the assistant entry is a button, not a page (card #273)
     assert 'href="/artifact-types"' not in html
     assert 'href="/pipelines"' in html  # the Pipeline entry itself
     assert 'href="/actions"' not in html and 'href="/agents"' not in html
