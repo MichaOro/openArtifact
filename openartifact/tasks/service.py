@@ -40,6 +40,7 @@ from openartifact.comments.questions import open_counts
 from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
 from openartifact.engine import history as history_module
+from openartifact.engine import workbench as workbench_module
 from openartifact.engine import history_query, stop_switch
 from openartifact.engine.chain import pipeline_chain
 from openartifact.engine.flow import build_flow
@@ -841,6 +842,25 @@ class ArtifactService:
             )
             for step in steps
         ]
+
+    async def workbench(self, ref: str) -> dict[str, Any]:
+        """The Workbench of a card (ADR-123): the executions that wrote files, newest first, metadata only, as the REST view reads it."""
+        async with self._session() as session:
+            task = await self._task(session, ref)
+            return await workbench_module.explorer(session, task.id)
+
+    async def workbench_file(self, ref: str, file_id: str) -> tuple[Any, str]:
+        """One file of the card's Workbench and its text (ADR-123); ``not_found`` for an id the card has not (unknown, of another card, of an
+        execution that is deleted), ``damaged`` for a file whose checksum does not match."""
+        async with self._session() as session:
+            task = await self._task(session, ref)
+            try:
+                found = await workbench_module.file_of(session, task.id, file_id)
+            except workbench_module.WorkbenchError as error:
+                raise ArtifactError(409, str(error), code="damaged") from None
+            if found is None:
+                raise ArtifactError(404, "File not found", code="not_found")
+            return found
 
     async def execution(self, ref: str, execution_id: str) -> ExecutionDetail:
         """One execution with all its steps (names of stage and action filled in from its snapshot)."""
