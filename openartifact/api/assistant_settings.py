@@ -6,14 +6,26 @@ system prompt is not in the answer and not in the request; a field that is not d
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Sequence
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
 
+from openartifact.agents.board_tool_names import WRITE_TOOLS
+from openartifact.agents.freeze import load_providers
+from openartifact.agents.resolve import pick_provider
+from openartifact.api.board_tools import BoardTools
 from openartifact.api.contract import GATED, errors
-from openartifact.api.deps import SessionDep
+from openartifact.api.deps import ProvidersDep, SessionDep
 from openartifact.assistant import config as setting
-from openartifact.assistant.config import AssistantConfig, AssistantError, AssistantWrite
+from openartifact.assistant.config import (
+    BOUNDS,
+    AssistantConfig,
+    AssistantError,
+    AssistantWrite,
+)
 from openartifact.security import require_operator
 
 DESCRIPTION = (
@@ -32,6 +44,67 @@ class AssistantRead(AssistantConfig):
     available_tools: list[str]
 
 
+OPTIONS_DESCRIPTION = (
+    "The lists the settings page chooses from (ADR-125), read from their sources: ``providers`` with their models (``active``: at least "
+    "one model can be chosen; a model can be chosen when it is ``enabled`` and ``available``; ``default`` marks the default provider and "
+    "the default model of a provider), ``tools`` (the names the setting accepts, ``kind`` ``read`` or ``write``, one line from the "
+    "tool's description), ``limits`` (default and bounds of each limit) and ``current`` (what the saved setting resolves to now, with "
+    "the reason when it cannot be used). Never a key: a provider shows at most the name of its secret."
+)
+
+
+class ModelOption(BaseModel):
+    name: str
+    label: str
+    enabled: bool
+    available: bool
+    default: bool
+
+
+class ProviderOption(BaseModel):
+    id: str
+    name: str
+    kind: str
+    active: bool
+    default: bool
+    secret_name: str | None
+    models: list[ModelOption]
+
+
+class ToolOption(BaseModel):
+    name: str
+    kind: Literal["read", "write"]
+    description: str
+
+
+class LimitOption(BaseModel):
+    default: int | None
+    minimum: int
+    maximum: int
+
+
+class CurrentChoice(BaseModel):
+    provider_id: str | None
+    model: str | None
+    problems: list[str]
+
+
+class AssistantOptionsRead(BaseModel):
+    providers: list[ProviderOption]
+    tools: list[ToolOption]
+    limits: dict[str, LimitOption]
+    current: CurrentChoice
+
+
+def first_sentence(name: str) -> str:
+    """The first sentence of a board tool's description, in one line; the name when there is none."""
+    doc = inspect.getdoc(getattr(BoardTools, name, None)) or ""
+    text = " ".join(doc.split())
+    cut = text.find(". ")
+    text = text[: cut + 1] if cut != -1 else text
+    return text[:200].rstrip() or name
+
+
 def build_assistant_router(prefix: str, tags: Sequence[str]) -> APIRouter:
     router = APIRouter(prefix=f"{prefix}/settings", tags=list(tags), responses=GATED)
 
@@ -47,6 +120,65 @@ def build_assistant_router(prefix: str, tags: Sequence[str]) -> APIRouter:
     )
     async def get_assistant(session: SessionDep) -> AssistantRead:
         return shown(await setting.load(session))
+
+    @router.get(
+        "/assistant/options",
+        response_model=AssistantOptionsRead,
+        name="get_assistant_options",
+        summary="List what the assistant's definition can choose from",
+        description=OPTIONS_DESCRIPTION,
+    )
+    async def get_assistant_options(
+        session: SessionDep, providers: ProvidersDep
+    ) -> AssistantOptionsRead:
+        config = await setting.load(session)
+        provider, model, problems = pick_provider(
+            {"provider_id": config.provider_id, "model": config.model},
+            None,
+            await load_providers(session),
+        )
+        return AssistantOptionsRead(
+            providers=[
+                ProviderOption(
+                    id=p.id,
+                    name=p.name,
+                    kind=p.kind,
+                    active=any(m.enabled and m.available for m in p.models),
+                    default=p.is_default,
+                    secret_name=p.secret_name,
+                    models=[
+                        ModelOption(
+                            name=m.model_id,
+                            label=m.label,
+                            enabled=m.enabled,
+                            available=m.available,
+                            default=m.model_id == p.default_model,
+                        )
+                        for m in p.models
+                    ],
+                )
+                for p in await providers.list_all()
+            ],
+            tools=[
+                ToolOption(
+                    name=name,
+                    kind="write" if name in WRITE_TOOLS else "read",
+                    description=first_sentence(name),
+                )
+                for name in setting.allowed_tools()
+            ],
+            limits={
+                name: LimitOption(
+                    default=getattr(AssistantConfig(), name) if name != "token_budget" else None,
+                    minimum=low,
+                    maximum=high,
+                )
+                for name, (low, high, _) in BOUNDS.items()
+            },
+            current=CurrentChoice(
+                provider_id=provider.id if provider else None, model=model, problems=problems
+            ),
+        )
 
     @router.put(
         "/assistant",

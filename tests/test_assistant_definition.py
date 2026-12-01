@@ -20,7 +20,7 @@ from openartifact.assistant.prompt import SYSTEM_PROMPT
 from openartifact.config import Settings
 from openartifact.models.settings import AppSetting
 from openartifact.ui.forms import FORMS
-from tests.agent_support import HEADERS, SECURE, FakeLlm, fake_llm, make_provider
+from tests.agent_support import API_KEY, HEADERS, SECURE, FakeLlm, fake_llm, make_provider
 
 URL = "/api/settings/assistant"
 DEFAULTS = {
@@ -333,3 +333,125 @@ def test_the_route_is_the_browsers_only_not_part_of_the_integration_api(api: Tes
     assert "/api/settings/assistant" in paths
     assert "/api/v1/settings/assistant" not in paths
     assert _stored(api) is None
+
+
+# ── the lists of choices (card #265) ─────────────────────────────────────────────────────────────────────────────────────
+
+OPTIONS = f"{URL}/options"
+
+
+def _providers(api: TestClient) -> dict[str, dict[str, Any]]:
+    return {p["name"]: p for p in api.get(OPTIONS).json()["providers"]}
+
+
+def _disable(api: TestClient, provider: dict[str, Any], model_id: str) -> None:
+    model = next(m for m in provider["models"] if m["model_id"] == model_id)
+    patched = api.patch(
+        f"/api/providers/{provider['id']}/models/{model['id']}", json={"enabled": False}
+    )
+    assert patched.status_code == 200, patched.text
+
+
+def test_a_new_provider_appears_with_its_models_default_and_the_name_of_its_secret(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    assert api.get(OPTIONS).json()["providers"] == []
+    made = make_provider(api, llm)
+    provider = _providers(api)["Local"]
+    assert provider["id"] == made["id"]
+    assert (provider["active"], provider["default"], provider["secret_name"]) == (
+        True,
+        True,
+        "LLM_KEY",
+    )
+    by_name = {m["name"]: m for m in provider["models"]}
+    assert by_name["small"]["enabled"] is True
+    assert [m["name"] for m in provider["models"] if m["default"]] == ["small"]
+
+
+def test_a_disabled_model_is_listed_as_not_enabled(api: TestClient, llm: FakeLlm) -> None:
+    _disable(api, make_provider(api, llm), "small")
+    listed = {m["name"]: m for m in _providers(api)["Local"]["models"]}
+    assert listed["small"]["enabled"] is False
+    assert (
+        listed["small"]["default"] is True
+    )  # still the provider's default, but it cannot be chosen
+
+
+def test_a_provider_without_a_usable_model_is_inactive(api: TestClient, llm: FakeLlm) -> None:
+    made = make_provider(api, llm)
+    for model in made["models"]:
+        _disable(api, made, model["model_id"])
+    provider = _providers(api)["Local"]
+    assert provider["active"] is False
+    assert provider["models"], "the models are still listed"
+    current = api.get(OPTIONS).json()["current"]
+    assert current["problems"] == ['Model "small" is not enabled for provider "Local"']
+
+
+def test_the_tools_are_the_allow_list_with_their_kind_and_a_line_of_description(
+    api: TestClient,
+) -> None:
+    tools = api.get(OPTIONS).json()["tools"]
+    assert [t["name"] for t in tools] == list(setting.allowed_tools())
+    kinds = {t["name"]: t["kind"] for t in tools}
+    assert all(kinds[n] == "read" for n in READ_TOOLS)
+    assert kinds["create_artifact"] == "write"
+    assert "ask_yes_no" not in kinds  # RUN_ONLY_TOOLS
+    described = {t["name"]: t["description"] for t in tools}
+    assert described["list_pipelines"].startswith(
+        "The pipelines with their stages in running order"
+    )
+    assert all("\n" not in d and 0 < len(d) <= 200 for d in described.values())
+
+
+def test_a_tool_added_to_the_allow_list_appears(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "openartifact.assistant.config.allowed_tools", lambda: ("get_artifact", "no_such_tool")
+    )
+    tools = api.get(OPTIONS).json()["tools"]
+    assert [(t["name"], t["kind"]) for t in tools] == [
+        ("get_artifact", "read"),
+        ("no_such_tool", "read"),
+    ]
+    assert tools[1]["description"] == "no_such_tool"  # no docstring: the name
+
+
+def test_the_limits_are_the_defaults_and_bounds_of_the_setting(api: TestClient) -> None:
+    assert api.get(OPTIONS).json()["limits"] == {
+        "max_iterations": {"default": 100, "minimum": 1, "maximum": 500},
+        "token_budget": {"default": None, "minimum": 1000, "maximum": 10_000_000},
+        "total_timeout_seconds": {"default": 900, "minimum": 1, "maximum": 1800},
+        "max_parallel_sessions": {"default": 1, "minimum": 1, "maximum": 1},
+    }
+
+
+def test_the_current_choice_follows_the_providers(api: TestClient, llm: FakeLlm) -> None:
+    assert api.get(OPTIONS).json()["current"] == {
+        "provider_id": None,
+        "model": None,
+        "problems": ["No provider is set and there is no default provider"],
+    }
+    made = make_provider(api, llm)
+    assert api.get(OPTIONS).json()["current"] == {
+        "provider_id": made["id"],
+        "model": "small",
+        "problems": [],
+    }
+
+
+def test_no_secret_value_is_in_the_options(api: TestClient, llm: FakeLlm) -> None:
+    make_provider(api, llm)
+    raw = api.get(OPTIONS).text
+    assert "LLM_KEY" in raw  # the name of the secret
+    assert API_KEY not in raw
+    assert "base_url" not in raw
+
+
+def test_the_options_are_the_browsers_only(api: TestClient) -> None:
+    assert api.get("/api/v1/settings/assistant/options").status_code == 404
+    paths = api.get("/openapi.json").json()["paths"]
+    assert "/api/settings/assistant/options" in paths
+    assert "/api/v1/settings/assistant/options" not in paths
