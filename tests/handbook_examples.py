@@ -18,8 +18,17 @@ Block                                                   Meaning
 ```text expected-file=NAME path=hello.txt```            A file the script returns, with its content. When one is given the
                                                         files returned must be exactly those given.
 ```text expected-error=NAME```                          The script must fail, and this is the reason the step shows.
+```text expected=NAME step=Node```                     Also ``expected-data`` and ``expected-error``, and ``comments``, ``files``,
+                                                        ``check`` or ``note`` (of the run) instead of ``step=``: the block is about a whole pipeline, not
+                                                        about the script. It is kept in :attr:`Example.observed` for a test that
+                                                        builds the pipeline, and :func:`check_example` ignores it.
 ```text setting=NAME.key```                             A setting of the node in a pipeline example (a test that builds the node
-                                                        reads it with :meth:`Example.settings`).
+                                                        reads it with :meth:`Example.settings`). ``key`` may hold dots: the page
+                                                        of a pipeline with several nodes writes ``setting=NAME.Node.key``.
+```text example=NAME```                                 A pipeline example that has no script of its own (a block of any language
+                                                        but python, often the drawing of the pipeline): the name that its
+                                                        ``expected``, ``setting`` and other blocks tie to. It is always ``app``:
+                                                        a test builds the pipeline, :func:`run_page` leaves it alone.
 ======================================================  ==========================================================================
 
 On an ``expected``, ``expected-data`` or ``expected-error`` block, ``match=regex`` makes the body a regular expression that must match the
@@ -53,6 +62,10 @@ from tests.script_support import HostRuntime
 OUTPUT_LIMIT = 64 * 1024
 REQUIRED_KEYS = ("id", "title", "summary", "order", "since")
 OPTIONAL_KEYS = ("until", "tags", "handbook_version")
+#: A block of ``expected``, ``expected-data`` or ``expected-error`` with one of these words in its info string is about a whole pipeline (the step of
+#: a node, the comments of the card, the files of the Workbench, the findings of the check before publishing, the note of the run), not about the script: it is kept in
+#: :attr:`Example.observed` for a test that builds the pipeline, and :func:`check_example` leaves it alone.
+PIPELINE_ATTRS = ("step", "comments", "files", "check", "note")
 _FENCE = re.compile(r"^(?P<indent> {0,3})(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
 _ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 _VERSION = re.compile(r"^\d+(\.\d+){1,3}([-+.][0-9A-Za-z.]+)?$")
@@ -88,6 +101,8 @@ class Example:
     files: list[tuple[str, str]] = field(default_factory=list)
     error: Block | None = None
     _settings: dict[str, str] = field(default_factory=dict)
+    #: The blocks that look at a whole pipeline (see :data:`PIPELINE_ATTRS`): ``(kind, block)``, in the order of the page. A test of the pipeline reads them.
+    observed: list[tuple[str, Block]] = field(default_factory=list)
 
     def settings(self) -> dict[str, str]:
         """The ``setting=NAME.key`` blocks of the example, by key."""
@@ -191,15 +206,22 @@ def parse_blocks(text: str) -> list[Block]:
 
 
 def examples(path: Path) -> dict[str, Example]:
-    """The examples of the page at ``path`` by name. A name used by a block that has no ``python example=NAME`` block, or by two, is an error."""
+    """The examples of the page at ``path`` by name. A name used by a block that has no ``example=NAME`` block (a ``python`` block, or a block of another
+    language for a pipeline example), or by two, is an error."""
     blocks = parse_blocks(split_front_matter(path.read_text(encoding="utf-8"))[1])
     found: dict[str, Example] = {}
     for block in blocks:
-        if block.language == "python" and "example" in block.attrs:
+        if "example" in block.attrs:
             name = block.attrs["example"]
             if name in found:
-                raise HandbookError(f"{path.name}: two python blocks for the example '{name}'")
-            found[name] = Example(name, path, block.text, block.line, app="app" in block.attrs)
+                raise HandbookError(f"{path.name}: two blocks for the example '{name}'")
+            found[name] = Example(
+                name,
+                path,
+                block.text,
+                block.line,
+                app="app" in block.attrs or block.language != "python",
+            )
     for block in blocks:
         for kind in (
             "context",
@@ -214,9 +236,12 @@ def examples(path: Path) -> dict[str, Example]:
             name = block.attrs[kind]
             if name not in found:
                 raise HandbookError(
-                    f"{path.name} line {block.line}: '{kind}={name}' has no python example={name} block"
+                    f"{path.name} line {block.line}: '{kind}={name}' has no example={name} block"
                 )
-            _attach(found[name], kind, block)
+            if kind.startswith("expected") and any(word in block.attrs for word in PIPELINE_ATTRS):
+                found[name].observed.append((kind, block))
+            else:
+                _attach(found[name], kind, block)
         if "setting" in block.attrs:
             name, _, key = block.attrs["setting"].partition(".")
             if name not in found or not key:
