@@ -43,10 +43,19 @@ At most **500 entries per object**; the oldest go when a new one is written (sam
 
 ### 2.7 The event
 
-`definition.changed` (`{object_type, object_id, kind, actor_kind, actor_name}`, never `data`), published by `announce` after the commit. No page listens to it yet, so it is in `SERVER_ONLY` of `tests/test_event_contract.py`; card #255 moves it to `EVENT_TYPES` of `static/js/tasks/events.js` together with the editor's handling.
+`definition.changed` (`{object_type, object_id, kind, actor_kind, actor_name}`, never `data`), published by `announce` after the commit. The Changes tab listens to it (card #267, see the addendum); the open editor's handling is card #255.
 
 ## 3. Consequences
 
 - The table is empty until card #254 hooks the writing sites; the route answers empty pages for every existing object.
 - No cascade on the object: deleting a pipeline leaves its entries, a few kilobytes at most per object (500 short rows).
 - A later card may add a user setting that removes the entries of deleted objects after N days (ADR-084: the user sets it).
+
+## Addendum (2026-12-01, card #267): the Changes tab
+
+The display of the log, next to **Versions** in the detail panel of the four management pages (pipelines and actions in `editor/list.js`, guards in `guards/library-page.js`, agents in `agents/list-page.js`). The graph editor itself and the agent editor page have no versions area of their own, so they get no tab.
+
+- **Pure model** `static/js/changes/changes-model.js`: `sentenceOf`, `actorName`, `markerOf`, `withFresh`, `routeOf`, `concerns`. A kind is a free word: the known ones (`created`, `renamed`, `draft`, `node_added`, `node_changed`, `node_removed`, `edge_added`, `edge_removed`, `published`) have a sentence (`changes.sentence.<kind>`, and `<kind>_names` when `data` holds names), any other reads as `<kind>: <names>` from the texts in `data` (counts and hidden `***` values are not names). `actorName` imports the generic `actorName` of `tasks/activity-model.js`; only the actor kind `assistant` is new (its own name and the icon `agent`). The card's History (`activity-model.js`, `activity-rows.js`, `history-tab.js`, its template and tests) is unchanged.
+- **View** `static/js/changes/changes-view.js`: the rows are built with the classes of the card's timeline (`history-list`, `history-event`, `history-marker`) and nothing of a card (no comment jump, no executions); pages by the `before` cursor ("Load older"); an empty state; the data comes only from the read route. The one new rule in `history.css` puts the time under the sentence, because the detail panel is narrow.
+- **Event:** `definition.changed` is in `EVENT_TYPES` of `static/js/tasks/events.js` and no longer in `SERVER_ONLY` (the tab handles it, `tests/test_event_contract.py` checks that the name is published and listened to). The tab reads the first page again only for an event of its own `object_type` and `object_id`, and keeps the older pages it has loaded; the tab ends its listener when its panel body has left the page.
+- Not built: a grouping by day (the card's History has none either), the agent editor page, a tab inside the graph editor canvas.
