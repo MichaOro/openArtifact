@@ -56,8 +56,10 @@ backend apply (default provider and model, the default limits), and inputs switc
 of the draft; *Quick test* is not saved and is off whenever the page opens.
 
 - **Prompts.** The user prompt is required; the system prompt is switched on in *Options*. A prompt uses `${input.NAME}` and
-  nothing else: `${node...}`, `${var...}`, `${card...}` and `${secret:...}` are refused. That keeps an agent independent
-  of any pipeline. A prompt in the node of an action or pipeline may also use an input the Trigger of that graph declares (`${input.NAME}` is the agent's own input first; ADR-089 add. 1). Every input has a **source** (ADR-064): a *Value*
+  `${card.NAME}` (a field of the card the run belongs to: `${card.text}`, `${card.number}`, a field of your own); `${node...}`, `${(...)...}`,
+  `${var...}`, `${loop...}` and `${secret:...}` are refused when the agent is published (or the prompt of a node is saved). That keeps an agent
+  independent of the nodes of a pipeline; what a node produced reaches the prompt through an input that the node maps. The page [Agents and prompts](../handbook/agents-and-prompts.md#where-each-form-works)
+  of the handbook has the table of what works where. A prompt in the node of an action or pipeline may also use an input the Trigger of that graph declares (`${input.NAME}` is the agent's own input first; ADR-089 add. 1). Every input has a **source** (ADR-064): a *Value*
   (the agent node of an action gives it: typed text, or a reference such as `${card.title}`, `${card.NAME}` of a field or any
   other) or the *Artifact* (a part of the card the run belongs to: *Title*, *Body*, *Title and body*, *Number* or
   *Comments*, all comments oldest first with author and time). An input from the artifact is fixed here, in the agent: the
