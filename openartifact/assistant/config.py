@@ -1,4 +1,4 @@
-"""The setting ``assistant.config`` (ADR-124): the one assistant of the instance, kept as JSON in ``app_settings``.
+"""The setting ``assistant.config`` (ADR-125): the one assistant of the instance, kept as JSON in ``app_settings``.
 
 What it holds is only what the user may choose: provider, model, the tools that are on, *Allow writes* and the limits of a
 session. The system prompt is not here and cannot be put here (``extra`` is forbidden); the runtime is always the internal one.

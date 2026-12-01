@@ -1,4 +1,4 @@
-# The form of the assistant's definition in the settings (ADR-124): provider, model, tools, write permission and the limits of a session.
+# The form of the assistant's definition in the settings (ADR-125): provider, model, tools, write permission and the limits of a session.
 # What exists and its bounds are declared in assistant/config.py (a test keeps the two the same). The system prompt and the runtime are not
 # fields: the prompt is fixed in the code and the assistant always uses the internal runtime.
 schema: 1

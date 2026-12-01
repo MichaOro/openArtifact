@@ -1,4 +1,4 @@
-# ADR-124: The definition of the assistant: one setting, a fixed prompt, a definition frozen per session
+# ADR-125: The definition of the assistant: one setting, a fixed prompt, a definition frozen per session
 
 **Status:** Accepted  
 **Date:** 2026-12-01  

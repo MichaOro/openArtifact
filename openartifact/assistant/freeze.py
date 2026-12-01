@@ -1,4 +1,4 @@
-"""The definition one session of the assistant keeps (ADR-124).
+"""The definition one session of the assistant keeps (ADR-125).
 
 :func:`freeze_assistant` reads the setting once, when a session starts, and returns a new dictionary shaped like the frozen agent
 of a node (``agents/freeze.py``), which is what ``agents.runtime.run_node`` takes as ``node["agent"]``. Changing the setting or a

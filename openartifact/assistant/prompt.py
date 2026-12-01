@@ -1,4 +1,4 @@
-"""The system prompt of the assistant (ADR-124): fixed in code, English, never a setting and never part of an API.
+"""The system prompt of the assistant (ADR-125): fixed in code, English, never a setting and never part of an API.
 
 It is a request to the model, not a safeguard: what the assistant may do is enforced by its tools (the allow-list) and by the
 rights of the user, whatever this text says. The prompt only makes the model careful and tells it how to treat what it reads.

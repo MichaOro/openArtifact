@@ -1,4 +1,4 @@
-"""The definition of the assistant (ADR-124, card #257): the setting ``assistant.config``, its checks, the fixed system prompt and
+"""The definition of the assistant (ADR-125, card #257): the setting ``assistant.config``, its checks, the fixed system prompt and
 the definition a session freezes."""
 
 from __future__ import annotations

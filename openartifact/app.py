@@ -414,7 +414,7 @@ def _create_app(settings: Settings) -> FastAPI:
     for router in agent_routers([Depends(require_api_token)]):
         app.include_router(router)
     app.include_router(build_settings_router("/api", ["settings"]))
-    app.include_router(build_assistant_router("/api", ["settings"]))  # the browser only (ADR-124)
+    app.include_router(build_assistant_router("/api", ["settings"]))  # the browser only (ADR-125)
     app.include_router(build_ui_layouts_router("/api", ["ui-layouts"]))
     app.include_router(
         build_settings_router("/api/v1", ["integration API"], [Depends(require_api_token)])

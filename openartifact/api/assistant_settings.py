@@ -1,4 +1,4 @@
-"""``/api/settings/assistant``: the definition of the one assistant of the instance (ADR-124).
+"""``/api/settings/assistant``: the definition of the one assistant of the instance (ADR-125).
 
 Only the browser's router (``/api``) mounts it, not ``/api/v1``: the assistant is not something a token configures or reaches. The
 system prompt is not in the answer and not in the request; a field that is not declared here is refused (422).
@@ -17,7 +17,7 @@ from openartifact.assistant.config import AssistantConfig, AssistantError, Assis
 from openartifact.security import require_operator
 
 DESCRIPTION = (
-    "The one assistant of the instance (ADR-124). ``provider_id`` and ``model`` (empty: the default provider and its default model; "
+    "The one assistant of the instance (ADR-125). ``provider_id`` and ``model`` (empty: the default provider and its default model; "
     "the model must be enabled for the provider, else ``422``), ``enabled_tools`` (names from ``available_tools``), ``allow_writes`` "
     "(default off: the tools that change something are held back), and the limits of a session: ``max_iterations`` (1 to 500, default "
     "100), ``token_budget`` (1000 to 10000000, default ``null`` = none), ``total_timeout_seconds`` (1 to 1800, default 900) and "
