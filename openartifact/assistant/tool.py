@@ -17,10 +17,32 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.agents.tools import Tool
+from openartifact.events import EventBus
+
+#: The name the assistant writes under (``Author("assistant", ACTOR)``): the board tools and the draft tools of graphs.
+ACTOR = "Assistant"
+#: How many write calls one session may make (card #260): a loop that keeps editing is stopped by this, not by the user.
+WRITE_LIMIT = 30
 
 
 class AssistantToolError(ValueError):
     """A call that cannot be done; the message goes back to the model as the tool's error text (``not_found: ...``)."""
+
+
+class WriteBudget:
+    """The write calls of one session: every call of a write tool counts, a refused one too (a loop of refused edits is a loop)."""
+
+    def __init__(self, limit: int = WRITE_LIMIT) -> None:
+        self.limit = limit
+        self.used = 0
+
+    def spend(self) -> None:
+        if self.used >= self.limit:
+            raise AssistantToolError(
+                f"write limit: a session may make at most {self.limit} write calls and this one has used them; "
+                "tell the user what is done and what is left"
+            )
+        self.used += 1
 
 
 @dataclass(frozen=True)
@@ -31,6 +53,10 @@ class ToolContext:
 
     session: Callable[[], AbstractAsyncContextManager[AsyncSession]]
     secret_values: Callable[[], Awaitable[Mapping[str, str]]]
+    #: The event bus: the draft tools announce the entries they wrote after the commit (``None`` in a test of a handler alone).
+    bus: EventBus | None = None
+    #: The write calls of the session; ``None``: no limit (a test of a handler alone).
+    budget: WriteBudget | None = None
 
 
 Handler = Callable[[ToolContext, dict[str, Any]], Awaitable[dict[str, Any]]]
@@ -46,6 +72,9 @@ class AssistantTool:
     handler: Handler
     #: The tool changes something: it is offered only while *Allow writes* is on.
     writes: bool = False
+    #: The arguments are text that is written into the application's own data and goes nowhere else (the settings of a node in a draft):
+    #: the toolbox does not refuse a ``${node.x.output}`` in them as an unresolved reference (``Tool.data_only``, ADR-080).
+    data_only: bool = False
 
 
 def as_tool(
@@ -55,6 +84,8 @@ def as_tool(
 
     async def run(arguments: dict[str, Any]) -> str:
         try:
+            if tool.writes and context.budget is not None:
+                context.budget.spend()
             result = await tool.handler(context, arguments)
         except AssistantToolError as error:
             return f"Error: {error}"
@@ -66,10 +97,20 @@ def as_tool(
         tool.parameters,
         run,
         writes=tool.writes,
+        data_only=tool.data_only,
         prefix=prefix,
         node_id=node_id,
         node_name=label,
     )
 
 
-__all__ = ["AssistantTool", "AssistantToolError", "Handler", "ToolContext", "as_tool"]
+__all__ = [
+    "ACTOR",
+    "WRITE_LIMIT",
+    "AssistantTool",
+    "AssistantToolError",
+    "Handler",
+    "ToolContext",
+    "WriteBudget",
+    "as_tool",
+]
