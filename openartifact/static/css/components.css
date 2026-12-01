@@ -1440,7 +1440,6 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .workbench__cell-num { font-variant-numeric: tabular-nums; }
 .workbench__cell-end { width: 1%; white-space: nowrap; text-align: right; color: var(--color-text-muted); }
 .workbench__cell-end > * { vertical-align: middle; }
-.workbench__download { display: inline-flex; width: 1.75rem; height: 1.75rem; }
 .workbench__file { display: block; max-width: 100%; padding: 0; border: 0; background: none; color: var(--color-text-primary); font: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--color-text-primary) 35%, transparent); text-underline-offset: 0.2em; }
 .workbench__row:hover .workbench__file, .workbench__file:hover { color: var(--color-accent); text-decoration-color: currentColor; }
 .workbench__file:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: var(--radius-sm); }
