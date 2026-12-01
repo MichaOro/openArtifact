@@ -103,6 +103,8 @@ def test_the_explorer_shows_the_files_by_execution_opens_one_as_text_and_downloa
     wait_executions(api, task, ["done"])
     start(api, task, pipeline)  # a second run: its files get -1 because the names are taken
     wait_executions(api, task, ["done", "done"])
+    start(api, task, pipeline)  # a third: -2
+    wait_executions(api, task, ["done", "done", "done"])
     dialog = board.open().open_card("Kept files")
     page = board.page
     entry = dialog.root.locator('[data-card-action="workbench"]')
@@ -111,35 +113,53 @@ def test_the_explorer_shows_the_files_by_execution_opens_one_as_text_and_downloa
     window = page.locator("#workbench-modal")
     expect(window).to_be_visible()
     expect(window.locator(".modal__title")).to_have_text("Workbench")
-    groups = window.locator(".workbench__group")
-    expect(groups).to_have_count(2)
-    expect(groups.nth(0).locator(".workbench__group-head")).to_contain_text(
-        "Execution #2"
-    )  # the newest first
-    expect(groups.nth(1).locator(".workbench__group-head")).to_contain_text("Execution #1")
-    expect(window.locator("[data-wb-summary]")).to_have_text("4 files · 64 B")
-    newest = groups.nth(0)
-    # a real table: named columns, and a last column for the download
-    expect(newest.get_by_role("table")).to_be_visible()
-    expect(newest.get_by_role("columnheader")).to_have_text(
+    # ONE table with one header row; each execution is a group row (the newest first)
+    expect(window.get_by_role("table")).to_have_count(1)
+    expect(window.get_by_role("columnheader")).to_have_text(
         ["File name", "Size", "Type", "Written", "Modified", "Actions"]
     )
+    groups = window.locator(".workbench__group")
+    expect(groups).to_have_count(3)
+    toggles = window.locator(".workbench__toggle")
+    expect(toggles.nth(0)).to_contain_text("Execution #3")
+    expect(toggles.nth(1)).to_contain_text("Execution #2")
+    expect(toggles.nth(2)).to_contain_text("Execution #1")
+    for index in range(3):
+        expect(toggles.nth(index).locator(".history-chip")).to_have_text(
+            "Done"
+        )  # the status badge of the history
+        expect(toggles.nth(index).locator(".workbench__group-count")).to_have_text("2 files · 32 B")
+    # the footer counts everything; the newest group is open, the others folded and their files hidden
+    expect(window.locator("[data-wb-summary]")).to_have_text("3 executions · 6 files · 96 B")
+    assert [t.get_attribute("aria-expanded") for t in toggles.all()] == ["true", "false", "false"]
+    newest = groups.nth(0)
     expect(newest.locator("[data-file]")).to_have_text(
-        ["two-1.md", "hello-1.txt"]
-    )  # a taken name is numbered, nothing is replaced (the size has its own column now)
-    row = newest.get_by_role("row").filter(has=page.locator('[data-path="hello-1.txt"]'))
+        ["two-2.md", "hello-2.txt"]
+    )  # a taken name is numbered, nothing is replaced
+    expect(newest.locator(".workbench__folder")).to_have_text("notes")
+    expect(groups.nth(1).locator("[data-file]").first).to_be_hidden()
+    expect(groups.nth(2).locator("[data-file]").first).to_be_hidden()
+    row = newest.get_by_role("row").filter(has=page.locator('[data-path="hello-2.txt"]'))
     expect(row.get_by_role("cell")).to_have_count(6)
     expect(row.get_by_role("cell").nth(1)).to_have_text("11 B")
     expect(row.get_by_role("cell").nth(2)).to_have_text("txt")
-    expect(newest.locator(".workbench__folder")).to_have_text("notes")
     # the row shows that it is clickable: a pointer and a tint under the mouse
     expect(row).to_have_css("cursor", "pointer")
     normal = row.evaluate("e => getComputedStyle(e).backgroundColor")
     row.hover()
     eventually(lambda: row.evaluate("e => getComputedStyle(e).backgroundColor") != normal, True)
-    first = groups.nth(1)
+    # a click opens the oldest group, Enter on the focused toggle folds it again
+    first = groups.nth(2)
+    toggles.nth(2).click()
+    expect(toggles.nth(2)).to_have_attribute("aria-expanded", "true")
     expect(first.locator('[data-file][data-path="hello.txt"]')).to_be_visible()
     expect(first.locator('[data-file][data-path="notes/two.md"]')).to_be_visible()
+    toggles.nth(2).focus()
+    toggles.nth(2).press("Enter")
+    expect(toggles.nth(2)).to_have_attribute("aria-expanded", "false")
+    expect(first.locator('[data-file][data-path="hello.txt"]')).to_be_hidden()
+    toggles.nth(2).press("Space")
+    expect(toggles.nth(2)).to_have_attribute("aria-expanded", "true")
     expect(window.locator("[data-wb-pick]")).to_be_visible()
     expect(window.locator("[data-wb-file]")).to_be_hidden()
     expect(window.locator('[data-file][aria-current="true"]')).to_have_count(0)
@@ -158,6 +178,13 @@ def test_the_explorer_shows_the_files_by_execution_opens_one_as_text_and_downloa
     expect(window.locator('[data-file][aria-current="true"]')).to_have_count(1)
     expect(window.locator("tr.is-selected")).to_have_count(1)
     first.locator('[data-file][data-path="hello.txt"]').click()
+    toggles.nth(0).click()  # folding another group leaves the open file and its mark alone
+    expect(toggles.nth(0)).to_have_attribute("aria-expanded", "false")
+    expect(newest.locator("[data-file]").first).to_be_hidden()
+    expect(window.locator("tr.is-selected")).to_have_count(1)
+    expect(first.locator("tr.is-selected")).to_have_count(1)
+    toggles.nth(0).click()
+    expect(newest.locator("[data-file]").first).to_be_visible()
     expect(window.locator("[data-wb-name]")).to_have_text("hello.txt")
     expect(window.locator("[data-wb-text]")).to_have_text(HELLO)
     expect(window.locator("[data-wb-meta]")).to_contain_text("Keep hello")

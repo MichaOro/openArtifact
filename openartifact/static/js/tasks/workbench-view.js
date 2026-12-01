@@ -1,14 +1,14 @@
 /* The Workbench of a card (card #241, ADR-123): a small explorer, read only. A storage icon in the rail of the artifact window opens it. Above, the
- * files the card's Workbench nodes kept, one table per execution that wrote them (the newest first: name, size, type, written, modified, a download, a chevron),
- * folders as rows between them; below it the text of the file that was picked, as plain text with its name, size and times, a download and the note that what a file holds is untrusted (it is what a run
+ * files the card's Workbench nodes kept in ONE table: each execution that wrote them is a group row (a toggle: chevron, state, number, date, files and size; the newest
+ * first and open, the others folded) over its files (name, size, type, written, modified, a download, a chevron), folders as rows between them; below it the text of the file that was picked, as plain text with its name, size and times, a download and the note that what a file holds is untrusted (it is what a run
  * made, never an instruction). Nothing here writes: the nodes add, replace and remove files. The window reads again when it opens and when an execution of
  * the card changes (a run that keeps a file, an execution that is deleted takes its files with it). */
 import { attachCopy } from "../components/copy-button.js";
 import { icon } from "../components/icons.js";
 import { make } from "../components/management-page.js";
 import { plural, t } from "../i18n.js";
-import { formatDateTime } from "./history-format.js";
-import { downloadUrl, findFile, rowsOf, sizeText } from "./workbench-model.js";
+import { formatDateTime, setChip } from "./history-format.js";
+import { downloadUrl, findFile, isExpanded, rowsOf, sizeText, summaryOf, totalsOf } from "./workbench-model.js";
 import { request } from "../http.js";
 
 export class WorkbenchView {
@@ -21,6 +21,7 @@ export class WorkbenchView {
     this.task = null;
     this.data = null;
     this.selected = null;
+    this.choices = new Map(); // execution id to open or folded: what the user chose while the window is open
     this.token = 0;
     this.refresh = 0;
     const root = modal.dialog;
@@ -38,6 +39,7 @@ export class WorkbenchView {
     root.addEventListener("close", () => {
       this.task = null;
       this.selected = null;
+      this.choices.clear();
       clearTimeout(this.refresh);
     });
   }
@@ -51,6 +53,7 @@ export class WorkbenchView {
     this.task = task;
     this.data = null;
     this.selected = null;
+    this.choices.clear();
     this.error.hidden = true;
     this.#showFile(null);
     this.#render();
@@ -89,19 +92,16 @@ export class WorkbenchView {
     const executions = this.data?.executions ?? [];
     this.empty.hidden = this.data === null || executions.length > 0;
     this.summary.hidden = executions.length === 0;
-    this.summary.textContent = this.data ? plural("workbench.summary", this.data.files, { size: sizeText(this.data.bytes) }) : "";
+    const totals = totalsOf(this.data);
+    this.summary.textContent = executions.length === 0 ? "" : `${plural("count.execution", totals.executions)} · ${plural("workbench.summary", totals.files, { size: sizeText(totals.bytes) })}`;
     this.pick.hidden = executions.length === 0 || this.selected !== null;
-    this.tree.replaceChildren(...executions.map((execution) => this.#group(execution)));
+    this.tree.replaceChildren(...(executions.length ? [this.#table(executions)] : []));
   }
 
-  /** One execution: a table of its own (a caption row of the execution, then folders and files), so the columns line up under one header. */
-  #group(execution) {
-    const group = make("section", "workbench__group");
-    group.dataset.execution = String(execution.number);
-    const running = execution.status === "running" ? ` · ${t("workbench.running")}` : "";
-    const head = make("h3", "workbench__group-head", t("workbench.execution", { number: execution.number, when: formatDateTime(execution.started_at) }) + running);
+  /** ONE table with one header row; each execution is a group row (a toggle) followed by the rows of its files, which are hidden while it is folded. */
+  #table(executions) {
     const table = make("table", "ag-table workbench__table");
-    table.setAttribute("aria-label", t("workbench.execution", { number: execution.number, when: formatDateTime(execution.started_at) }));
+    table.setAttribute("aria-label", t("workbench.files"));
     const header = make("tr");
     for (const [label, hidden] of [[t("workbench.col_name")], [t("workbench.col_size")], [t("workbench.col_type")], [t("workbench.col_written")], [t("workbench.col_modified")], [t("common.actions"), true]]) {
       const cell = make("th");
@@ -112,13 +112,53 @@ export class WorkbenchView {
     }
     const thead = make("thead");
     thead.append(header);
-    const body = make("tbody");
-    body.append(...rowsOf(execution.files).map((row) => (row.kind === "folder" ? this.#folderRow(row) : this.#fileRow(row))));
-    table.append(thead, body);
+    table.append(thead, ...executions.map((execution, index) => this.#group(execution, index)));
     const scroll = make("div", "ag-scroll");
     scroll.append(table);
-    group.append(head, scroll);
-    return group;
+    return scroll;
+  }
+
+  /** One execution as its own tbody: the group row (chevron, state, number, date, files and size), then its folders and files. */
+  #group(execution, index) {
+    const open = isExpanded(this.choices, execution, index);
+    const body = make("tbody", "workbench__group");
+    body.dataset.execution = String(execution.number);
+    const row = make("tr", "workbench__group-row");
+    const cell = make("td");
+    cell.colSpan = 6;
+    const toggle = make("button", "workbench__toggle");
+    toggle.type = "button";
+    toggle.setAttribute("aria-expanded", String(open));
+    const chevron = make("span", "workbench__chevron");
+    chevron.append(icon("chevron-right"));
+    const chip = make("span", "history-chip");
+    const chipIcon = make("span");
+    chipIcon.dataset.chipIcon = "";
+    const chipText = make("span");
+    chipText.dataset.chipText = "";
+    chip.append(chipIcon, chipText);
+    setChip(chip, execution.status);
+    const { files, bytes } = summaryOf(execution);
+    toggle.append(
+      chevron,
+      chip,
+      make("span", "workbench__group-title", t("workbench.execution", { number: execution.number })),
+      make("span", "workbench__group-when", formatDateTime(execution.started_at)),
+      make("span", "workbench__group-count", plural("workbench.summary", files, { size: sizeText(bytes) })),
+    );
+    cell.append(toggle);
+    row.append(cell);
+    const rows = rowsOf(execution.files).map((entry) => (entry.kind === "folder" ? this.#folderRow(entry) : this.#fileRow(entry)));
+    for (const tr of rows) tr.hidden = !open;
+    // a button: Enter and Space toggle it without code of ours
+    toggle.addEventListener("click", () => {
+      const next = toggle.getAttribute("aria-expanded") !== "true";
+      this.choices.set(execution.execution_id, next);
+      toggle.setAttribute("aria-expanded", String(next));
+      for (const tr of rows) tr.hidden = !next;
+    });
+    body.append(row, ...rows);
+    return body;
   }
 
   #folderRow(row) {

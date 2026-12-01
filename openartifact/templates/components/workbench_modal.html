@@ -1,12 +1,11 @@
 {% from "components/modal.html" import modal %}
 {% from "components/icons.html" import icon %}
-{# The Workbench of a card (card #241, ADR-123; behaviour in static/js/tasks/workbench-view.js): the files its Workbench nodes kept, a table per execution above
+{# The Workbench of a card (card #241, ADR-123; behaviour in static/js/tasks/workbench-view.js): the files its Workbench nodes kept, one table with a folding row per execution above
    the text of the picked file. Read only: nothing here writes. #}
 {% call modal("workbench-modal", t('workbench.title'), size="wide", reason="a table of files with six columns and, below it, the text of the opened file") %}
 <div class="modal__body">
     <div class="workbench">
         <section class="workbench__side" aria-label="{{ t('workbench.files') }}">
-            <p class="workbench__summary" data-wb-summary hidden></p>
             <div class="workbench__tree" data-wb-tree></div>
             <p class="workbench__empty" data-wb-empty hidden>{{ t('workbench.empty') }}</p>
         </section>
@@ -26,6 +25,7 @@
     <p class="form-error" role="alert" hidden data-wb-error>{{ t('workbench.failed') }}</p>
 </div>
 <footer class="modal__footer">
+    <p class="workbench__summary" data-wb-summary hidden></p>
     <button type="button" class="button button--ghost" data-modal-close>{{ t('common.close') }}</button>
 </footer>
 {% endcall %}
