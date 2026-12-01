@@ -70,8 +70,22 @@ is set to `0088` when this branch is merged after card #236.
 
 - Nothing that exists changes: a list in `data` was readable by its number before; `length` is the only addition to the grammar, and the new keyword and the new setting have defaults.
 - One result per node stays; there are no items that travel from node to node. What iterates over a list (For Each, ADR-121 of stage 238) and what repeats (Repeat, stage 239) are not built here.
-- Not built (stage 237-B and later): the suggestions of the reference menu for a list (the list, `.length`, the first item), the page *Settings > Personal > Execution* for `list_max_items` (until then the API changes it), the display of a list in the step detail, the hint "content from
-  outside" in the menu, icons of their own (the nodes use the glyph `list` and the colour of Edit Fields), and the files of #236.
+- Not built here (237-A): see the addendum below for 237-B. Still not built: icons of their own (the nodes use the glyph `list` and the colour of Edit Fields) and the files of #236.
 - The limit of 32 KiB for a whole list is an addition of this ADR to the design (which says only that the context limits a list); it is the safer reading, and it is a constant, not a setting.
 - An item of a joined text is data for an agent only as far as the model follows the lines around it: the fence reduces the risk of an injected instruction, it does not remove it.
 - A card field with several values (`multiple`) is a list as text (`${card.tags}` is a compact JSON array); both nodes read it as it is (`tests/test_list_nodes.py`). A reference into it by number or `length` is not offered for card fields (their references have no path), as before.
+
+## Addendum 1: the user interface (stage 237-B, 2026-12-01)
+
+Built on branch `feat/lists-ui`; nothing of the engine changes. Decisions of the design (E1 to E10 hold) and the ones this stage took where the design left a choice (the safer and simpler variant each time, to be confirmed by the owner):
+
+1. **The reference menu offers a list as three entries** (`editor/reference-completion.js`, `candidatesFor` and `listEntries`): `data.NAME`, `data.NAME.length`, `data.NAME.0`. A path is a list by one of three sources: the `result_lists` of the kind
+   (served by `GET /api/node-types`), a field of the type `list` of the answer format (`answers(node)` now returns `{name, type}`; a plain name from an older caller still works) and an output of the type `list` of an action or pipeline contract
+   (`contracts(node)` gets `lists`). The first item says it counts from 0 and that any number can be typed; the menu does not offer an item for every number (a list has up to 1000).
+2. **The hint "content from outside"** is a line under the menu (`reference-suggest.js`) shown when a shown entry is a list of a node of the kind `http`, `script` or `agent`. These three kinds are a constant in `reference-completion.js` (`OUTSIDE_KINDS`), not a manifest key: the
+   alternative is a manifest key (for example `result_untrusted`), which touches `graph/manifest.py`, `node_types.py` and the API schema, and was left out to keep the engine and manifest files free for stage 238. A kind added later has to be added to the constant.
+3. **The step detail shows every list of `data` as a folded, numbered block** (`tasks/list-model.js` and `fillLists` in `tasks/history-step.js`, template `history_step_template.html`): at most 200 characters per item and 200 items per list; the whole list stays in the *Data*
+   block. A Build Context step has its own view and gets none. Lists deeper than the first level of `data` are not shown as blocks.
+4. **The page** *Settings > Personal > Execution* has the field *Items per list* (`list_max_items`, 1 to 1000) next to the other limits, saved with them in one request; the server's bounds are the last word (`run-limits-panel.js`, `personal.html`).
+5. **Not built:** icons of their own, the menu entries for card fields (their references have no path), the hint for lists a Code node returns that nothing declares, and a Join List that offers `.length` of its own `data` (it has no list).
+

@@ -70,7 +70,7 @@ that start afterwards and are kept in the database ([ADR-039](../architecture/ad
 |---|---|---|---|
 | `max_steps` | 1000 | 10 to 100000 | Steps one execution may take |
 | `time_limit_minutes` | 0 (none) | 0 to 10080 | How long one execution may run |
-| `list_max_items` | 200 | 1 to 1000 | The most items of a list that Split List and Join List take in; more fails the node with the error kind `limit_reached` ([ADR-120](../architecture/adr/120-lists-are-arrays-in-data.md)). Changed through the API today; the field on the *Execution* page follows (stage 237-B). An execution keeps the value it started with; a snapshot of before has the default. |
+| `list_max_items` | 200 | 1 to 1000 | The most items of a list that Split List and Join List take in; more fails the node with the error kind `limit_reached` ([ADR-120](../architecture/adr/120-lists-are-arrays-in-data.md)). Changed on *Settings > Personal > Execution* (*Items per list*, saved with the other limits) or through the API. An execution keeps the value it started with; a snapshot of before has the default. |
 
 ## Execution history
 

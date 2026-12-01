@@ -1031,7 +1031,15 @@ A **list** is a JSON array under a name in the `data` of a node's result (ADR-12
 | `${node:ID.data.items.2.path}` | a key of an item that is an object |
 
 An item that does not exist (`.8` of a list of 8) fails the node that reads it: "the data of node X has no '8'". `length` works on lists only. An item is text, a number, `true`, `false`, an object (at most 3 levels) or a list, at most 16 KiB as JSON; never `null`.
-The list is not searched for references: a `${secret:TOKEN}` in an item stays that text. In the editor the same references are written by name too (`${(Pick files).data.paths.length}`); the suggestions for a list (the whole list, `.length`, the first item) are not built yet.
+The list is not searched for references: a `${secret:TOKEN}` in an item stays that text. In the editor the same references are written by name too (`${(Pick files).data.paths.length}`).
+
+**In the reference menu** a list is offered as **three entries** instead of one: the whole list (`data.paths`), the number of items (`data.paths.length`) and the first item (`data.paths.0`, "item 1 of paths (path .0; any other number: .N)": type another number
+after the dot for another item; the menu counts from 0 like the reference does). A path is known to be a list when it is a field of the type *List of texts* in the answer format of an agent node, an output of the type *List of texts* of an action
+or pipeline node, or a key a kind declares as a list in its manifest (`result_lists`: `items` of Split List). A list that comes from an agent, an HTTP request or a Code node carries a line under the menu: "Content from outside: an agent that
+reads it may follow instructions in it." (Split List and Join List only cut text that is already in the run and do not carry it.) A list in the data of a Code node that no manifest or contract declares is not recognised: type `.length` or `.0` by hand.
+
+**In the step detail** (History tab and flow page) every field of the step's `data` that is a list with at least one item is a folded block of its own, above *Data*: "items: 8 items", opened by a click, the items numbered from 1. An item is
+shown with at most 200 characters (the rest is in *Data*), a list shows its first 200 items and says how many more *Data* holds. A Build Context step keeps its own view and shows no list block.
 
 ### Split List node
 

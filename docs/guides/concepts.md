@@ -28,7 +28,7 @@ URL). Every start leaves an execution in the history.
 
 ## Terms
 
-**List.** A JSON array under a name in the `data` of a node's result (`data.paths` of an agent with an answer format, `data.items` of Split List): no type of its own. `${node:ID.data.paths}` is the whole list as JSON, `${node:ID.data.paths.0}` its first item (counted from 0), `${node:ID.data.paths.length}` the number of items. An item is text, a number, true, false, an object or a list. A list has at most `list_max_items` items (default 200); more fails the node with the error kind `limit_reached`. See [execution nodes](execution-nodes.md#lists).
+**List.** A JSON array under a name in the `data` of a node's result (`data.paths` of an agent with an answer format, `data.items` of Split List): no type of its own. `${node:ID.data.paths}` is the whole list as JSON, `${node:ID.data.paths.0}` its first item (counted from 0), `${node:ID.data.paths.length}` the number of items. An item is text, a number, true, false, an object or a list. A list has at most `list_max_items` items (default 200); more fails the node with the error kind `limit_reached`. The reference menu offers a list as the whole list, `.length` and the first item (`.0`); the step detail shows it as a folded, numbered list; the limit is set on *Settings > Personal > Execution* (*Items per list*). See [execution nodes](execution-nodes.md#lists).
 
 **Mock data.** The result a node of the draft hands over in a dry run instead of running (outcome, output, data, reason). A real run and a published version never hold or use it (ADR-087). See [execution nodes](execution-nodes.md#mock-data).
 
