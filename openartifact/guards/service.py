@@ -42,6 +42,7 @@ from openartifact.guards.schemas import (
     GuardDefinitionCreate,
     GuardDefinitionRead,
     GuardDefinitionWrite,
+    GuardGroup,
     GuardVersionDetail,
     GuardVersionRead,
     PublishedGuard,
@@ -55,6 +56,8 @@ from openartifact.models import (
     GuardVersion,
     NodeKind,
 )
+from openartifact.tasks import lanes as lane_rules
+from openartifact.tasks.lanes import LaneError
 
 MAX_GUARDS_PER_PIPELINE = 100  # per graph that holds scopes
 MAX_DEFINITIONS = 1000
@@ -257,6 +260,7 @@ class GuardService:
             if (count or 0) >= MAX_DEFINITIONS:
                 raise ArtifactError(422, f"The library holds at most {MAX_DEFINITIONS} guards")
             row = GuardDefinition(id=str(uuid.uuid4()), name=data.name)
+            await self._lanes_by_id(session, data)
             self._apply(row, data)
             await self._check(session, row, [])
             if row.consequence == "run_action" and row.action_id is None:
@@ -278,6 +282,7 @@ class GuardService:
             row = await self._row(session, guard_id)
             attachments = await self._attachments_of(session, row.id)
             before = _state(row)
+            await self._lanes_by_id(session, data)
             self._apply(row, data)
             await self._check(session, row, attachments)
             if row.consequence == "run_action" and row.action_id is None:
@@ -639,6 +644,27 @@ class GuardService:
         row.fire = row.fire or "every"
         row.condition = row.condition or json.dumps({"type": "group", "mode": "all", "items": []})
         row.escalation = row.escalation or "[]"
+
+    @staticmethod
+    async def _lanes_by_id(session: AsyncSession, data: GuardDefinitionWrite) -> None:
+        """A condition on ``lane.<x>`` names the lane by its **id** (ADR-090 addendum 3): a title (or an id) is turned into the id, so the guard
+        keeps working when the lane is renamed. 422 with the names of the lanes for one that is not there."""
+        if data.when is None:
+            return
+
+        async def walk(group: GuardGroup) -> None:
+            for item in group.items:
+                if isinstance(item, GuardGroup):
+                    await walk(item)
+                elif item.field.startswith("lane."):
+                    try:
+                        item.field = "lane." + await lane_rules.lane_id_of(
+                            session, item.field.removeprefix("lane.")
+                        )
+                    except LaneError as error:
+                        raise ArtifactError(error.code, error.message) from error
+
+        await walk(data.when)
 
     async def _check(
         self,

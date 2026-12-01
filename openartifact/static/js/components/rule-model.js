@@ -26,6 +26,15 @@ export function fieldOf(schema, key) {
   return schema.fields.find((f) => f.key === key) ?? schema.fields.find((f) => f.prefix && key?.startsWith(f.prefix));
 }
 
+/** A field whose name after the prefix is a lane (`lane.<id>`): the editor shows the lane's title, the condition holds its id. */
+export const namesLane = (field) => field?.names === "lanes";
+
+/** The name of a condition as the user reads it: the title of a lane (given the field's `lanes`), else the name itself. */
+export function shownName(field, key) {
+  const name = nameOf(field, key);
+  return namesLane(field) ? (field.lanes?.find((lane) => lane.id === name)?.title ?? name) : name;
+}
+
 /** The name after a field's prefix (`gain` of `var.gain`); "" for a field without one. */
 export const nameOf = (field, key) => (field?.prefix && key.startsWith(field.prefix) ? key.slice(field.prefix.length) : "");
 
@@ -88,7 +97,9 @@ export function isComplete(group, schema = null) {
   return group.items.every((item) => {
     if (item.type === "group") return isComplete(item, schema);
     const field = schema ? fieldOf(schema, item.field) : null;
-    if (field?.prefix && !NAME.test(nameOf(field, item.field))) return false;
+    if (namesLane(field)) {
+      if (!nameOf(field, item.field).trim()) return false;
+    } else if (field?.prefix && !NAME.test(nameOf(field, item.field))) return false;
     if (field?.kind === "number") return typeof item.value === "number" && Number.isFinite(item.value);
     if (field && (field.kind === "count" || field.kind === "duration")) return Number.isInteger(item.value) && item.value >= (field.minimum ?? 1);
     if (Array.isArray(item.value)) return item.value.length > 0;
@@ -123,7 +134,7 @@ function words(condition, schema) {
   } else {
     value = `"${condition.value}"`;
   }
-  const label = field?.prefix ? `${field.label} ${nameOf(field, condition.field)}` : field?.label;
+  const label = field?.prefix ? `${field.label} ${shownName(field, condition.field)}` : field?.label;
   return `${label ?? condition.field} ${op} ${value}`;
 }
 

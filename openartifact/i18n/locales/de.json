@@ -409,6 +409,8 @@
  "components.rule_builder.operator": "Operator",
  "components.rule_builder.remove_condition": "Diese Bedingung entfernen",
  "components.rule_builder.remove_group": "Diese Gruppe entfernen",
+ "components.rule_builder.lane_name": "Lane",
+ "components.rule_builder.lane_placeholder": "Lane wählen",
  "components.rule_builder.result_field_name": "Name des Ergebnisfelds",
  "components.rule_builder.result_field_placeholder": "Name, z. B. gain",
  "components.rule_builder.unit": "Einheit",

@@ -30,7 +30,7 @@ class Task(Base):
         id: Unique task identifier (UUID string).
         title: Short title (required).
         body: Optional longer description.
-        status: Key of the task's lane (``lanes.key``, foreign key ``ON DELETE RESTRICT``, migration 0030).
+        status: The id of the task's lane (``lanes.key``, which is the lane's uuid since migration 0096; foreign key ``ON DELETE RESTRICT``, migration 0030).
         number: Human-readable artifact number (#1, #2 …), unique and never reused (see
             migration 0006).
         parent_id: Optional parent artifact (a tree: one parent, any number of children). Kept
@@ -85,11 +85,11 @@ class Task(Base):
     technical: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     #: When a card rule (or the user) archived it: it is then left out of the board's list (ADR-071); ``None``: visible.
     archived_at: Mapped[datetime | None] = mapped_column(nullable=True, default=None, index=True)
-    #: The lane key the card was in when it was archived (no foreign key: the lane may be gone when it comes back).
+    #: The id of the lane the card was in when it was archived (no foreign key: the lane may be gone when it comes back).
     archived_from_status: Mapped[str | None] = mapped_column(
         String(32), nullable=True, default=None
     )
-    #: The card's state (migration 0070, ADR-097): one of ``card_states``, never the lane (``status`` is the lane's key). Set by the
+    #: The card's state (migration 0070, ADR-097): one of ``card_states``, never the lane (``status`` is the lane's id). Set by the
     #: application for every card; the column is nullable only because SQLite adds a column with a foreign key that way.
     state_id: Mapped[str | None] = mapped_column(
         String(36),
@@ -110,15 +110,16 @@ class Task(Base):
 class Lane(Base):
     """A column of the board (migration 0030).
 
-    ``key`` is what artifacts carry in ``tasks.status``: generated from the first title, never
-    changed. ``position`` orders the lanes on the board. Titles are unique ignoring case (``NOCASE`` folds ASCII letters; the service compares with ``casefold``).
+    ``key`` is what artifacts carry in ``tasks.status``: the lane's **id** (a uuid, the same as ``uuid``; migration 0096, ADR-090 addendum 3), never
+    changed. The column is declared ``String(32)`` as it was made (SQLite does not enforce the length; a rebuild is what the guard views forbid).
+    ``position`` orders the lanes on the board. Titles are unique ignoring case (``NOCASE`` folds ASCII letters; the service compares with ``casefold``).
     """
 
     __tablename__ = "lanes"
 
     key: Mapped[str] = mapped_column(String(32), primary_key=True)
-    #: The id of the lane in the interfaces (migration 0069, ADR-090): never changes, says nothing, survives a rename. ``key`` stays the
-    #: storage value of ``tasks.status`` and is generated once from the first title: after a rename it no longer matches the title.
+    #: The id of the lane in the interfaces (migration 0069, ADR-090): never changes, says nothing, survives a rename. Since migration 0096 it is
+    #: the same text as ``key``, the storage value of ``tasks.status`` (the column stays for the rows made before).
     uuid: Mapped[str] = mapped_column(String(36), default=lambda: str(uuid4()), server_default="")
     title: Mapped[str] = mapped_column(String(40, collation="NOCASE"))
     position: Mapped[int] = mapped_column(Integer)

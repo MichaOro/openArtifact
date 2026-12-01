@@ -129,9 +129,23 @@ export class RuleBuilder {
     bin.append(icon("trash"));
     bin.addEventListener("click", () => this.#change(model.removeItem(this.tree, path)));
     row.append(fieldSelect);
-    if (field.prefix) row.append(this.#name(field, condition, path));
+    if (field.prefix) row.append(model.namesLane(field) ? this.#lane(field, condition, path) : this.#name(field, condition, path));
     row.append(operator, this.#value(field, condition, path), bin);
     return row;
+  }
+
+  /** The lane of a condition (`lane.<id>`): chosen by title from the board's lanes, stored as its id. A lane that is gone stays, named by its id. */
+  #lane(field, condition, path) {
+    const id = model.nameOf(field, condition.field);
+    const lanes = [...(field.lanes ?? [])];
+    const options = [["", t("components.rule_builder.lane_placeholder")], ...lanes.map((lane) => [lane.id, lane.title])];
+    if (id && !lanes.some((lane) => lane.id === id)) options.push([id, id]);
+    const choice = select(t("components.rule_builder.lane_name"), options, id, (chosen) => {
+      this.tree = model.replaceItem(this.tree, path, model.withName(field, model.itemAt(this.tree, path), chosen));
+      this.onChange(this.tree);
+    });
+    choice.classList.add("rb-name");
+    return choice;
   }
 
   /** The name of a result field (`gain` of `var.gain`), typed without drawing again. */

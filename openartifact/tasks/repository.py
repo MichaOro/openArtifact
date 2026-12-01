@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from openartifact.models import CreatedBy, Task
+from openartifact.models import CreatedBy, Lane, Task
 from openartifact.tasks.schemas import TaskCreate, TaskUpdate
 
 # Below this distance between two neighbours the lane is renumbered before inserting between them.
@@ -85,14 +85,20 @@ class TaskRepository:
         return int(result.scalar_one())
 
     async def list_all(self) -> Sequence[Task]:
-        """Return all tasks in board order: by lane, then position (ties: newest first)."""
+        """Return all tasks in board order: by lane (in the order of the board), then position (ties: newest first)."""
         result = await self._session.execute(
             select(Task)
+            .outerjoin(Lane, Lane.key == Task.status)
             .where(
                 Task.technical.is_(False)
             )  # the hidden card of a card-less dry run is not on the board (ADR-089)
             .order_by(
-                Task.status, Task.pinned.desc(), Task.position, Task.created_at.desc(), Task.id
+                Lane.position,
+                Task.status,
+                Task.pinned.desc(),
+                Task.position,
+                Task.created_at.desc(),
+                Task.id,
             )
         )
         return result.scalars().all()

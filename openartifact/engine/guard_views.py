@@ -9,8 +9,8 @@ View                    What it holds
 ``v_guard_steps``       One row per step of an execution (a node that ran): node, kind, outcome, success, tries, port, reason, error kind, the times.
 ``v_guard_tool_calls``  One row per tool call of an Agent step: the tool, its node, the first 200 characters of the arguments,
                         whether it failed, its duration (only for finished steps).
-``v_guard_artifacts``   One row per artifact (card): number, title, lane, parent, where it sits in a pipeline, the times.
-``v_guard_lanes``       The lanes of the board in order.
+``v_guard_artifacts``   One row per artifact (card): number, title, lane (the lane's id) and lane_title, parent, where it sits in a pipeline, the times.
+``v_guard_lanes``       The lanes of the board in order: id, title, position.
 ======================  =========================================================================================================
 """
 
@@ -37,10 +37,11 @@ VIEWS: dict[str, str] = {
         "WHERE n.kind = 'agent'"
     ),
     "v_guard_artifacts": (
-        "SELECT id, number, title, status AS lane, parent_id, pipeline_id, stage_id, action_id, created_by, created_at, "
+        "SELECT id, number, title, status AS lane, "
+        "(SELECT title FROM lanes WHERE lanes.key = tasks.status) AS lane_title, parent_id, pipeline_id, stage_id, action_id, created_by, created_at, "
         "updated_at FROM tasks WHERE technical = 0"
     ),
-    "v_guard_lanes": "SELECT key, title, position FROM lanes",
+    "v_guard_lanes": "SELECT key AS id, title, position FROM lanes",
 }
 
 

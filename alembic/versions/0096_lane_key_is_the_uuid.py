@@ -105,7 +105,9 @@ def _card_rules(ids: dict[str, str], titles: dict[str, str]) -> None:
     stored = _json(row[0]) if row else None
     if isinstance(stored, dict):
         if isinstance(stored.get("lanes"), dict):
-            stored["lanes"] = {ids.get(lane, lane): found for lane, found in stored["lanes"].items()}
+            stored["lanes"] = {
+                ids.get(lane, lane): found for lane, found in stored["lanes"].items()
+            }
 
         def condition(item: dict[str, Any]) -> None:
             if item.get("field") != "lane":

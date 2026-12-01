@@ -385,6 +385,8 @@
  "components.rule_builder.operator": "Operator",
  "components.rule_builder.remove_condition": "Remove this condition",
  "components.rule_builder.remove_group": "Remove this group",
+ "components.rule_builder.lane_name": "Lane",
+ "components.rule_builder.lane_placeholder": "Choose a lane",
  "components.rule_builder.result_field_name": "Name of the result field",
  "components.rule_builder.result_field_placeholder": "name, e.g. gain",
  "components.rule_builder.unit": "Unit",

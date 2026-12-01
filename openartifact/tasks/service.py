@@ -72,6 +72,7 @@ from openartifact.models import (
     Graph,
     GraphKind,
     GuardAttachment,
+    Lane,
     PipelineRun,
     RunNodeResult,
     RunStatus,
@@ -1408,9 +1409,17 @@ class ArtifactService:
             except ArtifactError:  # it started to run in the meantime: not now
                 continue
             async with self._session() as session:
+                lane = await session.get(Lane, task.status)
                 await card_rules.append_log(
                     session,
-                    [card_sweeper.log_entry(task, todo.rule_of.get(task.id, "delete"), now)],
+                    [
+                        card_sweeper.log_entry(
+                            task,
+                            todo.rule_of.get(task.id, "delete"),
+                            now,
+                            lane.title if lane else "",
+                        )
+                    ],
                 )
                 await session.commit()
             logging.getLogger(__name__).info(

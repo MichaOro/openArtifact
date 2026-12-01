@@ -260,8 +260,10 @@ class Monitor:
     enabled: Callable[[str], Awaitable[bool]] | None = None
     #: The facts about what the agents of the execution do (``agent.*``, from the telemetry), read when a guard evaluates.
     agent: Callable[[], Mapping[str, Any]] = dict
-    #: The facts of the board (``lane.<lane>``: the artifacts in a lane): looked up only when a condition names one.
+    #: The facts of the board (``lane.<id>``: the artifacts in each lane): looked up only when a condition names one.
     board: Callable[[], Awaitable[Mapping[str, Any]]] | None = None
+    #: The titles of the lanes by id (a condition names a lane by its id, the user reads its title): read when a question is worded.
+    lane_titles: Callable[[], Awaitable[Mapping[str, str]]] | None = None
 
     def __post_init__(self) -> None:
         self._guards: list[_Guard] = []
@@ -659,7 +661,8 @@ async def _handover(
     place, _, now_facts = where.rpartition(
         ": "
     )  # the label of the scope, then the facts (``describe_facts`` has no colon)
-    why = condition_text.describe(guard.when, facts)
+    titles = await monitor.lane_titles() if monitor.lane_titles is not None else {}
+    why = condition_text.describe(guard.when, facts, titles)
     text = (
         f'Guard "{guard.name}" stopped the run at {place}: {why}. Now: {now_facts}. Go on?'
         if why and place

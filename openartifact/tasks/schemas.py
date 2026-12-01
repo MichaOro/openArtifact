@@ -256,13 +256,13 @@ class TaskRead(BaseModel):
     #: When a card rule archived the card (ADR-071); ``null`` while it is visible. An archived card is not in the board's list
     #: unless asked for (``include_archived``), but is read by its id or number.
     archived_at: UtcDateTime | None = None
-    #: The lane key the card was archived from, and that lane's title now (``null`` when the lane is gone): where it goes back to.
+    #: The id of the lane the card was archived from (the same as ``archived_from_lane_id``), and that lane's title now (``null`` when the lane is gone): where it goes back to.
     archived_from_status: str | None = None
     archived_from_lane: str | None = None
-    #: The id of the lane the card was archived from (``null`` when the lane is gone): the web page and programs use it, not the key.
+    #: The id of the lane the card was archived from (``null`` when the lane is gone): the web page and programs use it.
     archived_from_lane_id: str | None = None
-    #: The lane the card is in, by name and by id (ADR-090): the web page and programs use these. ``status`` stays the storage key: INTERNAL, not an
-    #: input (a lane is given by id or name), and it says nothing after a rename; it goes with stage 2 of card #263.
+    #: The lane the card is in, by name and by id (ADR-090): the web page and programs use these. ``status`` is the lane's id too (the storage value of
+    #: ``tasks.status``, since migration 0096): not an input (a lane is given by id or name), the same text as ``lane_id``.
     lane_name: str | None = None
     lane_id: str | None = None
     #: The card's state by id and by name (ADR-097); the name is what the user gave the value and changes with a rename, the id does not.
@@ -323,8 +323,7 @@ class LaneRead(BaseModel):
 
     #: The id of the lane (a uuid, ADR-090): never changes, says nothing, survives a rename. Programs and the web page address a lane by it.
     id: str
-    #: The key ``tasks.status`` holds (storage, ADR-090 addendum 2): INTERNAL, never serialised (``exclude``) and not an input anywhere.
-    #: It goes with stage 2 of card #263, when the storage points at the id.
+    #: What ``tasks.status`` holds: the lane's id (the same text as ``id``, since migration 0096). INTERNAL, never serialised (``exclude``) and not an input.
     status: str = Field(exclude=True)
     title: str
     #: Order on the board, ascending (gaps are possible after a deletion).
