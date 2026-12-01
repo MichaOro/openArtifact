@@ -92,6 +92,12 @@ def _current(app: FastAPI) -> _Run | None:
     return run if run is not None and run.alive() else None
 
 
+def is_running(app: FastAPI, session_id: str) -> bool:
+    """Whether this session is the one that runs now (the run of this process, not only a ``running`` row)."""
+    run = _current(app)
+    return run is not None and run.session_id == session_id
+
+
 def allowed_names(frozen: dict[str, Any]) -> list[str]:
     """The tools the session may use: the frozen names that are on the allow-list of the assistant (and no tool of a run only), and
     that are no write tool unless *Allow writes* is on. Anything else is neither offered nor callable."""

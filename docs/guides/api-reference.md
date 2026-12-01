@@ -180,6 +180,19 @@ A start of a pipeline whose observation has ended answers `409` with the code `o
 
 The assistant's setting ([ADR-125](../architecture/adr/125-the-definition-of-the-assistant.md)) is for the browser only and is **not** on `/api/v1`: `GET`/`PUT /api/settings/assistant`, and `GET /api/settings/assistant/options`, the lists the settings page chooses from: `providers` (`id`, `name`, `kind`, `active`, `default`, `secret_name`, and the `models` with `name`, `label`, `enabled`, `available`, `default`), `tools` (`name`, `kind` `read` or `write`, a one-line `description`), `limits` (`default`, `minimum`, `maximum` of each limit) and `current` (what the saved setting resolves to, with `problems`). Never a key or a secret value.
 
+The assistant's conversation ([ADR-127](../architecture/adr/127-assistant-session-store.md), section 5) is reachable **only from the application window**: a request with an `Authorization: Bearer` header (an API token, also a valid one, also a managed one) is refused with `403` "The assistant is only available from the application window." on every route below, and they are neither on `/api/v1` nor in the MCP server. The browser's session cookie is the way in; an instance with no token configured is open, as for every other route. One session runs at a time.
+
+| Method | Path | What it does | Errors |
+|---|---|---|---|
+| POST | `/api/assistant/sessions` | Body `{"message"}` (1 to 4000 characters, not blank). Starts a session and returns `{id, status}` (`201`) at once; the run goes on in the background. A security event `assistant.start` is written | 403, 409 (a session runs, or the emergency stop is on), 422 (message, or no provider or model: the reason of the setting) |
+| POST | `/api/assistant/sessions/{id}/messages` | Body `{"message"}`. Continues a session that is not running (`202`, `{id, status}`) | 403, 404, 409 (this or another session runs), 422 |
+| POST | `/api/assistant/sessions/{id}/stop` | Stops the running session and returns `{id, status}` once the transcript so far is stored | 403, 404, 409 (not running) |
+| POST | `/api/assistant/sessions/{id}/confirm-start` | The user's click: gives the **running** session a token for ONE start of a pipeline, valid ten minutes and until the run ends (ADR-125 addendum, card #271). A security event `assistant.confirm_start` is written | 403, 404, 409 (not running) |
+| GET | `/api/assistant/sessions` | `?limit` (1 to 200, default 20) and `?offset`; `id`, `title`, `status`, `started_at`, `ended_at`, `tokens_in`, `tokens_out`, newest first (50 are kept) | 403, 422 |
+| GET | `/api/assistant/sessions/{id}` | The summary plus `error` and the `messages` (`seq`, `role` user, assistant or tool, `text`, `tool_calls` with `name`, cut `arguments` and `ok`, `tokens`, `created_at`). The answer to a message is read here: poll while `status` is `running` | 403, 404 |
+| DELETE | `/api/assistant/sessions/{id}` | Deletes a finished session (`204`) | 403, 404, 409 (running) |
+
+
 | GET | `/api/v1/settings/stop` | The emergency stop (ADR-076): `active`, `since`, `available` (the personal setting `show_stop_switch`), `running` (executions running now), `aborted` | |
 | PUT | `/api/v1/settings/stop` | Body `{"active": true\|false}`. On: aborts every running execution (their note is `EMERGENCY STOP`; `aborted` counts them) and refuses every start from any source until it is switched off; the state is kept across restarts. Off is always allowed. Publishes `settings.changed` with `stop` | 409 `stop_unavailable`, 422 |
 

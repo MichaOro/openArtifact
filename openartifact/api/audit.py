@@ -52,6 +52,13 @@ AUDITED: tuple[tuple[str, re.Pattern[str], str, bool], ...] = tuple(
             False,
         ),
         ("PUT", r"^/api(?:/v1)?/settings/personal$", "settings.personal", False),
+        ("POST", r"^/api/assistant/sessions$", "assistant.start", False),
+        (
+            "POST",
+            r"^/api/assistant/sessions/(?P<target>[^/]+)/confirm-start$",
+            "assistant.confirm_start",
+            False,
+        ),
         ("PUT", r"^/api/settings/assistant$", "settings.assistant", False),
         ("PUT", r"^/api(?:/v1)?/settings/run-limits$", "settings.run_limits", False),
         ("PUT", r"^/api(?:/v1)?/settings/retention$", "settings.retention", False),
