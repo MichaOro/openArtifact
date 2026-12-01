@@ -38,6 +38,7 @@ from openartifact.assistant.config import AssistantError
 from openartifact.assistant.frame import frame_board_tools
 from openartifact.assistant.freeze import freeze_assistant
 from openartifact.assistant.prompt import SYSTEM_PROMPT
+from openartifact.assistant.start_grant import consume_start, grant_start, revoke_start
 from openartifact.assistant.tool import ACTOR, ToolContext, WriteBudget, as_tool
 from openartifact.comments.schemas import Author
 from openartifact.credentials.refs import mask_text
@@ -47,6 +48,8 @@ from openartifact.logging_config import masked_in_logs
 from openartifact.models import ProviderKind
 
 logger = logging.getLogger(__name__)
+
+__all__ = ["consume_start", "grant_start", "revoke_start"]
 
 #: How often a running session looks at the emergency stop (the loop itself never does).
 WATCH_SECONDS = 1.0
@@ -140,6 +143,8 @@ def build_toolbox(
         agents=app.state.agents,
         guards=app.state.guards,
         actor=Author("assistant", ACTOR),
+        artifacts=app.state.artifacts,
+        session_id=session_id,
     )
     for name in names:
         own = registry.registered(name)
@@ -387,6 +392,9 @@ async def _supervise(
     finally:
         if watcher is not None:
             watcher.cancel()
+        revoke_start(
+            session_id
+        )  # a confirmation does not outlive the run it was given to (card #271)
         try:
             await _record(session_id, detail, data, values, status, error, tokens_in, tokens_out)
         except Exception:

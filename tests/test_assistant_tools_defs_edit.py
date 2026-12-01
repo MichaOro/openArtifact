@@ -88,9 +88,11 @@ def draft_of(api: TestClient, agent_id: str) -> dict[str, Any]:
 
 
 def test_the_registry_has_the_two_draft_tools_and_nothing_that_publishes_or_activates() -> None:
-    assert (
-        registry.write_names()[-len(TOOLS) :] == TOOLS
-    )  # after the draft tools of graphs (card #260)
+    names = registry.write_names()
+    first = names.index(TOOLS[0])
+    # after the draft tools of graphs (card #260) and before the start tool (card #271)
+    assert first == 6 and names[first : first + len(TOOLS)] == TOOLS
+    assert names[first + len(TOOLS) :] == ("start_pipeline",)
     assert set(TOOLS) <= set(setting.write_tools())
     bad = ("publish", "activate", "attach", "detach", "delete", "restore", "discard", "enable")
     # the tools of graphs (card #260) have their own checks: delete_node deletes a node of a draft, not an object
