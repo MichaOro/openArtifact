@@ -60,7 +60,7 @@ def panel(signed_in: Page, api: httpx.Client, agents_url: str) -> Iterator[Page]
     page = signed_in
     api.put(SETTING, json=UNSET).raise_for_status()
     yield page
-    for found in page.request.get(f"{agents_url}/api/assistant/sessions").json():
+    for found in page.request.get(f"{agents_url}/api/assistant/sessions?limit=200").json():
         if found["status"] == "running":
             page.request.post(f"{agents_url}/api/assistant/sessions/{found['id']}/stop")
         page.request.delete(f"{agents_url}/api/assistant/sessions/{found['id']}")

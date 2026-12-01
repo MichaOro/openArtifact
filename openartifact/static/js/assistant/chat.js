@@ -8,8 +8,9 @@
  * (components/markdown.js: elements and text nodes only, links to http(s) with `rel="noopener noreferrer nofollow"`). Nothing here sets
  * `innerHTML`.
  *
- * Extension points: `chat` (below) exposes `open(id)` (show a session of the history, card #274), `reset()` (a new conversation) and
- * `sessionId()`; the id of the tab's conversation is the `sessionStorage` key of `chat-model.js` `SESSION_KEY`. The phone layout (#276)
+ * Extension points: `chat` (below) exposes `open(id)` (show a session of the history, card #274, `history.js`), `reset()` (a new conversation),
+ * `release(id)` (that conversation was deleted), `focusInput()` and `sessionId()`; it tells `assistantsessionchange` on `document` when a conversation starts or
+ * a run ends; the id of the tab's conversation is the `sessionStorage` key of `chat-model.js` `SESSION_KEY`. The phone layout (#276)
  * only changes the CSS of `.assistant-chat`. */
 import { CopyButton } from "../components/copy-button.js";
 import { renderMarkdown } from "../components/markdown.js";
@@ -23,6 +24,7 @@ import {
   buildItems,
   canSend,
   describeFailure,
+  isGone,
   pollDelay,
   readSession,
   statusNote,
@@ -240,6 +242,11 @@ function mount() {
     state.attempt += 1;
   }
 
+  /** Tell the history that the list of conversations may differ now (a new one, a run that ended). */
+  function changed() {
+    document.dispatchEvent(new CustomEvent("assistantsessionchange", { detail: { id: state.id } }));
+  }
+
   function forget() {
     state.id = null;
     state.status = "";
@@ -247,6 +254,7 @@ function mount() {
     state.messages = [];
     state.loaded = null;
     state.generation += 1;
+    state.attempt = 0;
     writeSession(window.sessionStorage, null);
     stopPolling();
   }
@@ -259,14 +267,16 @@ function mount() {
     try {
       const transcript = await request(`${API}/${encodeURIComponent(id)}`);
       if (generation !== state.generation) return;
+      const before = state.status;
       state.status = transcript.status;
       state.error = transcript.error;
       state.messages = transcript.messages ?? [];
       state.loaded = id;
       if (!running()) state.attempt = 0;
+      if (before === "running" && !running()) changed(); // the list of the history reads again when a run ends
     } catch (error) {
       if (generation !== state.generation) return;
-      if (error?.status === 404) {
+      if (isGone(error)) {
         forget();
         draw();
         return;
@@ -291,6 +301,7 @@ function mount() {
         if (generation !== state.generation) return;
         state.id = created.id;
         writeSession(window.sessionStorage, created.id);
+        changed();
       } else {
         const body = confirm ? { message: text, confirm_start: true } : { message: text };
         await request(`${API}/${encodeURIComponent(state.id)}/messages`, { method: "POST", body: JSON.stringify(body) });
@@ -347,6 +358,16 @@ function mount() {
   }
   newButton?.addEventListener("click", reset);
 
+  /** The conversation `id` was deleted: when it is the one of this tab the chat is empty and new, without moving the focus. */
+  function release(id) {
+    if (state.id !== id) return;
+    forget();
+    state.failure = null;
+    for (const entry of drawn.values()) entry.element.remove();
+    drawn.clear();
+    draw();
+  }
+
   /** Show a session by its id (the history of card #274 calls this). */
   async function open(id) {
     forget();
@@ -381,7 +402,7 @@ function mount() {
   draw();
   if (isOpen()) opened();
   panel.dataset.chat = "ready";
-  return { open, reset, sessionId: () => state.id };
+  return { open, reset, release, focusInput, sessionId: () => state.id, running };
 }
 
 /** The chat of the panel (null on a page without it). */
