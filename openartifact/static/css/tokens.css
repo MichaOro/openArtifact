@@ -19,6 +19,7 @@
   --blur-glass: 16px;
   --sidebar-width: 15rem;
   --sidebar-width-collapsed: 4.25rem;
+  --assistant-panel-width: 28rem; /* the assistant panel next to the main navigation (assistant.css) */
   --header-height: 4rem;
   --transition-fast: 150ms ease;
   --transition-base: 260ms cubic-bezier(0.4, 0, 0.2, 1);
