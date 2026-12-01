@@ -192,7 +192,7 @@ def _c(field: str, op: str, value: Any) -> dict[str, Any]:
     return {"type": "condition", "field": field, "op": op, "value": value}
 
 
-def test_the_new_fields_are_in_the_schema_with_labels_and_a_lane_is_named_like_a_result_field() -> (
+def test_the_new_fields_are_in_the_schema_with_labels_and_a_lane_is_named_by_its_id_or_title() -> (
     None
 ):
     keys = {f.key for f in catalog.GUARD.fields}
@@ -212,12 +212,25 @@ def test_the_new_fields_are_in_the_schema_with_labels_and_a_lane_is_named_like_a
         ("agent.repeat", "at_least", 10),
         ("agent.idle", "at_least", 300),
         ("lane.backlog", "equals", 0),
+        (
+            "lane.Backlog Lane",
+            "equals",
+            0,
+        ),  # a lane by its title: the service that saves the guard turns it into the id
+        (
+            "lane.0d5e3de1-f064-458f-907e-55c9d993c55b",
+            "equals",
+            0,
+        ),  # an id has hyphens and may start with a digit
     ):
         catalog.GUARD.check(
             GuardCondition.model_validate(_c(field, op, value))
         )  # a valid condition raises nothing
-    with pytest.raises(ValueError, match=r"name a result field|unknown field"):
-        catalog.GUARD.check(GuardCondition.model_validate(_c("lane.Backlog Lane", "equals", 0)))
+    for bad in ("lane.", "lane.  ", "lane.a\nb", "lane." + "x" * 65):
+        with pytest.raises(ValueError, match=r"name a lane as lane\.ID"):
+            catalog.GUARD.check(GuardCondition.model_validate(_c(bad, "equals", 0)))
+    with pytest.raises(ValueError, match=r"name a result field as var\.NAME"):
+        catalog.GUARD.check(GuardCondition.model_validate(_c("var.Not A Name", "below", 1)))
 
 
 def test_combined_conditions_say_unhealthy_for_a_storm_or_quiet_or_an_empty_backlog() -> None:

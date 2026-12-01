@@ -165,8 +165,14 @@ def test_a_labels_action_without_an_effect_is_refused(
 
 
 def store_raw(settings: Settings, rules: dict[str, Any]) -> None:
-    """Write the stored rules as they are (the way a rule of an older version, or one written by hand, is stored)."""
+    """Write the stored rules as they are (the way a rule of an older version, or one written by hand, is stored). The rules of a lane are stored
+    under its **id** (migration 0096): a lane given by its title here (``done`` for *Done*) is stored under its id."""
     with sqlite3.connect(settings.data_dir / settings.database_filename) as conn:
+        ids = {title.casefold(): key for key, title in conn.execute("SELECT key, title FROM lanes")}
+        rules = {
+            **rules,
+            "lanes": {ids.get(k.casefold(), k): v for k, v in rules.get("lanes", {}).items()},
+        }
         conn.execute("DELETE FROM app_settings WHERE key = 'cards.rules'")
         conn.execute(
             "INSERT INTO app_settings (key, value, updated_at) VALUES ('cards.rules', ?, datetime('now'))",

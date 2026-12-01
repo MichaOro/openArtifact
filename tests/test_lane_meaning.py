@@ -465,7 +465,7 @@ def test_a_parent_counts_its_children_that_stand_in_a_done_lane(client: TestClie
     assert (now["children_done"], now["children_total"]) == (1, 3), (
         "a child that leaves the done lane is not done any more; the parent stays where it is"
     )
-    assert now["status"] == "backlog"
+    assert now["lane_name"] == "Backlog"
 
 
 def test_a_parent_with_all_children_done_says_so_and_a_card_without_children_never_does(

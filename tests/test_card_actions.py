@@ -328,6 +328,9 @@ def test_one_rule_with_an_unknown_action_is_skipped_and_the_others_stay_on(
     marks = read(client, made)["marks"]
     assert [m["text"] for m in marks["labels"]] == ["Kept"] and marks["colour"]["tone"] == "green"
     skipped = [r.getMessage() for r in caplog.records if "skipped" in r.getMessage()]
-    assert any("lane backlog rule 2" in m and "unknown action 'explode'" in m for m in skipped)
+    backlog = next(x["id"] for x in client.get("/api/lanes").json() if x["title"] == "Backlog")
+    assert any(
+        f"lane {backlog} rule 2" in m and "unknown action 'explode'" in m for m in skipped
+    ), "the log names the lane by its id: the rules of a lane are stored under it (migration 0096)"
     assert any("board rule 1" in m for m in skipped)
     assert len(skipped) == len(set(skipped)), "a problem is logged once, not on every read"

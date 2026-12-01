@@ -1,7 +1,7 @@
 """A lane has an id (uuid) and a name (its title); the key it was made from says nothing after a rename (ADR-090).
 
 The owner's board: the lane that was made as ``in_progress`` is called *Must have*, ``done`` is *MVP*, a later lane called *DONE* got the key
-``done_2``. An agent that took the keys for the meaning found 0 cards in *Must have* and *DONE*. Every interface now takes the name (or the id),
+``done_2`` (since migration 0096 the key is the id, nothing of that is left in the storage; the tests keep the board and the refusals). An agent that took the keys for the meaning found 0 cards in *Must have* and *DONE*. Every interface now takes the name (or the id),
 shows names, and an unknown lane is an error that lists the lanes, never an empty answer. The key is not an input any more (addendum 2):
 ``status: "done"`` once landed in *MVP*.
 """
@@ -34,7 +34,7 @@ def api(migrated_settings: Settings) -> Generator[TestClient, None, None]:
 
 
 def _stored_keys(api: TestClient) -> dict[str, str]:
-    """title -> the key the lane carries in storage (it is in no answer, ADR-090 addendum 2)."""
+    """title -> the key the lane carries in storage: its id (migration 0096)."""
     with sqlite3.connect(api.db) as conn:  # type: ignore[attr-defined]
         return {title: key for key, title in conn.execute("SELECT key, title FROM lanes")}
 
@@ -51,8 +51,10 @@ def _board(api: TestClient) -> dict[str, dict[str, Any]]:
     _rename(api, "Done", "MVP")
     assert api.post("/api/lanes", json={"title": "DONE"}).status_code == 201
     lanes = {lane["title"]: lane for lane in api.get("/api/lanes").json()}
-    keys = _stored_keys(api)  # the trap: the keys say nothing any more
-    assert keys["DONE"] == "done_2" and keys["Must have"] == "in_progress" and keys["MVP"] == "done"
+    keys = _stored_keys(
+        api
+    )  # no slug of a first title is left to mislead: the key is the id (migration 0096)
+    assert keys == {title: lane["id"] for title, lane in lanes.items()}
     for title, how_many in (("Optional", 2), ("Must have", 3), ("MVP", 4), ("DONE", 1)):
         for n in range(how_many):
             created = api.post("/api/tasks", json={"title": f"{title} {n}", "status": title})
@@ -275,7 +277,7 @@ def _owners_lanes_without_a_done_title(api: TestClient) -> dict[str, dict[str, A
     _rename(api, "In Progress", "Must have")
     _rename(api, "Done", "MVP")
     lanes = {lane["title"]: lane for lane in api.get("/api/lanes").json()}
-    assert _stored_keys(api) == {"Optional": "backlog", "Must have": "in_progress", "MVP": "done"}
+    assert _stored_keys(api) == {title: lane["id"] for title, lane in lanes.items()}
     return lanes
 
 

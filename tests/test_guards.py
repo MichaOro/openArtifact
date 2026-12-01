@@ -348,12 +348,15 @@ def test_a_round_guard_fires_at_round_5_and_8_by_its_escalation_table_and_pauses
 def test_a_guard_action_knows_the_execution_and_the_facts_of_the_board_as_variables(
     client: TestClient,
 ) -> None:
-    """A fact with a dot reaches the guard's action as a variable with an underscore (``lane.backlog`` -> ``guard_lane_backlog``), and it
-    knows which execution and artifact it is about (``guard_execution``, ``guard_task``): a SQLite node reads them with ``?1`` (ADR-068)."""
+    """A fact with a dot reaches the guard's action as a variable with an underscore (``lane.<id>`` -> ``guard_lane_<id>``, the hyphens of the id
+    too: a lane is named by its id, ADR-090 addendum 3), and it knows which execution and artifact it is about (``guard_execution``,
+    ``guard_task``): a SQLite node reads them with ``?1`` (ADR-068)."""
     pipeline, stage = _looping_pipeline(client)
+    backlog = next(x["id"] for x in client.get("/api/lanes").json() if x["title"] == "Backlog")
+    variable = "guard_lane_" + backlog.replace("-", "_")
     judge = (
         "import json, sys\nv = json.load(open('context.json'))['vars']\n"
-        "ok = v.get('guard_execution') and v.get('guard_task') and v.get('guard_lane_backlog', 0) >= 1\n"
+        f"ok = v.get('guard_execution') and v.get('guard_task') and v.get({variable!r}, 0) >= 1\n"
         "sys.exit(2 if not ok else (0 if v['guard_firing'] < 2 else 1))"
     )
     body = _code_definition(client, "Judge", judge, "python", purpose="guard")
@@ -365,7 +368,7 @@ def test_a_guard_action_knows_the_execution_and_the_facts_of_the_board_as_variab
         consequence="run_action",
         fallback="pause",
         action_id=body["id"],
-        when=_group(_at_least("runs", 1), _at_least("lane.backlog", 1)),
+        when=_group(_at_least("runs", 1), _at_least(f"lane.{backlog}", 1)),
         escalation=[{"from_firing": 1, "every_runs": 3}],
     )
     task = make_task(client)  # a card in the backlog
@@ -376,7 +379,7 @@ def test_a_guard_action_knows_the_execution_and_the_facts_of_the_board_as_variab
     assert entries[1]["data"]["detail"] == "its action failed: Exit code 1; pause", (
         "exit code 2 would mean a variable was missing"
     )
-    assert entries[0]["data"]["facts"]["lane.backlog"] >= 1 and run["note"].startswith(
+    assert entries[0]["data"]["facts"][f"lane.{backlog}"] >= 1 and run["note"].startswith(
         "Paused by guard"
     )
 

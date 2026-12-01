@@ -109,7 +109,7 @@ def test_create_task_returns_201_with_all_fields(client: TestClient) -> None:
 
 def test_create_task_defaults_to_backlog_and_null_body(client: TestClient) -> None:
     data = client.post("/api/tasks", json={"title": "Only title"}).json()
-    assert data["status"] == "backlog"
+    assert data["status"] == _lane(client, "backlog")
     assert data["body"] is None
 
 
@@ -151,12 +151,18 @@ def test_tasks_survive_application_restart(migrated_settings: Settings) -> None:
 
     with TestClient(_create_app(migrated_settings)) as second:
         tasks = second.get("/api/tasks").json()
+        done = _lane(second, "done")
 
     assert [t["id"] for t in tasks] == [created["id"]]
-    assert tasks[0]["status"] == "done"
+    assert tasks[0]["status"] == done
 
 
 # ── Move (lane switch) ────────────────────────────────────────────────
+
+
+def _lane(client: TestClient, title: str) -> str:
+    """The id of the lane with this title (ignoring case): what a card holds in ``status`` (migration 0096)."""
+    return next(x["id"] for x in client.get("/api/lanes").json() if x["title"].casefold() == title)
 
 
 def _create(client: TestClient, **payload: object) -> dict[str, Any]:
@@ -167,16 +173,18 @@ def test_move_task_changes_lane_and_persists(client: TestClient) -> None:
     task = _create(client)
     response = client.patch(f"/api/tasks/{task['id']}", json={"status": "done"})
     assert response.status_code == 200
-    assert response.json()["status"] == "done"
+    assert response.json()["status"] == _lane(client, "done")
     assert response.json()["updated_at"] >= task["updated_at"]
-    assert client.get("/api/tasks").json()[0]["status"] == "done"
+    assert client.get("/api/tasks").json()[0]["status"] == _lane(client, "done")
 
 
 def test_move_to_another_lane_lands_at_the_top(client: TestClient) -> None:
     first = _create(client, title="first")
     _create(client, title="second", status="done")
     client.patch(f"/api/tasks/{first['id']}", json={"status": "done"})
-    done = [t["title"] for t in client.get("/api/tasks").json() if t["status"] == "done"]
+    done = [
+        t["title"] for t in client.get("/api/tasks").json() if t["status"] == _lane(client, "done")
+    ]
     assert done == ["first", "second"]  # no position given -> top of the target lane
 
 
@@ -188,7 +196,7 @@ def test_move_unknown_task_is_404(client: TestClient) -> None:
 def test_move_rejects_invalid_payload(client: TestClient, payload: dict[str, object]) -> None:
     task = _create(client)
     assert client.patch(f"/api/tasks/{task['id']}", json=payload).status_code == 422
-    assert client.get("/api/tasks").json()[0]["status"] == "backlog"
+    assert client.get("/api/tasks").json()[0]["status"] == _lane(client, "backlog")
 
 
 # ── Delete ────────────────────────────────────────────────────────────
@@ -259,7 +267,7 @@ def test_edit_title_and_body_persists(client: TestClient) -> None:
     assert response.status_code == 200
     assert response.json()["title"] == "new"
     assert response.json()["body"] == "new body"
-    assert response.json()["status"] == "backlog"
+    assert response.json()["status"] == _lane(client, "backlog")
     stored = client.get("/api/tasks").json()[0]
     assert (stored["title"], stored["body"]) == ("new", "new body")
 
@@ -279,7 +287,7 @@ def test_edit_can_clear_body(client: TestClient) -> None:
 def test_edit_and_move_in_one_request(client: TestClient) -> None:
     task = _create(client)
     data = client.patch(f"/api/tasks/{task['id']}", json={"title": "both", "status": "done"}).json()
-    assert (data["title"], data["status"]) == ("both", "done")
+    assert (data["title"], data["status"]) == ("both", _lane(client, "done"))
 
 
 @pytest.mark.parametrize(
@@ -316,7 +324,7 @@ def test_edit_publishes_updated_and_move_publishes_moved(
     events = _task_events(published)
     assert [t for t, _ in events] == ["task.updated", "task.moved", "task.updated"]
     assert events[0][1]["title"] == "renamed"
-    assert events[2][1]["status"] == "backlog"
+    assert events[2][1]["status"] == _lane(client, "backlog")
 
 
 def test_edit_without_changes_publishes_nothing_and_keeps_updated_at(
@@ -336,7 +344,9 @@ def test_edit_without_changes_publishes_nothing_and_keeps_updated_at(
 
 
 def _titles(client: TestClient, status: str = "backlog") -> list[str]:
-    return [t["title"] for t in client.get("/api/tasks").json() if t["status"] == status]
+    return [
+        t["title"] for t in client.get("/api/tasks").json() if t["status"] == _lane(client, status)
+    ]
 
 
 def _three(client: TestClient) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
@@ -353,7 +363,7 @@ def test_reorder_before_another_task(client: TestClient) -> None:
     a, _b, c = _three(client)
     data = client.patch(f"/api/tasks/{a['id']}", json={"before_id": c["id"]}).json()
     assert _titles(client) == ["a", "c", "b"]
-    assert data["status"] == "backlog"
+    assert data["status"] == _lane(client, "backlog")
 
 
 def test_reorder_to_the_end_with_null(client: TestClient) -> None:
@@ -376,7 +386,7 @@ def test_move_to_other_lane_at_a_given_position(client: TestClient) -> None:
     moved = client.patch(
         f"/api/tasks/{a['id']}", json={"status": "done", "before_id": x["id"]}
     ).json()
-    assert moved["status"] == "done"
+    assert moved["status"] == _lane(client, "done")
     assert _titles(client, "done") == ["y", "a", "x"]
     assert _titles(client) == ["c", "b"]
     assert y["id"]
@@ -569,7 +579,7 @@ def test_number_cannot_be_changed_through_the_api(client: TestClient) -> None:
 #: A task row as the database requires it (lane, number, position, origin, dates); id, number and parent vary.
 _ROW = (
     "INSERT INTO tasks (id, title, status, number, position, created_by, created_at, updated_at, parent_id) "
-    "VALUES (?, 'T', 'backlog', ?, 0, 'user', '2026-01-01', '2026-01-01', ?)"
+    "VALUES (?, 'T', (SELECT key FROM lanes WHERE title = 'Backlog'), ?, 0, 'user', '2026-01-01', '2026-01-01', ?)"
 )
 
 

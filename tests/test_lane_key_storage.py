@@ -30,7 +30,9 @@ def _seeded(at_revision: Callable[[str], Path]) -> tuple[Path, dict[str, str]]:
     path = at_revision("0095")
     guard_views.install(path)
     with sqlite3.connect(path) as conn:
-        conn.execute("INSERT INTO lanes (key, title, position, uuid) VALUES ('done_2', 'DONE', 3, 'dddddddd-0000-4000-8000-000000000002')")
+        conn.execute(
+            "INSERT INTO lanes (key, title, position, uuid) VALUES ('done_2', 'DONE', 3, 'dddddddd-0000-4000-8000-000000000002')"
+        )
         conn.execute("UPDATE lanes SET title = 'MVP' WHERE key = 'done'")
         ids = dict(conn.execute("SELECT key, uuid FROM lanes").fetchall())
         cards = [("b1", "backlog", None), ("b2", "backlog", None), ("p1", "in_progress", None),
@@ -40,7 +42,14 @@ def _seeded(at_revision: Callable[[str], Path]) -> tuple[Path, dict[str, str]]:
             conn.execute(
                 "INSERT INTO tasks (id, title, status, position, number, archived_at, archived_from_status) "
                 "VALUES (?, ?, ?, 1, ?, ?, ?)",
-                (card, card, lane, number, "2026-12-01 10:00:00" if archived_from else None, archived_from),
+                (
+                    card,
+                    card,
+                    lane,
+                    number,
+                    "2026-12-01 10:00:00" if archived_from else None,
+                    archived_from,
+                ),
             )
         rules = {
             "lanes": {"done_2": [{"when": _definition([]), "actions": [{"action": "set_done", "params": {}}]}]},
@@ -49,7 +58,10 @@ def _seeded(at_revision: Callable[[str], Path]) -> tuple[Path, dict[str, str]]:
                 {"when": _definition([_condition("lane", "is", ["backlog", ids["done_2"]])]), "actions": []},
             ],
         }  # fmt: skip
-        conn.execute("INSERT INTO app_settings (key, value, updated_at) VALUES ('cards.rules', ?, CURRENT_TIMESTAMP)", (json.dumps(rules),))
+        conn.execute(
+            "INSERT INTO app_settings (key, value, updated_at) VALUES ('cards.rules', ?, CURRENT_TIMESTAMP)",
+            (json.dumps(rules),),
+        )
         conn.execute(
             "INSERT INTO app_settings (key, value, updated_at) VALUES ('cards.rules.log', ?, CURRENT_TIMESTAMP)",
             (json.dumps([{"number": 9, "title": "t", "lane": "done_2", "rule": "r", "at": "x"}]),),
@@ -80,7 +92,11 @@ def _seeded(at_revision: Callable[[str], Path]) -> tuple[Path, dict[str, str]]:
 
 def _by_lane(conn: sqlite3.Connection, keys: list[str], column: str = "status") -> list[int]:
     """The number of cards per lane, in the order of ``keys`` (what the lanes are called in the column: the old keys, or the ids)."""
-    counts = dict(conn.execute(f"SELECT {column}, count(*) FROM tasks WHERE {column} IS NOT NULL GROUP BY 1").fetchall())
+    counts = dict(
+        conn.execute(
+            f"SELECT {column}, count(*) FROM tasks WHERE {column} IS NOT NULL GROUP BY 1"
+        ).fetchall()
+    )
     return [counts.get(key, 0) for key in keys]
 
 
@@ -93,27 +109,34 @@ def test_migration_0096_makes_every_key_the_lane_id_and_every_card_keeps_its_lan
         before_archived = _by_lane(conn, list(ids), "archived_from_status")
         titles = dict(conn.execute("SELECT key, title FROM lanes").fetchall())
         assert before == [2, 1, 1, 4] and before_archived == [0, 1, 0, 1]
-        assert conn.execute("SELECT count(*) FROM sqlite_master WHERE type = 'view'").fetchone()[0] >= 5, (
-            "the test has the guard views installed"
-        )
+        assert (
+            conn.execute("SELECT count(*) FROM sqlite_master WHERE type = 'view'").fetchone()[0]
+            >= 5
+        ), "the test has the guard views installed"
     command.upgrade(alembic_config(), "0096")
     guard_views.install(path)
     with sqlite3.connect(path) as conn:
         assert conn.execute("SELECT key = uuid FROM lanes").fetchall() == [(1,)] * 4
-        assert dict(conn.execute("SELECT uuid, title FROM lanes").fetchall()) == {ids[k]: t for k, t in titles.items()}, (
-            "no lane changed or was lost"
-        )
+        assert dict(conn.execute("SELECT uuid, title FROM lanes").fetchall()) == {
+            ids[k]: t for k, t in titles.items()
+        }, "no lane changed or was lost"
         new = list(ids.values())
         assert _by_lane(conn, new) == before, "the same number of cards in every lane"
         assert _by_lane(conn, new, "archived_from_status") == before_archived, (
             "an archived card remembers the same lane"
         )
-        assert conn.execute("SELECT count(*) FROM tasks WHERE status NOT IN (SELECT key FROM lanes)").fetchone() == (0,)
-        assert conn.execute("SELECT count(*) FROM tasks WHERE archived_at IS NOT NULL").fetchone() == (2,)
+        assert conn.execute(
+            "SELECT count(*) FROM tasks WHERE status NOT IN (SELECT key FROM lanes)"
+        ).fetchone() == (0,)
+        assert conn.execute(
+            "SELECT count(*) FROM tasks WHERE archived_at IS NOT NULL"
+        ).fetchone() == (2,)
         assert dict(conn.execute("SELECT id, status FROM tasks").fetchall())["d3"] == ids["done_2"]
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
         # the views the guard actions read, made again over the new keys: the lane of a card is its lane's key
-        assert conn.execute("SELECT count(*) FROM v_guard_artifacts a JOIN v_guard_lanes l ON l.key = a.lane").fetchone() == (8,)
+        assert conn.execute(
+            "SELECT count(*) FROM v_guard_artifacts a JOIN v_guard_lanes l ON l.id = a.lane"
+        ).fetchone() == (8,)
     command.upgrade(alembic_config(), "head")
 
 
@@ -122,27 +145,46 @@ def test_migration_0096_rewrites_the_card_rules_the_log_and_the_guards_to_the_id
 ) -> None:
     path, ids = _seeded(at_revision)
     with sqlite3.connect(path) as conn:
-        draft_before = conn.execute("SELECT condition FROM guard_definitions WHERE id = 'g2'").fetchone()
+        draft_before = conn.execute(
+            "SELECT condition FROM guard_definitions WHERE id = 'g2'"
+        ).fetchone()
     command.upgrade(alembic_config(), "0096")
     with sqlite3.connect(path) as conn:
-        rules = json.loads(conn.execute("SELECT value FROM app_settings WHERE key = 'cards.rules'").fetchone()[0])
+        rules = json.loads(
+            conn.execute("SELECT value FROM app_settings WHERE key = 'cards.rules'").fetchone()[0]
+        )
         assert list(rules["lanes"]) == [ids["done_2"]], "the rules of a lane are kept under its id"
         first, second = (rule["when"]["items"] for rule in rules["board"])
-        assert [c["value"] for c in first] == [ids["done"], ids["in_progress"]], "a key becomes the id, an id stays"
+        assert [c["value"] for c in first] == [ids["done"], ids["in_progress"]], (
+            "a key becomes the id, an id stays"
+        )
         assert second[0]["value"] == [ids["backlog"], ids["done_2"]]
-        log = json.loads(conn.execute("SELECT value FROM app_settings WHERE key = 'cards.rules.log'").fetchone()[0])
+        log = json.loads(
+            conn.execute("SELECT value FROM app_settings WHERE key = 'cards.rules.log'").fetchone()[
+                0
+            ]
+        )
         assert log[0]["lane"] == "DONE", "the log shows the lane as the name"
-        draft = json.loads(conn.execute("SELECT condition FROM guard_definitions WHERE id = 'g1'").fetchone()[0])
+        draft = json.loads(
+            conn.execute("SELECT condition FROM guard_definitions WHERE id = 'g1'").fetchone()[0]
+        )
         inner = draft["items"][1]["items"]
         assert [draft["items"][0]["field"], inner[0]["field"], inner[1]["field"], draft["items"][2]["field"]] == [
             f"lane.{ids['done']}", f"lane.{ids['done_2']}", "elapsed", "lane.gone",
         ], "a lane named by its key is named by its id, in groups too; a lane that is not there is left alone"  # fmt: skip
-        content, fingerprint = conn.execute("SELECT content, fingerprint FROM guard_versions WHERE id = 'v1'").fetchone()
-        assert json.loads(content)["when"] == draft, "the published version says the same as the draft"
-        assert fingerprint == versions.fingerprint(json.loads(content)), "and its fingerprint is the one of its new content"
-        assert conn.execute("SELECT condition FROM guard_definitions WHERE id = 'g2'").fetchone() == draft_before, (
-            "a guard that names no lane is not touched"
+        content, fingerprint = conn.execute(
+            "SELECT content, fingerprint FROM guard_versions WHERE id = 'v1'"
+        ).fetchone()
+        assert json.loads(content)["when"] == draft, (
+            "the published version says the same as the draft"
         )
+        assert fingerprint == versions.fingerprint(json.loads(content)), (
+            "and its fingerprint is the one of its new content"
+        )
+        assert (
+            conn.execute("SELECT condition FROM guard_definitions WHERE id = 'g2'").fetchone()
+            == draft_before
+        ), "a guard that names no lane is not touched"
 
 
 def test_migration_0096_is_the_same_on_a_second_run_and_its_downgrade_leaves_the_data(
@@ -151,17 +193,29 @@ def test_migration_0096_is_the_same_on_a_second_run_and_its_downgrade_leaves_the
     path, ids = _seeded(at_revision)
     command.upgrade(alembic_config(), "0096")
     with sqlite3.connect(path) as conn:
-        after = conn.execute("SELECT id, status, archived_from_status FROM tasks ORDER BY id").fetchall()
+        after = conn.execute(
+            "SELECT id, status, archived_from_status FROM tasks ORDER BY id"
+        ).fetchall()
         lanes = conn.execute("SELECT key, uuid, title FROM lanes ORDER BY key").fetchall()
     command.downgrade(alembic_config(), "0095")
     with sqlite3.connect(path) as conn:
-        assert conn.execute("SELECT id, status, archived_from_status FROM tasks ORDER BY id").fetchall() == after
-        assert conn.execute("SELECT key, uuid, title FROM lanes ORDER BY key").fetchall() == lanes, (
-            "the downgrade does not bring the keys back: they were not kept"
+        assert (
+            conn.execute(
+                "SELECT id, status, archived_from_status FROM tasks ORDER BY id"
+            ).fetchall()
+            == after
         )
+        assert (
+            conn.execute("SELECT key, uuid, title FROM lanes ORDER BY key").fetchall() == lanes
+        ), "the downgrade does not bring the keys back: they were not kept"
     command.upgrade(alembic_config(), "0096")
     with sqlite3.connect(path) as conn:
-        assert conn.execute("SELECT id, status, archived_from_status FROM tasks ORDER BY id").fetchall() == after
+        assert (
+            conn.execute(
+                "SELECT id, status, archived_from_status FROM tasks ORDER BY id"
+            ).fetchall()
+            == after
+        )
         assert all(status in ids.values() for _, status, _ in after)
 
 
