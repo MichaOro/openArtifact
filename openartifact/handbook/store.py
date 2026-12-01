@@ -237,6 +237,28 @@ def default_handbook() -> DbHandbook | None:
     return _bound
 
 
+def loaded_meta() -> SetMeta | None:
+    """Where the stored set comes from (``source_version``, ``source_ref``, ``fetched_at``; every page of a set carries the same), or ``None``
+    while none is bound or the table is empty or missing (card #284: the one reader of it for a tool)."""
+    if _bound is None:
+        return None
+    try:
+        with _bound.connect() as conn:
+            row = conn.execute(
+                "SELECT source_version, source_ref, fetched_at, source FROM handbook_pages ORDER BY order_no, id LIMIT 1"
+            ).fetchone()
+    except sqlite3.Error:
+        return None
+    if row is None:
+        return None
+    return SetMeta(
+        source_version=None if row[0] is None else str(row[0]),
+        source_ref=str(row[1]),
+        fetched_at=None if row[2] is None else str(row[2]),
+        source=str(row[3]),
+    )
+
+
 __all__ = [
     "NOT_LOADED",
     "PAGE_MAX_BYTES",
@@ -248,6 +270,7 @@ __all__ = [
     "bind",
     "check_limits",
     "default_handbook",
+    "loaded_meta",
     "replace_all",
     "sha256_of",
 ]
