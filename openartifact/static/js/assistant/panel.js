@@ -6,7 +6,7 @@
  * The open state is the attribute `data-assistant="open"` of <html> (set before first paint by early.js, so the CSS needs no script) and
  * `sessionStorage` (this tab only; closing does not delete anything). */
 import { request } from "../http.js";
-import { notConfigured, readOpen, writeOpen } from "./panel-model.js";
+import { notConfigured, readOpen, visibleBox, writeOpen } from "./panel-model.js";
 
 const root = document.documentElement;
 const panel = document.querySelector("[data-assistant-panel]");
@@ -58,7 +58,22 @@ export function setOpen(open) {
   document.dispatchEvent(new CustomEvent("assistantpanelchange", { detail: { open } }));
 }
 
+/** On a phone the on-screen keyboard shrinks the visible area, not the layout: the panel takes the visible box (CSS variables set through
+ * the style object, which the CSP allows), so the input stays above the keyboard. Without the keyboard they are gone (100dvh). */
+function followKeyboard() {
+  const box = visibleBox(window.visualViewport, window.innerHeight);
+  if (box) {
+    panel.style.setProperty("--assistant-vv-height", `${box.height}px`);
+    panel.style.setProperty("--assistant-vv-top", `${box.top}px`);
+  } else {
+    panel.style.removeProperty("--assistant-vv-height");
+    panel.style.removeProperty("--assistant-vv-top");
+  }
+}
+
 if (panel && toggle) {
+  window.visualViewport?.addEventListener("resize", followKeyboard);
+  window.visualViewport?.addEventListener("scroll", followKeyboard);
   render(readOpen(window.sessionStorage)); // the same state early.js applied; this adds the notice
   toggle.addEventListener("click", () => setOpen(!isOpen()));
   panel.querySelector("[data-assistant-close]").addEventListener("click", () => setOpen(false));

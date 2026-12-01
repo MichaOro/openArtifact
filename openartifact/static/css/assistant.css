@@ -140,3 +140,49 @@
 textarea.assistant-chat__input { min-height: 3.5rem; max-height: 9rem; field-sizing: content; }
 .assistant-chat__actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .assistant-chat__actions [hidden] { display: none; }
+
+/* ── the phone (card 276): below 640 px the panel is the whole screen ───────────────────────────────────
+   The line is the one of the navigation (components.css); at 640 px and above nothing here applies. The height follows the visible area
+   when the on-screen keyboard is up (assistant/panel.js sets --assistant-vv-height and --assistant-vv-top from visualViewport; 100dvh
+   until then). The page behind does not scroll while the panel is open: the attribute on <html> is the only switch, so it is released
+   on close with no script. */
+@media (max-width: 639.98px) {
+  :root[data-assistant="open"],
+  :root[data-assistant="open"] body { overflow: hidden; overscroll-behavior: none; }
+  .assistant-panel {
+    inset: auto;
+    top: var(--assistant-vv-top, 0px);
+    left: 0;
+    right: 0;
+    width: auto;
+    height: 100vh;
+    height: var(--assistant-vv-height, 100dvh);
+    z-index: 35; /* over the navigation, also when that is expanded as an overlay (30) */
+    border-right: 0;
+    box-shadow: none;
+    transform: none; /* no slide from the left: it would show the page behind for a moment */
+    overscroll-behavior: contain;
+  }
+  .assistant-panel__header {
+    height: auto;
+    min-height: var(--header-height);
+    padding: env(safe-area-inset-top, 0px) max(var(--space-3), env(safe-area-inset-right, 0px)) 0 max(var(--space-3), env(safe-area-inset-left, 0px));
+  }
+  .assistant-panel__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .assistant-panel__tools { flex: none; gap: var(--space-2); }
+  /* a touch target of at least 44 x 44 px for every control of the header */
+  .assistant-panel__tools .icon-button { width: 2.75rem; height: 2.75rem; }
+  .assistant-panel__body { padding: var(--space-3) max(var(--space-3), env(safe-area-inset-right, 0px)) var(--space-3) max(var(--space-3), env(safe-area-inset-left, 0px)); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .assistant-panel__footer {
+    padding: var(--space-2) max(var(--space-3), env(safe-area-inset-right, 0px)) max(var(--space-2), env(safe-area-inset-bottom, 0px)) max(var(--space-3), env(safe-area-inset-left, 0px));
+  }
+  /* 16 px at least: a smaller text in an input makes iOS zoom the page on focus */
+  textarea.assistant-chat__input { font-size: 1rem; max-height: 7rem; }
+  .assistant-chat__actions .button { min-height: 2.75rem; }
+  .assistant-chat, .assistant-chat__log, .assistant-msg { min-width: 0; }
+  .assistant-msg--user { max-width: 94%; }
+  .assistant-tool__full, .assistant-ask { margin-left: 0; }
+  .assistant-ask__buttons { flex-wrap: wrap; }
+  .assistant-ask__buttons .button { min-height: 2.75rem; }
+  .assistant-ask__facts { overflow-wrap: anywhere; }
+}
