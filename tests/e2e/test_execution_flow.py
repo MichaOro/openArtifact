@@ -248,6 +248,25 @@ def test_a_running_execution_shows_running_and_finishes_without_a_reload(
     assert page.evaluate("window.__same_page === true")
 
 
+def test_the_time_of_a_running_visit_counts_up_in_the_panel_and_the_header(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    task = api.post("/api/tasks", json={"title": "Item"}).json()
+    start(api, task, slow_flow(api, seconds=8))
+    wait_executions(api, task, ["running"])
+    page.goto(flow_url(base_url, task, execution_of(api, task)))
+    panel = page.locator("[data-panel-facts] [data-live-duration]")
+    header = page.locator("[data-head-facts] [data-live-duration]")
+    expect(panel).to_be_visible()
+    first = panel.inner_text()
+    page.wait_for_timeout(2500)
+    assert panel.inner_text() != first, "the panel's time stands still while the run goes on"
+    assert re.fullmatch(r"\d+ s|\d+ min \d+ s", panel.inner_text()), panel.inner_text()
+    assert panel.inner_text() == header.inner_text(), "one clock: panel and header agree"
+    expect(page.locator("[data-head-chip]")).to_have_text("Done", timeout=20000)
+    assert page.locator("[data-panel-facts] [data-live-duration]").count() == 0
+
+
 def test_the_place_survives_a_live_update(page: Page, base_url: str, api: httpx.Client) -> None:
     task = api.post("/api/tasks", json={"title": "Item"}).json()
     start(api, task, slow_flow(api, seconds=3))

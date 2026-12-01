@@ -50,8 +50,8 @@ function detail(item, text, className = "trace__meta") {
   return node;
 }
 
-/** A duration is shown when it means something: under a tenth of a second it is left out. */
-const meaningful = (ms) => (ms != null && ms >= 100 ? seconds(ms) : "");
+/** A duration is shown when it means something: under a second (it would read "0 s") it is left out. */
+const meaningful = (ms) => (ms != null && ms >= 1000 ? seconds(ms) : "");
 
 /** The events of one round: the model request, then the calls (identical ones grouped) with what came back. */
 function events(round, model) {

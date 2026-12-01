@@ -21,7 +21,9 @@ const el = (tag, className, text) => {
   return node;
 };
 
-const visitSeconds = (visit) => (visit.started_at ? secondsBetween(visit.started_at, visit.finished_at) : null);
+/** The time of a visit: up to now while it runs (the server's `finished_at` of a running visit is only the end of its last finished step). */
+const visitRunning = (visit) => visit.outcome === "running";
+const visitSeconds = (visit) => (visit.started_at ? secondsBetween(visit.started_at, visitRunning(visit) ? null : visit.finished_at) : null);
 
 export class FlowPanel {
   /**
@@ -127,10 +129,22 @@ export class FlowPanel {
   #facts(visit) {
     const rows = [
       [t("executions.started"), visit.started_at ? formatTime(visit.started_at) : ""],
-      [t("executions.duration"), visit.started_at && visit.finished_at ? formatDuration(visitSeconds(visit)) : ""],
+      [t("executions.duration"), visit.started_at && (visit.finished_at || visitRunning(visit)) ? formatDuration(visitSeconds(visit)) : ""],
       ["Left by", visit.left_port ? (visit.left_port === "error" ? "On Error" : "On Pass") : ""],
     ].filter(([, value]) => value !== "");
-    this.facts.replaceChildren(...rows.flatMap(([term, value]) => [el("dt", "", term), el("dd", "", value)]));
+    this.facts.replaceChildren(
+      ...rows.flatMap(([term, value]) => {
+        const dd = el("dd", "", value);
+        if (term === t("executions.duration") && visitRunning(visit)) dd.dataset.liveDuration = ""; // counted up by tickDuration()
+        return [el("dt", "", term), dd];
+      }),
+    );
+  }
+
+  /** Count the time of the shown visit up while it runs; the page's one clock calls this every second. */
+  tickDuration() {
+    const cell = this.facts.querySelector("[data-live-duration]");
+    if (cell && this.view && visitRunning(this.view.visit)) cell.textContent = formatDuration(visitSeconds(this.view.visit));
   }
 
   #passes(model, visit) {

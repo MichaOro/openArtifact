@@ -102,6 +102,7 @@ class FlowPage {
   #vanished(text) {
     this.gone = true;
     window.clearTimeout(this.timer);
+    this.clock.dispose();
     root.querySelector("[data-body]").hidden = true;
     root.querySelector("[data-head]").hidden = true;
     root.querySelector("[data-gone]").hidden = false;
@@ -256,6 +257,7 @@ class FlowPage {
     const cell = root.querySelector("[data-head-facts] [data-live-duration]");
     const execution = this.model?.execution;
     if (cell && execution?.status === "running") cell.textContent = formatDuration(executionSeconds(execution));
+    this.panel.tickDuration(); // the panel's time runs from the same clock
   }
 
   #renderHead() {

@@ -7,17 +7,9 @@ const f = await import("../../openartifact/static/js/tasks/history-format.js");
 beforeEach(() => installDocument(["check", "clock", "x", "stop"]));
 afterEach(() => uninstallDocument());
 
-test("formatDuration: tenths below ten seconds, whole seconds, minutes, hours", () => {
-  assert.equal(f.formatDuration(0), "0 s");
-  assert.equal(f.formatDuration(0.44), "0.4 s");
-  assert.equal(f.formatDuration(9.96), "10 s");
-  assert.equal(f.formatDuration(9.949), "9.9 s");
-  assert.equal(f.formatDuration(12.4), "12 s");
-  assert.equal(f.formatDuration(59.6), "1 min 0 s");
-  assert.equal(f.formatDuration(185), "3 min 5 s");
-  assert.equal(f.formatDuration(3599), "59 min 59 s");
-  assert.equal(f.formatDuration(3600), "1 h 0 min");
-  assert.equal(f.formatDuration(7380), "2 h 3 min");
+test("formatDuration: whole seconds only (cut off to whole seconds, as the running clock counts), minutes, hours", () => {
+  const cases = [[0, "0 s"], [0.4, "0 s"], [0.5, "0 s"], [0.999, "0 s"], [1, "1 s"], [9.949, "9 s"], [12.9, "12 s"], [59.5, "59 s"], [59.999, "59 s"], [60, "1 min 0 s"], [61, "1 min 1 s"], [185, "3 min 5 s"], [3599, "59 min 59 s"], [3600, "1 h 0 min"], [3725, "1 h 2 min"], [7380, "2 h 3 min"]];
+  for (const [seconds, text] of cases) assert.equal(f.formatDuration(seconds), text, `${seconds}`);
 });
 
 test("formatDuration: a negative value is shown as zero; a missing one as nothing", () => {
