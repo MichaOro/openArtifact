@@ -160,6 +160,11 @@ def _declared(graph: Mapping[str, Any] | None, kind: str, key: str) -> list[dict
 _LIST_SOURCES = {"split_list": "source", "join_list": "list", "for_each": "list"}
 
 
+#: Kinds whose ``data`` is shaped by the user: a Code node returns any object in ``data`` ("result_data" names only the key ``files`` that the
+#: application adds), so the check cannot tell which keys are lists (ADR-120 §2.4, addendum 2). Its ``files`` is not judged either (it is a list).
+_FREE_DATA_KINDS = {NodeKind.SCRIPT}
+
+
 def _list_fields(target: Mapping[str, Any]) -> set[str] | None:
     """The keys of ``data`` that are lists in the result of ``target``; ``None`` when the check cannot tell (a kind that does not declare
     what its data holds, an agent without an answer format). An agent says it by the types of its answer format, a kind by ``result_lists``."""
@@ -171,6 +176,8 @@ def _list_fields(target: Mapping[str, Any]) -> set[str] | None:
         return {
             str(f["name"]) for f in fields if isinstance(f, Mapping) and f.get("type") == "list"
         }
+    if target["kind"] in _FREE_DATA_KINDS:
+        return None
     try:
         node_type = NODE_TYPES[NodeKind(str(target["kind"]))]
     except (KeyError, ValueError):

@@ -584,3 +584,46 @@ def test_the_counter_of_a_list_node_is_no_list_and_a_node_without_a_declared_sha
     found = _check(client, action)
     assert [(f["code"], f["node_name"]) for f in found] == [("not_a_list", "Join")]
     assert found[0]["message"].endswith("'count' of 'Split' is not a list (its lists: items)")
+
+
+def test_a_list_a_code_node_returns_in_data_is_not_judged_but_a_declared_text_field_still_is(
+    client: TestClient,
+) -> None:
+    # card #243: the data of a Code node is whatever its script returns; the check said "'names' of 'Names' is not a list" (ADR-120 addendum 2)
+    action, trigger, output = _empty(client, "Code list")
+    code = node(client, action, "script", name="Names", config={})
+    http = node(client, action, "http", name="Fetch", config={"url": "http://example.invalid"})
+    ref = f"${{node:{code['id']}.data"
+    join_code = node(
+        client, action, "join_list", name="Join code", config={"list": f"{ref}.names}}"}
+    )
+    each = node(client, action, "for_each", name="Each", config={"list": f"{ref}.names}}"})
+    probe = node(
+        client,
+        action,
+        "set",
+        name="Probe",
+        config={"fields": f"n = {ref}.names.length}}\nf = {ref}.files.length}}"},
+    )
+    join_http = node(
+        client,
+        action,
+        "join_list",
+        name="Join http",
+        config={"list": f"${{node:{http['id']}.data.content_type}}"},
+    )
+    connect(client, action, trigger, "out", code, "in")
+    connect(client, action, code, "pass", http, "in")
+    connect(client, action, http, "pass", join_code, "in")
+    connect(client, action, join_code, "pass", join_http, "in")
+    connect(client, action, join_http, "pass", probe, "in")
+    connect(client, action, probe, "pass", each, "in")
+    connect(client, action, each, "done", output, "pass")
+    found = _check(client, action)
+    assert [f["message"] for f in found if f["code"] == "not_a_list"] == [
+        "${node:Fetch.data.content_type}: 'content_type' of 'Fetch' is not a list"
+    ]
+    # `files` stays a declared key of the Code node (the editor offers it)
+    types = client.get("/api/node-types").json()
+    script = next(t for t in types if t["kind"] == "script")
+    assert script["result_data"] == ["files"]
