@@ -533,6 +533,8 @@ execution.
 | `get_execution_flow` | `artifact`, `execution`, `outputs=false` | Frozen graphs, visits, reached nodes, steps |
 | `get_execution_position` | `artifact`, `execution` | Where it is: `at`, `next` (which port leads where), `afterwards`, `path`; read only |
 | `get_graph_neighbours` | `graph` (id, URL name or name), `kind=pipeline`, `version=published` | Every node with predecessors and successors and the connector of each link; read only |
+| `list_workbench` | `artifact` | The files the Workbench nodes of the card kept, by execution (newest first): `execution_id`, `number`, `status`, and per file `id`, `path`, `format`, `size`, `node`, `written`, `modified`, plus `files` and `bytes`; no content; read only ([ADR-123](../architecture/adr/123-the-workbench-of-a-card.md)) |
+| `get_workbench_file` | `artifact`, `file_id`, `max_chars=12000` (500 to 100000), `offset=0` | One Workbench file as text, `untrusted: true`, framed by the `FILE_BEGIN` and `FILE_END` lines; a longer file is cut with `truncated` and a `notice` (read the rest with `offset`); an unknown, foreign or deleted id is `not_found`; read only |
 | `list_secrets` | | Names and dates of the credentials a node may use as `${secret:NAME}` |
 | `list_agents` | | The agents: name, description, active, published version, number of nodes; read only |
 | `get_agent` | `agent` (name or id) | One agent: published configuration, draft, versions; read only |

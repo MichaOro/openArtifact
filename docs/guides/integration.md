@@ -236,6 +236,8 @@ Tools (39; all go through the same service as the browser and the REST API; argu
 | `get_execution_flow(artifact, execution, outputs?)` | Frozen graphs, walked path, steps |
 | `get_execution_position(artifact, execution)` | Where the execution is and what leaves that node ([neighbours and position](api-reference.md#neighbours-and-position)) |
 | `get_graph_neighbours(graph, kind?, version?)` | Predecessors and successors of every node of a pipeline or an action |
+| `list_workbench(artifact)` | The files the card's Workbench nodes kept, by execution, with their ids (no content) |
+| `get_workbench_file(artifact, file_id, max_chars?, offset?)` | The text of one Workbench file, marked untrusted and framed, cut with a notice when long |
 | `list_secrets()` | Names and dates of credentials |
 
 A refused call returns the reason as the tool's error text. An artifact created through MCP records
