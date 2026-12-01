@@ -21,7 +21,7 @@ from openartifact.agents.providers import ProviderService
 from openartifact.agents.service import AgentService
 from openartifact.api.board_tools import BOARD_TOOLS, BoardTools, McpError, guarded, named
 from openartifact.artifact_fields.service import ArtifactFieldService
-from openartifact.comments.service import CommentService
+from openartifact.comments.service import CommentService, author_of
 from openartifact.credentials.store import SecretStore
 from openartifact.engine.runner import RunEngine
 from openartifact.engine.storage import Cleaner
@@ -178,9 +178,9 @@ def build_mcp(
                         f"(one of: {ids}) or the pipeline"
                     )
                 chosen = where[0]
-            return (await guarded(guards.set_enabled(chosen["id"], enabled))).model_dump(
-                mode="json"
-            )
+            return (
+                await guarded(guards.set_enabled(chosen["id"], enabled, author_of("mcp")))
+            ).model_dump(mode="json")
 
     if observe is not None:
 
