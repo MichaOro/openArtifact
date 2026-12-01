@@ -90,7 +90,9 @@ def test_navigation_shows_the_pipeline_entries_only_inside_the_pipeline(client: 
     sidebar = html[
         html.index('class="sidebar"') : html.index("</aside>")
     ]  # the rail of the dialog has its own entries
-    assert sidebar.count('<a class="nav-link"') == 4  # the pages; the assistant entry is a button, not a page (card #273)
+    assert (
+        sidebar.count('<a class="nav-link"') == 4
+    )  # the pages; the assistant entry is a button, not a page (card #273)
     assert 'href="/artifact-types"' not in html
     assert 'href="/pipelines"' in html  # the Pipeline entry itself
     assert 'href="/actions"' not in html and 'href="/agents"' not in html
@@ -380,7 +382,9 @@ def test_task_dialog_has_collapsed_card_navigation_with_delete(client: TestClien
     # "Remove from archive" is in the rail too: only the read-only window of an archived card shows it, in the place of Delete
     assert html.count('data-card-action="unarchive"') == 1
     assert html.count('data-card-action="pin"') == 1  # Pin card / Unpin card (ADR-108)
-    assert html.count("data-card-action=") == 6  # run (footer), pin, workbench (card #241), archive, delete, unarchive
+    assert (
+        html.count("data-card-action=") == 6
+    )  # run (footer), pin, workbench (card #241), archive, delete, unarchive
     assert "collapsible-nav.js" in client.get("/static/js/tasks/main.js").text
     assert client.get("/static/js/components/collapsible-nav.js").status_code == 200
 

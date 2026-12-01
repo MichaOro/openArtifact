@@ -152,7 +152,9 @@ def test_an_object_without_entries_says_so_and_a_kind_nobody_knows_is_readable(
     page: Page, base_url: str, api: httpx.Client, database: Path
 ) -> None:
     action = post(api, "/api/actions", name="Gap")
-    _forget(database, action["id"])  # as an action made before the log: creating it wrote a `created` entry
+    _forget(
+        database, action["id"]
+    )  # as an action made before the log: creating it wrote a `created` entry
     panel = _changes(page, base_url, "actions", "Gap")
     expect(panel).to_contain_text("No changes recorded yet.")
     expect(panel.locator("[data-changes-older]")).to_be_hidden()

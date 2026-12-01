@@ -76,7 +76,13 @@ def test_the_menu_offers_if_and_switch_after_http(
             "Join List",
             "Workbench",  # card #241, ADR-123
         ],
-        "Flow": ["If", "Switch", "Timer", "For Each", "Repeat"],  # cards #238, #239 (ADR-121, ADR-122)
+        "Flow": [
+            "If",
+            "Switch",
+            "Timer",
+            "For Each",
+            "Repeat",
+        ],  # cards #238, #239 (ADR-121, ADR-122)
     }
 
 
