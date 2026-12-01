@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from alembic import command
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from openartifact.tasks.lanes import MAX_LANES, key_for
+from openartifact.tasks.lanes import MAX_LANES
 from tests.helpers import alembic_config
 
 TOKEN = "lanes-token-" + "x" * 30
@@ -105,42 +105,35 @@ def _stored_keys(settings: Settings) -> list[str]:
         return [row[0] for row in conn.execute("SELECT key FROM lanes ORDER BY position")]
 
 
-def test_a_lane_is_added_at_the_end_with_a_key_from_its_title(
+def test_a_lane_is_added_at_the_end_and_its_key_is_its_id(
     client: TestClient, migrated_settings: Settings
 ) -> None:
     response = _add(client, "  Code Review ")
     assert response.status_code == 201
     lanes = response.json()
     assert _titles(lanes) == ["Backlog", "In Progress", "Done", "Code Review"]
-    assert _stored_keys(migrated_settings)[3] == "code_review"  # storage only
+    assert (
+        _stored_keys(migrated_settings)[3] == lanes[3]["id"]
+    )  # no slug of the title: the id is the key (migration 0096)
     assert "status" not in lanes[3] and "key" not in lanes[3]
     assert lanes[3]["position"] == 3 and lanes[3]["hue"] == 4
     assert _titles(client.get("/api/lanes").json()) == _titles(lanes)
 
 
-def test_keys_are_unique_valid_and_short() -> None:
-    assert key_for("Code Review", set()) == "code_review"
-    assert key_for("Review", {"review"}) == "review_2"
-    assert key_for("Review", {"review", "review_2"}) == "review_3"
-    assert key_for("2nd pass", set()) == "lane_2nd_pass"
-    assert key_for("Ärger & Co.", set()) == "arger_co"
-    assert key_for("!!!", set()) == "lane"
-    assert key_for("日本語", set()) == "lane"
-    long = key_for("x" * 40, {"x" * 32})
-    assert len(long) == 32 and long.endswith("_2")
-
-
-def test_a_deleted_lanes_key_can_be_used_again_and_titles_in_other_cases_get_a_suffix(
+def test_every_lane_gets_a_new_id_as_its_key_whatever_its_title_says(
     client: TestClient, migrated_settings: Settings
 ) -> None:
-    _add(client, "Review")
-    lanes = client.delete("/api/lanes/review").json()
+    """The keys used to be slugs of the title with a numeric suffix (``review_2``); now each is a fresh uuid, also for a title that gave no slug
+    and for one that was used before (a deleted lane's id is not used again)."""
+    first = {lane["title"]: lane["id"] for lane in _add(client, "Review").json()}["Review"]
+    lanes = client.delete(f"/api/lanes/{first}").json()
     assert _titles(lanes) == ["Backlog", "In Progress", "Done"]
-    _add(client, "Review")
-    # same key, different title: "Re-view" and "Re view" both start from review
-    _add(client, "Re view")
-    _add(client, "Re_view")
-    assert _stored_keys(migrated_settings)[3:] == ["review", "re_view", "re_view_2"]
+    for title in ("Review", "Re view", "Re_view", "日本語", "!!!", "x" * 40):
+        _add(client, title)
+    keys = _stored_keys(migrated_settings)[3:]
+    ids = [lane["id"] for lane in client.get("/api/lanes").json()][3:]
+    assert keys == ids and len(set(keys)) == 6 and first not in keys
+    assert all(len(key) == 36 for key in keys)
 
 
 def test_the_lane_limit(client: TestClient) -> None:
@@ -297,11 +290,12 @@ def test_the_database_refuses_an_artifact_in_a_missing_lane_and_a_deletion_under
     """The race: a lane deleted while an artifact moves in cannot leave the artifact lane-less."""
     _add(client, "Review")
     task = _task(client, "review")
+    review = task["lane_id"]
     path = migrated_settings.data_dir / migrated_settings.database_filename
     with sqlite3.connect(path) as conn:
         conn.execute("PRAGMA foreign_keys=ON")
         with pytest.raises(sqlite3.IntegrityError, match=r"FOREIGN KEY constraint failed"):
-            conn.execute("DELETE FROM lanes WHERE key = 'review'")
+            conn.execute("DELETE FROM lanes WHERE key = ?", (review,))
         with pytest.raises(sqlite3.IntegrityError, match=r"FOREIGN KEY constraint failed"):
             conn.execute("UPDATE tasks SET status = 'nowhere' WHERE id = ?", (task["id"],))
 
@@ -314,19 +308,20 @@ def test_a_lane_deleted_between_the_check_and_the_write_is_a_conflict(
 
     _add(client, "Review")
     task = _task(client, "backlog")
+    backlog = task["lane_id"]
     path = migrated_settings.data_dir / migrated_settings.database_filename
     real = lane_rules.require_lane
 
-    async def deleted_right_after(session: Any, key: str) -> str:
-        found = await real(session, key)
+    async def deleted_right_after(session: Any, value: str) -> str:
+        found = await real(session, value)  # the id of the lane
         with sqlite3.connect(path) as conn:  # another request wins the race
-            conn.execute("DELETE FROM lanes WHERE key = ?", (key,))
+            conn.execute("DELETE FROM lanes WHERE key = ?", (found,))
         return found
 
     monkeypatch.setattr(lane_rules, "require_lane", deleted_right_after)
     moved = client.patch(f"/api/tasks/{task['id']}", json={"status": "review"})
     assert moved.status_code == 409 and "no longer exists" in moved.json()["detail"]
-    assert client.get(f"/api/tasks/{task['id']}").json()["status"] == "backlog"
+    assert client.get(f"/api/tasks/{task['id']}").json()["status"] == backlog
     _add(client, "Again")
     created = client.post("/api/tasks", json={"title": "n", "status": "again"})
     assert created.status_code == 409

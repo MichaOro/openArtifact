@@ -179,10 +179,10 @@ export class GuardEditor {
     this.state = state;
     this.#setError("");
     try {
-      const [schema, actions, manifest] = await Promise.all([loadSchema(), request("/api/actions?purpose=guard"), loadForm()]);
+      const [schema, actions, manifest, lanes] = await Promise.all([loadSchema(), request("/api/actions?purpose=guard"), loadForm(), request("/api/lanes")]);
       this.manifest = manifest;
       this.serverSchema = schema;
-      this.schema = model.builderSchema(schema);
+      this.schema = model.builderSchema(schema, lanes);
       this.actions = actions;
     } catch {
       this.actions ??= [];

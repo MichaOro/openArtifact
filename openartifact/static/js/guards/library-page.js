@@ -227,13 +227,14 @@ const page = new ManagementPage(root, {
 
 async function load() {
   try {
-    const [found, serverSchema, actions] = await Promise.all([
+    const [found, serverSchema, actions, lanes] = await Promise.all([
       request("/api/guards"),
       loadSchema(),
       request("/api/actions?purpose=guard"),
+      request("/api/lanes"),
     ]);
     guards = found;
-    schema = model.builderSchema(serverSchema);
+    schema = model.builderSchema(serverSchema, lanes);
     actionNames = new Map(actions.map((a) => [a.id, a.name]));
     banner.hide();
     page.setItems(guards);

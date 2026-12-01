@@ -242,4 +242,4 @@ def test_a_mcp_call_from_outside_the_run_cannot_change_the_claimed_card(api: Tes
     assert result.get("isError") and "being processed" in json.dumps(result)
     result = _tool(api, "archive_artifact", artifact=str(task["number"]))
     assert result.get("isError") and "being processed" in json.dumps(result)
-    assert api.get(f"/api/tasks/{task['id']}").json()["status"] == "backlog"
+    assert api.get(f"/api/tasks/{task['id']}").json()["lane_name"] == "Backlog"

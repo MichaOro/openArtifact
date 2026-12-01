@@ -218,7 +218,10 @@ def test_migration_creates_tasks_table_and_enforces_status(migrated_settings: Se
             "updated_at",
         }
         conn.execute("PRAGMA foreign_keys=ON")
-        conn.execute("INSERT INTO tasks (id, title, status) VALUES ('a', 'T', 'done')")
+        done = conn.execute("SELECT key FROM lanes WHERE title = 'Done'").fetchone()[
+            0
+        ]  # the lane's id (0096)
+        conn.execute("INSERT INTO tasks (id, title, status) VALUES ('a', 'T', ?)", (done,))
         with pytest.raises(
             sqlite3.IntegrityError, match=r"FOREIGN KEY constraint failed"
         ):  # the status must be a lane (foreign key since 0030)
@@ -333,12 +336,15 @@ def test_artifacts_survive_every_later_migration(at_revision: Callable[[str], Pa
         conn.execute("INSERT INTO tasks (id, title, number, parent_id) VALUES ('c', 'C', 2, 'p')")
     command.upgrade(alembic_config(), "head")
     with sqlite3.connect(db) as conn:
+        lane = dict(
+            conn.execute("SELECT title, key FROM lanes")
+        )  # the keys are the lanes' ids since 0096
         assert conn.execute(
             "SELECT id, title, number, status, parent_id, created_by, pipeline_id "
             "FROM tasks ORDER BY number"
         ).fetchall() == [
-            ("p", "P", 1, "done", None, "user", None),
-            ("c", "C", 2, "backlog", "p", "user", None),
+            ("p", "P", 1, lane["Done"], None, "user", None),
+            ("c", "C", 2, lane["Backlog"], "p", "user", None),
         ]
 
 

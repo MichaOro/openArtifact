@@ -70,6 +70,7 @@ from openartifact.models import (
     Execution,
     Graph,
     GuardAttachment,
+    Lane,
     NodeKind,
     PipelineRun,
     RunNodeResult,
@@ -286,7 +287,11 @@ class _GuardHooks:
         for key, value in facts.items():
             if key.startswith("var."):
                 continue
-            name = "guard_firing" if key == "guard.runs" else f"guard_{key.replace('.', '_')}"
+            name = (
+                "guard_firing"
+                if key == "guard.runs"
+                else f"guard_{key.replace('.', '_').replace('-', '_')}"  # the id of a lane has hyphens
+            )
             inputs[name] = value
         # where the guard looks (a SQLite node of the guard action reads the run through these, ADR-068)
         inputs["guard_execution"] = walk.execution_id or ""
@@ -1293,14 +1298,19 @@ class RunEngine:
                 )
 
         async def board() -> dict[str, int]:
-            """The artifacts in each lane (``lane.<lane>`` facts): looked up only when a guard's condition names one."""
+            """The artifacts in each lane (``lane.<id>`` facts; an empty lane has 0): looked up only when a guard's condition names one."""
             async with self._session() as session:
                 rows = await session.execute(
-                    select(Task.status, func.count())
-                    .where(Task.technical.is_(False))
-                    .group_by(Task.status)
+                    select(Lane.key, func.count(Task.id))
+                    .select_from(Lane)
+                    .outerjoin(Task, (Task.status == Lane.key) & Task.technical.is_(False))
+                    .group_by(Lane.key)
                 )
-                return {f"lane.{status}": count for status, count in rows}
+                return {f"lane.{lane}": count for lane, count in rows}
+
+        async def lane_titles() -> dict[str, str]:
+            async with self._session() as session:
+                return dict((await session.execute(select(Lane.key, Lane.title))).all())
 
         telemetry = self._telemetry
         return Monitor(
@@ -1311,6 +1321,7 @@ class RunEngine:
             enabled=enabled,
             agent=(lambda: telemetry.facts(walk.execution_id)) if telemetry else dict,
             board=board,
+            lane_titles=lane_titles,
         )
 
     @staticmethod

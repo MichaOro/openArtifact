@@ -47,6 +47,9 @@ class FieldSpec:
     maximum: float | None = None
     #: A field that stands for many (``var.NAME``): conditions name it as ``prefix + name``.
     prefix: str | None = None
+    #: What the name after the prefix is: ``None`` a result field's name (``var.NAME``); ``lanes`` a lane (``lane.<id>``: the lane's id, which the
+    #: editor offers by title; the service that saves a guard turns a title into the id and refuses a lane that is not there).
+    names: str | None = None
     #: Units the rule builder offers for a duration (largest first).
     units: tuple[str, ...] = ()
     #: A choice whose options are the user's own (the values of the card state): the catalog cannot list them, so it only checks that the
@@ -63,6 +66,7 @@ class FieldSpec:
             "minimum": self.minimum,
             "maximum": self.maximum,
             "prefix": self.prefix,
+            "names": self.names,
             "units": list(self.units),
         }
 
@@ -123,6 +127,8 @@ class RuleSchema:
 
 
 VAR_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
+#: The longest text after ``lane.``: an id is 36 characters, a title at most 40.
+LANE_NAME_MAX = 64
 
 
 def _check_generic(schema: RuleSchema, c: Any) -> None:
@@ -130,7 +136,17 @@ def _check_generic(schema: RuleSchema, c: Any) -> None:
     if spec is None:
         names = ", ".join(f.prefix + "NAME" if f.prefix else f.key for f in schema.fields)
         raise ValueError(f"unknown field {c.field[:40]!r}: use {names}")
-    if spec.prefix and not VAR_NAME.fullmatch(c.field[len(spec.prefix) :]):
+    name = c.field[len(spec.prefix) :] if spec.prefix else ""
+    if spec.names == "lanes":
+        if (
+            not name.strip()
+            or len(name) > LANE_NAME_MAX
+            or any(not ch.isprintable() for ch in name)
+        ):
+            raise ValueError(
+                f"{c.field[:40]!r}: name a lane as {spec.prefix}ID (the lane's id; its title is turned into it when the guard is saved)"
+            )
+    elif spec.prefix and not VAR_NAME.fullmatch(name):
         raise ValueError(
             f"{c.field[:40]!r}: name a result field as {spec.prefix}NAME "
             "(lower case letters, digits and _, starting with a letter)"
@@ -345,6 +361,7 @@ GUARD = RuleSchema(
             minimum=0,
             maximum=1_000_000,
             prefix="lane.",
+            names="lanes",
         ),
         FieldSpec("cost", "number", ("at_least", "below"), "Cost", minimum=0, maximum=1e9),
         FieldSpec(

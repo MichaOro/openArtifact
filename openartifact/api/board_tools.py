@@ -78,7 +78,7 @@ async def guarded[T](call: Awaitable[T]) -> T:
 
 def card_record(card: TaskRead) -> dict[str, Any]:
     """A card as an agent reads it: ``lane`` is the **name** of the lane (what the user sees) and ``lane_id`` its id (ADR-090). The
-    storage key of the lane (``status``) says nothing after a rename and is not shown; ``archived_from_lane`` is a name too."""
+    storage value of the lane (``status``, the same text as the id since migration 0096) is not shown twice; ``archived_from_lane`` is a name too."""
     data = card.model_dump(mode="json")
     for key in ("status", "archived_from_status", "lane_name", "lane_id", "state_name", "state_id"):
         data.pop(key, None)
@@ -249,7 +249,7 @@ class BoardTools:
         ]
 
     async def _lane_key(self, lane: str | None) -> str | None:
-        """The storage key of the lane a tool call names (its name or id), or ``None`` for no filter; an unknown one is an error that
+        """The storage value (the id) of the lane a tool call names (its name or id), or ``None`` for no filter; an unknown one is an error that
         lists the lanes by name."""
         return None if lane is None else (await guarded(self._service.lane(lane))).status
 

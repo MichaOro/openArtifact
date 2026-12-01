@@ -109,7 +109,9 @@ class Board:
         self._eventually(lambda: self.stored_titles(status), titles)
 
     def expect_field(self, title: str, field: str, value: Any) -> None:
-        """A stored field of an artifact becomes `value` (polls)."""
+        """A stored field of an artifact becomes `value` (polls). ``status`` is the lane: it is the lane's id (the handle of a lane is turned into it)."""
+        if field == "status":
+            value = self.lane_id(value)
         self._eventually(lambda: self.stored().get(title, {}).get(field), value)
 
     @staticmethod

@@ -87,7 +87,7 @@ def test_a_lane_is_added_at_the_end_focused_and_stays_after_a_reload(board: Boar
     board.page.fill("#create-task-modal-field-title", "In the new lane")
     board.page.keyboard.press("Enter")
     expect(review.locator(".task-card")).to_have_count(1)
-    assert board.stored()["In the new lane"]["status"] == "review"
+    assert board.stored()["In the new lane"]["status"] == board.lane_id("review")
 
 
 def test_the_add_dialog_refuses_a_bad_title_inline_and_keeps_the_text(board: Board) -> None:
@@ -128,7 +128,7 @@ def test_a_lane_is_renamed_by_clicking_its_name_and_stays_after_a_reload(board: 
     )
     expect(_kebab(board, "in_progress")).to_have_attribute("aria-label", "Options for lane Review")
     expect(_live(board)).to_have_text("Lane renamed to Review")
-    assert board.stored()["Card"]["status"] == "in_progress"  # the key did not change
+    assert board.stored()["Card"]["status"] == board.lane_id("in_progress")  # the id did not change
     board.page.reload()
     expect(_title(board, "in_progress")).to_have_text("Review", use_inner_text=False)
 

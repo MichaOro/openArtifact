@@ -260,7 +260,7 @@ def test_a_card_dragged_into_the_lane_comes_out_with_its_state_and_labels(board:
     board.create("Mine", "backlog")
     board.open()
     board.drag(board.card("Mine"), board.lane("done"))
-    eventually(lambda: board.stored()["Mine"]["status"], "done")
+    eventually(lambda: board.stored()["Mine"]["status"], board.lane_id("done"))
     eventually(lambda: board.stored()["Mine"]["state_name"], "Closed")
     assert [x["name"] for x in board.stored()["Mine"]["labels"]] == ["Shipped"]
     history = board.api.get(f"/api/tasks/{board.stored()['Mine']['id']}/activity").json()["items"]
@@ -309,7 +309,7 @@ def test_the_check_mark_appears_when_every_child_is_done_and_one_click_moves_the
     expect(_check(board)).to_be_visible()
     expect(_check(board)).to_have_attribute("title", "Mark as done")
     _check(board).click()  # one click, and the card does not open
-    eventually(lambda: board.stored()["Epic"]["status"], "done")
+    eventually(lambda: board.stored()["Epic"]["status"], board.lane_id("done"))
     expect(page.locator("#create-task-modal")).to_be_hidden()
     expect(page.locator("[data-modal-open], dialog[open]")).to_have_count(0)
     expect(board.lane("done").locator(".task-card__title", has_text="Epic")).to_be_visible()
@@ -322,7 +322,7 @@ def test_the_check_mark_can_be_used_from_the_keyboard(board: Board) -> None:
     board.open()
     _check(board).focus()
     board.page.keyboard.press("Enter")
-    eventually(lambda: board.stored()["Epic"]["status"], "done")
+    eventually(lambda: board.stored()["Epic"]["status"], board.lane_id("done"))
 
 
 def test_no_check_mark_when_a_child_is_in_the_archive(board: Board) -> None:
@@ -358,7 +358,7 @@ def test_with_two_done_lanes_the_check_mark_asks_where_the_parent_goes(board: Bo
     menu = board.page.get_by_role("menu")
     expect(menu.get_by_role("menuitem")).to_have_text(["Done", "Dropped"])
     menu.get_by_role("menuitem", name="Dropped").click()
-    eventually(lambda: board.stored()["Epic"]["status"], "dropped")
+    eventually(lambda: board.stored()["Epic"]["status"], board.lane_id("dropped"))
 
 
 # ── the progress row spans the card's full content width (ADR-109, addendum) ────────────────────────────────────

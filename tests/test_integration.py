@@ -258,7 +258,7 @@ def test_an_agent_changes_an_artifact(api: TestClient) -> None:
     assert _content(renamed)["title"] == "New" and _content(renamed)["body"] == "text"
     moved = _tool(api, "update_artifact", artifact="#1", lane="done", body="more")
     assert (_content(moved)["lane"], _content(moved)["body"]) == ("Done", "more")
-    assert api.get("/api/v1/artifacts/1").json()["status"] == "done"
+    assert api.get("/api/v1/artifacts/1").json()["lane_name"] == "Done"
 
     empty = _tool(api, "update_artifact", artifact="1")
     # the hint names what can be changed (pinned since ADR-108, parent, pipeline and archive since ADR-111)

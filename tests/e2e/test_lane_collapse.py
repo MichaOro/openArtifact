@@ -231,5 +231,5 @@ def test_a_card_can_be_dropped_onto_a_collapsed_lane(board: Board) -> None:
     board.open()
     lane = _collapse(board, "done")
     board.drag(board.card("Mover"), lane.locator("[data-lane-strip]"))
-    eventually(lambda: board.stored()["Mover"]["status"], "done")
+    eventually(lambda: board.stored()["Mover"]["status"], board.lane_id("done"))
     expect(lane.locator(ICONS)).to_have_count(2)

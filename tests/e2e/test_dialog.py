@@ -424,7 +424,7 @@ def test_the_create_dialog_has_the_rail_with_lane_status_and_labels_and_the_choi
     dialog.root.locator("[data-submit]").click()
     expect(board.lane("in_progress").locator(".task-card")).to_have_count(1)
     saved = board.stored()["Born with properties"]
-    assert saved["status"] == "in_progress"
+    assert saved["status"] == board.lane_id("in_progress")
     assert saved["state_name"] == "MVP"
     assert [label["name"] for label in saved["labels"]] == ["Bug"]
 

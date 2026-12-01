@@ -289,11 +289,11 @@ def test_age_title_text_parent_and_artifact_fields_are_conditions(
         assert not cards["Epic"]["marks"] or field in ("lane",), field
 
 
-def test_the_condition_lane_is_names_the_lane_by_its_id_and_a_stored_key_still_works(
+def test_the_condition_lane_is_names_the_lane_by_its_id_and_a_value_that_is_no_lane_holds_for_no_card(
     client: TestClient, db: Path
 ) -> None:
-    """Card #263 (ADR-090, addendum 2): ``Lane is`` takes a lane by name or id and stores the id; the old key is no input, but a rule stored with
-    it before still finds its lane (the key is read as the id of that lane)."""
+    """Card #263 (ADR-090, addendums 2 and 3): ``Lane is`` takes a lane by name or id and stores the id; the old key is no input, and since migration
+    0096 rewrote the stored values to ids a rule that still holds a key (written by hand) is not read as a lane: it holds for no card."""
     ids = {lane["title"]: lane["id"] for lane in client.get("/api/lanes").json()}
     inside, outside = card(client, "In", "In Progress"), card(client, "Out", "Done")
     reply = put_board(
@@ -317,7 +317,7 @@ def test_the_condition_lane_is_names_the_lane_by_its_id_and_a_stored_key_still_w
         json={"rule": rule("label", when("lane", "is", "nowhere"), text="Hit", tone="blue")},
     )
     assert preview.status_code == 422 and "Lanes: Backlog, In Progress, Done" in preview.text
-    # a rule stored before holds the key of the lane: it is read as that lane's id and keeps working
+    # no shim reads a key as a lane any more: a rule that holds one (stored by hand) holds for no card
     with sqlite3.connect(db) as conn:
         value = conn.execute("SELECT value FROM app_settings WHERE key = 'cards.rules'").fetchone()[
             0
@@ -325,7 +325,7 @@ def test_the_condition_lane_is_names_the_lane_by_its_id_and_a_stored_key_still_w
         old = value.replace(ids["Done"], "done")
         assert old != value
         conn.execute("UPDATE app_settings SET value = ? WHERE key = 'cards.rules'", (old,))
-    assert visible(client)["Out"]["marks"] and not visible(client)["In"]["marks"]
+    assert not visible(client)["Out"]["marks"] and not visible(client)["In"]["marks"]
     assert inside["id"] and outside["id"]
 
 

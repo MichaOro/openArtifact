@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from openartifact.activity.recorder import SYSTEM, record
 from openartifact.activity.schemas import ActivityRead
 from openartifact.comments.schemas import Author
-from openartifact.models import Task
+from openartifact.models import Lane, Task
 from openartifact.tasks import card_rules
 from openartifact.tasks.card_rules import CardRules, Rule
 
@@ -88,11 +88,12 @@ async def archive(
     return entries
 
 
-def log_entry(task: Task, why: str, now: datetime) -> dict[str, Any]:
+def log_entry(task: Task, why: str, now: datetime, lane: str) -> dict[str, Any]:
+    """What the log of the deletions keeps of a card; ``lane`` is the lane's name (the id says nothing to the reader)."""
     return {
         "number": task.number,
         "title": task.title[:80],
-        "lane": task.status,
+        "lane": lane,
         "rule": why,
         "at": now.astimezone(UTC).isoformat(),
     }
@@ -136,8 +137,15 @@ async def preview(
     if rule.has("delete"):
         spared = await card_rules.delete_blockers(session, [t.id for t in hit])
 
+    names = dict((await session.execute(select(Lane.key, Lane.title))).all())
+
     def row(task: Task) -> dict[str, Any]:
-        return {"id": task.id, "number": task.number, "title": task.title, "lane": task.status}
+        return {
+            "id": task.id,
+            "number": task.number,
+            "title": task.title,
+            "lane": names.get(task.status, ""),
+        }
 
     sure = [t for t in hit if t.id not in spared]
     return Preview(

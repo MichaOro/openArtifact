@@ -2,13 +2,13 @@
 
 The lanes are rows of the table ``lanes`` (migration 0030, ADR-011); ``tasks.status`` holds a lane's
 ``key`` and references it, so the database itself refuses an artifact in a lane that does not exist
-and the deletion of a lane that still holds artifacts. The UI never hard-codes lanes: the page renders
+and the deletion of a lane that still holds artifacts. Since migration 0096 (card #263, ADR-090 addendum 3) the ``key`` **is** the lane's
+id (its uuid): a lane is an id and a title, and "the key" only names the column. The UI never hard-codes lanes: the page renders
 them from here and the frontend reads them back from the DOM (``[data-lane]``).
 """
 
 from __future__ import annotations
 
-import re
 import unicodedata
 from collections.abc import Iterable
 from typing import Any
@@ -27,7 +27,6 @@ from openartifact.tasks.schemas import LaneRead
 LANE_HUES = 8
 MAX_LANES = 12
 TITLE_MAX_LENGTH = 40
-KEY_MAX_LENGTH = 32
 #: How a lane draws its cards; the first is the default.
 LANE_STYLES = ("normal", "finished")
 NOT_EMPTY_MESSAGE = "A lane can only be deleted when it contains no artifacts."
@@ -52,21 +51,6 @@ def clean_title(value: str) -> str:
     if any(unicodedata.category(c).startswith("C") for c in title):
         raise LaneError(422, "A lane title must not contain control characters.")
     return title
-
-
-def key_for(title: str, taken: set[str]) -> str:
-    """A key from a title (``Code Review`` -> ``code_review``), made unique with a numeric suffix."""
-    ascii_title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
-    base = re.sub(r"[^a-z0-9]+", "_", ascii_title.lower()).strip("_")
-    if not base or not base[0].isalpha():
-        base = f"lane_{base}".rstrip("_")
-    base = base[:KEY_MAX_LENGTH]
-    key, n = base, 1
-    while key in taken:
-        n += 1
-        suffix = f"_{n}"
-        key = base[: KEY_MAX_LENGTH - len(suffix)] + suffix
-    return key
 
 
 async def _rows(session: AsyncSession) -> list[Lane]:
@@ -109,7 +93,7 @@ async def effective_lanes(session: AsyncSession) -> list[LaneRead]:
 
 
 async def lane_keys(session: AsyncSession) -> list[str]:
-    """The keys of all lanes in board order."""
+    """The ids of all lanes in board order (what ``tasks.status`` holds)."""
     return [lane.key for lane in await _rows(session)]
 
 
@@ -135,8 +119,8 @@ def _fits(rows: list[Lane], value: str) -> list[Lane]:
 
 def pick_lane(rows: list[Lane], value: str) -> Lane | None:
     """The lane a value names, or ``None`` (no lane, or an ambiguous title: never a guess). A lane is named by its **id** or its **title**
-    (:func:`_fits`). The old **key** is not an input (ADR-090 addendum 2): after a rename it names another lane's meaning (``done`` is the lane
-    titled *MVP*), so a key is an unknown value like any other."""
+    (:func:`_fits`). The old slug **key** (``done``) is not an input (ADR-090 addendum 2) and no longer exists (the key is the id since migration 0096):
+    after a rename it named another lane's meaning (``done`` was the lane titled *MVP*), so it is an unknown value like any other."""
     found = _fits(rows, value)
     return found[0] if len(found) == 1 else None
 
@@ -157,8 +141,13 @@ async def resolve_lane(session: AsyncSession, value: str) -> Lane:
 
 
 async def require_lane(session: AsyncSession, value: str) -> str:
-    """The **key** (what ``tasks.status`` holds) of the lane an id or a name stands for; else a :class:`LaneError` (422)."""
+    """The **id** (what ``tasks.status`` holds) of the lane an id or a name stands for; else a :class:`LaneError` (422)."""
     return (await resolve_lane(session, value)).key
+
+
+async def lane_id_of(session: AsyncSession, value: str) -> str:
+    """The id of the lane a name or an id stands for (what a guard's fact ``lane.<id>`` holds); else a :class:`LaneError` (422) with the names."""
+    return (await resolve_lane(session, value)).uuid
 
 
 async def check_rules(session: AsyncSession, rules: Iterable[card_rules.Rule]) -> None:
@@ -188,7 +177,7 @@ async def check_rules(session: AsyncSession, rules: Iterable[card_rules.Rule]) -
 
 
 async def first_lane(session: AsyncSession) -> str:
-    """The key of the first lane: where an artifact goes when no lane is given."""
+    """The id of the first lane: where an artifact goes when no lane is given."""
     return (await lane_keys(session))[0]
 
 
@@ -228,10 +217,11 @@ async def create_lane(session: AsyncSession, title: str) -> list[LaneRead]:
     if len(lanes) >= MAX_LANES:
         raise LaneError(422, f"A board has at most {MAX_LANES} lanes.")
     _check_unique(lanes, chosen)
+    new_id = str(uuid4())  # the id is the key: no slug of the title (ADR-090 addendum 3)
     session.add(
         Lane(
-            key=key_for(chosen, {lane.key for lane in lanes}),
-            uuid=str(uuid4()),
+            key=new_id,
+            uuid=new_id,
             title=chosen,
             position=max((lane.position for lane in lanes), default=-1) + 1,
         )
