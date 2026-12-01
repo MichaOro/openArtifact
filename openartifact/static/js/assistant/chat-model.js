@@ -36,6 +36,11 @@ export function writeSession(storage, id) {
   }
 }
 
+/** Whether a failed read means the conversation is gone (deleted, or never here): the tab then begins a new one without an error. */
+export function isGone(error) {
+  return error?.status === 404;
+}
+
 const clip = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
 
 /** The cut arguments of a call as `key: value, key: value` in one short line; "" for none. Cut JSON that does not parse is shown as it is, shortened. */
