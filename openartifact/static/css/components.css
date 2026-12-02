@@ -1350,7 +1350,7 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .uncontrolled__hint { margin: calc(var(--space-2) * -1) 0 var(--space-3); font-size: 0.8125rem; color: var(--color-text-muted); }
 .uncontrolled__list { display: flex; flex-direction: column; gap: var(--space-2); max-height: min(60vh, 28rem); overflow-y: auto; margin: 0; padding: 0; list-style: none; }
 .uncontrolled__note { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
-/* The findings section (card #295; static/js/components/findings-section.js): the rows of the executions section, but information only (nothing to click but their own button) and the sentence is shown whole. */
+/* The findings section (card 295; static/js/components/findings-section.js): the rows of the executions section, but information only (nothing to click but their own button) and the sentence is shown whole. */
 .findings__body { cursor: default; }
 .findings__row .mg-card__facts { white-space: normal; overflow: visible; }
 .findings__row .mg-card__name { white-space: normal; }
