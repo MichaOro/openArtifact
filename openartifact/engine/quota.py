@@ -29,7 +29,8 @@ DEFAULT_WEIGHTS: dict[str, Decimal] = {
 
 #: The most decimals of a weight or of the quota: hundredths.
 DECIMALS = Decimal("0.01")
-_WEIGHT_PROBLEM = "a weight is a number more than 0 with at most two decimals"
+_WEIGHT_PROBLEM = "a weight is a number of at least 0 with at most two decimals (0 takes no place)"
+_QUOTA_PROBLEM = "the quota is a number more than 0 with at most two decimals"
 
 Number = Decimal | int | float | str
 
@@ -47,15 +48,26 @@ def _decimal(value: object, what: str = "a quota or weight") -> Decimal:
     return number
 
 
-def check_weight(value: object) -> Decimal:
-    """A valid weight: more than 0, at most two decimals; ``ValueError`` in plain words otherwise."""
-    number = _decimal(value, "a weight")
+def _two_decimals(number: Decimal) -> bool:
     try:
-        two_decimals = number == number.quantize(DECIMALS)
+        return number == number.quantize(DECIMALS)
     except InvalidOperation:  # too many digits for the context
-        two_decimals = False
-    if number <= 0 or not two_decimals:
+        return False
+
+
+def check_weight(value: object) -> Decimal:
+    """A valid weight: at least 0 (0 takes no place), at most two decimals; ``ValueError`` in plain words otherwise."""
+    number = _decimal(value, "a weight")
+    if number < 0 or not _two_decimals(number):
         raise ValueError(f"{_WEIGHT_PROBLEM}, not {value!r}")
+    return number
+
+
+def check_quota(value: object) -> Decimal:
+    """A valid quota (when there is one): more than 0, at most two decimals; ``ValueError`` in plain words otherwise."""
+    number = _decimal(value, "the quota")
+    if number <= 0 or not _two_decimals(number):
+        raise ValueError(f"{_QUOTA_PROBLEM}, not {value!r}")
     return number
 
 
@@ -81,20 +93,33 @@ def fits(
     if quota is None:
         return True
     limit = _decimal(quota, "the quota")
-    if limit == 0:
+    weight = weight_of(new, weights)
+    if (
+        limit == 0 or weight == 0
+    ):  # a weight of 0 takes no place: never held back, not even by a quota that is full or was lowered
         return True
-    return used(running, weights) + weight_of(new, weights) <= limit
+    return used(running, weights) + weight <= limit
 
 
-def conversion_table(weights: Mapping[str, Number]) -> dict[str, dict[str, Decimal]]:
+def takes_no_place(kind: str, weights: Mapping[str, Number]) -> bool:
+    """Whether the weight of ``kind`` is 0: its agents take no place and are never held back (shown as "takes no place")."""
+    return weight_of(kind, weights) == 0
+
+
+def conversion_table(weights: Mapping[str, Number]) -> dict[str, dict[str, Decimal | None]]:
     """``table[a][b]``: how many executions of kind ``b`` one of kind ``a`` equals, in hundredths, derived from the weights.
+
+    There is no number (``None``) when either weight is 0: nothing is divided by 0, and a kind that takes no place equals no count of another
+    (:func:`takes_no_place` says which kind to show as "takes no place"; the browser leaves the other kind out of the row).
 
     ``1 Claude = 1.11 OpenCode``, ``1 internal = 0.20 Claude = 0.22 OpenCode`` for the defaults. It is derived, never stored, so it cannot
     contradict the weights.
     """
     return {
         a: {
-            b: (weight_of(a, weights) / weight_of(b, weights)).quantize(
+            b: None
+            if weight_of(a, weights) == 0 or weight_of(b, weights) == 0
+            else (weight_of(a, weights) / weight_of(b, weights)).quantize(
                 DECIMALS, rounding=ROUND_HALF_UP
             )
             for b in KINDS
@@ -138,8 +163,10 @@ def heaviest(kinds: Iterable[str], weights: Mapping[str, Number]) -> str | None:
 
 def fits_weight(used_now: Decimal, weight: Decimal, total: Number | None) -> bool:
     """Whether ``weight`` more fits when ``used_now`` is held: no quota (``None`` or ``0``) fits everything, a weight more than the whole quota
-    fits never, not even alone."""
-    if total is None:
+    fits never, not even alone; a weight of 0 fits always."""
+    if (
+        total is None or weight == 0
+    ):  # a weight of 0 takes no place: it fits even a quota that is full or was lowered below what is held
         return True
     limit = _decimal(total, "the quota")
     return limit == 0 or used_now + weight <= limit

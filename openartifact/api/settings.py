@@ -46,8 +46,8 @@ PERSONAL = (
     "(1 to 999, default ``null`` = no limit) is the most executions at the same time, a real start above it is queued with ``202`` (ADR-129, ADR-100); a dry run is never held back. Which settings exist and "
     "their defaults are declared in the form manifest ``ui/forms/personal.yaml``. A change takes effect at once. ``execution_quota`` "
     "(default ``null`` = none, up to 999) and ``quota_weight_claude_code`` / ``quota_weight_opencode`` / ``quota_weight_internal`` "
-    "(defaults 1.0, 0.9, 0.2, up to 100, cannot be cleared) are the weighted quota in session points, numbers more than 0 with at most two "
-    "decimals; they are only stored for now and start nothing, wait for nothing and refuse nothing (ADR-128). The ``storage_*`` "
+    "(defaults 1.0, 0.9, 0.2, up to 100, cannot be cleared) are the weighted quota in session points, the quota a number more than 0, a weight a number from 0 (0 takes no place: that kind is never held back and counts for nothing) "
+    "with at most two decimals; they are only stored for now and start nothing, wait for nothing and refuse nothing (ADR-128). The ``storage_*`` "
     "settings are the *Data storage* limits (ADR-084): all default to ``null`` (the operator's default or the limit of today, or off), "
     "and ``null`` clears one."
 )
@@ -150,21 +150,26 @@ class PersonalSettingsWrite(BaseModel):
         return self
 
     def _check_quota(self) -> None:
-        """The weighted quota (ADR-128): the quota is empty or a number more than 0 with at most two decimals up to 999; a weight is the same
-        up to 100 and cannot be cleared (it has a default, ``null`` is no way to reset it)."""
+        """The weighted quota (ADR-128): the quota is empty or a number more than 0 with at most two decimals up to 999; a weight is a number
+        from 0 (card #435: it takes no place) with at most two decimals up to 100 and cannot be cleared (it has a default, ``null`` is no way to reset it)."""
         for name, (high, what) in QUOTA_BOUNDS.items():
             if name not in self.model_fields_set:
                 continue
             value = getattr(self, name)
             if value is None and name == "execution_quota":
                 continue
+            is_quota = name == "execution_quota"
             try:
-                if value is None or quota.check_weight(value) > high:
+                if (
+                    value is None
+                    or (quota.check_quota if is_quota else quota.check_weight)(value) > high
+                ):
                     raise ValueError("out of bounds")
             except ValueError:
-                empty = ", or leave it empty" if name == "execution_quota" else ""
+                allowed = "more than 0" if is_quota else "of at least 0"
+                empty = ", or leave it empty" if is_quota else "; 0 takes no place"
                 raise ValueError(
-                    f"{what}: use a number more than 0 with at most two decimals, up to {high}{empty}"
+                    f"{what}: use a number {allowed} with at most two decimals, up to {high}{empty}"
                 ) from None
 
 

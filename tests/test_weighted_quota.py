@@ -626,6 +626,72 @@ def test_without_a_quota_nothing_waits_as_before_step_b(api: TestClient, gates: 
         _until(api, task, "done")
 
 
+# ── a weight of 0 takes no place (card #435) ──────────────────────────
+
+
+def test_a_kind_of_weight_zero_is_never_held_back_by_a_full_quota(
+    api: TestClient, gates: Gates
+) -> None:
+    """The internal runner with weight 0: the quota is full (one Claude, 0.75 of 0.75), a light start runs at once (not queued), holds nothing
+    and does not change what is in use; a start that does take a place waits as before."""
+    _quota(api, 0.75, claude=0.75, internal=0)
+    holder, heavy = make_task(api), make_task(api)
+    assert _go(api, holder, _flow(api, HEAVY)).status_code == 201
+    lights = [make_task(api) for _ in range(5)]
+    for task in lights:
+        started = _go(api, task, _flow(api, LIGHT))
+        assert started.status_code == 201 and started.json()["status"] != "queued"
+    assert _used(api) == "0.75"  # the five light agents count for nothing
+    queued = _go(api, heavy, _flow(api, HEAVY))
+    assert queued.status_code == 202 and queued.json()["status"] == "queued"
+    gates.release(holder)
+    _until(api, holder, "done")
+    _until(api, heavy, "running")
+    for task in lights:
+        gates.release(task)
+        _until(api, task, "done")
+
+
+def test_a_run_that_moves_on_to_a_kind_of_weight_zero_does_not_wait_behind_a_waiting_one(
+    api: TestClient, gates: Gates
+) -> None:
+    _quota(api, 1.0, claude=1.0, internal=0)
+    holder, waiter, mover = make_task(api), make_task(api), make_task(api)
+    assert _go(api, holder, _flow(api, HEAVY)).status_code == 201
+    assert _go(api, waiter, _flow(api, PLAIN, HEAVY)).status_code == 201
+    assert _go(api, mover, _flow(api, PLAIN, LIGHT)).status_code == 201
+    gates.release(waiter)
+    _until(api, waiter, "waiting")
+    gates.release(mover)  # its next action is a light agent: weight 0, no check, no wait
+    _until(api, mover, "running")
+    assert _used(api) == "1"
+
+
+def test_when_all_weights_are_zero_nothing_waits_and_nothing_is_counted(
+    api: TestClient, gates: Gates
+) -> None:
+    _quota(api, 0.1, claude=0, opencode=0, internal=0)
+    tasks = [make_task(api) for _ in range(3)]
+    for task, name in zip(tasks, (HEAVY, MID, LIGHT), strict=True):
+        started = _go(api, task, _flow(api, name))
+        assert started.status_code == 201 and started.json()["status"] != "queued"
+    assert _used(api) == "0"
+
+
+def test_a_single_weight_above_the_quota_still_waits_when_another_weight_is_zero(
+    api: TestClient, gates: Gates
+) -> None:
+    _quota(api, 0.5, claude=0.75, internal=0)
+    heavy, light = make_task(api), make_task(api)
+    assert _go(api, light, _flow(api, LIGHT)).status_code == 201  # weight 0 goes on
+    queued = _go(api, heavy, _flow(api, HEAVY))
+    assert queued.status_code == 202 and queued.json()["status"] == "queued"
+    _stays(
+        api, heavy, "queued", 0.3
+    )  # more than the whole quota: it waits for a change of the quota or the weight
+    assert _used(api) == "0"
+
+
 # ── inside a called pipeline ──────────────────────────────────────────
 
 

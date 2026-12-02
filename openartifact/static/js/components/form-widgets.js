@@ -260,7 +260,17 @@ registerWidget("quota-conversion", (ctx) => {
     const name = (kind) => t(`components.quota.kind.${kind}`);
     const per = (text) => Number(text).toLocaleString(language(), { maximumFractionDigits: 2 });
     list.replaceChildren(
-      ...rows.map((row) => make("li", "fv-quota__row", `1 ${name(row.kind)} = ${row.others.map((other) => `${per(other.per)} ${name(other.kind)}`).join(" = ")}`)),
+      ...rows
+        .filter((row) => row.free || row.others.length > 0) // nothing to compare a kind with when every other kind takes no place
+        .map((row) =>
+          make(
+            "li",
+            "fv-quota__row",
+            row.free
+              ? t("components.quota.free", { kind: name(row.kind) })
+              : `1 ${name(row.kind)} = ${row.others.map((other) => `${per(other.per)} ${name(other.kind)}`).join(" = ")}`,
+          ),
+        ),
     );
   };
   draw();
