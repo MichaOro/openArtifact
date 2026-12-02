@@ -308,6 +308,9 @@ middle (two lines, only when there is one), at the bottom one row of chips (neve
 
 A list that only reads (the archive of the board, ADR-071) passes `readOnly: true`: its entries have no pencil and no bin and a double click opens
 nothing. It is `tasks/archive-view.js`, shown by the board's menu entry *Show archive* / *Hide archive*.
+Its search follows the same number rule as the board search (ADR-091): `#123` finds only the card with that number (a card that merely
+mentions `#123` in its text is not found); plain digits and words search number, title and text as before, and for plain digits the card
+with that number comes first (`archiveMatches`, `archiveRank` in `archive-model.js`; the page takes them as the optional `matches` and `rank`).
 
 ## Dialogs are sized by their content
 

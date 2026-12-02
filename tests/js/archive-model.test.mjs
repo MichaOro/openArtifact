@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { SORTS, contextRows, fieldText, searchText } from "../../openartifact/static/js/tasks/archive-model.js";
+import { SORTS, archiveMatches, archiveRank, contextRows, fieldText, searchText } from "../../openartifact/static/js/tasks/archive-model.js";
 import { sentenceOf } from "../../openartifact/static/js/tasks/activity-model.js";
 
 const card = (number, title, archivedAt) => ({ number, title, archived_at: archivedAt });
@@ -56,4 +56,27 @@ test("the history says archived and unarchived", () => {
   assert.equal(sentenceOf({ kind: "archived", data: {} }), "moved it to the archive");
   assert.equal(sentenceOf({ kind: "unarchived", data: { to: "MVP" } }), "took it out of the archive, back to MVP");
   assert.equal(sentenceOf({ kind: "unarchived", data: {} }), "took it out of the archive");
+});
+
+const REFERRING = { number: 262, title: "Follow up", body: "see #272 for details" };
+const TARGET = { number: 272, title: "Target card", body: "" };
+
+test("a query of the form #123 finds the card with that number and not a card that only mentions it", () => {
+  assert.equal(archiveMatches(TARGET, "#272"), true);
+  assert.equal(archiveMatches(REFERRING, "#272"), false);
+  assert.equal(archiveMatches(TARGET, " #272 "), true);
+  assert.equal(archiveMatches({ number: 2720, title: "x", body: "" }, "#272"), false);
+});
+
+test("plain digits stay a text search, and the card with that number comes first", () => {
+  assert.equal(archiveMatches(REFERRING, "272"), true);
+  assert.equal(archiveMatches(TARGET, "272"), true);
+  assert.ok(archiveRank(TARGET, "272") < archiveRank(REFERRING, "272"));
+  assert.equal(archiveRank(REFERRING, "#272"), archiveRank(REFERRING, "text"));
+});
+
+test("a text query is unchanged: case is ignored and the body is read", () => {
+  assert.equal(archiveMatches(REFERRING, "FOLLOW"), true);
+  assert.equal(archiveMatches(REFERRING, "details"), true);
+  assert.equal(archiveMatches(TARGET, "details"), false);
 });
