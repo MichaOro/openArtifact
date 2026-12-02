@@ -150,10 +150,24 @@ async def lane_id_of(session: AsyncSession, value: str) -> str:
     return (await resolve_lane(session, value)).uuid
 
 
-async def check_rules(session: AsyncSession, rules: Iterable[card_rules.Rule]) -> None:
+async def check_rules(
+    session: AsyncSession, rules: Iterable[card_rules.Rule], own: str | None = None
+) -> None:
     """A rule that tests the lane (``Lane is …``) names it by id or name: each value becomes the lane's **id**; an unknown one is a :class:`LaneError`
-    (422) that lists the lane names."""
+    (422) that lists the lane names. The same for the lane a *Move card to lane* action names (card #369); ``own`` is the lane the rules belong to
+    (a lane's rule cannot move a card to its own lane: 422), ``None`` for the board's."""
     lanes = await _rows(session)
+    for rule in rules:
+        for action in rule.of("move"):
+            wanted = str(action.params["lane_id"])
+            lane = pick_lane(lanes, wanted)
+            if lane is None:
+                raise _unknown(wanted[:80], lanes)
+            if own is not None and lane.key == own:
+                raise LaneError(
+                    422, f'A rule of the lane "{lane.title}" cannot move a card to its own lane.'
+                )
+            action.params = {"lane_id": lane.uuid}
 
     def walk(group: Any) -> Iterable[Any]:
         for item in group.items:

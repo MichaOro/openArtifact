@@ -54,6 +54,12 @@ test("a failed cleaning pass has its own headline and shows the server's sentenc
   assert.equal(failed.detail, null);
 });
 
+test("a loop of card rules has its own headline with the card and shows the server's sentence (card #369)", () => {
+  const loop = m.describe(finding({ code: "rule_loop", subject: "#7", suggestion: null, message: "Card #7 was moved 5 times by card rules in a short time" }));
+  assert.deepEqual(loop.headline, { name: "rule_loop", params: { subject: "#7" } });
+  assert.equal(loop.detail, null);
+});
+
 test("a row keeps what the window shows: severity, subject, the sentence and the time of the first sighting", () => {
   const row = m.rowOf(finding());
   assert.equal(row.id, "f1");

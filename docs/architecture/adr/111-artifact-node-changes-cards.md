@@ -115,11 +115,11 @@ native `<select>`. Individual code stood where a catalog component exists ([ui-c
 
 ## Addendum (card #294, owner's decision 2026-12-02): who may put a card in a Done lane
 
-Nothing puts a card in a lane that means done *by itself*: not the progress of a parent (ADR-109: "nothing makes a parent done by itself"), not a card
-rule (rules cannot move a card), not the end of a run. A card reaches such a lane only when someone **defined or asked for it**: the user moves it, the
-user's pipeline does it through an Artifact node whose *Move to lane* change the user wrote (the pipeline may also set the state, labels, fields and
-the parent), or the user asks the assistant to do it in the chat. There is no lock on the lane and none is wanted; the definition of the pipeline is the
-decision. The assistant cannot be started by a pipeline, an action or any program (every `/api/assistant/*` route refuses a Bearer call, see
+Nothing puts a card in a lane that means done *by itself*: not the progress of a parent (ADR-109: "nothing makes a parent done by itself"), not the end of a
+run. A card reaches such a lane only when someone **defined or asked for it**: the user moves it, the user's pipeline does it through an Artifact node whose
+*Move to lane* change the user wrote (the pipeline may also set the state, labels, fields and the parent), **a card rule the user wrote** (*Move card to lane*,
+card #369, ADR-071 addendum 9: a done lane is a target like any other, the rule is a source the user fixed, not "by itself"), or the user asks the assistant to
+do it in the chat. There is no lock on the lane and none is wanted; the definition of the pipeline, or of the rule, is the decision. The assistant cannot be started by a pipeline, an action or any program (every `/api/assistant/*` route refuses a Bearer call, see
 `docs/security/assistant.md`), so a card never moves because of the assistant without a person in the chat asking for it.
 
 ## Addendum (card #294, owner's decision 2026-12-02): a failed end action is shown on the card

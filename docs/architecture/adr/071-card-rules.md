@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-036](036-ui-conventions-and-lane-settings.md) (the lane style *finished* becomes a rule), [ADR-052](052-retention-rules-and-rule-builder.md) and [ADR-060](060-guards.md) (the same rule model, a third and fourth use)  
-**Implemented in:** `tasks/card_rules.py`, `tasks/card_sweeper.py`, `rules/catalog.py` (`lane`, `board`), `tasks/service.py`, `api/card_rules.py`, `models/board.py` (`Task.archived_at`), migration `0058`  
+**Implemented in:** `tasks/card_rules.py`, `tasks/rule_moves.py` (the action *Move card to lane*, addendum 9), `tasks/card_sweeper.py`, `rules/catalog.py` (`lane`, `board`), `tasks/service.py`, `api/card_rules.py`, `models/board.py` (`Task.archived_at`), migration `0058`  
 **Affected chapters:** guides [api-reference](../../guides/api-reference.md), [concepts](../../guides/concepts.md)
 
 ## 1. Context
@@ -200,3 +200,43 @@ case-insensitive) is not drawn; **taking off wins over giving, whatever the orde
 **A broken rule disables only itself.** `load_rules` used to drop the whole stored rule set when one rule failed validation (one unknown action removed every rule of a lane). Now each rule is
 validated alone: one that no longer fits is skipped (a warning in the log, once per problem) and the others stay active. The skipped rule is **not shown in the editor and is gone after the next
 save of its list** (a listing of unreadable rules with a problem text in the editor was not built; open point).
+
+## Addendum 9 (2026-12-02, card #369): the action *Move card to lane*
+
+**The action.** `move` (*Move card to lane*, lane and board rules) with `params: {"lane_id": "<lane id>"}`; a title is accepted and stored as the lane's id (ADR-090). It may appear **once** in a rule. When
+the rules are saved a lane that does not exist is 422 (`Unknown lane '…'`), and a **lane's** rule that names **its own lane** is 422; a board rule may name any lane. A rule whose lane is deleted later "no longer
+fits" (addendum 8) and does nothing. Done lanes are targets like any other (ADR-111 addendum: the rule is a source the user fixed). No migration: the rules stay JSON in `cards.rules`.
+
+**When it is looked at.** The owner's decision A (no new triggers): after **every saved change of a card**, which is a change by `PATCH`/the MCP tools/the Artifact node (a label, the state, a lane entered, a title, ...), the
+creation of a card and the taking of a card out of the archive. Nothing is looked at when nothing was saved, and **the existing cards are not touched when a rule is made** (decision D: take the label off and put it back).
+The condition of the rule (*Always* or *When ...* with any of the criteria) decides. `move_artifacts` and the other tools go through the same service call, so they trigger it as well. A condition on time
+(*Time in the lane*) is only read at such a moment: nothing moves a card because time passed.
+
+**Which rule.** The rules of the card's **lane before the rules of the board**, each in the order of its list; the **first rule that is on and holds** wins (a rule whose lane is gone is passed over), one move per trigger.
+After the move the card is a card that entered a lane: the **entry rules** of the target lane run (ADR-109) and the move rules are looked at again for the card in its new lane, in the same *chain*. A board rule that names the
+lane the card is in holds, wins and leaves the card where it is.
+
+**Who moved it.** The move is the ordinary change of the lane (events `task.updated`/`task.moved`, `activity.created`, the parent's progress ADR-109): the history names the actor `system` / *card rule* and the entry
+`lane` carries `rule: {place, lane, lane_id, index, name, key}` (names at the time; `key` is a short fingerprint of the rule's condition and actions, so the loop guard finds the same rule again unless it was edited).
+The answer of the change that triggered it shows the card where it ended up.
+
+**A move that is not made is written down**: the activity entry `rule_move_skipped` (actor *card rule*, `data.reason`, `from`, `to`, `rule`) for `processing` (a run works on the card, ADR-111: the lock is respected, also
+for the run's own changes in this first version), `archived` (a change and the archiving in one request), `cycle`, `loop` and `refused` (the move itself was refused, e.g. the lane was deleted meanwhile). Nothing is made up
+later. The entry is the whole of the notice: no event other than `activity.created`.
+
+**Loop guard, two layers.**
+1. **One chain**: the lanes a chain has been in (the lane the card came from, the lane it is in, every lane the rules moved it to) are kept in memory; a move into one of them is not made (`cycle`). Every new trigger is
+   a new chain, so a card that rules move Review, In Progress, Review over a week is no loop (the tests move it eight times, a day apart).
+2. **Over chains**: `LOOP_MOVES` = **5** moves of one card by rules within `LOOP_WINDOW_SECONDS` = **30** seconds with **no person in between** are a loop. The moves are read from the card's own activity (they are the `lane`
+   entries of the actor *card rule*: who triggered each move is stored with the move, nothing is kept in memory); a person is a `user` (the browser) or the `assistant`, any entry of whom ends the run, while a script (`api`,
+   `mcp`), a run or the system does not. The numbers: a person needs clearly more than half a minute for five moves of one card, a computer does a loop in well under a second. When the fifth move is made (or
+   a rule wants a sixth in the window), further moves of the card by rules stop, the rules that made the moves are **switched off** (`enabled: false` and `disabled_reason: "loop"`), a `rule_move_skipped` entry with reason
+   `loop` names them and **the finding `rule_loop`** is raised (ADR-106 addendum 5). The state *off* already existed (`Rule.enabled`); only the reason is new. The user switches the rule on again by hand (the reason goes).
+   The loop guard is not run by anyone but the rules: five moves by people, even within seconds, switch nothing off.
+
+**Editor.** *Move card to lane* is in the list *Then* with a choice of lanes (the shared choice row; a lane's rule is not offered its own lane); a rule that is off because of the loop guard shows **Off** with the reason
+beneath its summary, and the switch of the row turns it on. A rule whose lane is gone reads "The lane of this rule is not there any more" and cannot be saved. There are no new triggers in the editor.
+
+**Open points (not built):** the later question whether a rule may move a card on behalf of a run that works on it (the lock holds for now: `processing` is skipped); a notice in the History that is more than one line per skipped move;
+a retry of a skipped move when the run ends. The activity `kind` column is declared `String(16)` and `rule_move_skipped` has 17 characters: SQLite does not enforce the length (the database is SQLite only); the declaration was not
+widened because the card expects no migration.

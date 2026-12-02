@@ -7,14 +7,18 @@ import * as model from "./rule-model.js";
 /** What a rule does: its `actions` (the card rules: one to six `{action, params}`) or its one `action` with its `params` (retention, guards). */
 const doing = (r) => (r.actions ? { actions: r.actions } : { action: r.action, ...(r.params ? { params: r.params } : {}) });
 
+/** Why a rule is off when the application switched it off (`disabled_reason`, the loop guard of the moves, card #369): kept with the rule while it is off,
+ * gone as soon as it is on (the server forgets it too). */
+const reasonOf = (r) => (r.enabled === false && r.disabled_reason ? { disabled_reason: r.disabled_reason } : {});
+
 /** What a dialog holds for stored rules: a rule from before names and switches reads as unnamed and on. */
-export const normalize = (rules) => (rules ?? []).map((r) => ({ when: r.when, ...doing(r), name: r.name ?? "", enabled: r.enabled !== false }));
+export const normalize = (rules) => (rules ?? []).map((r) => ({ when: r.when, ...doing(r), name: r.name ?? "", enabled: r.enabled !== false, ...reasonOf(r) }));
 
 /** A rule is called by its name, else "Rule N" (N counted from one in the list). */
 export const labelOf = (rule, index) => rule.name?.trim() || t("components.rule_set.rule", { number: index + 1 });
 
 export const patch = (rules, index, change) => rules.map((r, i) => (i === index ? { ...r, ...change } : r));
-export const setEnabled = (rules, index, enabled) => patch(rules, index, { enabled });
+export const setEnabled = (rules, index, enabled) => patch(rules, index, enabled ? { enabled, disabled_reason: undefined } : { enabled });
 export const setName = (rules, index, name) => patch(rules, index, { name });
 
 /** The list with one more rule (a new one is on and has no conditions); a full list takes no more. */
@@ -31,7 +35,7 @@ export const restore = (rules, index) => rules.map((r, i) => {
 });
 
 /** What is saved: the rules that are not taken out, with the name or null and the switch. */
-export const kept = (rules) => rules.filter((r) => !r.removed).map((r) => ({ when: r.when, ...doing(r), name: r.name?.trim() ? r.name.trim() : null, enabled: r.enabled !== false }));
+export const kept = (rules) => rules.filter((r) => !r.removed).map((r) => ({ when: r.when, ...doing(r), name: r.name?.trim() ? r.name.trim() : null, enabled: r.enabled !== false, ...reasonOf(r) }));
 
 /** What a row tells about its rule: the sentence, or that there are no conditions yet or that one is unfinished. A rule with several actions names
  * each in turn ("Set the state: Closed; Labels: + Shipped, − Bug, when ..."). */

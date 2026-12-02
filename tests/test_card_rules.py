@@ -146,6 +146,7 @@ def test_the_schemas_endpoint_describes_lane_and_board_rules(client: TestClient)
         "phase",
         "set_state",
         "labels",
+        "move",  # card #369: a lane's rules and the board's can move a card to a lane
     }
     assert board == {
         "archive",
@@ -154,6 +155,7 @@ def test_the_schemas_endpoint_describes_lane_and_board_rules(client: TestClient)
         "unmark",
         "colour",
         "format",
+        "move",
     }  # set_done only on a lane
     legacy = {c["key"] for c in schemas["lane"]["consequences"] if c["legacy"]}
     assert legacy == {"set_done"}, (

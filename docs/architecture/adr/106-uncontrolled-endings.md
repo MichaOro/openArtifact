@@ -79,3 +79,12 @@ The delay against a click that was not meant (`ARM_MS`, `data-armed`), the focus
 ## Addendum 4 (2026-12-02, card #294): the findings section also shows what arises while the application runs
 
 The section of the findings is titled *System findings* (*Befunde des Systems*), not *Start findings*: a finding is also raised while the application runs. The first one is `cleaning_failed` (severity warning): a pass of the background cleaning (`Cleaner.loop`) that fails used to be only a log line. `StartupFindings.raise_one` stores it (one row per fingerprint, so the same failure at every pass is one finding, and an acknowledged one stays acknowledged while the sentence is the same), `withdraw` deletes the unacknowledged ones after a pass that worked. Both publish `startup_findings.changed`; the open window reads the list again, so no reload is needed. A start does not delete findings of the codes in `RUNTIME_CODES`. The sentence has the kind of the error and the first line of its text only. No migration: `code` is a string column. The rules of the window (close and Escape acknowledge no finding) are unchanged.
+
+## Addendum 5 (2026-12-02, card #369): the finding `rule_loop`
+
+Card rules that move one card in a loop (five moves by rules within 30 seconds without a person in between, ADR-071 addendum 9) raise the finding **`rule_loop`** (severity `warning`, subject `#<number>`): the
+sentence names the card by its **number**, the lanes it went through, and the rules that were switched off (`rule 2 of lane Review`, `board rule 1`, with the rule's name when it has one), never a title or a text of
+the card. The fingerprint is that sentence, so the same loop of the same rules is one finding; an acknowledged one is not shown again while it stays the same, and a loop that comes back after the user switched
+the rules on again is the same finding (the rule's state in the editor and the entry in the card's history tell about it). It is stored by `StartupFindings.raise_one`, written to the log and to the security
+events (`startup.finding`, by `system`) and announced by `startup_findings.changed`; `rule_loop` is in `RUNTIME_CODES`, so a start does not delete it. The window words it (`findings.headline_rule_loop`) and shows the
+server's sentence as it is. No migration: `code` is a string column.

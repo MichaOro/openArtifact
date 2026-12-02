@@ -136,7 +136,7 @@ export class CardRulesDialog extends ActionDialog {
     try {
       const [server, stored, states, labels, sort, header, others] = await Promise.all([request(urls(scope).schema), request(urls(scope).rules), listStates(), listLabels(), listSort(), listLaneHeader(), this.#otherMarks(scope, lanes)]);
       this.others = others;
-      this.schema = buildSchema(server, { lanes, scope: scope.kind, states, labels, marks: () => this.#markTexts() });
+      this.schema = buildSchema(server, { lanes, own: scope.kind === "lane" ? scope.id : null, scope: scope.kind, states, labels, marks: () => this.#markTexts() });
       this.#statesChanged(states, { fromServer: true });
       this.#labelsChanged(labels, { fromServer: true });
       this.sortEditor.load(sort);

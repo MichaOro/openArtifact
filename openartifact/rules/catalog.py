@@ -416,7 +416,8 @@ CARD_FIELDS: tuple[FieldSpec, ...] = (
 CARD_TONES = ("green", "red", "yellow", "blue", "neutral")
 CARD_TRIGGERS = (
     "The rules are looked at whenever a card is read (marks: done, labels, colour: derived, not stored) and by a "
-    "sweeper every few minutes and when the rules are saved (archive and delete)."
+    "sweeper every few minutes and when the rules are saved (archive and delete). The stored changes (set the state, labels) are made when a card "
+    "enters a lane; Move card to lane is looked at after every saved change of a card (a label, the state, a lane entered), never for cards that are there."
 )
 
 LANE = RuleSchema(
@@ -431,6 +432,7 @@ LANE = RuleSchema(
         ConsequenceSpec("phase", "Lane meaning"),
         ConsequenceSpec("set_state", "Set the state"),
         ConsequenceSpec("labels", "Labels"),
+        ConsequenceSpec("move", "Move card to lane"),
         ConsequenceSpec("set_done", "Set card as done", legacy=True),
     ),
     triggers=CARD_TRIGGERS,
@@ -446,6 +448,7 @@ BOARD = RuleSchema(
         ConsequenceSpec("unmark", "Remove a mark"),
         ConsequenceSpec("colour", "Colour the card"),
         ConsequenceSpec("format", "Format the card"),
+        ConsequenceSpec("move", "Move card to lane"),
     ),
     triggers=CARD_TRIGGERS,
 )

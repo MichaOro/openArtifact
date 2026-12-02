@@ -105,3 +105,14 @@ test("words in a rule's description come from the dictionary: and/or, plural uni
   const one = { type: "group", mode: "all", items: [{ type: "condition", field: "age", op: "older_than", value: 86400 }] };
   assert.equal(M.describe(one, SCHEMA), "Age is older than 1 day");
 });
+
+test("a rule the application switched off keeps its reason while it is off, and forgets it when it is switched on (card #369)", () => {
+  const [rule] = L.normalize([{ when: failed, action: "delete", enabled: false, disabled_reason: "loop" }]);
+  assert.equal(rule.disabled_reason, "loop");
+  assert.equal(L.kept([rule])[0].disabled_reason, "loop", "saved as it was");
+  const on = L.setEnabled([rule], 0, true)[0];
+  assert.equal(on.enabled, true);
+  assert.equal("disabled_reason" in L.kept([on])[0], false, "a rule that is on carries no reason");
+  assert.equal("disabled_reason" in L.normalize([{ when: failed, action: "delete", enabled: true, disabled_reason: "loop" }])[0], false);
+  assert.equal("disabled_reason" in L.normalize([{ when: failed, action: "delete", enabled: false }])[0], false, "a rule the user switched off has none");
+});

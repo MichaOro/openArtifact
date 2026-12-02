@@ -11,7 +11,9 @@ The rules are the ones of the retention (ADR-052) and the guards (ADR-060): a li
 - ``unmark`` (lane, board): while its condition holds, every mark of the card with that text is not drawn (taking off wins over giving, whatever
   the order of the rules);
 - ``set_state`` and ``labels`` (lane): stored changes made once when a card enters the lane (``lane_entry.py``), in the order of the rule's actions;
-- ``colour`` (lane, board): the card is tinted (fill) or framed (border) in one of a few semantic tones.
+- ``colour`` (lane, board): the card is tinted (fill) or framed (border) in one of a few semantic tones;
+- ``move`` (lane, board): after every saved change of a card whose condition holds, the card is moved to the lane ``params.lane_id`` (card #369,
+  ADR-071 addendum 9; ``rule_moves.py`` does it, the service calls it): a stored change like the entry actions, with its own loop guard.
 
 *Marks* (done, labels, colour) are derived whenever a card is read from the facts of the moment (time in the lane, time since
 the last activity, ...), never stored; ``archive`` and ``delete`` change the data and are done by ``card_sweeper.py``.
@@ -29,6 +31,7 @@ The rules are one row of ``app_settings`` (key ``cards.rules``, JSON: ``{"lanes"
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -81,13 +84,26 @@ ACTIONS = (
     "phase",
     "set_state",
     "labels",
+    "move",
 )
 #: Names that are still accepted as input and stored as their successor (``add_labels`` became ``labels``, ADR-071 addendum 8).
 LEGACY_ACTIONS = {"add_labels": "labels"}
 #: The most actions (the *Then* rows) one rule has.
 MAX_ACTIONS = 6
 #: The kinds that may appear once in a rule: two of them would contradict each other (two states, a colour and another colour, ...).
-ONCE_ONLY = ("set_state", "phase", "colour", "format", "archive", "delete", "labels", "set_done")
+ONCE_ONLY = (
+    "set_state",
+    "phase",
+    "colour",
+    "format",
+    "archive",
+    "delete",
+    "labels",
+    "set_done",
+    "move",
+)
+#: Why a rule is off although the user did not switch it off (``Rule.disabled_reason``): ``loop``, the loop guard of the moves (``rule_moves.py``).
+DISABLED_REASONS = ("loop",)
 #: What a lane can mean (the ``phase`` action, ADR-109): the usual columns of a board. A card in a lane that means ``done`` is finished.
 PHASES = ("backlog", "in_progress", "done")
 #: The most labels one ``labels`` action names in its map.
@@ -254,7 +270,7 @@ def _label_params(params: Mapping[str, Any], *, legacy: bool) -> dict[str, Any]:
 class Action(BaseModel):
     """One *then* of a rule: ``action`` with its ``params``.
 
-    ``params``: ``label`` needs ``text`` (1 to 24 characters) and ``tone``; ``unmark`` needs ``text`` (the mark to hide); ``colour`` needs ``tone`` and
+    ``params``: ``move`` needs ``lane_id`` (the lane's id; a title is turned into the id when the rules are saved); ``label`` needs ``text`` (1 to 24 characters) and ``tone``; ``unmark`` needs ``text`` (the mark to hide); ``colour`` needs ``tone`` and
     may name the ``mode`` (``fill``, the default, or ``border``); ``labels`` takes ``labels`` (id -> ``add`` or ``remove``) and ``others``
     (``keep`` or ``remove``); the other actions take none. ``add_labels`` (the old name of ``labels``, with a list of ids) is read as ``labels``.
     """
@@ -323,6 +339,12 @@ class Action(BaseModel):
         elif action == "labels":
             extra = set()
             self.params = _label_params(params, legacy=False)
+        elif action == "move":
+            lane = params.get("lane_id")
+            if not isinstance(lane, str) or not lane.strip():
+                raise ValueError("move: name the lane to move the card to (its id or its title)")
+            extra = set(params) - {"lane_id"}
+            self.params = {"lane_id": lane.strip()}
         else:
             extra = set(params)
             self.params = {}
@@ -346,6 +368,9 @@ class Rule(BaseModel):
     actions: list[Action] = Field(default_factory=list)
     name: str | None = Field(default=None, max_length=MAX_NAME * 4)
     enabled: bool = True
+    #: Why the rule is off when the application switched it off (``loop``, see ``DISABLED_REASONS``); only a rule that is off carries one, and
+    #: switching it on forgets it. The editor shows it beside "off".
+    disabled_reason: str | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -382,6 +407,10 @@ class Rule(BaseModel):
 
     @model_validator(mode="after")
     def _check(self) -> Rule:
+        if self.enabled:
+            self.disabled_reason = None
+        elif self.disabled_reason is not None and self.disabled_reason not in DISABLED_REASONS:
+            raise ValueError(f"disabled_reason is one of {', '.join(DISABLED_REASONS)}")
         tree.check_bounds(self.when)
         if not 1 <= len(self.actions) <= MAX_ACTIONS:
             raise ValueError(f"a rule has 1 to {MAX_ACTIONS} actions, not {len(self.actions)}")
@@ -428,6 +457,13 @@ class CardRules(BaseModel):
     def for_card(self, lane: str) -> list[Rule]:
         """The rules that may say something about a card of ``lane``: its lane's first, then the board's; only those that are on."""
         return [r for r in (*self.lanes.get(lane, []), *self.board) if r.enabled]
+
+    def has_moves(self) -> bool:
+        """Whether any rule that is on moves cards (what the service looks at after a saved change: nothing else is read without one)."""
+        return any(
+            r.enabled and r.has("move")
+            for r in (*self.board, *(r for rules in self.lanes.values() for r in rules))
+        )
 
     def any_on(self) -> bool:
         return any(r.enabled for rules in self.lanes.values() for r in rules) or any(
@@ -596,6 +632,37 @@ async def set_lane_finished(session: AsyncSession, lane: str, finished: bool) ->
     else:
         stored.lanes.pop(lane, None)
     await _store(session, stored)
+
+
+def rule_key(rule: Rule) -> str:
+    """A short fingerprint of what a rule says (its condition and its actions, not its name or whether it is on): the activity of a card names the rule
+    that moved it by place and this key, so that the loop guard finds the same rule again unless somebody edited it in the meantime."""
+    body = rule.model_dump(mode="json", exclude={"name", "enabled", "disabled_reason"})
+    return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:12]
+
+
+async def switch_off(
+    session: AsyncSession, refs: Iterable[tuple[str, str | None, str]], reason: str
+) -> list[tuple[str, str | None, int, Rule]]:
+    """Switch off the stored rules that ``refs`` name, each ``(place, lane id, key)`` with ``place`` ``lane`` or ``board`` and ``key`` of
+    :func:`rule_key`, and give them the ``reason`` (one of ``DISABLED_REASONS``). A rule that was edited since (another key) or is off already is
+    left as it is. Returns ``(place, lane id, 1-based position, rule)`` for each rule that was switched off; nothing is stored when none was."""
+    wanted = set(refs)
+    stored = await load_rules(session)
+    done: list[tuple[str, str | None, int, Rule]] = []
+    places: list[tuple[str, str | None, list[Rule]]] = [
+        *(("lane", lane, rules) for lane, rules in stored.lanes.items()),
+        ("board", None, stored.board),
+    ]
+    for place, lane, rules in places:
+        for index, rule in enumerate(rules):
+            if rule.enabled and (place, lane, rule_key(rule)) in wanted:
+                rule.enabled = False
+                rule.disabled_reason = reason
+                done.append((place, lane, index + 1, rule))
+    if done:
+        await _store(session, stored)
+    return done
 
 
 def lane_meaning(rules: Sequence[Rule]) -> str | None:

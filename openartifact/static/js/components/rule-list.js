@@ -122,6 +122,12 @@ export class RuleList {
     const line = make("span", "rl-row__summary", summary.text);
     line.title = summary.text;
     text.append(name, line);
+    if (!rule.enabled && rule.disabled_reason) {
+      // switched off by the application (the loop guard): the row says why, the switch turns it on again
+      const reason = make("span", "rl-row__summary rl-row__reason", t(`components.rule_list.off_reason_${rule.disabled_reason}`));
+      reason.dataset.disabledReason = rule.disabled_reason;
+      text.append(reason);
+    }
     open.append(text, icon("chevron-right"));
     open.addEventListener("click", () => this.onOpen(index));
 

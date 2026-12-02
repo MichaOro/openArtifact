@@ -81,6 +81,7 @@ from openartifact.models import (
     Task,
     TaskLabel,
 )
+from openartifact.startup_findings_service import StartupFindings
 from openartifact.tasks import (
     card_rules,
     card_sweeper,
@@ -95,6 +96,7 @@ from openartifact.tasks import labels as label_rules
 from openartifact.tasks import lanes as lane_rules
 from openartifact.tasks.card_rules import Rule
 from openartifact.tasks.repository import ParentError, PlacementError, TaskRepository
+from openartifact.tasks.rule_moves import RULE_ACTOR, RuleMover, RuleRef
 from openartifact.tasks.schemas import (
     ChildLane,
     LabelsRead,
@@ -185,10 +187,13 @@ class ArtifactService:
         session: SessionOpener,
         bus: EventBus,
         engine: RunEngine,
+        findings: StartupFindings | None = None,
     ) -> None:
         self._session = session
         self._bus = bus
         self._engine = engine
+        #: What looks at a card after every saved change and makes the moves of the rules (card #369); the loop guard raises its finding through ``findings``.
+        self._mover = RuleMover(session, bus, self._move_by_rule, findings)
         engine.on_run_end = (
             self._end_of_run
         )  # what a run asked to be done to its own card at its end (ADR-111)
@@ -1143,13 +1148,47 @@ class ArtifactService:
             created = await self._read_after_save(session, task)
         self._bus.publish("task.created", created.model_dump(mode="json", exclude={"warnings"}))
         self._publish_activity(recorded)
-        return created
+        return await self._after_save(created, {created.status})
+
+    async def _after_save(self, saved: TaskRead, visited: set[str]) -> TaskRead:
+        """The card was saved (created, changed, taken out of the archive): its rules that move cards look at it (card #369). ``visited`` is the lanes
+        the chain has been in so far. Returns the card as it is after the moves (``saved`` itself when nothing moved it)."""
+        if not await self._mover.run(saved.id, visited):
+            return saved
+        now = await self.get(saved.id)
+        now.warnings = saved.warnings
+        return now
+
+    async def _move_by_rule(self, task_id: str, lane_id: str, rule: RuleRef) -> None:
+        """One move by a rule: the normal change of the lane (events, history under the actor *card rule*, the entry rules of the lane), without
+        looking for the next move: the chain of the mover does that."""
+        await self._update(
+            task_id, TaskUpdate(status=lane_id), RULE_ACTOR, None, rule=rule, chain=False
+        )
 
     async def update(
         self, ref: str, payload: TaskUpdate, actor: Author = SYSTEM, run: str | None = None
     ) -> TaskRead:
         """Edit, move, reorder, re-target, label or archive an artifact: every change that is sent is checked first and then done in ONE
         transaction (ADR-111), so a value that does not fit changes nothing.
+
+        After a change that was saved the rules that move cards look at the card (card #369, ADR-071 addendum 9): the answer is the card where it
+        ended up.
+        """
+        return await self._update(ref, payload, actor, run)
+
+    async def _update(
+        self,
+        ref: str,
+        payload: TaskUpdate,
+        actor: Author,
+        run: str | None,
+        *,
+        rule: RuleRef | None = None,
+        chain: bool = True,
+    ) -> TaskRead:
+        """:meth:`update`; ``rule`` is the rule that makes the move (the history then says so), ``chain`` whether the rules look at the card
+        afterwards (not for the move of a rule: the chain of the mover does it).
 
         Lane, order, parent, target and fields are locked while a run works on the card. ``run`` is the execution that asks (only the
         engine gives it, for the Artifact node and an agent's board tools): that run may change its own card. A new target is where the card
@@ -1210,7 +1249,7 @@ class ArtifactService:
                 if not result.changed and not result.renumbered and not payload.archive:
                     return await self._read_after_save(session, task)
                 recorded = await self._record_changes(
-                    session, task, before, actor, labels=label_change
+                    session, task, before, actor, labels=label_change, rule=rule
                 )
                 if (
                     "status" in result.changed
@@ -1246,7 +1285,9 @@ class ArtifactService:
             self._bus.publish("board.updated", {"archived": 1, "deleted": 0})
         if result.renumbered or archive_now:
             self._bus.publish("board.resync", {})  # the other cards of the lane moved
-        return updated
+        if not chain:
+            return updated
+        return await self._after_save(updated, {before["status"], updated.status})
 
     async def delete(self, ref: str, by_rule: bool = False, run: str | None = None) -> str:
         """Delete an artifact (not while it runs, not an archived one unless a board rule does it); its children become
@@ -1328,7 +1369,7 @@ class ArtifactService:
         self._publish_activity([entry, *entered])
         self._bus.publish("board.updated", {"archived": 0, "deleted": 0, "restored": 1})
         self._bus.publish("board.resync", {})
-        return read
+        return await self._after_save(read, {read.status})
 
     # ── card rules (ADR-071) ──────────────────────────────────────────
 
@@ -1351,6 +1392,12 @@ class ArtifactService:
         async with self._session() as session:
             try:
                 lane = await lane_rules.require_lane(session, lane)
+                try:
+                    await lane_rules.check_rules(session, rules, own=lane)
+                except (
+                    lane_rules.LaneError
+                ) as error:  # the rule is wrong, not the lane it is put on
+                    raise ArtifactError(error.code, error.message) from error
                 await states.check_rules(session, rules)
                 await label_rules.check_rules(session, rules)
                 stored = await card_rules.save_lane_rules(session, lane, rules)
@@ -1745,8 +1792,10 @@ class ArtifactService:
         before: dict[str, Any],
         actor: Author,
         labels: tuple[list[str], list[str]] = ([], []),
+        rule: RuleRef | None = None,
     ) -> list[ActivityRead]:
-        """One activity entry per real change between ``before`` and the task now (in the caller's transaction)."""
+        """One activity entry per real change between ``before`` and the task now (in the caller's transaction). ``rule``: the rule that made the
+        move, which the entry of the lane names (the actor is then the *card rule*)."""
         entries: list[ActivityRead] = []
 
         async def add(kind: str, data: dict[str, Any]) -> None:
@@ -1754,10 +1803,13 @@ class ArtifactService:
 
         if task.status != before["status"]:
             lanes = await self._lane_titles(session)
-            await add(
-                "lane",
-                {"from": lanes.get(before["status"]), "to": lanes.get(task.status)},
-            )
+            moved: dict[str, Any] = {
+                "from": lanes.get(before["status"]),
+                "to": lanes.get(task.status),
+            }
+            if rule is not None:
+                moved["rule"] = rule.data(lanes)
+            await add("lane", moved)
         if task.state_id != before["state_id"]:
             names = await self._state_names(session)
             await add(

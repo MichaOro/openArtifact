@@ -98,3 +98,7 @@ check of the runner's reachability beyond its directory, and coordination with t
 ## Addendum 3 (2026-12-02, card #294): findings that arise while the application runs
 
 The findings of addendum 2 are not only the ones of the start: a failed pass of the background cleaning raises the finding `cleaning_failed` (the window is titled *System findings*) and a later pass that works withdraws it. See ADR-106, addendum 4.
+
+## Addendum 4 (2026-12-02, card #369): one more finding that arises while the application runs
+
+Card rules that move one card in a loop raise the finding `rule_loop` (ADR-106 addendum 5; named by the number of the card, no content of it). It is a runtime code like `cleaning_failed`: a start does not delete it.
