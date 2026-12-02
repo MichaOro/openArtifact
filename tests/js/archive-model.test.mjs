@@ -68,8 +68,9 @@ test("a query of the form #123 finds the card with that number and not a card th
   assert.equal(archiveMatches({ number: 2720, title: "x", body: "" }, "#272"), false);
 });
 
-test("plain digits stay a text search, and the card with that number comes first", () => {
-  assert.equal(archiveMatches(REFERRING, "272"), true);
+test("plain digits find the card with that number and cards with the digits in the title, never in the text; the card with the number comes first", () => {
+  assert.equal(archiveMatches(REFERRING, "272"), false);
+  assert.equal(archiveMatches({ number: 5, title: "Fix 272 errors", body: "" }, "272"), true);
   assert.equal(archiveMatches(TARGET, "272"), true);
   assert.ok(archiveRank(TARGET, "272") < archiveRank(REFERRING, "272"));
   assert.equal(archiveRank(REFERRING, "#272"), archiveRank(REFERRING, "text"));
