@@ -1724,6 +1724,7 @@
  "tasks.activity.field_set": "hat {label} auf {to} gesetzt",
  "tasks.activity.guard_capped": "hat bei {scope} seine Höchstzahl an Auslösungen erreicht und schweigt in diesem Lauf",
  "tasks.activity.guard_failed": "ist bei {scope} gescheitert, der Lauf ging weiter: {reason}",
+ "tasks.activity.guard_answer": ". Antwort: {text}",
  "tasks.activity.guard_fired": "hat bei {scope} ausgelöst: {outcome} ({facts})",
  "tasks.activity.guard_outcome.abort": "Lauf abgebrochen",
  "tasks.activity.guard_outcome.continue": "Lauf ging weiter",

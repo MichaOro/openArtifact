@@ -45,8 +45,15 @@ function guardSentence(d) {
   if (d.outcome === "failed") return t("tasks.activity.guard_failed", { scope: scopeOf(d), reason: d.detail ?? "" });
   if (d.outcome === "capped") return t("tasks.activity.guard_capped", { scope: scopeOf(d) });
   if (d.outcome === "unavailable") return t("tasks.activity.guard_unavailable", { scope: scopeOf(d) });
-  return t("tasks.activity.guard_fired", { outcome: t(`tasks.activity.guard_outcome.${d.outcome}`), scope: scopeOf(d), facts });
+  const fired = t("tasks.activity.guard_fired", { outcome: t(`tasks.activity.guard_outcome.${d.outcome}`), scope: scopeOf(d), facts });
+  if (!d.reason) return fired;
+  // what the guard's action answered when it passed (card #432): the start of it, the rest is in the guard's own history
+  const cut = d.reason.length > GUARD_ANSWER_CHARS || d.reason_cut;
+  return `${fired}${t("tasks.activity.guard_answer", { text: d.reason.slice(0, GUARD_ANSWER_CHARS) })}${cut ? "…" : ""}`;
 }
+
+/** How much of the answer of a guard's action the history shows. */
+const GUARD_ANSWER_CHARS = 240;
 
 /** The time an entry belongs to, in milliseconds. */
 export const timeOf = (item) => new Date(item.at).getTime();
