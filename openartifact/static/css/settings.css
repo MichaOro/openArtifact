@@ -64,7 +64,7 @@
 .tp__chevron { flex: none; transition: transform var(--transition-fast); }
 .tp__toggle[aria-expanded="true"] .tp__chevron { transform: rotate(90deg); }
 .tp__switch--partial { opacity: 0.75; } /* some tools below are on: the switch itself counts as off */
-.tp__count { color: var(--color-text-muted); font-size: 0.75rem; font-weight: 400; white-space: nowrap; }
+.tp__count { color: var(--color-text-muted); font-size: 0.75rem; font-weight: 400; white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; min-width: 10ch; } /* room for "000 of 000" on every level: the bars stay equally long */
 .tp__body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-left: var(--space-3); }
 .tp__body[hidden] { display: none; }
 .tp__row { display: flex; flex-direction: column; min-width: 0; }

@@ -279,3 +279,24 @@ def test_the_tool_list_has_no_overflow_in_german(
     expect(panel.locator(".tp__hint")).to_contain_text("Kein Werkzeug ist an")
     assert panel.locator(".tp").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     assert panel.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+
+
+def test_the_bars_of_every_level_are_equally_long_whatever_the_counts_are(
+    signed_in: Page, agents_url: str, api: httpx.Client, llm: Any
+) -> None:
+    """The count of a level ('27 of 61', '6 of 6') keeps the room of three digits, so the toggle bars of the providers are as long as each other."""
+    _provider(api, llm)
+    page = signed_in
+    page.goto(f"{agents_url}/settings/personal#assistant")
+    heads = page.locator("#st-panel-assistant .tp__level--provider > .tp__head")
+    expect(heads).to_have_count(2)
+    widths = page.evaluate(
+        "[...document.querySelectorAll('#st-panel-assistant .tp__level--provider > .tp__head .tp__toggle')]"
+        ".map((el) => el.getBoundingClientRect().width)"
+    )
+    counts = page.evaluate(
+        "[...document.querySelectorAll('#st-panel-assistant .tp__level--provider > .tp__head .tp__count')]"
+        ".map((el) => el.textContent)"
+    )
+    assert counts[0] != counts[1]  # the texts differ in length (for example 27 of 61 and 6 of 6)
+    assert abs(widths[0] - widths[1]) <= 1, widths
