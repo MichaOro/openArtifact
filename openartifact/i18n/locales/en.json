@@ -1222,7 +1222,7 @@
  "editor.sync.definition_stays_on.other": "Stays on in the action '{definition}': {count} other uses still have the error output.",
  "editor.draft.changed": "The draft was changed by {actor}.",
  "editor.draft.refresh": "Refresh",
- "editor.sync.disconnected.one":"Disconnected {count} connection ({places}).",
+ "editor.sync.disconnected.one": "Disconnected {count} connection ({places}).",
  "editor.sync.disconnected.other": "Disconnected {count} connections ({places}).",
  "editor.reference_completion.its_data_path": "its data: {path}",
  "editor.reference.card_of_run": "Card of this run",
@@ -2493,5 +2493,11 @@
  "settings.handbook.updated": "Updated: {when}",
  "settings.handbook.up_to_date": "Already up to date: {when}",
  "settings.handbook.failed": "Update failed ({when}): {error}",
- "settings.handbook.could_not_be_loaded": "The handbook state could not be loaded."
+ "settings.handbook.could_not_be_loaded": "The handbook state could not be loaded.",
+ "common.queued": "Queued",
+ "tasks.history_format.note_queued_position": "Queued: position {position}",
+ "tasks.history_format.note_queued_later": "Queued: it will take a while until it is your turn",
+ "tasks.history_format.note_cancelled_while_queued": "Cancelled while queued",
+ "tasks.processing.queued_at": "Queued: position {position}. It starts by itself when a place is free.",
+ "tasks.processing.already_queued": "The artifact is already queued. Stop it in the Executions list to cancel it."
 }

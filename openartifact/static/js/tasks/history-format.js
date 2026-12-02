@@ -4,6 +4,7 @@ import { t, tn } from "../i18n.js";
 /* How the history shows times, durations and statuses: one place for the list and the detail. */
 
 const CHIPS = {
+  queued: [t("common.queued"), "clock"],
   running: [t("common.running"), "clock"],
   done: [t("common.done"), "check"],
   failed: [t("common.failed"), "x"],
@@ -11,6 +12,24 @@ const CHIPS = {
   pass: [t("tasks.history_format.pass"), "check"],
   fail: [t("tasks.history_format.fail"), "x"],
 };
+
+/** Whether an execution has not ended: it waits in the queue (ADR-129) or it runs. It cannot be deleted or rerun, and it can be stopped. */
+export const isOpen = (execution) => execution.status === "queued" || execution.status === "running";
+
+const QUEUED_PLACE = /^Queued: position (\d+)$/;
+const NOTES = {
+  "Queued: it will take a while until it is your turn": () => t("tasks.history_format.note_queued_later"),
+  "Cancelled while queued": () => t("tasks.history_format.note_cancelled_while_queued"),
+};
+
+/** The note of an execution as the user reads it: the server writes the notes of the queue in English (they are stored with the execution), the
+ * page shows them in the language of the interface. Any other note is shown as it is. */
+export function noteText(note) {
+  if (!note) return "";
+  const place = QUEUED_PLACE.exec(note);
+  if (place) return t("tasks.history_format.note_queued_position", { position: place[1] });
+  return NOTES[note]?.() ?? note;
+}
 
 /** Local, readable time of a UTC timestamp; "" when there is none. */
 export function formatTime(iso) {
@@ -42,6 +61,9 @@ export function secondsBetween(startIso, endIso) {
 
 /** Duration of an execution summary: the server's, or the elapsed time while it runs. */
 export const executionSeconds = (execution) => execution.duration_seconds ?? secondsBetween(execution.started_at, execution.finished_at);
+
+/** The duration column of an execution: nothing while it waits in the queue (the time it waits is not its duration, ADR-129). */
+export const durationText = (execution) => (execution.status === "queued" ? "" : formatDuration(executionSeconds(execution)));
 
 /** Who started an execution, as a label (the one table of components/origin.js, ADR-099). */
 export { originLabel } from "../components/origin.js";

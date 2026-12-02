@@ -6,7 +6,7 @@ const { Filters, STATUSES, ORIGINS, RANGES } = await import("../../openartifact/
 const NOW = Date.parse("2026-03-10T12:00:00Z");
 
 test("the allowed values and ranges", () => {
-  assert.deepEqual(STATUSES, ["running", "done", "failed", "stopped"]);
+  assert.deepEqual(STATUSES, ["queued", "running", "done", "failed", "stopped"]);
   assert.deepEqual(ORIGINS, ["user", "api", "mcp", "system"]);
   assert.deepEqual(RANGES, { "1h": 3600, "24h": 86400, "7d": 604800 });
 });

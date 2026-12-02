@@ -4,7 +4,7 @@
  *
  * The execution link of a row is its primary action (it opens the flow). A click anywhere else on the row
  * does the same for the mouse; the artifact and pipeline links and the stop and delete buttons keep their own meaning. */
-import { setChip, plural } from "../tasks/history-format.js";
+import { isOpen, noteText, plural, setChip } from "../tasks/history-format.js";
 import { fillDeleteButton, fillStopButton, fillDuration, fillOrigin, fillTime, RunningClock } from "../tasks/history-row.js";
 import { drawRunFlag } from "../components/run-flag.js";
 import { t } from "../i18n.js";
@@ -63,7 +63,7 @@ export class ExecutionTable {
 
   /** The ids of the rows shown that can be selected (a running execution cannot be deleted). */
   get selectableIds() {
-    return [...this.entries.values()].filter(({ execution }) => execution.status !== "running").map(({ execution }) => execution.id);
+    return [...this.entries.values()].filter(({ execution }) => !isOpen(execution)).map(({ execution }) => execution.id);
   }
 
   /** Show which rows are selected (checkboxes and row look). */
@@ -147,7 +147,7 @@ export class ExecutionTable {
     row.dataset.executionId = e.id;
     row.dataset.status = e.status;
     const box = row.querySelector("[data-select]");
-    box.disabled = e.status === "running";
+    box.disabled = isOpen(e);
     box.title = box.disabled ? t("executions.table.running_execution_cannot_be_deleted") : "";
     box.setAttribute("aria-label", t("executions.table.select_execution_number_number2", { number: e.number, number2: e.task.number }));
     setChip(row.querySelector(".history-chip"), e.status);
@@ -176,13 +176,13 @@ export class ExecutionTable {
     row.querySelector("[data-steps]").textContent = String(e.step_count);
     row.querySelector("[data-steps]").title = plural(e.step_count, "step");
     const note = row.querySelector("[data-note]");
-    note.textContent = e.note ?? "";
-    note.title = e.note ?? "";
+    note.textContent = noteText(e.note);
+    note.title = noteText(e.note);
     const subject = `execution #${e.number} of #${e.task.number}`;
     // a running execution has the stop button where the trash is (ADR-076: a replacement, not two buttons)
     const trash = row.querySelector("[data-delete]");
     fillStopButton(row.querySelector("[data-stop]"), e, subject);
     fillDeleteButton(trash, e, subject);
-    trash.hidden = e.status === "running";
+    trash.hidden = isOpen(e);
   }
 }
