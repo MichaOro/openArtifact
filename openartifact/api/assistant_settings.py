@@ -49,7 +49,7 @@ class AssistantRead(AssistantConfig):
 OPTIONS_DESCRIPTION = (
     "The lists the settings page chooses from (ADR-125), read from their sources: ``providers`` with their models (``active``: at least "
     "one model can be chosen; a model can be chosen when it is ``enabled`` and ``available``; ``default`` marks the default provider and "
-    "the default model of a provider), ``tools`` (the names the setting accepts, ``kind`` ``read`` or ``write``, one line from the "
+    "the default model of a provider), ``tools`` (the names the setting accepts, ``kind`` ``read`` or ``write``, ``provider`` the one that offers it (``openartifact`` or ``github``), one line from the "
     "tool's description), ``limits`` (default and bounds of each limit) and ``current`` (what the saved setting resolves to now, with "
     "the reason when it cannot be used; a stored tool name that is no longer a tool is ignored and named there) and ``github_credentials`` "
     "(the names of the enabled GitHub access tokens that can be assigned to the assistant). Never a key: a provider shows at most the name of its secret."
@@ -77,6 +77,7 @@ class ProviderOption(BaseModel):
 class ToolOption(BaseModel):
     name: str
     kind: Literal["read", "write"]
+    provider: str
     description: str
 
 
@@ -169,6 +170,7 @@ def build_assistant_router(prefix: str, tags: Sequence[str]) -> APIRouter:
                 ToolOption(
                     name=name,
                     kind="write" if name in setting.write_tools() else "read",
+                    provider=registry.provider_of(name),
                     description=first_sentence(name),
                 )
                 for name in setting.allowed_tools()

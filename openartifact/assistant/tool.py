@@ -108,6 +108,9 @@ class AssistantTool:
     #: The answer carries text of a user or of a run (names, prompts, texts in a definition): where it comes from, for the frame
     #: (``assistant/frame.py``). Empty: the answer is the application's own and goes back as it is.
     frames: str = ""
+    #: Who offers the tool, for the settings page that groups the tools by provider and access (card #292): a key of
+    #: ``registry.PROVIDERS``. A tool of the assistant is OpenArtifact's own unless its module says otherwise.
+    provider: str = "openartifact"
 
 
 def as_tool(
