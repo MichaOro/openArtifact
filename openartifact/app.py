@@ -321,6 +321,7 @@ def _create_app(settings: Settings) -> FastAPI:
         app.state.engine.history,
         settings.data_dir / settings.database_filename,
         app.state.event_bus,
+        findings=app.state.startup_findings,
     )
     app.state.guards = GuardService(
         database.new_session, app.state.event_bus, settings.guard_min_interval_seconds

@@ -618,3 +618,4 @@ while a client is disconnected are not replayed: a client that (re)connects relo
 | `executions.uncontrolled` | `{"ids"}` | the system ended executions nobody stopped (the recovery after a restart, an internal error): an open page shows the overlay ([ADR-106](../architecture/adr/106-uncontrolled-endings.md)) |
 | `executions.acknowledged` | `{"ids"}` | executions were acknowledged (here, in another tab, by the API or MCP): an open overlay drops them |
 | `startup_findings.acknowledged` | `{"ids"}` | findings of the start were acknowledged (in another tab): an open window drops them |
+| `startup_findings.changed` | `{"code"}` | a finding arose or was taken back while the application runs (a failed cleaning pass, card #294): an open window reads the list again |

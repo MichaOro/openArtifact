@@ -48,6 +48,12 @@ test("a security warning and a runner directory are worded, an unknown kind fall
   assert.equal(other.detail, null);
 });
 
+test("a failed cleaning pass has its own headline and shows the server's sentence (card #294)", () => {
+  const failed = m.describe(finding({ code: "cleaning_failed", subject: "data cleaning", suggestion: null, message: "The automatic data cleaning failed: OSError: disk full" }));
+  assert.deepEqual(failed.headline, { name: "cleaning_failed", params: {} });
+  assert.equal(failed.detail, null);
+});
+
 test("a row keeps what the window shows: severity, subject, the sentence and the time of the first sighting", () => {
   const row = m.rowOf(finding());
   assert.equal(row.id, "f1");

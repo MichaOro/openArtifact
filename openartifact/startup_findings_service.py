@@ -29,6 +29,10 @@ logger = logging.getLogger("openartifact.startup")
 #: after it was deleted is shown again, which is what "changed" would mean for one nobody remembers.
 KEEP_ACKNOWLEDGED = 200
 ACKNOWLEDGED = "startup_findings.acknowledged"
+#: Sent when a finding is raised or withdrawn while the application runs (card #294); the open pages read the list again.
+CHANGED = "startup_findings.changed"
+#: Codes of findings that arise while the application runs. A start does not know them, so it must not delete them as "gone".
+RUNTIME_CODES = frozenset({"cleaning_failed"})
 
 Filter = Literal["false", "true", "any"]
 
@@ -79,7 +83,9 @@ class StartupFindings:
             gone = [
                 row.id
                 for fingerprint, row in stored.items()
-                if fingerprint not in current and row.acknowledged_at is None
+                if fingerprint not in current
+                and row.acknowledged_at is None
+                and row.code not in RUNTIME_CODES
             ]
             if gone:
                 await session.execute(delete(StartupFinding).where(StartupFinding.id.in_(gone)))
@@ -109,6 +115,63 @@ class StartupFindings:
                 who="system",
             )
         return fresh
+
+    async def raise_one(self, finding: Finding) -> bool:
+        """A finding that arises while the application runs (card #294, e.g. a failed cleaning pass). The same finding (its fingerprint) stays
+        one row: it only moves ``last_seen_at`` and keeps an acknowledgement. A new one is stored as unseen, written to the log and the
+        security events, and the open pages hear it (``startup_findings.changed``). Returns whether it is new."""
+        level = logging.WARNING if finding.severity == "warning" else logging.INFO
+        logger.log(level, "Finding (%s): %s", finding.severity, finding.message)
+        now = _now()
+        async with self._session() as session:
+            row = await session.scalar(
+                select(StartupFinding).where(StartupFinding.fingerprint == finding.fingerprint)
+            )
+            if row is not None:
+                row.last_seen_at = now
+                await session.commit()
+                return False
+            session.add(
+                StartupFinding(
+                    id=str(uuid.uuid4()),
+                    fingerprint=finding.fingerprint,
+                    code=finding.code,
+                    severity=finding.severity,
+                    subject=finding.subject[:255],
+                    suggestion=finding.suggestion,
+                    message=finding.message,
+                    first_seen_at=now,
+                    last_seen_at=now,
+                )
+            )
+            await session.commit()
+        await self._security.record(
+            "startup.finding",
+            "ok",
+            finding.subject,
+            {"code": finding.code, "severity": finding.severity, "suggestion": finding.suggestion},
+            who="system",
+        )
+        self._events.publish(CHANGED, {"code": finding.code})
+        return True
+
+    async def withdraw(self, code: str) -> int:
+        """The cause of the findings of this ``code`` is gone (the next pass worked): delete the unacknowledged ones, keep the acknowledged.
+        Returns how many were deleted; the open pages hear it when there were some."""
+        async with self._session() as session:
+            ids = list(
+                await session.scalars(
+                    select(StartupFinding.id).where(
+                        StartupFinding.code == code, StartupFinding.acknowledged_at.is_(None)
+                    )
+                )
+            )
+            if ids:
+                await session.execute(delete(StartupFinding).where(StartupFinding.id.in_(ids)))
+                await session.commit()
+        if ids:
+            self._events.publish(CHANGED, {"code": code})
+        return len(ids)
 
     async def read(self, acknowledged: Filter = "false") -> list[StartupFinding]:
         """The stored findings, the serious ones first and then by name: the unseen ones (``false``), the acknowledged ones (``true``)

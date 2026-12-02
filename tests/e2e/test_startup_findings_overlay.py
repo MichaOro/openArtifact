@@ -62,7 +62,7 @@ def test_the_findings_are_listed_at_a_load_and_again_after_a_reload_until_they_a
     page.goto(f"{unseen}/")
     window = page.locator("#system-modal")
     expect(window).to_be_visible()
-    expect(window.locator(".modal__title")).to_have_text("Start findings (2)")
+    expect(window.locator(".modal__title")).to_have_text("System findings (2)")
     rows = window.locator(".long-row")
     expect(rows).to_have_count(2)
     expect(rows.first).to_contain_text("Unknown setting OPENARTIFACT_LOG_LEVLE")
@@ -74,6 +74,35 @@ def test_the_findings_are_listed_at_a_load_and_again_after_a_reload_until_they_a
     ).to_be_visible()  # not acknowledged: a reload does not count
     page.goto(f"{unseen}/pipelines")
     expect(page.locator("#system-modal .long-row")).to_have_count(2)  # any page
+
+
+def test_a_finding_of_the_running_application_leaves_an_open_page_without_a_reload(
+    page: Page, unseen: str, findings_data: Path
+) -> None:
+    """Card #294: a failed cleaning pass is a finding that a later pass that works takes back. The page is open when the pass works and the
+    finding goes (the event ``startup_findings.changed``) without a reload. The row is written to the database here, since a real pass
+    does not fail on demand; the other direction (a new finding appears) is the same handler and is covered by the unit tests of the
+    service and the model, not by a browser."""
+    with sqlite3.connect(findings_data / "openartifact.db", timeout=20) as conn:
+        conn.execute(
+            "INSERT INTO startup_findings (id, fingerprint, code, severity, subject, message, first_seen_at, last_seen_at) "
+            "VALUES ('e2e-cleaning', 'e2e-cleaning-fingerprint', 'cleaning_failed', 'warning', 'data cleaning', "
+            "'The automatic data cleaning failed: OSError: disk full', datetime('now'), datetime('now'))"
+        )
+    try:
+        page.goto(f"{unseen}/")
+        window = _armed(page)
+        expect(window.locator(".modal__title")).to_have_text("System findings (3)")
+        expect(window.locator("[data-finding='e2e-cleaning']")).to_contain_text(
+            "Automatic data cleaning failed"
+        )
+        expect(window.locator("[data-finding='e2e-cleaning']")).to_contain_text("disk full")
+        assert httpx.post(f"{unseen}/api/settings/storage/clean").status_code == 200
+        expect(window.locator(".modal__title")).to_have_text("System findings (2)")
+        expect(window.locator("[data-finding='e2e-cleaning']")).to_have_count(0)
+    finally:
+        with sqlite3.connect(findings_data / "openartifact.db", timeout=20) as conn:
+            conn.execute("DELETE FROM startup_findings WHERE id = 'e2e-cleaning'")
 
 
 def test_the_window_is_information_only_nothing_to_open_rerun_or_choose(
@@ -113,7 +142,7 @@ def test_acknowledge_on_a_row_acknowledges_only_that_one_for_good(page: Page, un
     window = _armed(page)
     window.get_by_role("button", name="Acknowledge: Unknown setting OPENARTIFACT_LOG_LEVLE").click()
     expect(window.locator(".long-row")).to_have_count(1)
-    expect(window.locator(".modal__title")).to_have_text("Start findings (1)")
+    expect(window.locator(".modal__title")).to_have_text("System findings (1)")
     assert [f["subject"] for f in _open_findings(unseen)] == ["OPENARTIFACT_PROT"]
     page.reload()
     expect(page.locator("#system-modal .long-row")).to_have_count(1)
@@ -148,7 +177,7 @@ def test_the_window_speaks_german_with_the_language_cookie(page: Page, unseen: s
     page.context.add_cookies([{"name": "oa_lang", "value": "de", "url": unseen}])
     page.goto(f"{unseen}/")
     window = page.locator("#system-modal")
-    expect(window.locator(".modal__title")).to_have_text("Befunde beim Start (2)")
+    expect(window.locator(".modal__title")).to_have_text("Befunde des Systems (2)")
     expect(window.locator(".long-row").first).to_contain_text(
         "Unbekannte Einstellung OPENARTIFACT_LOG_LEVLE"
     )

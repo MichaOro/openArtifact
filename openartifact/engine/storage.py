@@ -31,7 +31,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,6 +43,10 @@ from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
 from openartifact.models.enums import RunStatus
 from openartifact.models.settings import AppSetting
+from openartifact.startup_findings import cleaning_failed
+
+if TYPE_CHECKING:
+    from openartifact.startup_findings_service import StartupFindings
 
 logger = logging.getLogger(__name__)
 
@@ -650,7 +654,9 @@ class Cleaner:
         db_path: Path,
         bus: EventBus | None = None,
         check_seconds: float = LOOP_CHECK_SECONDS,
+        findings: StartupFindings | None = None,
     ) -> None:
+        self._findings = findings
         self._session = session_factory
         self.history = history
         self.db_path = db_path
@@ -678,6 +684,11 @@ class Cleaner:
             else:
                 row.value = value
             await session.commit()
+        if self._findings is not None:
+            try:
+                await self._findings.withdraw("cleaning_failed")
+            except Exception:  # the pass itself worked
+                logger.exception("The finding of a failed pass could not be withdrawn")
         if self._bus is not None:
             self._bus.publish(
                 "storage.cleaned", {"at": report.at, "entries": report.plan["entries"]}
@@ -738,5 +749,15 @@ class Cleaner:
             try:
                 if await self.due():
                     await self.clean()
-            except Exception:  # a failed pass must not end the loop
+            except Exception as error:  # a failed pass must not end the loop
                 logger.exception("The data storage pass could not be done")
+                await self._report_failure(error)
+
+    async def _report_failure(self, error: Exception) -> None:
+        """A failed pass becomes a finding in the system window (card #294, owner's decision); that must not end the loop either."""
+        if self._findings is None:
+            return
+        try:
+            await self._findings.raise_one(cleaning_failed(error))
+        except Exception:
+            logger.exception("The failed data storage pass could not be reported")

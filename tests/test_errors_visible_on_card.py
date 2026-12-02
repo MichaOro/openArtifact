@@ -4,8 +4,8 @@ The table of the error paths and the tests that prove each one is in ``docs/guid
 tests of this file cover what no other test shows from the card's side: the **execution row of the card** (what the card's History lists
 and the Executions page shows: ``status``, ``note``, ``end_cause``) and the **step** carry the reason of the failure.
 
-One path still ends without an entry; it is written down as ``xfail(strict=True)``: when somebody makes it visible, the test turns
-red and has to be changed to a plain test (the table in the guide then changes with it).
+Two paths are in the log only on purpose (the record of a guard's firing, the files of a finished execution); the others are visible: the end action of a run
+on the card (an activity entry) and the cleaning pass in the system window (a finding).
 """
 
 from __future__ import annotations
@@ -356,14 +356,7 @@ def wait_for_log(caplog: pytest.LogCaptureFixture, text: str, timeout: float = 5
         time.sleep(0.02)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "GAP found by the audit of card #294: a pass of the background cleaner that fails (Cleaner.loop) is only logged; the status the "
-        "Data page reads and the event stream say nothing, so the owner sees an old 'last clean' and no reason."
-    ),
-)
-def test_a_failing_background_cleaning_pass_shows_its_error_in_the_status_or_the_stream(
+def test_a_failing_background_cleaning_pass_shows_its_error_in_the_system_window_findings(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from openartifact.engine import storage
@@ -377,25 +370,18 @@ def test_a_failing_background_cleaning_pass_shows_its_error_in_the_status_or_the
         return True
 
     cleaner: Cleaner = client.app.state.storage  # type: ignore[attr-defined]
-    bus = client.app.state.event_bus  # type: ignore[attr-defined]
     monkeypatch.setattr(storage, "clean", broken)
     monkeypatch.setattr(cleaner, "due", always_due)
     monkeypatch.setattr(cleaner, "_check", 0.01)
-    queue = bus.subscribe()
 
-    async def one_second_of_the_loop() -> str:
+    async def a_third_of_a_second_of_the_loop() -> None:
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(cleaner.loop(), timeout=0.3)
-        seen = []
-        while not queue.empty():
-            seen.append(queue.get_nowait())
-        return json.dumps(
-            [await cleaner.status(), [getattr(e, "data", None) for e in seen]], default=str
-        )
 
-    try:
-        assert client.portal is not None
-        shown = client.portal.call(one_second_of_the_loop)
-    finally:
-        bus.unsubscribe(queue)
-    assert marker in shown  # the reason is somewhere the owner can read it
+    assert client.portal is not None
+    client.portal.call(a_third_of_a_second_of_the_loop)
+    # Owner's decision (card #294, 2026-12-02): the failure is a finding of the system window, once however many passes failed.
+    findings = client.get("/api/startup-findings").json()
+    assert [f["code"] for f in findings] == ["cleaning_failed"]
+    assert findings[0]["severity"] == "warning"
+    assert marker in findings[0]["message"]  # the reason is where the owner can read it

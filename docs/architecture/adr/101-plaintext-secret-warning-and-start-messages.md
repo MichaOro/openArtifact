@@ -94,3 +94,7 @@ directory the application cannot write ended in a traceback, and a misspelled se
 **Consequences.** A typo in a setting name is reported at the next start and in the window of the next page, with the name to use. A start that cannot write its
 data directory says so in a sentence. Not part: other environment names than the prefix, values (a wrong value already refuses the start through the validation of `Settings`), a
 check of the runner's reachability beyond its directory, and coordination with the window of ADR-106 (both can be open at the same time; the later one is on top).
+
+## Addendum 3 (2026-12-02, card #294): findings that arise while the application runs
+
+The findings of addendum 2 are not only the ones of the start: a failed pass of the background cleaning raises the finding `cleaning_failed` (the window is titled *System findings*) and a later pass that works withdraws it. See ADR-106, addendum 4.

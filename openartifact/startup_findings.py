@@ -70,6 +70,18 @@ class Finding:
         return hashlib.sha256(f"{self.code}\0{self.message}".encode()).hexdigest()
 
 
+def cleaning_failed(error: BaseException) -> Finding:
+    """The finding for a failed pass of the background cleaning (card #294). The reason is the kind of the error and the first line of its
+    text only (a database error carries its statement and parameters on the lines after it), cut short, so that the same failure is the
+    same sentence and so the same finding at every pass."""
+    lines = str(error).strip().splitlines()
+    reason = lines[0][:200] if lines else ""
+    message = f"The automatic data cleaning failed: {type(error).__name__}" + (
+        f": {reason}" if reason else ""
+    )
+    return Finding("cleaning_failed", "warning", "data cleaning", message)
+
+
 def known_names() -> set[str]:
     """The names of the settings of the application, upper case and with the prefix."""
     return {f"{PREFIX}{name}".upper() for name in Settings.model_fields}
