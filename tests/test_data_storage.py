@@ -399,8 +399,11 @@ def test_shrink_rewrites_the_file_and_leaves_the_log_empty(client: TestClient) -
     result = client.post(f"{STORAGE}/shrink")
     assert result.status_code == 200, result.text
     body = result.json()
+    # what lies on the disk is the file and its log together: the pages of the delete may still be in the log before the shrink and are in the file after
+    # it, so the file alone can grow by a page (643 072 -> 647 168 bytes with a log of 412 032 before) while the whole footprint falls
+    footprint_before = body["before"]["file_bytes"] + body["before"]["wal_bytes"]
     assert (
-        body["after"]["file_bytes"] <= body["before"]["file_bytes"]
+        body["after"]["file_bytes"] + body["after"]["wal_bytes"] <= footprint_before
         and body["after"]["wal_bytes"] == 0
     )
     assert body["wal"]["truncated"] is True
