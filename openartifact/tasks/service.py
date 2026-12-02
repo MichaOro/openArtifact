@@ -66,6 +66,7 @@ from openartifact.graph.publishing import graph_for_run, published_numbers
 from openartifact.graph.repository import GraphRepository
 from openartifact.graph.versions import current_version
 from openartifact.models import (
+    UNFINISHED,
     ArtifactField,
     CreatedBy,
     Execution,
@@ -891,6 +892,14 @@ class ArtifactService:
         async with self._session() as session:
             task = await self._task(session, ref)
             row = await self._execution(session, task.id, execution_id, with_snapshot=True)
+            if (
+                row.status == RunStatus.QUEUED
+            ):  # nothing is frozen yet: the pipeline is read when the processing begins (ADR-129)
+                raise ArtifactError(
+                    409,
+                    "The execution waits in the queue: its flow can be shown when it begins",
+                    "queued",
+                )
             steps, _ = await self._engine.node_results(session, row.id)
             guard_state = await session.scalar(
                 select(Execution.guard_state).where(Execution.id == row.id)
@@ -966,8 +975,10 @@ class ArtifactService:
         async with self._session() as session:
             task = await self._task(session, ref)
             row = await self._execution(session, task.id, execution_id)
-            if row.status == RunStatus.RUNNING:
-                raise ArtifactError(409, "The execution is running; stop it first")
+            if row.status in UNFINISHED:
+                raise ArtifactError(
+                    409, "The execution is queued or running; stop it first", "running"
+                )
             changes = Changes()
             await self._engine.history.remove(session, task.id, [row.id], changes, actor)
             await session.commit()
@@ -1021,10 +1032,10 @@ class ArtifactService:
                     )
                 )
             ).all()
-            skipped = sum(1 for row in rows if row.status == RunStatus.RUNNING)
+            skipped = sum(1 for row in rows if row.status in UNFINISHED)
             by_task: dict[str, list[str]] = {}
             for row in rows:
-                if row.status != RunStatus.RUNNING:
+                if row.status not in UNFINISHED:
                     by_task.setdefault(row.task_id, []).append(row.id)
             changes = Changes()
             for task_id, execution_ids in by_task.items():
@@ -1041,7 +1052,7 @@ class ArtifactService:
                 (
                     await session.scalars(
                         select(Execution.id).where(
-                            Execution.task_id == task.id, Execution.status != RunStatus.RUNNING
+                            Execution.task_id == task.id, Execution.status.notin_(UNFINISHED)
                         )
                     )
                 ).all()
@@ -1255,6 +1266,7 @@ class ArtifactService:
             task_id = task.id
             detached = await TaskRepository(session).delete(task)
             await session.commit()
+        self._engine.forget_queued(task_id)  # its queued start went with it (ADR-129)
         self._bus.publish("task.deleted", {"id": task_id})
         if detached:
             self._bus.publish("board.resync", {})  # the children lost their parent
@@ -1604,8 +1616,10 @@ class ArtifactService:
             )
             if row is None:
                 raise ArtifactError(404, "Execution not found")
-            if row.status == RunStatus.RUNNING:
-                raise ArtifactError(409, "The execution is still running: stop it first", "running")
+            if row.status in UNFINISHED:
+                raise ArtifactError(
+                    409, "The execution is still queued or running: stop it first", "running"
+                )
             graph = await session.get(Graph, row.pipeline_id) if row.pipeline_id else None
             if graph is None:
                 raise ArtifactError(

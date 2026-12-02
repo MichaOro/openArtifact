@@ -8,14 +8,14 @@ from enum import Enum
 
 from fastapi import APIRouter, Request, Response, status
 
-from openartifact.api.contract import errors
+from openartifact.api.contract import STARTED_OR_QUEUED, errors
 from openartifact.api.deps import CommentsDep, ServiceDep
 from openartifact.comments.answer import AnswerRead, answer_question
 from openartifact.comments.origin import NOT_ANSWERABLE_BY_TOOL, made_by_tool
 from openartifact.comments.schemas import CommentRead, CommentUpdate, CommentWrite, QuestionWrite
 from openartifact.comments.service import author_of
 from openartifact.exceptions import ArtifactError
-from openartifact.models import StartedBy
+from openartifact.models import RunStatus, StartedBy
 
 LIST_DESCRIPTION = (
     "The comments of the artifact, oldest first. A comment is plain text; ``author_kind`` is ``user`` (the browser), "
@@ -73,19 +73,20 @@ def build_comments_router(prefix: str, channel: str, tags: list[str | Enum]) -> 
         status_code=status.HTTP_201_CREATED,
         summary="Answer a question to the user and carry on in another pipeline",
         description=ANSWER_DESCRIPTION,
-        responses=errors(403, 404, 409, 422, 429, write=True, body=True),
+        responses={**errors(403, 404, 409, 422, write=True, body=True), **STARTED_OR_QUEUED},
     )
     async def answer(
         ref: str,
         comment_id: str,
         payload: QuestionWrite,
         request: Request,
+        response: Response,
         comments: CommentsDep,
         artifacts: ServiceDep,
     ) -> AnswerRead:
         if made_by_tool(request.headers):  # an agent's tool never answers for the person (ADR-110)
             raise ArtifactError(403, NOT_ANSWERABLE_BY_TOOL, "not_answerable_by_tool")
-        return await answer_question(
+        answered = await answer_question(
             comments,
             artifacts,
             ref,
@@ -98,6 +99,11 @@ def build_comments_router(prefix: str, channel: str, tags: list[str | Enum]) -> 
             StartedBy.USER if channel == "user" else StartedBy.API,
             payload.decision,
         )
+        if answered.run is not None and answered.run.status == RunStatus.QUEUED:
+            response.status_code = (
+                status.HTTP_202_ACCEPTED
+            )  # the new run waits in the queue (ADR-129)
+        return answered
 
     @router.patch(
         "/{ref}/comments/{comment_id}",

@@ -212,9 +212,13 @@ def _create_app(settings: Settings) -> FastAPI:
         cleaning = asyncio.create_task(
             app.state.storage.loop()
         )  # runs a pass when the user's interval has passed
+        # the queue of executions (ADR-129): what waited through the restart begins, and every 30 seconds it is looked at again
+        queue_watch = asyncio.create_task(app.state.engine.watch_queue())
         async with app.state.mcp_app.router.lifespan_context(app.state.mcp_app):
             yield
         cleaning.cancel()
+        queue_watch.cancel()
+        await asyncio.gather(queue_watch, return_exceptions=True)
         if sweeping is not None:
             sweeping.cancel()
 
