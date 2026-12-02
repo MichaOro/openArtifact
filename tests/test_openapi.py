@@ -237,6 +237,7 @@ POST /api/assistant/sessions -> SessionState
 POST /api/assistant/sessions/{session_id}/confirm-start -> SessionState
 POST /api/assistant/sessions/{session_id}/messages -> SessionState
 POST /api/assistant/sessions/{session_id}/stop -> SessionState
+POST /api/assistant/sessions/{session_id}/ui-context -> -
 POST /api/board/labels -> LabelsRead
 POST /api/board/labels/order -> LabelsRead
 POST /api/board/rules/preview -> CardPreviewRead

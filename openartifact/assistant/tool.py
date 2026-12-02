@@ -23,7 +23,6 @@ from openartifact.comments.schemas import Author
 if TYPE_CHECKING:
     from openartifact.agents.service import AgentService
     from openartifact.assistant.audit import SessionAudit
-
     from openartifact.assistant.notices import NoticeBoard
     from openartifact.guards.service import GuardService
     from openartifact.tasks.service import ArtifactService
