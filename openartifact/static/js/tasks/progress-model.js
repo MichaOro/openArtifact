@@ -32,7 +32,7 @@ export const doneLanes = (lanes) => lanes.filter((lane) => lane.meaning === "don
 /**
  * The check mark of a parent card: whether it is shown, the done lanes it moves the parent to and why it cannot be used right now.
  *
- * It is shown only when the parent has at least one child, ALL its children stand in a done lane now (none archived, none elsewhere: the server's
+ * It is shown only when the parent has at least one child, ALL its children are done (in a done lane, or archived from one; none elsewhere: the server's
  * `all_children_done`), the parent itself is not finished (its own lane does not mean done) and the board has a done lane at all. It is disabled
  * (shown, with the reason) while a run is working on the parent, because a card that is being processed cannot be moved.
  * @param {{all_children_done?: boolean, archived_at?: string|null, phase?: string|null, lane_id: string}} task
