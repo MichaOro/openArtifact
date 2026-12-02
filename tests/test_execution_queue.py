@@ -577,6 +577,8 @@ def test_the_time_limit_of_a_run_counts_from_the_start_of_its_processing(
     assert failed["note"] == (
         "The execution took longer than its time limit of 1 minutes (Settings > Personal > Execution)"
     )
+    # the end of the run still cleans up in the background: wait for it, or the engine is torn down under it on a loaded machine
+    wait_until(lambda: len(_engine(api)._jobs), lambda n: n == 0)
 
 
 def test_a_queued_start_that_cannot_begin_ends_failed_with_the_reason_and_the_queue_goes_on(
