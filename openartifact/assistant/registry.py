@@ -49,3 +49,19 @@ def registered(name: str) -> AssistantTool | None:
     return next(
         (t for t in (*ASSISTANT_READ_TOOLS, *ASSISTANT_WRITE_TOOLS) if t.name == name), None
     )
+
+
+#: The providers a tool can belong to, in the order the settings page shows them (card #292).
+PROVIDERS: tuple[str, ...] = ("openartifact", "github")
+
+
+def provider_of(name: str) -> str:
+    """The provider of a tool of the assistant: the registered tool's own, OpenArtifact for a board tool; ``KeyError`` for no tool at all."""
+    own = registered(name)
+    if own is not None:
+        return own.provider
+    from openartifact.assistant import config  # config imports this module
+
+    if name in config.allowed_tools():
+        return "openartifact"
+    raise KeyError(name)

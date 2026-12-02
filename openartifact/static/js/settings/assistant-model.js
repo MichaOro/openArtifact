@@ -48,7 +48,7 @@ export function githubChoices(names, saved) {
 export function toolChoices(tools) {
   const read = t("settings.assistant.group_read");
   const write = t("settings.assistant.group_write");
-  const one = (tool) => ({ value: tool.name, label: tool.name, title: tool.description, description: tool.description, kind: tool.kind === "write" ? "write" : "read", group: tool.kind === "write" ? write : read });
+  const one = (tool) => ({ value: tool.name, label: tool.name, title: tool.description, description: tool.description, provider: tool.provider || "openartifact", kind: tool.kind === "write" ? "write" : "read", group: tool.kind === "write" ? write : read });
   return [...tools.filter((tool) => tool.kind !== "write"), ...tools.filter((tool) => tool.kind === "write")].map(one);
 }
 

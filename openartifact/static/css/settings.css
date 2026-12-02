@@ -55,13 +55,18 @@
   .st-card { padding: var(--space-3); }
 }
 
-/* The tool picker of the Assistant tab (card 286): a quick-choice box per group, then one box per tool with its one-line description. */
-.tp { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.tp__group { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.tp__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding-bottom: var(--space-1); border-bottom: 1px solid var(--glass-border); font-weight: 600; }
-.tp__all--partial { opacity: 0.75; } /* some tools of the group are on: the box itself counts as off */
+/* The tool picker of the Assistant tab (cards 286, 292): an accordion of providers, each with its accesses (Read, Write), a switch and a count per
+   level, then one box per tool with its one-line description. */
+.tp { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.tp__level { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.tp__head { display: flex; align-items: center; gap: var(--space-2); padding-bottom: var(--space-1); border-bottom: 1px solid var(--glass-border); font-weight: 600; }
+.tp__toggle { flex: 1 1 auto; justify-content: flex-start; min-width: 0; text-align: left; font-weight: inherit; }
+.tp__chevron { flex: none; transition: transform var(--transition-fast); }
+.tp__toggle[aria-expanded="true"] .tp__chevron { transform: rotate(90deg); }
+.tp__switch--partial { opacity: 0.75; } /* some tools below are on: the switch itself counts as off */
 .tp__count { color: var(--color-text-muted); font-size: 0.75rem; font-weight: 400; white-space: nowrap; }
-.tp__list { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.tp__body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-left: var(--space-3); }
+.tp__body[hidden] { display: none; }
 .tp__row { display: flex; flex-direction: column; min-width: 0; }
 .tp__desc { padding-left: 1.75rem; color: var(--color-text-muted); font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tp__hint { margin: 0; padding: var(--space-2); border: 1px solid var(--glass-border); border-radius: var(--radius-md); color: var(--color-text-muted); font-size: 0.8125rem; }

@@ -85,8 +85,12 @@ def test_the_assistant_is_set_saved_refused_at_the_field_and_is_there_after_a_re
     _field(page, "provider_id").locator("select").select_option(label="Local")
     model.select_option("large")
     expect(panel.locator("[data-assistant-status]")).to_have_text("Not saved")
-    # the tools are in two groups, each with its quick-choice box (card 286)
-    expect(panel.locator(".tp__all")).to_have_text(["All read tools", "All write tools"])
+    # the tools are a tree of providers and accesses, closed at first (card 292): open the two groups the chosen tools sit in
+    expect(panel.locator(".tp__toggle[aria-expanded='false']")).to_have_count(
+        5
+    )  # two providers, three accesses
+    _open(page, "openartifact", "read")
+    _open(page, "openartifact", "write")
     panel.locator(f'[data-choice="{read}"]').check()
     panel.locator(f'[data-choice="{write}"]').check()
     _field(page, "allow_writes").locator('[role="switch"]').click()
@@ -120,6 +124,8 @@ def test_the_assistant_is_set_saved_refused_at_the_field_and_is_there_after_a_re
     page.reload()
     expect(_field(page, "provider_id").locator("select")).to_have_value(local["id"])
     expect(_field(page, "model").locator("select")).to_have_value("large")
+    _open(page, "openartifact", "read")
+    _open(page, "openartifact", "write")
     expect(panel.locator(f'[data-choice="{read}"]')).to_be_checked()
     expect(panel.locator(f'[data-choice="{write}"]')).to_be_checked()
     expect(_field(page, "allow_writes").locator('[role="switch"]')).to_have_attribute(
@@ -136,77 +142,124 @@ def test_the_assistant_is_set_saved_refused_at_the_field_and_is_there_after_a_re
     _reset(api)
 
 
-def _group(page: Page, kind: str) -> Any:
-    return page.locator(f'#st-panel-assistant [data-tool-group="{kind}"]')
+def _switch(page: Page, provider: str, kind: str = "") -> Any:
+    scope = f"{provider}:{kind}" if kind else provider
+    return page.locator(f'#st-panel-assistant [data-tool-scope="{scope}"]')
+
+
+def _toggle(page: Page, provider: str, kind: str = "") -> Any:
+    section = page.locator(f'#st-panel-assistant [data-tool-provider="{provider}"]')
+    if kind:
+        section = section.locator(f'[data-tool-access="{kind}"]')
+    return section.locator(".tp__toggle").first
+
+
+def _open(page: Page, provider: str, kind: str = "") -> None:
+    if _toggle(page, provider).get_attribute("aria-expanded") != "true":
+        _toggle(page, provider).click()
+    if kind and _toggle(page, provider, kind).get_attribute("aria-expanded") != "true":
+        _toggle(page, provider, kind).click()
 
 
 def _tool(page: Page, name: str) -> Any:
     return page.locator(f'#st-panel-assistant [data-field="enabled_tools"] [data-choice="{name}"]')
 
 
-def test_the_group_switches_are_a_quick_choice_derived_from_the_single_tools(
+def test_the_accordion_switches_are_derived_from_the_single_tools(
     signed_in: Page, agents_url: str, api: httpx.Client, llm: Any
 ) -> None:
     _provider(api, llm)
     _reset(api)  # a fresh install: no tool is on
     tools = api.get(f"{URL}/options").json()["tools"]
-    reads = [t["name"] for t in tools if t["kind"] == "read"]
-    writes = [t["name"] for t in tools if t["kind"] == "write"]
+    oa_reads = [t["name"] for t in tools if t["provider"] == "openartifact" and t["kind"] == "read"]
+    oa_writes = [
+        t["name"] for t in tools if t["provider"] == "openartifact" and t["kind"] == "write"
+    ]
+    gh = [t["name"] for t in tools if t["provider"] == "github"]
+    assert oa_reads and oa_writes and gh
 
     page = signed_in
     page.goto(f"{agents_url}/settings/personal#assistant")
     panel = page.locator("#st-panel-assistant")
     save = panel.locator("[data-assistant-save]")
-    expect(_group(page, "read")).not_to_be_checked()
-    expect(_group(page, "write")).not_to_be_checked()
+    status = panel.locator("[data-assistant-status]")
+    # the providers are accordions, closed at first, each with a switch (role switch) and a count of its own
+    expect(panel.locator("[data-tool-provider] > .tp__head .tp__label")).to_have_text(
+        ["OpenArtifact", "GitHub"]
+    )
+    for provider in ("openartifact", "github"):
+        expect(_toggle(page, provider)).to_have_attribute("aria-expanded", "false")
+        expect(_switch(page, provider)).to_have_attribute("role", "switch")
+        expect(_switch(page, provider)).to_have_attribute("aria-checked", "false")
+    expect(_tool(page, oa_reads[0])).to_be_hidden()
     expect(
         panel.locator(".tp__hint")
     ).to_be_visible()  # nothing is on: the assistant can only answer
+    expect(panel.locator(".tp__count").first).to_have_text(f"0 of {len(oa_reads) + len(oa_writes)}")
+
+    # the accordion opens and closes by its button (keyboard: Enter), the access level is inside the provider
+    _toggle(page, "openartifact").focus()
+    page.keyboard.press("Enter")
+    expect(_toggle(page, "openartifact")).to_have_attribute("aria-expanded", "true")
+    expect(_toggle(page, "openartifact", "read")).to_be_visible()
+    _toggle(page, "openartifact", "read").click()
     expect(panel.locator(".tp__desc").first).not_to_be_empty()
+    expect(_tool(page, oa_reads[0])).to_be_visible()
 
-    # the read group on, one tool off: the group box is off at once; on again: the box is on by itself
-    _group(page, "read").check()
-    expect(_tool(page, reads[0])).to_be_checked()
-    expect(_group(page, "read")).to_be_checked()
+    # the provider switch switches everything below on at once, the other provider stays off
+    _switch(page, "openartifact").click()
+    expect(_switch(page, "openartifact")).to_have_attribute("aria-checked", "true")
+    expect(_switch(page, "openartifact", "read")).to_have_attribute("aria-checked", "true")
+    expect(_switch(page, "openartifact", "write")).to_have_attribute("aria-checked", "true")
+    expect(_tool(page, oa_reads[0])).to_be_checked()
+    expect(_switch(page, "github")).to_have_attribute("aria-checked", "false")
     expect(panel.locator(".tp__hint")).to_be_hidden()
-    _tool(page, reads[0]).uncheck()
-    expect(_group(page, "read")).not_to_be_checked()
-    _tool(page, reads[0]).check()
-    expect(_group(page, "read")).to_be_checked()
-    # the groups do not touch each other
-    expect(_group(page, "write")).not_to_be_checked()
-    expect(_tool(page, writes[0])).not_to_be_checked()
 
-    # the write group on, one tool off, the group on again (all on): saved, and still there after a reload
-    _group(page, "write").check()
-    _tool(page, writes[0]).uncheck()
-    expect(_group(page, "write")).not_to_be_checked()
-    _group(page, "write").check()  # a click while it is off switches ALL of the group on
-    expect(_tool(page, writes[0])).to_be_checked()
-    expect(_group(page, "write")).to_be_checked()
+    # one tool off: its access switch and the provider switch are off at once, the sibling access stays on
+    _tool(page, oa_reads[0]).uncheck()
+    expect(_switch(page, "openartifact", "read")).to_have_attribute("aria-checked", "false")
+    expect(_switch(page, "openartifact")).to_have_attribute("aria-checked", "false")
+    expect(_switch(page, "openartifact", "write")).to_have_attribute("aria-checked", "true")
+    # on again: both are on by themselves
+    _tool(page, oa_reads[0]).check()
+    expect(_switch(page, "openartifact", "read")).to_have_attribute("aria-checked", "true")
+    expect(_switch(page, "openartifact")).to_have_attribute("aria-checked", "true")
+
+    # an access switch off switches its tools off and leaves the other access, the provider switch is off
+    _switch(page, "openartifact", "write").click()
+    expect(_switch(page, "openartifact")).to_have_attribute("aria-checked", "false")
+    _open(page, "openartifact", "write")
+    expect(_tool(page, oa_writes[0])).not_to_be_checked()
+    expect(_tool(page, oa_reads[0])).to_be_checked()
+    _switch(
+        page, "openartifact", "write"
+    ).click()  # on again (all of it), saved with the GitHub tools
+    _switch(page, "github").click()
     save.click()
-    expect(panel.locator("[data-assistant-status]")).to_contain_text("Saved")
-    assert set(api.get(URL).json()["enabled_tools"]) == set(reads + writes)
-    page.reload()
-    expect(_group(page, "read")).to_be_checked()
-    expect(_group(page, "write")).to_be_checked()
+    expect(status).to_contain_text("Saved")
+    assert set(api.get(URL).json()["enabled_tools"]) == set(oa_reads + oa_writes + gh)
 
-    # a bulk choice, then a single exception: the group box is off, the rest stays on
-    _tool(page, reads[1]).uncheck()
-    expect(_group(page, "read")).not_to_be_checked()
+    # after a reload the switches are worked out from the stored names, and one exception turns the switches off
+    page.reload()
+    for scope in (
+        ("openartifact",),
+        ("openartifact", "read"),
+        ("openartifact", "write"),
+        ("github",),
+    ):
+        expect(_switch(page, *scope)).to_have_attribute("aria-checked", "true")
+    _open(page, "github", "read")
+    _tool(page, gh[0]).uncheck()
+    expect(_switch(page, "github")).to_have_attribute("aria-checked", "false")
+    expect(_switch(page, "openartifact")).to_have_attribute("aria-checked", "true")
     save.click()
-    expect(panel.locator("[data-assistant-status]")).to_contain_text("Saved")
-    assert set(api.get(URL).json()["enabled_tools"]) == set(reads + writes) - {reads[1]}
+    expect(status).to_contain_text("Saved")
+    assert set(api.get(URL).json()["enabled_tools"]) == set(oa_reads + oa_writes + gh) - {gh[0]}
     page.reload()
-    expect(_tool(page, reads[1])).not_to_be_checked()
-    expect(_tool(page, reads[0])).to_be_checked()
-    expect(_group(page, "read")).not_to_be_checked()
-    expect(_group(page, "write")).to_be_checked()
-
-    # the group off switches all of the group off, the other group stays
-    _group(page, "write").uncheck()
-    expect(_tool(page, writes[0])).not_to_be_checked()
-    expect(_tool(page, reads[0])).to_be_checked()
+    _open(page, "github", "read")
+    expect(_tool(page, gh[0])).not_to_be_checked()
+    expect(_switch(page, "github")).to_have_attribute("aria-checked", "false")
+    expect(_switch(page, "openartifact")).to_have_attribute("aria-checked", "true")
     _reset(api)
 
 
@@ -218,8 +271,10 @@ def test_the_tool_list_has_no_overflow_in_german(
     signed_in.context.add_cookies([{"name": "oa_lang", "value": "de", "url": agents_url}])
     signed_in.goto(f"{agents_url}/settings/personal#assistant")
     panel = signed_in.locator("#st-panel-assistant")
-    expect(panel.locator(".tp__all")).to_have_text(
-        ["Alle Lese-Werkzeuge", "Alle Schreib-Werkzeuge"]
+    _open(signed_in, "openartifact")
+    expect(panel.locator("[data-tool-access] > .tp__head .tp__label").first).to_have_text("Lesen")
+    expect(panel.locator("[data-tool-access] > .tp__head .tp__label").nth(1)).to_have_text(
+        "Schreiben"
     )
     expect(panel.locator(".tp__hint")).to_contain_text("Kein Werkzeug ist an")
     assert panel.locator(".tp").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
