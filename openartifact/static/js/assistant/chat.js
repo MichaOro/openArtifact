@@ -24,6 +24,7 @@ import {
   buildItems,
   canSend,
   describeFailure,
+  githubLimit,
   isGone,
   pollDelay,
   readSession,
@@ -61,7 +62,10 @@ function mount() {
   const note = make("p", "assistant-chat__note");
   note.setAttribute("role", "status");
   note.hidden = true;
-  view.append(log, working, note);
+  const limit = make("p", "assistant-chat__limit");
+  limit.setAttribute("role", "status");
+  limit.hidden = true;
+  view.append(log, working, note, limit);
   body.append(view);
 
   const form = make("form", "assistant-chat__form");
@@ -86,6 +90,7 @@ function mount() {
     status: "",
     error: null,
     messages: [],
+    notices: [], // the small facts of the server (GitHub's limit), shown beside the conversation
     sending: false,
     failure: null, // the note of a refused request
     configured: panel.dataset.configured === "yes", // unknown until the shell has read the options: the input stays hidden
@@ -113,6 +118,12 @@ function mount() {
     if (newButton) {
       newButton.hidden = !state.id && !state.messages.length;
       newButton.disabled = busy;
+    }
+    const github = githubLimit(state.notices);
+    limit.hidden = !github;
+    if (github) {
+      const when = github.at ? github.at.toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : "";
+      limit.textContent = github.at ? t("assistant.chat.github_limit", { time: when }) : t("assistant.chat.github_limit_unknown");
     }
     if (state.failure) showNote(t(`assistant.chat.${state.failure.key}`, { detail: state.failure.detail ?? "" }), "error");
     else {
@@ -271,6 +282,7 @@ function mount() {
       state.status = transcript.status;
       state.error = transcript.error;
       state.messages = transcript.messages ?? [];
+      state.notices = transcript.notices ?? [];
       state.loaded = id;
       if (!running()) state.attempt = 0;
       if (before === "running" && !running()) changed(); // the list of the history reads again when a run ends

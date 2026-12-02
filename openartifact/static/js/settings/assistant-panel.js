@@ -7,7 +7,7 @@ import { FormView } from "../components/form-view.js";
 import "../components/tool-picker.js"; // registers the widget `tool-picker`
 import { request } from "../http.js";
 import { t } from "../i18n.js";
-import { formValues, isDirty, modelAfterProvider, modelChoices, payloadOf, problemLines, providerChoices, refusalFields, toolChoices, withLimits } from "./assistant-model.js";
+import { formValues, githubChoices, isDirty, modelAfterProvider, modelChoices, payloadOf, problemLines, providerChoices, refusalFields, toolChoices, withLimits } from "./assistant-model.js";
 
 const URL = "/api/settings/assistant";
 
@@ -53,6 +53,7 @@ export class AssistantPanel {
       provider_id: { options: providerChoices(providers, this.setting.provider_id) },
       model: { options: modelChoices(providers, values.provider_id, values.model) },
       enabled_tools: { options: toolChoices(this.options.tools) },
+      github_credential: { options: githubChoices(this.options.github_credentials ?? [], this.setting.github_credential) },
     };
   }
 
