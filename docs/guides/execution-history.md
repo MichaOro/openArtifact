@@ -207,7 +207,9 @@ execution (not while it runs: `409`) and clear all finished executions of the ar
 selected node and the output of its step), **Trace** (for an agent: its rounds) and **Context** (the run context). The Trace shows the **newest round on top**, the
 latest three open to read, *Show more rounds* (no counts: the highest round number says how many there are) for the ones between and the **first round at the bottom** (it holds the request). The round that works and a
 round that failed are open; a **Live** pill follows a working agent (*Paused* once you scrolled away). A search and a filter narrow the rounds. A finished
-agent shows the same Trace. The text of the agent's messages is not shown yet. The register you chose is in the address (`#trace`).
+agent shows the same Trace. Each round shows **what the model wrote**, its **tool calls with name, arguments and result** (the arguments and the result are folded: open them with a click;
+they are shown as plain text, never rendered, and a note says when an entry was cut), the **tries** of the request (a 429 or a timeout with its status), the tokens, the time and the split of the request.
+The **system and the user prompt** are shown once above the rounds, folded. The rounds are written while the agent works (ADR-135): you see them while it runs and they stay after a stop or a restart; an agent whose run was stopped before its step was written still shows its rounds. The register you chose is in the address (`#trace`).
 
 **Guard entries.** A guard ([Guards](guards.md)) that fires writes an entry of the artifact's History with a shield marker,
 under *Executions*: "**Stall guard** fired at Build: paused the run (round 1, 15 min without progress)". The actor is the

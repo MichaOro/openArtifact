@@ -148,8 +148,20 @@ Everything else is the same: a guard action is edited in the action editor like 
 ## Reading data in a guard action
 
 A guard action can read data of the application: the **SQLite** node (a plain query) and the **SQLite Tool** (an agent asks) read the
-views `v_guard_runs`, `v_guard_steps`, `v_guard_tool_calls`, `v_guard_artifacts` and `v_guard_lanes`, read-only (ADR-068; the views and
-examples are in [execution-nodes](execution-nodes.md#sqlite-node-guard-actions-only)). Both exist only in guard actions.
+views `v_guard_runs`, `v_guard_steps`, `v_guard_tool_calls`, `v_guard_artifacts`, `v_guard_lanes`, `v_guard_agent_turns`, `v_guard_agent_calls` and
+`v_guard_decisions`, read-only (ADR-068, ADR-135; the views and examples are in [execution-nodes](execution-nodes.md#sqlite-node-guard-actions-only)). Both exist only in guard actions.
+
+**Two kinds of view for a running agent.** The agent's rounds are written while it works (the Trace shows them too), so a guard can read them before the step ends.
+- **Health** (data source *Application data*): `v_guard_agent_turns` (per round: times, duration, tries and the status of the last one, error yes or no, finish reason, calls and failed
+  calls, tokens, the first 500 characters of what the model wrote) and `v_guard_agent_calls` (per call: tool, tool node, `args_key` the fingerprint of the arguments, the size of the
+  result, failed, cut, duration). **No argument and no result of any tool**: a health guard does not need the content of the agent's work.
+- **Content** (data source *Application data with the content of agents*): `v_guard_outside_agent_content` adds the full text of the model, the arguments and results of the calls and the
+  output of the agent step. This is **text from outside**: a tool result can try to steer an agent that reads it, and that cannot be ruled out. Choose this source only in an action that must
+  see the content (a guard that checks whether the agent fulfilled its task needs the output), never as a habit. Secrets are masked and the entries are cut as in the step's detail.
+- Neither source reaches a table: the views are the only door (the database holds credentials, sessions and settings).
+
+**A guard's own history.** `v_guard_decisions` lists the earlier decisions of the guards in this execution (number, time, guard, scope, event, consequence, outcome, the facts as text and the
+reason; the last 100). A guard that checks every five minutes can send its earlier answers with its next question. The text of a *pass* is not kept yet.
 
 ## The guard editor
 
@@ -204,8 +216,8 @@ guard runs no action of its own and offers **Run an action when it fires**.
 A fact that is missing makes every condition on it false: an execution without an agent has no `agent.*` facts (they exist once an agent has
 done something), so a condition on one never fires there. The `agent.*` facts come from the **runtime telemetry** of the application, kept in
 memory per execution (`engine/telemetry.py`): the agent loop tells what happens (`agent.turn`, `agent.tool_call` with a fingerprint of the
-arguments, never the arguments), the application hands it to the event bus and to the telemetry. They are the numbers of a running agent: the
-detail of an agent step is only stored when it is done. The event log written during the run (card #100) can take the telemetry's place.
+arguments, never the arguments), the application hands it to the event bus and to the telemetry. They are the numbers of a running agent. The rounds themselves are
+also written to the database while the agent works (`v_guard_agent_turns`, ADR-135); the facts are still the ones from memory and are lost at a restart (they could be rebuilt from the rounds).
 
 ### Consequences
 
