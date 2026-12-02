@@ -2,7 +2,7 @@
 {% from "components/confirm_modal.html" import confirm_modal %}
 {# The ONE window for what the system reports (ADR-106 addendum 3; behaviour in static/js/components/system-overlay.js): on every page, opened by the
    script when something is unseen. Two sections, each shown only when it has something: the executions the system ended (ADR-106: long rows with
-   actions, a footer to acknowledge all or to lead to the Executions page) and the findings of the start (card #295: information only, rows with their
+   actions, a footer to acknowledge all or to lead to the Executions page) and the findings of the start (card card 295: information only, rows with their
    own Acknowledge, a footer to acknowledge all). Each section has its own heading with a count and a tint (css: .system__head); when one section is the
    whole window its heading is hidden (the title says it). #}
 {% call modal("system-modal", t('system.title', count=0)) %}
