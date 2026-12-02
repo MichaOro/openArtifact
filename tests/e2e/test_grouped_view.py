@@ -61,7 +61,7 @@ def test_a_child_is_a_row_under_its_parent_while_the_view_is_grouped_and_a_card_
     ).to_be_hidden()  # a task with a parent on the board is not drawn in its lane ...
     expect(
         tree.card("Package")
-    ).to_be_visible()  # ... a package that has a task of its own stays: it is a parent
+    ).to_be_hidden()  # ... and so is a package with a task of its own (ADR-095 add.6: one place, on every level)
     expect(tree.card("Epic")).to_be_visible()
     expect(tree.lane("done").locator(".lane__count")).to_have_text(
         "0"
@@ -85,8 +85,11 @@ def test_a_child_is_a_row_under_its_parent_while_the_view_is_grouped_and_a_card_
         "Backlog"
     )  # the lane of the child itself, though it is drawn under its parent
 
-    tree.card("Package").locator("[data-group-toggle]").click()
-    task_row = tree.card("Package").locator("[data-group-row]")
+    expect(tree.card("Epic").locator("[data-nest-toggle]")).to_have_attribute(
+        "aria-expanded", "false"
+    )  # the row of the package has its own accordion, closed
+    tree.card("Epic").locator("[data-nest-toggle]").click()
+    task_row = tree.card("Epic").locator("[data-group-row]").filter(has_text="Task")
     expect(task_row.locator(".long-row__lane")).to_have_text("Done")
     task_row.click()  # a row opens its card, not the card around it
     dialog_title = tree.page.locator("#create-task-modal [data-view-title]")
@@ -115,11 +118,21 @@ def test_a_search_finds_a_card_that_is_a_row_and_the_child_of_an_archived_parent
     tree.open()
     expect(tree.card("Task")).to_be_hidden()
     tree.page.locator("[data-board-search]").fill("Task")
-    expect(tree.card("Package")).to_be_visible()  # the parent of the card that matches is shown ...
-    expect(tree.card("Epic")).to_be_hidden()  # ... and what has no match and no row with one is not
-    row = tree.card("Package").locator("[data-group-row]")
-    expect(row).to_have_count(1)  # the accordion opens by itself and holds the matching row only
-    expect(row.locator(".mg-card__name")).to_contain_text("Task")
+    expect(
+        tree.card("Epic")
+    ).to_be_visible()  # the root of the card that matches is shown (ADR-095 add.6) ...
+    expect(
+        tree.card("Package")
+    ).to_be_hidden()  # ... a row is never drawn in its lane by the search
+    rows = tree.card("Epic").locator("[data-group-row]")
+    expect(rows).to_have_count(
+        2
+    )  # every accordion on the way opens by itself: the package (the way) and the task (the hit)
+    expect(rows.nth(1).locator(".mg-card__name")).to_contain_text("Task")
+    expect(rows.nth(1).locator("xpath=ancestor::li[1]")).to_have_attribute("data-search-hit", "")
+    expect(rows.nth(0).locator("xpath=ancestor::li[1]")).not_to_have_attribute(
+        "data-search-hit", ""
+    )
     tree.page.locator("[data-board-search]").fill("")
 
     package = tree.stored()["Package"]

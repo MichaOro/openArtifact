@@ -572,6 +572,14 @@ body.is-dragging * { cursor: grabbing !important; }
 .task-card__group-toggle .icon { width: 0.875rem; height: 0.875rem; transition: transform var(--transition-fast); }
 .task-card__group-toggle[aria-expanded="true"] .icon { transform: rotate(180deg); }
 .task-card__group-list { display: flex; flex-direction: column; gap: var(--space-1); max-height: var(--group-list-max); overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+/* A row that is a parent itself holds a nested accordion under it (ADR-095 add.6): indented, with a quiet guide line at its left; the list of the card
+   in the lane scrolls for all of its levels, so the nested lists have no height of their own. A row the search found has the accent outline. */
+.group-nest { display: flex; flex-direction: column; gap: var(--space-1); margin: 0 0 0 var(--space-3); padding: 0 0 0 var(--space-2); border-left: 2px solid var(--glass-border); list-style: none; min-width: 0; }
+.group-nest__head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.group-nest__progress { font-size: 0.75rem; color: var(--color-text-muted); }
+.group-nest__expand { margin-left: auto; }
+.group-nest__list { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+li.long-row[data-search-hit] { border-color: var(--color-accent); box-shadow: 0 0 0 1px var(--color-accent); }
 /* The accordion is the container of its rows (ADR-095 add.3): it and the run line below it span the whole card (not the column left of the delete button), so the
    gap to the card's edge is the card's padding on both sides and the scrollbar sits flush at the right edge of the list. */
 
