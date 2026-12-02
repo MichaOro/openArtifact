@@ -227,7 +227,9 @@ async def sync(conn: sqlite3.Connection, settings: SyncSettings, fetch: Fetch) -
     the result is ``failed`` with the reason."""
     stamp = _now()
 
-    def failed(reason: str) -> SyncResult:
+    def refuse(
+        reason: str,
+    ) -> SyncResult:  # not the engine's failed(): a sync outcome, no node error kind
         return SyncResult("failed", fetched_at=stamp, error=reason)
 
     url = archive_url(settings.base)
@@ -237,23 +239,23 @@ async def sync(conn: sqlite3.Connection, settings: SyncSettings, fetch: Fetch) -
         async with asyncio.timeout(TIMEOUT_SECONDS):
             got = await fetch(url, etag, ARCHIVE_MAX_BYTES)
     except FetchError as error:
-        return failed(str(error))
+        return refuse(str(error))
     except TimeoutError:
-        return failed(f"the repository did not answer within {TIMEOUT_SECONDS} seconds")
+        return refuse(f"the repository did not answer within {TIMEOUT_SECONDS} seconds")
     except Exception as error:
-        return failed(f"the repository could not be reached ({type(error).__name__})")
+        return refuse(f"the repository could not be reached ({type(error).__name__})")
     if got.status == 304:
         return SyncResult(
             "up_to_date", pages=count, source_version=version, source_ref=ref, fetched_at=stamp
         )
     if got.status == 404:
-        return failed(
+        return refuse(
             f"the repository or the branch was not found ({SOURCE_REPOSITORY}, {SOURCE_REF})"
         )
     if got.status != 200:
-        return failed(f"the repository answered with status {got.status}")
+        return refuse(f"the repository answered with status {got.status}")
     if got.truncated or len(got.body) > ARCHIVE_MAX_BYTES:
-        return failed(
+        return refuse(
             f"the archive is larger than the limit of {ARCHIVE_MAX_BYTES // (1024 * 1024)} MiB"
         )
     try:
@@ -262,9 +264,9 @@ async def sync(conn: sqlite3.Connection, settings: SyncSettings, fetch: Fetch) -
         meta = SetMeta(cover.handbook_version, source_ref, fetched_at=stamp)
         written = await asyncio.to_thread(replace_all, conn, pages, meta)
     except (_ArchiveError, HandbookError, HandbookStoreError) as error:
-        return failed(str(error))
+        return refuse(str(error))
     except sqlite3.Error as error:
-        return failed(f"the handbook could not be stored ({type(error).__name__})")
+        return refuse(f"the handbook could not be stored ({type(error).__name__})")
     return SyncResult(
         "updated",
         pages=written,
