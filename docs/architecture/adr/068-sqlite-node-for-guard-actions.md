@@ -50,3 +50,15 @@ It is for every user, not only for developers; it is never for writing (for that
   working. Changing a view's columns is a change of the interface.
 - Safe by construction does not mean harmless: a long query can still cost time (the limit bounds it), and a view shows titles and
   numbers of every artifact. The author of the guard action decides what leaves the action (it is a normal action).
+
+## Addendum (2026-12-02, card #430, ADR-135): views for a running agent, text from outside, the guards' decisions
+
+- **Health views.** `v_guard_agent_turns` (one row per round of an agent step, also while it works) and `v_guard_agent_calls` (one row per tool call) hold numbers, names, the
+  fingerprint of the arguments (`args_key`), the size of each result, error signs, times and the first 500 characters of the model's text. **No argument and no result of a tool.** They
+  read plain columns of `run_agent_turns`, never its `payload`: a `WITH` named like a view reads what that view reads, so a view on the payload would give a shadowing statement
+  everything. `v_guard_tool_calls` reads the rounds of finished steps from the table too (its `arguments` column is empty for them).
+- **Content view, separate.** `v_guard_outside_agent_content` holds the full text, the arguments and the results of the calls and the output of the agent step. It is **text from
+  outside** and can try to steer an agent that reads it. It is not in the data source `app`; the second data source `app_content` has it, chosen by the author in the *Data source*
+  field of the SQLite node (a guard that checks whether the agent did its job needs the output). The SQLite Tool offers only `app`. Neither source reaches a base table.
+- **`v_guard_decisions`:** the earlier decisions of the guards in the execution (time, guard, scope, event, consequence, outcome, facts as text, reason), from the firings kept in
+  `executions.guard_state`.

@@ -3,8 +3,8 @@
  * filter leave. Pure logic over plain data (no DOM), so the view only draws and the rules are tested on their own.
  *
  * A normalised round: {turn, state: "running"|"done"|"failed", tokens, ms, startedAt, error, wrapUp, finishReason, text, calls}, a call:
- * {tool, node, state: "running"|"ok"|"failed", ms, error}. Nothing but names, counts, states and times: the texts of the messages
- * belong to the next stage. */
+ * {tool, node, state: "running"|"ok"|"failed", ms, error, arguments, result, cut}. The events carry names, counts, states and times; the texts
+ * (the model's message, the arguments and results of the calls) come from the rounds the server keeps (card #430) and are shown as data. */
 
 /** How many of the newest rounds are drawn before "Show more", and how many more one click adds. */
 export const SHOWN = 3;
@@ -78,8 +78,10 @@ export function roundsFromLive(agent) {
 }
 
 /**
- * The rounds of a finished agent step, from its `detail.turns` (each turn: attempts, text, finish_reason, tokens, tool_calls, wrap_up,
- * error). A tool call that failed has `error: true` and the message in `result`: the first part of it is kept as the error text.
+ * The rounds of an agent step, from its `detail.turns` (finished) or from the rounds the server keeps while it works (`agent-turns`): each
+ * turn has attempts, text, finish_reason, tokens, tool_calls (name, arguments, result as the model read it, error), wrap_up, error. A tool
+ * call that failed has `error: true` and the message in `result`: the first part of it is kept as the error text. Texts are data: they are
+ * never rendered, only shown as text. `asked` (the calls of a round that has no result yet) become running calls.
  * @param {{turns?: object[]}|null|undefined} detail
  */
 export function roundsFromDetail(detail) {
@@ -91,21 +93,51 @@ export function roundsFromDetail(detail) {
       state: call.error ? "failed" : "ok",
       ms: call.duration_ms ?? null,
       error: call.error ? clip(call.result) : null,
+      arguments: call.arguments ?? null,
+      result: call.result ?? null,
+      cut: Boolean(call.cut || call.result_cut),
+      resultChars: call.result_chars ?? null,
     }));
+    const pending = (turn.asked ?? []).slice(calls.length).map((call) => ({ tool: call.tool, node: "", state: "running", ms: null, error: null, arguments: null, result: null, cut: false, resultChars: null }));
     return {
-      turn: index + 1,
-      state: turn.error ? "failed" : "done",
+      turn: turn.turn ?? index + 1,
+      state: turn.error ? "failed" : pending.length ? "running" : "done",
       tokens: turn.tokens ?? null,
       ...requestFacts(turn),
       ms: attempts.length ? attempts.reduce((sum, a) => sum + (a.duration_ms ?? 0), 0) : null,
-      startedAt: attempts[0]?.started_at ?? null,
+      startedAt: turn.started_at ?? attempts[0]?.started_at ?? null,
       error: turn.error ?? null,
       wrapUp: turn.wrap_up ?? null,
       finishReason: turn.finish_reason ?? null,
-      text: "", // the message itself is for a later stage; the live events carry a clipped start of it, that stays
-      calls,
+      text: turn.text ?? "", // the whole message of the model (cut at the limit of the entry, which says so inside it)
+      textCut: Boolean(turn.text_cut),
+      omitted: turn.omitted ?? null,
+      attempts: attempts.map((a) => ({ number: a.number, status: a.http_status ?? null, error: a.error ?? null, ms: a.duration_ms ?? null, wait: a.wait_seconds ?? null })),
+      calls: [...calls, ...pending],
     };
   });
+}
+
+/** The system and the user prompt of a step or of the first stored round: `{system, user}` (each `null` when there is none), or `null`. */
+export function promptsOf(detail) {
+  const source = detail?.prompts ?? detail?.turns?.[0]?.prompts ?? { system: detail?.system_prompt, user: detail?.user_prompt };
+  const system = source?.system || null;
+  const user = source?.user || null;
+  return system || user ? { system, user } : null;
+}
+
+/**
+ * The rounds of an agent that works: what the events say (which round asks right now) and what the server has kept of each round
+ * (`stored`, from `roundsFromDetail`). A stored round wins for the content; a round only the events know is drawn as they told it.
+ */
+export function mergeRounds(live, stored) {
+  const turns = new Map();
+  for (const round of live) turns.set(round.turn, round);
+  for (const round of stored) {
+    const heard = turns.get(round.turn);
+    turns.set(round.turn, heard ? { ...round, state: heard.state === "running" && round.state !== "failed" ? "running" : round.state, startedAt: heard.startedAt ?? round.startedAt } : round);
+  }
+  return [...turns.values()].sort((a, b) => a.turn - b.turn);
 }
 
 function clip(text, limit = 200) {
@@ -169,7 +201,7 @@ export function matches(round, { query = "", kind = "all" } = {}) {
   if (kind === "calls" && !round.calls.length) return false;
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
-  const haystack = [round.error, round.wrapUp, ...round.calls.flatMap((c) => [c.tool, c.node, c.error])].filter(Boolean).join(" ").toLowerCase();
+  const haystack = [round.error, round.wrapUp, round.text, ...round.calls.flatMap((c) => [c.tool, c.node, c.error, c.arguments, c.result])].filter(Boolean).join(" ").toLowerCase();
   return haystack.includes(needle);
 }
 

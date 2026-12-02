@@ -30,7 +30,7 @@ from openartifact.agents.completion import (  # noqa: F401 (the requests are par
     Sleep,
     run_completion,
 )
-from openartifact.agents.loop import Signal, run_turns, tools_used  # noqa: F401
+from openartifact.agents.loop import Signal, TurnSink, run_turns, tools_used  # noqa: F401
 from openartifact.agents.render import (
     MappingError,
     RenderError,
@@ -105,10 +105,12 @@ async def run_node(
     open_tools: OpenTools | None = None,
     comments: CommentsGateway | None = None,
     on_event: AgentSignal | None = None,
+    turns: TurnSink | None = None,
 ) -> NodeResult:
     """Run an agent node of a frozen pipeline: ``node["agent"]`` is what the snapshot resolved.
     ``open_tools`` opens the toolbox of the tools frozen with it (none: the agent has no tools); ``on_event`` is told what happens
-    while the node runs (see :data:`AgentSignal`)."""
+    while the node runs (see :data:`AgentSignal`). ``turns`` keeps every round while the node runs (``engine/agent_turns.py``); the step then
+    points to them (``detail["turns_visit"]``) instead of holding them a second time."""
     frozen = node.get("agent")
     if not isinstance(frozen, dict):
         return failed(NO_AGENT, kind="invalid_input")
@@ -212,7 +214,7 @@ async def run_node(
             # the model reports its final answer through this tool (ADR-085): added to whatever tools the agent has
             sink = AnswerSink()
             answer = AnswerRun(answer_fields, sink, box.add(report_tool(answer_fields, sink)))
-        return await run_turns(
+        result = await run_turns(
             started,
             endpoint_of(provider, api_key),
             model,
@@ -229,4 +231,10 @@ async def run_node(
             if on_event
             else None,
             answer=answer,
+            turns=turns,
         )
+        if turns is not None and turns.stored and result.detail is not None and turns.visit:
+            # the rounds are in the database, once: the step says where (the API puts them back when it is read)
+            result.detail.pop("turns", None)
+            result.detail["turns_visit"] = turns.visit
+        return result

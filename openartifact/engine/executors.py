@@ -32,6 +32,7 @@ from openartifact.credentials.refs import (
 )
 from openartifact.credentials.store import SecretResolveError
 from openartifact.engine import external_runner
+from openartifact.engine.agent_turns import TurnLog, TurnStore
 from openartifact.engine.artifact_runner import ArtifactsGateway, CommentsGateway, run_artifact
 from openartifact.engine.branching import evaluate_if, evaluate_switch
 from openartifact.engine.code_runner import CodeLimits, LocalRuntime, execute
@@ -51,7 +52,14 @@ from openartifact.engine.script_runner import (
     execute_script,
     resolve_input_files,
 )
-from openartifact.engine.sqlite_runner import APP_SOURCE, DataSource, application_source, run_sqlite
+from openartifact.engine.sqlite_runner import (
+    APP_CONTENT_SOURCE,
+    APP_SOURCE,
+    DataSource,
+    application_source,
+    content_source,
+    run_sqlite,
+)
 from openartifact.engine.workbench import Workbench
 from openartifact.engine.workbench_runner import run_workbench
 from openartifact.logging_config import masked_in_logs
@@ -130,6 +138,8 @@ class Limits:
     artifacts: Callable[[], ArtifactsGateway] | None = None
     #: The files a Workbench node keeps for the card (``engine/workbench.py``, ADR-123); ``None``: the node fails.
     workbench: Workbench | None = None
+    #: Where the rounds of an agent step are written while it works (``engine/agent_turns.py``, card #430); ``None``: the step keeps them itself.
+    turns: TurnStore | None = None
 
     @classmethod
     def from_settings(
@@ -144,6 +154,7 @@ class Limits:
         artifacts: Callable[[], ArtifactsGateway] | None = None,
         audit: Callable[..., Awaitable[None]] | None = None,
         workbench: Workbench | None = None,
+        turns: TurnStore | None = None,
     ) -> Limits:
         return cls(
             settings.code_nodes_enabled,
@@ -165,7 +176,8 @@ class Limits:
             cards=cards,
             credential_settings=credential_settings,
             data_sources={
-                APP_SOURCE: application_source(settings.data_dir / settings.database_filename)
+                APP_SOURCE: application_source(settings.data_dir / settings.database_filename),
+                APP_CONTENT_SOURCE: content_source(settings.data_dir / settings.database_filename),
             },
             publish=publish,
             board=board,
@@ -178,6 +190,7 @@ class Limits:
             audit=audit,
             artifacts=artifacts,
             workbench=workbench,
+            turns=turns,
             files=FileLimits(
                 settings.run_files_max_count,
                 settings.run_files_max_file_bytes,
@@ -632,6 +645,15 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
             open_tools=lambda: agent_tools.open_toolbox(tools, context),
             comments=limits.comments,
             on_event=_agent_events(limits, run_view),
+            turns=TurnLog(
+                limits.turns,
+                run_view.execution_id,
+                str(node["id"]),
+                secrets=list(values.values()),
+                entry_chars=run_view.turn_entry_chars,
+            )
+            if limits.turns is not None and run_view.execution_id is not None and node.get("id")
+            else None,
         )
         documents = handovers.documents()
         if documents:

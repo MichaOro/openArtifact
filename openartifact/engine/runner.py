@@ -2666,6 +2666,9 @@ class RunEngine:
             list_max_items=walk.limits.list_max_items,  # the limit the execution froze (card #237)
             loop_max_rounds=walk.limits.loop_max_rounds,  # likewise (card #239)
             workbench=walk.limits.workbench(),  # likewise (card #241)
+            turn_entry_chars=min(
+                walk.storage.step_output_chars, RESULT_OUTPUT_LIMIT_CHARS
+            ),  # the user's limit of a stored text (card #430)
         )
         nodes = {n["id"]: n for n in definition["nodes"]}
         current = next(n for n in definition["nodes"] if n["kind"] == NodeKind.TRIGGER)

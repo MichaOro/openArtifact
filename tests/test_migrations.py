@@ -986,3 +986,36 @@ def test_migration_0097_removes_the_dead_handbook_settings_and_keeps_the_living_
     with sqlite3.connect(db) as conn:
         assert dict(conn.execute("SELECT key, value FROM app_settings")) == kept
     command.upgrade(alembic_config(), "0097")
+
+
+def test_migration_0102_makes_the_table_of_agent_rounds_with_the_views_installed_and_undoes_it(
+    at_revision: Callable[[str], Path],
+) -> None:
+    """The guard views stand on tables the migration touches: they are dropped first (the downgrade drops a table they read), the table
+    keeps what it holds until the downgrade, and the views are made again after it (card #430)."""
+    from openartifact.engine import guard_views
+
+    db = at_revision("0100")
+    guard_views.install(db)
+    command.upgrade(alembic_config(), "0102")
+    with sqlite3.connect(db) as conn:
+        columns = {r[1] for r in conn.execute("PRAGMA table_info(run_agent_turns)")}
+        views = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'view'")}
+    assert {"payload", "said", "calls"} <= columns
+    assert views == set(), "the views are dropped by the migration and made again at the start"
+    guard_views.install(db)
+    with sqlite3.connect(db) as conn:
+        made = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'view'")}
+    assert {
+        "v_guard_agent_turns",
+        "v_guard_agent_calls",
+        "v_guard_outside_agent_content",
+        "v_guard_decisions",
+    } <= made
+
+    command.downgrade(alembic_config(), "0100")
+    with sqlite3.connect(db) as conn:
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        views = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'view'")}
+    assert "run_agent_turns" not in tables and views == set()
+    command.upgrade(alembic_config(), "0102")

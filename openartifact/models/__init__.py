@@ -54,6 +54,7 @@ from openartifact.models.graphs import Graph, GraphEdge, GraphNode, GraphVersion
 from openartifact.models.guards import GuardAttachment, GuardDefinition, GuardVersion
 from openartifact.models.handbook import HandbookPage
 from openartifact.models.runs import (
+    AgentTurn,
     Execution,
     ExecutionQueue,
     PipelineRun,
@@ -68,6 +69,7 @@ from openartifact.models.settings import AppSetting
 __all__ = [
     "UNFINISHED",
     "Agent",
+    "AgentTurn",
     "AgentVersion",
     "AppSetting",
     "ArtifactField",

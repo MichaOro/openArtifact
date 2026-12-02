@@ -761,6 +761,8 @@ class RunView:
     loop_max_rounds: int = LOOP_MAX_ROUNDS_DEFAULT
     #: The limits of the files a Workbench node keeps (``RunLimits.workbench_*``, frozen with the execution; card #241); the runner sets it.
     workbench: WorkbenchLimits = field(default_factory=WorkbenchLimits)
+    #: The longest text of one entry of an agent's round that is kept (the user's *step output* limit, frozen with the execution; card #430); the runner sets it.
+    turn_entry_chars: int = 256 * 1024
     #: Where the node came in from, for the nodes of a loop (card #238): ``engine/loops.py`` ``Arrival``; the runner sets it for the node that runs now.
     arrival: Arrival | None = None
 

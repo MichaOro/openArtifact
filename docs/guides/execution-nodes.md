@@ -904,9 +904,16 @@ API, MCP and the interface). Safe by construction (ADR-068):
 |---|---|---|
 | `v_guard_runs` | execution | `id`, `task_id`, `number`, `pipeline_name`, `started_stage_name`, `started_action_name`, `final_stage_name`, `final_action_name`, `status`, `started_by`, `dry_run`, `step_count`, `created_at`, `started_at`, `finished_at` |
 | `v_guard_steps` | step (a node that ran) | `id`, `execution_id`, `seq`, `node_id`, `node_name`, `kind`, `outcome`, `success` (1 or 0), `attempts`, `port`, `exit_code`, `reason`, `error_kind`, `started_at`, `finished_at` |
-| `v_guard_tool_calls` | tool call of a *finished* Agent step | `execution_id`, `step_id`, `step_name`, `step_seq`, `turn`, `tool`, `tool_node`, `arguments` (first 200 characters), `is_error`, `duration_ms` |
+| `v_guard_tool_calls` | tool call of a *finished* Agent step | `execution_id`, `step_id`, `step_name`, `step_seq`, `turn`, `tool`, `tool_node`, `arguments` (first 200 characters; empty for steps since ADR-135, see `args_key` of `v_guard_agent_calls`), `is_error`, `duration_ms` |
 | `v_guard_artifacts` | artifact (card) | `id`, `number`, `title`, `lane` (the lane's id), `lane_title`, `parent_id`, `pipeline_id`, `stage_id`, `action_id`, `created_by`, `created_at`, `updated_at` |
 | `v_guard_lanes` | lane | `id`, `title`, `position` |
+| `v_guard_agent_turns` | round of an Agent step, **also while it works** | `execution_id`, `node_id`, `visit`, `turn`, `started_at`, `finished_at`, `duration_ms`, `attempts`, `http_status` (of the last try), `is_error`, `finish_reason`, `wrap_up`, `tool_calls`, `tool_errors`, `tokens`, `prompt_tokens`, `completion_tokens`, `cached_tokens`, `text_chars`, `text` (first 500 characters of what the model wrote), `omitted` |
+| `v_guard_agent_calls` | tool call of a round | `execution_id`, `node_id`, `visit`, `turn`, `call`, `tool`, `tool_node`, `args_key` (fingerprint of the arguments), `result_chars`, `is_error`, `cut`, `duration_ms`: **no argument, no result** |
+| `v_guard_decisions` | earlier decision of a guard in the execution (the last 100) | `execution_id`, `number`, `at`, `guard_id`, `guard`, `scope_type`, `scope_name`, `event`, `consequence`, `outcome`, `summary`, `detail` |
+
+The data source *Application data with the content of agents* (`app_content`, chosen in the node) has the same views and **`v_guard_outside_agent_content`**: one row per
+`said` (the full text of a round), `call` (`tool`, `arguments`, `result`) and `output` (what the agent step returned), with `execution_id`, `node_id`, `visit`, `turn`, `call`, `kind`, `text`.
+It is **text from outside**: it can try to steer an agent that reads it. Use it only where the action must see the content (ADR-135).
 
 - what holds content or a secret is not in the views, and a fixed **floor** blocks secrets, credentials, tokens, providers and settings even
   through a view. *Blocked tables* (optional) adds more: `table` or `table.column` per line; a view that reads a blocked column is blocked.

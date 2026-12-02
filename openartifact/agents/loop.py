@@ -28,7 +28,8 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, Protocol
 
 from openartifact.agents.answer_format import REMINDER, AnswerRun, rendering
 from openartifact.agents.client import Completion, Endpoint
@@ -36,6 +37,7 @@ from openartifact.agents.completion import Complete, Sleep, run_completion
 from openartifact.agents.context_window import (
     WRAP_UP_OLDER_CHARS,
     WRAP_UP_RESULT_CHARS,
+    as_read,
     fingerprint,
     request_split,
     shape_messages,
@@ -48,6 +50,16 @@ from openartifact.engine.results import NodeResult, failed
 
 #: What the loop tells while it runs: ``signal(event, data)``; the engine hands it on to the event bus.
 Signal = Callable[[str, dict[str, Any]], None]
+
+
+#: Where the loop hands every round while it works (``engine/agent_turns.py`` keeps it in the database): ``sink(number, round)``. It never raises;
+#: its attribute ``stored`` says that every round written so far is kept, so the step may point to them instead of holding them itself.
+class TurnSink(Protocol):
+    stored: bool
+    visit: int | None
+
+    async def __call__(self, number: int, turn: dict[str, Any]) -> None: ...
+
 
 #: Identical calls (same tool, same arguments) in a row after which the result carries a note for the model.
 REPEAT_HINT_AFTER = 3
@@ -161,10 +173,12 @@ async def run_turns(
     sleep: Sleep,
     signal: Signal | None = None,
     answer: AnswerRun | None = None,
+    turns: TurnSink | None = None,
 ) -> NodeResult:
     """The turns of the node (see the module docstring). ``messages`` is the whole conversation and grows; ``detail`` and ``data``
     are filled for the step. With ``answer`` (the answer format, ADR-085) the node ends with a checked document the model reported
-    through the report tool, not with free text."""
+    through the report tool, not with free text. With ``turns`` every round is handed on when it is made (the model has answered) and
+    when its tool calls are done, so a stop or a crash in between loses nothing (card #430)."""
     total = float(settings["total_timeout_seconds"])
     budget = Budget(
         total,
@@ -196,6 +210,30 @@ async def run_turns(
     def tell(event: str, payload: dict[str, Any]) -> None:
         if signal is not None:
             signal(event, payload)
+
+    async def persist(asked: list[dict[str, Any]] | None = None) -> None:
+        """Hand the latest round to the sink: as the model read the results (cut as for it), with the fingerprints and sizes the guards read,
+        and, for the first round, the prompts (the step has them only when it ends)."""
+        if turns is None or not detail["turns"]:
+            return
+        number = len(detail["turns"])
+        turn = dict(detail["turns"][-1])
+        turn["tool_calls"] = [
+            {
+                **call,
+                "result": as_read(str(call.get("result") or ""), result_chars),
+                "result_cut": int(call.get("result_chars") or 0) > result_chars,
+            }
+            for call in turn["tool_calls"]
+        ]
+        if asked is not None:
+            turn["asked"] = asked
+        if number == 1:
+            turn["prompts"] = {
+                "system": detail.get("system_prompt"),
+                "user": detail.get("user_prompt"),
+            }
+        await turns(number, turn)
 
     def finish(result: NodeResult) -> NodeResult:
         detail["attempts"] = attempts
@@ -232,6 +270,7 @@ async def run_turns(
     ) -> Completion | None:
         """One request (one turn of the step); ``None`` when it failed, the error is in the turn."""
         number = len(detail["turns"]) + 1
+        begun = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         tell(
             "turn",
             {"state": "started", "turn": number, **({"wrap_up": wrap_up} if wrap_up else {})},
@@ -251,6 +290,7 @@ async def run_turns(
             tools=tools,
         )
         turn: dict[str, Any] = {
+            "started_at": begun,
             "attempts": [a.to_data() for a in outcome.attempts],
             "text": None,
             "finish_reason": None,
@@ -267,6 +307,7 @@ async def run_turns(
             turn["error"] = outcome.error or "The request failed"
             state["request_kind"] = outcome.kind or "unavailable"
             tell("turn", {"state": "finished", "turn": number, "error": _clip(turn["error"], 200)})
+            await persist()
             return None
         done = outcome.completion
         turn["text"], turn["finish_reason"] = done.text, done.finish_reason
@@ -293,6 +334,9 @@ async def run_turns(
                 "total_tokens": data["usage"].get("total_tokens") if data["usage"] else None,
                 "tool_calls": len(done.tool_calls),
             },
+        )
+        await persist(
+            [{"tool": c.name, "args_key": args_key(c.arguments)} for c in done.tool_calls]
         )
         return done
 
@@ -402,7 +446,17 @@ async def run_turns(
             answer.sink.refuse(
                 record.result
             )  # the arguments were no JSON object: the tool never saw the call
-        detail["turns"][-1]["tool_calls"].append(record.to_data())
+        detail["turns"][-1]["tool_calls"].append(call_data(call, record))
+        await persist()
+
+    def call_data(call: Any, record: Any) -> dict[str, Any]:
+        """A call as the step keeps it: what the tool node returned, and the fingerprint of the arguments (the same as the guards' facts)
+        and the length of the result (a guard sees these, never the texts)."""
+        return {
+            **record.to_data(),
+            "args_key": args_key(call.arguments),
+            "result_chars": len(record.result),
+        }
 
     def conclude(done: Completion) -> NodeResult:
         if not done.text.strip():
@@ -491,51 +545,61 @@ async def run_turns(
         )
         turn = detail["turns"][-1]
         stalled: str | None = None
-        for call in done.tool_calls:
-            node_id, node_name = box.node_of(call.name)
-            number = len(detail["turns"])
-            base = {
-                "tool_node_id": node_id,
-                "tool_node_name": node_name,
-                "tool": call.name,
-                "turn": number,
-                "args_key": args_key(
-                    call.arguments
-                ),  # a hash: the guards tell the same call from the same tool for other things
-            }
-            if node_id:
-                tell("tool_call", {"state": "started", **base})
-            reports = answer is not None and call.name == answer.tool
-            seen = answer.sink.calls if answer is not None else 0
-            record = await box.call_within(
-                call.id, call.name, call.arguments, min(max(budget.left(), 0.0), TOOL_CALL_SECONDS)
-            )
-            if reports and answer is not None and record.error and answer.sink.calls == seen:
-                answer.sink.refuse(
-                    record.result
-                )  # the arguments were no JSON object: the tool never saw the call
-            if node_id:
-                tell(
-                    "tool_call",
-                    {
-                        "state": "finished",
-                        **base,
-                        "ok": not record.error,
-                        "duration_ms": record.duration_ms,
-                    },
+        try:
+            for call in done.tool_calls:
+                node_id, node_name = box.node_of(call.name)
+                number = len(detail["turns"])
+                base = {
+                    "tool_node_id": node_id,
+                    "tool_node_name": node_name,
+                    "tool": call.name,
+                    "turn": number,
+                    "args_key": args_key(
+                        call.arguments
+                    ),  # a hash: the guards tell the same call from the same tool for other things
+                }
+                if node_id:
+                    tell("tool_call", {"state": "started", **base})
+                reports = answer is not None and call.name == answer.tool
+                seen = answer.sink.calls if answer is not None else 0
+                record = await box.call_within(
+                    call.id,
+                    call.name,
+                    call.arguments,
+                    min(max(budget.left(), 0.0), TOOL_CALL_SECONDS),
                 )
-            turn["tool_calls"].append(record.to_data())
-            messages.append({"role": "tool", "tool_call_id": call.id, "content": record.result})
-            if answer is not None and reports:
-                if answer.sink.document is not None:
-                    return conclude_answer()  # the checked answer ends the node: no further request
-                if len(answer.sink.refused) >= 2:
-                    return fail(
-                        "The answer did not fit the answer format, also after one correction: "
-                        + "; ".join(answer.sink.refused[-1]),
-                        "result_invalid",
+                if reports and answer is not None and record.error and answer.sink.calls == seen:
+                    answer.sink.refuse(
+                        record.result
+                    )  # the arguments were no JSON object: the tool never saw the call
+                if node_id:
+                    tell(
+                        "tool_call",
+                        {
+                            "state": "finished",
+                            **base,
+                            "ok": not record.error,
+                            "duration_ms": record.duration_ms,
+                        },
                     )
-            stalled = watch(call.id, call.name, call.arguments, record.result) or stalled
+                turn["tool_calls"].append(call_data(call, record))
+                messages.append({"role": "tool", "tool_call_id": call.id, "content": record.result})
+                if answer is not None and reports:
+                    if answer.sink.document is not None:
+                        return (
+                            conclude_answer()
+                        )  # the checked answer ends the node: no further request
+                    if len(answer.sink.refused) >= 2:
+                        return fail(
+                            "The answer did not fit the answer format, also after one correction: "
+                            + "; ".join(answer.sink.refused[-1]),
+                            "result_invalid",
+                        )
+                stalled = watch(call.id, call.name, call.arguments, record.result) or stalled
+        finally:
+            await (
+                persist()
+            )  # also when a stop or an error interrupts the calls: what they gave so far is kept
         if stalled:
             return await limit_reached(stalled, "stalled")
         if found := budget.limit(len(detail["turns"]), used_tokens()):

@@ -235,6 +235,54 @@ class RunNodeResult(Base):
     finished_at: Mapped[datetime] = mapped_column()
 
 
+class AgentTurn(Base):
+    """One round of an agent step, written while the agent works (card #430, ADR-135): its attempts, the text of the model, the tool calls with
+    arguments and results as the model read them, the tokens and the split of the request.
+
+    The step itself is written only when it ends, so a round has no step row to hang on: it belongs to the execution, the node and the
+    *visit* (the n-th time this node's agent ran in the execution: a loop or a retry runs it again), and to its own number ``turn`` from 1. The
+    finished step says which visit is its own (``detail["turns_visit"]``), and the step read through the API gets its ``detail["turns"]`` back
+    from these rows. ``payload`` is the round as JSON, masked for the secrets of the node and cut (every cut says so); ``size`` is its length in
+    bytes (what ``storage_run_data_mib`` counts). ``started_at`` is when the request began, ``finished_at`` when the round's last write was made
+    (the end of the request, then the end of its tool calls). The rows go with the execution (``ON DELETE CASCADE``) and with the emptying of
+    the step data.
+    """
+
+    __tablename__ = "run_agent_turns"
+    __table_args__ = (
+        Index("ux_run_agent_turns_round", "execution_id", "node_id", "visit", "turn", unique=True),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    execution_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("executions.id", ondelete="CASCADE")
+    )
+    node_id: Mapped[str] = mapped_column(String(36))
+    visit: Mapped[int] = mapped_column(Integer)
+    turn: Mapped[int] = mapped_column(Integer)
+    #: The whole round (JSON, masked and cut). **No guard view reads this column** (ADR-135): it holds the arguments and results of the tools.
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    size: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    #: What the guard views read, and all they read (``engine/guard_views.py``): numbers, names, fingerprints, error signs and the cut text of the
+    #: model. They are made from the payload when the round is written (``agent_turns.columns_of``); none of them holds an argument or a result.
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_error: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    finish_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    wrap_up: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cached_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    text_chars: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    said: Mapped[str | None] = mapped_column(Text, nullable=True)
+    omitted: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    #: ``[{"tool", "tool_node", "args_key", "result_chars", "is_error", "cut", "duration_ms"}]``: the calls of the round without argument and result.
+    calls: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default="[]")
+    started_at: Mapped[datetime] = mapped_column()
+    finished_at: Mapped[datetime] = mapped_column()
+
+
 class RunFile(Base):
     """A text file a node made, kept for the later nodes of the execution that made it (ADR-119); gone when the execution ends.
 
