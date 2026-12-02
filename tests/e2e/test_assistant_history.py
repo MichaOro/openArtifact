@@ -286,3 +286,27 @@ def test_the_list_pages_by_twenty_and_load_more_adds_the_rest(
     titles = rows.locator(".assistant-history__title").all_text_contents()
     assert len(set(titles)) == 23  # nothing twice
     assert len(ids) == 23  # made through the app's own route
+
+
+def test_the_delete_icon_of_a_conversation_turns_red_on_hover_like_every_delete_icon(
+    panel: Page, api: httpx.Client, llm: FakeLlm, agents_url: str
+) -> None:
+    """The catalog rule (docs/guides/ui-catalog.md): an icon that deletes carries `is-danger` and turns red on hover and focus, not the accent colour."""
+    _configure(api, llm, ["list_pipelines"])
+    llm.script[:] = []
+    page = panel
+    _open(page)
+    gone = _run(page, agents_url, "Delete me")
+    _history(page)
+    button = page.locator(f"{ROWS}[data-id='{gone}']").locator("[data-history-delete]")
+    expect(button).to_have_class(re.compile(r"\bis-danger\b"))
+    button.hover()
+    danger = page.evaluate(
+        "getComputedStyle(document.documentElement).getPropertyValue('--color-danger').trim()"
+    )
+    probe = page.evaluate(
+        "(c) => { const e = document.createElement('i'); e.style.color = c; document.body.append(e);"
+        " const v = getComputedStyle(e).color; e.remove(); return v; }",
+        danger,
+    )
+    expect(button).to_have_css("border-color", probe)  # waits for the colour transition to end

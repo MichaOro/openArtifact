@@ -115,7 +115,7 @@ function mount() {
         tools.append(sure, cancel);
         queueMicrotask(() => sure.focus());
       } else {
-        const del = make("button", "icon-button assistant-history__delete");
+        const del = make("button", "icon-button is-danger assistant-history__delete");
         del.type = "button";
         del.dataset.historyDelete = "";
         del.setAttribute("aria-label", t("assistant.history.delete", { title }));
