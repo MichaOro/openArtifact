@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 const JS = "../../openartifact/static/js/";
 const model = await import(`${JS}assistant/chat-model.js`);
-const { githubLimit, CONFIRM_TEXT, DECLINE_TEXT, SESSION_KEY, buildItems, canSend, describeFailure, pollDelay, readSession, startOutcome, startTarget, statusNote, summarizeArguments, writeSession } = model;
+const { githubLimit, CONFIRM_TEXT, DECLINE_TEXT, SESSION_KEY, buildItems, canSend, describeFailure, tooLong, pollDelay, readSession, startOutcome, startTarget, statusNote, summarizeArguments, writeSession } = model;
 
 const NEEDS = "Error: A start needs the user's confirmation: ask the user to confirm in the window";
 const user = (seq, text) => ({ seq, role: "user", text, tool_calls: [] });
@@ -138,6 +138,7 @@ test("Send is on for a text when nothing runs and nothing is being sent", () => 
 test("the end of a run says what happened, a normal end says nothing", () => {
   assert.equal(statusNote("done"), null);
   assert.equal(statusNote("running"), null);
+  assert.deepEqual(statusNote("done", "The answer was cut at the model's token limit"), { key: "answer_cut", tone: "warn" });
   assert.deepEqual(statusNote("limit"), { key: "limit", tone: "warn" });
   assert.deepEqual(statusNote("stopped", null), { key: "stopped", tone: "quiet" });
   assert.equal(statusNote("stopped", "Emergency stop").key, "emergency_stopped");
@@ -185,4 +186,26 @@ test("the notice of GitHub's limit is the time it works again, unknown when GitH
   assert.equal(githubLimit([{ kind: "something_else" }], now), null);
   assert.equal(githubLimit(undefined, now), null);
   assert.equal(githubLimit(notice("not a time"), now).at, null);
+});
+
+test("a text over the limit is too long, one at the limit is not, and without a known limit nothing is judged", () => {
+  assert.equal(tooLong("x".repeat(100), 100), false);
+  assert.equal(tooLong("x".repeat(101), 100), true);
+  assert.equal(tooLong("x".repeat(1_000_000), undefined), false);
+  assert.equal(tooLong("x".repeat(1_000_000), 0), false);
+  assert.equal(tooLong("x".repeat(101), "100"), true, "the limit may come from a data attribute, as text");
+});
+
+test("Send is off for a text over the limit, and on again when it is back at the limit", () => {
+  const base = { running: false, sending: false, max: 10 };
+  assert.equal(canSend({ ...base, text: "x".repeat(10) }), true);
+  assert.equal(canSend({ ...base, text: "x".repeat(11) }), false);
+  assert.equal(canSend({ running: false, sending: false, text: "x".repeat(50_000) }), true, "no limit known: the server decides");
+});
+
+test("the input of the chat has no maxLength and takes its limit from the options, never a number of its own", () => {
+  const source = readFileSync(new URL(`${JS}assistant/chat.js`, import.meta.url), "utf8");
+  assert.doesNotMatch(source, /maxLength/);
+  assert.doesNotMatch(source, /\b4000\b/);
+  assert.match(source, /message_max|messageMax/);
 });

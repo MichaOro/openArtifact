@@ -140,6 +140,8 @@
 
 .assistant-chat__form { display: flex; flex-direction: column; gap: var(--space-2); }
 textarea.assistant-chat__input { min-height: 3.5rem; max-height: 9rem; field-sizing: content; }
+.assistant-chat__over { margin: 0; font-size: 0.8125rem; color: var(--color-danger); }
+.assistant-chat__over[hidden] { display: none; }
 .assistant-chat__actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .assistant-chat__actions [hidden] { display: none; }
 

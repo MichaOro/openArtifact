@@ -24,10 +24,11 @@ from openartifact.assistant.config import AssistantError
 from openartifact.assistant.session import AssistantBusyError, AssistantStateError
 from openartifact.assistant.start_grant import grant_start
 from openartifact.engine import stop_switch
+from openartifact.schemas_common import BODY_MAX_LENGTH
 from openartifact.security import principal
 
-#: The longest message the assistant takes from the window.
-MESSAGE_MAX = 4000
+#: The longest message the assistant takes from the window: the system's own write limit for a card body and a comment (card #429).
+MESSAGE_MAX = BODY_MAX_LENGTH
 REFUSED = "The assistant is only available from the application window."
 
 DESCRIPTION = (
@@ -48,7 +49,7 @@ class MessageWrite(BaseModel):
     message: str = Field(
         min_length=1,
         max_length=MESSAGE_MAX,
-        description="The user's message (1 to 4000 characters)",
+        description=f"The user's message (1 to {MESSAGE_MAX} characters)",
     )
 
     @field_validator("message")

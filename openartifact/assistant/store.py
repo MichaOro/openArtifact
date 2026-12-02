@@ -19,11 +19,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.changes.recorder import clean
 from openartifact.models import AssistantMessage, AssistantSession
+from openartifact.schemas_common import BODY_MAX_LENGTH
 
 #: The newest sessions that stay; creating one more removes the oldest, with its messages.
 MAX_SESSIONS = 50
-#: A message text longer than this is cut and ends with :data:`CUT_MARKER`.
+#: A message text of the model or of a tool that is longer than this is cut and ends with :data:`CUT_MARKER`.
 TEXT_MAX = 20000
+#: The text of the USER is kept whole up to what the chat accepts (card #429): the model reads the stored text again on a follow-up, and a
+#: message that was taken must not come back cut.
+USER_TEXT_MAX = BODY_MAX_LENGTH
 CUT_MARKER = "\n[cut]"
 TITLE_MAX = 60
 ERROR_MAX = 200
@@ -78,11 +82,12 @@ def snapshot_of(frozen: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def cut_text(text: str) -> str:
-    """``text`` as it is stored: at most ``TEXT_MAX`` characters including the marker."""
-    if len(text) <= TEXT_MAX:
+def cut_text(text: str, role: str = "assistant") -> str:
+    """``text`` as it is stored: at most ``TEXT_MAX`` characters including the marker (``USER_TEXT_MAX`` for the user's own)."""
+    limit = USER_TEXT_MAX if role == "user" else TEXT_MAX
+    if len(text) <= limit:
         return text
-    return text[: TEXT_MAX - len(CUT_MARKER)] + CUT_MARKER
+    return text[: limit - len(CUT_MARKER)] + CUT_MARKER
 
 
 def _safe_definition(definition: dict[str, Any]) -> dict[str, Any]:
@@ -206,7 +211,7 @@ async def append_message(
         session_id=session_id,
         seq=(last or 0) + 1,
         role=role,
-        text=cut_text(text),
+        text=cut_text(text, role),
         tool_calls=json.dumps([_tool_call(c) for c in tool_calls or []], ensure_ascii=False),
         tokens=max(tokens, 0),
         created_at=at or datetime.now(UTC),

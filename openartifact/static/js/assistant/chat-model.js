@@ -163,13 +163,20 @@ export function pollDelay(attempt) {
   return attempt < 5 ? 1000 : Math.min(3000, 1000 + (attempt - 4) * 500);
 }
 
-/** Whether Send is on: there is a text, no run is going and nothing is being sent. */
-export function canSend({ text, running, sending }) {
-  return Boolean(String(text ?? "").trim()) && !running && !sending;
+/** Whether a text is longer than the limit the options name (`message_max`, the system's own limit of a card body and a comment, card #429). The window never cuts a text to fit: it says so and holds Send. No known limit (the options are not read yet): nothing is judged here, the server decides. */
+export function tooLong(text, max) {
+  const limit = Number(max);
+  return Number.isFinite(limit) && limit > 0 && String(text ?? "").trim().length > limit;
+}
+
+/** Whether Send is on: there is a text within the limit, no run is going and nothing is being sent. */
+export function canSend({ text, running, sending, max }) {
+  return Boolean(String(text ?? "").trim()) && !tooLong(text, max) && !running && !sending;
 }
 
 /** The line a finished session shows under its messages: `{ key, tone, detail }` (the `key` is the end of `assistant.chat.<key>`), or null when there is nothing to say. */
 export function statusNote(status, error) {
+  if (status === "done" && error) return { key: "answer_cut", tone: "warn" }; // the model stopped at its token limit: the answer is not whole
   if (status === "limit") return { key: "limit", tone: "warn" };
   if (status === "stopped") return error ? { key: "emergency_stopped", tone: "warn" } : { key: "stopped", tone: "quiet" };
   if (status === "failed") return error ? { key: "failed", tone: "error", detail: error } : { key: "failed_plain", tone: "error" };

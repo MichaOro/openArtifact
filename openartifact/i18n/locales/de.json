@@ -1904,6 +1904,8 @@
  "assistant.chat.log_label": "Unterhaltung",
  "assistant.chat.input_label": "Nachricht",
  "assistant.chat.placeholder": "Den Assistenten fragen",
+ "assistant.chat.too_long": "Nachricht zu lang: zum Senden kürzen. Es wurde nichts abgeschnitten.",
+ "assistant.chat.answer_cut": "Die Antwort wurde am Token-Limit des Modells abgeschnitten und ist evtl. unvollständig.",
  "assistant.chat.send": "Senden",
  "assistant.chat.stop": "Stopp",
  "assistant.chat.copy": "Antwort kopieren",

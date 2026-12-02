@@ -118,6 +118,10 @@ def allowed_names(frozen: dict[str, Any]) -> list[str]:
     ]
 
 
+#: The note of a session whose last answer the model stopped at its token limit (card #429): the window shows it, the answer stays as it is.
+ANSWER_CUT = "The answer was cut at the model's token limit"
+
+
 def _budget(app: FastAPI, session_id: str) -> WriteBudget:
     """The write calls of a session (card #260): one budget per session, kept while the process runs, so a message that continues the
     session does not start a new count. Without an id (a toolbox built for a test) a new one."""
@@ -441,6 +445,8 @@ async def _supervise(
                 ]
                 if result.outcome == "pass":
                     status = "limit" if limited else "done"
+                    if detail["turns"] and detail["turns"][-1].get("finish_reason") == "length":
+                        error = ANSWER_CUT  # the window says it: a cut answer is not a finished one
                 else:
                     status = "limit" if limited else "failed"
                     error = result.reason or "The session failed"
