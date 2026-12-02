@@ -187,6 +187,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
         check_updates,
         frames=HANDBOOK,
+        area="handbook",
     ),
 )
 

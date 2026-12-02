@@ -234,6 +234,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         handler=set_agent_draft,
         writes=True,
         data_only=True,
+        area="agents",
     ),
     AssistantTool(
         name="set_guard_draft",
@@ -252,6 +253,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         handler=set_guard_draft,
         writes=True,
         data_only=True,
+        area="guards",
     ),
 )
 
