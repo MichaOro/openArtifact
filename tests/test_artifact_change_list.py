@@ -20,7 +20,9 @@ def _row(change: str, value: str | None = "x", **extra: Any) -> dict[str, Any]:
 # ── saving ───────────────────────────────────────────────────────────
 
 
-def test_an_empty_list_is_stored_as_none_and_a_complete_one_is_kept_with_the_texts_trimmed_of_field_names() -> None:
+def test_an_empty_list_is_stored_as_none_and_a_complete_one_is_kept_with_the_texts_trimmed_of_field_names() -> (
+    None
+):
     assert changes.normalise(None) == [] and changes.normalise("") == []
     stored = changes.normalise(
         [_row("title", "New"), _row("field", "v", field=" size "), _row("archive", None)]
@@ -65,8 +67,14 @@ def test_an_empty_list_is_stored_as_none_and_a_complete_one_is_kept_with_the_tex
             [_row("add_label", "Bug"), _row("remove_label", " bug ")],
             r"^Label 'bug' is both added and removed$",
         ),
-        ([_row("parent", "1"), _row("no_parent", None)], r"^'Set parent' and 'Remove parent' cannot both"),
-        ([_row("pin", None), _row("unpin", None)], r"^'Pin' and 'Unpin' cannot both be in the list$"),
+        (
+            [_row("parent", "1"), _row("no_parent", None)],
+            r"^'Set parent' and 'Remove parent' cannot both",
+        ),
+        (
+            [_row("pin", None), _row("unpin", None)],
+            r"^'Pin' and 'Unpin' cannot both be in the list$",
+        ),
     ],
 )
 def test_a_list_that_cannot_be_stored_is_refused_with_the_row_named(
@@ -97,10 +105,18 @@ def test_an_unfinished_row_is_stored_for_the_editor_and_refused_only_when_the_no
     ("rows", "creating", "problem"),
     [
         ([], False, "There is no change in the list"),
-        ([_row("title"), _row("archive", None)], True, "Change 2: 'Archive' cannot be used when a card is created"),
+        (
+            [_row("title"), _row("archive", None)],
+            True,
+            "Change 2: 'Archive' cannot be used when a card is created",
+        ),
         ([_row("field", "v", field=" ")], False, "Change 1: 'Set field' needs the name of a field"),
         ([_row("lane", " ")], False, "Change 1: 'Move to lane' needs a value"),
-        ([_row("stage", "Plan")], False, "'Set stage' and 'Set action' need 'Set pipeline' in the list too"),
+        (
+            [_row("stage", "Plan")],
+            False,
+            "'Set stage' and 'Set action' need 'Set pipeline' in the list too",
+        ),
         (
             [_row("pipeline", "Build"), _row("action", "Draft")],
             False,
@@ -115,8 +131,15 @@ def test_a_list_that_cannot_be_done_says_why_in_plain_words(
     assert changes.run_problem(rows, creating=creating) == problem
 
 
-def test_a_complete_list_has_no_problem_and_an_empty_text_is_a_value_for_the_text_of_the_card() -> None:
-    complete = [_row("title", "T"), _row("body", ""), _row("pipeline", "Build"), _row("stage", "Plan")]
+def test_a_complete_list_has_no_problem_and_an_empty_text_is_a_value_for_the_text_of_the_card() -> (
+    None
+):
+    complete = [
+        _row("title", "T"),
+        _row("body", ""),
+        _row("pipeline", "Build"),
+        _row("stage", "Plan"),
+    ]
     assert changes.run_problem(complete, creating=True) is None
     assert changes.run_problem([_row("archive", None)], creating=False) is None
 
