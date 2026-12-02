@@ -81,25 +81,25 @@ sections:
       - key: quota_weight_claude_code
         widget: number
         label: Weight of Claude Code
-        help: "Session points one running Claude Code agent takes. More than 0, at most two decimals. Default: 1.0."
+        help: "Session points one running Claude Code agent takes. At least 0, at most two decimals; 0 takes no place (never held back, counts for nothing). Default: 1.0."
         default: 1.0
-        min: 0.01
+        min: 0
         max: 100
         step: 0.01
       - key: quota_weight_opencode
         widget: number
         label: Weight of OpenCode
-        help: "Session points one running OpenCode agent takes. More than 0, at most two decimals. Default: 0.9."
+        help: "Session points one running OpenCode agent takes. At least 0, at most two decimals; 0 takes no place (never held back, counts for nothing). Default: 0.9."
         default: 0.9
-        min: 0.01
+        min: 0
         max: 100
         step: 0.01
       - key: quota_weight_internal
         widget: number
         label: Weight of the internal runner
-        help: "Session points one running agent of the internal runner takes. More than 0, at most two decimals. Default: 0.2."
+        help: "Session points one running agent of the internal runner takes. At least 0, at most two decimals; 0 takes no place (never held back, counts for nothing). Default: 0.2."
         default: 0.2
-        min: 0.01
+        min: 0
         max: 100
         step: 0.01
       - key: quota_conversion

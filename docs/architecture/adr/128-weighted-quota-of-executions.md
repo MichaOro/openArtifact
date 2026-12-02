@@ -86,5 +86,22 @@ timers of scopes) begins again when the run goes on.
   waits is looked up again at every check (a changed weight lets it through at once).
 - A run with a Claude Code action behind a quota that is already full waits at every such transition; nothing times out (a maximum waiting time is #235).
 - Not built: a maximum waiting time, priorities, the Kanban view of the queue, an estimate of the wait, `waiting` for guard actions (a guard's own action
-  is not checked), the weight of an internal agent of 0 in the form (the engine takes 0, the form asks for more than 0).
+  is not checked).
 - Not tested against the real coding agents (Claude Code, OpenCode): the kinds are read from the snapshot and the tests stand in for the agents.
+
+## 4. Addendum: a weight of 0 (card #435)
+
+The owner's decision: a weight may be **0**, for every kind (the internal runner is the use case). 0 means "takes no place".
+
+- **Validation** (server `api/settings.py` with `engine/quota.check_weight`, form `personal.yaml` `min: 0`): a weight is a number of at least 0 with at
+  most two decimals, up to 100; negative numbers stay refused. The quota itself stays "off" or more than 0 (`check_quota`). Defaults are unchanged
+  (1.0, 0.9, 0.2).
+- **Engine** (it already read 0 this way, now pinned by tests): an action whose agent has weight 0 is never checked, never waits and holds no place
+  in the ledger, also not when the quota is full or was lowered below what is held, and it does not hold back or get held back by a waiting run
+  in the middle of a pipeline. It does not count in the mix. With all weights 0 nothing is ever held back; a single weight above the whole quota
+  still waits as before. A *new start* still stands in the one first-in-first-out queue behind starts that are already queued (ADR-129): the queue
+  is shared with the limits of parallel executions, and the kind of the first action is only known after the pipeline is frozen.
+- **Conversion line** (`quota-model.js` and `conversion_table`, same arithmetic): nothing is divided by 0. A kind of weight 0 is shown as
+  "takes no place" (German "belegt keinen Platz") instead of numbers, and it is left out of the lines of the other kinds (no "1 Claude = infinity
+  internal"); in Python `conversion_table[a][b]` is `None` where either weight is 0 and `takes_no_place(kind, weights)` names the kind. The
+  hundredths arithmetic is unchanged, so there is no float error; a test runs the same weights through node and Python and compares.

@@ -48,6 +48,16 @@ def test_the_quota_is_off_and_the_weights_are_the_owners_until_set(api: TestClie
     assert {name: personal_settings.defaults()[name] for name in DEFAULTS} == DEFAULTS
 
 
+def test_the_weight_fields_start_at_zero_and_their_help_says_zero_takes_no_place() -> None:
+    fields = {f.key: f for s in FORMS["personal"].sections for f in s.fields}
+    for name in DEFAULTS:
+        if name == "execution_quota":
+            assert fields[name].min == 0.1  # the quota is off or more than 0
+            continue
+        assert fields[name].min == 0, name
+        assert "0 takes no place" in str(fields[name].help), name
+
+
 def test_the_conversion_line_is_drawn_from_the_weights_and_is_no_setting() -> None:
     fields = {f.key: f for s in FORMS["personal"].sections for f in s.fields}
     assert fields["quota_conversion"].widget == "quota-conversion"
@@ -92,13 +102,28 @@ def test_a_quota_refusal_says_what_is_allowed(api: TestClient) -> None:
 
 
 @pytest.mark.parametrize("name", [n for n in DEFAULTS if n != "execution_quota"])
-@pytest.mark.parametrize("value", [0, -0.5, 1.234, 101, "a", True, None])
-def test_a_weight_must_be_more_than_zero_with_two_decimals_and_cannot_be_cleared(
+@pytest.mark.parametrize("value", [-0.5, -1, 0.001, 1.234, 101, "a", True, None])
+def test_a_weight_must_be_at_least_zero_with_two_decimals_and_cannot_be_cleared(
     api: TestClient, name: str, value: Any
 ) -> None:
     refused = _put(api, **{name: value})
     assert refused.status_code == 422, (name, value)
     assert _shown(api) == DEFAULTS
+
+
+@pytest.mark.parametrize("name", [n for n in DEFAULTS if n != "execution_quota"])
+@pytest.mark.parametrize("value", [0, 0.0, 0.01, 100])
+def test_a_weight_may_be_zero_which_takes_no_place(api: TestClient, name: str, value: Any) -> None:
+    assert _put(api, **{name: value}).status_code == 200, (name, value)
+    assert _shown(api)[name] == value
+
+
+def test_a_weight_refusal_says_zero_is_allowed(api: TestClient) -> None:
+    refused = _put(api, quota_weight_internal=-1)
+    assert (
+        "Weight of the internal runner: use a number of at least 0 with at most two decimals"
+        in str(refused.json())
+    )
 
 
 def test_the_quota_has_no_effect_on_a_start_in_stage_1(api: TestClient) -> None:

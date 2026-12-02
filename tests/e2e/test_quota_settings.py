@@ -36,3 +36,23 @@ def test_the_quota_section_no_longer_says_it_is_not_applied_and_the_conversion_f
 
     assert api.put(PERSONAL, json={"execution_quota": None}).status_code == 200
     assert api.put(PERSONAL, json={"quota_weight_opencode": 0.9}).status_code == 200
+
+
+def test_a_weight_of_zero_is_saved_and_the_line_says_it_takes_no_place(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """Card #435: the field takes 0 (saved), the line says "takes no place" instead of a number, and a negative number is not saved."""
+    assert api.put(PERSONAL, json={"quota_weight_internal": 0.2}).status_code == 200
+    page.goto(f"{base_url}/settings/personal")
+    section = page.locator('[data-section="quota"]')
+    conversion = section.locator(".fv-quota")
+    weight = section.locator('input[data-field-key="quota_weight_internal"]')
+    weight.fill("0")
+    expect(conversion).to_contain_text("internal runner takes no place")
+    expect(conversion).to_contain_text("1 Claude Code = 1.11 OpenCode")
+    expect(conversion).not_to_contain_text("5 internal runner")
+    eventually(lambda: api.get(PERSONAL).json()["quota_weight_internal"], 0)
+    weight.fill("-1")
+    expect(conversion).to_contain_text("Enter a weight of at least 0")
+    assert api.get(PERSONAL).json()["quota_weight_internal"] == 0  # the negative one was not saved
+    assert api.put(PERSONAL, json={"quota_weight_internal": 0.2}).status_code == 200
