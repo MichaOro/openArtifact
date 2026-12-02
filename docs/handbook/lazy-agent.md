@@ -22,7 +22,7 @@ Before you start you need a provider with a model (see [Agents and LLM providers
 
 **The input that never arrived.** An agent was to look for gaps in a long ticket (an "Epic"). A run with a model that is a pool of changing models answered "no findings", after one tool call. The ticket was never in its prompt: the agent saw a repository and nothing else, and it said what looked fitting. A stronger model, asked later, said honestly that it could not find the ticket. The cause was the prompt, not only the laziness of a model. A prompt is what the model sees. If the text is not in it, the model does not have it, and nothing tells it to stop.
 
-**The shallow answer.** In another run the same kind of agent needed 23 iterations and 55 tool calls and ran into its time limit of 900 seconds. A good run is a long one. A run with 2 iterations and one tool call, the same task, is not a smaller version of it: it is a run that looked at almost nothing and then wrote a confident answer.
+**The shallow answer.** In another run the same kind of agent needed 23 iterations and 55 tool calls and ran into its time limit of 900 seconds (the former default; an agent has no time limit now unless you set one). A good run is a long one. A run with 2 iterations and one tool call, the same task, is not a smaller version of it: it is a run that looked at almost nothing and then wrote a confident answer.
 
 Both are cheap to catch, because the step of an agent says how hard it worked. The two checks below use that.
 
@@ -208,7 +208,7 @@ The run ends **failed**, which is what you want to see on the board: not a silen
 Note: the limit of 2 iterations was reached: this answer was written without tools from what the agent had found by then and may be incomplete
 ```
 
-  The note for the time limit says `the time limit of 900 s was reached` (900 is the default) instead. Such a run has many iterations, so **Worked** lets it through. Read the note in the step (the `reason`), or set **On limit** to `fail` so the step fails with an error of its own instead.
+  The note for a time limit that you set says `the time limit of 900 s was reached` (an agent has none by default) instead. Such a run has many iterations, so **Worked** lets it through. Read the note in the step (the `reason`), or set **On limit** to `fail` so the step fails with an error of its own instead.
 
 ## 6. Optional: ask for evidence
 
@@ -248,7 +248,7 @@ The run fails, which is better than a silent end, but the message is only in the
 
 ### The agent comes back with a time limit
 
-The note of section 5: the step passed, but the answer was written without tools after a limit. **Fix:** a better prompt and a narrower task (fewer files, fewer issues per run), a higher **Time limit** (the Agent node has 900 seconds unless you change it; the highest value is 1800) or **On limit** = `fail` if a cut-off run must not look like a good one.
+The note of section 5: the step passed, but the answer was written without tools after a limit. **Fix:** a better prompt and a narrower task (fewer files, fewer issues per run), no **Time limit** (the default) or a higher one (the highest value is 1800) or **On limit** = `fail` if a cut-off run must not look like a good one.
 
 ### "Allow writes" is off
 

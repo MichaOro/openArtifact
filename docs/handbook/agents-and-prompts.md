@@ -307,7 +307,7 @@ An agent is a loop: the model is asked, it may call tools, the results go back, 
 
 | Setting | Default | Range | What it does |
 |---|---|---|---|
-| **Time limit** (`total_timeout_seconds`) | 900 s | 1 to 1800 s | The whole node, all requests, tool calls and waits. |
+| **Time limit** (`total_timeout_seconds`) | none | 1 to 1800 s | The whole node, all requests, tool calls and waits. Not set: no limit. With a limit, the last fifth of the time is kept for the answer (below). |
 | **Max iterations** | 100 | 1 to 500 | The number of requests to the model (counted only with tools). |
 | **Token budget** | none | 1000 and up | All tokens of the run. |
 | **Request timeout** | 60 s | 1 to 300 s | One request. After a timeout the next attempt gets 1.5 times as long, at most 300 s. |
@@ -325,11 +325,19 @@ With **On limit** = `wrap_up` (the default), a reached limit (iterations, time, 
 Note: the limit of 2 iterations was reached: this answer was written without tools from what the agent had found by then and may be incomplete
 ```
 
-For the time limit the note says `the time limit of 900 s was reached` in the same place. Read the note: **such an answer may be incomplete, and it passes**. With **On limit** = `fail` the step fails at once, with no further request, and the error kind of the limit (`iterations_limit`, `budget_time`, `budget_tokens`, `stalled`):
+For a time limit the note says `the time limit of 600 s was reached` in the same place (only when you set one: by default there is none). Read the note: **such an answer may be incomplete, and it passes**. With **On limit** = `fail` the step fails at once, with no further request, and the error kind of the limit (`iterations_limit`, `budget_time`, `budget_tokens`, `stalled`):
 
 ```text expected=limit-fail
 The limit of 2 iterations was reached
 ```
+
+**A time limit keeps a reserve for the answer.** A run that ends in its limit with the last request still running loses all its work: there is no time left to write the answer. So with a time limit set, from **80 %** of the time on the agent starts **no new tool call**; it is told to write its final answer now, with the rest of the time (a tool call that was already asked for is not started either). The step passes, and the note says the answer was cut because of the time:
+
+```text expected=reserve-reason
+the time reserved for the answer (the last 20 % of the time limit of 600 s)
+```
+
+The note reads `The time reserved for the answer (...) was reached: this answer was written without tools ... and may be incomplete`. With **On limit** = `fail` there is no reserve: the step fails at the limit as before. A request that runs into the limit itself still fails loudly (the error says the time limit is over).
 
 If the last request cannot be answered either (a provider that rejects the long request), the node fails with the two reasons:
 
@@ -337,7 +345,7 @@ If the last request cannot be answered either (a provider that rejects the long 
 The limit of 1 iterations was reached, and the final answer could not be written: HTTP 400: the provider rejected the request: context too long
 ```
 
-One real run made 23 iterations and 55 tool calls and ended at its time limit of 900 s without an answer. When a run ends like that, the step says whether the closing request failed too (the message above). **Fix:** a narrower task (fewer cards, files or issues per run), fewer and better tools, a stronger model that needs fewer rounds, a higher time limit (up to 1800 s), and **On limit** = `fail` where a cut-off run must not look like a good one. A guard that judges the health of a long run, instead of one fixed limit, is planned; today the limits are fixed numbers.
+One real run made 23 iterations and 55 tool calls and ended at its time limit of 900 s (the former default) without an answer. When a run ends like that, the step says whether the closing request failed too (the message above). **Fix:** a narrower task (fewer cards, files or issues per run), fewer and better tools, a stronger model that needs fewer rounds, no time limit (the default) or a higher one (up to 1800 s), and **On limit** = `fail` where a cut-off run must not look like a good one. A guard that judges the health of a long run, instead of one fixed limit, is planned; today the limits are fixed numbers.
 
 ### The context grows with every tool result
 
@@ -427,7 +435,7 @@ The answer is about another card, or about "nothing". **How to see:** **Tool cal
 
 ### The step passes with a note about a limit
 
-`Note: the limit of N iterations was reached ...` or `the time limit of 900 s was reached`. The answer was written without tools and may be incomplete (section 7). **Fix:** a narrower task and fewer tools, a stronger model, a higher limit, or **On limit** = `fail`.
+`Note: the limit of N iterations was reached ...` or `the time limit of 600 s was reached`. The answer was written without tools and may be incomplete (section 7). **Fix:** a narrower task and fewer tools, a stronger model, a higher limit, or **On limit** = `fail`.
 
 ### The node fails: the final answer could not be written
 
