@@ -231,6 +231,14 @@ The switch is `OPENARTIFACT_CODE_SCRIPTS_ENABLED` (**on** by default, because it
 - **The text of a file is input like any other.** A page, a comment or a script can have put instructions for a model into a file. Where the text goes into an agent node's settings it is marked as data, not instructions; that lowers the risk and does not remove it. Do not give an agent that can write to the outside world a file you did not make yourself without a guard.
 - **Not covered:** kernel or runtime exploits against the container (as in section 5), use of CPU, memory and time up to the limits, the runner's own Docker socket.
 
+### 5a2. The SQLite node of a guard action reads only what a view gives
+
+The SQLite node and tool (ADR-068) read the application's database through the `v_guard_*` views only. The boundary is in the database connection: the file is opened read-only, an authorizer
+refuses everything but reads, and the listed views are made again for that one connection as internal views under random names, so that a statement that defines a name like a view
+(`WITH v_guard_tool_calls AS (SELECT detail FROM run_node_results) ...`) cannot read what the view uses inside (card #431: that statement used to return prompts, arguments and results). Such a
+statement is refused with a clear message; aliases, `main.`, `sqlite_master`, `json_each` over columns, `ATTACH`, `PRAGMA`, load functions, `RETURNING`, `EXPLAIN` and several statements are refused too
+(`tests/test_sqlite_shadow.py`). What remains: a count of a table shows how many rows there are, and an author who chooses the data source with the content of agents reads text from outside.
+
 ### 5b. Loops: For Each, Repeat and resources
 
 A [For Each](execution-nodes.md#for-each) ([ADR-121](../architecture/adr/121-for-each-as-a-branch-with-a-back-edge.md)) multiplies what its branch does: an HTTP call, an agent request (and its cost), a write, for every item. What holds it in:

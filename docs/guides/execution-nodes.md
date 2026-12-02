@@ -898,6 +898,9 @@ only in a **guard action** (ADR-067); a pipeline action does not offer it and th
 API, MCP and the interface). Safe by construction (ADR-068):
 
 - the file is opened read-only and the database itself refuses every change, `ATTACH`, `PRAGMA` and transaction; one statement only;
+- a statement can read **only what a view gives**, also when it defines a name of its own: a `WITH` (or any name the statement defines) that is named like a view (for example
+  `WITH v_guard_tool_calls AS (SELECT detail FROM run_node_results) ...`) is refused ("'v_guard_tool_calls' is named like a view of this data source ..."); give your own query another name.
+  A `WITH` with another name is fine, and so is `WITH RECURSIVE`. `EXPLAIN` and a view named with `main.` are not available (ADR-068, card #431);
 - a table is read **through the views** of the data source, never directly. The data source *Application data* has:
 
 | View | One row per | Columns |
