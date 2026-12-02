@@ -69,5 +69,6 @@ async def freeze_assistant(session: AsyncSession) -> dict[str, Any]:
         "runtime": runtimes.INTERNAL,
         "tools": tools,
         "allow_writes": config.allow_writes,
+        "github_credential": config.github_credential,
         "limits": limits,
     }

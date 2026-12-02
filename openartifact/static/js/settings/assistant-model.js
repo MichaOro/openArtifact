@@ -7,7 +7,7 @@ import { t } from "../i18n.js";
 const HIDDEN_FIELDS = ["max_parallel_sessions"];
 
 /** The keys of a save: the form's own, without what the page does not draw (a key that is left out keeps its value). */
-export const SAVED_KEYS = ["provider_id", "model", "enabled_tools", "allow_writes", "max_iterations", "token_budget", "total_timeout_seconds"];
+export const SAVED_KEYS = ["provider_id", "model", "enabled_tools", "allow_writes", "github_credential", "max_iterations", "token_budget", "total_timeout_seconds"];
 
 /** The provider a choice ends up with: the named one, else the default one. */
 export function providerInEffect(providers, providerId) {
@@ -35,6 +35,13 @@ export function modelChoices(providers, providerId, saved) {
   const rest = models.map((m) => ({ value: m.name, label: m.label || m.name }));
   const known = !saved || models.some((m) => m.name === saved);
   return [first, ...rest, ...(known ? [] : [{ value: saved, label: t("settings.assistant.not_enabled", { name: saved }) }])];
+}
+
+/** The choices of the GitHub token select: none first (public access), then the names of the credentials the server lists; a saved name that is not listed any more is shown marked. Names only, never a value. */
+export function githubChoices(names, saved) {
+  const first = { value: "", label: t("settings.assistant.github_none") };
+  const known = !saved || names.includes(saved);
+  return [first, ...names.map((name) => ({ value: name, label: name })), ...(known ? [] : [{ value: saved, label: t("settings.assistant.github_missing", { name: saved }) }])];
 }
 
 /** The tools as chips in two groups, Read then Write, each in the server's order; the description is the tooltip. */
@@ -66,6 +73,7 @@ export function formValues(setting) {
     model: setting.model ?? "",
     enabled_tools: [...(setting.enabled_tools ?? [])],
     allow_writes: Boolean(setting.allow_writes),
+    github_credential: setting.github_credential ?? "",
     max_iterations: setting.max_iterations,
     token_budget: setting.token_budget ?? null,
     total_timeout_seconds: setting.total_timeout_seconds,
@@ -79,6 +87,7 @@ export function payloadOf(values) {
     model: values.model || null,
     enabled_tools: [...values.enabled_tools],
     allow_writes: Boolean(values.allow_writes),
+    github_credential: values.github_credential || null,
     max_iterations: values.max_iterations,
     token_budget: values.token_budget ?? null,
     total_timeout_seconds: values.total_timeout_seconds,
@@ -101,6 +110,7 @@ const REFUSAL_PREFIXES = [
   ["Token budget", "token_budget"],
   ["Time limit", "total_timeout_seconds"],
   ["Tools", "enabled_tools"],
+  ["GitHub token", "github_credential"],
 ];
 
 /** What the server's refusal (422) says, by field: the messages of a refusal on fields, else its one text at the field it starts with

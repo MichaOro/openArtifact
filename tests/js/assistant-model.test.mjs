@@ -5,6 +5,7 @@ import { test } from "node:test";
 
 import {
   formValues,
+  githubChoices,
   isDirty,
   modelAfterProvider,
   modelChoices,
@@ -87,6 +88,7 @@ test("the body of the save is what the form holds: an empty provider and model a
     model: null,
     enabled_tools: ["get_card"],
     allow_writes: false,
+    github_credential: null,
     max_iterations: 100,
     token_budget: null,
     total_timeout_seconds: 900,
@@ -97,7 +99,7 @@ test("the body of the save is what the form holds: an empty provider and model a
   values.token_budget = 5000;
   assert.deepEqual(
     { ...payloadOf(values), enabled_tools: undefined },
-    { provider_id: "p1", model: "big", enabled_tools: undefined, allow_writes: true, max_iterations: 100, token_budget: 5000, total_timeout_seconds: 900 },
+    { provider_id: "p1", model: "big", enabled_tools: undefined, allow_writes: true, github_credential: null, max_iterations: 100, token_budget: 5000, total_timeout_seconds: 900 },
   );
   assert.equal(values.enabled_tools === payloadOf(values).enabled_tools, false); // a copy
 });
@@ -127,4 +129,27 @@ test("the problems of the saved choice are listed, none when it is usable", () =
   assert.deepEqual(problemLines({ provider_id: "p1", model: "small", problems: [] }), []);
   assert.deepEqual(problemLines({ provider_id: null, model: null, problems: ["No provider is set up."] }), ["No provider is set up."]);
   assert.deepEqual(problemLines(undefined), []);
+});
+
+test("the GitHub token choice is none first, then the names; a saved name that is gone is marked; the body carries the name or null", () => {
+  const choices = githubChoices(["GH_A", "GH_B"], "");
+  assert.deepEqual(choices.map((c) => c.value), ["", "GH_A", "GH_B"]);
+  assert.equal(choices[0].label, "No token (public data only)");
+  const gone = githubChoices(["GH_A"], "GH_OLD");
+  assert.deepEqual(gone.map((c) => c.value), ["", "GH_A", "GH_OLD"]);
+  assert.equal(gone[2].label, "GH_OLD (not available)");
+  const setting = { provider_id: null, model: null, enabled_tools: [], allow_writes: false, github_credential: "GH_A", max_iterations: 100, token_budget: null, total_timeout_seconds: 900 };
+  const values = formValues(setting);
+  assert.equal(values.github_credential, "GH_A");
+  assert.equal(payloadOf(values).github_credential, "GH_A");
+  assert.equal(isDirty(values, setting), false);
+  values.github_credential = "";
+  assert.equal(payloadOf(values).github_credential, null);
+  assert.equal(isDirty(values, setting), true);
+  assert.equal(formValues({ ...setting, github_credential: null }).github_credential, "");
+});
+
+test("a refusal of the GitHub token is placed at its field", () => {
+  const refused = refusalFields({ detail: "GitHub token: there is no credential named 'X'" }, { provider_id: "", model: "" });
+  assert.deepEqual(Object.keys(refused.fields), ["github_credential"]);
 });

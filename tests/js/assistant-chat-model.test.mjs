@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 const JS = "../../openartifact/static/js/";
 const model = await import(`${JS}assistant/chat-model.js`);
-const { CONFIRM_TEXT, DECLINE_TEXT, SESSION_KEY, buildItems, canSend, describeFailure, pollDelay, readSession, startOutcome, startTarget, statusNote, summarizeArguments, writeSession } = model;
+const { githubLimit, CONFIRM_TEXT, DECLINE_TEXT, SESSION_KEY, buildItems, canSend, describeFailure, pollDelay, readSession, startOutcome, startTarget, statusNote, summarizeArguments, writeSession } = model;
 
 const NEEDS = "Error: A start needs the user's confirmation: ask the user to confirm in the window";
 const user = (seq, text) => ({ seq, role: "user", text, tool_calls: [] });
@@ -172,4 +172,17 @@ test("every text key the model names is in the dictionary", () => {
     "load_failed",
   ];
   for (const key of keys) assert.ok(`assistant.chat.${key}` in en, key);
+});
+
+test("the notice of GitHub's limit is the time it works again, unknown when GitHub did not say, and gone when the time has passed", () => {
+  const now = Date.parse("2026-12-02T12:00:00Z");
+  const notice = (resets_at) => [{ kind: "something_else", resets_at: null, token: false }, { kind: "github_rate_limit", resets_at, token: false }];
+  const known = githubLimit(notice("2026-12-02T12:30:00Z"), now);
+  assert.equal(known.at.toISOString(), "2026-12-02T12:30:00.000Z");
+  assert.equal(known.token, false);
+  assert.deepEqual(githubLimit(notice(null), now), { at: null, token: false });
+  assert.equal(githubLimit(notice("2026-12-02T11:59:00Z"), now), null);
+  assert.equal(githubLimit([{ kind: "something_else" }], now), null);
+  assert.equal(githubLimit(undefined, now), null);
+  assert.equal(githubLimit(notice("not a time"), now).at, null);
 });

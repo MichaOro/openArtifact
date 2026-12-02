@@ -96,8 +96,15 @@ class ChatMessageRead(BaseModel):
     created_at: datetime
 
 
+class NoticeRead(BaseModel):
+    kind: str
+    resets_at: str | None
+    token: bool
+
+
 class SessionTranscript(SessionSummary):
     error: str | None
+    notices: list[NoticeRead]
     messages: list[ChatMessageRead]
 
 
@@ -273,14 +280,21 @@ def build_assistant_chat_router(prefix: str, tags: Sequence[str]) -> APIRouter:
         summary="Read an assistant session with its transcript",
         description=DESCRIPTION
         + " The messages in order (``user``, ``assistant`` with its ``tool_calls`` whose arguments are cut, and ``tool`` results); "
-        "poll it while the ``status`` is ``running``. ``error`` is a short text when the session failed or was stopped.",
+        "poll it while the ``status`` is ``running``. ``error`` is a short text when the session failed or was stopped. ``notices`` are the small "
+        "facts in force now that the window shows beside the conversation (card #290): ``kind`` ``github_rate_limit`` (the reading GitHub tools "
+        "reached GitHub's limit; ``resets_at`` is the UTC time they work again, ``null`` when GitHub did not say, ``token`` whether the limit "
+        "was the assigned token's); a notice ends by itself.",
         responses=errors(404, 422),
     )
-    async def get_session(session_id: str, session: SessionDep) -> SessionTranscript:
+    async def get_session(
+        session_id: str, request: Request, session: SessionDep
+    ) -> SessionTranscript:
         row = await found(session, session_id)
+        board = getattr(request.app.state, "assistant_notices", None)
         return SessionTranscript(
             **_summary(row),
             error=row.error,
+            notices=[NoticeRead(**n) for n in board.active()] if board else [],
             messages=[ChatMessageRead(**m.model_dump()) for m in row.messages or []],
         )
 

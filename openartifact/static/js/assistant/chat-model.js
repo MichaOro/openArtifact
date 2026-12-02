@@ -19,6 +19,15 @@ const START_TOOL = "start_pipeline";
 const SUMMARY_MAX = 80;
 const VALUE_MAX = 28;
 
+/** The notice of GitHub's limit among the notices of a session (assistant/notices.py), or null: `{ at, token }` where `at` is a Date, or null when GitHub did not say when. A notice whose time has passed is no notice any more. The window only shows it; a later notification can read the same field. */
+export function githubLimit(notices, now = Date.now()) {
+  const found = (notices ?? []).find((n) => n?.kind === "github_rate_limit");
+  if (!found) return null;
+  const at = found.resets_at ? new Date(found.resets_at) : null;
+  if (at && !Number.isNaN(at.getTime())) return at.getTime() > now ? { at, token: Boolean(found.token) } : null;
+  return { at: null, token: Boolean(found.token) };
+}
+
 export function readSession(storage) {
   try {
     return storage?.getItem(SESSION_KEY) || null;
