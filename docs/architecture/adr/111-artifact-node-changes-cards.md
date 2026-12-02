@@ -112,3 +112,12 @@ native `<select>`. Individual code stood where a catalog component exists ([ui-c
   card found is remembered while the field lives. The rules are `card-ref-model.js`. It shows no id.
 - The tests (`tests/e2e/test_artifact_node_ui.py`) hold it: no `<datalist>` in the node window, the popup is the shared list, "Add change" is the ghost
   button with the menu, the three states of the card line and the parent line.
+
+## Addendum (card #294, owner's decision 2026-12-02): who may put a card in a Done lane
+
+Nothing puts a card in a lane that means done *by itself*: not the progress of a parent (ADR-109: "nothing makes a parent done by itself"), not a card
+rule (rules cannot move a card), not the end of a run. A card reaches such a lane only when someone **defined or asked for it**: the user moves it, the
+user's pipeline does it through an Artifact node whose *Move to lane* change the user wrote (the pipeline may also set the state, labels, fields and
+the parent), or the user asks the assistant to do it in the chat. There is no lock on the lane and none is wanted; the definition of the pipeline is the
+decision. The assistant cannot be started by a pipeline, an action or any program (every `/api/assistant/*` route refuses a Bearer call, see
+`docs/security/assistant.md`), so a card never moves because of the assistant without a person in the chat asking for it.
