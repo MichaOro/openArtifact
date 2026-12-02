@@ -19,7 +19,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import os
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -80,6 +80,20 @@ def cleaning_failed(error: BaseException) -> Finding:
         f": {reason}" if reason else ""
     )
     return Finding("cleaning_failed", "warning", "data cleaning", message)
+
+
+def rule_loop(number: int, lanes: Sequence[str], rules: Sequence[str], moves: int) -> Finding:
+    """The finding for card rules that moved one card in a loop (card #369): ``moves`` moves by rules within the window of the loop guard, without a
+    person in between. It names the card by its number, the lanes it went through (as the lane titles, in the order of the moves) and the rules
+    that were switched off (``rule 2 of lane Review``, ``board rule 1``, with the rule's name when it has one), never a title or a text of the card.
+    The same loop of the same rules over the same lanes is the same sentence, so the same finding."""
+    route = " > ".join(lanes)
+    named = ", ".join(rules) if rules else "none"
+    message = (
+        f"Card #{number} was moved {moves} times by card rules in a short time without anyone doing anything to it ({route}). "
+        f"The rules involved were switched off: {named}. Check them, then switch them on again."
+    )
+    return Finding("rule_loop", "warning", f"#{number}", message)
 
 
 def known_names() -> set[str]:

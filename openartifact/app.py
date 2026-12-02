@@ -331,7 +331,10 @@ def _create_app(settings: Settings) -> FastAPI:
         database.new_session, app.state.event_bus, settings.guard_min_interval_seconds
     )
     app.state.artifacts = ArtifactService(
-        database.new_session, app.state.event_bus, app.state.engine
+        database.new_session,
+        app.state.event_bus,
+        app.state.engine,
+        findings=app.state.startup_findings,
     )
     app.state.artifact_fields = ArtifactFieldService(database.new_session, app.state.event_bus)
     app.state.agents = AgentService(database.new_session, app.state.event_bus)

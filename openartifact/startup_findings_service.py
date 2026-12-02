@@ -32,7 +32,7 @@ ACKNOWLEDGED = "startup_findings.acknowledged"
 #: Sent when a finding is raised or withdrawn while the application runs (card #294); the open pages read the list again.
 CHANGED = "startup_findings.changed"
 #: Codes of findings that arise while the application runs. A start does not know them, so it must not delete them as "gone".
-RUNTIME_CODES = frozenset({"cleaning_failed"})
+RUNTIME_CODES = frozenset({"cleaning_failed", "rule_loop"})
 
 Filter = Literal["false", "true", "any"]
 
