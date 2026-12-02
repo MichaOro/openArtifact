@@ -90,9 +90,10 @@ if (panel && button && handle) {
     if (event.button !== 0 || !isFloating() || !wide()) return;
     drag = { id: event.pointerId, start: shownPos(), from: { x: event.clientX, y: event.clientY } };
     handle.setPointerCapture?.(event.pointerId);
-    panel.classList.add("is-dragging");
-    event.preventDefault(); // no text selection while dragging
-    handle.focus({ preventScroll: true });
+    panel.classList.add("assistant-panel--moving");
+    // No handle.focus() here: a script focus counts as keyboard focus (:focus-visible) when nothing had the focus, e.g. after a page change,
+    // and drew a ring around the title. The handle has tabindex 0, so the press focuses it natively (without the ring) and the arrow keys work.
+    // No text selection while dragging: user-select none (CSS).
   });
   handle.addEventListener("pointermove", (event) => {
     if (!drag || event.pointerId !== drag.id) return;
@@ -101,7 +102,7 @@ if (panel && button && handle) {
   const end = (event) => {
     if (!drag || event.pointerId !== drag.id) return;
     drag = null;
-    panel.classList.remove("is-dragging");
+    panel.classList.remove("assistant-panel--moving");
     place(shownPos());
   };
   handle.addEventListener("pointerup", end);

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 import httpx
@@ -490,3 +491,55 @@ def test_screens_of_the_two_modes_in_both_themes(
         page.locator(BUTTON).click()
         _drag(page, 180, 70)
         _shot(page, f"floating-{theme}")
+
+
+def _background(page: Page) -> str:
+    return page.evaluate(  # type: ignore[no-any-return]
+        "() => getComputedStyle(document.querySelector('#assistant-panel')).backgroundColor"
+    )
+
+
+def test_the_window_has_the_same_background_at_rest_while_dragging_and_after_the_drop(
+    panel: Page,
+) -> None:
+    page = panel
+    _opened(page)
+    _undock(page)
+    _settled(page)
+    resting = _background(page)
+    handle = page.locator(HANDLE).bounding_box()
+    assert handle is not None
+    x, y = handle["x"] + 20, handle["y"] + handle["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 80, y + 30, steps=4)
+    expect(page.locator(PANEL)).to_have_class(re.compile(r"assistant-panel--moving"))
+    assert _background(page) == resting
+    page.mouse.up()
+    _settled(page)
+    assert _background(page) == resting
+
+
+def test_after_a_page_change_dragging_the_window_shows_no_focus_ring_on_the_title(
+    panel: Page,
+) -> None:
+    page = panel
+    _opened(page)
+    _undock(page)
+    _drag(page, 120, 40)
+    page.locator(".sidebar a[href]:not([href='/'])").first.click()
+    page.wait_for_load_state()
+    expect(page.locator(f"{PANEL}[data-ready]")).to_be_attached()
+    expect(page.locator(PANEL)).to_be_visible()
+    _drag(page, -60, 30)
+    state = page.evaluate(
+        """() => {
+          const h = document.querySelector('[data-assistant-handle]');
+          return { visible: h.matches(':focus-visible'), outline: getComputedStyle(h).outlineStyle };
+        }"""
+    )
+    assert state == {"visible": False, "outline": "none"}
+    # the keyboard still works on the handle after the mouse moved it
+    before = _box(page)
+    page.keyboard.press("ArrowRight")
+    assert _box(page)["x"] == before["x"] + 16
