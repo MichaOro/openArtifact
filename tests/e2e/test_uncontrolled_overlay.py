@@ -197,13 +197,25 @@ def test_a_click_that_was_not_meant_for_the_window_is_ignored_while_it_pops_up(
 ) -> None:
     """The window can appear under the pointer: a click on a row or a footer button in the first moments does nothing."""
     task = _one_ended(api, database)
+    # The clicks are made by the page itself in the very moment the window opens (an observer on its open attribute runs before any timer), so a
+    # slow machine cannot let the arming delay (ARM_MS) pass between the pop-up and the click; the page reports whether it was still unarmed.
+    page.add_init_script(
+        """
+        new MutationObserver((_, observer) => {
+          const dialog = document.querySelector('#uncontrolled-modal');
+          const row = dialog && dialog.querySelector('.long-row__open');
+          if (!dialog || !dialog.open || !row || window.__clickedWhileUnarmed !== undefined) return;
+          window.__clickedWhileUnarmed = dialog.dataset.armed !== 'true';
+          row.click();
+          document.querySelector('[data-uncontrolled-ack-all]').click();
+          document.querySelector('[data-uncontrolled-overview]').click();
+          observer.disconnect();
+        }).observe(document, { subtree: true, childList: true, attributes: true });
+        """
+    )
     page.goto(f"{base_url}/")
     page.wait_for_selector("#uncontrolled-modal[open]")
-    page.evaluate(
-        "document.querySelector('#uncontrolled-modal .long-row__open').click();"
-        "document.querySelector('[data-uncontrolled-ack-all]').click();"
-        "document.querySelector('[data-uncontrolled-overview]').click();"
-    )
+    assert page.evaluate("window.__clickedWhileUnarmed") is True
     assert len(_unseen(api)) == 1
     expect(page).to_have_url(f"{base_url}/")
     overlay = _armed(page)  # ready: now a deliberate click works
