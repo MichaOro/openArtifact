@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import os
+import signal
 import stat
 import sys
 from collections.abc import AsyncIterator
@@ -20,9 +21,16 @@ from typing import Any
 import pytest
 
 from openartifact.runtime import job_entry
+from openartifact.runtime import runner as runner_module
 from openartifact.runtime.docker_api import DockerError
-from openartifact.runtime.protocol import JobLimits, JobOutcome, JobRequest
-from openartifact.runtime.runner import LABEL_DEADLINE, LABEL_SCOPE, Runner, RunnerSettings
+from openartifact.runtime.protocol import MAX_REQUEST_BYTES, JobLimits, JobOutcome, JobRequest
+from openartifact.runtime.runner import (
+    LABEL_DEADLINE,
+    LABEL_SCOPE,
+    MAX_WAITING,
+    Runner,
+    RunnerSettings,
+)
 
 LIMITS = JobLimits(
     timeout_seconds=5,
@@ -449,3 +457,227 @@ def test_a_result_that_is_no_regular_file_is_handed_on_as_nothing(
     (tmp_path / "result.json").mkdir()
     monkeypatch.setattr(job_entry, "RESULT_FILE", str(tmp_path / "result.json"))
     assert job_entry._result_line() is None
+
+
+# ── a script job through the runner, a busy runner, a sweep that fails, the start and the end ──
+
+
+async def test_a_script_job_gets_its_result_from_the_channel_of_the_entry_and_not_from_its_output() -> (
+    None
+):
+    mark = job_entry.RESULT_MARK
+    docker = FakeDocker(
+        [
+            (1, b"printed by the script\n"),
+            (2, f'noise\n{mark}old\n{mark}{{"ok": true}}\n'.encode()),
+        ]
+    )
+    outcome = await _runner(docker).run(_request(kind="script", language="python", env={}))
+    assert outcome.result == '{"ok": true}'  # the last line with the mark
+    assert outcome.stdout.head == "printed by the script\n"
+    assert outcome.stderr.head == "noise\n"  # the marked lines are not the script's own text
+
+
+async def test_a_script_job_whose_channel_was_cut_is_told_to_have_no_result_never_a_piece(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runner_module, "SCRIPT_CHANNEL_BYTES", 64)
+    docker = FakeDocker([(2, f"{job_entry.RESULT_MARK}{'x' * 200}\n".encode())])
+    outcome = await _runner(docker).run(_request(kind="script", language="python", env={}))
+    assert outcome.result is None
+    assert outcome.stderr.head == "" and outcome.exit_code == 0
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"network": True}, "network access"),
+        ({"env": {"A": "b"}}, "secrets or environment variables"),
+    ],
+)
+async def test_a_script_job_that_asks_for_more_than_its_code_is_refused_before_a_container_exists(
+    changes: dict[str, Any], message: str
+) -> None:
+    docker = FakeDocker()
+    request = _request(kind="script", language="python", **{"env": {}, **changes})
+    outcome = await _runner(docker).run(request)
+    assert outcome.exit_code is None and outcome.error_kind == "permission_denied"
+    assert f"A script job gets no {message}" in (outcome.error or "")
+    assert "create" not in docker.calls
+
+
+class _Writer:
+    """The connection's writer: what is written, and whether it was closed."""
+
+    def __init__(self) -> None:
+        self.data = b""
+        self.closed = False
+
+    def write(self, data: bytes) -> None:
+        self.data += data
+
+    async def drain(self) -> None:
+        pass
+
+    def close(self) -> None:
+        self.closed = True
+
+    async def wait_closed(self) -> None:
+        pass
+
+
+def _reader(line: bytes) -> asyncio.StreamReader:
+    reader = asyncio.StreamReader()
+    reader.feed_data(line)
+    reader.feed_eof()
+    return reader
+
+
+async def test_a_connection_beyond_the_waiting_places_is_refused_before_it_is_read() -> None:
+    runner = _runner(FakeDocker(), max_parallel=1)
+    runner._connections = 1 + MAX_WAITING
+    writer = _Writer()
+    await runner.handle(_reader(b"never read\n"), writer)  # type: ignore[arg-type]
+    answer = JobOutcome.model_validate_json(writer.data)
+    assert answer.exit_code is None and "too many jobs waiting" in (answer.error or "")
+    assert writer.closed and runner._connections == 1 + MAX_WAITING  # the count is as it was
+
+
+async def test_a_request_that_is_no_job_is_refused_in_plain_words() -> None:
+    runner = _runner(FakeDocker())
+    writer = _Writer()
+    await runner.handle(_reader(b'{"language": "ruby"}\n'), writer)  # type: ignore[arg-type]
+    assert "not a job this runner understands" in (
+        JobOutcome.model_validate_json(writer.data).error or ""
+    )
+
+
+async def test_a_request_line_beyond_the_bound_is_refused_with_its_size() -> None:
+    runner = _runner(FakeDocker())
+    reader = asyncio.StreamReader(limit=10)
+    reader.feed_data(b"x" * 100)  # no end of line within the limit
+    writer = _Writer()
+    await runner.handle(reader, writer)  # type: ignore[arg-type]
+    assert f"larger than {MAX_REQUEST_BYTES} bytes" in (
+        JobOutcome.model_validate_json(writer.data).error or ""
+    )
+
+
+async def test_a_connection_that_breaks_is_logged_and_does_not_end_the_runner(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    runner = _runner(FakeDocker())
+
+    async def broken(reader: Any) -> JobOutcome:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(runner, "_serve_one", broken)
+    writer = _Writer()
+    with caplog.at_level("ERROR", logger="openartifact.runner"):
+        await runner.handle(_reader(b""), writer)  # type: ignore[arg-type]
+    assert "A connection failed" in caplog.text and writer.closed and runner._connections == 0
+
+
+async def test_a_container_that_cannot_be_removed_is_logged_and_stays_known_for_the_sweep(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    docker = FakeDocker()
+    runner = _runner(docker)
+    docker.fail = "remove:c9"
+    runner._live.add("c9")
+    with caplog.at_level("ERROR", logger="openartifact.runner"):
+        await runner._remove("c9")
+    assert "could not be removed" in caplog.text and "the sweep tries again" in caplog.text
+    assert "c9" in runner._live
+
+
+async def test_a_sweep_goes_on_past_a_container_it_cannot_remove() -> None:
+    docker = FakeDocker()
+    docker.listed = [
+        {"Id": "stuck", "Labels": {LABEL_SCOPE: "openartifact", LABEL_DEADLINE: "1"}},
+        {"Id": "old", "Labels": {LABEL_SCOPE: "openartifact", LABEL_DEADLINE: "1"}},
+        {"Labels": {}},  # no id: nothing to remove
+    ]
+    docker.fail = "remove:stuck"
+    assert await _runner(docker).sweep() == 1
+
+
+async def test_the_sweep_of_every_half_minute_survives_a_daemon_that_is_not_there(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(runner_module, "SWEEP_SECONDS", 0.01)
+    docker = FakeDocker()
+    docker.fail = "list"
+    runner = _runner(docker)
+    sweeper = asyncio.create_task(runner._sweep_forever())
+    for _ in range(200):
+        if docker.calls.count("list") >= 2:
+            break
+        await asyncio.sleep(0.01)
+    assert docker.calls.count("list") >= 2 and not sweeper.done()  # tried again after the failure
+    sweeper.cancel()
+
+
+async def test_the_start_says_so_when_an_image_is_missing_and_lists_the_agent_setup(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    docker = FakeDocker()
+
+    async def no_image(image: str) -> bool:
+        return False
+
+    docker.image_exists = no_image  # type: ignore[method-assign]
+    runner = _runner(
+        docker,
+        socket=tmp_path / "r.sock",
+        agent_image="agent-img",
+        tools_volume="tools",
+    )
+    with caplog.at_level("INFO", logger="openartifact.runner"):
+        await runner.start()
+    try:
+        assert "The image img is not on this Docker host: every job will fail" in caplog.text
+        assert (
+            "The agent image agent-img is not on this Docker host: agent jobs will fail"
+            in caplog.text
+        )
+        assert "External agents: image agent-img, tools volume tools" in caplog.text
+        assert "Runner listening on" in caplog.text
+    finally:
+        await runner.stop()
+
+
+def test_the_runner_that_cannot_be_configured_does_not_start(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(*args: Any, **kwargs: Any) -> RunnerSettings:
+        raise ValueError("the socket is not a path")
+
+    monkeypatch.setattr(runner_module, "RunnerSettings", refuse)
+    with pytest.raises(SystemExit) as stopped:
+        runner_module.main()
+    assert stopped.value.code == 2
+    assert capsys.readouterr().err == "The runner cannot start: the socket is not a path\n"
+
+
+async def test_the_runner_serves_until_it_is_told_to_stop_and_then_removes_what_it_holds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    docker = FakeDocker()
+    runner = _runner(docker, socket=tmp_path / "r.sock")
+    handlers: dict[int, Any] = {}
+    loop = asyncio.get_running_loop()
+    monkeypatch.setattr(
+        loop, "add_signal_handler", lambda number, fn: handlers.update({number: fn})
+    )
+    monkeypatch.setattr(runner_module, "Runner", lambda settings: runner)
+    served = asyncio.create_task(runner_module.serve(runner.settings))
+    for _ in range(200):
+        if len(handlers) == 2:
+            break
+        await asyncio.sleep(0.01)
+    assert set(handlers) == {signal.SIGTERM, signal.SIGINT} and not served.done()
+    runner._live.add("left-over")
+    handlers[signal.SIGTERM]()
+    await asyncio.wait_for(served, 5)
+    assert "remove:left-over" in docker.calls
