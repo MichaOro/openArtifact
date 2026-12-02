@@ -717,3 +717,85 @@ def test_alt_keeps_a_dragged_node_from_settling_with_equal_gaps(
     off = abs(got["left_gap"] - got["right_gap"]) / got["scale"]
     assert 8 < off < 12, f"left where it was dropped (10 world units off equal): {got}"
     assert got["markers"] == 0 and got["after"] == 0, "no markers with Alt"
+
+
+# ── tools take part in the settling (card #297) ─────────────────────
+
+
+def _tools_and_a_function_node(client: httpx.Client) -> dict[str, Any]:
+    """An action with two agents, a tool on each, and a function node: the function node and the second tool in one row
+    far apart, the first tool between them, 3 world units too low and not at the middle."""
+    action: dict[str, Any] = client.post("/api/actions", json={"name": "Tools settle"}).json()
+    first = node(client, action, "agent", name="First", x=-900, y=-500)
+    second = node(client, action, "agent", name="Second", x=1500, y=-500)
+    function = node(client, action, "set", name="Fixed", x=0, y=300)
+    left = node(client, action, "http_tool", name="Left", x=450, y=303)
+    right = node(client, action, "http_tool", name="Right", x=1050, y=300)
+    connect(client, action, left, "tool", first, "tools")
+    connect(client, action, right, "tool", second, "tools")
+    action["function"], action["left"], action["right"] = function, left, right
+    return action
+
+
+def _tool_layout(page: Page, action: dict[str, Any]) -> dict[str, float]:
+    """The gaps in the row of function node, left tool and right tool, and the tops of the two tools, in screen pixels."""
+    boxes = {
+        key: (page.locator(f'.ge-node[data-node-id="{action[key]["id"]}"]').bounding_box() or {})
+        for key in ("function", "left", "right")
+    }
+    return {
+        "left_gap": boxes["left"]["x"] - (boxes["function"]["x"] + boxes["function"]["width"]),
+        "right_gap": boxes["right"]["x"] - (boxes["left"]["x"] + boxes["left"]["width"]),
+        "tops": boxes["left"]["y"] - boxes["right"]["y"],
+        "scale": boxes["left"]["width"] / 200,
+    }
+
+
+def test_tools_settle_level_and_at_equal_gaps_with_another_tool_and_a_function_node(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    action = _tools_and_a_function_node(api)
+    page.goto(f"{base_url}/actions/{action['slug']}")
+    expect(page.locator(".ge-node--http_tool")).to_have_count(2)
+    page.click("[data-zoom-fit]")
+    before = _tool_layout(page, action)
+    assert before["tops"] > 2 * before["scale"], f"the left tool starts 3 units too low: {before}"
+    boxes = {
+        k: page.locator(f'.ge-node[data-node-id="{action[k]["id"]}"]').bounding_box() or {}
+        for k in ("function", "left", "right")
+    }
+    ideal = (
+        boxes["function"]["x"]
+        + boxes["function"]["width"]
+        + boxes["right"]["x"]
+        - boxes["left"]["width"]
+    ) / 2
+    x, y = centre(page.locator(f'.ge-node[data-node-id="{action["left"]["id"]}"] .ge-node__name'))
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + (ideal - boxes["left"]["x"]) / 2, y, steps=6)
+    page.mouse.move(x + (ideal - boxes["left"]["x"]) - 4, y, steps=12)  # 4 px short of equal gaps
+    markers = page.locator(".ge-gap").count()
+    page.mouse.up()
+    got = _tool_layout(page, action)
+    assert markers == 2, "one marker in each of the two equal gaps while the tool settles"
+    assert abs(got["left_gap"] - got["right_gap"]) < 0.6, f"equal gaps: {got}"
+    assert abs(got["tops"]) < 0.6, f"level with the other tool's top edge: {got}"
+    stored = {k: (action[k]["id"]) for k in ("function", "left", "right")}
+    eventually(lambda: _stored(api, action, stored["left"])["y"], 300)
+    left = _stored(api, action, stored["left"])
+    assert (
+        _stored(api, action, stored["right"])["x"],
+        _stored(api, action, stored["right"])["y"],
+    ) == (1050, 300), "only the dragged tool moved"
+    page.reload()
+    expect(page.locator(".ge-node--http_tool")).to_have_count(2)
+    page.click("[data-zoom-fit]")
+    again = _tool_layout(page, action)
+    assert abs(again["left_gap"] - again["right_gap"]) < 0.6 and abs(again["tops"]) < 0.6, (
+        f"the same after a reload: {again}"
+    )
+    assert (
+        _stored(api, action, stored["left"])["x"],
+        _stored(api, action, stored["left"])["y"],
+    ) == (left["x"], left["y"])

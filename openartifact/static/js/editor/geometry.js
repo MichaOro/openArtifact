@@ -288,6 +288,17 @@ export function snapToNodes(box, candidates, threshold, portDelta = null) {
   return result;
 }
 
+/**
+ * The rectangles a dragged `node` may settle on (`snapToNodes`, `snapSpacing`): the other nodes of its own level, the same stage or,
+ * for a free node (a stage among them), the free ones, in the canvas frame. Not the nodes in `moving` (moved with it). A tool that
+ * hangs below an agent is a node like any other here (card #297); only its ports are not levelled (see `levelsPorts`).
+ */
+export function snapCandidates(node, nodes, moving) {
+  return [...nodes.values()]
+    .filter((other) => !moving.has(other.id) && (other.stage_id ?? null) === (node.stage_id ?? null))
+    .map((other) => boxOf(other, nodes));
+}
+
 /** How far two spans [a0, a1] and [b0, b1] overlap (zero or less when they do not meet). */
 const overlap = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0);
 
