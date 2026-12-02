@@ -43,3 +43,18 @@ The owner accepts these. They are named so nobody believes the assistant is "inj
 - the start: `assistant/tools_start.py`, `assistant/start_grant.py`, `api/assistant_chat.py`
 - the frame: `assistant/frame.py`; the budget and the bulk limit: `assistant/tool.py`, `assistant/limits.py`
 - browser only: `api/assistant_chat.py` (`browser_only`)
+- the record: `assistant/audit.py` (`SessionAudit`, `AuditedToolbox`), `security_events.py`, `api/audit.py`
+
+## Where to find what the assistant did
+
+The record is internal: there is no page for it. Read `GET /api/security-events` (operator only: the environment token or a signed-in browser), or the JSON lines of the logger `openartifact.security` (`oa logs openartifact | grep assistant`), which is the copy to trust after an incident (see [Operations](../guides/operations.md#security-events-and-incident-response)). Every event of a session has `session_id`, `channel` (`assistant`) and `requester` (the user the session runs for, the same as the column `actor`) in its `detail`; the `target` of the tool events is the session id. The change log of a card still names the author `assistant` and holds no session id: match an entry to a session by the time of the `assistant.tool_write` event.
+
+| Event (`action`) | Outcome | When | `detail` |
+|---|---|---|---|
+| `assistant.start` | ok / refused | a session was started (`POST /api/assistant/sessions`) | `status`, `path`, `channel`, `session_id` |
+| `assistant.confirm_start` | ok / refused | the user clicked Confirm (`confirm-start`, or `confirm_start: true` on a message) | the fields above, `with_message` on a message |
+| `assistant.tool_write` | ok | a tool that changes something worked (a draft, a comment, a card, a start) | `session_id`, `channel`, `requester`, `tool` |
+| `assistant.tool_refused` | refused | a call that was not made | `session_id`, `channel`, `requester`, `tool`, `reason` |
+| `settings.assistant` | ok / refused | the definition of the assistant was saved | unchanged (no session) |
+
+`reason` is one of `not_enabled` (the tool is off for the session, or it writes and *Allow writes* is off), `unknown_tool` (a name that is no tool), `invalid_arguments` (not a JSON object, or a needed argument missing or of the wrong type), `needs_confirmation` (a start without the user's click) and `write_limit` (the session used its write calls). **Never recorded:** argument values, keys, texts of a card or a message, results. The tool name from the model is cut to 64 characters of letters, digits, `_`, `.` and `-`. Calls that only read leave no event (they are many and the transcript has them). Refusals have a budget of their own, 30 a minute in the table (the log line is written every time); the first refusal of the next minute is preceded by `events.suppressed` with `source: assistant` and how many were not stored. Not recorded as a refusal: a call that the tool answers with a plain error such as "not found", a reference that was not resolved, and arguments of the wrong type that a tool checks for itself rather than through the shared helpers.

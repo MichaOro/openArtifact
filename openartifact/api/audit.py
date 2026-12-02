@@ -9,7 +9,7 @@ its refusals and failures are. Nothing of the request's body is read: the event 
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Any, Literal
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -126,4 +126,10 @@ class AuditTrail:
             log = getattr(getattr(scope.get("app"), "state", None), "security_log", None)
             if log is not None and not (by_service and outcome == "ok"):
                 target = match.groupdict().get("target") or ""
-                await log.record(action, outcome, target, {"status": status, "path": scope["path"]})
+                detail: dict[str, Any] = {"status": status, "path": scope["path"]}
+                if action.startswith(
+                    "assistant."
+                ):  # the fields every event of the assistant has (card #288)
+                    started = (scope.get("state") or {}).get("assistant_session_id")
+                    detail |= {"channel": "assistant", "session_id": target or started or ""}
+                await log.record(action, outcome, target, detail)

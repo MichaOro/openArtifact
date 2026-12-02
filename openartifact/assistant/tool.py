@@ -22,6 +22,7 @@ from openartifact.comments.schemas import Author
 
 if TYPE_CHECKING:
     from openartifact.agents.service import AgentService
+    from openartifact.assistant.audit import SessionAudit
     from openartifact.guards.service import GuardService
     from openartifact.tasks.service import ArtifactService
 from openartifact.events import EventBus
@@ -33,7 +34,14 @@ WRITE_LIMIT = 30
 
 
 class AssistantToolError(ValueError):
-    """A call that cannot be done; the message goes back to the model as the tool's error text (``not_found: ...``)."""
+    """A call that cannot be done; the message goes back to the model as the tool's error text (``not_found: ...``).
+
+    ``reason`` is set for a refusal the security events record (``assistant/audit.py`` ``REASONS``: a start without confirmation, the
+    write limit, arguments of the wrong shape); an error that is only "not found" or "cannot be done now" has none and leaves no event."""
+
+    def __init__(self, message: str, reason: str | None = None) -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 class WriteBudget:
@@ -47,7 +55,8 @@ class WriteBudget:
         if self.used >= self.limit:
             raise AssistantToolError(
                 f"write limit: a session may make at most {self.limit} write calls and this one has used them; "
-                "tell the user what is done and what is left"
+                "tell the user what is done and what is left",
+                "write_limit",
             )
         self.used += 1
 
@@ -96,7 +105,13 @@ class AssistantTool:
 
 
 def as_tool(
-    tool: AssistantTool, context: ToolContext, *, prefix: str, node_id: str, label: str
+    tool: AssistantTool,
+    context: ToolContext,
+    *,
+    prefix: str,
+    node_id: str,
+    label: str,
+    audit: SessionAudit | None = None,
 ) -> Tool:
     """The tool as the toolbox of a session offers it; its answer is the JSON of the dict, a refusal is ``Error: ...``."""
 
@@ -106,6 +121,8 @@ def as_tool(
                 context.budget.spend()
             result = await tool.handler(context, arguments)
         except AssistantToolError as error:
+            if audit is not None and error.reason:
+                await audit.refused(tool.name, error.reason)
             return f"Error: {error}"
         return json.dumps(result, ensure_ascii=False, default=str)
 

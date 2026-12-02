@@ -41,7 +41,7 @@ def _optional(args: dict[str, Any], key: str) -> str | None:
 
 async def _start_pipeline(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     if not has_start(ctx.session_id):  # first, before anything is read or looked up
-        raise AssistantToolError(NEEDS_CONFIRMATION)
+        raise AssistantToolError(NEEDS_CONFIRMATION, "needs_confirmation")
     if ctx.artifacts is None:
         raise AssistantToolError("This session cannot start a pipeline")
     service = ctx.artifacts
@@ -73,7 +73,7 @@ async def _start_pipeline(ctx: ToolContext, args: dict[str, Any]) -> dict[str, A
             )
         # from here the start is attempted and the token is spent with it, whatever the engine answers (one confirmation, one start)
         if not consume_start(ctx.session_id):
-            raise AssistantToolError(NEEDS_CONFIRMATION)
+            raise AssistantToolError(NEEDS_CONFIRMATION, "needs_confirmation")
         run = await service.start(
             artifact,
             # no choice: the card's own pipeline, stage and action, as the board tool does
