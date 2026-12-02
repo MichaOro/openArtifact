@@ -1081,8 +1081,33 @@ class RunEngine:
             return
         try:
             await self.on_run_end(task_id, found[1], found[2])
-        except Exception:
+        except Exception as error:
             logger.exception("The end action %s of artifact %s failed", found[1], task_id)
+            await self._note_failed_end(task_id, execution_id, found[1], error)
+
+    async def _note_failed_end(
+        self, task_id: str, execution_id: str, action: str, error: Exception
+    ) -> None:
+        """Leave an activity entry (kind ``end_action``) on the card that is still there: which action did not happen and why. Only the
+        message of a refusal (``ArtifactError``) is shown, any other error says "internal error" (the details are in the log). The run's
+        status is not touched and nothing is retried; if the entry cannot be written either, it stays with the log line."""
+        reason = str(error) if isinstance(error, ArtifactError) else "internal error, see the log"
+        try:
+            async with self._session() as session:
+                entry = await activity.record(
+                    session,
+                    task_id,
+                    "end_action",
+                    Author("system", "system"),
+                    {"action": action, "outcome": "failed", "reason": reason[:300]},
+                    execution_id=execution_id,
+                )
+                await session.commit()
+            self._bus.publish("activity.created", entry.model_dump(mode="json"))
+        except Exception:
+            logger.exception(
+                "The failed end action %s of artifact %s could not be noted", action, task_id
+            )
 
     # ── the emergency stop (ADR-076) ─────────────────────────────────────
 

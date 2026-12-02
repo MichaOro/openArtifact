@@ -23,7 +23,7 @@ export function typeOfEntry(entry) {
 }
 
 /** The filter an item belongs to: executions (live and deleted, and what guards did to them), changes, or comments. */
-export const groupOf = (item) => (item.entry?.kind === "guard" ? "runs" : { execution: "runs", trace: "runs", comment: "comments", change: "changes" }[item.type]);
+export const groupOf = (item) => (item.entry?.kind === "guard" || item.entry?.kind === "end_action" ? "runs" : { execution: "runs", trace: "runs", comment: "comments", change: "changes" }[item.type]);
 
 /** A duration in seconds as the facts of a guard say it: "45 s", "14 min". */
 function span(seconds) {
@@ -105,6 +105,8 @@ export function sentenceOf(entry) {
       return t("tasks.activity.action_set", { to: d.to ?? "?" });
     case "guard":
       return guardSentence(d);
+    case "end_action":
+      return t(`tasks.activity.end_action_failed_${d.action === "delete" ? "delete" : "archive"}`, { reason: d.reason ?? "" });
     case "pinned":
       return t("tasks.activity.pinned");
     case "unpinned":
@@ -238,6 +240,7 @@ const GUARD_TONES = { pause: "accent", abort: "bad", failed: "bad", capped: "mut
 
 /** The round marker of an item: the icon and the tone say what kind of event it is. */
 export function markerOf(item) {
+  if (item.entry?.kind === "end_action") return { icon: "x", tone: "bad" };
   if (item.entry?.kind === "guard") return { icon: "shield", tone: GUARD_TONES[item.entry.data?.outcome] ?? "ok" };
   if (item.type === "execution") return STATUS_MARKERS[item.execution.status] ?? { icon: "clock", tone: "muted" };
   if (item.type === "trace") return { icon: "trash", tone: "bad" };

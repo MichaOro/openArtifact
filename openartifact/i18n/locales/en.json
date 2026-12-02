@@ -1070,6 +1070,8 @@
  "tasks.activity.deleted_execution": "deleted execution #{number}",
  "tasks.activity.deleted_executions.one": "deleted {count} execution ({numbers})",
  "tasks.activity.deleted_executions.other": "deleted {count} executions ({numbers})",
+ "tasks.activity.end_action_failed_archive": "did not archive the card when the run ended: {reason}",
+ "tasks.activity.end_action_failed_delete": "did not delete the card when the run ended: {reason}",
  "tasks.activity.errors.one": "{count} error",
  "tasks.activity.errors.other": "{count} errors",
  "tasks.activity.execution_was_deleted": "The execution was deleted",

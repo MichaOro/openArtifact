@@ -121,3 +121,12 @@ user's pipeline does it through an Artifact node whose *Move to lane* change the
 the parent), or the user asks the assistant to do it in the chat. There is no lock on the lane and none is wanted; the definition of the pipeline is the
 decision. The assistant cannot be started by a pipeline, an action or any program (every `/api/assistant/*` route refuses a Bearer call, see
 `docs/security/assistant.md`), so a card never moves because of the assistant without a person in the chat asking for it.
+
+## Addendum (card #294, owner's decision 2026-12-02): a failed end action is shown on the card
+
+When the end action of a run (archive or delete of its own card, section 2.2) fails, the engine (`RunEngine._apply_end`) writes one **activity entry** of kind
+`end_action` on the card, which is still there: `data` = `{action: "archive" | "delete", outcome: "failed", reason}`, actor `system`, `execution_id` of the run.
+The activity was chosen over a comment because a guard whose action fails does the same (ADR-060, `guard` entry with outcome `failed`) and the History tab
+already lists such entries among the runs; the reason is the message of the refusal (`ArtifactError`), any other error shows "internal error, see the log"
+(no secrets, the details stay in the log). The run keeps the status it ended with, the action is not retried, and if the entry cannot be written the log line
+is all that is left (no exception leaves `_apply_end`). The History tab says "did not archive the card when the run ended: <reason>" (or "delete").
