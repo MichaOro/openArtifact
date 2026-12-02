@@ -400,3 +400,74 @@ def tools_start_names() -> set[str]:
         "acknowledge_executions",
         "start_pipeline",
     }
+
+
+def _bare_card(api: TestClient) -> dict[str, Any]:
+    """A card with no pipeline of its own."""
+    return post(api, "/api/tasks", title="Bare", status="backlog")
+
+
+def test_a_card_without_a_pipeline_is_started_only_when_a_pipeline_is_named(
+    api: TestClient, flow: dict[str, Any]
+) -> None:
+    publish(api, flow)
+    task = _bare_card(api)
+    start_grant.grant_start(SESSION)
+    number = str(task["number"])
+    assert use(api, "start_pipeline", {"artifact": number}) == (
+        True,
+        "Error: The card has no pipeline: name one",
+    )
+    assert use(api, "start_pipeline", {"artifact": number, "stage": "Stage 1"}) == (
+        True,
+        "Error: A stage or an action needs a pipeline",
+    )
+    assert start_grant.has_start(SESSION) is True and executions(api, task) == []
+
+
+def test_an_action_is_not_started_without_its_stage(api: TestClient, flow: dict[str, Any]) -> None:
+    publish(api, flow)
+    task = card(api, flow)
+    start_grant.grant_start(SESSION)
+    error, text = use(
+        api,
+        "start_pipeline",
+        {"artifact": str(task["number"]), "pipeline": "Flow", "action": "Action"},
+    )
+    assert (error, text) == (True, "Error: An action needs its stage")
+    assert start_grant.has_start(SESSION) is True
+
+
+def test_an_unknown_action_of_a_stage_is_refused_with_the_choices(
+    api: TestClient, flow: dict[str, Any]
+) -> None:
+    publish(api, flow)
+    task = card(api, flow)
+    start_grant.grant_start(SESSION)
+    stage, shell = flow["stages"][0]
+    error, text = use(
+        api,
+        "start_pipeline",
+        {
+            "artifact": str(task["number"]),
+            "pipeline": "Flow",
+            "stage": stage["name"],
+            "action": "Nope",
+        },
+    )
+    assert error and text.startswith("Error: Unknown action 'Nope'. Available: ")
+    assert start_grant.has_start(SESSION) is True and shell["id"] not in text
+
+
+def test_the_refusal_of_the_engine_is_told_with_its_code_and_the_confirmation_is_spent(
+    api: TestClient, flow: dict[str, Any]
+) -> None:
+    publish(api, flow)
+    task = card(api, flow)
+    assert api.post(f"/api/tasks/{task['id']}/archive").status_code == 200
+    start_grant.grant_start(SESSION)
+    error, text = use(api, "start_pipeline", {"artifact": str(task["number"])})
+    assert error and text.startswith("Error: ")
+    assert (
+        start_grant.has_start(SESSION) is False
+    )  # the start was attempted: one confirmation, one start
