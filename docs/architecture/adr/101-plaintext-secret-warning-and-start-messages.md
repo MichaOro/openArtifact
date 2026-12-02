@@ -4,8 +4,8 @@
 **Date:** 2026-11-28  
 **Supersedes:** —  
 **Superseded by:** —  
-**Amends:** [ADR-082](082-references-by-id-and-the-publish-check.md) (the publish check also warns about a secret written in plain text), [ADR-094](094-one-process-per-data-directory-lock.md) (the checks before the start come before the lock of the data directory), [ADR-007](007-docker-distribution.md) (the image sets the bind address itself; the default of a native start is loopback)  
-**Implemented in:** `graph/secret_scan.py` (the shapes), `graph/preflight.py` (`_Checker.check_plaintext`, `check(..., secret_values)`), `credentials/store.py` (`SecretStore.plain_values`), `api/graphs.py` (check and publish pass the values), `start_check.py` and `cli.py` (the checks before the start), `config.py` (`host`), `Dockerfile` (`OPENARTIFACT_HOST`)  
+**Amends:** [ADR-082](082-references-by-id-and-the-publish-check.md) (the publish check also warns about a secret written in plain text), [ADR-094](094-one-process-per-data-directory-lock.md) (the checks before the start come before the lock of the data directory), [ADR-007](007-docker-distribution.md) (the image sets the bind address itself; the default of a native start is loopback), [ADR-106](106-uncontrolled-endings.md) (its window logic is reused for the findings of the start, addendum 2)  
+**Implemented in:** `graph/secret_scan.py` (the shapes), `graph/preflight.py` (`_Checker.check_plaintext`, `check(..., secret_values)`), `credentials/store.py` (`SecretStore.plain_values`), `api/graphs.py` (check and publish pass the values), `start_check.py` and `cli.py` (the checks before the start), `config.py` (`host`), `Dockerfile` (`OPENARTIFACT_HOST`); addendum 2: `startup_findings.py`, `startup_findings_service.py`, `models/findings.py`, `alembic/versions/0098_startup_findings.py`, `api/startup_findings.py`, `engine/storage.py`, `app.py`, `static/js/components/findings-model.js` and `findings-overlay.js`, `templates/components/findings_modal.html`  
 **Affected chapters:** guides [security](../../guides/security.md), [operations](../../guides/operations.md), [configuration](../../guides/configuration.md), [reverse proxy](../../guides/reverse-proxy.md)
 
 ## 1. Context
@@ -53,3 +53,42 @@ listened on every network address by default.
 - An unmigrated database no longer starts as a server without tables in a native start; it stops with the sentence to run `alembic upgrade head`.
 - The scan is a recognition of shapes, not a proof: a secret that looks like none of them and is not stored in the credential store is not found.
 - Not part: a list of allowed targets and roles of access tokens (stay on card #163 for later), a check for agents and guards.
+
+## Addendum 2 (2026-12-02, card #295): the start says out loud what is wrong or weak, and the window shows it until it is acknowledged
+
+**Context.** The checks above stop the start for a taken port and a database that is not at the revision of the code, and nothing else is said: a data
+directory the application cannot write ended in a traceback, and a misspelled setting name (`OPENARTIFACT_API_TOCKEN`) was ignored without a word
+(`extra="ignore"` of `Settings`), so the token the owner thought was set was not. The security warnings of `Settings.security_warnings()` were a line in a log nobody reads.
+
+**Decision.**
+
+- **What stops the start stays an error with the exit code 2** (`start_check.problem`, now first): the data directory (or, when it does not exist yet,
+  the nearest existing directory it would be made in) is not a directory or not writable for this user, or the database file in it cannot be read and
+  written. Everything else is a **finding**, which does not stop the start.
+- **Findings** (`startup_findings.collect`), each with a `code`, a `severity`, a `subject` (a name or a path, never a value) and an English sentence:
+
+| Code | Found when | Severity |
+|---|---|---|
+| `unknown_setting` | a name with the prefix `OPENARTIFACT_` in the environment or the `.env` file is not a setting (the case does not matter), not one of the compose file's own (`BIND`, `PUBLISHED_PORT`, `TAG`, `AGENT_IMAGE`, `AGENT_NETWORK`, `AGENT_TOOLS_VOLUME`, `DOCKER_SOCKET`) and not the runner's (`RUNNER_*`); with the closest known name (a `difflib` ratio of 0.8) as *Did you mean ...?* | `warning` with a suggestion (a typo, most likely), `notice` without (may be another tool's variable) |
+| `security_warning` | `Settings.security_warnings()` has a sentence (a token or key with few different characters, a token without `OPENARTIFACT_ALLOWED_HOSTS`) | `warning` |
+| `runner_directory` | Execute Command is on, the runtime is `sandbox` and the directory of `OPENARTIFACT_CODE_RUNNER_SOCKET` is not there or not readable (the volume of the runner is not mounted) | `warning` |
+
+- **Stored** in `startup_findings` (migration 0098, a plain `CREATE`; classified in `engine/storage.py` as a visible table: unchanged findings are one row,
+  the acknowledged ones are capped at 200). The **fingerprint** (SHA-256 of the kind and the sentence, unique) identifies a finding across starts: an
+  unchanged one keeps its row and its acknowledgement and does not come back, a changed one (another name, another advice) is a new row and is shown, one that is gone is
+  deleted unless it was acknowledged. Every start writes every finding to the log (`openartifact.startup`, stdout); only a **new** finding goes to the security events
+  (`startup.finding`, actor `system`, target the subject, detail `code`, `severity`, `suggestion`), so a start does not repeat it.
+- **Never a value**: a finding names the setting, never reads its value into a sentence; the tests search the list, the log, the events and the database for the values set.
+- **Shown** in a window on every page until it is acknowledged, **information only**: rows with a severity chip, the explanation (in the user's language
+  for the kinds above, the server's sentence for a security warning) and the day; a button *Acknowledge* per row and *Acknowledge all* in the footer; no menu, no
+  open, no rerun, no selection, a row is not a button. The acknowledgement logic is the one of ADR-106 (stored on the server, so for every browser; the close button and Escape
+  acknowledge all that are listed; the backdrop, a reload and focus changes do not; the focus lands on the heading; the first 600 ms ignore a click). **Only the browser acknowledges**: `POST
+  /api/startup-findings/acknowledge` refuses a request with a Bearer header (`403`, like the assistant's routes), and nothing is on `/api/v1` or in MCP.
+- **Reuse (the choice).** The window of ADR-106 is **not changed**. The new window shares what that window exports or builds on: the arming delay and the page rule
+  (`uncontrolled-model.js` `ARM_MS`, `isArmed`, `mayShow`, re-exported by `findings-model.js`), the shared `Modal`, the card body and chip of the long row, the events connection, the
+  request helper and the styles of `uncontrolled__*`. Its own class (`UncontrolledOverlay`) holds the open/close/arm logic inside it together with actions of its own; extracting a base class
+  from it would change that window and is left to a later refactor (the findings window repeats about 40 lines of that logic, marked in its header).
+
+**Consequences.** A typo in a setting name is reported at the next start and in the window of the next page, with the name to use. A start that cannot write its
+data directory says so in a sentence. Not part: other environment names than the prefix, values (a wrong value already refuses the start through the validation of `Settings`), a
+check of the runner's reachability beyond its directory, and coordination with the window of ADR-106 (both can be open at the same time; the later one is on top).

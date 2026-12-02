@@ -258,6 +258,14 @@ the image in exactly this shape. Inside the container the application listens on
 until the operator sets `OPENARTIFACT_HOST` deliberately ([ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md)). A compromised Execute Command node is therefore confined to the container, not to the
 host, as far as the container runtime enforces it.
 
+### The start reports weak settings and misspelled names
+
+The weak-but-allowed settings of `Settings.security_warnings()` (a token or secret key with fewer than 8 different characters, a token without
+`OPENARTIFACT_ALLOWED_HOSTS`) and every `OPENARTIFACT_*` name that is not a setting (a typo such as `OPENARTIFACT_API_TOCKEN` silently changes nothing) are
+**startup findings**: logged at every start, written to the security events (`startup.finding`, names only) when new, and shown in a window on the next page until a signed-in browser acknowledges them
+([operations](operations.md#findings-at-start), [ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md) addendum 2). A value is never part of a finding. A data directory the
+application cannot write is not a finding but stops the start (exit code 2).
+
 ## What the owner of a deployment must do
 
 1. **Set a token and a key**: `OPENARTIFACT_API_TOKEN` and `OPENARTIFACT_SECRET_KEY`, each at least 32
