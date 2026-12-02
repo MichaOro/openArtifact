@@ -51,6 +51,8 @@ FLOOR_COLUMN = re.compile(
 DENIED_FUNCTIONS = frozenset({"load_extension", "fts3_tokenizer", "readfile", "writefile", "edit"})
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 APP_SOURCE = "app"
+#: The data source that also reads the view of text from outside (``v_guard_outside_agent_content``): chosen by the author of the action.
+APP_CONTENT_SOURCE = "app_content"
 
 
 class SqliteError(Exception):
@@ -79,9 +81,18 @@ class DataSource:
 
 def application_source(path: Path) -> DataSource:
     """The application's own database, read through the ``v_guard_*`` views (``engine/guard_views.py``)."""
+    from openartifact.engine.guard_views import CONTENT_VIEWS, VIEWS
+
+    return DataSource(APP_SOURCE, "Application data", path, frozenset(VIEWS) - CONTENT_VIEWS)
+
+
+def content_source(path: Path) -> DataSource:
+    """The same database with the views of **text from outside** too (what the agents wrote, their tool arguments and results, ADR-135)."""
     from openartifact.engine.guard_views import VIEWS
 
-    return DataSource(APP_SOURCE, "Application data", path, frozenset(VIEWS))
+    return DataSource(
+        APP_CONTENT_SOURCE, "Application data with the content of agents", path, frozenset(VIEWS)
+    )
 
 
 def blocked_names(text: str) -> frozenset[str]:
