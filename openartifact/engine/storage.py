@@ -83,6 +83,7 @@ VISIBLE_TABLES = frozenset(
         "run_stages",
         "secrets",  # the names, listed by the API and by MCP
         "security_events",  # sign-ins, refused tokens, changes of credentials and settings (WP-06)
+        "startup_findings",  # what the start found that was wrong or weak, shown until acknowledged (card #295): unchanged ones are one row, the acknowledged ones are capped at 200
         "task_activity",
         "task_comments",
         "task_labels",  # the labels of a card

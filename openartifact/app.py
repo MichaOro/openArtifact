@@ -58,6 +58,7 @@ from openartifact.api.security_events import router as security_events_router
 from openartifact.api.sessions import router as sessions_router
 from openartifact.api.settings import build_settings_router
 from openartifact.api.sort import build_sort_router
+from openartifact.api.startup_findings import router as startup_findings_router
 from openartifact.api.states import build_states_router
 from openartifact.api.tasks import router as tasks_router
 from openartifact.api.ui_layouts import build_ui_layouts_router
@@ -92,6 +93,8 @@ from openartifact.oidc import Oidc
 from openartifact.security import AccessGate, TokenProtected, require_api_token
 from openartifact.security_events import SecurityLog
 from openartifact.sessions import SessionService
+from openartifact.startup_findings import collect as collect_startup_findings
+from openartifact.startup_findings_service import StartupFindings
 from openartifact.tasks.node_gateway import NodeArtifacts
 from openartifact.tasks.service import ArtifactService
 from openartifact.version import __version__
@@ -169,6 +172,11 @@ def _create_app(settings: Settings) -> FastAPI:
 
         await app.state.security_log.prune()  # the events older than the retention (WP-06)
         try:
+            # what is wrong or weak in the configuration: logged, written to the security events, shown in a window until acknowledged (card #295)
+            await app.state.startup_findings.record(collect_startup_findings(settings))
+        except OperationalError:
+            logger.warning("Startup findings skipped: the database is not migrated yet")
+        try:
             await app.state.engine.recover()  # no run survives a restart as "running"
             await assistant_session.recover()  # nor does a session of the assistant (card #268)
             await (
@@ -232,6 +240,9 @@ def _create_app(settings: Settings) -> FastAPI:
     app.state.event_bus = EventBus(max_subscribers=settings.max_sse_subscribers)
     #: The security events (WP-06): a row per event and a JSON line on the logger ``openartifact.security``.
     app.state.security_log = SecurityLog(database.new_session, settings.security_events_keep_days)
+    app.state.startup_findings = StartupFindings(
+        database.new_session, app.state.security_log, app.state.event_bus
+    )
     app.state.handbook_lock = asyncio.Lock()  # one handbook sync at a time (card #283)
     app.state.secret_store = SecretStore(database.new_session, settings)
     app.state.credentials = CredentialService(
@@ -432,6 +443,7 @@ def _create_app(settings: Settings) -> FastAPI:
     app.include_router(credentials_router)
     app.include_router(sessions_router)
     app.include_router(security_events_router)
+    app.include_router(startup_findings_router)
     app.include_router(v1_router)
     for router in agent_routers([Depends(require_api_token)]):
         app.include_router(router)
