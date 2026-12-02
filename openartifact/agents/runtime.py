@@ -43,7 +43,6 @@ from openartifact.agents.schemas import (
     ITERATIONS_DEFAULT,
     REQUEST_TIMEOUT_DEFAULT,
     RETRIES_DEFAULT,
-    TOTAL_TIMEOUT_DEFAULT,
 )
 from openartifact.agents.tools import Toolbox, ToolboxError
 from openartifact.engine.artifact_runner import CommentsGateway
@@ -73,7 +72,8 @@ def _settings(frozen: Mapping[str, Any]) -> dict[str, Any]:
         "max_tokens": settings.get("max_tokens"),
         "request_timeout_seconds": settings.get("request_timeout_seconds")
         or REQUEST_TIMEOUT_DEFAULT,
-        "total_timeout_seconds": settings.get("total_timeout_seconds") or TOTAL_TIMEOUT_DEFAULT,
+        #: Not set (or 0): no time limit of the node. The assistant always stores its own (``assistant/config.py``).
+        "total_timeout_seconds": settings.get("total_timeout_seconds") or None,
         "retries": RETRIES_DEFAULT if settings.get("retries") is None else settings["retries"],
         "max_iterations": settings.get("max_iterations") or ITERATIONS_DEFAULT,
         "token_budget": settings.get("token_budget"),
@@ -199,9 +199,9 @@ async def run_node(
     async with AsyncExitStack() as stack:
         box = Toolbox([])
         if frozen.get("tools") and open_tools is not None:
-            limit = float(settings["total_timeout_seconds"])
+            limit = settings["total_timeout_seconds"]
             try:
-                async with asyncio.timeout(limit):
+                async with asyncio.timeout(float(limit) if limit else None):
                     box = await stack.enter_async_context(open_tools())
             except ToolboxError as error:
                 return refuse(str(error), "unavailable")

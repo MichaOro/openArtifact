@@ -543,18 +543,21 @@ def test_the_defaults_of_the_limits_are_in_the_step(api: TestClient, llm: FakeLl
     llm.script = [(200, completion("x"))]
     _, _, detail = start(api, pipeline, card(api))
     settings = detail["settings"]
-    assert {k: settings[k] for k in settings if k != "answer_format"} == {
-        "system_prompt_enabled": False,
-        "temperature": None,
-        "max_tokens": None,
-        "request_timeout_seconds": 60,
-        "total_timeout_seconds": 900,
-        "retries": 3,
-        "max_iterations": 100,
-        "token_budget": None,
-        "tool_result_chars": None,
-        "on_limit": "wrap_up",
-    }
+    assert (
+        {k: settings[k] for k in settings if k != "answer_format"}
+        == {
+            "system_prompt_enabled": False,
+            "temperature": None,
+            "max_tokens": None,
+            "request_timeout_seconds": 60,
+            "total_timeout_seconds": None,  # card #433: the former default of 900 s is gone, no value means no limit
+            "retries": 3,
+            "max_iterations": 100,
+            "token_budget": None,
+            "tool_result_chars": None,
+            "on_limit": "wrap_up",
+        }
+    )
 
 
 def keeps_calling(times: int) -> list[tuple[Any, ...]]:
@@ -586,6 +589,13 @@ def test_the_time_limit_is_named_in_the_same_words_as_the_iteration_limit() -> N
         "the limit of 2 iterations",
         "iterations_limit",
     )
+
+
+def test_the_reserve_for_the_answer_is_named_as_the_page_says() -> None:
+    """The page quotes how the reserve is named (a run of 600 s is not run here: the budget is asked directly; ``tests/test_agent_total_time.py`` runs it)."""
+    budget = Budget(total_seconds=600, iterations=100, tokens=None, started=time.monotonic() - 481)
+    assert budget.limit(0, 0) == (expected("reserve-reason"), "budget_time")
+    assert Budget(None, 100, None, time.monotonic() - 100_000).limit(0, 0) is None
 
 
 def test_on_limit_fail_ends_the_step_at_once_with_the_kind_of_the_limit(

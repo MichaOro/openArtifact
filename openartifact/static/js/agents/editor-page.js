@@ -148,7 +148,7 @@ const limitsGroup = new SettingsGroup(
   $('[data-settings="limits"]'),
   [
     // by importance: the time limit guards every run, the iterations only matter with tools
-    numberSetting("total_timeout_seconds", t("agents.editor_page.node_time_limit"), { min: 1, max: 1800, hint: t("agents.editor_page.seconds_1_1800_covers_all"), fallback: 900, unit: " s" }),
+    numberSetting("total_timeout_seconds", t("agents.editor_page.node_time_limit"), { min: 1, max: 1800, hint: t("agents.editor_page.seconds_1_1800_covers_all"), fallback: t("agents.editor_page.no_time_limit"), unit: " s" }),
     numberSetting("max_iterations", t("agents.editor_page.max_iterations"), { min: 1, max: 500, hint: t("agents.editor_page.1_50_how_many_requests"), fallback: 100, unit: t("agents.editor_page.only_with_tools") }),
     numberSetting("token_budget", t("agents.editor_page.token_budget"), { min: 1000, max: 10000000, hint: t("agents.editor_page.token_budget_hint"), fallback: t("agents.editor_page.no_budget") }),
     numberSetting("tool_result_chars", t("agents.editor_page.tool_result_limit"), { min: 500, max: 100000, hint: t("agents.editor_page.tool_result_limit_hint"), fallback: 12000, unit: t("agents.editor_page.only_with_tools") }),

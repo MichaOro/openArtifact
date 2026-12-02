@@ -88,7 +88,7 @@ of the draft; *Quick test* is not saved and is off whenever the page opens.
   configuration* (provider, model, temperature 0 to 2, max tokens 1 to 8192) and *Execution limits* (request timeout 1 to
   300 s, node time limit 1 to 1800 s, retries 0 to 4, max iterations 1 to 500, counting only with tools, token budget,
   tool result limit, *On limit*; see section 4). The bin removes a setting: it is then **not set**, and at the node its override, else
-  the default applies (default provider and its default model; 60 s, 900 s, 3 retries, 100 iterations, no token budget,
+  the default applies (default provider and its default model; request timeout 60 s, no node time limit, 3 retries, 100 iterations, no token budget,
   12000 characters of a tool result for the model). An agent without provider and model can be
   published; whether one can be resolved is checked at the node.
 - **Answer format** ([ADR-085](../architecture/adr/085-answer-format-of-an-agent.md)). In the *Prompts* tab, below the prompts, you can define the shape of the **final answer** as a
@@ -307,7 +307,7 @@ server's tools with their own names, descriptions and parameters.
   back and asks again, until an answer calls no tool. The engine is its own module (`agents/loop.py`; the single request
   with its retries is `agents/completion.py`, what the model reads is `agents/context_window.py`).
 - **The limits are a safety net, not a way to hold an agent in check** (the guards judge its health, [guards](guards.md)).
-  *Max iterations* (default 100, up to 500), the *time limit* of the node (default 15 minutes, up to 30) and the *token
+  *Max iterations* (default 100, up to 500), the *time limit* of the node (not set: none; up to 30 minutes) and the *token
   budget* (not set: none) do not fail the node. When one is reached, or a run **makes no progress** (the same call with the
   same result 8 times in a row), or a request **fails for good after tools ran** (a model that did not answer a large
   prompt in time), the agent gets **one more request without tools** from a much shorter conversation: *"Answer with what
@@ -315,6 +315,11 @@ server's tools with their own names, descriptions and parameters.
   100 iterations was reached: this answer was written without tools from what the agent had found by then and may be
   incomplete`. Only when that last request fails too the node fails, and the reason says both. It may take up to two
   minutes beyond the node's time limit.
+- **The time limit is off unless set, and keeps a reserve for the answer** (card #433, [ADR-072](../architecture/adr/072-result-contract-of-a-node.md) addendum). The
+  default used to be 900 s (`TOTAL_TIMEOUT_DEFAULT`, applied in `agents/runtime.py`) and ended healthy runs of many rounds; now an agent without a value (or `0`)
+  runs without a time limit. A stored value stays. The *request timeout* (60 s) still ends a hanging connection. With a limit set, from 80 % of it
+  (`ANSWER_RESERVE_SHARE` in `agents/loop.py`) no new tool call is started and the agent is told to write its final answer now, with the rest of the time; the
+  step passes with the note `the time reserved for the answer (the last 20 % of the time limit of N s) was reached: ... may be incomplete`. With *On limit: Fail* there is no reserve.
 - **What the model reads.** The node keeps the whole conversation, each request is made from a *view* of it: a tool result
   is cut at the *tool result limit* (12000 characters; a note says how much was cut), and the results of the rounds before the
   last two are shortened to 1500 characters, so the prompt does not grow by everything every tool ever returned. **The step

@@ -25,6 +25,7 @@ arguments or results.
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -70,11 +71,17 @@ STALL_AFTER = 8
 TOOL_CALL_SECONDS = 300.0
 #: What the final request may take beyond the time limit of the node (seconds, or the request timeout when that is less).
 WRAP_UP_GRACE_SECONDS = 120.0
+#: The share of the time limit after which a node starts no new tool call and asks for its answer (only with a time limit set, and
+#: not with *On limit: Fail*). The final request needs time of its own: a model that writes a long answer takes tens of seconds, and
+#: the card #264 run lost 75 rounds of work because its last request ran into the limit. A fifth of the time is room for that
+#: request and one retry, and still leaves four fifths for the work; a smaller reserve is lost to one slow request, a larger one
+#: cuts healthy runs short.
+ANSWER_RESERVE_SHARE = 0.8
 #: How much of the answer text a ``turn`` event carries.
 EVENT_TEXT_CHARS = 300
 
 WRAP_UP_PROMPT = (
-    "You have reached {reason}. Do not call any tool now. Answer with what you have found so far, "
+    "You have reached {reason}. Do not call any tool now. Write your final answer now, with what you have found so far, "
     "and say clearly what is still missing or uncertain."
 )
 FAILED_PROMPT = (
@@ -130,20 +137,37 @@ def summed(
 class Budget:
     """The limits of one node run. ``reason`` says which one is reached, in words for the note and the step."""
 
-    total_seconds: float
+    #: The time limit of the node; ``None``: no limit (the default).
+    total_seconds: float | None
     iterations: int
     tokens: int | None
     started: float
+    #: Whether the time before the limit is reserved for the answer (:data:`ANSWER_RESERVE_SHARE`); not with *On limit: Fail*.
+    reserve: bool = True
 
     def left(self) -> float:
+        if self.total_seconds is None:
+            return math.inf
         return self.total_seconds - (time.monotonic() - self.started)
+
+    def in_reserve(self) -> bool:
+        """Whether the time for the answer has begun: no new tool call is started from now on."""
+        if self.total_seconds is None or not self.reserve:
+            return False
+        return time.monotonic() - self.started >= self.total_seconds * ANSWER_RESERVE_SHARE
 
     def limit(self, turns: int, tokens_used: int) -> tuple[str, ErrorKind] | None:
         """The limit that is reached after ``turns`` requests and ``tokens_used`` tokens, in words and as an error kind (ADR-112), or ``None``."""
         if turns >= self.iterations:
             return f"the limit of {self.iterations} iterations", "iterations_limit"
-        if self.left() <= 0:
+        if self.total_seconds is not None and self.left() <= 0:
             return f"the time limit of {self.total_seconds:g} s", "budget_time"
+        if self.total_seconds is not None and self.in_reserve():
+            share = round(ANSWER_RESERVE_SHARE * 100)
+            return (
+                f"the time reserved for the answer (the last {100 - share} % of the time limit of {self.total_seconds:g} s)",
+                "budget_time",
+            )
         if self.tokens is not None and tokens_used >= self.tokens:
             return f"the token budget of {self.tokens} tokens", "budget_tokens"
         return None
@@ -179,12 +203,15 @@ async def run_turns(
     are filled for the step. With ``answer`` (the answer format, ADR-085) the node ends with a checked document the model reported
     through the report tool, not with free text. With ``turns`` every round is handed on when it is made (the model has answered) and
     when its tool calls are done, so a stop or a crash in between loses nothing (card #430)."""
-    total = float(settings["total_timeout_seconds"])
+    total = (
+        float(settings["total_timeout_seconds"]) if settings.get("total_timeout_seconds") else None
+    )
     budget = Budget(
         total,
         int(settings["max_iterations"]) if box else 1,
         settings.get("token_budget"),
         started,
+        reserve=settings.get("on_limit") != "fail",
     )
     result_chars = int(settings.get("tool_result_chars") or TOOL_RESULT_DEFAULT)
     schemas = box.schemas() if box else None
@@ -265,7 +292,7 @@ async def run_turns(
         *,
         tools: list[dict[str, Any]] | None,
         allowed: float,
-        limit: float,
+        limit: float | None,
         wrap_up: str | None = None,
     ) -> Completion | None:
         """One request (one turn of the step); ``None`` when it failed, the error is in the turn."""
@@ -526,7 +553,7 @@ async def run_turns(
             messages.append({"role": "user", "content": REMINDER.format(tool=answer.tool)})
             continue
         reporting = answer is not None and any(c.name == answer.tool for c in done.tool_calls)
-        if len(detail["turns"]) >= budget.iterations and not reporting:
+        if (len(detail["turns"]) >= budget.iterations or budget.in_reserve()) and not reporting:
             found = budget.limit(len(detail["turns"]), used_tokens())
             return await limit_reached(*(found or ("the iteration limit", "iterations_limit")))
         messages.append(
