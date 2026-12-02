@@ -9,6 +9,7 @@ that is not listed here is not there for the model, whatever the prompt says.
 from __future__ import annotations
 
 from openartifact.assistant import (
+    tools_cards,
     tools_definitions,
     tools_defs_edit,
     tools_github,
@@ -27,6 +28,7 @@ ASSISTANT_READ_TOOLS: tuple[AssistantTool, ...] = (
     *tools_definitions.TOOLS,
     *tools_updates.TOOLS,
     *tools_screen.TOOLS,
+    *tools_cards.TOOLS,
     *tools_github.TOOLS,
 )
 #: The tools that change something (offered only with *Allow writes*): the draft tools of graphs (card #260) and of agents and guards (card #270), and the start of a published pipeline on the user's confirmation (card #271). None publishes.

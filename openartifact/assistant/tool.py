@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from openartifact.agents.service import AgentService
     from openartifact.assistant.audit import SessionAudit
     from openartifact.assistant.notices import NoticeBoard
+    from openartifact.comments.service import CommentService
     from openartifact.guards.service import GuardService
     from openartifact.tasks.service import ArtifactService
 from openartifact.events import EventBus
@@ -82,6 +83,8 @@ class ToolContext:
     #: The cards and their runs (the start tool, card #271), and the id of the session the call belongs to (whose confirmation it needs).
     artifacts: ArtifactService | None = None
     session_id: str = ""
+    #: The comments of the cards (``get_comment``, card #429).
+    comments: CommentService | None = None
     #: The reading GitHub tools (card #290): the name of the credential the user assigned (``""``: none, the public interface), the notices
     #: they post (``None`` in a test of a handler alone) and, for the tests only, the scheme and host the requests go to instead of GitHub's.
     github_credential: str = ""

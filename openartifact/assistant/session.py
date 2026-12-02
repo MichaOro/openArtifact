@@ -43,6 +43,7 @@ from openartifact.assistant.config import AssistantError
 from openartifact.assistant.frame import frame_board_tools
 from openartifact.assistant.freeze import freeze_assistant
 from openartifact.assistant.limits import limit_board_tools, refuse_draft_dry_runs
+from openartifact.assistant.long_text import mark_board_tools
 from openartifact.assistant.prompt import SYSTEM_PROMPT
 from openartifact.assistant.start_grant import consume_start, grant_start, revoke_start
 from openartifact.assistant.tool import ACTOR, ToolContext, WriteBudget, as_tool
@@ -177,6 +178,8 @@ def build_toolbox(
             },
         }
         tools, notes = board_tools(node, board, prefix="assistant", label=ACTOR)
+        # a long comment or card body is shown in parts, marked, with the way to the rest (card #429); before the frame, which wraps the final answer
+        mark_board_tools(tools)
         # text of users and runs reaches the model as data (card #269); the channels mcp and run never see the frame
         frame_board_tools(tools)
         # a draft is not run by the assistant (card #272): the user tries it in the editor
@@ -193,6 +196,7 @@ def build_toolbox(
         guards=app.state.guards,
         actor=Author("assistant", ACTOR),
         artifacts=app.state.artifacts,
+        comments=app.state.comments,
         session_id=session_id,
         github_credential=str(frozen.get("github_credential") or ""),
         notices=getattr(app.state, "assistant_notices", None),
