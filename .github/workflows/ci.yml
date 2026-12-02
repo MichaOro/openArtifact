@@ -142,6 +142,17 @@ jobs:
       - name: Quarantine
         run: python tools/check_quarantine.py
 
+      # Only the commits of this pull request, never older ones; the subjects are what release-please reads.
+      # The history comes without file contents (a few seconds), so the other steps are not slowed down.
+      - name: "Commit messages (type(scope)!: text)"
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --no-tags --filter=blob:none --unshallow origin "$BASE_SHA" "$HEAD_SHA"
+          python tools/check_commit_messages.py --range "$BASE_SHA..$HEAD_SHA"
+
   # ── Stage 2: Type Checking ──────────────────────────────────────
 
   type-check:
