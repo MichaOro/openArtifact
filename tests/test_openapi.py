@@ -46,6 +46,7 @@ DELETE /api/tasks/{ref}/comments/{comment_id} -> -
 DELETE /api/tasks/{task_id} -> -
 DELETE /api/tasks/{task_id}/executions -> DeletedCount
 DELETE /api/tasks/{task_id}/executions/{execution_id} -> -
+DELETE /api/tasks/{task_id}/workbench/{file_id} -> -
 DELETE /api/ui-layouts/{kind}/{name} -> LayoutRead
 DELETE /api/v1/agents/{ref} -> -
 DELETE /api/v1/artifacts/{ref} -> -
@@ -294,6 +295,7 @@ POST /api/tasks/{task_id}/dry-run/check -> DryRunProblems
 POST /api/tasks/{task_id}/run -> RunRead
 POST /api/tasks/{task_id}/run/stop -> RunRead
 POST /api/tasks/{task_id}/unarchive -> TaskRead
+POST /api/tasks/{task_id}/workbench/upload -> WorkbenchFileRead
 POST /api/v1/agents -> AgentDetail
 POST /api/v1/agents/{ref}/draft/discard -> AgentDetail
 POST /api/v1/agents/{ref}/preview -> PreviewRead

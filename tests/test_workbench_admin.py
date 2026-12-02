@@ -150,6 +150,7 @@ def test_an_empty_workbench_and_an_unknown_card_or_file(client: TestClient) -> N
     task, execution = _execution(client)
     assert client.get(f"/api/tasks/{task['id']}/workbench").json() == {
         "executions": [],
+        "uploads": [],
         "files": 0,
         "bytes": 0,
     }
@@ -207,7 +208,11 @@ def test_the_view_does_not_write(client: TestClient) -> None:
             f"/api/tasks/{task['id']}/workbench",
             f"/api/tasks/{task['id']}/workbench/{file_id}",
         ):
+            if (method, url.rsplit("/", 1)[-1]) == ("delete", file_id):
+                continue  # the one removal there is, for the files a user uploaded (card #368), refuses this file below
             assert getattr(client, method)(url).status_code == 405, (method, url)
+    refused = client.delete(f"/api/tasks/{task['id']}/workbench/{file_id}")
+    assert (refused.status_code, refused.json()["code"]) == (409, "not_an_upload")
     assert len(_rows(client)) == 1
 
 

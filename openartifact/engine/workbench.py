@@ -4,6 +4,11 @@ A file an execution makes lives in ``run_files`` (ADR-119) until the execution e
 (``workbench_files``): one file per path and card, owned by the execution that wrote it (the row goes when that execution is deleted, and with the
 card, ``ON DELETE CASCADE``). Nothing is kept by itself: only the node's operation Add writes, Remove deletes a file, List and Read only look.
 
+The user can also upload a text file in the browser (card #368): it belongs to the card, not to an execution (``source`` ``upload``, empty ``execution_id``; no
+row is made in ``executions``), so deleting executions never touches it, and only the card's deletion, the days after archiving and the user remove it.
+A taken name is never taken over for an upload: it is refused (``name_taken``) and the window asks for another name. A node cannot replace or remove an
+upload; it reads and lists it like any file.
+
 The rules are the owner's: **text only** (UTF-8, no NUL), a path of plain names (``runtime/file_paths.py``, the rules of every file path), and three
 limits an execution may reach (files, bytes of one file, bytes of all its files; frozen with the execution, ``RunLimits.workbench_*``). A name that is
 taken is never overwritten unless the node says so: the file gets ``name-1.ext``, ``name-2.ext`` and so on, so the run goes on and nothing is lost; a
@@ -16,7 +21,10 @@ reads through the module functions.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
+import re
 import uuid
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
@@ -30,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from openartifact.engine.error_kinds import ErrorKind
 from openartifact.engine.limits import WorkbenchLimits
 from openartifact.engine.run_files import FileStoreError, pack, unpack
-from openartifact.models import Execution, WorkbenchFile
+from openartifact.models import Execution, Task, WorkbenchFile
 from openartifact.runtime import file_paths
 
 #: How many names a refusal lists to say what the Workbench holds.
@@ -39,16 +47,29 @@ SHOWN_NAMES = 5
 NAME_TRIES = 5
 #: The longest ``format`` (the ending of the name) that is kept.
 FORMAT_MAX = 32
+#: ``WorkbenchFile.source`` of a file the user uploaded; a file a node wrote has ``node``.
+UPLOAD = "upload"
+NODE = "node"
+_UPLOADED = "'{path}' was uploaded by the user and cannot be {what} by a node: choose another name, or let the user remove it in the Workbench window"
 #: The most ``-N`` a name is given before the node fails (a Workbench of so many equal names is a mistake).
 SUFFIX_MAX = 1000
 
 
 class WorkbenchError(Exception):
-    """The Workbench cannot do what the node asked: the message is the node's reason, ``kind`` its error kind (ADR-112)."""
+    """The Workbench cannot do what the node asked: the message is the node's reason, ``kind`` its error kind (ADR-112). ``code`` is the stable word
+    of an upload's refusal (``binary_file``, ``name_taken``, ...) for the route to answer with; ``suggestion`` is a free name for ``name_taken``."""
 
-    def __init__(self, message: str, kind: ErrorKind = "invalid_input") -> None:
+    def __init__(
+        self,
+        message: str,
+        kind: ErrorKind = "invalid_input",
+        code: str | None = None,
+        suggestion: str | None = None,
+    ) -> None:
         super().__init__(message)
         self.kind: ErrorKind = kind
+        self.code = code
+        self.suggestion = suggestion
 
 
 def _shown(count: int) -> str:
@@ -98,7 +119,7 @@ def check_name(name: object) -> str:
     try:
         return file_paths.check_path(text)
     except file_paths.FilePathError as error:
-        raise WorkbenchError(f"The file name is not allowed: {error}") from None
+        raise WorkbenchError(f"The file name is not allowed: {error}", code="bad_name") from None
 
 
 def check_text(path: str, text: object, limits: WorkbenchLimits) -> bytes:
@@ -122,6 +143,90 @@ def check_text(path: str, text: object, limits: WorkbenchLimits) -> bytes:
             "limit_reached",
         )
     return raw
+
+
+#: What the first bytes of a file say it is, though the name may say text: a PDF and the usual images (``check_upload`` refuses them with the hint).
+_IMAGE_MAGIC: tuple[tuple[bytes, str], ...] = (
+    (b"\x89PNG\r\n\x1a\n", "PNG"),
+    (b"\xff\xd8\xff", "JPEG"),
+    (b"GIF87a", "GIF"),
+    (b"GIF89a", "GIF"),
+    (b"II*\x00", "TIFF"),
+    (b"MM\x00*", "TIFF"),
+)
+#: What every refusal of a binary file ends with.
+BINARY_HINT = "binary file; only text files are accepted"
+#: The text of a ``<diagram>`` of a draw.io file; the closing ``/>`` of an empty one is not the end of an opening tag.
+_DIAGRAM = re.compile(r"<diagram\b[^>]*?(?<!/)>(.*?)</diagram>", re.DOTALL)
+#: The uploaded bytes of a file as base64 are a third longer: the most characters of the base64 text of the largest file the settings allow (10 MiB).
+UPLOAD_MAX_BASE64 = 14 * 1024 * 1024
+
+
+def _binary_kind(data: bytes) -> str | None:
+    """What the leading bytes say the file is (``a PDF``, ``an image (PNG)``), or ``None`` when they say nothing."""
+    if data.startswith(b"%PDF-"):
+        return "a PDF"
+    for magic, name in _IMAGE_MAGIC:
+        if data.startswith(magic):
+            return f"an image ({name})"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "an image (WebP)"
+    return None
+
+
+def compressed_drawio(text: str) -> bool:
+    """Whether ``text`` is a draw.io file whose diagram is stored compressed (Base64 of a deflated text inside ``<diagram>``): a model cannot read it."""
+    if "<mxfile" not in text:
+        return False
+    return any(
+        inner.strip() and not inner.lstrip().startswith("<") for inner in _DIAGRAM.findall(text)
+    )
+
+
+def check_upload(name: object, data: bytes, limits: WorkbenchLimits) -> tuple[str, bytes]:
+    """``(the path, the bytes)`` of a file the user uploads, or :class:`WorkbenchError` with a ``code``: the name by the rules of every file path, the size
+    by the limit of one file, and the content by what it is, not by the ending of its name: valid UTF-8 without NUL, no PDF and no image, and a draw.io
+    file only when its diagram is not compressed."""
+    path = check_name(name)
+    if len(data) > limits.max_file_bytes:
+        raise WorkbenchError(
+            f"'{path}' is {_shown(len(data))}; one file may be at most {_shown(limits.max_file_bytes)} "
+            "(Settings > Personal > Execution)",
+            "limit_reached",
+            "too_large",
+        )
+    kind = _binary_kind(data)
+    if kind is not None:
+        raise WorkbenchError(
+            f"'{path}' is {kind}: {BINARY_HINT}. A model cannot read it here; put its text into a .txt or .md file and upload that",
+            code="binary_file",
+        )
+    try:
+        if b"\x00" in data:
+            raise ValueError("NUL")
+        text = data.decode("utf-8")
+    except ValueError:
+        raise WorkbenchError(
+            f"'{path}' is not a text file (it is not valid UTF-8, or it holds a NUL character): {BINARY_HINT}",
+            code="binary_file",
+        ) from None
+    if compressed_drawio(text):
+        raise WorkbenchError(
+            f"'{path}' is a draw.io file with a compressed diagram, which a model cannot read. "
+            "Save the diagram uncompressed (File > Properties > Compressed off) and upload it again",
+            code="drawio_compressed",
+        )
+    return path, data
+
+
+def decode_content(content: str) -> bytes:
+    """The bytes of the base64 text the browser sent; :class:`WorkbenchError` (``invalid_content``) when it is not base64."""
+    try:
+        return base64.b64decode(content, validate=True)
+    except (binascii.Error, ValueError):
+        raise WorkbenchError(
+            "The content is not valid base64 text", code="invalid_content"
+        ) from None
 
 
 @dataclass(frozen=True)
@@ -220,6 +325,8 @@ class Workbench:
         path = check_name(path)
         async with self._session() as session:
             row = await _find(session, task_id, path)
+            if row.source == UPLOAD:
+                raise WorkbenchError(_UPLOADED.format(path=row.path, what="removed"))
             stored = row.path
             await session.delete(row)
             await session.commit()
@@ -255,6 +362,139 @@ class Workbench:
                 return row.path, unpack(row.content, row.size, row.sha256)
             except FileStoreError as error:
                 raise WorkbenchError(str(error), "unavailable") from None
+
+    async def upload(
+        self, *, task_id: str, name: object, data: bytes, limits: WorkbenchLimits
+    ) -> dict[str, Any]:
+        """Keep a file the user uploaded in the browser (card #368): checked by :func:`check_upload`, owned by the card, never replacing a file. A name that is
+        taken (case does not matter) is :class:`WorkbenchError` ``name_taken`` with a free name as ``suggestion``; the uploads of a card are limited to the
+        files and bytes of one execution (the same limits, counted over the uploads alone). Returns the file as the view lists it."""
+        path, raw = check_upload(name, data, limits)
+        try:
+            async with self._session() as session:
+                made = await _upload(session, task_id, path, raw, limits)
+                await session.commit()
+                return made
+        except IntegrityError:  # the name was taken a moment ago, or the card went
+            async with self._session() as session:
+                if await session.get(Task, task_id) is None:
+                    raise WorkbenchError("The artifact is gone", "not_found") from None
+                keys = set(
+                    await session.scalars(
+                        select(WorkbenchFile.path_key).where(WorkbenchFile.task_id == task_id)
+                    )
+                )
+            raise _taken(path, keys) from None
+
+    async def remove_upload(self, task_id: str, file_id: str) -> str:
+        """Delete the uploaded file ``file_id`` of the card; returns its path. ``not_found`` for none of this card, ``not_an_upload`` for a file a node wrote."""
+        async with self._session() as session:
+            row = await session.get(WorkbenchFile, file_id)
+            if row is None or row.task_id != task_id:
+                raise WorkbenchError("File not found", "not_found")
+            if row.source != UPLOAD:
+                raise WorkbenchError(
+                    f"'{row.path}' was written by a Workbench node: only a file you uploaded can be removed here",
+                    code="not_an_upload",
+                )
+            stored = row.path
+            await session.delete(row)
+            await session.commit()
+        return stored
+
+
+def _taken(path: str, keys: set[str]) -> WorkbenchError:
+    """The refusal of an upload whose name is taken: the reason, the code ``name_taken`` and a free name to offer (none when the clash is a folder)."""
+    clash = _conflict(path, keys - {key_of(path)})
+    if clash is not None:
+        return WorkbenchError(
+            f"The name '{path}' cannot be used: it is both a file and a folder of '{clash}' in this Workbench. Choose another name",
+            "invalid_input",
+            "name_taken",
+        )
+    try:
+        suggestion: str | None = free_path(path, keys)
+    except WorkbenchError:
+        suggestion = None
+    return WorkbenchError(
+        f"A file named '{path}' is in the Workbench already (case does not matter). Choose another name; nothing was replaced",
+        "invalid_input",
+        "name_taken",
+        suggestion,
+    )
+
+
+async def _upload(
+    session: AsyncSession, task_id: str, path: str, raw: bytes, limits: WorkbenchLimits
+) -> dict[str, Any]:
+    if await session.get(Task, task_id) is None:
+        raise WorkbenchError("The artifact is gone", "not_found")
+    rows = (
+        await session.execute(
+            select(WorkbenchFile.path_key, WorkbenchFile.source, WorkbenchFile.size).where(
+                WorkbenchFile.task_id == task_id
+            )
+        )
+    ).all()
+    keys = {r.path_key for r in rows}
+    if key_of(path) in keys or _conflict(path, keys) is not None:
+        raise _taken(path, keys)
+    mine = [r for r in rows if r.source == UPLOAD]
+    if len(mine) + 1 > limits.max_files:
+        raise WorkbenchError(
+            f"This card would keep {len(mine) + 1} uploaded files in the Workbench; the limit is {limits.max_files} "
+            "(Settings > Personal > Execution). Remove a file or raise the limit",
+            "limit_reached",
+            "limit_reached",
+        )
+    kept = sum(r.size for r in mine)
+    if kept + len(raw) > limits.max_total_bytes:
+        raise WorkbenchError(
+            f"The uploaded files of this card would be {_shown(kept + len(raw))}, more than the {_shown(limits.max_total_bytes)} "
+            f"they may be together ({_shown(kept)} are kept already; Settings > Personal > Execution)",
+            "limit_reached",
+            "limit_reached",
+        )
+    now = datetime.now(UTC)
+    row = WorkbenchFile(
+        id=str(uuid.uuid4()),
+        task_id=task_id,
+        execution_id=None,
+        source=UPLOAD,
+        node_id="",
+        node_name="",
+        path=path,
+        path_key=key_of(path),
+        format=format_of(path),
+        size=len(raw),
+        sha256=hashlib.sha256(raw).hexdigest(),
+        content=pack(raw.decode("utf-8")),
+        created_at=now,
+        modified_at=now,
+    )
+    session.add(row)
+    await session.flush()
+    return _file_data(row.id, row.path, row.format, row.size, "", now, now)
+
+
+def _file_data(
+    file_id: str,
+    path: str,
+    ending: str,
+    size: int,
+    node: str,
+    written: datetime,
+    modified: datetime,
+) -> dict[str, Any]:
+    return {
+        "id": file_id,
+        "path": path,
+        "format": ending,
+        "size": size,
+        "node": node,
+        "written": _stamp(written),
+        "modified": _stamp(modified),
+    }
 
 
 async def _find(session: AsyncSession, task_id: str, path: str) -> WorkbenchFile:
@@ -300,6 +540,7 @@ async def _add(
                 WorkbenchFile.id,
                 WorkbenchFile.path_key,
                 WorkbenchFile.execution_id,
+                WorkbenchFile.source,
                 WorkbenchFile.size,
             ).where(WorkbenchFile.task_id == task_id)
         )
@@ -311,6 +552,8 @@ async def _add(
             f"The path '{path}' cannot be used: it is both a file and a folder of '{clash}' in this Workbench"
         )
     existing = next((r for r in rows if r.path_key == key_of(path)), None)
+    if existing is not None and overwrite and existing.source == UPLOAD:
+        raise WorkbenchError(_UPLOADED.format(path=path, what="replaced"))
     replaced = existing is not None and overwrite
     target = path if replaced or existing is None else free_path(path, keys)
     if target != path and (clash := _conflict(target, keys)) is not None:
@@ -353,6 +596,7 @@ async def _add(
                 id=str(uuid.uuid4()),
                 task_id=task_id,
                 execution_id=execution_id,
+                source=NODE,
                 node_id=node_id,
                 node_name=node_name[:255],
                 path=target,
@@ -373,7 +617,8 @@ async def _add(
 
 
 async def explorer(session: AsyncSession, task_id: str) -> dict[str, Any]:
-    """The files of a card grouped by the execution that wrote them, newest execution first, for the view at the card: metadata only."""
+    """The files of a card for the view at the card: those a node wrote grouped by the execution that wrote them, newest execution first
+    (``executions``), and those the user uploaded (``uploads``, owned by the card, in no execution); metadata only."""
     rows = (
         await session.execute(
             select(
@@ -390,7 +635,7 @@ async def explorer(session: AsyncSession, task_id: str) -> dict[str, Any]:
                 Execution.started_at,
             )
             .join(Execution, Execution.id == WorkbenchFile.execution_id)
-            .where(WorkbenchFile.task_id == task_id)
+            .where(WorkbenchFile.task_id == task_id, WorkbenchFile.source == NODE)
             .order_by(Execution.number.desc(), WorkbenchFile.path)
         )
     ).all()
@@ -407,22 +652,36 @@ async def explorer(session: AsyncSession, task_id: str) -> dict[str, Any]:
             },
         )
         group["files"].append(
-            {
-                "id": r.id,
-                "path": r.path,
-                "format": r.format,
-                "size": r.size,
-                "node": r.node_name,
-                "written": _stamp(r.created_at),
-                "modified": _stamp(r.modified_at),
-            }
+            _file_data(r.id, r.path, r.format, r.size, r.node_name, r.created_at, r.modified_at)
         )
+    uploaded = (
+        await session.execute(
+            select(
+                WorkbenchFile.id,
+                WorkbenchFile.path,
+                WorkbenchFile.format,
+                WorkbenchFile.size,
+                WorkbenchFile.created_at,
+                WorkbenchFile.modified_at,
+            )
+            .where(WorkbenchFile.task_id == task_id, WorkbenchFile.source == UPLOAD)
+            .order_by(WorkbenchFile.path)
+        )
+    ).all()
     total = await session.scalar(
         select(func.coalesce(func.sum(WorkbenchFile.size), 0)).where(
             WorkbenchFile.task_id == task_id
         )
     )
-    return {"executions": list(groups.values()), "files": len(rows), "bytes": int(total or 0)}
+    return {
+        "executions": list(groups.values()),
+        "uploads": [
+            _file_data(r.id, r.path, r.format, r.size, "", r.created_at, r.modified_at)
+            for r in uploaded
+        ],
+        "files": len(rows) + len(uploaded),
+        "bytes": int(total or 0),
+    }
 
 
 async def file_of(
