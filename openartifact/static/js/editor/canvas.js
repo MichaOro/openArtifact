@@ -9,7 +9,7 @@
  *    takes every node it touches; Shift adds) and moves the selected nodes together; wheel or the zoom buttons zoom;
  *  - read-only: dragging the background with the left button pans;
  *  - click a node or an edge to select it. */
-import { EDGE_STYLES, actionsOf, clampInStage, boxOf, displayName, nameParts, canConnectFrom, edgePath, fitStage, minStageSize, originOf, portPoint, sizeOf, slotPairs, snapSpacing, snapToNodes, snapY } from "./geometry.js";
+import { EDGE_STYLES, actionsOf, clampInStage, boxOf, displayName, nameParts, canConnectFrom, edgePath, fitStage, minStageSize, originOf, portPoint, sizeOf, slotPairs, snapCandidates, snapSpacing, snapToNodes, snapY } from "./geometry.js";
 import { icon } from "../components/icons.js";
 import { FAILING_PORTS, HEADER, typeOf } from "./node-types.js";
 import { kindOfEdge, kindOfPort } from "./edge-kinds.js";
@@ -651,15 +651,13 @@ export class Canvas {
     // the ports it is connected to come first: with equally near candidates a connected one wins
     const pairs = [...this.#levelPairs(g.node, moving), ...slotPairs(g.node, this.nodes)];
     const hit = snapY(pairs, threshold);
-    const hanging = this.#hanging();
-    // a tool hanging below its agent is placed freely: it settles on nothing and nothing settles on it
-    const free = hanging.has(g.node.id);
+    // a tool hanging below its agent settles on the edges and gaps of its level like any node (card #297)
     const box = boxOf(g.node, this.nodes);
-    const candidates = free ? [] : this.#alignCandidates(g.node, moving, hanging);
-    const aligned = free ? { x: null, y: null } : snapToNodes(box, candidates, threshold, hit ? hit.delta : null);
+    const candidates = snapCandidates(g.node, this.nodes, moving);
+    const aligned = snapToNodes(box, candidates, threshold, hit ? hit.delta : null);
     // equal gaps (stage 2) only where they are strictly nearer than an edge alignment or a connected port: one snap per direction
     const beaten = { x: aligned.x ? Math.abs(aligned.x.delta) : null, y: aligned.y ? Math.abs(aligned.y.delta) : hit ? Math.abs(hit.delta) : null };
-    const spaced = free ? { x: null, y: null } : snapSpacing(box, candidates, threshold, beaten);
+    const spaced = snapSpacing(box, candidates, threshold, beaten);
     const dx = spaced.x ? spaced.x.delta : aligned.x ? aligned.x.delta : 0;
     const dy = spaced.y ? spaced.y.delta : aligned.y ? aligned.y.delta : hit ? hit.delta : 0;
     if (dx !== 0 || dy !== 0) for (const { node } of g.items) this.#moveNode(node, node.x + dx, node.y + dy);
@@ -681,18 +679,6 @@ export class Canvas {
       // the segment is dashed like the other guides; the ticks at its ends are short and solid so they stay crisp
       this.edgeLayer.append(svg("path", { class: "ge-gap", d: line }), svg("path", { class: "ge-gap-tick", d: ticks }));
     }
-  }
-
-  /** The ids of the tools that hang below an agent. */
-  #hanging() {
-    return new Set([...this.edges.values()].filter((edge) => kindOfEdge(edge).hangs).map((edge) => edge.source_id));
-  }
-
-  /** The rectangles a dragged node may align with: the other nodes of its own level (the same stage, or the free ones for a free node or a stage), without the nodes moved with it and without hanging tools. */
-  #alignCandidates(node, moving, hanging) {
-    return [...this.nodes.values()]
-      .filter((other) => !moving.has(other.id) && !hanging.has(other.id) && (other.stage_id ?? null) === (node.stage_id ?? null))
-      .map((other) => boxOf(other, this.nodes));
   }
 
   /** The guide of an alignment on one axis: a vertical line for a shared x, a horizontal one for a shared y. */

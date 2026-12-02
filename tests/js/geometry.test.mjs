@@ -435,3 +435,31 @@ test("snapSpacing: boxes of different stages' frames are compared on the canvas"
   assert.equal(g.snapSpacing(dragged, [boxA, boxB], 8).x.delta, 3);
   assert.equal(g.snapSpacing(dragged, [{ ...boxA, x: a.x }, boxB], 8).x, null, "the relative position would put it 50 away");
 });
+
+// ── tools take part in the settling (card #297) ──
+
+const tool = (id, x, y) => ({ id, kind: "http_tool", name: "Fetch", x, y });
+const loose = (id, x, y) => ({ id, kind: "agent", name: "Agent", x, y });
+
+test("snapCandidates: tools hanging below an agent are candidates, like any node of their level", () => {
+  const nodes = nodesOf(loose("agent", 0, 0), tool("t1", 0, 200), tool("t2", 300, 200), tool("t3", 600, 200));
+  const found = g.snapCandidates(nodes.get("t3"), nodes, new Set(["t3"]));
+  assert.deepEqual(found, ["agent", "t1", "t2"].map((id) => g.boxOf(nodes.get(id), nodes)));
+});
+
+test("snapCandidates: a node moved with the dragged one and a node of another stage are no candidates", () => {
+  const a = action("a", 24);
+  const nodes = nodesOf(stage, a, tool("t1", 0, 0), tool("t2", 0, 300), loose("f", 400, 0));
+  assert.deepEqual(g.snapCandidates(nodes.get("f"), nodes, new Set(["f", "t2"])), [stage, nodes.get("t1")].map((n) => g.boxOf(n, nodes)), "the stage is free like f, its action is not");
+  assert.deepEqual(g.snapCandidates(a, nodes, new Set(["a"])), [], "an action of the stage compares only with the stage's own actions");
+});
+
+test("a tool settles level with another tool and with a function node, and at equal gaps, on the same rules", () => {
+  const { width: w } = g.sizeOf(tool("t", 0, 0));
+  const nodes = nodesOf(loose("f", -1000, -1000), tool("t1", 0, 200), tool("t2", 4 * w, 200), tool("t3", 2 * w + 4, 203));
+  const candidates = g.snapCandidates(nodes.get("t3"), nodes, new Set(["t3"]));
+  const dragged = g.boxOf(nodes.get("t3"), nodes);
+  assert.equal(g.snapToNodes(dragged, candidates, 8).y.delta, -3, "level with the top edge of the other tools");
+  assert.equal(g.snapSpacing(dragged, candidates, 8).x.delta, -4, "between the two tools: room 3w for w, so both gaps are w");
+  assert.equal(g.snapToNodes({ ...dragged, x: -1000 + 3 }, candidates, 8).x.delta, -3, "level with the left edge of the function node");
+});
