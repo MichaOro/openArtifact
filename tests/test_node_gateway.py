@@ -104,7 +104,9 @@ def test_a_name_is_found_by_id_slug_or_name_in_any_case() -> None:
 
 
 def test_an_unknown_name_says_what_is_available_and_cuts_a_long_name() -> None:
-    with pytest.raises(ArtifactError, match=r"^Unknown pipeline 'x{60}'\. Available: Build$") as caught:
+    with pytest.raises(
+        ArtifactError, match=r"^Unknown pipeline 'x{60}'\. Available: Build$"
+    ) as caught:
         node_gateway._named(PIPELINES, "x" * 200, "pipeline")
     assert caught.value.status == 422
     with pytest.raises(ArtifactError, match=r"^Unknown stage 'Plan'\. Available: none$"):
@@ -168,7 +170,9 @@ async def test_an_update_turns_every_kind_of_change_into_one_service_call() -> N
     }  # fmt: skip
 
 
-async def test_no_parent_and_unpin_are_changes_too_and_a_pipeline_alone_clears_stage_and_action() -> None:
+async def test_no_parent_and_unpin_are_changes_too_and_a_pipeline_alone_clears_stage_and_action() -> (
+    None
+):
     node, service = _node()
     await node.update("7", [_ref("no_parent"), _ref("unpin"), _ref("pipeline", "p1")], AUTHOR, None)
     (_, (_, sent, _)) = service.calls[0]
@@ -182,9 +186,15 @@ async def test_no_parent_and_unpin_are_changes_too_and_a_pipeline_alone_clears_s
     [
         ([_ref("parent", "abc")], r"^'abc' is not the number of a card$"),
         ([_ref("parent", "#99")], r"^Parent #99: Artifact 99 not found$"),
-        ([_ref("field", "x", field="colour")], r"^Unknown field 'colour'\. Fields: area, note, size, tags$"),
+        (
+            [_ref("field", "x", field="colour")],
+            r"^Unknown field 'colour'\. Fields: area, note, size, tags$",
+        ),
         ([_ref("pipeline", "Nope")], r"^Unknown pipeline 'Nope'\. Available: Build$"),
-        ([_ref("pipeline", "Build"), _ref("stage", "Nope")], r"^Unknown stage 'Nope'\. Available: Plan, Ship$"),
+        (
+            [_ref("pipeline", "Build"), _ref("stage", "Nope")],
+            r"^Unknown stage 'Nope'\. Available: Plan, Ship$",
+        ),
         (
             [_ref("pipeline", "Build"), _ref("stage", "Ship"), _ref("action", "Nope")],
             r"^Unknown action 'Nope'\. Available: none$",

@@ -17,7 +17,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from openartifact import process_lock
+from openartifact import config, process_lock
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.exceptions import ConfigurationError
@@ -267,3 +267,91 @@ def test_the_lock_file_is_opened_for_writing_and_read_only_where_writing_is_refu
                     os.close(other)
     finally:
         lock_file.chmod(0o644)
+
+
+# ── the command in this process (the tests above run it as the image does, in a child process) ──
+
+
+def test_main_runs_its_command_holding_the_lock_and_returns_its_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENARTIFACT_DATA_DIR", str(tmp_path))
+    config.get_settings.cache_clear()
+    try:
+        seen: list[bool] = []
+
+        def command(argv: list[str]) -> int:
+            seen.append(_key(tmp_path) in process_lock._held)
+            return 5
+
+        with patch.object(process_lock.subprocess, "call", command):
+            assert process_lock.main(["the-command"]) == 5
+        assert seen == [True]  # the lock was held while the command ran
+        assert _key(tmp_path) not in process_lock._held  # and is gone after it
+    finally:
+        config.get_settings.cache_clear()
+
+
+def test_main_without_a_command_prints_the_usage_and_returns_2(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert process_lock.main([]) == 2
+    assert (
+        capsys.readouterr().err == "usage: python -m openartifact.process_lock COMMAND [ARG ...]\n"
+    )
+
+
+def test_main_does_not_run_its_command_while_another_process_holds_the_lock(
+    tmp_path: Path,
+    holder: Holder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    holder(tmp_path)
+    monkeypatch.setenv("OPENARTIFACT_DATA_DIR", str(tmp_path))
+    config.get_settings.cache_clear()
+    try:
+        with patch.object(process_lock.subprocess, "call") as call:
+            assert process_lock.main(["the-command"]) == process_lock.REFUSED_STATUS
+        call.assert_not_called()
+        assert "ERROR: " in capsys.readouterr().err
+    finally:
+        config.get_settings.cache_clear()
+
+
+def test_a_missing_data_directory_is_created_and_locked(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    data_dir = tmp_path / "not" / "yet"
+    with (
+        caplog.at_level(logging.INFO, logger="openartifact.process_lock"),
+        process_lock.hold(data_dir),
+    ):
+        assert (data_dir / process_lock.LOCK_FILENAME).exists()
+        assert _key(data_dir) in process_lock._held
+    assert f"Created data directory: {data_dir}" in caplog.text
+
+
+def test_a_lock_file_that_cannot_be_opened_starts_without_the_lock_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def refused(path: Path) -> int:
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(process_lock, "_open", refused)
+    with (
+        caplog.at_level(logging.WARNING, logger="openartifact.process_lock"),
+        process_lock.hold(tmp_path),
+    ):
+        assert _key(tmp_path) not in process_lock._held
+    assert "cannot be opened (" in caplog.text and "Input/output error" in caplog.text
+    assert "starting without the lock" in caplog.text
+
+
+def test_an_error_other_than_a_refused_write_is_not_hidden_by_the_read_only_retry(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "file").write_text("x", encoding="utf-8")
+    with pytest.raises(OSError, match="Not a directory") as caught:
+        process_lock._open(tmp_path / "file" / process_lock.LOCK_FILENAME)
+    assert caught.value.errno == errno.ENOTDIR

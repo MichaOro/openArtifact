@@ -46,7 +46,9 @@ def test_the_parent_comes_with_its_lane_title_and_an_archived_parent_is_none(
     info = _read(client, lambda g: g.parent(child["id"]))
     assert info is not None and (info.number, info.title) == (parent["number"], "Epic")
     assert info.lane == next(
-        lane["title"] for lane in client.get("/api/lanes").json() if lane["title"].lower() == "backlog"
+        lane["title"]
+        for lane in client.get("/api/lanes").json()
+        if lane["title"].lower() == "backlog"
     )
     assert client.post(f"/api/tasks/{parent['id']}/archive").status_code == 200
     assert _read(client, lambda g: g.parent(child["id"])) is None
