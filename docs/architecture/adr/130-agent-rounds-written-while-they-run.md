@@ -46,8 +46,7 @@ Trace shows their content; a guard reads them through views, in two kinds: *heal
   which an author chooses in the *Data source* field of the SQLite node, reads it. The SQLite Tool (an agent asks) offers only `app`. No switch at the guard was added: the choice of the
   source in the action is the explicit, visible act, the actions of a guard are already authored by the owner, and a switch elsewhere would be a second place to forget.
 - **The earlier decisions of a guard** (`v_guard_decisions`): the firings already kept in `executions.guard_state` (the last 100: time, guard, scope, event, consequence, outcome, facts as
-  text, reason). A guard that checks every five minutes can send its own history with its next question. The text of a *pass* is not stored today (the action's steps are not recorded);
-  that is a follow-up.
+  text, reason). A guard that checks every five minutes can send its own history with its next question. The text of a *pass* is stored since card #432 (see the addendum there and in ADR-068).
 - **The `agent.*` facts stay** in memory (`engine/telemetry.py`). They could be rebuilt after a restart from the table (rounds, calls, errors, tokens, the last times) but the streaks
   (`agent.repeat`) need the order of the calls, which `v_guard_agent_calls` has; it is not done here.
 
