@@ -47,7 +47,7 @@ def test_refusals_of_nobody_known_beyond_the_budget_are_summed_up_by_the_next_ev
         "ok",
         {"refusals_not_stored": 3},
     )
-    assert log._dropped == 0  # the count starts again
+    assert not log._dropped  # the count starts again (per budget since card #288)
 
 
 def test_a_known_actors_refusal_never_uses_the_budget_of_nobody_known(
@@ -62,7 +62,7 @@ def test_a_known_actors_refusal_never_uses_the_budget_of_nobody_known(
         return len([e for e in await log.list(limit=500) if e.actor == "token:CI"])
 
     assert _run(client, work) == REFUSALS_PER_MINUTE + 3
-    assert log._dropped == 0
+    assert not log._dropped
 
 
 class _Broken:

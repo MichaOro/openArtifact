@@ -141,11 +141,16 @@ class SecurityLog:
         budget = self._budget(outcome, row.actor, throttle)
         if not self._counts(budget):
             return
-        if budget is not None and self._dropped.get(budget):
-            dropped = self._dropped.pop(budget)
+        # The summary comes with the next stored event of the same budget; for nobody known that is any event of nobody known (a sign-in
+        # that worked too), as before the budgets of other sources existed.
+        flush = (
+            budget if budget is not None else ("anonymous" if row.actor == "anonymous" else None)
+        )
+        if flush is not None and self._dropped.get(flush):
+            dropped = self._dropped.pop(flush)
             summary: dict[str, Any] = {"refusals_not_stored": dropped}
-            if budget != "anonymous":
-                summary["source"] = budget
+            if flush != "anonymous":
+                summary["source"] = flush
             await self.record("events.suppressed", "ok", "", summary, who="system")
         try:
             async with self._session() as session:
