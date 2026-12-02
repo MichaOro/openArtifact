@@ -68,6 +68,7 @@
   "behaviour": "plain",
   "menu": null,
   "menu_icon": "play",
+  "default_size": null,
   "ui": {
    "color": "trigger"
   }
@@ -124,6 +125,10 @@
    "order": 1
   },
   "menu_icon": "layers",
+  "default_size": {
+   "width": 360.0,
+   "height": 240.0
+  },
   "ui": {
    "color": "stage"
   }
@@ -240,6 +245,7 @@
   "behaviour": "action",
   "menu": null,
   "menu_icon": "action",
+  "default_size": null,
   "ui": {
    "color": "action",
    "size": {
@@ -308,6 +314,7 @@
    "order": 2
   },
   "menu_icon": "pipeline",
+  "default_size": null,
   "ui": {
    "color": "pipeline",
    "size": {
@@ -383,6 +390,7 @@
   "behaviour": "plain",
   "menu": null,
   "menu_icon": "check",
+  "default_size": null,
   "ui": {
    "color": "complete",
    "size": {
@@ -448,6 +456,7 @@
    "order": 3
   },
   "menu_icon": "clock",
+  "default_size": null,
   "ui": {
    "color": "timer",
    "caption": {
@@ -541,6 +550,7 @@
   "behaviour": "output",
   "menu": null,
   "menu_icon": "inbox",
+  "default_size": null,
   "ui": {
    "color": "output",
    "step_icon": "check",
@@ -804,6 +814,7 @@
    "order": 1
   },
   "menu_icon": "code",
+  "default_size": null,
   "ui": {
    "icon": "code",
    "color": "code",
@@ -1104,6 +1115,7 @@
    "order": 3
   },
   "menu_icon": "code-block",
+  "default_size": null,
   "ui": {
    "icon": "code-block",
    "color": "code",
@@ -1309,6 +1321,7 @@
    "order": 2
   },
   "menu_icon": "http",
+  "default_size": null,
   "ui": {
    "icon": "http",
    "color": "http",
@@ -1698,6 +1711,7 @@
    "order": 1
   },
   "menu_icon": "if",
+  "default_size": null,
   "ui": {
    "icon": "if",
    "color": "branch",
@@ -2097,6 +2111,7 @@
    "order": 2
   },
   "menu_icon": "switch",
+  "default_size": null,
   "ui": {
    "icon": "switch",
    "color": "branch",
@@ -2646,6 +2661,7 @@
    "order": 1
   },
   "menu_icon": "agent",
+  "default_size": null,
   "ui": {
    "icon": "agent",
    "color": "agent",
@@ -2767,6 +2783,7 @@
    "order": 1
   },
   "menu_icon": "pencil",
+  "default_size": null,
   "ui": {
    "icon": "pencil",
    "color": "set",
@@ -3788,6 +3805,7 @@
    "order": 1
   },
   "menu_icon": "github",
+  "default_size": null,
   "ui": {
    "icon": "github",
    "color": "github",
@@ -3999,6 +4017,7 @@
    "order": 2
   },
   "menu_icon": "database",
+  "default_size": null,
   "ui": {
    "icon": "database",
    "color": "postgres",
@@ -4201,6 +4220,7 @@
    "order": 3
   },
   "menu_icon": "database",
+  "default_size": null,
   "ui": {
    "icon": "database",
    "color": "sqlite",
@@ -4320,6 +4340,7 @@
    "order": 1
   },
   "menu_icon": "http",
+  "default_size": null,
   "ui": {
    "icon": "http",
    "color": "http",
@@ -4533,6 +4554,7 @@
    "order": 2
   },
   "menu_icon": "code",
+  "default_size": null,
   "ui": {
    "icon": "code",
    "color": "code",
@@ -4707,6 +4729,7 @@
    "order": 3
   },
   "menu_icon": "database",
+  "default_size": null,
   "ui": {
    "icon": "database",
    "color": "postgres",
@@ -4873,6 +4896,7 @@
    "order": 4
   },
   "menu_icon": "database",
+  "default_size": null,
   "ui": {
    "icon": "database",
    "color": "sqlite",
@@ -5008,6 +5032,7 @@
    "order": 5
   },
   "menu_icon": "search",
+  "default_size": null,
   "ui": {
    "icon": "search",
    "color": "context",
@@ -5131,6 +5156,7 @@
    "order": 6
   },
   "menu_icon": "layers",
+  "default_size": null,
   "ui": {
    "icon": "layers",
    "color": "context",
@@ -5311,6 +5337,7 @@
    "order": 1
   },
   "menu_icon": "plug",
+  "default_size": null,
   "ui": {
    "icon": "plug",
    "color": "mcp",
@@ -5459,6 +5486,7 @@
    "order": 2
   },
   "menu_icon": "github",
+  "default_size": null,
   "ui": {
    "icon": "github",
    "color": "github",
@@ -5580,6 +5608,7 @@
    "order": 3
   },
   "menu_icon": "board",
+  "default_size": null,
   "ui": {
    "icon": "board",
    "color": "artifact",
@@ -5744,6 +5773,7 @@
    "order": 4
   },
   "menu_icon": "globe",
+  "default_size": null,
   "ui": {
    "icon": "globe",
    "color": "search",
@@ -6238,6 +6268,7 @@
    "order": 2
   },
   "menu_icon": "message",
+  "default_size": null,
   "ui": {
    "icon": "message",
    "color": "artifact",
@@ -6464,6 +6495,7 @@
    "order": 3
   },
   "menu_icon": "layers",
+  "default_size": null,
   "ui": {
    "icon": "layers",
    "color": "context",
@@ -6619,6 +6651,7 @@
    "order": 4
   },
   "menu_icon": "list",
+  "default_size": null,
   "ui": {
    "icon": "list",
    "color": "set",
@@ -6862,6 +6895,7 @@
    "order": 5
   },
   "menu_icon": "list",
+  "default_size": null,
   "ui": {
    "icon": "list",
    "color": "set",
@@ -7141,6 +7175,7 @@
    "order": 4
   },
   "menu_icon": "refresh",
+  "default_size": null,
   "ui": {
    "icon": "refresh",
    "color": "branch",
@@ -7330,6 +7365,7 @@
    "order": 5
   },
   "menu_icon": "repeat",
+  "default_size": null,
   "ui": {
    "icon": "repeat",
    "color": "branch",
@@ -7574,6 +7610,7 @@
    "order": 6
   },
   "menu_icon": "folder",
+  "default_size": null,
   "ui": {
    "icon": "folder",
    "color": "artifact",

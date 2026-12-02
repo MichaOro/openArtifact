@@ -140,6 +140,8 @@ class NodeTypeRead(BaseModel):
     #: Where the kind sits in the "+" menu: its cluster, the cluster's place and its own place in it.
     menu: dict[str, Any] | None = None
     menu_icon: str | None = None
+    #: The size a new node of this kind gets (stages only): the editor places the node by its ports before it exists.
+    default_size: dict[str, float] | None = None
     #: How its card looks: icon, size, caption, ... (``graph/manifest.py`` ``UiSpec``).
     ui: dict[str, Any] = {}
     #: A saved arrangement of the window of this kind (ADR-063): the sides left to right; only present when one is saved.

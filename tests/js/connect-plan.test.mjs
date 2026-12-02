@@ -143,3 +143,18 @@ test("a connection that leaves the dragged output is replaced, and says which no
   const input = { node: old, port: "in", direction: "input", slot: 0 };
   assert.deepEqual(plan.replacedEdges(input, edges, nodes), [], "an input may be fed by several nodes: they stay");
 });
+
+test("a stage made from a released line is placed by its ports at the size the server gives a new stage", () => {
+  const trigger = node("t", "trigger", { x: 100, y: 100 });
+  const origin = { node: trigger, port: "out", direction: "output", slot: 0 };
+  const release = { x: 700, y: 400 };
+  const at = plan.placement({ origin, kind: "stage", release, nodes: nodesOf(trigger), edges: new Map(), stage: null });
+  assert.ok(Number.isFinite(at.x) && Number.isFinite(at.y), "a position the server accepts, not NaN");
+  assert.equal(plan.choosePort(origin, "stage").name, "start");
+  assert.equal(at.x, release.x, "the start point of the stage is at the release point");
+  const size = typeOf("stage").default_size;
+  assert.ok(size.width > 0 && size.height > 0);
+  const from = { node: node("e", "complete", { x: 900, y: 100 }), port: "in", direction: "input", slot: 0 };
+  const feeding = plan.placement({ origin: from, kind: "stage", release, nodes: new Map(), edges: new Map(), stage: null });
+  assert.equal(feeding.x, release.x - size.width, "its end point is at the release point when it feeds an input");
+});
