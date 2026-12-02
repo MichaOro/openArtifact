@@ -15,8 +15,11 @@ a much shorter conversation. Only when that request fails too, the node fails, a
 *tool result* limit, older rounds are shortened, so the prompt does not grow by everything every tool returned. The step keeps the
 full result (up to 16 KiB).
 
-**A call made over and over** gets a note on its result for the model (:data:`REPEAT_HINT_AFTER` identical calls in a row). Whether
-that is healthy (a web search of ten different pages is not a repetition, ten times the same file is) is the guard's to judge.
+**A call made over and over** gets a note for the model: from the n-th identical call in the run (the same tool with the same
+arguments, whatever came in between; ``repeat_hint_after`` of the agent, default :data:`REPEAT_HINT_AFTER`, 0 is off) the model reads
+a line of the system after the result. The note is not part of the result: the step keeps the result and its size as the tool gave them,
+and the call carries the note as ``hint`` (the trace shows it). It blocks nothing. Whether a repetition is healthy (a web search of
+ten different pages is not one, ten times the same file is) is the guard's to judge (``agent.repeat_total``).
 
 While it runs the loop tells what happens through ``signal(event, data)`` - ``tool_call`` (a call of a tool node started and ended)
 and ``turn`` (a request started and ended, with the start of the answer text and the tokens) - names, counts and states, never
@@ -62,7 +65,7 @@ class TurnSink(Protocol):
     async def __call__(self, number: int, turn: dict[str, Any]) -> None: ...
 
 
-#: Identical calls (same tool, same arguments) in a row after which the result carries a note for the model.
+#: The default of ``repeat_hint_after``: the identical call (same tool, same arguments) in the run from which the model reads a note.
 REPEAT_HINT_AFTER = 3
 #: Identical calls with identical results in a row after which the agent is asked to answer (no progress).
 STALL_AFTER = 8
@@ -97,8 +100,7 @@ ANSWER_FAILED_PROMPT = (
     "found so far. Do not call any other tool."
 )
 REPEAT_NOTE = (
-    "Note: this is the same call with the same arguments as the {count} before; the result will be the same. "
-    "Use what you have, or try something else."
+    "You have made exactly this call {count} times in this run; the result has not changed."
 )
 
 
@@ -225,6 +227,9 @@ async def run_turns(
     notes += (
         detail.get("prompt_warnings") or []
     )  # kept in the step even when the run ends in an error
+    hint_after = settings.get("repeat_hint_after")
+    hint_after = REPEAT_HINT_AFTER if hint_after is None else int(hint_after)
+    made: dict[str, int] = {}  # how often each call (tool and arguments) was made in this run
     state: dict[str, Any] = {
         "last": None,
         "repeats": 0,
@@ -509,17 +514,21 @@ async def run_turns(
             )
         )
 
-    def watch(call_id: str, name: str, arguments: str, result: str) -> str | None:
-        """Count a call that repeats; the reason when the run makes no progress."""
+    def watch(
+        call_id: str, name: str, arguments: str, result: str, entry: dict[str, Any]
+    ) -> str | None:
+        """Count a call that repeats; the reason when the run makes no progress. The note for the model is kept with the call (``entry``)."""
         key = fingerprint(name, arguments)
+        made[key] = made.get(key, 0) + 1
+        if hint_after > 0 and made[key] >= hint_after:
+            hints[call_id] = entry["hint"] = REPEAT_NOTE.format(count=made[key])
+            entry["repeats"] = made[key]  # the trace says it in the language of the user
         if key == state["last"]:
             state["repeats"] += 1
             state["same_result"] = state["same_result"] + 1 if result == state["last_result"] else 0
         else:
             state.update(last=key, repeats=1, same_result=0)
         state["last_result"] = result
-        if state["repeats"] >= REPEAT_HINT_AFTER:
-            hints[call_id] = REPEAT_NOTE.format(count=state["repeats"] - 1)
         if state["same_result"] + 1 >= STALL_AFTER:
             return (
                 f"no progress: the same call with the same result {state['repeats']} times in a row"
@@ -622,7 +631,10 @@ async def run_turns(
                             + "; ".join(answer.sink.refused[-1]),
                             "result_invalid",
                         )
-                stalled = watch(call.id, call.name, call.arguments, record.result) or stalled
+                stalled = (
+                    watch(call.id, call.name, call.arguments, record.result, turn["tool_calls"][-1])
+                    or stalled
+                )
         finally:
             await (
                 persist()

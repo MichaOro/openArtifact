@@ -47,6 +47,7 @@ INTERNAL_ONLY = (
     "max_iterations",
     "token_budget",
     "tool_result_chars",
+    "repeat_hint_after",
     "on_limit",
     "answer_format",
 )

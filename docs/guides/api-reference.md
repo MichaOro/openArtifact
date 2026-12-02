@@ -254,7 +254,7 @@ A step has `item_index` (a whole number from 1, `null` outside a loop): the item
 An agent node's settings are keys of its `config` (`PATCH /api/actions/{id}/nodes/{node_id}`): `agent_id`, `inputs`
 (`name = value` per line) and the overrides `system_prompt_enabled`, `system_prompt`, `user_prompt`, `provider_id`,
 `model`, `temperature`, `max_tokens`, `request_timeout_seconds`, `total_timeout_seconds`, `retries`, `max_iterations`,
-`token_budget`, `tool_result_chars`, `answer_format` (a list of fields, ADR-085; an empty list switches the agent's format off for the node);
+`token_budget`, `tool_result_chars`, `repeat_hint_after` (0 to 1000, not set: 3, 0: no note after a repeated call), `answer_format` (a list of fields, ADR-085; an empty list switches the agent's format off for the node);
 `null` resets one. `warnings` in the answer says what would make the node fail.
 
 Tools (ADR-040, ADR-041) are nodes of the kinds `mcp_tool`, `github_tool`, `tavily_tool`, `http_tool`, `code_tool` and `postgres_tool` (the `http_tool` takes `description`, `success_status`, `max_chars` and `timeout_seconds` only; any other key, such as `url`, is refused with 422) with their settings in `config`

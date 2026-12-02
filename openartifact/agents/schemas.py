@@ -41,6 +41,8 @@ ITERATIONS_MIN, ITERATIONS_MAX, ITERATIONS_DEFAULT = 1, 500, 100
 TOOL_RESULT_MIN, TOOL_RESULT_MAX, TOOL_RESULT_DEFAULT = 500, 100000, 12000
 #: The most tokens (prompts and answers of all requests) a node run may use; not set: no budget.
 TOKEN_BUDGET_MIN, TOKEN_BUDGET_MAX = 1000, 10_000_000
+#: The identical call (in the whole run) from which the model reads a note; 0 switches the note off, not set: 3 (``agents/loop.py``).
+REPEAT_HINT_MIN, REPEAT_HINT_MAX = 0, 1000
 
 #: The fields of an agent's configuration a node may set for itself (an override).
 OVERRIDABLE = (
@@ -57,6 +59,7 @@ OVERRIDABLE = (
     "max_iterations",
     "token_budget",
     "tool_result_chars",
+    "repeat_hint_after",
     "on_limit",
     "answer_format",
     # the runtime and what only the external runtimes have (ADR-116, addendum 2): a node may change all of them
@@ -173,6 +176,9 @@ class AgentConfig(_Strict):
     token_budget: int | None = Field(default=None, ge=TOKEN_BUDGET_MIN, le=TOKEN_BUDGET_MAX)
     #: How many characters of one tool result the model reads (not set: the default); the step keeps the result up to 16 KiB.
     tool_result_chars: int | None = Field(default=None, ge=TOOL_RESULT_MIN, le=TOOL_RESULT_MAX)
+    #: From which identical call in the run (same tool, same arguments, whatever came in between) the model reads a note after the result
+    #: (not set: 3, 0: no note). The note blocks nothing and is not part of the result (ADR-072 addendum).
+    repeat_hint_after: int | None = Field(default=None, ge=REPEAT_HINT_MIN, le=REPEAT_HINT_MAX)
     #: What happens when a limit ends the loop (ADR-112): ``wrap_up`` (not set: today's behaviour) writes the answer from what the agent has; ``fail``
     #: fails the step with the error kind of the limit (``budget_tokens``, ``budget_time``, ``iterations_limit``, ``stalled``).
     on_limit: Literal["wrap_up", "fail"] | None = None
@@ -320,6 +326,7 @@ LIMIT_KEYS = (
     "max_iterations",
     "token_budget",
     "tool_result_chars",
+    "repeat_hint_after",
     "on_limit",
 )
 _DEFAULT_CONFIG = AgentConfig()

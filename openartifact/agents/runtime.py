@@ -78,6 +78,7 @@ def _settings(frozen: Mapping[str, Any]) -> dict[str, Any]:
         "max_iterations": settings.get("max_iterations") or ITERATIONS_DEFAULT,
         "token_budget": settings.get("token_budget"),
         "tool_result_chars": settings.get("tool_result_chars"),
+        "repeat_hint_after": settings.get("repeat_hint_after"),
         "on_limit": settings.get("on_limit") or "wrap_up",
         "answer_format": settings.get("answer_format") or [],
     }
