@@ -25,25 +25,6 @@ const providerLabel = (provider) => {
 };
 const accessLabel = (kind) => (kind === "write" ? t("settings.assistant.tools_access_write") : t("settings.assistant.tools_access_read"));
 
-registerWidget } from "./form-widgets.js";
-import { icon } from "./icons.js";
-import { createSwitch, Switch } from "./switch.js";
-import { noneOn, scopeState, toggleScope, toggleTool, toolTree } from "./tool-picker-model.js";
-import { t } from "../i18n.js";
-
-let nextId = 0;
-
-function make(tag, className = "", text = null) {
-  const el = document.createElement(tag);
-  if (className) el.className = className;
-  if (text !== null) el.textContent = text;
-  return el;
-}
-
-const PROVIDER_LABELS = { openartifact: "settings.assistant.provider_openartifact", github: "settings.assistant.provider_github" };
-const providerLabel = (provider) => (PROVIDER_LABELS[provider] ? t(PROVIDER_LABELS[provider]) : provider);
-const accessLabel = (kind) => t(kind === "write" ? "settings.assistant.tools_access_write" : "settings.assistant.tools_access_read");
-
 registerWidget("tool-picker", (ctx) => {
   const tools = ctx.options.map((o) => ({ name: o.value, kind: o.kind === "write" ? "write" : "read", provider: o.provider || "openartifact", description: o.description ?? o.title ?? "" }));
   let chosen = tools.map((tool) => tool.name).filter((name) => (ctx.value ?? []).includes(name));
