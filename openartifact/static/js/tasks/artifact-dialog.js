@@ -401,6 +401,19 @@ export class ArtifactDialog extends FormDialog {
     return this.legend;
   }
 
+  /** What the dialog shows, for the assistant when it asks (card #289, assistant/ui-context.js): the open card with its title and body, else nothing. */
+  screen() {
+    const task = this.editing;
+    if (!this.modal.isOpen || !task || this.mode === "create") return null;
+    return {
+      subject: { kind: "card", number: task.number, id: task.id, name: task.title },
+      texts: [
+        { kind: "card_title", label: "Title", text: task.title },
+        { kind: "card_body", label: "Body", text: bodyText(task) },
+      ],
+    };
+  }
+
   /** The artifact number in the header (only for saved artifacts). */
   #showNumber(number) {
     if (!this.numberLabel) return;

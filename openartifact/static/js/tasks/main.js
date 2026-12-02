@@ -39,6 +39,7 @@ import { listLaneHeader } from "./lane-header-api.js";
 import { LabelPicker } from "./label-picker.js";
 import { carriedIds, pickerItems, toggled } from "./label-model.js";
 import { stateChoices } from "./state-model.js";
+import { registerScreenReader } from "../assistant/ui-context.js";
 import { t, tn } from "../i18n.js";
 
 const board = new Board({ loadTasks: listTasks, renameLane: (status, title) => laneControls.rename(status, title), saveCollapsed: (status, collapsed) => laneControls.setCollapsed(status, collapsed) });
@@ -753,6 +754,8 @@ connectEvents({
 });
 
 // `/?artifact=12` opens that artifact once the board has loaded (the global execution list links here).
+registerScreenReader(() => artifactDialog.screen()); // the open card, for the assistant when it asks what is on the screen (card #289)
+
 const wanted = new URLSearchParams(window.location.search).get("artifact");
 /** The board view of the personal settings (ADR-095); a failing read leaves the classic view. */
 async function applyBoardView() {

@@ -31,6 +31,7 @@ import { attachCopy } from "../components/copy-button.js";
 import { suggestReferences } from "../editor/reference-suggest.js";
 import { publishedBy } from "../components/origin.js";
 import { chip, el, previewView, problemList } from "./view.js";
+import { registerScreenReader } from "../assistant/ui-context.js";
 import { t, tn } from "../i18n.js";
 
 const root = document.querySelector("[data-agent-editor]");
@@ -55,6 +56,16 @@ $("[data-answer-format]").append(answerFormat.element);
 const NUMBERS = ["temperature", "max_tokens", "request_timeout_seconds", "total_timeout_seconds", "retries", "max_iterations", "token_budget", "tool_result_chars"];
 
 let agent = null;
+// what the assistant reads when it asks what is on the screen (card #289): the agent and its two prompts as they stand in the fields
+registerScreenReader(() =>
+  agent && {
+    subject: { kind: "agent", id: agent.id, name: agent.name },
+    texts: [
+      { kind: "agent_user_prompt", label: t("agent_editor.user_prompt"), text: control("user_prompt").value },
+      ...($("[data-system-field]").hidden ? [] : [{ kind: "agent_system_prompt", label: t("agent_editor.system_prompt"), text: control("system_prompt").value }]),
+    ],
+  },
+);
 let providers = [];
 let dirty = false;
 let versionsExpanded = false; // the folded middle of a long list of versions is shown
