@@ -37,7 +37,7 @@ __all__ = ["api", "llm"]  # the fixtures of the For Each tests, used by name
 PAGE = Path(__file__).parent.parent / "docs" / "handbook" / "agents-and-prompts.md"
 TEXT = split_front_matter(PAGE.read_text(encoding="utf-8"))[1]
 BLOCKS: list[Block] = parse_blocks(TEXT)
-NO_FILES = {"executions": [], "files": 0, "bytes": 0}
+NO_FILES = {"executions": [], "uploads": [], "files": 0, "bytes": 0}
 BOARD = {"tools_mode": "selected", "tool_names": "list_workbench"}
 
 

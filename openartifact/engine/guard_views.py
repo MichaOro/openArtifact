@@ -106,21 +106,62 @@ VIEWS: dict[str, str] = {
 }
 
 
+#: The revision that brought a view: a database at an older revision does not get it (a test that stands in for an old database, or a
+#: migration in the middle of the chain, must not meet a view that did not exist then: SQLite checks every view when a table is renamed).
+#: A view that is not named here has been there from the start.
+SINCE: dict[str, str] = {
+    "v_guard_agent_turns": "0102",
+    "v_guard_agent_calls": "0102",
+    "v_guard_outside_agent_content": "0102",
+    "v_guard_decisions": "0102",
+}
+
+
+#: What a view was before a later revision changed it: used when the new select cannot be made yet because the table it reads is not there
+#: (a database at an older revision). ``v_guard_tool_calls`` read only the finished steps before the rounds of an agent were written to
+#: ``run_agent_turns`` (card #430).
+FALLBACK: dict[str, str] = {
+    "v_guard_tool_calls": (
+        "SELECT n.execution_id AS execution_id, n.id AS step_id, n.node_name AS step_name, n.seq AS step_seq, "
+        "t.key AS turn, json_extract(c.value, '$.tool') AS tool, json_extract(c.value, '$.node_name') AS tool_node, "
+        "substr(json_extract(c.value, '$.arguments'), 1, 200) AS arguments, "
+        "json_extract(c.value, '$.error') AS is_error, json_extract(c.value, '$.duration_ms') AS duration_ms "
+        "FROM run_node_results n, json_each(n.detail, '$.turns') t, json_each(t.value, '$.tool_calls') c "
+        "WHERE n.kind = 'agent'"
+    ),
+}
+
+
+def _revision(conn: sqlite3.Connection) -> str | None:
+    """The migration revision of the database, or ``None`` when it has none (a database made without migrations)."""
+    try:
+        row = conn.execute("SELECT version_num FROM alembic_version").fetchone()
+    except sqlite3.OperationalError:
+        return None
+    return str(row[0]) if row else None
+
+
 def install(path: Path) -> None:
     """Make the views again in the database at ``path`` (after the migrations; a view that cannot be made, because a table is not
     there yet, is left out)."""
     conn = sqlite3.connect(str(path))
     try:
+        revision = _revision(conn)
         for name, select in VIEWS.items():
             conn.execute(f"DROP VIEW IF EXISTS {name}")
-            try:
-                conn.execute(f"CREATE VIEW {name} AS {select}")
-                # SQLite does not look at the tables of a view when it is made: ask it once, or a view of a table that is not there yet
-                # (a database at an older revision) is left behind and breaks the next table rebuild ("error in view ...")
-                conn.execute(f"SELECT * FROM {name} LIMIT 0").fetchall()
-            except sqlite3.OperationalError:
-                conn.execute(f"DROP VIEW IF EXISTS {name}")
+            if revision is not None and revision < SINCE.get(name, "0000"):
                 continue
+            for text in (select, FALLBACK.get(name)):
+                if text is None:
+                    continue
+                try:
+                    conn.execute(f"CREATE VIEW {name} AS {text}")
+                    # SQLite does not look at the tables of a view when it is made: ask it once, or a view of a table that is not there yet
+                    # (a database at an older revision) is left behind and breaks the next table rebuild ("error in view ...")
+                    conn.execute(f"SELECT * FROM {name} LIMIT 0").fetchall()
+                    break
+                except sqlite3.OperationalError:
+                    conn.execute(f"DROP VIEW IF EXISTS {name}")
         conn.commit()
     finally:
         conn.close()
