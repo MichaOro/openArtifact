@@ -327,3 +327,125 @@ def test_the_entry_refuses_a_job_it_cannot_read(
 ) -> None:
     assert _entry(monkeypatch, tmp_path, job) == job_entry.ENTRY_FAILED
     assert not (tmp_path / "script.sh").exists() and not (tmp_path / "script.py").exists()
+
+
+# ── the entry of a Code node's job (kind "script", ADR-118): the host runs the script in a working directory of its own ──
+
+
+@pytest.fixture
+def script_job(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """The places of a job in a temporary directory: ``tmp_path/work`` is the working directory, its ``in`` the folder of the input files."""
+    work = tmp_path / "work"
+    monkeypatch.setattr(job_entry, "WORK_DIRECTORY", str(work))
+    monkeypatch.setattr(job_entry, "RESULT_FILE", str(tmp_path / "result.json"))
+    monkeypatch.setattr(job_entry.place_input_files, "__defaults__", (str(work / "in"),))
+    return work
+
+
+def _script(code: str, **extra: Any) -> dict[str, Any]:
+    return {"language": "python", "kind": "script", "code": code, "context_json": "{}", **extra}
+
+
+def test_a_script_job_hands_the_hosts_result_on_stderr_after_the_scripts_own_output(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    script_job: Path,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    job = _script("print('shown')\nresult = {'output': 'done'}", env={"KEY": "never reaches it"})
+    assert _entry(monkeypatch, tmp_path, job) == 0
+    seen = capfd.readouterr()
+    assert seen.out == "shown\n"
+    line = seen.err.strip().removeprefix(job_entry.RESULT_MARK)
+    assert json.loads(line) == {"ok": True, "result": {"output": "done"}}
+    assert script_job.is_dir()
+
+
+def test_a_script_job_places_its_input_files_before_the_script_reads_them(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    script_job: Path,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    code = "result = {'output': open('in/a/b.txt').read()}"
+    job = _script(code, input_files=[{"path": "a/b.txt", "content": "from the card"}])
+    assert _entry(monkeypatch, tmp_path, job) == 0
+    assert '"output": "from the card"' in capfd.readouterr().err
+    assert stat.S_IMODE((script_job / "in" / "a" / "b.txt").stat().st_mode) == 0o400
+    assert stat.S_IMODE((script_job / "in").stat().st_mode) == 0o500
+
+
+def test_a_script_job_whose_input_files_are_refused_does_not_start_the_script(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    script_job: Path,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    job = _script("open('ran', 'w')", input_files=[{"path": "../x", "content": "no"}])
+    assert _entry(monkeypatch, tmp_path, job) == job_entry.ENTRY_FAILED
+    assert capfd.readouterr().err == "An input file has a path that cannot be used\n"
+    assert not (script_job / "ran").exists()
+
+
+def test_a_script_job_whose_input_folder_cannot_be_made_says_so_in_general_words(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    script_job: Path,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(
+        job_entry.place_input_files, "__defaults__", (str(tmp_path / "missing" / "in"),)
+    )
+    job = _script("pass", input_files=[{"path": "a.txt", "content": "A"}])
+    assert _entry(monkeypatch, tmp_path, job) == job_entry.ENTRY_FAILED
+    assert capfd.readouterr().err == "The input files could not be placed\n"
+
+
+def test_a_script_job_whose_host_cannot_be_started_is_a_failed_job(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    script_job: Path,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "no-python"))
+    assert _entry(monkeypatch, tmp_path, _script("pass")) == job_entry.ENTRY_FAILED
+    assert capfd.readouterr().err == "The code could not be started\n"
+
+
+def test_a_job_whose_program_cannot_be_started_is_a_failed_job(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "no-python"))
+    job = {"language": "python", "code": "pass"}
+    assert _entry(monkeypatch, tmp_path, job) == job_entry.ENTRY_FAILED
+    assert capfd.readouterr().err == "The code could not be started\n"
+
+
+class _Killed:
+    """A process a signal has ended: ``wait`` answers with the negative signal number."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    def wait(self) -> int:
+        return -9
+
+
+def test_a_script_host_ended_by_a_signal_is_reported_with_the_signal_mark(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    script_job: Path,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(job_entry.subprocess, "Popen", _Killed)
+    assert _entry(monkeypatch, tmp_path, _script("pass")) == 128 + 9
+    err = capfd.readouterr().err
+    assert err.endswith(f"\n{job_entry.SIGNAL_MARK} 9\n") and job_entry.RESULT_MARK not in err
+
+
+def test_a_result_that_is_no_regular_file_is_handed_on_as_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "result.json").mkdir()
+    monkeypatch.setattr(job_entry, "RESULT_FILE", str(tmp_path / "result.json"))
+    assert job_entry._result_line() is None
