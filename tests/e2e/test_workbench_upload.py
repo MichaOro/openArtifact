@@ -80,7 +80,9 @@ def test_a_taken_name_opens_the_dialog_to_rename_and_nothing_is_overwritten(
     # taken again: the dialog stays and says why; nothing is lost
     name.fill("plan.md")
     rename.get_by_role("button", name="Upload").click()
-    expect(rename.locator("[data-form-error]")).to_contain_text("'plan.md' is in the Workbench already")
+    expect(rename.locator("[data-form-error]")).to_contain_text(
+        "'plan.md' is in the Workbench already"
+    )
     expect(rename).to_be_visible()
     name.fill("Plan v2.md")
     name.press("Enter")

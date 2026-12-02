@@ -120,7 +120,9 @@ def test_the_explorer_shows_the_files_by_execution_opens_one_as_text_and_downloa
     )
     groups = window.locator(".workbench__group")
     expect(groups).to_have_count(3)
-    expect(window.locator("[data-remove]")).to_have_count(0)  # a file a node wrote cannot be removed here
+    expect(window.locator("[data-remove]")).to_have_count(
+        0
+    )  # a file a node wrote cannot be removed here
     toggles = window.locator(".workbench__toggle")
     expect(toggles.nth(0)).to_contain_text("Execution #3")
     expect(toggles.nth(1)).to_contain_text("Execution #2")
