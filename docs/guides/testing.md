@@ -124,6 +124,19 @@ layer switches greenlets; without this every line after an awaited query counts 
 `openartifact` package, `tests/` and `cli.py` are omitted, `fail_under = 95`. CI runs the suite once under
 coverage and uploads `coverage.xml` as an artifact. The browser tests are not part of the coverage figure.
 
+**What coverage does not see.** Code that runs in a child process is not measured: coverage only follows the process it
+started. Two kinds of tests start one. `python -m openartifact.process_lock` (tests of the migration step) is an
+ordinary child process, so its lines count only through the tests that call `process_lock.main` in the test process.
+`runtime/script_host.py`, the host of a Code node's script (ADR-118), runs only as `python -I script_host.py ...` in a
+child process; the tests (`tests/test_script_node.py`, `tests/script_support.py`) execute all of it, but its lines
+(about 213 statements) stay unmeasured. Coverage's `[run] patch = ["subprocess"]` does not fix that for the host:
+it starts coverage in the child through a `.pth` file of the environment (`-I` is fine with it when coverage is
+installed in the virtual environment, not in the user's site), but the host leaves with `os._exit` (the data is never
+saved unless `"_exit"` is patched too), writes the data file outside its working directory (the audit hook refuses
+that, silently) and coverage's own imports (`sqlite3`, `multiprocessing`) make two tests of the audit hook fail because
+the modules are already loaded. Measuring the host would need those three things changed, so it is not enabled; the
+figure of CI before the host existed (24931 statements) and the figure of a run today (31012) are not comparable.
+
 ## Browser tests
 
 The browser tests start the application on a free port with a temporary database, so no running instance is
