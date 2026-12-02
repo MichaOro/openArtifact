@@ -66,7 +66,7 @@ def _two(api: httpx.Client, llm: FakeLlm) -> tuple[dict[str, Any], dict[str, Any
 def test_a_waiting_row_shows_its_mark_and_weight_and_goes_on_by_itself_when_the_place_is_free(
     signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
 ) -> None:
-    holder, runner = _two(api, llm)
+    _holder, runner = _two(api, llm)
     page = signed_in
     page.goto(f"{agents_url}/executions")
     expect(page.locator("[data-list]")).to_have_attribute("aria-busy", "false")
@@ -86,7 +86,7 @@ def test_a_waiting_row_shows_its_mark_and_weight_and_goes_on_by_itself_when_the_
 def test_a_waiting_row_is_cancelled_from_the_list(
     signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
 ) -> None:
-    holder, runner = _two(api, llm)
+    holder, _runner = _two(api, llm)
     page = signed_in
     page.goto(f"{agents_url}/executions")
     expect(page.locator("[data-list]")).to_have_attribute("aria-busy", "false")
@@ -98,4 +98,6 @@ def test_a_waiting_row_is_cancelled_from_the_list(
     expect(dialog).to_be_hidden()
     expect(row.locator(".history-chip")).to_have_text("Stopped")
     expect(row.locator("[data-note]")).to_have_text("Cancelled while waiting")
-    assert api.get(f"/api/tasks/{holder['id']}/executions").json()["items"][0]["status"] == "running"
+    assert (
+        api.get(f"/api/tasks/{holder['id']}/executions").json()["items"][0]["status"] == "running"
+    )

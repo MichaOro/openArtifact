@@ -403,6 +403,36 @@ def test_a_waiting_run_goes_on_as_the_same_execution_with_its_snapshot_and_conte
     assert snapshots == [] and cards == []  # the run was not frozen again, the card not read again
 
 
+def test_a_node_after_the_wait_reads_what_a_node_before_it_left_in_the_context(
+    api: TestClient, gates: Gates
+) -> None:
+    """The context is kept in the execution row: what the first action set is there for the second, which began after a wait and a new job."""
+    _quota(api, 1.0)
+    holder, runner = make_task(api), make_task(api)
+    assert _go(api, holder, _flow(api, HEAVY)).status_code == 201
+    pipeline = build_pipeline(api, stages=2, stage_name="Stage {}")
+    for (_, action), name, fields in zip(
+        pipeline["stages"],
+        (PLAIN, HEAVY),
+        ("kept = from the first action", "seen = ${var.kept}"),
+        strict=True,
+    ):
+        definition = post(api, "/api/actions", name=name)
+        trigger, output = kind_of(api, definition, "trigger"), kind_of(api, definition, "output")
+        for edge in api.get(graph_url(definition)).json()["edges"]:
+            api.delete(f"{graph_url(definition)}/edges/{edge['id']}")
+        step = node(api, definition, "set", name="Say", config={"fields": fields})
+        connect(api, definition, trigger, "out", step, "in")
+        connect(api, definition, step, "pass", output, "pass")
+        link(api, pipeline, action, definition)
+    assert _go(api, runner, pipeline).status_code == 201
+    waiting = _until(api, runner, "waiting")
+    gates.release(holder)
+    _until(api, runner, "done")
+    context = api.get(f"/api/tasks/{runner['id']}/executions/{waiting['id']}/context").json()
+    assert context["vars"] == {"kept": "from the first action", "seen": "from the first action"}
+
+
 def test_a_waiting_run_holds_no_job_and_no_place_of_the_limits(
     api: TestClient, gates: Gates
 ) -> None:
@@ -594,6 +624,85 @@ def test_without_a_quota_nothing_waits_as_before_step_b(api: TestClient, gates: 
         gates.release(task, 2)
     for task in tasks:
         _until(api, task, "done")
+
+
+# ── inside a called pipeline ──────────────────────────────────────────
+
+
+def _calling(client: TestClient, *inner: str) -> dict[str, Any]:
+    """A pipeline whose one stage runs a plain action and then calls a pipeline whose stages run the ``inner`` actions."""
+    outer, called = _flow(client, PLAIN), _flow(client, *inner)
+    graph = client.get(graph_url(outer)).json()
+    complete = next(n for n in graph["nodes"] if n["kind"] == "complete")
+    block = node(client, outer, "pipeline")
+    connect(client, outer, outer["stages"][-1][0], "end", block, "in")
+    connect(client, outer, block, "out", complete, "in")
+    response = client.patch(
+        f"{graph_url(outer)}/nodes/{block['id']}", json={"definition_id": called["id"]}
+    )
+    assert response.status_code == 200, response.text
+    return outer
+
+
+def test_a_run_inside_a_called_pipeline_waits_with_its_job_parked_and_goes_on_as_the_same_execution(
+    api: TestClient, gates: Gates
+) -> None:
+    """A run cannot be started again in the middle of a called pipeline: its job stays and waits; it still holds no place of the limits."""
+    _quota(api, 1.0)
+    holder, runner = make_task(api), make_task(api)
+    assert _go(api, holder, _flow(api, HEAVY)).status_code == 201
+    assert _go(api, runner, _calling(api, HEAVY)).status_code == 201
+    gates.release(runner)
+    waiting = _until(api, runner, "waiting")
+    assert waiting["note"] == "Waiting: position 1 · weight 0.75 of quota 1 (in use 0.75)"
+    engine = _engine(api)
+    assert runner["id"] in engine._jobs and len(engine._parked) == 1  # the job is alive ...
+    assert (
+        engine._has_room() is True and len(engine._jobs) - len(engine._parked) == 1
+    )  # ... and counts for no place
+    assert run_of(api, runner)["status"] == "waiting"
+    _stays(api, runner, "waiting", 0.3)
+    gates.release(holder)
+    resumed = _until(api, runner, "running")
+    assert resumed["id"] == waiting["id"]
+    gates.release(runner)
+    assert _until(api, runner, "done")["id"] == waiting["id"]
+    assert _queue_tasks(api) == [] and _used(api) == "0" and not engine._parked
+
+
+def test_stopping_a_run_that_waits_inside_a_called_pipeline_ends_it(
+    api: TestClient, gates: Gates
+) -> None:
+    _quota(api, 1.0)
+    holder, runner = make_task(api), make_task(api)
+    assert _go(api, holder, _flow(api, HEAVY)).status_code == 201
+    assert _go(api, runner, _calling(api, HEAVY)).status_code == 201
+    gates.release(runner)
+    _until(api, runner, "waiting")
+    assert _stop(api, runner).status_code == 200
+    ended = _newest(api, runner)
+    assert (ended["status"], ended["note"]) == ("stopped", "Cancelled while waiting")
+    engine = _engine(api)
+    wait_until(lambda: len(engine._parked), lambda n: n == 0)
+    assert _queue_tasks(api) == [] and runner["id"] not in engine._waiting
+
+
+def test_a_run_that_waited_inside_a_called_pipeline_is_interrupted_by_a_restart(
+    migrated_settings: Settings, gates: Gates
+) -> None:
+    settings = migrated_settings.model_copy(update=SECURE)
+    with TestClient(_create_app(settings), headers=HEADERS) as client:
+        _quota(client, 1.0)
+        holder, runner = make_task(client), make_task(client)
+        assert _go(client, holder, _flow(client, HEAVY)).status_code == 201
+        assert _go(client, runner, _calling(client, HEAVY)).status_code == 201
+        gates.release(runner)
+        _until(client, runner, "waiting")
+    with TestClient(_create_app(settings), headers=HEADERS) as client:
+        ended = _newest(client, runner)
+        assert (ended["status"], ended["note"]) == ("stopped", "Interrupted by restart")
+        assert ended["end_cause"] == "restart"
+        assert _queue_tasks(client) == []
 
 
 # ── loops and the way out of an error go through the check again ─────

@@ -1213,11 +1213,8 @@ class RunEngine:
         async with self._session() as session:
             self.set_quota(await personal_settings.load(session))
 
-    def _agent_kind(self, snapshot: Mapping[str, Any], action_id: str | None) -> str | None:
+    def _agent_kind(self, snapshot: Mapping[str, Any], node: Mapping[str, Any]) -> str | None:
         """The kind of the agent the action takes its weight from: the heaviest of its agents; ``None`` for an action without one (never checked)."""
-        node = next((n for n in snapshot.get("nodes", []) if n["id"] == action_id), None)
-        if node is None:
-            return None
         return quota.heaviest(quota.kinds_of_action(snapshot, node), self._weights)
 
     def _admit_start(
@@ -1232,7 +1229,8 @@ class RunEngine:
         a quota that is off, takes none. When it does not fit the start is queued (a new start) or stays queued (the head of the queue)."""
         if not self._quota_on() or entry["kind"] != NodeKind.STAGE or first_action is None:
             return
-        kind = self._agent_kind(snapshot, first_action)
+        node = next((n for n in snapshot.get("nodes", []) if n["id"] == first_action), None)
+        kind = self._agent_kind(snapshot, node) if node is not None else None
         if kind is None or self._weights[kind] <= 0:
             return
         if self._ledger.reserve(task_id, first_action, kind, self._weights[kind], self._quota):
@@ -2432,7 +2430,7 @@ class RunEngine:
         pending, walk.wake_pending = walk.wake_pending, False
         kind = None
         if self._quota_on() and not walk.dry_run and walk.execution_id is not None:
-            kind = self._agent_kind(walk.snapshot, action)
+            kind = self._agent_kind(walk.snapshot, node)
         if kind is None or self._weights[kind] <= 0 or self._ledger.holds(walk.task_id, action):
             if pending:
                 self.wake_soon()
