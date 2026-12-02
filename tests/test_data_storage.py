@@ -462,10 +462,13 @@ def test_the_warning_shows_when_the_file_is_larger_than_the_threshold(client: Te
 
 def test_the_cleaner_is_due_only_after_the_interval_the_user_set(client: TestClient) -> None:
     cleaner: Cleaner = client.app.state.storage  # type: ignore[attr-defined]
-    assert _due(client, cleaner, NOW + timedelta(days=30)) is False  # no interval: never
+    # The clock is read here, not at import: NOW is taken when the tests are collected, and on a slow runner the cleaner
+    # starts hours later, so "NOW + 3 h" would no longer be 2 h after its start.
+    now = datetime.now(UTC)
+    assert _due(client, cleaner, now + timedelta(days=30)) is False  # no interval: never
     _set(client, storage_clean_interval_hours=2)
-    assert _due(client, cleaner, NOW + timedelta(hours=1)) is False
-    assert _due(client, cleaner, NOW + timedelta(hours=3)) is True
+    assert _due(client, cleaner, now + timedelta(hours=1)) is False
+    assert _due(client, cleaner, now + timedelta(hours=3)) is True
     client.post(f"{STORAGE}/clean")  # a pass resets the clock
     assert _due(client, cleaner, utc_now_plus(minutes=30)) is False
 
