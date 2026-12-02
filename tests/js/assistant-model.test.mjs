@@ -64,6 +64,15 @@ test("the tools are in two groups, Read first, each with its description as tool
   assert.equal(choices[0].title, "Lists cards.");
 });
 
+test("a tool keeps its provider and its area for the tool picker; a provider without areas gets none", () => {
+  const choices = toolChoices([
+    { name: "get_card", kind: "read", provider: "openartifact", area: "cards", description: "Reads a card." },
+    { name: "gh_read", kind: "read", provider: "other", area: null, description: "Reads." },
+    { name: "old", kind: "read", description: "No provider and no area." },
+  ]);
+  assert.deepEqual(choices.map((c) => [c.provider, c.area]), [["openartifact", "cards"], ["other", null], ["openartifact", null]]);
+});
+
 test("the numbers take their bounds and defaults from the server, and the field with no choice is not drawn", () => {
   const manifest = {
     name: "assistant",

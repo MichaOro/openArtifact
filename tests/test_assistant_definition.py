@@ -19,6 +19,7 @@ from openartifact.agents.board_tool_names import (
 )
 from openartifact.app import _create_app
 from openartifact.assistant import config as setting
+from openartifact.assistant import registry
 from openartifact.assistant.config import AssistantConfig, AssistantError, AssistantWrite
 from openartifact.assistant.freeze import freeze_assistant
 from openartifact.assistant.prompt import SYSTEM_PROMPT
@@ -474,10 +475,12 @@ def test_a_tool_added_to_the_allow_list_appears(
     monkeypatch.setattr(
         "openartifact.assistant.config.allowed_tools", lambda: ("get_artifact", "no_such_tool")
     )
+    # every OpenArtifact tool needs an area (the options say so for each one): the stand-in is placed like a new board tool is
+    monkeypatch.setitem(registry.BOARD_AREAS, "no_such_tool", "cards")
     tools = api.get(OPTIONS).json()["tools"]
-    assert [(t["name"], t["kind"]) for t in tools] == [
-        ("get_artifact", "read"),
-        ("no_such_tool", "read"),
+    assert [(t["name"], t["kind"], t["area"]) for t in tools] == [
+        ("get_artifact", "read", "cards"),
+        ("no_such_tool", "read", "cards"),
     ]
     assert tools[1]["description"] == "no_such_tool"  # no docstring: the name
 
