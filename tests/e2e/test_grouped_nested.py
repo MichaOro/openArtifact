@@ -27,9 +27,16 @@ def deep(board: Board) -> Iterator[dict[str, dict[str, Any]]]:
     """#252-like: Epic (in progress) -> Package (backlog) -> Task A (in progress), Task B (backlog), Task C (done), Task D (done). Grouped view."""
     epic = board.create("Epic", "in_progress")
     package = board.create("Package", "backlog", parent_id=epic["id"])
-    for title, lane in (("Task A", "in_progress"), ("Task B", "backlog"), ("Task C", "done"), ("Task D", "done")):
+    for title, lane in (
+        ("Task A", "in_progress"),
+        ("Task B", "backlog"),
+        ("Task C", "done"),
+        ("Task D", "done"),
+    ):
         board.create(title, lane, parent_id=package["id"])
-    board.api.put(URL, json={"board_view": "grouped", "board_groups_open": "closed"}).raise_for_status()
+    board.api.put(
+        URL, json={"board_view": "grouped", "board_groups_open": "closed"}
+    ).raise_for_status()
     yield board.stored()
     board.api.put(URL, json={"board_view": "classic", "board_groups_open": "closed"})
 
@@ -46,16 +53,26 @@ def test_a_grandchild_is_a_row_in_the_nested_accordion_of_its_parent_and_nowhere
     _open_to_the_tasks(board)
     epic = board.card("Epic")
     rows = epic.locator(ROW)
-    expect(rows).to_have_count(5)  # the package and its four tasks, all in the accordion of the epic
-    expect(epic.locator("[data-group-list] > li.group-nest")).to_have_count(1)  # the tasks are in the nested accordion
+    expect(rows).to_have_count(
+        5
+    )  # the package and its four tasks, all in the accordion of the epic
+    expect(epic.locator("[data-group-list] > li.group-nest")).to_have_count(
+        1
+    )  # the tasks are in the nested accordion
     nest = epic.locator("li.group-nest")
     expect(nest.locator(ROW)).to_have_count(4)
-    expect(nest.locator("[data-nest-count]")).to_have_text("4")  # the count of the package: its direct children
-    expect(epic.locator("[data-group-count]")).to_have_text("1")  # the count of the epic: its direct child, not the grandchildren
+    expect(nest.locator("[data-nest-count]")).to_have_text(
+        "4"
+    )  # the count of the package: its direct children
+    expect(epic.locator("[data-group-count]")).to_have_text(
+        "1"
+    )  # the count of the epic: its direct child, not the grandchildren
     for title in ("Package", "Task A", "Task B", "Task C", "Task D"):
         expect(board.card(title)).to_be_hidden()  # one place: not in their lanes
     expect(board.page.locator(".board .task-card:visible")).to_have_count(1)
-    expect(board.lane("backlog").locator(".lane__count")).to_have_attribute("title", "2 more in the accordions of their parents, not counted here")
+    expect(board.lane("backlog").locator(".lane__count")).to_have_attribute(
+        "title", "2 more in the accordions of their parents, not counted here"
+    )
     expect(board.lane("done").locator(".lane__count")).to_have_text("0")
     nest.locator("[data-nest-toggle]").click()  # closed again: only the head stays
     expect(nest.locator(ROW)).to_have_count(0)
@@ -71,16 +88,24 @@ def test_a_search_for_a_deep_card_shows_the_card_with_the_way_to_it_and_counts_i
     board.open()
     number = deep["Task C"]["number"]
     board.page.locator(SEARCH).fill(f"#{number}")
-    expect(board.page.locator(STATUS)).to_have_text("1 card matches")  # the card itself is counted, not its ancestors
+    expect(board.page.locator(STATUS)).to_have_text(
+        "1 card matches"
+    )  # the card itself is counted, not its ancestors
     epic = board.card("Epic")
     expect(epic).to_be_visible()  # the root stands in its lane
     nest = epic.locator("li.group-nest")
-    expect(nest.locator(ROW)).to_have_count(1)  # opened by itself down to the card; the other tasks do not match
+    expect(nest.locator(ROW)).to_have_count(
+        1
+    )  # opened by itself down to the card; the other tasks do not match
     expect(nest.locator(ROW).locator(".mg-card__name")).to_have_text("Task C")
-    expect(nest.locator("li[data-search-hit]")).to_have_count(1)  # the hit is marked, the package that leads to it is not
+    expect(nest.locator("li[data-search-hit]")).to_have_count(
+        1
+    )  # the hit is marked, the package that leads to it is not
     expect(epic.locator("li[data-search-hit]")).to_have_count(1)
     expect(nest.locator("[data-nest-count]")).to_have_text("1/4")
-    board.page.locator(SEARCH).fill("task")  # a word of the title: all four, the package is only the way
+    board.page.locator(SEARCH).fill(
+        "task"
+    )  # a word of the title: all four, the package is only the way
     expect(board.page.locator(STATUS)).to_have_text("4 cards match")
     expect(epic.locator("li.group-nest li[data-search-hit]")).to_have_count(4)
     board.page.locator(SEARCH).fill("")
@@ -91,16 +116,28 @@ def test_a_folded_lane_loses_no_card_the_root_keeps_its_icon_and_the_lane_of_a_r
     board: Board, deep: dict[str, dict[str, Any]]
 ) -> None:
     board.open()
-    board.lane("backlog").locator("[data-lane-collapse]").click()  # holds the package and Task B, both rows of the epic
+    board.lane("backlog").locator(
+        "[data-lane-collapse]"
+    ).click()  # holds the package and Task B, both rows of the epic
     board.lane("in_progress").locator("[data-lane-collapse]").click()  # holds the epic and Task A
-    expect(board.lane("backlog").locator(ICONS)).to_have_count(0)  # no card of its own is drawn there ...
-    expect(board.lane("backlog").locator(".lane__count")).to_have_attribute("title", "2 more in the accordions of their parents, not counted here")
-    expect(board.lane("in_progress").locator(ICONS)).to_have_count(1)  # ... and the root is the one icon of its lane
+    expect(board.lane("backlog").locator(ICONS)).to_have_count(
+        0
+    )  # no card of its own is drawn there ...
+    expect(board.lane("backlog").locator(".lane__count")).to_have_attribute(
+        "title", "2 more in the accordions of their parents, not counted here"
+    )
+    expect(board.lane("in_progress").locator(ICONS)).to_have_count(
+        1
+    )  # ... and the root is the one icon of its lane
     number = deep["Task C"]["number"]
     board.page.locator(SEARCH).fill(f"#{number}")
-    expect(board.lane("in_progress").locator(ICONS)).to_have_count(1)  # the search keeps the root, which holds the hit
+    expect(board.lane("in_progress").locator(ICONS)).to_have_count(
+        1
+    )  # the search keeps the root, which holds the hit
     board.page.locator(SEARCH).fill(f"#{deep['Task B']['number']}")
-    expect(board.lane("in_progress").locator(ICONS)).to_have_count(1)  # the card in the folded lane of the row is found through its root
+    expect(board.lane("in_progress").locator(ICONS)).to_have_count(
+        1
+    )  # the card in the folded lane of the row is found through its root
     expect(board.lane("backlog").locator(ICONS)).to_have_count(0)
 
 
@@ -108,7 +145,9 @@ def test_the_progress_of_every_card_counts_its_own_direct_children_and_nothing_t
     board: Board, deep: dict[str, dict[str, Any]]
 ) -> None:
     done_lane = board.lane_id("done")
-    done_rule = [{"action": "phase", "when": NO_CONDITION, "params": {"phase": "done"}}]  # the lane that says its cards are finished (ADR-109)
+    done_rule = [
+        {"action": "phase", "when": NO_CONDITION, "params": {"phase": "done"}}
+    ]  # the lane that says its cards are finished (ADR-109)
     board.api.put(f"/api/lanes/{done_lane}/rules", json={"rules": done_rule}).raise_for_status()
     try:
         _progress(board, deep)
@@ -119,10 +158,14 @@ def test_the_progress_of_every_card_counts_its_own_direct_children_and_nothing_t
 def _progress(board: Board, deep: dict[str, dict[str, Any]]) -> None:
     board.open()
     epic = board.card("Epic")
-    expect(epic.locator("[data-progress-text]")).to_have_text("0 of 1")  # one direct child, the package; the grandchildren are not added
+    expect(epic.locator("[data-progress-text]")).to_have_text(
+        "0 of 1"
+    )  # one direct child, the package; the grandchildren are not added
     board.card("Epic").locator("[data-group-toggle]").click()
     nest = epic.locator("li.group-nest")
-    expect(nest.locator(".group-nest__progress")).to_have_text("2 of 4")  # the package says its own: two of its tasks are in Done
+    expect(nest.locator(".group-nest__progress")).to_have_text(
+        "2 of 4"
+    )  # the package says its own: two of its tasks are in Done
     stored = board.api.get(f"/api/tasks/{deep['Epic']['id']}").json()
     assert (stored["children_total"], stored["children_done"]) == (1, 0)
     package = board.api.get(f"/api/tasks/{deep['Package']['id']}").json()
@@ -147,8 +190,12 @@ def test_nesting_stops_at_the_depth_limit_and_a_card_below_it_is_drawn_in_its_la
     """Seven levels: five of them are rows, the sixth card below the root is a card of its lane again (so it cannot vanish), with the one below as its row."""
     parent: dict[str, Any] | None = None
     for level in range(8):
-        parent = board.create(f"Level {level}", "backlog", **({"parent_id": parent["id"]} if parent else {}))
-    board.api.put(URL, json={"board_view": "grouped", "board_groups_open": "open"}).raise_for_status()
+        parent = board.create(
+            f"Level {level}", "backlog", **({"parent_id": parent["id"]} if parent else {})
+        )
+    board.api.put(
+        URL, json={"board_view": "grouped", "board_groups_open": "open"}
+    ).raise_for_status()
     try:
         board.open()
         expect(board.card("Level 0")).to_be_visible()
