@@ -147,6 +147,7 @@ GET /api/tasks/{ref}/comments -> CommentRead[]
 GET /api/tasks/{task_id} -> TaskRead
 GET /api/tasks/{task_id}/executions -> ExecutionList
 GET /api/tasks/{task_id}/executions/{execution_id} -> ExecutionDetail
+GET /api/tasks/{task_id}/executions/{execution_id}/agent-turns -> AgentTurnsRead
 GET /api/tasks/{task_id}/executions/{execution_id}/context -> RunContextRead
 GET /api/tasks/{task_id}/executions/{execution_id}/flow -> ExecutionFlow
 GET /api/tasks/{task_id}/executions/{execution_id}/position -> ExecutionPosition

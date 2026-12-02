@@ -50,6 +50,7 @@ from openartifact.engine.neighbour_schemas import ExecutionPosition, GraphNeighb
 from openartifact.engine.neighbours import graph_neighbours, position_of
 from openartifact.engine.runner import RunEngine
 from openartifact.engine.schemas import (
+    AgentTurnsRead,
     ExecutionDetail,
     ExecutionList,
     ExecutionRead,
@@ -976,6 +977,17 @@ class ArtifactService:
             # the rounds of an agent step are kept in a table of their own (card #430): the detail gets them back
             detail = await agent_turns.expand(session, row.id, step.node_id, step.detail)
             return self._named([NodeResultRead.of(step, detail=detail)], row.snapshot)[0]
+
+    async def execution_agent_turns(
+        self, ref: str, execution_id: str, node_id: str, after: int = 0
+    ) -> AgentTurnsRead:
+        """The rounds of the latest visit of an agent node of the execution above round ``after``: also while the node still works, and for a
+        node whose run was stopped before its step was written (card #430)."""
+        async with self._session() as session:
+            task = await self._task(session, ref)
+            row = await self._execution(session, task.id, execution_id)
+            visit, turns = await agent_turns.rounds_of(session, row.id, node_id, None, after)
+            return AgentTurnsRead(visit=visit, turns=turns)
 
     async def delete_execution(self, ref: str, execution_id: str, actor: Author = SYSTEM) -> None:
         """Delete one execution with its steps (409 while it runs)."""

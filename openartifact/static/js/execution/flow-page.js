@@ -12,7 +12,7 @@ import { executionSeconds, formatDuration, formatTime, originLabel, setChip } fr
 import { RunningClock } from "../tasks/history-row.js";
 import { backTarget } from "./back-link.js";
 import { Breadcrumb } from "./breadcrumb.js";
-import { loadContext, loadFlow, loadStep, loadTask } from "./flow-client.js";
+import { loadContext, loadFlow, loadStep, loadTask, loadTurns } from "./flow-client.js";
 import { FlowPanel } from "./flow-panel.js";
 import { guardPlaces } from "./flow-guards.js";
 import { FlowView } from "./flow-view.js";
@@ -53,6 +53,7 @@ class FlowPage {
       root: root.querySelector("[data-panel]"),
       stepTemplate: document.getElementById("history-step-template"),
       loadStep: (step) => loadStep(this.ref, this.executionId, step.id),
+      loadTurns: (nodeId, after) => loadTurns(this.ref, this.executionId, nodeId, after),
       loadContext: () => loadContext(this.ref, this.executionId),
       onSelect: (nodeId) => this.select(nodeId),
       onOpen: (visit) => this.go(visit),

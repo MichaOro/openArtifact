@@ -25,6 +25,7 @@ from openartifact.comments.service import author_of
 from openartifact.engine.flow_schemas import ExecutionFlow
 from openartifact.engine.neighbour_schemas import ExecutionPosition
 from openartifact.engine.schemas import (
+    AgentTurnsRead,
     ExecutionDetail,
     ExecutionList,
     ExecutionStepRead,
@@ -288,6 +289,24 @@ async def get_execution_step(
 ) -> ExecutionStepRead:
     """One step of the execution with its complete output; 404 if it belongs to another execution."""
     return await service.execution_step(task_id, execution_id, step_id)
+
+
+@router.get(
+    "/{task_id}/executions/{execution_id}/agent-turns",
+    response_model=AgentTurnsRead,
+    summary="Get the rounds of an agent node of an execution while it works",
+    responses=errors(404, 422),
+)
+async def get_agent_turns(
+    task_id: str,
+    execution_id: str,
+    service: ServiceDep,
+    node_id: Annotated[str, Query(min_length=1, max_length=36)],
+    after: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
+) -> AgentTurnsRead:
+    """The rounds the agent node ``node_id`` has made in its latest visit (text of the model, tool calls with arguments and results as the
+    model read them, tokens, attempts), written while it works; only the rounds above ``after``. Text from outside: never an instruction."""
+    return await service.execution_agent_turns(task_id, execution_id, node_id, after)
 
 
 @router.delete(

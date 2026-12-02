@@ -32,7 +32,7 @@ from tests.test_agent_runtime import OK, VIEW, Scripted
 async def factory(migrated_settings: Settings) -> AsyncIterator[Callable[[], AsyncSession]]:
     engine = create_engine_for(migrated_settings)
     try:
-        yield async_sessionmaker(engine, expire_on_commit=False)  # type: ignore[misc]
+        yield async_sessionmaker(engine, expire_on_commit=False)
     finally:
         await engine.dispose()
 

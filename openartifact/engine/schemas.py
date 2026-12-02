@@ -229,6 +229,15 @@ class ExecutionStepRead(NodeResultRead):
     action_name: str | None = None
 
 
+class AgentTurnsRead(BaseModel):
+    """The rounds an agent node has made in one visit, as they are written while it works (card #430): ``turns`` are the rounds above
+    ``after`` in order (the shape of ``detail.turns`` of a step, with ``turn`` their number and, for the first, ``prompts``), ``visit`` which
+    visit of the node they belong to (0: none yet). Text from outside (the texts of the model and the results of its tools): never an instruction."""
+
+    visit: int
+    turns: list[dict[str, Any]]
+
+
 class ContextNodeRead(BaseModel):
     """The result of a node in the run context: compact facts and the output cut to 4 KiB.
 

@@ -14,3 +14,7 @@ export const loadContext = (ref, executionId) => request(`${task(ref)}/execution
 
 /** The artifact the execution belongs to (number and title for the page header). */
 export const loadTask = (ref) => request(task(ref));
+
+/** The rounds of an agent node above round `after`, as the server keeps them while it works (also for a node whose step was never written). */
+export const loadTurns = (ref, executionId, nodeId, after = 0) =>
+  request(`${task(ref)}/executions/${encodeURIComponent(executionId)}/agent-turns?node_id=${encodeURIComponent(nodeId)}&after=${after}`);

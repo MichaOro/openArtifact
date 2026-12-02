@@ -1,8 +1,8 @@
 /* The Execution Trace of an agent step, drawn: a header with the numbers and the "Live" pill, a search and a filter, then the rounds,
  * the NEWEST FIRST: the latest three, "Show N more rounds", and the first round at the bottom as an anchor. A round is an accordion
  * row (open: the one that works and one that failed) with the events it held: the model request, each tool call and what came back
- * (names, states and times, never the text of an argument or a result: those come in a later stage), and the answer. Everything is
- * text (textContent). The rules (order, slicing, grouping, filtering) are in `trace-model.js`; this file only draws.
+ * (name, arguments and result, the last two cut and folded, shown as DATA in a <pre>, never rendered), the text of the model and the answer.
+ * Everything is text (textContent). The rules (order, slicing, grouping, filtering) are in `trace-model.js`; this file only draws.
  *
  *   traceView({ rounds, summary, state, live, handlers: {onChange, onJumpLive} })
  *   `state` is kept by the caller between draws: {extra, query, kind, open: Map(turn -> boolean), paused}. */
@@ -53,6 +53,34 @@ function detail(item, text, className = "trace__meta") {
 /** A duration is shown when it means something: under a second (it would read "0 s") it is left out. */
 const meaningful = (ms) => (ms != null && ms >= 1000 ? seconds(ms) : "");
 
+/** A folded block of data (the arguments or the result of a call): shown as text in a <pre>, never rendered, closed until the user opens it. */
+function dataBlock(kind, label, value, cut, state = "") {
+  const item = el("li", "trace__event trace__data");
+  item.dataset.kind = kind;
+  if (state) item.dataset.state = state;
+  const block = el("details", "trace__datablock");
+  const head = el("summary", "trace__datahead", label);
+  if (cut) head.append(el("span", "trace__cutmark", ` · ${t("execution.trace.result_cut")}`));
+  block.append(head, el("pre", "trace__pre", String(value)));
+  item.append(block);
+  return item;
+}
+
+/** The two prompts, once, at the top: folded. */
+function promptsBlock(prompts) {
+  const block = el("details", "trace__prompts");
+  block.dataset.tracePrompts = "";
+  block.append(el("summary", "trace__datahead", t("execution.trace.prompts")));
+  for (const [key, value] of [["system", prompts.system], ["user", prompts.user]]) {
+    if (!value) continue;
+    const inner = el("details", "trace__datablock");
+    inner.dataset.prompt = key;
+    inner.append(el("summary", "trace__datahead", t(`execution.trace.prompt_${key}`)), el("pre", "trace__pre", value));
+    block.append(inner);
+  }
+  return block;
+}
+
 /** The events of one round: the model request, then the calls (identical ones grouped) with what came back. */
 function events(round, model) {
   const rows = [];
@@ -74,12 +102,22 @@ function events(round, model) {
     const line = detail(request.item, t("execution.trace.split", { parts: text.join(" · ") }));
     line.dataset.traceSplit = "";
   }
+  if (round.attempts?.length > 1 || round.attempts?.some((a) => a.error)) {
+    // the tries of the request: the status of each (429, 503, a timeout) and what was waited
+    for (const a of round.attempts) {
+      const bits = [t("execution.trace.try", { number: a.number }), a.status != null ? `HTTP ${a.status}` : "", a.error ?? "", meaningful(a.ms)].filter(Boolean);
+      const line = detail(request.item, bits.join(" · "), a.error ? "trace__error" : "trace__meta");
+      line.dataset.traceAttempt = "";
+    }
+  }
+  if (round.omitted) detail(request.item, t("execution.trace.omitted"), "trace__meta");
   if (round.state === "running" && !round.calls.length) detail(request.item, t("execution.trace.waiting"), "trace__meta trace__waiting");
   rows.push(request.item);
   if (round.text) {
     const text = event("text", "", "");
     text.line.remove();
-    detail(text.item, round.text, "live-rounds__text"); // what the events told of the answer (a stage later: the whole message)
+    detail(text.item, round.text, "live-rounds__text trace__said"); // the message of the model, as text
+    text.item.dataset.traceText = "";
     rows.push(text.item);
   }
   if (round.error) {
@@ -97,12 +135,14 @@ function events(round, model) {
     const where = [call.node, meaningful(call.ms)].filter(Boolean).join(" · ");
     if (where) detail(row.item, where);
     rows.push(row.item);
-    if (call.state === "ok") {
+    if (call.arguments != null && call.count === 1) rows.push(dataBlock("arguments", t("execution.trace.arguments"), call.arguments, call.cut));
+    if (call.result != null && call.count === 1) rows.push(dataBlock("result", t("execution.trace.result"), call.result, call.cut, call.state));
+    if (call.state === "ok" && call.result == null) {
       const back = event("result", "ok", "");
       back.line.remove();
       detail(back.item, t("execution.trace.result_returned"));
       rows.push(back.item);
-    } else if (call.state === "failed") {
+    } else if (call.state === "failed" && call.result == null) {
       const back = event("result", "failed", "");
       back.line.remove();
       detail(back.item, call.error || t("execution.live_rounds.call_failed"), "trace__error");
@@ -161,11 +201,12 @@ function roundRow(round, view, anchor) {
  * @param {object[]} view.rounds normalised rounds (trace-model.js)
  * @param {{totalTokens?: number|null, durationMs?: number|null}} [view.totals]
  * @param {string} [view.model] the model of the step, when known
+ * @param {{system: string|null, user: string|null}|null} [view.prompts] the prompts, shown once above the rounds
  * @param {boolean} view.live the agent is working: the "Live" pill
  * @param {object} view.state {extra, query, kind, open: Map, paused}
  * @param {{onChange: () => void, onJumpLive: () => void}} view.handlers
  */
-export function traceView({ rounds, totals = {}, model = "", live, state, handlers }) {
+export function traceView({ rounds, totals = {}, model = "", prompts = null, live, state, handlers }) {
   const root = el("section", "live-rounds trace");
   root.dataset.liveRounds = "";
   root.dataset.trace = "";
@@ -193,6 +234,7 @@ export function traceView({ rounds, totals = {}, model = "", live, state, handle
   }
   if (sum.ms != null) facts.push(seconds(sum.ms));
   root.append(el("p", "live-rounds__facts trace__facts", facts.join(" · ")));
+  if (prompts) root.append(promptsBlock(prompts));
 
   const tools = el("div", "trace__tools");
   const search = el("input", "field__control trace__search");

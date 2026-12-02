@@ -61,7 +61,9 @@ def test_the_rounds_of_a_running_agent_grow_in_its_panel_and_a_limit_ends_in_an_
     expect(live.locator(".live-rounds__round").first).to_contain_text("Round 1")
     # the call shows while it works, with the tool's name and nothing of what it was asked or answered
     expect(live.locator(".live-rounds__call").first).to_contain_text("sleeper", timeout=20000)
-    expect(live).not_to_contain_text("rested")
+    expect(
+        live.get_by_text("rested")
+    ).to_be_hidden()  # its result is data in a folded block (card #430), not shown until opened
     # the rounds grow: a second round, then the final answer without tools
     expect(live.locator(".live-rounds__round")).not_to_have_count(1, timeout=20000)
     expect(live).to_contain_text("Final answer (the limit of 2 iterations)", timeout=30000)
