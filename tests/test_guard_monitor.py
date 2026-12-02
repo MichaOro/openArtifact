@@ -386,3 +386,75 @@ def test_a_guard_without_the_setting_fires_every_time_as_before() -> None:
 
 def test_a_guard_that_fires_once_fires_the_first_time_and_never_again_in_the_run() -> None:
     assert _fired_rounds("once") == [1]
+
+
+# ── the text of an answer that passed (card #432) ────────────────────
+
+
+def _action_monitor(answer: str, *, passed: bool = True) -> tuple[Monitor, Hooks]:
+    async def body(facts: Mapping[str, Any]) -> tuple[bool, str]:
+        return passed, answer
+
+    hooks = Hooks(body)
+    return Monitor([_guard(events=["enter"], consequence="run_action")], hooks), hooks
+
+
+def test_the_text_of_a_pass_is_kept_with_the_firing_in_order() -> None:
+    answers = iter(["I need more information", "still not enough", "done"])
+
+    async def body(facts: Mapping[str, Any]) -> tuple[bool, str]:
+        return True, next(answers)
+
+    hooks = Hooks(body)
+    monitor = Monitor([_guard(events=["enter"], consequence="run_action")], hooks)
+    for _ in range(3):
+        asyncio.run(monitor.enter("stage", "S", "Stage"))
+    assert [f["reason"] for f in monitor.firings] == [
+        "I need more information",
+        "still not enough",
+        "done",
+    ]
+    assert [f["reason"] for f in hooks.firings] == [f["reason"] for f in monitor.firings]
+    assert all("reason_cut" not in f for f in monitor.firings)
+    assert monitor.firings[0]["detail"] == "its action passed: I need more information"
+    assert [f["reason"] for f in json.loads(monitor.dump())["firings"]][-1] == "done"
+
+
+def test_a_text_over_the_limit_is_cut_and_says_so() -> None:
+    monitor, _ = _action_monitor("a" * (monitor_module.REASON_KEPT + 50))
+    asyncio.run(monitor.enter("stage", "S", "Stage"))
+    firing = monitor.firings[0]
+    assert firing["reason"] == "a" * monitor_module.REASON_KEPT
+    assert firing["reason_cut"] is True
+    assert len(firing["detail"]) == monitor_module.SHORT_REASON
+
+
+def test_a_pass_without_text_has_no_reason() -> None:
+    monitor, _ = _action_monitor("")
+    asyncio.run(monitor.enter("stage", "S", "Stage"))
+    assert "reason" not in monitor.firings[0] and "reason_cut" not in monitor.firings[0]
+    assert monitor.firings[0]["detail"] == "its action passed"
+
+
+def test_a_failed_action_keeps_its_detail_and_has_no_reason() -> None:
+    monitor, _ = _action_monitor("judged", passed=False)
+    verdict = asyncio.run(monitor.enter("stage", "S", "Stage"))
+    assert verdict.kind == "pause"
+    assert monitor.firings[0]["detail"] == "its action failed: judged; pause"
+    assert "reason" not in monitor.firings[0]
+
+
+def test_the_firings_kept_stay_the_last_100_with_their_texts() -> None:
+    async def body(facts: Mapping[str, Any]) -> tuple[bool, str]:
+        return True, f"answer {facts['guard.runs']}"
+
+    monitor = Monitor(
+        [_guard(events=["enter"], consequence="run_action")],
+        Hooks(body),
+        settings=GuardSettings(max_firings=1000),
+    )
+    for _ in range(105):
+        asyncio.run(monitor.enter("stage", "S", "Stage"))
+    kept = json.loads(monitor.dump())["firings"]
+    assert len(kept) == monitor_module.MAX_FIRINGS_KEPT
+    assert kept[0]["reason"] == "answer 6" and kept[-1]["reason"] == "answer 105"
