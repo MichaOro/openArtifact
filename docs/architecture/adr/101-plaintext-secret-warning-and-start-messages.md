@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-082](082-references-by-id-and-the-publish-check.md) (the publish check also warns about a secret written in plain text), [ADR-094](094-one-process-per-data-directory-lock.md) (the checks before the start come before the lock of the data directory), [ADR-007](007-docker-distribution.md) (the image sets the bind address itself; the default of a native start is loopback), [ADR-106](106-uncontrolled-endings.md) (its window logic is reused for the findings of the start, addendum 2)  
-**Implemented in:** `graph/secret_scan.py` (the shapes), `graph/preflight.py` (`_Checker.check_plaintext`, `check(..., secret_values)`), `credentials/store.py` (`SecretStore.plain_values`), `api/graphs.py` (check and publish pass the values), `start_check.py` and `cli.py` (the checks before the start), `config.py` (`host`), `Dockerfile` (`OPENARTIFACT_HOST`); addendum 2: `startup_findings.py`, `startup_findings_service.py`, `models/findings.py`, `alembic/versions/0098_startup_findings.py`, `api/startup_findings.py`, `engine/storage.py`, `app.py`, `static/js/components/findings-model.js` and `findings-overlay.js`, `templates/components/findings_modal.html`  
+**Implemented in:** `graph/secret_scan.py` (the shapes), `graph/preflight.py` (`_Checker.check_plaintext`, `check(..., secret_values)`), `credentials/store.py` (`SecretStore.plain_values`), `api/graphs.py` (check and publish pass the values), `start_check.py` and `cli.py` (the checks before the start), `config.py` (`host`), `Dockerfile` (`OPENARTIFACT_HOST`); addendum 2: `startup_findings.py`, `startup_findings_service.py`, `models/findings.py`, `alembic/versions/0098_startup_findings.py`, `api/startup_findings.py`, `engine/storage.py`, `app.py`, `static/js/components/findings-model.js` and `findings-overlay.js`, `templates/components/system_modal.html`  
 **Affected chapters:** guides [security](../../guides/security.md), [operations](../../guides/operations.md), [configuration](../../guides/configuration.md), [reverse proxy](../../guides/reverse-proxy.md)
 
 ## 1. Context
@@ -55,6 +55,8 @@ listened on every network address by default.
 - Not part: a list of allowed targets and roles of access tokens (stay on card #163 for later), a check for agents and guards.
 
 ## Addendum 2 (2026-12-02, card #295): the start says out loud what is wrong or weak, and the window shows it until it is acknowledged
+
+> Superseded in part by [ADR-106](106-uncontrolled-endings.md) addendum 3: the findings are now a section of the one window for what the system reports, and the close button and Escape no longer acknowledge them.
 
 **Context.** The checks above stop the start for a taken port and a database that is not at the revision of the code, and nothing else is said: a data
 directory the application cannot write ended in a traceback, and a misspelled setting name (`OPENARTIFACT_API_TOCKEN`) was ignored without a word

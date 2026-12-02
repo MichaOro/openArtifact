@@ -77,7 +77,7 @@ environment or in `.env` that is not a setting (*`OPENARTIFACT_API_TOCKEN` is no
 the names of the compose file and of the runner are known), a security warning of the settings (a token or key with few different characters, a token without
 `OPENARTIFACT_ALLOWED_HOSTS`), and the runner's socket directory missing while Execute Command is on. Every start writes them to the log (`oa logs openartifact | grep "Startup finding"`),
 a new one also to the security events (`startup.finding`), and every page shows the unacknowledged ones in a window, **information only**: nothing to open or run, only *Acknowledge*
-(one or all; the close button and Escape acknowledge all listed). An acknowledged finding does not come back at a later start unless its wording changed (it is identified by a fingerprint of its kind and sentence);
+(one, or all of the findings section; the close button and Escape acknowledge **no** finding: they stay and the window comes back at the next load). The window is the same one that lists the executions the system ended, as a second section with its own heading and colour. An acknowledged finding does not come back at a later start unless its wording changed (it is identified by a fingerprint of its kind and sentence);
 one that is gone because you fixed the setting disappears by itself. Findings never contain a value, only names. They are read at `GET /api/startup-findings` and acknowledged only from the application window.
 
 ## Token rotation and key rotation
@@ -149,7 +149,7 @@ version) and the start of the log (below).
 
 A restart (an update, a crash, a killed container) ends every run that was still running as *stopped* with the note *Interrupted by restart*
 ([execution history](execution-history.md#executions-the-system-ended)). Nobody stopped them, so the web interface tells you: the next page you open shows an
-overlay with the executions that were interrupted, and you accept them (*Acknowledge*) or run them again (*Rerun*, with the published version). The same list is
+overlay with the executions that were interrupted, and you accept them (*Acknowledge*) or run them again (*Rerun*, with the published version). If the start also found problems, the same window shows them as a second section (*Start findings*), tinted differently; closing the window acknowledges the interrupted executions and never the start findings. The same list is
 `GET /api/v1/executions?end_cause=any&acknowledged=false` and the MCP tool `list_uncontrolled_executions`; `POST /api/v1/executions/acknowledge` marks them as seen.
 Executions that earlier restarts interrupted (before the overlay existed) are marked as seen by the migration, so they do not come up.
 
