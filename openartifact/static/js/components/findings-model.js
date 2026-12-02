@@ -69,6 +69,8 @@ export function describe(finding) {
         headline: { name: "runner_directory", params: { subject } },
         detail: { name: "runner_directory", params: {} },
       };
+    case "cleaning_failed":
+      return { headline: { name: "cleaning_failed", params: {} }, detail: null };
     default:
       return { headline: { name: "other", params: {} }, detail: null };
   }

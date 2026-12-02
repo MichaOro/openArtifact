@@ -1,4 +1,4 @@
-/* The section for what the start found that is wrong or weak (card #295): an unknown setting name (with "did you mean"), a weak security setting, a
+/* The section for what the start or the running application found that is wrong or weak (card #295; card #294 adds a failed cleaning pass): an unknown setting name (with "did you mean"), a weak security setting, a
  * directory that cannot be reached; one section of the one window of components/system-overlay.js. It lists the unacknowledged findings as long rows
  * (the bordered rows of the executions section): the headline with a chip for the severity, the explanation and the day of the first sighting.
  * INFORMATION ONLY: nothing here is opened, rerun or chosen; the cause is a matter for the configuration and the host. A row has one control, its
@@ -46,11 +46,13 @@ export class FindingsSection {
     }
   }
 
-  /** The events of the page: an acknowledgement in another tab. */
+  /** The events of the page: an acknowledgement in another tab, and a finding raised or withdrawn while the application runs (card #294). */
   onEvent(type, data) {
     if (type === "startup_findings.acknowledged") {
       this.items = without(this.items, data.ids);
       this.host.changed();
+    } else if (type === "startup_findings.changed") {
+      this.load().then(() => this.host.changed());
     }
   }
 

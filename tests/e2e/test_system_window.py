@@ -84,7 +84,7 @@ def test_both_apply_one_window_with_two_sections_that_look_different(page: Page,
     expect(executions.locator("[data-system-heading]")).to_have_text(
         "Executions the system ended (1)"
     )
-    expect(findings.locator("[data-system-heading]")).to_have_text("Start findings (2)")
+    expect(findings.locator("[data-system-heading]")).to_have_text("System findings (2)")
     expect(executions.locator(".long-row")).to_have_count(1)
     expect(findings.locator(".long-row")).to_have_count(2)
     # the two heads are told apart by their tint, not by wording alone
@@ -129,7 +129,7 @@ def test_only_findings_the_window_looks_as_before_without_an_empty_section(
     _reset(system_data, executions=False)
     page.goto(f"{system_url}/")
     window = _armed(page)
-    expect(window.locator(".modal__title")).to_have_text("Start findings (2)")
+    expect(window.locator(".modal__title")).to_have_text("System findings (2)")
     expect(_section(window, "executions")).to_be_hidden()
     expect(window.locator("[data-system-heading]:visible")).to_have_count(0)
     expect(window.get_by_role("button", name="Show in the overview")).to_have_count(0)
@@ -164,7 +164,7 @@ def test_acknowledging_one_section_leaves_the_other_and_the_last_one_closes_the_
     expect(_section(window, "executions")).to_be_hidden()
     expect(_section(window, "findings")).to_be_visible()
     expect(window).to_be_visible()
-    expect(window.locator(".modal__title")).to_have_text("Start findings (2)")
+    expect(window.locator(".modal__title")).to_have_text("System findings (2)")
     assert _unseen_executions(both) == []
     assert len(_unseen_findings(both)) == 2
     _section(window, "findings").get_by_role("button", name="Acknowledge all").click()
@@ -212,7 +212,7 @@ def test_closing_acknowledges_the_executions_only_and_the_findings_stay(
     assert len(_unseen_findings(both)) == 2
     page.reload()
     window = _armed(page)
-    expect(window.locator(".modal__title")).to_have_text("Start findings (2)")
+    expect(window.locator(".modal__title")).to_have_text("System findings (2)")
 
 
 @pytest.mark.parametrize("how", ["escape", "close"])
@@ -275,7 +275,7 @@ def test_the_window_speaks_german(page: Page, both: str) -> None:
         "Vom System beendete Ausführungen (1)"
     )
     expect(_section(window, "findings").locator("[data-system-heading]")).to_have_text(
-        "Befunde beim Start (2)"
+        "Befunde des Systems (2)"
     )
     expect(
         _section(window, "findings").get_by_role("button", name="Alle quittieren")
