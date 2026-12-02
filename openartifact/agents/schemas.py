@@ -33,6 +33,7 @@ REQUEST_TIMEOUT_MIN, REQUEST_TIMEOUT_MAX, REQUEST_TIMEOUT_DEFAULT = 1, 300, 60
 #: The limits of a node run are a loose safety net, not the way an agent is held in check (the guards judge its health, ADR-060): a
 #: long review may take many minutes and many tool calls. A limit that is reached makes the agent write its answer from what it has
 #: (agents/loop.py), it does not fail the node.
+#: The default is the assistant's (``assistant/config.py``); an agent has none: not set means no time limit (card #433).
 TOTAL_TIMEOUT_MIN, TOTAL_TIMEOUT_MAX, TOTAL_TIMEOUT_DEFAULT = 1, 1800, 900
 RETRIES_MIN, RETRIES_MAX, RETRIES_DEFAULT = 0, 4, 3
 ITERATIONS_MIN, ITERATIONS_MAX, ITERATIONS_DEFAULT = 1, 500, 100

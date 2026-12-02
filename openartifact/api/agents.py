@@ -52,7 +52,7 @@ DRAFT_DESCRIPTION = (
     "``string``, ``number`` or ``boolean``, ``required``, ``default`` for an optional one). "
     "``provider_id`` and ``model`` are optional (the default provider and its default model "
     "apply), ``temperature`` 0 to 2, ``max_tokens`` 1 to 8192, ``request_timeout_seconds`` 1 to 300 "
-    "(default 60), ``total_timeout_seconds`` 1 to 1800 (default 600), ``retries`` 0 to 4 (default "
+    "(default 60), ``total_timeout_seconds`` 1 to 1800 (default: not set, no time limit), ``retries`` 0 to 4 (default "
     "3). Saving a draft changes no execution; ``problems`` in the answer lists what publishing "
     "would refuse. Publishes ``agents.changed``."
 )
