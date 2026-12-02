@@ -6,6 +6,7 @@ is optional, ``!`` marks a breaking change. Subjects that git itself writes (``M
 with 1 when a subject does not match.
 
     python tools/check_commit_messages.py --range origin/main..HEAD
+    python tools/check_commit_messages.py --range "origin/main..HEAD ^<baseline>"   # not the baseline and its ancestors
     git log --format=%s origin/main..HEAD | python tools/check_commit_messages.py
 """
 
@@ -64,7 +65,7 @@ def check_subjects(subjects: Iterable[str]) -> list[str]:
 
 def _subjects_in_range(revision_range: str) -> list[str]:
     result = subprocess.run(
-        ["git", "log", "--format=%s", revision_range],
+        ["git", "log", "--format=%s", *revision_range.split()],
         capture_output=True,
         text=True,
         check=True,
