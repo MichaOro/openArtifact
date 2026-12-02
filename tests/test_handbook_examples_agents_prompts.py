@@ -705,3 +705,89 @@ def test_a_model_that_is_not_switched_on_fails_the_node_with_its_name(
     _, step, _ = start(api, pipeline, card(api), status="failed")
     assert step["reason"] == expected("err-model-not-enabled")
     assert llm.completions() == []
+
+
+# ── a long answer: the report in the Workbench ───────────────────────
+
+REPORT = ("Finding: the login fails after a timeout.\n" * 400)[:14531]
+
+
+def test_the_report_of_the_page_reaches_the_workbench_whole_through_the_file_of_the_agent(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    from tests.test_workbench_runs import _files
+
+    make_provider(api, llm)
+    definition = make_agent(
+        api, "Reporter", user_prompt=setting("report", "user_prompt"), inputs=[]
+    )
+    action, trigger, output = _empty(api, "Report action")
+    ask = node(
+        api, action, "agent", name="Report", config={"agent_id": definition["id"], "inputs": ""}
+    )
+    reference = setting("report-add", "source")
+    assert reference == "${node:Report.file:output.md}", "the page names the node and the file"
+    add = node(
+        api,
+        action,
+        "workbench",
+        name="Add",
+        config={
+            "operation": "Add",
+            "file_name": setting("report-add", "file_name"),
+            "source": reference.replace("${node:Report.", f"${{node:{ask['id']}."),
+        },
+    )
+    connect(api, action, trigger, "out", ask, "in")
+    connect(api, action, ask, "pass", add, "in")
+    connect(api, action, add, "pass", output, "pass")
+    pipeline = build_pipeline(api, stages=1, name="Report flow")
+    link(api, pipeline, pipeline["stages"][0][1], action)
+    llm.script = [(200, completion(REPORT))]
+    task = card(api)
+    post(api, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+    run = wait_for_run(api, task, "done", timeout=30)
+    assert _files(api) == [("report.md", REPORT)], "the Workbench holds the whole report"
+    agent_step = next(s for s in run["node_results"] if s["kind"] == "agent")
+    assert len(REPORT) > 4096
+    assert agent_step["reason"] == expected("report-note")
+    assert [f["path"] for f in agent_step["data"]["files"]] == ["output.md"]
+
+
+def test_the_short_answer_of_the_page_has_no_file_and_the_reason_is_the_one_the_page_states(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    make_provider(api, llm)
+    definition = make_agent(api, "Short", user_prompt="Answer in one line", inputs=[])
+    action, trigger, output = _empty(api, "Short action")
+    ask = node(
+        api, action, "agent", name="Report", config={"agent_id": definition["id"], "inputs": ""}
+    )
+    add = node(
+        api,
+        action,
+        "workbench",
+        name="Add",
+        config={
+            "operation": "Add",
+            "file_name": "report.md",
+            "source": f"${{node:{ask['id']}.file:output.md}}",
+        },
+    )
+    connect(api, action, trigger, "out", ask, "in")
+    connect(api, action, ask, "pass", add, "in")
+    connect(api, action, add, "pass", output, "pass")
+    pipeline = build_pipeline(api, stages=1, name="Short flow")
+    link(api, pipeline, pipeline["stages"][0][1], action)
+    llm.script = [(200, completion("All fine."))]
+    task = card(api)
+    post(api, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+    run = wait_for_run(api, task, "failed", timeout=30)
+    reason = next(s for s in run["node_results"] if s["kind"] == "workbench")["reason"]
+    assert (
+        'node "Report" returned no file "output.md": it has none in this execution (an agent leaves output.md only when its answer is longer than 4 KiB: a shorter answer is the output of the node)'
+        in reason
+    )
+    assert "an agent leaves output.md only when its answer is longer than 4 KiB" in PAGE.read_text(
+        encoding="utf-8"
+    )

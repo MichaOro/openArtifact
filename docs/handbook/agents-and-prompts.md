@@ -354,6 +354,44 @@ A model has no memory between requests. **Every request sends the whole conversa
 - **Few rounds.** A clear prompt that names the tool and the argument saves rounds.
 - **A token budget** as a hard ceiling when you pay by the token.
 
+### A long answer: the report in the Workbench
+
+The run context keeps only the **first 4 KiB** of the output of every node. A report of 14 531 characters would reach a later node cut: `${(Report).output}` in a Workbench node would write the first 4 KiB and stop in the middle of a sentence. The step keeps the whole answer, but a later node reads the context.
+
+So an answer **longer than 4 KiB** is also handed on as a **file** of the agent node, with a fixed name, **`output.md`**. A later node reads it as `${node:NAME.file:output.md}`, with the name of the node as the editor shows it (typing `${node:` and choosing the agent offers `output.md`). The file holds the whole text (UTF-8); the context still holds the beginning, as before.
+
+Build it: an agent node named **Report**, a **Workbench** node after it with the operation **Add**, and these settings:
+
+```text setting=report.user_prompt
+Write the release report of the card of this run as Markdown, with one section per finding.
+```
+
+```text setting=report-add.file_name
+report.md
+```
+
+The **Content** of the Add node is the file of the agent:
+
+```text setting=report-add.source
+${node:Report.file:output.md}
+```
+
+Run it. The Workbench of the card holds `report.md` with the **whole** report. The step of the agent says where the file is, in the note of its reason:
+
+```text expected=report-note
+Note: the answer is longer than the 4 KiB the run context keeps: later nodes read its beginning, the step keeps all of it; the whole answer is also the file output.md of this node, for later nodes as ${node:Report.file:output.md}
+```
+
+A **Code node** reads the same file through its **Input files** (`${node:Report.file:output.md}`, then `open("in/output.md")`, see the [Code node](code-node.md)).
+
+What to know:
+
+- **Only a long answer makes the file.** A short answer is the output itself (`${(Report).output}` is the whole text) and there is **no** `output.md`: a reference to it fails with the reason `node "Report" returned no file "output.md": it has none in this execution (an agent leaves output.md only when its answer is longer than 4 KiB: a shorter answer is the output of the node) ...`. If the length varies from run to run, take the output for short answers and the file for long ones, or ask the agent in the prompt for a long answer every time.
+- **The step shows the file, never its text:** the name, the size in bytes and the start of the checksum (**Request (prompts, inputs, attempts)**, below the request).
+- **At most 1 MiB.** An answer beyond the size of a file is cut there; the file ends with the line `[cut: the answer is longer than the size of a file]` and the note of the step says so. It is never cut without a mark.
+- **A reached limit** (**On limit** = `wrap_up`) gives an answer that may be incomplete, and the file is made from it, with both notes in the step: the note of the limit and the note of the file. With **On limit** = `fail` the step fails and has no file.
+- The file lives as long as the execution (see the [Code node](code-node.md)). It is not the Workbench file: to keep it, add it to the Workbench as above.
+
 ## 8. Choose the model
 
 The model comes from the agent; the node may override provider and model. An agent without a model uses the default model of its provider; without a provider, the default provider. **There is no other fallback**: a model that is not switched on for the provider fails the node, and says why (section 12).
