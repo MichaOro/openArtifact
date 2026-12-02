@@ -861,9 +861,9 @@ export class Board {
 
   /** The accordion of the parent of a card (its row changed). */
   #renderGroupOf(taskId) {
-    const parentId = this.tasks.get(taskId)?.parent_id;
-    const card = parentId && this.cards.get(parentId);
-    if (card) this.#renderGroup(card, parentId);
+    const rootId = this.grouping?.root.get(taskId); // the accordion is drawn by the card in the lane, whatever level the row is on (ADR-095 add.6)
+    const card = rootId && rootId !== taskId ? this.cards.get(rootId) : null;
+    if (card) this.#renderGroup(card, rootId);
   }
 
   #renderGroup(card, id) {
@@ -871,8 +871,12 @@ export class Board {
     if (!group) return;
     const task = this.tasks.get(id);
     const children = this.grouping?.children.get(id) ?? [];
-    group.hidden = !this.grouping || !task || !hasAccordion(task, children);
-    if (group.hidden) return;
+    group.hidden = !this.grouping || !task || this.grouping.hidden.has(id) || !hasAccordion(task, children); // a card that is a row has its accordion nested in its row
+    if (group.hidden) {
+      const stale = group.querySelector("[data-group-list]");
+      if (stale?.firstChild) stale.replaceChildren();
+      return;
+    }
     const rows = this.grouping.rows.get(id) ?? [];
     const open = isOpen(this.openGroups, id, Boolean(this.filter), rows.length, this.groupsOpen);
     const toggle = group.querySelector("[data-group-toggle]");
@@ -891,13 +895,77 @@ export class Board {
       return;
     }
     const focused = document.activeElement?.closest?.("[data-group-row]")?.dataset.groupRow; // a row that is drawn again keeps the focus
-    list.replaceChildren(
-      ...accordionRows(task, rows, Boolean(this.filter)).map((row) => (row.kind === "child" ? this.#groupRow(row.task) : this.#archivedRow(task, row.count))),
-    );
+    const scrolled = list.scrollTop;
+    list.replaceChildren(...this.#groupNodes(task, rows));
+    list.scrollTop = scrolled;
     if (focused) list.querySelector(`[data-group-row="${CSS.escape(focused)}"]`)?.focus();
     this.#fitList(list);
     this.listWatch?.observe(list);
     this.#syncExpand(list);
+  }
+
+  /** The nodes of one accordion level: a row per child (with the nested accordion of that child under it when it has children), the archive row last. */
+  #groupNodes(parent, rows) {
+    const nodes = [];
+    for (const row of accordionRows(parent, rows, Boolean(this.filter))) {
+      if (row.kind === "archived") {
+        nodes.push(this.#archivedRow(parent, row.count));
+        continue;
+      }
+      nodes.push(this.#groupRow(row.task));
+      const kids = this.grouping.children.get(row.task.id) ?? [];
+      if (hasAccordion(row.task, kids)) nodes.push(this.#nest(row.task, kids));
+    }
+    return nodes;
+  }
+
+  /** The accordion of a row that is a parent itself (ADR-095 add.6): its count and progress, the way to the window with all its children, and, open, its rows
+   * (the same level again). Open or closed is kept per card like the accordions of the cards in the lanes. */
+  #nest(task, kids) {
+    const rows = this.grouping.rows.get(task.id) ?? [];
+    const open = isOpen(this.openGroups, task.id, Boolean(this.filter), rows.length, this.groupsOpen);
+    const item = document.createElement("li");
+    item.className = "group-nest";
+    item.dataset.groupNest = task.id;
+    const head = document.createElement("div");
+    head.className = "group-nest__head";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "task-card__group-toggle";
+    toggle.dataset.nestToggle = task.id;
+    toggle.setAttribute("aria-expanded", String(open));
+    const total = childCount(task, kids);
+    const label = `#${task.number} ${t("tasks.board.group_toggle", { count: total })}`;
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
+    const count = document.createElement("span");
+    count.dataset.nestCount = "";
+    count.textContent = this.filter ? `${rows.length}/${total}` : String(total);
+    toggle.append(icon("chevron-down"), count);
+    head.append(toggle);
+    const progress = progressOf(task); // the bar of a card in a lane is the card's own; a row says the same in words
+    if (progress) {
+      const done = document.createElement("span");
+      done.className = "group-nest__progress";
+      done.textContent = t("tasks.board.progress", { done: progress.done, total: progress.total });
+      head.append(done);
+    }
+    const expand = document.createElement("button");
+    expand.type = "button";
+    expand.className = "icon-button icon-button--quiet icon-button--xs group-nest__expand";
+    expand.dataset.nestExpand = task.id;
+    expand.title = t("tasks.board.group_expand");
+    expand.setAttribute("aria-label", `#${task.number} ${t("tasks.board.group_expand")}`);
+    expand.append(icon("expand"));
+    head.append(expand);
+    item.append(head);
+    if (open) {
+      const list = document.createElement("ul");
+      list.className = "group-nest__list";
+      list.append(...this.#groupNodes(task, rows));
+      item.append(list);
+    }
+    return item;
   }
 
   /** The head row of an accordion has its icon list (made once): the expand control that opens the window with all the children. */
@@ -963,7 +1031,7 @@ export class Board {
 
   /** One row of an accordion, the long row of the lists (components/long-row.js): the title, the number, the lane of the card and the state of its run. */
   #groupRow(task) {
-    return longRow({
+    const row = longRow({
       title: task.title,
       number: task.number,
       lane: this.laneTitle(task.lane_id),
@@ -972,6 +1040,8 @@ export class Board {
       bordered: true,
       data: { groupRow: task.id },
     });
+    if (this.grouping?.hits.has(task.id)) row.dataset.searchHit = ""; // the card the search found, among the cards that only lead to it
+    return row;
   }
 
   /** A click on the toggle of an accordion or on one of its rows (not on the card around them). */
@@ -979,12 +1049,22 @@ export class Board {
     const toggle = event.target.closest("[data-group-toggle]");
     const row = event.target.closest("[data-group-row]");
     const archived = event.target.closest("[data-archived-row], [data-archived-link]");
-    const expand = event.target.closest("[data-group-expand]");
-    if (!toggle && !row && !archived && !expand) return;
+    const expand = event.target.closest("[data-group-expand], [data-nest-expand]");
+    const nest = event.target.closest("[data-nest-toggle]");
+    if (!toggle && !row && !archived && !expand && !nest) return;
     event.stopImmediatePropagation(); // the card around it would open as well
     if (archived || expand) {
-      const task = this.tasks.get((archived ?? expand).closest(".task-card")?.dataset.taskId);
+      const owner = archived?.dataset.archivedRow ?? expand?.dataset.nestExpand ?? (archived ?? expand).closest(".task-card")?.dataset.taskId; // a nested row names its card itself
+      const task = this.tasks.get(owner);
       if (task) this.onOpenChildren?.(task, { focus: archived ? "archived" : "active" });
+      return;
+    }
+    if (nest) {
+      const rootId = nest.closest(".task-card")?.dataset.taskId;
+      const id = nest.dataset.nestToggle;
+      this.openGroups.set(id, !isOpen(this.openGroups, id, false, 0, this.groupsOpen));
+      writeStorage(KEYS.boardGroups, writeOpen(this.openGroups));
+      if (rootId) this.#renderGroup(this.cards.get(rootId), rootId);
       return;
     }
     if (row) {
