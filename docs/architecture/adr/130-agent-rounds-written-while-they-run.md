@@ -55,5 +55,5 @@ Trace shows their content; a guard reads them through views, in two kinds: *heal
 
 - A running agent can be looked at in the Trace and read by a guard, and what it did survives a stop. The step's `detail` is smaller by its rounds, the table holds them.
 - An author who chooses `app_content` takes text from outside into the action; a model that reads it can be steered by it. The docs say so at the choice.
-- A known weakness stays for the existing views: a `WITH` that shadows `v_guard_tool_calls` reads `run_node_results.detail` as a whole (prompts, results). The new views avoid it by their
-  columns; the old one needs its own card (a view without `detail`, or a refusal of a `WITH` that is named like a view).
+- A weakness of the existing views, found here and closed by card #431 (ADR-068 addendum): a `WITH` that shadowed `v_guard_tool_calls` read `run_node_results.detail` as a whole (prompts, results).
+  The node now reads the views through a layer of internal views, so a `WITH` of that name reads nothing inside, and the statement is refused with a clear message.

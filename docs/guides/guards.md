@@ -150,6 +150,8 @@ Everything else is the same: a guard action is edited in the action editor like 
 A guard action can read data of the application: the **SQLite** node (a plain query) and the **SQLite Tool** (an agent asks) read the
 views `v_guard_runs`, `v_guard_steps`, `v_guard_tool_calls`, `v_guard_artifacts`, `v_guard_lanes`, `v_guard_agent_turns`, `v_guard_agent_calls` and
 `v_guard_decisions`, read-only (ADR-068, ADR-130; the views and examples are in [execution-nodes](execution-nodes.md#sqlite-node-guard-actions-only)). Both exist only in guard actions.
+A query can read only what a view gives, whatever names it uses: a `WITH` that has the name of a view is refused with a message (name your own `WITH` otherwise, for example `calls`), and a table is never
+reachable through an alias, `main.`, `sqlite_master`, `json_each` or a function (card #431).
 
 **Two kinds of view for a running agent.** The agent's rounds are written while it works (the Trace shows them too), so a guard can read them before the step ends.
 - **Health** (data source *Application data*): `v_guard_agent_turns` (per round: times, duration, tries and the status of the last one, error yes or no, finish reason, calls and failed

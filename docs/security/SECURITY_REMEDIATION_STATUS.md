@@ -235,6 +235,11 @@ Schwere; die Job-Grenze und die Container-Definition hielten. Behandlung der Bef
 | Ein Job mit Netz-Freigabe erreicht alles, was das benannte Docker-Netz erreicht | doppelte Freigabe (Betreiber + Knoten), Default aus; dokumentiert |
 | Kernel-Exploit gegen die Container-Grenze | außerhalb des Bedrohungsmodells; gVisor als spätere Runtime des Runners möglich |
 
+## Nachtrag 2026-12-02 (Karte #431): SQLite-Knoten einer Guard-Aktion
+
+Ein `WITH`, das wie eine Sicht heißt (`v_guard_tool_calls`), las `run_node_results.detail` (Prompts, Argumente, Ergebnisse), weil SQLite die Lesezugriffe eines `WITH` wie die der gleichnamigen Sicht meldet. Behoben im
+Datenbankmechanismus (Schicht aus internen Sichten mit zufälligen Namen je Verbindung, ADR-068 Nachtrag; Beschreibung in [security.md](../guides/security.md)); jede Umgehung hat einen Test (`tests/test_sqlite_shadow.py`).
+
 ## Nächste Schritte
 
 Erledigt am 2026-11-29: PR #12 gemergt, Repository-Einstellungen gesetzt (Ruleset mit sechs Checks, Dependabot, private Schwachstellenmeldung), Live-Instanz auf den neuen Stand gebracht, Compose-Smoke lokal bestanden. Offen: Wiedervorlage von E-9, E-10 und E-13 (siehe oben).

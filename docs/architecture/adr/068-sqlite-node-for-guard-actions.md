@@ -62,3 +62,27 @@ It is for every user, not only for developers; it is never for writing (for that
   field of the SQLite node (a guard that checks whether the agent did its job needs the output). The SQLite Tool offers only `app`. Neither source reaches a base table.
 - **`v_guard_decisions`:** the earlier decisions of the guards in the execution (time, guard, scope, event, consequence, outcome, facts as text, reason), from the firings kept in
   `executions.guard_state`.
+
+## Addendum (2026-12-02, card #431): a `WITH` named like a view, and the layer of views
+
+- **The finding.** The check "what a listed view reads inside" (`view_reads`) allowed a `WITH` that carries the name of a view to read what that view reads, because SQLite
+  reports the reads of a `WITH` with the name of the `WITH`, exactly as it reports the reads inside a view of that name. `WITH v_guard_tool_calls AS (SELECT detail FROM run_node_results)
+  SELECT * FROM v_guard_tool_calls` returned `detail` (system and user prompts, tool arguments and results), in both data sources. Only a name tells the two apart, so the name had
+  to be one a statement cannot know.
+- **The decision: the boundary is in the database connection, not in the text of the statement.** For every connection the node makes (see `engine/sqlite_runner.py`, `expose`),
+  each listed view is made again in the *temporary* schema as an **internal view** under a random name (`i` and 24 hex digits, new for every connection, never in a message) and
+  the listed name becomes a thin temporary view `SELECT * FROM <internal>`. The authorizer then allows a read of a base table only with the innermost view being an internal view and
+  only for the columns that view reads (found by preparing it once with a recording authorizer); a read of an internal view only from its own listed view; a read of a listed view only
+  from the temporary schema, so the file's own view (`main.<view>`) is not readable from a statement. A `WITH` named like a listed view is reported with the listed name, which is allowed to
+  read nothing inside: the statement of the finding is refused by the engine ("Not allowed here: run_node_results ..."), in every spelling, and so is a shadow next to a real read of the view.
+  The temporary views live in the connection only (the file is opened read-only and stays byte for byte as it was).
+- **Why not only a refusal by name, and why not an authorizer alone.** A text check must understand all of SQLite's spellings (quotes, comments, `MATERIALIZED`, a column list) and
+  any mistake is a hole; an authorizer on the old names cannot separate a view from a `WITH` at all (event for event the same, also for a copy of the view's definition with `json_each(detail, '$')`).
+  The layer makes the engine the judge. Besides it, a **clear refusal by name** stays (`shadowed_names`): a `WITH` (any name the statement defines) that is named like a listed view is refused
+  with "'name' is named like a view of this data source ...", before the connection is opened; it is the message, no longer the lock (the tests switch it off and the engine still refuses).
+- **`EXPLAIN` is not available** in the node: the plan of a statement names the internal views, whose names are the only secret of the layer. Other ways were tested one by one (aliases, `main.`/`temp.`,
+  `sqlite_master`, `sqlite_temp_master`, `json_each`/`json_tree` over columns, recursive CTEs, upper and lower case, comments, `ATTACH`, `DETACH`, `PRAGMA` and the `pragma_*` table functions,
+  `load_extension`, `readfile`, `writefile`, `fts3_tokenizer`, `RETURNING`, several statements, triggers, `CREATE` and `DROP`, `VACUUM INTO`); each is refused, in words (tests: `tests/test_sqlite_shadow.py`).
+- **Left as it was:** `v_guard_tool_calls` still gives `arguments` (first 200 characters) of the steps from before card #430, that is a column of the view and meant. A count (`count(*)`, `EXISTS`) of a base
+  table shows how many rows there are; that stays (see above). A statement that names a view with `main.` is refused now (it was allowed before): use the plain name.
+
