@@ -334,6 +334,14 @@ GUARD = RuleSchema(
         FieldSpec(
             "agent.same_tool", "count", _NUMERIC, "Same tool in a row", minimum=0, maximum=1_000_000
         ),
+        FieldSpec(
+            "agent.repeat_total",
+            "count",
+            _NUMERIC,
+            "Same call in the run",
+            minimum=0,
+            maximum=1_000_000,
+        ),
         FieldSpec("agent.tokens", "count", _NUMERIC, "Agent tokens", minimum=0, maximum=1e12),
         FieldSpec(
             "agent.idle",
