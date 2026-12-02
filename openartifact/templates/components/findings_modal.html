@@ -1,0 +1,14 @@
+{% from "components/modal.html" import modal %}
+{# What the start found that is wrong or weak (card #295; behaviour in static/js/components/findings-overlay.js): on every page, opened by the script
+   when a finding is unseen. Information only: rows to read and to acknowledge, nothing to open, rerun or choose; the footer acknowledges all. #}
+{% call modal("findings-modal", t('findings.title', count=0)) %}
+<div class="modal__body">
+    <p class="uncontrolled__intro">{{ t('findings.intro') }}</p>
+    <p class="uncontrolled__hint">{{ t('findings.hint') }}</p>
+    <ul class="uncontrolled__list findings__list" data-findings-list></ul>
+    <p class="form-error" role="alert" hidden data-findings-error></p>
+</div>
+<footer class="modal__footer">
+    <button type="button" class="button button--primary" data-findings-ack-all>{{ t('findings.acknowledge_all') }}</button>
+</footer>
+{% endcall %}

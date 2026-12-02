@@ -36,6 +36,7 @@ EXCEPTIONS = {
     "help-modal": "displays the help document of a setting (the (i) of a field), read-only, no fields",
     "reader-modal": "displays one long text as large as the window allows, read-only (ADR-096)",
     "uncontrolled-modal": "displays the executions the system ended as rows to open, rerun or acknowledge, no fields (ADR-106)",
+    "findings-modal": "displays what the start found as rows to read and acknowledge, no fields, nothing to open or choose (card #295)",
     # one choice or one name (binding rule 3: the name is the title)
     "guard-attach-modal": "a picker: attach an existing guard or make a new one",
     "new-modal": "a name dialog (the name goes into the title when it is migrated)",
