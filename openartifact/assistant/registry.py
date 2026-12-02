@@ -13,6 +13,7 @@ from openartifact.assistant import (
     tools_defs_edit,
     tools_graph_edit,
     tools_graphs,
+    tools_screen,
     tools_start,
     tools_updates,
 )
@@ -23,6 +24,7 @@ ASSISTANT_READ_TOOLS: tuple[AssistantTool, ...] = (
     *tools_graphs.TOOLS,
     *tools_definitions.TOOLS,
     *tools_updates.TOOLS,
+    *tools_screen.TOOLS,
 )
 #: The tools that change something (offered only with *Allow writes*): the draft tools of graphs (card #260) and of agents and guards (card #270), and the start of a published pipeline on the user's confirmation (card #271). None publishes.
 ASSISTANT_WRITE_TOOLS: tuple[AssistantTool, ...] = (

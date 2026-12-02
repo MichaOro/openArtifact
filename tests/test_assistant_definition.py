@@ -92,6 +92,8 @@ def test_a_setting_that_was_never_set_has_its_defaults_and_nothing_is_stored(
         "get_guard",
         # card #284: news between the running and the newest version, from the stored handbook
         "check_updates",
+        # card #289: what the user has on the screen, on request
+        "get_ui_context",
     ]
     # then the draft tools of graphs (card #260), which change something and are offered only with Allow writes
     drafts = ["create_graph", "add_node", "update_node", "delete_node", "connect", "disconnect"]

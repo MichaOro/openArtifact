@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, field_validator
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import SessionDep
 from openartifact.assistant import session as run
-from openartifact.assistant import store
+from openartifact.assistant import store, ui_context
 from openartifact.assistant.config import AssistantError
 from openartifact.assistant.session import AssistantBusyError, AssistantStateError
 from openartifact.assistant.start_grant import grant_start
@@ -224,6 +224,25 @@ def build_assistant_chat_router(prefix: str, tags: Sequence[str]) -> APIRouter:
             raise HTTPException(409, "The session is not running")
         grant_start(session_id)
         return SessionState(id=session_id, status=current.status)
+
+    @router.post(
+        "/sessions/{session_id}/ui-context",
+        status_code=204,
+        name="answer_assistant_ui_context",
+        summary="Answer the assistant's request for the screen",
+        description=DESCRIPTION
+        + " The page's answer to ``assistant.context_request`` (card #289): the path, the title, the open card or pipeline, the open node "
+        "and the texts in view, of a fixed shape. It is taken only while the running session waits for exactly this ``request_id``, once; "
+        "``409`` otherwise (nothing was asked, or it was answered already). Nothing is stored.",
+        responses=errors(404, 409, 422, write=True, body=True),
+    )
+    async def answer_ui_context(
+        session_id: str, payload: ui_context.ScreenAnswer, session: SessionDep
+    ) -> None:
+        await found(session, session_id)
+        report = ui_context.ScreenReport(**payload.model_dump(exclude={"request_id"}))
+        if not ui_context.deliver(session_id, payload.request_id, report):
+            raise HTTPException(409, "No screen context was asked for")
 
     @router.get(
         "/sessions",

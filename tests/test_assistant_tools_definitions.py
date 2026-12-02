@@ -412,7 +412,10 @@ def test_the_tools_that_read_cards_and_runs_are_the_ones_that_are_framed() -> No
     }
     framed_registered = {t.name for t in registry.ASSISTANT_READ_TOOLS if t.frames}
     # card #284: check_updates is framed too (the text of the release entries comes from a repository)
-    assert framed_registered == set(NEW) | set(FRAMED_GRAPH_TOOLS) | {"check_updates"}
+    assert framed_registered == set(NEW) | set(FRAMED_GRAPH_TOOLS) | {
+        "check_updates",
+        "get_ui_context",  # card #289: the screen's texts are text of others too
+    }
 
 
 def test_an_execution_is_framed_as_a_run_and_is_the_same_data_as_over_mcp(api: TestClient) -> None:
