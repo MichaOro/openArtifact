@@ -20,7 +20,7 @@ from openartifact.config import Settings
 from openartifact.engine import history as history_module
 from openartifact.engine.history import Changes, ExecutionHistory
 from openartifact.events import EventBus
-from openartifact.models import Execution, Task
+from openartifact.models import Execution, Lane, Task
 from tests.helpers import (
     alembic_config,
     build_definition,
@@ -414,7 +414,11 @@ async def test_retention_truth_table(
     monkeypatch.setattr(history_module, "utcnow", lambda: now)
     changes = Changes()
     async with db_session_context(migrated_settings) as session:
-        task = Task(id=str(uuid.uuid4()), title="T", number=1, status="backlog")
+        # a lane's key is its id since migration 0096 (card 263): the card stands in the first lane of the board, not in a slug
+        lane = (
+            await session.execute(select(Lane.key).order_by(Lane.position).limit(1))
+        ).scalar_one()
+        task = Task(id=str(uuid.uuid4()), title="T", number=1, status=lane)
         session.add(task)
         await session.flush()
         for number, (age, status) in enumerate(executions, start=1):
