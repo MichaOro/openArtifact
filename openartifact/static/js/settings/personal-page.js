@@ -51,6 +51,8 @@ const handbook = new HandbookPanel(document.querySelector("[data-handbook-panel]
 handbook.load();
 /** One form per tab of the page: the manifest names the tab of each section; the values are shared. */
 let forms = [];
+/** The keys that may be emptied (a manifest default of null): an emptied weight is not sent, it would only be refused. */
+let clearable = new Set();
 let context = {};
 let saved = {};
 let saving = 0;
@@ -73,6 +75,7 @@ function show(settings) {
 function build(manifest, settings) {
   saved = { ...settings };
   forms = [];
+  clearable = new Set(manifest.sections.flatMap((section) => section.fields).filter((field) => field.default === null).map((field) => field.key));
   for (const name of ["general", "storage"]) {
     const sections = manifest.sections.filter((section) => (section.tab ?? "general") === name);
     const host = root.querySelector(`[data-form="${name}"]`);
@@ -99,6 +102,7 @@ async function load() {
 function schedule(key, value) {
   clearTimeout(timers.get(key));
   if (typeof value === "boolean") return persist(key, value);
+  if (value === null && !clearable.has(key)) return; // a field with a default is not cleared by emptying it: the last number stays
   // a limit that is switched on or off or reset gains or loses its number: saved at once, and the widget has drawn itself already
   if ((value === null) !== (saved[key] === null || saved[key] === undefined)) return persist(key, value, true);
   status.textContent = "";

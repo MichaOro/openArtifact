@@ -14,8 +14,9 @@
 import { icon } from "./icons.js";
 import { MarkdownBar } from "./markdown-bar.js";
 import { renderMarkdown } from "./markdown.js";
-import { t } from "../i18n.js";
+import { language, t } from "../i18n.js";
 import { canReset, defaultOf, isOn, onValueOf, shown, switched, textAfterBlur, toStored, zeroHintShown } from "./limit-model.js";
+import { conversionRows } from "./quota-model.js";
 import { createSwitch, Switch } from "./switch.js";
 
 const registry = new Map();
@@ -157,6 +158,7 @@ function unitText(field) {
   if (unit === "days") return t("components.limit.days");
   if (unit === "hours") return t("components.limit.hours");
   if (unit === "executions") return t("components.limit.executions");
+  if (unit === "session points") return t("components.limit.session_points");
   return unit;
 }
 
@@ -240,6 +242,37 @@ registerWidget("optional-number", (ctx) => {
   draw();
   row.append(button, box);
   return { el: row, control: button };
+});
+
+/** The "Equals" line of the weighted quota (ADR-128): how many of one kind one of another takes the place of, worked out from the three weight
+ * fields (`config.weights`: kind -> field key) while the user types, without drawing the form again. Nothing is stored. */
+registerWidget("quota-conversion", (ctx) => {
+  const keys = ctx.field.config?.weights ?? {};
+  const list = make("ul", "fv-quota");
+  const host = ctx.form?.host;
+  const number = (el, key) => (el && el.value !== "" ? Number(el.value) : ctx.get(key));
+  const draw = () => {
+    const weights = Object.fromEntries(
+      Object.entries(keys).map(([kind, key]) => [kind, number(host?.querySelector(`[data-field-key="${CSS.escape(key)}"]`), key)]),
+    );
+    const rows = conversionRows(weights);
+    if (!rows) return list.replaceChildren(make("li", "fv-quota__row", t("components.quota.invalid")));
+    const name = (kind) => t(`components.quota.kind.${kind}`);
+    const per = (text) => Number(text).toLocaleString(language(), { maximumFractionDigits: 2 });
+    list.replaceChildren(
+      ...rows.map((row) => make("li", "fv-quota__row", `1 ${name(row.kind)} = ${row.others.map((other) => `${per(other.per)} ${name(other.kind)}`).join(" = ")}`)),
+    );
+  };
+  draw();
+  if (host) {
+    const again = (event) => {
+      if (!list.isConnected) return host.removeEventListener("input", again); // the form was drawn again: this line is gone
+      if (Object.values(keys).includes(event.target?.dataset?.fieldKey)) draw();
+    };
+    host.addEventListener("input", again);
+  }
+  list.setAttribute("aria-live", "polite");
+  return { el: list, control: null };
 });
 
 registerWidget("readonly", (ctx) => ({ el: make("p", "fv-readonly", ctx.value === undefined || ctx.value === null ? "" : String(ctx.value)), control: null }));

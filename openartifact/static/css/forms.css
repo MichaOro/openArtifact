@@ -312,6 +312,9 @@ textarea.field__control--lines { resize: vertical; }
 .fv-section .rb-choices { flex: none; } /* in a column: the rule builder's row basis would make it 12rem high */
 .modal__panel .fv-number { width: 7rem; min-width: 0; flex: none; } /* a count, not a text: narrower than the dialog's usual control */
 .fv-readonly { margin: 0; }
+/* the conversion line of the weighted quota (ADR-128): one row per kind, no bullets */
+.fv-quota { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.25rem; }
+.fv-quota__row { margin: 0; }
 /* The Markdown view widget (`markdown-view`, ADR-103): the rendering rules of the other Markdown places (components.css) apply to it; a long text scrolls. */
 .fv-markdown { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow: auto; }
 .fv-error { margin: 0; }
