@@ -7,7 +7,7 @@ import { ManagementPage, cardBody, chip, make } from "../components/management-p
 import { t } from "../i18n.js";
 import { listActivity } from "./activity-api.js";
 import { actorName, sentenceOf } from "./activity-model.js";
-import { SORTS, contextRows, searchText } from "./archive-model.js";
+import { SORTS, archiveMatches, archiveRank, contextRows, searchText } from "./archive-model.js";
 import { listArchive, unarchiveTask, getTask } from "./api.js";
 import { kindOf } from "./comment-format.js";
 import { listComments } from "./comments-api.js";
@@ -40,6 +40,8 @@ export class ArchiveView {
       itemKey: (task) => task.id,
       readOnly: true,
       search: searchText,
+      matches: archiveMatches,
+      rank: archiveRank,
       sorts: SORTS.map((s) => ({ key: s.key, label: s.label(), compare: s.compare })),
       card: (task) => this.#card(task),
       panel: {
