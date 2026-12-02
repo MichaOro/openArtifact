@@ -180,6 +180,7 @@ secrets, LLM providers, run limits, retention, storage cleaning, the emergency s
 (runtime, language, network and workspace grants, how many secrets, how it ended). Never a value, a token, a hash, code or
 output. Events are kept `OPENARTIFACT_SECURITY_EVENTS_KEEP_DAYS` (365) days; refusals are stored at most 30 a minute (the log
 line is written every time), so a flood of wrong tokens cannot fill the disk.
+The assistant's events (`assistant.*`: the start of a session, the confirmation, refused tool calls with their reason, successful write calls; each with `session_id`, `channel` and `requester` in `detail`) are described in [The assistant and prompt injection](../security/assistant.md#where-to-find-what-the-assistant-did).
 
 **Which copy to trust:** the table is part of the database, and whatever can write the database can change it: the application
 itself, and code of the unsandboxed runtime. Code in the sandbox cannot reach it. Ship the log lines to a collector outside the
