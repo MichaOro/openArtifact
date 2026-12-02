@@ -315,7 +315,7 @@ server's tools with their own names, descriptions and parameters.
   100 iterations was reached: this answer was written without tools from what the agent had found by then and may be
   incomplete`. Only when that last request fails too the node fails, and the reason says both. It may take up to two
   minutes beyond the node's time limit.
-- **The time limit is off unless set, and keeps a reserve for the answer** (card #433, [ADR-072](../architecture/adr/072-result-contract-of-a-node.md) addendum). The
+- **The time limit is off unless set, and keeps a reserve for the answer** (card #433, [ADR-072](../architecture/adr/072-result-contract.md) addendum). The
   default used to be 900 s (`TOTAL_TIMEOUT_DEFAULT`, applied in `agents/runtime.py`) and ended healthy runs of many rounds; now an agent without a value (or `0`)
   runs without a time limit. A stored value stays. The *request timeout* (60 s) still ends a hanging connection. With a limit set, from 80 % of it
   (`ANSWER_RESERVE_SHARE` in `agents/loop.py`) no new tool call is started and the agent is told to write its final answer now, with the rest of the time; the
