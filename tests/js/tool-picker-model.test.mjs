@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { noneOn, scopeNames, scopeState, toggleScope, toggleTool, toolTree } from "../../openartifact/static/js/components/tool-picker-model.js";
+import { AREA_ORDER, noneOn, scopeNames, scopeState, toggleScope, toggleTool, toolTree } from "../../openartifact/static/js/components/tool-picker-model.js";
 
 const TOOLS = [
   { name: "r1", kind: "read", provider: "openartifact" },
@@ -76,4 +76,84 @@ test("a single tool is added and removed in the server's order, and none on is r
   assert.equal(noneOn(TOOLS, []), true);
   assert.equal(noneOn(TOOLS, ["w2"]), false);
   assert.equal(noneOn(TOOLS, ["gone_tool"]), true, "a name that is no tool does not count");
+});
+
+/* The level of the area: OpenArtifact's tools sit in areas inside an access, a provider without areas has none. */
+const AREAS = [
+  { name: "c1", kind: "read", provider: "openartifact", area: "cards" },
+  { name: "c2", kind: "read", provider: "openartifact", area: "cards" },
+  { name: "p1", kind: "read", provider: "openartifact", area: "pipelines" },
+  { name: "h1", kind: "read", provider: "openartifact", area: "handbook" },
+  { name: "cw", kind: "write", provider: "openartifact", area: "cards" },
+  { name: "pw", kind: "write", provider: "openartifact", area: "pipelines" },
+  { name: "g1", kind: "read", provider: "github" },
+  { name: "g2", kind: "read", provider: "github" },
+];
+const CARDS_READ = { provider: "openartifact", kind: "read", area: "cards" };
+const PIPE_READ = { provider: "openartifact", kind: "read", area: "pipelines" };
+const OAR = { provider: "openartifact", kind: "read" };
+const OAA = { provider: "openartifact" };
+
+test("the tree puts the areas between access and tool, in the fixed order; an area without a tool in an access is left out", () => {
+  const shuffled = [AREAS[3], AREAS[2], AREAS[1], AREAS[0], AREAS[4], AREAS[5], AREAS[6], AREAS[7]];
+  const tree = toolTree(shuffled);
+  const read = tree[0].access[0];
+  assert.deepEqual(read.areas.map((a) => [a.area, a.names]), [["cards", ["c2", "c1"]], ["pipelines", ["p1"]], ["handbook", ["h1"]]]);
+  assert.deepEqual(read.loose, []);
+  const write = tree[0].access[1];
+  assert.deepEqual(write.areas.map((a) => a.area), ["cards", "pipelines"], "no empty handbook group in Write");
+  assert.deepEqual(AREA_ORDER, ["cards", "pipelines", "agents", "guards", "handbook"]);
+});
+
+test("an area with one tool stays a group; a provider without areas has the tools directly under the access", () => {
+  const tree = toolTree(AREAS);
+  assert.deepEqual(tree[0].access[0].areas.find((a) => a.area === "handbook").names, ["h1"]);
+  const direct = tree[1].access[0];
+  assert.deepEqual(direct.areas, []);
+  assert.deepEqual(direct.loose, ["g1", "g2"]);
+});
+
+test("an unknown area is shown after the known ones, in the order it first appears", () => {
+  const tree = toolTree([
+    { name: "x", kind: "read", provider: "openartifact", area: "zeta" },
+    { name: "y", kind: "read", provider: "openartifact", area: "cards" },
+    { name: "z", kind: "read", provider: "openartifact", area: "alpha" },
+  ]);
+  assert.deepEqual(tree[0].access[0].areas.map((a) => a.area), ["cards", "zeta", "alpha"]);
+});
+
+test("an area scope holds only the names of its area, access and provider", () => {
+  assert.deepEqual(scopeNames(AREAS, CARDS_READ), ["c1", "c2"]);
+  assert.deepEqual(scopeNames(AREAS, { provider: "openartifact", kind: "write", area: "cards" }), ["cw"]);
+  assert.deepEqual(scopeNames(AREAS, OAR), ["c1", "c2", "p1", "h1"]);
+});
+
+test("the area switch is on only when all its tools are on; one off turns area, access and provider off at once", () => {
+  assert.equal(scopeState(AREAS, ["c1"], CARDS_READ).on, false);
+  assert.equal(scopeState(AREAS, ["c1"], CARDS_READ).partial, true);
+  assert.deepEqual(scopeState(AREAS, ["c1", "c2"], CARDS_READ), { on: true, partial: false, count: 2, total: 2 });
+  assert.equal(scopeState(AREAS, ["c1", "c2"], OAR).on, false, "the access is not on while another area is off");
+  let chosen = toggleScope(AREAS, [], OAA);
+  assert.equal(scopeState(AREAS, chosen, CARDS_READ).on, true);
+  assert.equal(scopeState(AREAS, chosen, OAR).on, true);
+  assert.equal(scopeState(AREAS, chosen, OAA).on, true);
+  chosen = toggleTool(AREAS, chosen, "p1", false);
+  assert.equal(scopeState(AREAS, chosen, PIPE_READ).on, false, "an area of one tool is off with it");
+  assert.equal(scopeState(AREAS, chosen, OAR).on, false);
+  assert.equal(scopeState(AREAS, chosen, OAA).on, false);
+  assert.equal(scopeState(AREAS, chosen, CARDS_READ).on, true, "a sibling area is untouched");
+  assert.equal(scopeState(AREAS, chosen, { provider: "openartifact", kind: "write", area: "pipelines" }).on, true, "the same area in the other access is untouched");
+  chosen = toggleTool(AREAS, chosen, "p1", true);
+  assert.equal(scopeState(AREAS, chosen, OAA).on, true, "on again, all of them are on by themselves");
+});
+
+test("a click on an area switch switches its tools on (also from a partial choice) or off and touches nothing else", () => {
+  assert.deepEqual(toggleScope(AREAS, ["c1", "g1"], CARDS_READ), ["c1", "c2", "g1"]);
+  assert.deepEqual(toggleScope(AREAS, ["c1", "c2", "cw"], CARDS_READ), ["cw"]);
+  assert.deepEqual(toggleScope(AREAS, ["p1"], { provider: "openartifact", kind: "read", area: "handbook" }), ["p1", "h1"]);
+});
+
+test("a provider without areas still derives its switches from the single tools", () => {
+  assert.equal(scopeState(AREAS, ["g1", "g2"], { provider: "github" }).on, true);
+  assert.equal(scopeState(AREAS, ["g1"], { provider: "github", kind: "read" }).on, false);
 });

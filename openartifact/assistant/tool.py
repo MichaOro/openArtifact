@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -91,6 +91,10 @@ class ToolContext:
 
 Handler = Callable[[ToolContext, dict[str, Any]], Awaitable[dict[str, Any]]]
 
+#: The areas of OpenArtifact's own tools, in the order the settings page shows them (a level between access and tool). A provider
+#: without areas (GitHub) has none.
+AREAS: tuple[str, ...] = ("cards", "pipelines", "agents", "guards", "handbook")
+
 
 @dataclass(frozen=True)
 class AssistantTool:
@@ -111,6 +115,18 @@ class AssistantTool:
     #: Who offers the tool, for the settings page that groups the tools by provider and access (card #292): a key of
     #: ``registry.PROVIDERS``. A tool of the assistant is OpenArtifact's own unless its module says otherwise.
     provider: str = "openartifact"
+    #: The area of the tool inside its provider and access, a key of :data:`AREAS`. Every OpenArtifact tool names one (there is no default:
+    #: a new tool must be placed); a provider without areas (GitHub) passes ``None``.
+    area: str | None = field(kw_only=True)
+
+    def __post_init__(self) -> None:
+        if self.provider != "openartifact":
+            if self.area is not None:
+                raise ValueError(f"tool {self.name}: provider {self.provider} has no areas")
+        elif self.area is None:
+            raise ValueError(f"tool {self.name}: an OpenArtifact tool needs an area")
+        elif self.area not in AREAS:
+            raise ValueError(f"tool {self.name}: unknown area {self.area!r}")
 
 
 def as_tool(
@@ -150,6 +166,7 @@ def as_tool(
 
 __all__ = [
     "ACTOR",
+    "AREAS",
     "WRITE_LIMIT",
     "AssistantTool",
     "AssistantToolError",

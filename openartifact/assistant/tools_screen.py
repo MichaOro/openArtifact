@@ -34,6 +34,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
         get_ui_context,
         frames=SCREEN,
+        area="cards",
     ),
 )
 

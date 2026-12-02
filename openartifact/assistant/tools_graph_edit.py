@@ -522,6 +522,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         create_graph,
         writes=True,
         data_only=True,
+        area="pipelines",
     ),
     AssistantTool(
         "add_node",
@@ -552,6 +553,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         add_node,
         writes=True,
         data_only=True,
+        area="pipelines",
     ),
     AssistantTool(
         "update_node",
@@ -572,6 +574,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         update_node,
         writes=True,
         data_only=True,
+        area="pipelines",
     ),
     AssistantTool(
         "delete_node",
@@ -581,6 +584,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         delete_node,
         writes=True,
         data_only=True,
+        area="pipelines",
     ),
     AssistantTool(
         "connect",
@@ -606,6 +610,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         connect,
         writes=True,
         data_only=True,
+        area="pipelines",
     ),
     AssistantTool(
         "disconnect",
@@ -617,5 +622,6 @@ TOOLS: tuple[AssistantTool, ...] = (
         disconnect,
         writes=True,
         data_only=True,
+        area="pipelines",
     ),
 )

@@ -324,6 +324,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         _object({"kind": _KIND}),
         list_graphs,
         frames=DEFINITION,
+        area="pipelines",
     ),
     AssistantTool(
         "get_graph",
@@ -343,12 +344,14 @@ TOOLS: tuple[AssistantTool, ...] = (
         ),
         get_graph,
         frames=DEFINITION,
+        area="pipelines",
     ),
     AssistantTool(
         "list_node_types",
         "The kinds of nodes with label, menu group, whether a node can be added, where it is used and a line on what it is for. Reads only.",
         _object({}),
         list_node_types,
+        area="pipelines",
     ),
     AssistantTool(
         "get_node_type",
@@ -358,6 +361,7 @@ TOOLS: tuple[AssistantTool, ...] = (
             {"kind": {"type": "string", "description": "The kind, e.g. agent or http."}}, ["kind"]
         ),
         get_node_type,
+        area="pipelines",
     ),
     AssistantTool(
         "check_graph",
@@ -366,6 +370,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         _object({"graph": _GRAPH, "kind": _KIND}, ["graph"]),
         check_graph,
         frames=DEFINITION,
+        area="pipelines",
     ),
     AssistantTool(
         "list_graph_versions",
@@ -373,6 +378,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         "current one. Reads only.",
         _object({"graph": _GRAPH, "kind": _KIND}, ["graph"]),
         list_graph_versions,
+        area="pipelines",
     ),
     AssistantTool(
         "get_graph_version",
@@ -391,5 +397,6 @@ TOOLS: tuple[AssistantTool, ...] = (
         ),
         get_graph_version,
         frames=DEFINITION,
+        area="pipelines",
     ),
 )

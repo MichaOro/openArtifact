@@ -18,6 +18,7 @@ from openartifact.assistant import (
     tools_start,
     tools_updates,
 )
+from openartifact.assistant.tool import AREAS as AREAS
 from openartifact.assistant.tool import AssistantTool
 
 #: The tools that only read.
@@ -65,3 +66,69 @@ def provider_of(name: str) -> str:
     if name in config.allowed_tools():
         return "openartifact"
     raise KeyError(name)
+
+
+#: The area of every board tool (``api/board_tools.py``); the tools of the registry carry their own in ``AssistantTool.area``. A board tool
+#: on the allow-list that is not named here fails ``tests/test_assistant_tool_areas.py``, so a new one must be placed.
+BOARD_AREAS: dict[str, str] = {
+    **dict.fromkeys(
+        (
+            "list_lanes",
+            "list_states",
+            "get_sort_rules",
+            "list_labels",
+            "list_artifact_fields",
+            "list_artifacts",
+            "count_artifacts",
+            "search_artifacts",
+            "get_artifact",
+            "get_artifacts",
+            "list_comments",
+            "list_open_questions",
+            "list_activity",
+            "list_workbench",
+            "get_workbench_file",
+            "create_artifact",
+            "update_artifact",
+            "add_comment",
+            "add_comments",
+            "archive_artifact",
+            "archive_artifacts",
+            "unarchive_artifact",
+            "move_artifacts",
+            "set_parent",
+            "set_fields",
+        ),
+        "cards",
+    ),
+    **dict.fromkeys(
+        (
+            "list_pipelines",
+            "get_processing_status",
+            "get_processing_results",
+            "list_executions",
+            "list_all_executions",
+            "list_uncontrolled_executions",
+            "get_execution",
+            "get_execution_flow",
+            "get_execution_position",
+            "get_graph_neighbours",
+            "dry_run_graph",
+        ),
+        "pipelines",
+    ),
+    **dict.fromkeys(("search_docs", "read_doc"), "handbook"),
+}
+
+
+def area_of(name: str) -> str | None:
+    """The area of a tool of the assistant inside its provider (``AREAS``); ``None`` for a provider without areas; ``KeyError`` for no tool."""
+    own = registered(name)
+    if own is not None:
+        return own.area
+    if name in BOARD_AREAS:
+        return BOARD_AREAS[name]
+    provider_of(
+        name
+    )  # no tool at all is a KeyError; a board tool that no area names is a bug the test reports
+    raise KeyError(f"{name}: a board tool without an area")

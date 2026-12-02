@@ -130,5 +130,6 @@ TOOLS: tuple[AssistantTool, ...] = (
         ),
         handler=_start_pipeline,
         writes=True,
+        area="pipelines",
     ),
 )

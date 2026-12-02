@@ -299,6 +299,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         ),
         get_graph_changes,
         frames=DEFINITION,
+        area="pipelines",
     ),
     AssistantTool(
         "list_agents",
@@ -307,6 +308,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         _object({}),
         list_agents,
         frames=DEFINITION,
+        area="agents",
     ),
     AssistantTool(
         "get_agent",
@@ -326,6 +328,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         ),
         get_agent,
         frames=DEFINITION,
+        area="agents",
     ),
     AssistantTool(
         "list_guards",
@@ -334,6 +337,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         _object({}),
         list_guards,
         frames=DEFINITION,
+        area="guards",
     ),
     AssistantTool(
         "get_guard",
@@ -343,5 +347,6 @@ TOOLS: tuple[AssistantTool, ...] = (
         _object({"guard": _GUARD}, ["guard"]),
         get_guard,
         frames=DEFINITION,
+        area="guards",
     ),
 )

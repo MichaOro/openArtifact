@@ -1,6 +1,6 @@
-/* The widget `tool-picker` (cards 286 and 292): the tools of the assistant as a tree, provider (OpenArtifact, GitHub) then access (Read,
- * Write), each level an accordion (a button with `aria-expanded`) with a switch and a count, the tools themselves one tick box each. The
- * options come from the server (`provider`, `kind` read or write, `description`), so the list cannot drift from the registry. Every switch
+/* The widget `tool-picker` (cards 286 and 292): the tools of the assistant as a tree, provider (OpenArtifact, GitHub), then access (Read,
+ * Write), then, for OpenArtifact, the area (cards, pipelines, agents, guards, handbook), each level an accordion (a button with `aria-expanded`) with a switch and a count, the tools themselves one tick box each. The
+ * options come from the server (`provider`, `kind` read or write, `area`, `description`), so the list cannot drift from the registry. Every switch
  * is derived from the single boxes (components/tool-picker-model.js): on only when all below it are on, off as soon as one is not. */
 import { Checkbox } from "./checkbox.js";
 import { registerWidget } from "./form-widgets.js";
@@ -23,10 +23,18 @@ const providerLabel = (provider) => {
   if (provider === "github") return t("settings.assistant.provider_github");
   return provider; // a provider the page does not know yet is shown by its id
 };
+const areaLabel = (area) => {
+  if (area === "cards") return t("settings.assistant.area_cards");
+  if (area === "pipelines") return t("settings.assistant.area_pipelines");
+  if (area === "agents") return t("settings.assistant.area_agents");
+  if (area === "guards") return t("settings.assistant.area_guards");
+  if (area === "handbook") return t("settings.assistant.area_handbook");
+  return area; // an area the page does not know yet is shown by its id
+};
 const accessLabel = (kind) => (kind === "write" ? t("settings.assistant.tools_access_write") : t("settings.assistant.tools_access_read"));
 
 registerWidget("tool-picker", (ctx) => {
-  const tools = ctx.options.map((o) => ({ name: o.value, kind: o.kind === "write" ? "write" : "read", provider: o.provider || "openartifact", description: o.description ?? o.title ?? "" }));
+  const tools = ctx.options.map((o) => ({ name: o.value, kind: o.kind === "write" ? "write" : "read", provider: o.provider || "openartifact", area: o.area || null, description: o.description ?? o.title ?? "" }));
   let chosen = tools.map((tool) => tool.name).filter((name) => (ctx.value ?? []).includes(name));
   const root = make("div", "tp");
   const boxes = new Map();
@@ -65,7 +73,7 @@ registerWidget("tool-picker", (ctx) => {
     toggle.append(icon("chevron-right", "tp__chevron"), text);
     const count = make("span", "tp__count");
     const button = createSwitch(text.id);
-    button.dataset.toolScope = [scope.provider, scope.kind].filter(Boolean).join(":");
+    button.dataset.toolScope = [scope.provider, scope.kind, scope.area].filter(Boolean).join(":");
     const control = new Switch(button, { onChange: () => apply(toggleScope(tools, chosen, scope)) });
     head.append(toggle, count, button);
     const body = make("div", "tp__body");
@@ -101,10 +109,16 @@ registerWidget("tool-picker", (ctx) => {
   for (const { provider, access } of toolTree(tools)) {
     const top = level({ provider }, providerLabel(provider), "provider");
     top.section.dataset.toolProvider = provider;
-    for (const { kind, names } of access) {
+    for (const { kind, areas, loose } of access) {
       const sub = level({ provider, kind }, accessLabel(kind), "access");
       sub.section.dataset.toolAccess = kind;
-      for (const name of names) sub.body.append(row(tools.find((tool) => tool.name === name)));
+      for (const { area, names } of areas) {
+        const group = level({ provider, kind, area }, areaLabel(area), "area");
+        group.section.dataset.toolArea = area;
+        for (const name of names) group.body.append(row(tools.find((tool) => tool.name === name)));
+        sub.body.append(group.section);
+      }
+      for (const name of loose) sub.body.append(row(tools.find((tool) => tool.name === name)));
       top.body.append(sub.section);
     }
     root.append(top.section);
