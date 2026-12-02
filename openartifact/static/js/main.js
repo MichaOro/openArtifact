@@ -2,8 +2,7 @@
  * their ARIA in sync. */
 import { ActionMenu } from "./components/action-menu.js";
 import "./components/stop-banner.js"; // the banner while STOP is on (ADR-076), on every page
-import "./components/uncontrolled-overlay.js"; // the overlay for executions the system ended (ADR-106), on every page
-import "./components/findings-overlay.js"; // the window for what the start found (card #295), information only, on every page
+import "./components/system-overlay.js"; // the one window for what the system reports: executions it ended (ADR-106) and start findings (#295), on every page
 import "./assistant/panel.js"; // the assistant panel next to the navigation (card #273), on every page
 import "./assistant/chat.js"; // the conversation in its body and footer (card #275)
 import "./assistant/history.js"; // the list of old conversations (card #274)

@@ -1,6 +1,6 @@
 /* The list behind the overlay of the executions the SYSTEM ended without a stop by the owner (ADR-106). Pure: which executions the overlay
  * shows, how a row reads, what an event or an acknowledge changes, and when the overlay opens and closes by itself. The window is
- * components/uncontrolled-overlay.js; tests/js/uncontrolled-model.test.mjs. */
+ * components/uncontrolled-section.js (a section of components/system-overlay.js); tests/js/uncontrolled-model.test.mjs. */
 
 /** The causes the server names (`end_cause`): the application was restarted while it ran, nothing pointed to it any more, an unexpected error. */
 export const CAUSES = ["restart", "lost", "crash"];

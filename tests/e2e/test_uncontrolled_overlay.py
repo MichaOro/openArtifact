@@ -41,7 +41,7 @@ def _one_ended(api: httpx.Client, database: Path, title: str = "Item") -> dict[s
 def _armed(page: Page) -> Any:
     """The overlay, shown and ready: for the first moments it ignores a click or key on a row and on the footer buttons (ARM_MS), so a click
     that was not meant for it cannot acknowledge. Tests that act deliberately wait for that."""
-    overlay = page.locator("#uncontrolled-modal")
+    overlay = page.locator("#system-modal")
     expect(overlay).to_be_visible()
     expect(overlay).to_have_attribute("data-armed", "true")
     return overlay
@@ -58,7 +58,7 @@ def test_an_execution_the_system_ended_is_listed_at_a_load_and_acknowledged_for_
 ) -> None:
     task = _one_ended(api, database, "Lighthouse")
     page.goto(f"{base_url}/")
-    overlay = page.locator("#uncontrolled-modal")
+    overlay = page.locator("#system-modal")
     expect(overlay).to_be_visible()
     expect(overlay.locator(".modal__title")).to_have_text("Executions the system ended (1)")
     row = overlay.locator(".long-row")
@@ -71,9 +71,7 @@ def test_an_execution_the_system_ended_is_listed_at_a_load_and_acknowledged_for_
     page.get_by_role("menuitem", name="Acknowledge").click()
     expect(overlay).to_be_hidden()  # nothing unseen is left: it closes by itself
     page.reload()
-    expect(
-        page.locator("#uncontrolled-modal")
-    ).to_be_hidden()  # an acknowledged one never comes back
+    expect(page.locator("#system-modal")).to_be_hidden()  # an acknowledged one never comes back
     done = api.get("/api/executions", params={"end_cause": "any"}).json()["items"][0]
     assert done["acknowledged"] is True
     assert (
@@ -89,13 +87,13 @@ def test_the_overlay_shows_on_any_page_and_again_after_a_reload_until_it_is_ackn
 ) -> None:
     _one_ended(api, database)
     page.goto(f"{base_url}/executions")
-    overlay = page.locator("#uncontrolled-modal")
+    overlay = page.locator("#system-modal")
     expect(overlay).to_be_visible()
     assert len(_unseen(api)) == 1
     page.reload()
     _armed(page)  # a reload does not acknowledge: it shows again
     page.get_by_role("button", name="Acknowledge all").click()
-    expect(page.locator("#uncontrolled-modal")).to_be_hidden()
+    expect(page.locator("#system-modal")).to_be_hidden()
 
 
 def test_open_and_show_in_the_overview_count_as_seen_and_the_window_does_not_come_back_there(
@@ -105,12 +103,12 @@ def test_open_and_show_in_the_overview_count_as_seen_and_the_window_does_not_com
     task = _one_ended(api, database)
     page.goto(f"{base_url}/")
     _armed(page)
-    page.locator("#uncontrolled-modal .long-row .long-row__open").click()
+    page.locator("#system-modal .long-row .long-row__open").click()
     expect(page).to_have_url(
         re.compile(rf"/artifacts/{task['number']}/executions/[0-9a-f-]+\?from=executions")
     )
     expect(
-        page.locator("#uncontrolled-modal")
+        page.locator("#system-modal")
     ).to_be_hidden()  # not shown again on the page the user wanted
     assert (
         api.get("/api/executions", params={"end_cause": "any", "acknowledged": "false"}).json()[
@@ -124,7 +122,7 @@ def test_open_and_show_in_the_overview_count_as_seen_and_the_window_does_not_com
     _armed(page)
     page.get_by_role("button", name="Show in the overview").click()
     expect(page).to_have_url(re.compile(r"/executions\?ended=system$"))
-    expect(page.locator("#uncontrolled-modal")).to_be_hidden()
+    expect(page.locator("#system-modal")).to_be_hidden()
     expect(page.locator(".ex-row")).not_to_have_count(0)  # the acknowledged ones are listed too
 
 
@@ -133,12 +131,12 @@ def test_rerun_from_the_overlay_starts_the_execution_again_and_counts_as_seen(
 ) -> None:
     task = _one_ended(api, database)
     page.goto(f"{base_url}/")
-    row = page.locator("#uncontrolled-modal .long-row")
+    row = page.locator("#system-modal .long-row")
     row.get_by_role("button", name=re.compile("Actions of execution")).click()
     page.get_by_role(
         "menuitem", name="Rerun"
     ).click()  # the same version is published: it starts at once, no question
-    expect(page.locator("#uncontrolled-modal")).to_be_hidden()
+    expect(page.locator("#system-modal")).to_be_hidden()
     Board._eventually(lambda: [e["number"] for e in executions(api, task)][:1], [2], 20)
     assert (
         api.get("/api/executions", params={"end_cause": "any", "acknowledged": "false"}).json()[
@@ -158,7 +156,7 @@ def test_the_executions_page_filters_by_ended_by_the_system(
     page.goto(f"{base_url}/executions?ended=system")
     _armed(page)
     page.get_by_role("button", name="Acknowledge all").click()  # the overlay would stand in the way
-    expect(page.locator("#uncontrolled-modal")).to_be_hidden()
+    expect(page.locator("#system-modal")).to_be_hidden()
     expect(page.locator(".ex-row")).to_have_count(1)
     expect(page.locator(".ex-row")).to_contain_text("Lost")
     page.locator("[data-filters-toggle]").click()
@@ -202,7 +200,7 @@ def test_a_click_that_was_not_meant_for_the_window_is_ignored_while_it_pops_up(
     page.add_init_script(
         """
         new MutationObserver((_, observer) => {
-          const dialog = document.querySelector('#uncontrolled-modal');
+          const dialog = document.querySelector('#system-modal');
           const row = dialog && dialog.querySelector('.long-row__open');
           if (!dialog || !dialog.open || !row || window.__clickedWhileUnarmed !== undefined) return;
           window.__clickedWhileUnarmed = dialog.dataset.armed !== 'true';
@@ -214,7 +212,7 @@ def test_a_click_that_was_not_meant_for_the_window_is_ignored_while_it_pops_up(
         """
     )
     page.goto(f"{base_url}/")
-    page.wait_for_selector("#uncontrolled-modal[open]")
+    page.wait_for_selector("#system-modal[open]")
     assert page.evaluate("window.__clickedWhileUnarmed") is True
     assert len(_unseen(api)) == 1
     expect(page).to_have_url(f"{base_url}/")
@@ -233,9 +231,9 @@ def test_nothing_else_acknowledges(
     overlay = _armed(page)
     for part in (
         overlay.locator(".modal__title"),
-        overlay.locator(".uncontrolled__intro"),
-        overlay.locator(".uncontrolled__hint"),
-        overlay.locator(".modal__footer"),
+        overlay.locator("[data-system-section='executions'] .uncontrolled__intro"),
+        overlay.locator("[data-system-section='executions'] .uncontrolled__hint"),
+        overlay.locator("[data-system-section='executions'] .modal__footer"),
     ):
         part.click(position={"x": 4, "y": 4})
         expect(overlay).to_be_visible()
@@ -272,7 +270,7 @@ def test_the_close_button_acknowledges_all_that_are_listed_for_good(
     expect(overlay).to_be_hidden()
     Board._eventually(lambda: len(_unseen(api)), 0, 10)
     page.reload()
-    expect(page.locator("#uncontrolled-modal")).to_be_hidden()  # it does not come back
+    expect(page.locator("#system-modal")).to_be_hidden()  # it does not come back
 
 
 def test_escape_is_the_keyboard_way_of_the_close_button_and_acknowledges_all_too(
@@ -286,7 +284,7 @@ def test_escape_is_the_keyboard_way_of_the_close_button_and_acknowledges_all_too
     expect(overlay).to_be_hidden()
     Board._eventually(lambda: len(_unseen(api)), 0, 10)
     page.reload()
-    expect(page.locator("#uncontrolled-modal")).to_be_hidden()
+    expect(page.locator("#system-modal")).to_be_hidden()
 
 
 def test_a_click_on_a_row_acknowledges_only_that_one_when_two_are_listed(
@@ -347,5 +345,5 @@ def test_acknowledge_all_acknowledges_every_listed_one(
     page.goto(f"{base_url}/")
     _armed(page)
     page.get_by_role("button", name="Acknowledge all").click()
-    expect(page.locator("#uncontrolled-modal")).to_be_hidden()
+    expect(page.locator("#system-modal")).to_be_hidden()
     assert _unseen(api) == []
