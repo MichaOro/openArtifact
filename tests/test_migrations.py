@@ -948,3 +948,41 @@ def test_migration_0050_brings_an_action_definition_and_its_uses_in_step(
             for r in conn.execute("SELECT id, config FROM graph_nodes WHERE kind = 'action'")
         }
     assert again == config
+
+
+def test_migration_0097_removes_the_dead_handbook_settings_and_keeps_the_living_ones(
+    at_revision: Callable[[str], Path],
+) -> None:
+    """The source of the handbook is a constant since card #283; the rows an older build left behind go. The sync state
+    (``handbook.last_sync``, ``handbook.etag``) and every foreign key stay, with the guard views installed."""
+    from openartifact.engine import guard_views
+
+    db = at_revision("0096")
+    dead = ("handbook.settings", "handbook.repository", "handbook.ref", "handbook.host")
+    kept = {
+        "handbook.last_sync": '{"status": "updated"}',
+        "handbook.etag": '"abc"',
+        "handbook.settings.other": "x",  # a look-alike is not a dead key
+        "cards.rules": "{}",
+    }
+    insert = "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)"
+    with sqlite3.connect(db) as conn:
+        for key in dead:
+            conn.execute(insert, (key, "dead"))
+        for key, value in kept.items():
+            conn.execute(insert, (key, value))
+    guard_views.install(db)
+
+    command.upgrade(alembic_config(), "0097")
+    with sqlite3.connect(db) as conn:
+        left = dict(conn.execute("SELECT key, value FROM app_settings"))
+        views = conn.execute(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'v_guard_lanes'"
+        ).fetchone()
+    assert left == kept
+    assert views == (1,)
+
+    command.downgrade(alembic_config(), "0096")  # nothing to bring back
+    with sqlite3.connect(db) as conn:
+        assert dict(conn.execute("SELECT key, value FROM app_settings")) == kept
+    command.upgrade(alembic_config(), "0097")

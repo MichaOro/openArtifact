@@ -73,3 +73,7 @@ The assistant can tell the user what happened between the running version and th
 - **Assistant only.** The tool is in `ASSISTANT_READ_TOOLS`, not in the board tools: it is not on the MCP server and not in the *OpenArtifact MCP* node (the question "is there a newer version" belongs to the user's installation; an agent in a run has no use for it). The list of write tools of the injection test is unchanged.
 - **The system prompt** (fixed in code) got one rule: for news, updates, newer versions and security or performance changes use `check_updates`, say where the answer comes from (the repository state with its date, or "not loaded") and say that pages with a higher `since` are not available in the running version.
 - **Not built:** a check for a newer version without a loaded handbook (nothing is fetched by the tool), a version of a page other than the stored set's, entries for pre-releases.
+
+## Addendum (2026-12-02): the dead settings rows are deleted
+
+The follow-up above left the rows an older build had written in `app_settings` unread but present. Migration 0097 deletes the keys `handbook.settings`, `handbook.repository`, `handbook.ref` and `handbook.host` with one `DELETE` (no table is rebuilt, the guard views are untouched). The living keys `handbook.last_sync` and `handbook.etag` stay. The downgrade changes nothing: the values were dead and are not kept. The code neither reads nor writes the dead keys; `test_no_app_setting_alters_the_host_the_repository_or_the_branch` still plants them to prove the URL comes from the constants only.
