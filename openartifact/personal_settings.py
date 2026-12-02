@@ -22,9 +22,12 @@ PREFIX = "personal."
 
 
 def defaults() -> dict[str, Any]:
-    """Every personal setting with its default, as the manifest declares them."""
+    """Every personal setting with its default, as the manifest declares them (a field that only displays, ``config.display_only``, is none)."""
     return {
-        field.key: field.default for section in FORMS[FORM].sections for field in section.fields
+        field.key: field.default
+        for section in FORMS[FORM].sections
+        for field in section.fields
+        if not field.config.get("display_only")
     }
 
 

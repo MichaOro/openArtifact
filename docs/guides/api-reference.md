@@ -207,6 +207,8 @@ The assistant's conversation ([ADR-127](../architecture/adr/127-assistant-sessio
 While the emergency stop is on, `POST .../run` is `409` with `{"detail": "...", "code": "stopped"}`; cards, pipelines and the history keep working. Switching on
 needs the personal setting `show_stop_switch` (`GET`/`PUT /api/settings/personal`), which cannot be switched off while the emergency stop is on (`409` `stop_active`).
 
+**Weighted quota** (ADR-128, proposed; stage 1: stored, read and shown, applied to no start): the personal settings `execution_quota` (`null` = none, the default; more than 0, at most two decimals, up to 999) and `quota_weight_claude_code`, `quota_weight_opencode`, `quota_weight_internal` (defaults 1.0, 0.9, 0.2; more than 0, at most two decimals, up to 100; a weight cannot be cleared) through `GET`/`PUT /api/settings/personal`; anything else is `422` in plain words. Nothing is refused, delayed or stopped because of them yet.
+
 **Data storage** (ADR-084; the limits are the personal settings `storage_*`, all `null` by default; `null` clears one):
 
 | Method | Path | Purpose | Errors |

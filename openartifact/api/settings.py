@@ -16,7 +16,7 @@ from openartifact.agents.external.management import BusyError, RuntimeStatus
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import ServiceDep, SessionDep
 from openartifact.engine import history as history_module
-from openartifact.engine import retention
+from openartifact.engine import quota, retention
 from openartifact.engine.history import Changes
 from openartifact.engine.limits import RunLimitsRead, RunLimitsWrite, load_limits, save_limits
 from openartifact.engine.stop_switch import StopState
@@ -44,7 +44,10 @@ PERSONAL = (
     "a ``${card.x}`` reference stands for, in the artifact dialog and on the board's cards; ``show_stop_switch`` (default off) "
     "offers the emergency stop (``/settings/stop``), and cannot be switched off while the emergency stop is on; ``max_parallel_executions`` "
     "(1 to 999, default ``null`` = no limit) is the most executions at the same time, a start above it is refused with ``409`` ``parallel_limit`` (ADR-100). Which settings exist and "
-    "their defaults are declared in the form manifest ``ui/forms/personal.yaml``. A change takes effect at once. The ``storage_*`` "
+    "their defaults are declared in the form manifest ``ui/forms/personal.yaml``. A change takes effect at once. ``execution_quota`` "
+    "(default ``null`` = none, up to 999) and ``quota_weight_claude_code`` / ``quota_weight_opencode`` / ``quota_weight_internal`` "
+    "(defaults 1.0, 0.9, 0.2, up to 100, cannot be cleared) are the weighted quota in session points, numbers more than 0 with at most two "
+    "decimals; they are only stored for now and start nothing, wait for nothing and refuse nothing (ADR-128). The ``storage_*`` "
     "settings are the *Data storage* limits (ADR-084): all default to ``null`` (the operator's default or the limit of today, or off), "
     "and ``null`` clears one."
 )
@@ -69,6 +72,15 @@ PARALLEL_BOUNDS: dict[str, tuple[int, int, str]] = {
 }
 
 
+#: The weighted quota (ADR-128): the highest number and what it is called in an error; the quota may be empty (``None``), a weight may not.
+QUOTA_BOUNDS: dict[str, tuple[int, str]] = {
+    "execution_quota": (999, "Execution quota"),
+    "quota_weight_claude_code": (100, "Weight of Claude Code"),
+    "quota_weight_opencode": (100, "Weight of OpenCode"),
+    "quota_weight_internal": (100, "Weight of the internal runner"),
+}
+
+
 def _default(name: str) -> Any:
     """The default of a personal setting: the form manifest is the one place that declares it."""
     return personal_settings.defaults()[name]
@@ -83,6 +95,10 @@ class PersonalSettingsRead(BaseModel):
     board_groups_open: Literal["closed", "open"] = _default("board_groups_open")
     board_progress: Literal["both", "bar", "number"] = _default("board_progress")
     max_parallel_executions: int | None = _default("max_parallel_executions")
+    execution_quota: float | None = _default("execution_quota")
+    quota_weight_claude_code: float = _default("quota_weight_claude_code")
+    quota_weight_opencode: float = _default("quota_weight_opencode")
+    quota_weight_internal: float = _default("quota_weight_internal")
     storage_keep_executions: int | None = _default("storage_keep_executions")
     storage_step_data_days: int | None = _default("storage_step_data_days")
     storage_workbench_days: int | None = _default("storage_workbench_days")
@@ -104,6 +120,10 @@ class PersonalSettingsWrite(BaseModel):
     board_groups_open: Literal["closed", "open"] | None = None
     board_progress: Literal["both", "bar", "number"] | None = None
     max_parallel_executions: int | None = None
+    execution_quota: float | None = None
+    quota_weight_claude_code: float | None = None
+    quota_weight_opencode: float | None = None
+    quota_weight_internal: float | None = None
     storage_keep_executions: int | None = None
     storage_step_data_days: int | None = None
     storage_workbench_days: int | None = None
@@ -122,11 +142,30 @@ class PersonalSettingsWrite(BaseModel):
             raise ValueError("Accordions: choose closed or open")
         if "board_progress" in self.model_fields_set and self.board_progress is None:
             raise ValueError("Parent progress: choose both, bar or number")
+        self._check_quota()
         for name, (low, high, what) in {**STORAGE_BOUNDS, **PARALLEL_BOUNDS}.items():
             value = getattr(self, name)
             if value is not None and not low <= value <= high:
                 raise ValueError(f"{what}: use a number from {low} to {high}, or leave it empty")
         return self
+
+    def _check_quota(self) -> None:
+        """The weighted quota (ADR-128): the quota is empty or a number more than 0 with at most two decimals up to 999; a weight is the same
+        up to 100 and cannot be cleared (it has a default, ``null`` is no way to reset it)."""
+        for name, (high, what) in QUOTA_BOUNDS.items():
+            if name not in self.model_fields_set:
+                continue
+            value = getattr(self, name)
+            if value is None and name == "execution_quota":
+                continue
+            try:
+                if value is None or quota.check_weight(value) > high:
+                    raise ValueError("out of bounds")
+            except ValueError:
+                empty = ", or leave it empty" if name == "execution_quota" else ""
+                raise ValueError(
+                    f"{what}: use a number more than 0 with at most two decimals, up to {high}{empty}"
+                ) from None
 
 
 class RuntimeRead(BaseModel):
