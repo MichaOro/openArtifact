@@ -310,3 +310,18 @@ test("a node that can return files offers one entry that goes on with the path, 
   const done = applyCompletion("${node:Rep", 10, openReference("${node:Rep", 10), files[0]);
   assert.deepEqual(done, { text: "${node:Report.file:", caret: 19 });
 });
+
+test("an agent offers the file it leaves under a fixed name as a complete entry, other kinds only the open `file:` (card #434)", () => {
+  const nodes = [
+    { id: "a", kind: "agent", name: "Report" },
+    { id: "b", kind: "script", name: "Code" },
+  ];
+  const describe = (kind) => ({ produces_result: true, result_data: [], produces_files: kind === "script", result_files: kind === "agent" ? ["output.md"] : [], label: kind });
+  const all = candidatesFor(nodes, { kinds: describe });
+  const named = all.filter((c) => c.insert.includes(".file:"));
+  assert.deepEqual(named.map((c) => c.insert), ["node:Report.file:output.md", "node:Code.file:"]);
+  const [agentFile] = named;
+  assert.equal(agentFile.complete, true, "the name is whole: the reference can be closed");
+  assert.equal(agentFile.label, "(Report).file:output.md");
+  assert.match(agentFile.detail, /longer than 4 KiB/, "the entry says when the file exists");
+});

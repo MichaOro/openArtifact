@@ -20,7 +20,7 @@ function element(tag) {
 globalThis.HTMLDialogElement = class {};
 globalThis.document = { createElement: element, getElementById: () => null, querySelector: () => null, addEventListener() {} };
 
-const { filesView } = await import("../../openartifact/static/js/tasks/history-step.js");
+const { agentStepView, filesView } = await import("../../openartifact/static/js/tasks/history-step.js");
 
 const SHA = "0123456789abcdef".repeat(4);
 
@@ -39,4 +39,15 @@ test("every file gets its own line and a step without files says that nothing wa
   assert.deepEqual(two.children.map((c) => /a\.txt|b\/c\.txt/.exec(c.textContent)?.[0]), ["a.txt", "b/c.txt"]);
   assert.equal(filesView({ files: [] }).children.length, 1);
   assert.equal(filesView(undefined).children.length, 1);
+});
+
+test("the step of an agent that handed on its answer as a file shows the file after the request, name and size and checksum only (card #434)", () => {
+  const detail = { agent: { name: "Reporter", version: 1 }, settings: {}, turns: [], files: [{ path: "output.md", size: 14531, sha256: SHA, content: "SECRET TEXT" }] };
+  const view = agentStepView(detail);
+  const text = JSON.stringify(view);
+  assert.match(text, /output\.md/);
+  assert.match(text, /0123456789ab/);
+  assert.ok(!text.includes("SECRET"), "never the text of the file");
+  assert.ok(view.children.length > 1, "the request is still shown");
+  assert.equal(agentStepView({ ...detail, files: undefined }).children.length, view.children.length - 1, "no files, no extra block");
 });

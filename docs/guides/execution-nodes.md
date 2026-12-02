@@ -144,7 +144,7 @@ server restart and is shown in the History tab ([Execution history](execution-hi
 | `${(Node name).data}` | the node's data as compact JSON |
 | `${(Node name).data.key.sub.0}` | one value in the data; numbers index lists |
 | `${node:ID.output}`, `${node:ID.data.key}` ... | the same fields of a node named by its **id** (ADR-082): the editor inserts this form and shows the name; a rename changes nothing, and two nodes of one name are told apart |
-| `${node:ID.file:PATH}` | the **text of one file** a Code node returned in `result["files"]` (ADR-119): the editor shows `${node:Name.file:PATH}`; a path holds `/` and `.`; the file lives until the execution ends ([Code node](#code-node)) |
+| `${node:ID.file:PATH}` | the **text of one file** a Code node returned in `result["files"]` (ADR-119): the editor shows `${node:Name.file:PATH}`; a path holds `/` and `.`; the file lives until the execution ends ([Code node](#code-node)). An **Agent** node leaves its whole answer as `output.md` when it is longer than 4 KiB (the context keeps the first 4 KiB; ADR-119, addendum 1) |
 | `${input.name}` | an input of the action that is running (ADR-083): declared on its Trigger, given by the node that runs it |
 | `${var.name}` | a variable |
 | `${card.name}` | a parameter of the artifact (see [below](#card-parameters-card-the-artifact-fields)) |

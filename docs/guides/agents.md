@@ -402,6 +402,8 @@ API key is not part of it; it is read from the credential store when the node ru
 A node that could not be resolved at the start (no agent, nothing published, inactive, model not enabled, no provider)
 does not stop the start: it fails with that reason when the run reaches it.
 
+A long answer: the run context keeps only the first 4 KiB of an output. When the answer of an agent node is **longer** than that, it is also handed on as the file `output.md` of the node, for later nodes as `${node:NAME.file:output.md}` (a Workbench Add or the Input files of a Code node get the whole text). It is cut at 1 MiB with a mark, never silently; a short answer makes no file. The step shows the file's name, size and checksum, and its note names the reference ([ADR-119](../architecture/adr/119-files-of-an-execution-and-input-files-for-the-code-node.md), addendum 1; [handbook](../handbook/agents-and-prompts.md)).
+
 ## 6. Retries and time limits
 
 A request is tried again after a network error, a timeout, HTTP 408, 429 or 5xx; not after 400, 401, 403, 404 or

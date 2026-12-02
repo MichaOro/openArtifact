@@ -265,7 +265,7 @@ function fillAgent(details, step, open, loadDetail) {
     body.textContent = t("execution.flow_panel.loading");
     try {
       const detail = (await loadDetail(step)).detail;
-      body.replaceChildren(files ? filesView(detail) : detailView(detail));
+      body.replaceChildren(files ? filesView(detail) : agentStepView(detail));
     } catch {
       loaded = false;
       body.textContent = t("tasks.history_step.request_could_not_be_loaded");
@@ -274,6 +274,13 @@ function fillAgent(details, step, open, loadDetail) {
   details.addEventListener("toggle", () => details.open && load());
   details.open = open.has(details.dataset.key);
   if (details.open) load();
+}
+
+/** The block of an agent step: the request, and the file its long answer was handed on as (path, size, checksum; never the text, card #434). */
+export function agentStepView(detail) {
+  const view = detailView(detail);
+  if (detail?.files?.length) view.append(filesView(detail));
+  return view;
 }
 
 /** The files a Code node made, as its step's detail holds them: path, size and checksum, never the text (ADR-119). */

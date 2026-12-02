@@ -127,6 +127,14 @@ def _produces_files(kind: str) -> bool:
         return False
 
 
+def _result_files(kind: str) -> tuple[str, ...]:
+    """The names of the files the kind leaves under a fixed name (an agent's ``output.md``, card #434)."""
+    try:
+        return NODE_TYPES[NodeKind(kind)].result_files
+    except (KeyError, ValueError):
+        return ()
+
+
 def _label(node: Mapping[str, Any]) -> str:
     return str(node.get("label") or node.get("name") or "")
 
@@ -602,6 +610,14 @@ class _Checker:
         if ref.field == "file":
             if target["kind"] == NodeKind.WORKBENCH:
                 self.check_workbench_file(node, shown, ref, target)
+            elif named := _result_files(str(target["kind"])):
+                if ref.file not in named:
+                    self.add(
+                        "error",
+                        "node_no_files",
+                        node,
+                        f"{shown}: '{name}' returns only the file {', '.join(named)} (an answer longer than the run context keeps), so there is no file '{ref.file}'",
+                    )
             elif not _produces_files(str(target["kind"])):
                 self.add(
                     "error",

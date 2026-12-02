@@ -164,6 +164,8 @@ The file says: Hello World
 
 How it works: before Reader starts, the application copies the files listed in **Input files** into the folder `in/` of its working directory. The folder is read only. A line can also give the file another name: `name.txt = ${node:Writer.file:hello.txt}` places it as `in/name.txt`. At most 50 input files and 2 MiB together.
 
+The file need not come from a Code node: an **Agent** node whose answer is longer than 4 KiB leaves it as `output.md` (`${node:Report.file:output.md}`), so Reader can open the whole report as `in/output.md`. The [page of the agents](agents-and-prompts.md) builds this with a Workbench node.
+
 **Why `${...}` is never written inside the code.** The settings of a node are filled in by the application before the node runs: `${(Code).output}` in a Comment becomes the text. The field **Code** is not one of them. The code is kept exactly as you typed it, so a `${...}` there stays plain text and Python would not understand it. The code gets what it needs in two ways instead: files through **Input files** and `open("in/...")`, and the run through the dictionary `context` (next section). This is also why the script never holds a secret: the code is stored and shown in plain text.
 
 ## 5. Data instead of a file
