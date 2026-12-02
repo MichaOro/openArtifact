@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from pydantic import ValidationError
@@ -23,7 +23,7 @@ LOCALES = Path(__file__).resolve().parent.parent / "openartifact" / "i18n" / "lo
 
 def _code_doc() -> dict[str, Any]:
     setting = next(s for s in node_type("script").describe()["settings"] if s["key"] == "code")
-    return setting["help_doc"]
+    return cast(dict[str, Any], setting["help_doc"])
 
 
 def test_the_imports_the_help_shows_are_exactly_the_allowed_modules() -> None:

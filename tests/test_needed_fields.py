@@ -26,7 +26,7 @@ FIELDS = [
     {"name": "branch", "label": "Branch", "kind": "text", "max_length": 100},
     {"name": "slug", "label": "Slug", "kind": "text", "max_length": 100},
 ]
-EXTERNAL = {
+EXTERNAL: dict[str, Any] = {
     "runtime": "claude_code",
     "ext_provider": "anthropic",
     "ext_secret": "ANTHROPIC_KEY",

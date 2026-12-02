@@ -6,12 +6,13 @@ import json
 import sqlite3
 from collections.abc import Awaitable, Callable, Generator
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import Table, UniqueConstraint, text
 from sqlalchemy.exc import IntegrityError
 
 from alembic import command
@@ -168,7 +169,7 @@ def test_a_long_text_is_cut_with_a_marker_and_a_short_one_is_kept(client: TestCl
 
 def test_tool_call_arguments_hide_secrets_and_are_cut(client: TestClient) -> None:
     sid = _make(client).id
-    calls = [
+    calls: list[dict[str, Any]] = [
         {
             "name": "http",
             "arguments": {
@@ -242,8 +243,8 @@ def test_sessions_are_listed_newest_first_with_paging_and_without_messages(
 def test_delete_removes_the_session_and_its_messages(client: TestClient) -> None:
     keep, gone = _make(client, "keep").id, _make(client, "gone").id
     for sid in (keep, gone):
-        _run(client, lambda db, sid=sid: store.append_message(db, sid, "user", "a"))
-        _run(client, lambda db, sid=sid: store.append_message(db, sid, "assistant", "b"))
+        _run(client, partial(store.append_message, session_id=sid, role="user", text="a"))
+        _run(client, partial(store.append_message, session_id=sid, role="assistant", text="b"))
     _run(client, lambda db: store.delete_session(db, gone))
     counts = _run(
         client,
@@ -265,7 +266,7 @@ def test_creating_beyond_the_cap_removes_the_oldest_session_and_its_messages(
     ids = []
     for i in range(3):
         ids.append(_make(client, f"s{i}", at=T0 + timedelta(minutes=i)).id)
-        _run(client, lambda db, sid=ids[-1]: store.append_message(db, sid, "user", "hello"))
+        _run(client, partial(store.append_message, session_id=ids[-1], role="user", text="hello"))
     newest = _make(client, "s3", at=T0 + timedelta(minutes=3)).id
     listed = _run(client, lambda db: store.list_sessions(db))
     assert [s.id for s in listed] == [newest, ids[2], ids[1]]
@@ -369,11 +370,14 @@ def test_the_models_name_the_tables_the_index_and_the_unique_key_of_the_migratio
     assert index.name == "ix_assistant_sessions_started" and [c.name for c in index.columns] == [
         "started_at"
     ]
-    uniques = [
-        c
-        for c in AssistantMessage.__table__.constraints
-        if c.name == "uq_assistant_messages_session_seq"
-    ]  # type: ignore[attr-defined]
+    uniques = cast(
+        list[UniqueConstraint],
+        [
+            c
+            for c in cast(Table, AssistantMessage.__table__).constraints
+            if c.name == "uq_assistant_messages_session_seq"
+        ],
+    )
     assert [[c.name for c in u.columns] for u in uniques] == [["session_id", "seq"]]
 
 

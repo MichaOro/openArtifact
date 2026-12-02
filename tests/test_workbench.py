@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import Any
 
 import pytest
@@ -22,7 +23,7 @@ LIMITS = WorkbenchLimits()
 
 
 def _call[T](client: TestClient, work: Callable[[], Awaitable[T]]) -> T:
-    return client.portal.call(work)  # type: ignore[union-attr, no-any-return]
+    return client.portal.call(work)  # type: ignore[union-attr]
 
 
 def _bench(client: TestClient) -> Workbench:
@@ -204,7 +205,7 @@ def test_a_taken_name_gets_the_next_free_number_and_nothing_is_replaced(client: 
     assert (second.path, second.requested, second.renamed) == ("hello-1.txt", "hello.txt", True)
     assert (third.path, third.renamed) == ("HELLO-2.txt", True)
     read = [
-        _call(client, lambda p=p: _bench(client).read(task["id"], p))[1]
+        _call(client, partial(_bench(client).read, task["id"], p))[1]
         for p in ("hello.txt", "hello-1.txt", "HELLO-2.txt")
     ]
     assert read == ["one", "two", "three"]

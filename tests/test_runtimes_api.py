@@ -101,7 +101,7 @@ def api(
 def _row(client: TestClient, runtime: str = "claude_code") -> dict[str, Any]:
     found = client.get("/api/settings/runtimes")
     assert found.status_code == 200, found.text
-    return next(r for r in found.json() if r["runtime"] == runtime)  # type: ignore[no-any-return]
+    return next(r for r in found.json() if r["runtime"] == runtime)
 
 
 def test_nothing_installed_offers_an_install_of_the_pinned_version(api: TestClient) -> None:

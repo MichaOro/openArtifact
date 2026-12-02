@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from openartifact import cli, external_cli
+from openartifact.agents.external.management import runner_reachable
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.runtime.base import Job
@@ -384,10 +385,10 @@ async def test_the_runner_is_reachable_when_something_listens_on_its_socket_and_
         writer.close()
 
     socket = tmp_path / "runner.sock"
-    assert await external_cli.runner_reachable(socket) is False  # nothing there
+    assert await runner_reachable(socket) is False  # nothing there
     server = await asyncio.start_unix_server(answer, path=str(socket))
     try:
-        assert await external_cli.runner_reachable(socket) is True
+        assert await runner_reachable(socket) is True
     finally:
         server.close()
         await server.wait_closed()
