@@ -359,6 +359,15 @@ values together are at most 4 KiB. The refusal for a typo:
 | GET | `/api/actions/{action_id}/placements` | Where a pipeline puts the action definition (`pipeline_id`, `pipeline_name`, `stage_id`, `stage_name`, `action_id`): where a dry run of the action starts; empty when none does | 404 |
 | POST | `/api/tasks/{task_id}/run/stop` | Stop | 404, 409 |
 
+### Startup findings
+
+What the start found that was wrong or weak ([ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md) addendum 2): the browser's router only, not on `/api/v1`, not in MCP. A finding has `id`, `code` (`unknown_setting`, `security_warning`, `runner_directory`), `severity` (`warning`, `notice`), `subject` (a name or a path, never a value), `suggestion` (the known name that is close, or `null`), `message` (the English sentence), `first_seen_at`, `last_seen_at`, `acknowledged` and `acknowledged_at`.
+
+| Method | Path | Purpose | Errors |
+|--------|------|---------|--------|
+| GET | `/api/startup-findings` | The findings, serious first; `acknowledged` is `false` (default, the unseen ones), `true` or `any` | 403 (managed token), 422 |
+| POST | `/api/startup-findings/acknowledge` | `{ids}` (1 to 500) or `{all: true}`: mark findings as seen for every browser; `{acknowledged, ids}` (the ones marked now; asking again marks none). **Only the application window**: a request with a Bearer header is refused | 403, 422 |
+
 ### Executions and history
 
 An execution (list, detail, `/api/v1/executions`, the events) carries `end_cause` (`restart`, `lost`, `crash`: the SYSTEM ended it without a stop by a user, the API or MCP; `null` for every other end) and `acknowledged` ([ADR-106](../architecture/adr/106-uncontrolled-endings.md)); the lists take the filters `end_cause` (`any` or one cause) and `acknowledged` (`true`, `false`). It carries `pipeline_version` (the version of its root graph it ran with: n, `0` for the draft, `null` when not known: runs of before migration 0073) and `pipeline_current_version` (the published version of that graph now, `null` when never published). A rerun asks only when both are known and differ ([ADR-099](../architecture/adr/099-origin-names-and-rerun.md), addendum 1).
@@ -608,3 +617,4 @@ while a client is disconnected are not replayed: a client that (re)connects relo
 | `execution.deleted` | `{"task_id", "id"}` | deleted by hand, by retention rules or by the operator's guard |
 | `executions.uncontrolled` | `{"ids"}` | the system ended executions nobody stopped (the recovery after a restart, an internal error): an open page shows the overlay ([ADR-106](../architecture/adr/106-uncontrolled-endings.md)) |
 | `executions.acknowledged` | `{"ids"}` | executions were acknowledged (here, in another tab, by the API or MCP): an open overlay drops them |
+| `startup_findings.acknowledged` | `{"ids"}` | findings of the start were acknowledged (in another tab): an open window drops them |

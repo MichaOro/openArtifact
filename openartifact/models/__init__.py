@@ -48,6 +48,7 @@ from openartifact.models.enums import (
     StageStatus,
     StartedBy,
 )
+from openartifact.models.findings import StartupFinding
 from openartifact.models.graphs import Graph, GraphEdge, GraphNode, GraphVersion
 from openartifact.models.guards import GuardAttachment, GuardDefinition, GuardVersion
 from openartifact.models.handbook import HandbookPage
@@ -105,6 +106,7 @@ __all__ = [
     "SecurityEvent",
     "StageStatus",
     "StartedBy",
+    "StartupFinding",
     "Task",
     "TaskActivity",
     "TaskComment",

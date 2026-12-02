@@ -55,9 +55,11 @@ if it must be reachable from the network, set `OPENARTIFACT_HOST` explicitly, se
 
 ## Start messages
 
-The `openartifact` command checks two things before it starts the server and says what is wrong in a sentence, with exit code 2
+The `openartifact` command checks three things before it starts the server and says what is wrong in a sentence, with exit code 2
 ([ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md)):
 
+- **The data directory cannot be written:** *The data directory /data is not writable for this user. Fix its permissions or set
+  `OPENARTIFACT_DATA_DIR` to a directory the application may write to.* (A directory that does not exist yet is judged by the one it would be made in.)
 - **The port is taken:** *Port 2909 is already in use on 127.0.0.1. Another program (maybe another OpenArtifact) uses it. Stop it or set
   `OPENARTIFACT_PORT` to a free port.*
 - **The database is not at the revision of the code:** *The database is not up to date (revision X, expected Y). Run: `alembic upgrade head`*, or,
@@ -66,6 +68,17 @@ The `openartifact` command checks two things before it starts the server and say
 A data directory without a database file is a new installation and passes. The Docker image migrates before it starts, so the check
 always passes there. The lock of the data directory ([One process, one volume](#one-process-one-volume)) is taken by the application itself
 after these checks; a second process for the same directory usually stops at the port first.
+
+## Findings at start
+
+What is wrong or weak but does not stop the start is a **finding** (card #295,
+[ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md) addendum 2): a name with the prefix `OPENARTIFACT_` in the
+environment or in `.env` that is not a setting (*`OPENARTIFACT_API_TOCKEN` is not a setting of OpenArtifact and is ignored. Did you mean `OPENARTIFACT_API_TOKEN`?*;
+the names of the compose file and of the runner are known), a security warning of the settings (a token or key with few different characters, a token without
+`OPENARTIFACT_ALLOWED_HOSTS`), and the runner's socket directory missing while Execute Command is on. Every start writes them to the log (`oa logs openartifact | grep "Startup finding"`),
+a new one also to the security events (`startup.finding`), and every page shows the unacknowledged ones in a window, **information only**: nothing to open or run, only *Acknowledge*
+(one or all; the close button and Escape acknowledge all listed). An acknowledged finding does not come back at a later start unless its wording changed (it is identified by a fingerprint of its kind and sentence);
+one that is gone because you fixed the setting disappears by itself. Findings never contain a value, only names. They are read at `GET /api/startup-findings` and acknowledged only from the application window.
 
 ## Token rotation and key rotation
 
@@ -176,7 +189,7 @@ Every security-relevant event is written twice (security remediation WP-06): as 
 `GET /api/security-events` (newest first, `limit` up to 500, `before=<at>` pages back) and as one JSON line on the logger
 `openartifact.security` (`oa logs openartifact | grep security_event`). Recorded: sign-ins and failed sign-ins (token and SSO,
 with the client address uvicorn trusts), sign-outs, refused bearer tokens, every change and refused change of a credential,
-secrets, LLM providers, run limits, retention, storage cleaning, the emergency stop, ended sessions, and every run of code
+secrets, LLM providers, run limits, retention, storage cleaning, the emergency stop, ended sessions, the findings of a start (`startup.finding`), and every run of code
 (runtime, language, network and workspace grants, how many secrets, how it ended). Never a value, a token, a hash, code or
 output. Events are kept `OPENARTIFACT_SECURITY_EVENTS_KEEP_DAYS` (365) days; refusals are stored at most 30 a minute (the log
 line is written every time), so a flood of wrong tokens cannot fill the disk.

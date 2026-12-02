@@ -140,6 +140,7 @@ GET /api/settings/run-limits -> RunLimitsRead
 GET /api/settings/runtimes -> RuntimeRead[]
 GET /api/settings/stop -> StopState
 GET /api/settings/storage -> StorageStatusRead
+GET /api/startup-findings -> StartupFindingRead[]
 GET /api/tasks -> TaskRead[]
 GET /api/tasks/{ref}/activity -> ActivityPage
 GET /api/tasks/{ref}/comments -> CommentRead[]
@@ -284,6 +285,7 @@ POST /api/settings/runtimes/{runtime}/rollback -> RuntimeOrderRead
 POST /api/settings/storage/clean -> StorageReportRead
 POST /api/settings/storage/preview -> StoragePlanRead
 POST /api/settings/storage/shrink -> ShrinkRead
+POST /api/startup-findings/acknowledge -> StartupFindingsAcknowledged
 POST /api/tasks -> TaskRead
 POST /api/tasks/{ref}/comments -> CommentRead
 POST /api/tasks/{ref}/questions/{comment_id}/answer -> AnswerRead
