@@ -415,6 +415,8 @@ def test_the_tools_that_read_cards_and_runs_are_the_ones_that_are_framed() -> No
     assert framed_registered == set(NEW) | set(FRAMED_GRAPH_TOOLS) | {
         "check_updates",
         "get_ui_context",  # card #289: the screen's texts are text of others too
+        # card #290: what the tools read from GitHub is text of others, framed as data (test_assistant_tools_github.py)
+        *(t.name for t in registry.ASSISTANT_READ_TOOLS if t.provider == "github"),
     }
 
 
