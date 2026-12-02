@@ -72,7 +72,7 @@ class Execution(Base):
         started_stage_*, started_action_*: Where it started (copies); ``None`` for executions that were
             backfilled from a run of before migration 0023, where this is not known.
         final_stage_name, final_action_name: Where the run was when the execution ended.
-        status: ``running``, ``done``, ``failed`` or ``stopped`` (``RunStatus``).
+        status: ``queued`` (waiting for a place, ADR-129), ``running``, ``done``, ``failed`` or ``stopped`` (``RunStatus``).
         note: Why it stopped or failed.
         started_by: ``user``, ``api``, ``mcp`` or ``system``.
         pipeline_version: The version of the root graph the run read: n, ``0`` for the draft, ``None`` when unknown (migration 0073).
@@ -122,6 +122,9 @@ class Execution(Base):
     #: When the owner acknowledged such an end in the overlay, and through which channel (``user``, ``api``, ``mcp``); ``None``: not yet.
     acknowledged_at: Mapped[datetime | None] = mapped_column(nullable=True, default=None)
     acknowledged_by: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+    #: When a start that had to wait was put in the queue (ADR-129, migration 0099); ``None`` for an execution that started at once. ``started_at``
+    #: is then the moment the processing began, so the wait is ``started_at - queued_at`` and the time limit of the run never counts it.
+    queued_at: Mapped[datetime | None] = mapped_column(nullable=True, default=None)
     step_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     snapshot: Mapped[str] = mapped_column(Text, default="{}", server_default="{}", deferred=True)
     context: Mapped[str] = mapped_column(Text, default="{}", server_default="{}", deferred=True)
@@ -131,6 +134,28 @@ class Execution(Base):
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     started_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     finished_at: Mapped[datetime | None] = mapped_column(nullable=True, default=None)
+
+
+class ExecutionQueue(Base):
+    """A start that waits for a place (ADR-129): one row per queued execution, removed when it starts, is cancelled or its card is deleted.
+
+    ``seq`` is the order of the queue (first in, first out; it only grows, so entries queued in the same instant keep their order).
+    ``request`` is what ``RunEngine.start`` was called with, as JSON (pipeline, stage, action, who started it, inputs, version, definition,
+    ``retarget``, ``resume``): nothing of the card or of the pipeline is held, both are read when the processing really starts. One entry
+    per card (``task_id`` is unique), so a second start of a queued card is the 409 of a card that is being processed.
+    """
+
+    __tablename__ = "execution_queue"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    execution_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("executions.id", ondelete="CASCADE"), unique=True
+    )
+    task_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tasks.id", ondelete="CASCADE"), unique=True
+    )
+    request: Mapped[str] = mapped_column(Text)
+    queued_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
 
 class RunStage(Base):

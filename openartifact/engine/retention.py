@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from openartifact.models import AppSetting, Execution
-from openartifact.models.enums import RunStatus
+from openartifact.models.enums import UNFINISHED
 from openartifact.rules import catalog, tree
 from openartifact.rules.catalog import RETENTION, RuleSchema
 
@@ -160,7 +160,7 @@ group_is_empty = tree.group_is_empty
 
 def matching(rule: Rule, now: Any) -> ColumnElement[bool]:
     """Finished executions one rule matches (a running one never)."""
-    return and_(Execution.status != RunStatus.RUNNING, where(rule.when, now))
+    return and_(Execution.status.notin_(UNFINISHED), where(rule.when, now))
 
 
 def _legacy(data: Any) -> Any:

@@ -25,12 +25,21 @@ class StartedBy(enum.StrEnum):
 
 
 class RunStatus(enum.StrEnum):
-    """State of a run (``pipeline_runs.status``)."""
+    """State of a run (``pipeline_runs.status``) and of an execution (``executions.status``).
 
+    ``QUEUED`` is only ever the state of an *execution*: a start that has not begun yet because a limit was reached (ADR-129). A run row
+    (``pipeline_runs``) is made when the processing really starts, so it never holds it.
+    """
+
+    QUEUED = "queued"
     RUNNING = "running"
     STOPPED = "stopped"
     DONE = "done"
     FAILED = "failed"
+
+
+UNFINISHED = frozenset({RunStatus.QUEUED, RunStatus.RUNNING})
+"""The statuses of an execution that has not ended: it waits (``queued``) or runs. Retention and deleting never touch these."""
 
 
 class StageStatus(enum.StrEnum):

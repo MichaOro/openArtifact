@@ -39,6 +39,7 @@ from openartifact.models.credentials import (
     Secret,
 )
 from openartifact.models.enums import (
+    UNFINISHED,
     CreatedBy,
     GraphKind,
     GraphPurpose,
@@ -54,6 +55,7 @@ from openartifact.models.guards import GuardAttachment, GuardDefinition, GuardVe
 from openartifact.models.handbook import HandbookPage
 from openartifact.models.runs import (
     Execution,
+    ExecutionQueue,
     PipelineRun,
     RunFile,
     RunNodeResult,
@@ -64,6 +66,7 @@ from openartifact.models.security import BrowserSession, SecurityEvent
 from openartifact.models.settings import AppSetting
 
 __all__ = [
+    "UNFINISHED",
     "Agent",
     "AgentVersion",
     "AppSetting",
@@ -79,6 +82,7 @@ __all__ = [
     "CredentialEvent",
     "DefinitionChange",
     "Execution",
+    "ExecutionQueue",
     "ExternalCredential",
     "Graph",
     "GraphEdge",

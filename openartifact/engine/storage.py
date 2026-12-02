@@ -41,7 +41,7 @@ from openartifact.engine import retention
 from openartifact.engine.history import GUARD, RULES, Changes, ExecutionHistory, utcnow
 from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
-from openartifact.models.enums import RunStatus
+from openartifact.models.enums import UNFINISHED, RunStatus
 from openartifact.models.settings import AppSetting
 from openartifact.startup_findings import cleaning_failed
 
@@ -99,7 +99,11 @@ VISIBLE_TABLES = frozenset(
 DERIVED_TABLES = frozenset({"handbook_fts"})
 #: Tables nobody can reach: bookkeeping of the application itself. Nothing in them grows (one row each), except ``create_requests`` (the
 #: idempotency keys of ADR-111): a row goes when the next key is stored once it is older than the window, so it never outgrows a few days.
-TECHNICAL_TABLES = frozenset({"alembic_version", "task_number_seq", "create_requests"})
+#: ``execution_queue`` (ADR-129) holds one row per queued start: what the start was asked with, read only by the engine; the engine removes the
+#: row when the start begins or is cancelled, and the card's deletion removes it, so it holds only what waits right now.
+TECHNICAL_TABLES = frozenset(
+    {"alembic_version", "task_number_seq", "create_requests", "execution_queue"}
+)
 
 #: The author of the executions deleted by the limit *Executions kept per artifact*.
 STORAGE_LIMIT = Author("system", "storage limit")
@@ -337,7 +341,7 @@ async def plan(
             ids = [
                 row.id
                 for rank, row in enumerate(listed, start=1)
-                if rank > keep and rank != 1 and row.status != RunStatus.RUNNING
+                if rank > keep and rank != 1 and row.status not in UNFINISHED
             ]
             if ids:
                 result.by_keep[task_id] = ids
@@ -345,7 +349,7 @@ async def plan(
     # 2. executions the retention rules match (not those already doomed)
     rules = await retention.load_rules(session)
     for task_id, execution_id in await retention.matching_ids(session, rules, now):
-        if execution_id not in doomed and by_id[execution_id].status != RunStatus.RUNNING:
+        if execution_id not in doomed and by_id[execution_id].status not in UNFINISHED:
             result.by_rules.setdefault(task_id, []).append(execution_id)
             doomed.add(execution_id)
 
@@ -361,7 +365,7 @@ async def plan(
         cutoff = (now - timedelta(days=policy.step_data_days)).replace(tzinfo=None)
         for row in kept:
             if (
-                row.status != RunStatus.RUNNING
+                row.status not in UNFINISHED
                 and row.started_at.replace(tzinfo=None) < cutoff
                 and _heavy(row)
             ):
@@ -375,7 +379,7 @@ async def plan(
         for row in sorted(kept, key=lambda r: r.started_at):
             if current <= policy.run_data_bytes:
                 break
-            if row.id in emptied or row.status == RunStatus.RUNNING or not _heavy(row):
+            if row.id in emptied or row.status in UNFINISHED or not _heavy(row):
                 continue
             result.by_size.append(row.id)
             emptied.add(row.id)
@@ -430,10 +434,14 @@ async def _archived_workbench(
             text(
                 "SELECT f.id, f.size FROM workbench_files f "
                 "JOIN tasks t ON t.id = f.task_id JOIN executions e ON e.id = f.execution_id "
-                "WHERE t.archived_at IS NOT NULL AND t.archived_at < :cutoff AND e.status != :running "
+                "WHERE t.archived_at IS NOT NULL AND t.archived_at < :cutoff AND e.status NOT IN (:queued, :running) "
                 "ORDER BY f.id"
             ),
-            {"cutoff": cutoff, "running": RunStatus.RUNNING.value},
+            {
+                "cutoff": cutoff,
+                "queued": RunStatus.QUEUED.value,
+                "running": RunStatus.RUNNING.value,
+            },
         )
     ).all()
     return [row.id for row in rows], sum(int(row.size) for row in rows)
