@@ -327,8 +327,13 @@ const childrenOverlay = new ChildrenOverlay({
   },
 });
 
-// The Workbench of the card in the window (card #241, ADR-123): the storage entry of the rail opens a read-only explorer of the files its Workbench nodes kept.
-const workbenchView = new WorkbenchView({ modal: new Modal(document.getElementById("workbench-modal")) });
+// The Workbench of the card in the window (card #241, ADR-123): the storage entry of the rail opens an explorer of the files its Workbench nodes kept; the user can upload
+// text files there and remove the ones they uploaded (card #368, the dialog to rename and the question before a removal are the shared ones).
+const workbenchView = new WorkbenchView({
+  modal: new Modal(document.getElementById("workbench-modal")),
+  rename: new FormDialog(new Modal(document.getElementById("rename-upload-modal"))),
+  confirm: new ConfirmDialog(new Modal(document.getElementById("delete-upload-modal"))),
+});
 cardNavRoot.querySelector('[data-card-action="workbench"]').addEventListener("click", () => {
   const task = artifactDialog.editing;
   if (task) workbenchView.open(task);
