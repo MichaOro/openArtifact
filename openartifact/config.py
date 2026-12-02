@@ -159,6 +159,9 @@ class Settings(BaseSettings):
     #: (a fake server on this machine; it also lets that one request reach a loopback address). Never set in a deployment; the user and the
     #: assistant cannot set it, only the process's environment.
     handbook_test_base: str | None = None
+    #: For the tests of the reading GitHub tools of the assistant only (card #290): scheme and host the requests go to instead of
+    #: ``https://api.github.com`` (a fake server on this machine; it also lets those requests reach a loopback address). Never set in a deployment.
+    assistant_github_test_base: str | None = None
     #: Whether the tools of an agent (MCP Client, Postgres Tool) may be on a
     #: loopback, private or link-local address; a tool must also have its own switch on. An LLM provider
     #: needs none of this (ADR-042). It does not open HTTP nodes (``http_allow_private_networks``

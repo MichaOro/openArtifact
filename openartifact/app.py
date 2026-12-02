@@ -65,6 +65,7 @@ from openartifact.api.v1 import router as v1_router
 from openartifact.api.workbench import router as workbench_router
 from openartifact.artifact_fields.service import ArtifactFieldService
 from openartifact.assistant import session as assistant_session
+from openartifact.assistant.notices import NoticeBoard
 from openartifact.comments.service import CommentService
 from openartifact.config import DEFAULT_SECRET_KEY, Settings, get_settings
 from openartifact.credentials.service import CredentialService
@@ -301,6 +302,8 @@ def _create_app(settings: Settings) -> FastAPI:
         channel="assistant",
         agent=agent,
     )
+    # the small notices of the assistant window (card #290), e.g. GitHub's limit without a token
+    app.state.assistant_notices = NoticeBoard(app.state.event_bus)
     #: The data storage pass, the shrink and the numbers the Data storage section shows (ADR-084).
     app.state.storage = Cleaner(
         database.new_session,

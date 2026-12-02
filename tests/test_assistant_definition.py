@@ -28,11 +28,12 @@ from openartifact.ui.forms import FORMS
 from tests.agent_support import API_KEY, HEADERS, SECURE, FakeLlm, fake_llm, make_provider
 
 URL = "/api/settings/assistant"
-DEFAULTS = {
+DEFAULTS: dict[str, Any] = {
     "provider_id": None,
     "model": None,
     "enabled_tools": [],
     "allow_writes": False,
+    "github_credential": None,
     "max_iterations": 100,
     "token_budget": None,
     "total_timeout_seconds": 900,
@@ -92,6 +93,13 @@ def test_a_setting_that_was_never_set_has_its_defaults_and_nothing_is_stored(
         "get_guard",
         # card #284: news between the running and the newest version, from the stored handbook
         "check_updates",
+        # card #290: reading GitHub (public interface, or the token the user assigned)
+        "github_read_file",
+        "github_list_directory",
+        "github_get_issue",
+        "github_search_issues",
+        "github_search_code",
+        "github_list_releases",
     ]
     # then the draft tools of graphs (card #260), which change something and are offered only with Allow writes
     drafts = ["create_graph", "add_node", "update_node", "delete_node", "connect", "disconnect"]

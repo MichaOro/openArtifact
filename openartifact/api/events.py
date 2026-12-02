@@ -69,6 +69,9 @@ async def stream_events(bus: EventBusDep) -> StreamingResponse:
       "error"}``) and ``assistant.tool_call`` (``{"session_id", "turn", "state", "tool", "ok", "duration_ms"}``): what a session of
       the assistant does (card #268, ADR-127), the same shape as ``agent.turn`` and ``agent.tool_call`` but with the session
       instead of the execution; ``error`` is only ``true``; never an argument, a result or a text. No page listens to them yet.
+    - ``assistant.notice`` (``{"kind", "resets_at", "token"}``): a small fact the assistant window may show (card #290); ``kind`` is ``github_rate_limit``
+      (the reading GitHub tools reached GitHub's limit), ``resets_at`` the UTC time they work again (``null``: not known), ``token`` whether it was the limit
+      of the assigned token. The window reads the active notices with the session (``GET /api/assistant/sessions/{id}``); no page listens to the event yet.
 
     Also on the stream, but no page listens to them: ``guards.changed`` (``{"guard_id"}``, with ``"graph_id"`` and its old name
     ``"pipeline_id"`` for an attachment) and ``guard.fired`` (``{"task_id", "execution_id"}`` and the firing; the pages show the

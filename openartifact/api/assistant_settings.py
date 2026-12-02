@@ -32,7 +32,8 @@ DESCRIPTION = (
     "The one assistant of the instance (ADR-125). ``provider_id`` and ``model`` (empty: the default provider and its default model; "
     "the model must be enabled for the provider, else ``422``), ``enabled_tools`` (names from ``available_tools``; it can only narrow what the assistant may use, never add a tool beyond that list, "
     "and a tool that is not named here does not exist for the model; default none), ``allow_writes`` "
-    "(default off: the tools that change something are held back), and the limits of a session: ``max_iterations`` (1 to 500, default "
+    "(default off: the tools that change something are held back), ``github_credential`` (the name of an enabled credential of type ``github_pat``, "
+    "or ``null``: the reading GitHub tools then use GitHub's public interface without a token; the token is used by those tools only and is never shown), and the limits of a session: ``max_iterations`` (1 to 500, default "
     "100), ``token_budget`` (1000 to 10000000, default ``null`` = none), ``total_timeout_seconds`` (1 to 1800, default 900) and "
     "``max_parallel_sessions`` (1 to 1, default 1). The assistant always uses the internal runtime, and its system prompt is fixed in "
     "the code: neither is a setting. A session keeps the definition it started with."
@@ -50,7 +51,8 @@ OPTIONS_DESCRIPTION = (
     "one model can be chosen; a model can be chosen when it is ``enabled`` and ``available``; ``default`` marks the default provider and "
     "the default model of a provider), ``tools`` (the names the setting accepts, ``kind`` ``read`` or ``write``, one line from the "
     "tool's description), ``limits`` (default and bounds of each limit) and ``current`` (what the saved setting resolves to now, with "
-    "the reason when it cannot be used; a stored tool name that is no longer a tool is ignored and named there). Never a key: a provider shows at most the name of its secret."
+    "the reason when it cannot be used; a stored tool name that is no longer a tool is ignored and named there) and ``github_credentials`` "
+    "(the names of the enabled GitHub access tokens that can be assigned to the assistant). Never a key: a provider shows at most the name of its secret."
 )
 
 
@@ -92,6 +94,7 @@ class CurrentChoice(BaseModel):
 
 class AssistantOptionsRead(BaseModel):
     providers: list[ProviderOption]
+    github_credentials: list[str]
     tools: list[ToolOption]
     limits: dict[str, LimitOption]
     current: CurrentChoice
@@ -140,6 +143,7 @@ def build_assistant_router(prefix: str, tags: Sequence[str]) -> APIRouter:
             await load_providers(session),
         )
         return AssistantOptionsRead(
+            github_credentials=await setting.github_credentials(session),
             providers=[
                 ProviderOption(
                     id=p.id,

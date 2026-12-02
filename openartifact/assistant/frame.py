@@ -27,6 +27,8 @@ _QUOTED_END = "[End of the data, quoted]"
 CARD, RUN, DEFINITION = "a card", "a run", "a definition"
 #: Text of the handbook, which comes from a repository the user chose (the release entries of ``check_updates``, card #284).
 HANDBOOK = "the handbook"
+#: Text of a public GitHub repository (files, issues, pull requests, releases; card #290): written by anyone.
+GITHUB = "GitHub"
 
 #: The board tools whose answers carry text of a user or of a run (title, body, comments, fields, outputs, reasons, questions), and
 #: what the text is. Tools that only name things of the application (lanes, states, labels) are not framed.

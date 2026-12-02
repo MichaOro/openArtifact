@@ -11,6 +11,7 @@ import json
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.agents.board_tool_names import (
@@ -33,6 +34,7 @@ from openartifact.agents.schemas import (
     TOTAL_TIMEOUT_MIN,
 )
 from openartifact.assistant import registry
+from openartifact.models.credentials import Credential
 from openartifact.models.settings import AppSetting
 
 KEY = "assistant.config"
@@ -82,13 +84,16 @@ class AssistantConfig(BaseModel):
     model: str | None = Field(default=None, max_length=MODEL_ID_MAX)
     enabled_tools: list[str] = Field(default_factory=list)
     allow_writes: bool = False
+    #: The name of the GitHub credential (type ``github_pat``) the user assigned to the assistant (card #290): its token is used by the reading
+    #: GitHub tools only. ``None``: no token, the tools use GitHub's public interface. The name only; the value is never part of the setting.
+    github_credential: str | None = Field(default=None, max_length=64)
     max_iterations: int = ITERATIONS_DEFAULT
     #: ``None``: no budget (as for an agent).
     token_budget: int | None = None
     total_timeout_seconds: int = TOTAL_TIMEOUT_DEFAULT
     max_parallel_sessions: int = PARALLEL_DEFAULT
 
-    @field_validator("provider_id", "model")
+    @field_validator("provider_id", "model", "github_credential")
     @classmethod
     def _text(cls, value: str | None) -> str | None:
         value = (value or "").strip()
@@ -123,6 +128,7 @@ class AssistantWrite(BaseModel):
     model: str | None = None
     enabled_tools: list[str] | None = None
     allow_writes: bool | None = None
+    github_credential: str | None = None
     max_iterations: int | None = None
     token_budget: int | None = None
     total_timeout_seconds: int | None = None
@@ -130,7 +136,7 @@ class AssistantWrite(BaseModel):
 
 
 #: What a ``null`` means: these fields may be cleared, the others cannot be empty.
-_CLEARABLE = {"provider_id", "model", "token_budget"}
+_CLEARABLE = {"provider_id", "model", "token_budget", "github_credential"}
 
 
 def defaults() -> dict[str, Any]:
@@ -200,6 +206,33 @@ async def check_provider(session: AsyncSession, config: AssistantConfig) -> None
         raise AssistantError(f"Provider: {problems[0]}")
 
 
+GITHUB_TYPE = "github_pat"
+
+
+async def github_credentials(session: AsyncSession) -> list[str]:
+    """The names of the credentials the assistant may be given for GitHub: enabled, of type ``github_pat``. Names only, never a value."""
+    rows = await session.execute(
+        select(Credential.name)
+        .where(Credential.type == GITHUB_TYPE, Credential.enabled.is_(True))
+        .order_by(Credential.name)
+    )
+    return [str(name) for name in rows.scalars()]
+
+
+async def check_github_credential(session: AsyncSession, config: AssistantConfig) -> None:
+    """Refuse an assigned credential that does not exist, is switched off or is not a GitHub access token."""
+    name = config.github_credential
+    if name is None:
+        return
+    found = await session.scalar(select(Credential).where(Credential.name == name))
+    if found is None:
+        raise AssistantError(f"GitHub token: there is no credential named '{name}'")
+    if found.type != GITHUB_TYPE:
+        raise AssistantError(f"GitHub token: '{name}' is not a GitHub access token")
+    if not found.enabled:
+        raise AssistantError(f"GitHub token: the credential '{name}' is switched off")
+
+
 async def save(session: AsyncSession, change: AssistantWrite) -> AssistantConfig:
     """Apply the change to the setting and store it; the caller commits. Everything is checked before anything is written."""
     merged = (await load(session)).model_dump()
@@ -213,6 +246,7 @@ async def save(session: AsyncSession, change: AssistantWrite) -> AssistantConfig
     except ValidationError as error:
         raise AssistantError(first_error(error)) from None
     await check_provider(session, config)
+    await check_github_credential(session, config)
     stored = json.dumps(config.model_dump())
     row = await session.get(AppSetting, KEY)
     if row is None:

@@ -44,5 +44,8 @@ If you do not know something about the application, say so or look it up with yo
 
 When the user asks about news, updates, newer versions, or security or performance changes, use check_updates. Say where the answer \
 comes from: the state of the repository with its date (fetched_at), or "not loaded" when the handbook has not been loaded yet. Pages \
-of the handbook with a higher since than the running version are not available in the running version; tell the user so.\
+of the handbook with a higher since than the running version are not available in the running version; tell the user so.
+
+The github_* tools only read public GitHub repositories (and private ones only when the user assigned a token). When one of them \
+answers rate_limited, tell the user plainly that you cannot act on GitHub right now and from when it works again; do not retry before.\
 """

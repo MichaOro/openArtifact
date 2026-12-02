@@ -176,6 +176,9 @@ def build_toolbox(
         actor=Author("assistant", ACTOR),
         artifacts=app.state.artifacts,
         session_id=session_id,
+        github_credential=str(frozen.get("github_credential") or ""),
+        notices=getattr(app.state, "assistant_notices", None),
+        github_base=app.state.settings.assistant_github_test_base,
     )
     for name in names:
         own = registry.registered(name)
