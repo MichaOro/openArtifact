@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import time
@@ -86,6 +87,12 @@ def _serve(data_dir: Path, **settings: str) -> Iterator[str]:
                 time.sleep(0.1)
         else:
             raise RuntimeError("the application did not start")
+        # The test servers run with settings that the start reports on purpose (an unsandboxed runtime, ...): their window (card #295) would
+        # cover every page. The tests of the window itself set the findings unseen again (tests/e2e/test_startup_findings_overlay.py).
+        with sqlite3.connect(data_dir / "openartifact.db", timeout=20) as conn:
+            conn.execute(
+                "UPDATE startup_findings SET acknowledged_at = last_seen_at WHERE acknowledged_at IS NULL"
+            )
         yield url
     finally:
         server.terminate()
