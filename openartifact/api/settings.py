@@ -484,6 +484,9 @@ def build_settings_router(
         if "max_parallel_executions" in payload.model_fields_set:
             # the engine decides at the start, before any await: it remembers the number
             request.app.state.engine.set_parallel_limit(result.max_parallel_executions)
+        if payload.model_fields_set & {"execution_quota", *quota.SETTING_WEIGHT.values()}:
+            # likewise: the engine checks what waits against the new numbers at once (ADR-128)
+            request.app.state.engine.set_quota(result.model_dump())
         bus.publish("settings.changed", {"personal": result.model_dump(mode="json")})
         if payload.show_stop_switch is not None:
             # whether the emergency stop is offered changed with the setting: the pages that show it hear it

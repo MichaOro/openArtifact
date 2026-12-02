@@ -63,14 +63,14 @@ sections:
           unit: executions
           on_value: 3
   - key: quota
-    title: Weighted quota (not applied yet)
+    title: Weighted quota
     tab: general
     column: 1
     fields:
       - key: execution_quota
         widget: optional-number
         label: Quota
-        help: "Switch on to set the session points that agents may use together: a start would fit when the weights of the running agents plus the new one are at most the quota. Not applied yet: nothing starts, waits or stops differently because of it. Default: off."
+        help: "Switch on to set the session points that agents may use together. An action with an agent begins only when the weights of the agents that run plus the weight of its own agent are at most the quota; otherwise the start or the run waits, first in first out (queued before its first action, waiting in the middle of a pipeline). Actions without an agent and dry runs are never held back. A weight above the whole quota waits until the quota or the weight is changed. The limit of parallel executions above and the operator's limit of executions at the same time apply in addition: the strictest limit wins. Default: off."
         default: null
         min: 0.1
         max: 999

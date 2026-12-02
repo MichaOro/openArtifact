@@ -11,7 +11,10 @@ import { t } from "../i18n.js";
 import { currentStop, subscribeStop } from "../components/stop-state.js";
 import { StartTargetRail } from "../components/start-target-rail.js";
 
-const STATUS_TEXT = { running: "running", stopped: "stopped", done: "done", failed: "failed" };
+const STATUS_TEXT = { running: "running", waiting: "waiting", stopped: "stopped", done: "done", failed: "failed" };
+
+/** A run that works on the card: it runs, or it waits in the middle of its pipeline for the quota (ADR-128): the card stays locked either way. */
+const isActive = (run) => run?.status === "running" || run?.status === "waiting";
 
 export class ProcessingPanel {
   /**
@@ -68,11 +71,11 @@ export class ProcessingPanel {
   }
 
   isLocked(taskId) {
-    return this.runs.get(taskId)?.status === "running";
+    return isActive(this.runs.get(taskId));
   }
 
   setRuns(runs) {
-    const was = new Set([...this.runs].filter(([, r]) => r.status === "running").map(([id]) => id));
+    const was = new Set([...this.runs].filter(([, r]) => isActive(r)).map(([id]) => id));
     this.runs = new Map(runs.map((run) => [run.task_id, run]));
     this.touched.clear();
     for (const id of new Set([...was, ...this.runs.keys()])) this.#changed(id, was.has(id));
@@ -118,7 +121,7 @@ export class ProcessingPanel {
   async #ensureDraft(taskId) {
     const run = this.runs.get(taskId);
     let draft = this.draft.get(taskId);
-    if (run && run.status !== "running" && !draft) {
+    if (run && !isActive(run) && !draft) {
       const resume = run.status === "stopped" || run.status === "failed";
       draft = { pipeline: run.root_pipeline_id, stage: resume ? run.resume_stage_id : null, action: resume ? run.resume_action_id : null };
     }
@@ -150,7 +153,7 @@ export class ProcessingPanel {
 
   render() {
     const run = this.runs.get(this.taskId);
-    const locked = run?.status === "running";
+    const locked = isActive(run);
     const draft = this.draft.get(this.taskId) ?? {};
     // while a run exists the fields show where it is (following the flow into called pipelines), until the
     // user picks something to start with

@@ -182,6 +182,7 @@ def _create_app(settings: Settings) -> FastAPI:
             await (
                 app.state.engine.refresh_parallel_limit()
             )  # the user's limit of parallel executions (ADR-100)
+            await app.state.engine.refresh_quota()  # the weighted quota and its weights (ADR-128)
         except OperationalError:
             logger.warning("Run recovery skipped: the database is not migrated yet")
 

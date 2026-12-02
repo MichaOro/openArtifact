@@ -54,7 +54,7 @@ The database is SQLite in WAL mode and stays so ([ADR-020](../architecture/adr/0
 
 | Variable | Type | Default | Bounds | Meaning |
 |----------|------|---------|--------|---------|
-| `OPENARTIFACT_MAX_CONCURRENT_RUNS` | integer | `8` | at least 1 | Pipeline runs that may be active at the same time; a further start is queued and begins when one ends (`202`, [ADR-129](../architecture/adr/129-execution-queue.md)). Dry runs are never held back. |
+| `OPENARTIFACT_MAX_CONCURRENT_RUNS` | integer | `8` | at least 1 | Pipeline runs that may be active at the same time; a further start is queued and begins when one ends (`202`, [ADR-129](../architecture/adr/129-execution-queue.md)). Dry runs are never held back. A run that waits for the weighted quota holds no place of it; the quota applies in addition and the strictest limit wins ([ADR-128](../architecture/adr/128-weighted-quota-of-executions.md)). |
 | `OPENARTIFACT_MAX_SSE_SUBSCRIBERS` | integer | `50` | at least 1 | Open live-update streams (browser tabs); a further one gets `503`. |
 | `OPENARTIFACT_GUARD_MIN_INTERVAL_SECONDS` | number | `30` | 0.1 to 86400 | The shortest interval an interval guard may check at; a guard asking for less is refused (`422`) ([Guards](guards.md)). |
 | `OPENARTIFACT_GUARD_MAX_FIRINGS` | integer | `20` | 1 to 10000 | Firings of one guard on one scope in one run; the next one is skipped and the cap is recorded once. |

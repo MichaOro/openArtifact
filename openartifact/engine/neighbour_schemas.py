@@ -124,7 +124,7 @@ class PathVisit(BaseModel):
 class ExecutionState(BaseModel):
     id: str
     number: int
-    status: Literal["queued", "running", "done", "failed", "stopped"]
+    status: Literal["queued", "waiting", "running", "done", "failed", "stopped"]
     pipeline_id: str | None
     pipeline_name: str
     started_at: UtcDateTime

@@ -145,7 +145,9 @@ async def remove(session: AsyncSession, execution_id: str) -> int:
 async def sweep(session: AsyncSession) -> int:
     """Remove the files of executions that are not running (any more): what an ending left behind when the application died in between.
     Called when the application starts, after the executions that were running have been closed; returns how many rows went."""
-    running = select(Execution.id).where(Execution.status == RunStatus.RUNNING)
+    running = select(Execution.id).where(
+        Execution.status.in_([RunStatus.RUNNING, RunStatus.WAITING])
+    )  # a run that waits for the quota goes on: its files stay
     done = await session.execute(delete(RunFile).where(RunFile.execution_id.not_in(running)))
     return int(getattr(done, "rowcount", 0) or 0)
 

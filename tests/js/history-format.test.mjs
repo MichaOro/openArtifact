@@ -98,3 +98,28 @@ test("setChip shows a queued execution with its own mark", () => {
   assert.equal(c.root.dataset.status, "queued");
   assert.equal(c.textSlot.textContent, "Queued");
 });
+
+test("the quota (ADR-128): a waiting execution is open, shows no duration, and its notes read in the language of the page", () => {
+  assert.equal(f.isOpen({ status: "waiting" }), true);
+  assert.equal(f.durationText({ status: "waiting", duration_seconds: null, started_at: "2026-03-10T12:00:00Z" }), "", "the wait is not a duration");
+  assert.equal(f.noteText("Waiting: position 1"), "Waiting: position 1");
+  assert.equal(f.noteText("Waiting: it will take a while until it is your turn"), "Waiting: it will take a while until it is your turn");
+  assert.equal(f.noteText("Cancelled while waiting"), "Cancelled while waiting");
+  assert.equal(
+    f.noteText("Waiting: position 1 \u00b7 weight 0.75 of quota 2 (in use 1.75)"),
+    "Waiting: position 1 \u00b7 weight 0.75 of quota 2 (in use 1.75)",
+    "what it waits for follows its place",
+  );
+  assert.equal(
+    f.noteText("Queued: position 2 \u00b7 weight 3 of quota 2: more than the whole quota, it waits until the quota is raised"),
+    "Queued: position 2 \u00b7 weight 3 of quota 2: more than the whole quota, it waits until the quota is raised",
+  );
+  assert.equal(f.noteText("Waiting: position 1 and something else"), "Waiting: position 1 and something else", "any other note stays as it is");
+});
+
+test("setChip shows a waiting execution with its own mark", () => {
+  const c = chip();
+  f.setChip(c.root, "waiting");
+  assert.equal(c.root.dataset.status, "waiting");
+  assert.equal(c.textSlot.textContent, "Waiting");
+});

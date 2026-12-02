@@ -434,12 +434,13 @@ async def _archived_workbench(
             text(
                 "SELECT f.id, f.size FROM workbench_files f "
                 "JOIN tasks t ON t.id = f.task_id JOIN executions e ON e.id = f.execution_id "
-                "WHERE t.archived_at IS NOT NULL AND t.archived_at < :cutoff AND e.status NOT IN (:queued, :running) "
+                "WHERE t.archived_at IS NOT NULL AND t.archived_at < :cutoff AND e.status NOT IN (:queued, :waiting, :running) "
                 "ORDER BY f.id"
             ),
             {
                 "cutoff": cutoff,
                 "queued": RunStatus.QUEUED.value,
+                "waiting": RunStatus.WAITING.value,
                 "running": RunStatus.RUNNING.value,
             },
         )

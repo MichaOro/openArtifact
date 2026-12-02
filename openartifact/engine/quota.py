@@ -1,16 +1,19 @@
-"""The weighted quota of executions: pure arithmetic, no database and no engine (ADR-128, card #365 stage 1).
+"""The weighted quota of executions: pure arithmetic and the ledger of what is held, no database and no engine (ADR-128, card #365).
 
 Every kind of agent execution has a weight in one unit, *session points* (Claude Code 1.0, OpenCode 0.9, the internal runner 0.2 by default).
 A start fits when the weights of what runs plus the weight of the new one are at most the quota. There is no second limit of the count.
 Numbers are :class:`~decimal.Decimal` read from their written form (``Decimal(str(0.9))``), so ``0.2 + 1.0 + 0.2 <= 1.4`` holds exactly.
 
-Stage 1 only calculates; nothing in the engine calls this yet.
+Stage 2 (step B) is the engine's use of it: it reads the kind of the agents of the next action (:func:`kinds_of_action`), keeps what the running
+actions hold in a :class:`Ledger` (in memory, one entry per card) and asks it before an action with an agent begins.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Any
 
 CLAUDE_CODE = "claude_code"
 OPENCODE = "opencode"
@@ -98,3 +101,125 @@ def conversion_table(weights: Mapping[str, Number]) -> dict[str, dict[str, Decim
         }
         for a in KINDS
     }
+
+
+def show(number: Decimal) -> str:
+    """A number as a note says it: at most two decimals, no trailing zeros (``0.75``, ``2``, ``0.9``)."""
+    text = format(number.quantize(DECIMALS), "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def _kind_of_agent(node: Mapping[str, Any]) -> str | None:
+    """The kind of one agent node: the runtime that applies to it. ``node["agent"]`` is the agent as the snapshot froze it, with the override of the
+    node already merged in (``agents/freeze.py``): ``runtime`` is what applies, a missing one is the internal runner. An agent that failed to
+    freeze (``error``) fails before any request, so it takes no place."""
+    frozen = node.get("agent")
+    if not isinstance(frozen, Mapping) or frozen.get("error"):
+        return None
+    runtime = str(frozen.get("runtime") or INTERNAL)
+    return runtime if runtime in KINDS else INTERNAL
+
+
+def kinds_of_action(snapshot: Mapping[str, Any], node: Mapping[str, Any]) -> set[str]:
+    """The kinds of the agents the action ``node`` runs (the agent nodes of its definition in the frozen ``snapshot``); empty for an action
+    without an agent, which takes no place and is never checked."""
+    definition = (snapshot.get("definitions") or {}).get(node.get("definition_id") or "")
+    if not isinstance(definition, Mapping):
+        return set()
+    kinds = (_kind_of_agent(n) for n in definition.get("nodes", []) if n.get("kind") == "agent")
+    return {kind for kind in kinds if kind is not None}
+
+
+def heaviest(kinds: Iterable[str], weights: Mapping[str, Number]) -> str | None:
+    """The kind with the greatest weight (an action with several agents takes the greatest weight, not the sum); ``None`` for none."""
+    found = sorted(kinds, key=lambda kind: (weight_of(kind, weights), kind), reverse=True)
+    return found[0] if found else None
+
+
+def fits_weight(used_now: Decimal, weight: Decimal, total: Number | None) -> bool:
+    """Whether ``weight`` more fits when ``used_now`` is held: no quota (``None`` or ``0``) fits everything, a weight more than the whole quota
+    fits never, not even alone."""
+    if total is None:
+        return True
+    limit = _decimal(total, "the quota")
+    return limit == 0 or used_now + weight <= limit
+
+
+@dataclass(frozen=True)
+class Hold:
+    """What one running action holds: for which action, of which kind, how much (fixed when it was taken)."""
+
+    action_id: str
+    kind: str
+    weight: Decimal
+
+
+class Ledger:
+    """What the running actions with an agent hold, by card (a card has at most one execution at a time). In memory, so a restart empties it, and
+    synchronous: a check and the reservation that follows it have no ``await`` between them, so no place is given twice."""
+
+    def __init__(self) -> None:
+        self._held: dict[str, Hold] = {}
+
+    def used(self) -> Decimal:
+        return sum((hold.weight for hold in self._held.values()), Decimal(0))
+
+    def fits(self, weight: Decimal, total: Number | None) -> bool:
+        return fits_weight(self.used(), weight, total)
+
+    def reserve(
+        self, key: str, action_id: str, kind: str, weight: Decimal, total: Number | None
+    ) -> bool:
+        """Take the place for the action if it fits (``True``); otherwise nothing changes. A weight of 0 holds nothing."""
+        if not self.fits(weight, total):
+            return False
+        if weight > 0:
+            self._held[key] = Hold(action_id, kind, weight)
+        return True
+
+    def has(self, key: str) -> bool:
+        return key in self._held
+
+    def holds(self, key: str, action_id: str) -> bool:
+        hold = self._held.get(key)
+        return hold is not None and hold.action_id == action_id
+
+    def release(self, key: str) -> bool:
+        return self._held.pop(key, None) is not None
+
+    def clear(self) -> None:
+        self._held.clear()
+
+
+#: The settings of the personal form that hold the quota and the weight of each kind (``personal.yaml``).
+SETTING_QUOTA = "execution_quota"
+SETTING_WEIGHT = {
+    CLAUDE_CODE: "quota_weight_claude_code",
+    OPENCODE: "quota_weight_opencode",
+    INTERNAL: "quota_weight_internal",
+}
+
+
+def from_settings(values: Mapping[str, Any]) -> tuple[Decimal | None, dict[str, Decimal]]:
+    """The quota (``None``: off, an empty field or 0) and the weights of the personal settings, as numbers; a weight that is missing or not a
+    number is the default one (the settings API refuses such a value, so it only happens for a hand-edited database)."""
+    raw = values.get(SETTING_QUOTA)
+    total: Decimal | None = None
+    if raw is not None:
+        try:
+            total = _decimal(raw, "the quota")
+        except ValueError:
+            total = None
+        if total is not None and total <= 0:
+            total = None
+    weights = dict(DEFAULT_WEIGHTS)
+    for kind, name in SETTING_WEIGHT.items():
+        if values.get(name) is None:
+            continue
+        try:
+            number = _decimal(values[name], "a weight")
+        except ValueError:
+            continue
+        if number >= 0:
+            weights[kind] = number
+    return total, weights

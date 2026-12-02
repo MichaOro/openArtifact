@@ -75,6 +75,7 @@
 .history-flag[hidden] { display: none; }
 .history-flag[data-kind="observed"] { --chip: var(--lane-hue-2); } /* an observed run (ADR-088): its own tint beside the dry run's */
 .history-chip[data-status="queued"] { --chip: var(--lane-hue-4); } /* waiting in the queue (ADR-129): calm, no pulse */
+.history-chip[data-status="waiting"] { --chip: var(--lane-hue-4); } /* waiting in the middle of its pipeline for the quota (ADR-128): the same calm */
 .history-chip[data-status="running"] { --chip: var(--color-accent); }
 .history-chip[data-status="done"],
 .history-chip[data-status="pass"] { --chip: var(--lane-hue-3); }
