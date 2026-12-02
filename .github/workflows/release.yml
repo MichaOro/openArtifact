@@ -1,6 +1,8 @@
 # Release Workflow — OpenArtifact
 #
 # Triggered by pushing a version tag with a "v" prefix (v0.1.0, v1.0.0); other tags do not match.
+# Also callable (workflow_call) with the tag as input: release-please.yml calls it after it created the tag, because
+# a tag created with the default GITHUB_TOKEN does not start a workflow by itself.
 #
 # Steps:
 #   0. Fail unless the tag (without "v") equals __version__ in openartifact/version.py
@@ -19,6 +21,12 @@ on:
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_call:
+    inputs:
+      tag:
+        description: "The release tag to publish (vX.Y.Z), already created by release-please"
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -44,12 +52,16 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          # the tag when called by release-please (the caller's ref is main), else the pushed tag
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Extract version from tag
         id: version
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          # Strip leading 'v' if present
-          TAG="${GITHUB_REF#refs/tags/}"
+          # Strip leading 'v' if present; the input is set when called by release-please, else the pushed tag
+          TAG="${INPUT_TAG:-${GITHUB_REF#refs/tags/}}"
           echo "tag=$TAG" >> $GITHUB_OUTPUT
           echo "version=${TAG#v}" >> $GITHUB_OUTPUT
           echo "short_sha=${GITHUB_SHA::8}" >> $GITHUB_OUTPUT

@@ -6,7 +6,8 @@ This guide documents the automated CI/CD pipeline, Docker build process, and rel
 
 ```
 Developer → PR → CI (static → lint → typecheck → test → browser tests) → main → docker smoke test
-Maintainer → tag vX.Y.Z (equal to version.py) → Release (image on GHCR, GitHub Release)
+Merge to main → release-please keeps a release PR open (version + CHANGELOG.md from the commit messages)
+Maintainer → merges the release PR → tag vX.Y.Z → Release (image on GHCR, GitHub Release)
 ```
 
 All checks run automatically. No manual intervention is required for development builds.
@@ -19,7 +20,8 @@ All checks run automatically. No manual intervention is required for development
 |-------|--------|--------|
 | PR to main | `main` | CI (static checks, lint, type check, tests, browser tests) and the PR image build |
 | Push to main | `main` | CI + Docker build + container smoke test |
-| Version tag (`v0.1.0`, the `v` is required) | — | Release workflow |
+| Push to main | `main` | Release Please: opens or updates the release PR; after its merge calls the Release workflow |
+| Version tag (`v0.1.0`, the `v` is required) | — | Release workflow (a tag pushed by hand) |
 | Weekly (Monday), changes to `pyproject.toml` or `uv.lock` | — | Dependency audit and quarantine check |
 
 CI and the PR build are path-filtered: they run only when the change touches one of the paths listed at the
@@ -58,7 +60,8 @@ so CI, a local `uv sync` and the image use the same versions.
 | File | Purpose |
 |------|---------|
 | `.github/workflows/ci.yml` | Main CI pipeline (jobs `static`, `lint`, `type-check`, `test`, `e2e`, `docker`) |
-| `.github/workflows/release.yml` | Version-tagged release; refuses a tag that differs from `version.py` |
+| `.github/workflows/release.yml` | Version-tagged release (tag push, or called by `release-please.yml` with the tag); refuses a tag that differs from `version.py` |
+| `.github/workflows/release-please.yml` | On push to main: the release PR; after its merge calls `release.yml` |
 | `.github/workflows/pr-build.yml` | PR preview build (no push, no `packages` permission) |
 | `.github/workflows/audit.yml` | `pip-audit` of the locked runtime dependencies (exported from `uv.lock`, as the image installs them); weekly, on dependency changes and by hand |
 | `.github/dependabot.yml` | Weekly update pull requests for uv (`uv.lock` and `pyproject.toml` at the root), the Dockerfile base images (tag and digest) and GitHub Actions |
@@ -96,9 +99,71 @@ so CI, a local `uv sync` and the image use the same versions.
 | `org.openartifact.version` | Semantic version |
 | `org.openartifact.released` | Release tag |
 
+## Commit messages
+
+The release number is computed from the commit subjects (Conventional Commits), so every subject has the form
+`type(scope)!: text` (the scope and the `!` are optional). The CI job `static` checks the commits of a pull
+request (only those, not older history; a wrong subject fails the job): `python tools/check_commit_messages.py --range <base>..<head>`.
+
+| Type | Effect on the version (before 1.0) | In the changelog |
+|------|------------------------------------|------------------|
+| `feat` | MINOR (0.1.0 → 0.2.0) | Features |
+| `fix` | PATCH (0.1.0 → 0.1.1) | Bug Fixes |
+| `perf` | PATCH | Performance Improvements |
+| `feat!`, `fix!`, any type with `!`, or a `BREAKING CHANGE:` footer | MINOR before 1.0 (MAJOR from 1.0) | Features/Bug Fixes, with the breaking note |
+| `docs`, `test`, `refactor`, `style`, `chore`, `build`, `ci`, `revert`, `merge` | none | hidden |
+
+A breaking change is written either with `!` after the type or scope (`feat(api)!: remove the old route`) or
+with a footer in the commit body:
+
+```
+feat(api): rename the token header
+
+BREAKING CHANGE: clients must send X-Artifact-Token instead of X-Token.
+```
+
+The subjects git writes itself (`Merge pull request ...`, `Merge branch ...`, `Revert "..."`, `fixup!`) pass the check.
+Merge pull requests with "Squash and merge" or "Rebase" only if the resulting subject has this form; with a merge commit the
+subjects of the branch's own commits are read.
+
 ## Release Procedure
 
-### 1. Determine the Next Version
+### The first release (v0.1.0), by hand, once
+
+There is no tag yet and `.release-please-manifest.json` says `0.1.0`. The owner creates the first release by hand
+(`version.py` already says 0.1.0), **before** the release-please workflow first runs on main:
+
+```bash
+git checkout main
+git pull origin main
+git tag -a v0.1.0 -m "Release 0.1.0"
+git push origin v0.1.0
+```
+
+The tag starts `release.yml` (image `0.1.0` on GHCR, GitHub Release). When release-please runs the first time it
+finds `v0.1.0` for the manifest version 0.1.0 and considers only the commits after that tag: it opens a release PR
+for the next version (for example 0.2.0 when a `feat` is among them, or 0.1.1 for fixes only). Without the tag it would
+find no starting point and list the whole history in the first changelog.
+
+### Every later release: merge the release PR
+
+1. Merge work into main as usual, with commit subjects as described in "Commit messages".
+2. release-please keeps one pull request, "chore(main): release X.Y.Z", up to date. It changes
+   `openartifact/version.py` (the line with the `x-release-please-version` marker), `.release-please-manifest.json`,
+   `version.txt` (written by the strategy, not read by anything) and `CHANGELOG.md`.
+3. The owner reads the proposed number and changelog and merges that pull request. This is the only manual step.
+4. On that push, release-please creates the tag `vX.Y.Z` and the GitHub Release, and `release-please.yml` calls
+   `release.yml` with the tag: the full CI and audit run, the image goes to GHCR, the release notes are added.
+
+A tag created with the default `GITHUB_TOKEN` does not start other workflows; that is why `release.yml` is called
+directly (`workflow_call`) instead of waiting for the tag push, and why no personal access token is needed. A tag
+pushed by hand still starts `release.yml` as before.
+
+To force a particular number, add a commit to main with the footer `Release-As: 0.3.0`.
+
+### Manual release (fallback)
+
+#### 1. Determine the Next Version
 
 Follow [Semantic Versioning](https://semver.org/):
 
@@ -107,11 +172,12 @@ Follow [Semantic Versioning](https://semver.org/):
 - **PATCH** — Bug fixes
 
 The version is written in one place, `openartifact/version.py`; the package build, `/health`,
-`/api/info`, Swagger and the sidebar read it. Change that file in the release commit.
+`/api/info`, Swagger and the sidebar read it. Change that file in the release commit and keep
+`.release-please-manifest.json` equal to it.
 
 For OpenArtifact (pre-1.0), use `0.MINOR.PATCH` for breaking changes as MINOR.
 
-### 2. Create a Release Tag
+#### 2. Create a Release Tag
 
 ```bash
 # Ensure main is up to date
@@ -123,9 +189,9 @@ git tag -a v0.1.0 -m "Release 0.1.0"
 git push origin v0.1.0
 ```
 
-### 3. CI/CD Workflow Execution
+#### 3. CI/CD Workflow Execution
 
-The release workflow triggers automatically on tag push:
+The release workflow runs on a tag push (or when called by release-please):
 
 1. Starts on tags matching `v<major>.<minor>.<patch>` and first checks that the tag (without the `v`) equals
    the version in `openartifact/version.py`; if not, the workflow fails before anything is
@@ -134,7 +200,7 @@ The release workflow triggers automatically on tag push:
 3. Pushes to GHCR with appropriate tags
 4. Creates a GitHub Release with auto-generated notes
 
-### 4. Verify the Published Image
+### Verify the Published Image
 
 ```bash
 # Pull the image
@@ -158,7 +224,7 @@ This `docker run` is the shortest way to try an image. For anything that stays r
 (Execute Command nodes need a writable `/tmp`), `cap_drop: ALL`, `no-new-privileges`, process and memory limits. Do not
 rebuild those flags by hand; see the [operations guide](operations.md).
 
-### 5. Upgrade Instructions
+### Upgrade Instructions
 
 Back up first ([operations guide](operations.md#backup)), then pull the new image. The compose file names
 the image `ghcr.io/michaoro/openartifact:${OPENARTIFACT_TAG:-latest}`; set `OPENARTIFACT_TAG` in `deploy/.env` to
@@ -179,6 +245,7 @@ The following GitHub repository settings must be configured for CI/CD to work:
 
 **Settings → Actions → General → Workflow permissions:**
 - Set to **"Read and write permissions"** (required for GHCR publishing)
+- Tick **"Allow GitHub Actions to create and approve pull requests"** (required for the release PR of release-please)
 
 ### Package Registry Access
 
@@ -205,6 +272,8 @@ The following GitHub repository settings must be configured for CI/CD to work:
   relative link or anchor.
 - Quarantine: `python tools/check_quarantine.py` names the entry that is stale or overdue; remove the code
   and the entry (see [CONTRIBUTING](../../.github/CONTRIBUTING.md)).
+- Commit messages: the job names the subjects that do not match `type(scope)!: text`; reword them
+  (`git rebase -i`, then force-push the branch) or see "Commit messages" above.
 - JavaScript: the job reports the file and line of the syntax error (`node --check <file>` reproduces it).
 
 ### CI Fails — Python Tests
