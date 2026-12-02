@@ -166,8 +166,8 @@ nearest line per direction and returns the shift and the guide (a thin dashed `.
 the node and every candidate sharing the line, drawn like `.ge-guide`). A connected port or stage point (the existing levelling) keeps the
 vertical position when it is as near as the edge; a strictly nearer edge wins. Candidates are the other nodes of the same stage, or, for a
 node free in the graph (a stage among them), the other free nodes; excluded are the nodes moved with it (the primary node decides, the
-others keep their distances), a stage's own header and the nodes of other stages (the recommended same-level rule), and the tools that
-hang below an agent (they are placed freely and also settle on nothing). Alt switches it off with the rest; the guides vanish on
+others keep their distances), a stage's own header and the nodes of other stages (the recommended same-level rule). (A first version also left out the tools
+that hang below an agent, which were placed freely and settled on nothing; see the addendum of card #297 below.) Alt switches it off with the rest; the guides vanish on
 release and only the new position is stored.
 
 ### Addendum (2026-12-01, card #248, stage 2): equal gaps
@@ -182,3 +182,13 @@ port of that direction (`beaten`), so the older snaps keep ties and their exact 
 The gaps that are equal are marked (`.ge-gap`: a dashed segment like the other guides with a short solid tick (`.ge-gap-tick`) at each end, three quarters down the shared span so it stays clear of the ports'
 lines; the colour and thinness of `.ge-guide`); markers vanish on release and nothing but the position is stored. Candidates, exclusions, Alt and
 the primary node are as in stage 1. Not built: selections of several nodes distributed evenly, and gaps measured to the stage's border.
+
+### Addendum (2026-12-02, card #297): tools settle too
+
+The tools that hang below an agent take part in the settling of stages 1 and 2: they settle on the edges and centres and at equal gaps, with each
+other (also tools of different agents) and with the function nodes of their level, and function nodes settle on them. Nothing in the tool's view
+was missing: it extends the same `NodeView` as every kind; the first version simply left tools out in `Canvas.#snap` and `#alignCandidates`.
+The candidates are now one pure function, `snapCandidates` (`geometry.js`): the other nodes of the dragged node's level, without the nodes moved with
+it. What stays special about a tool is unchanged: its line to the agent is not levelled with ports (`levelsPorts: false`), it is placed below its agent
+when added, and it is copied with it. Several selected nodes move together as before (the primary node decides); a tool among them is no candidate
+for the primary node. The position is stored as before, per node, when the pointer is released.
