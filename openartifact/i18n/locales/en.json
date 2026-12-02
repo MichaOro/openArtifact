@@ -2499,5 +2499,12 @@
  "tasks.history_format.note_queued_later": "Queued: it will take a while until it is your turn",
  "tasks.history_format.note_cancelled_while_queued": "Cancelled while queued",
  "tasks.processing.queued_at": "Queued: position {position}. It starts by itself when a place is free.",
- "tasks.processing.already_queued": "The artifact is already queued. Stop it in the Executions list to cancel it."
+ "tasks.processing.already_queued": "The artifact is already queued. Stop it in the Executions list to cancel it.",
+ "common.waiting": "Waiting",
+ "tasks.history_format.note_waiting_position": "Waiting: position {position}",
+ "tasks.history_format.note_waiting_later": "Waiting: it will take a while until it is your turn",
+ "tasks.history_format.note_cancelled_while_waiting": "Cancelled while waiting",
+ "tasks.history_format.note_weight": " · weight {weight} of quota {quota}",
+ "tasks.history_format.note_in_use": " (in use {used})",
+ "tasks.history_format.note_too_heavy": ": more than the whole quota, it waits until the quota is raised"
 }

@@ -1970,9 +1970,9 @@
  "forms.personal.sections.stop.title": "Ausführung",
  "forms.personal.fields.show_stop_switch.label": "Notaus anzeigen",
  "forms.personal.fields.show_stop_switch.help": "Bietet den Notaus auf der Seite Ausführungen, in der API und in MCP an. Solange der Notaus an ist, startet keine Ausführung, und jede laufende wird abgebrochen.",
- "forms.personal.sections.quota.title": "Gewichtetes Kontingent (wird noch nicht angewendet)",
+ "forms.personal.sections.quota.title": "Gewichtetes Kontingent",
  "forms.personal.fields.execution_quota.label": "Kontingent",
- "forms.personal.fields.execution_quota.help": "Einschalten, um die Sitzungspunkte festzulegen, die Agenten zusammen belegen dürfen: ein Start würde passen, wenn die Gewichte der laufenden Agenten plus das des neuen höchstens das Kontingent ergeben. Wird noch nicht angewendet: wegen dieser Einstellung startet, wartet oder stoppt nichts anders. Standard: aus.",
+ "forms.personal.fields.execution_quota.help": "Einschalten, um die Sitzungspunkte festzulegen, die Agenten zusammen belegen dürfen. Eine Aktion mit Agent beginnt nur, wenn die Gewichte der laufenden Agenten plus das Gewicht ihres eigenen Agenten höchstens das Kontingent ergeben; sonst wartet der Start oder der Lauf, wer zuerst kommt, wird zuerst bedient (in der Warteschlange vor der ersten Aktion, wartend mitten in einer Pipeline). Aktionen ohne Agent und Probeläufe werden nie aufgehalten. Ein Gewicht über dem ganzen Kontingent wartet, bis Kontingent oder Gewicht geändert wird. Die Grenze der parallelen Ausführungen oben und die Grenze des Betreibers für gleichzeitige Ausführungen gelten zusätzlich: die strengste Grenze gewinnt. Standard: aus.",
  "forms.personal.fields.quota_weight_claude_code.label": "Gewicht von Claude Code",
  "forms.personal.fields.quota_weight_claude_code.help": "Sitzungspunkte, die ein laufender Claude-Code-Agent belegt. Über 0, höchstens zwei Nachkommastellen. Standard: 1,0.",
  "forms.personal.fields.quota_weight_opencode.label": "Gewicht von OpenCode",
@@ -3631,5 +3631,12 @@
  "tasks.history_format.note_queued_later": "In der Warteschlange: Es dauert noch, bis du an der Reihe bist",
  "tasks.history_format.note_cancelled_while_queued": "In der Warteschlange abgebrochen",
  "tasks.processing.queued_at": "In der Warteschlange: Position {position}. Der Start erfolgt von selbst, sobald ein Platz frei ist.",
- "tasks.processing.already_queued": "Das Artefakt wartet bereits in der Warteschlange. Zum Abbrechen stoppe es in der Ausführungsliste."
+ "tasks.processing.already_queued": "Das Artefakt wartet bereits in der Warteschlange. Zum Abbrechen stoppe es in der Ausführungsliste.",
+ "common.waiting": "Wartet",
+ "tasks.history_format.note_waiting_position": "Wartet: Position {position}",
+ "tasks.history_format.note_waiting_later": "Wartet: Es dauert noch, bis du dran bist",
+ "tasks.history_format.note_cancelled_while_waiting": "Beim Warten abgebrochen",
+ "tasks.history_format.note_weight": " · Gewicht {weight} von Kontingent {quota}",
+ "tasks.history_format.note_in_use": " (in Gebrauch {used})",
+ "tasks.history_format.note_too_heavy": ": mehr als das ganze Kontingent, wartet, bis das Kontingent erhöht wird"
 }
