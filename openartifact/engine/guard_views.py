@@ -115,7 +115,11 @@ def install(path: Path) -> None:
             conn.execute(f"DROP VIEW IF EXISTS {name}")
             try:
                 conn.execute(f"CREATE VIEW {name} AS {select}")
+                # SQLite does not look at the tables of a view when it is made: ask it once, or a view of a table that is not there yet
+                # (a database at an older revision) is left behind and breaks the next table rebuild ("error in view ...")
+                conn.execute(f"SELECT * FROM {name} LIMIT 0").fetchall()
             except sqlite3.OperationalError:
+                conn.execute(f"DROP VIEW IF EXISTS {name}")
                 continue
         conn.commit()
     finally:
