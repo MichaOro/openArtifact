@@ -67,3 +67,14 @@ need this.
   refer to by name); that is not needed for a pause.
 - Not built (stay with #235): the Kanban view of the queue, `claimed`, re-ordering, an estimated wait, notifications, a maximum waiting time, priority for answers and reruns. The summary above the list counts `running` only.
 - The queue holds one user's starts. There is no fairness between sources: first come, first served.
+
+## 4. Addendum (card #365 step B, [ADR-128](128-weighted-quota-of-executions.md)): the state `waiting`
+
+The state `waiting` is the second state of the queue: an execution in the **middle of its pipeline** that has no capacity in the weighted quota for its next action with an agent. It uses the table and the order of this ADR:
+
+- `execution_queue` holds its entry too (no schema change; migration `0100` only takes `waiting` executions out on a downgrade). The entry's `request` is not a start but the position (`kind` of the agent it waits for, `action_id`, `stage_id`, the seconds it ran, its steps and step numbering).
+- The order is **waiting before queued**, each by `seq`; `head()` returns the first `waiting` entry or else the first `queued` one; the places in the notes count in that order (`Waiting: position N`).
+- The run row stays `running` (every lock of a card in processing keeps working); the run read says `waiting` because its execution does. The job ends at the wait; `_resume` starts a new job at the stored position, **without** `build_snapshot` and without reading the card again; it reads the snapshot and the context from the rows.
+- A wait inside a called pipeline keeps the job parked (`_parked`, a future the wake-up resolves) because a run cannot be started again in the middle of a called pipeline; a restart ends such a run.
+- `RunStatus.WAITING` is part of `UNFINISHED` (retention, deleting, rerun and the sweep of files treat it like `running`); the Executions list has the filter and the chip *Waiting* (*Wartet*); stop cancels a waiting run (`Cancelled while waiting`), `take_all` of the emergency stop leaves its entry to `stop()`.
+- The summary above the Executions list is unchanged: *Running now* counts `running` only; `queued` and `waiting` have their filter and chip, no counter of their own.
