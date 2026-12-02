@@ -1,4 +1,4 @@
-"""The rounds of an agent step are written while the agent works (card #430, ADR-135).
+"""The rounds of an agent step are written while the agent works (card #430, ADR-130).
 
 Revision ID: 0102
 Revises: 0100
@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0102"
-down_revision: str | None = "0100"
+down_revision: str | None = "0101"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -53,7 +53,7 @@ def upgrade() -> None:
         sa.Column("turn", sa.Integer(), nullable=False),
         sa.Column("payload", sa.JSON(), nullable=False),
         sa.Column("size", sa.Integer(), server_default="0", nullable=False),
-        # what the guard views read, and all they read: no argument and no result of a tool (ADR-135)
+        # what the guard views read, and all they read: no argument and no result of a tool (ADR-130)
         sa.Column("attempts", sa.Integer(), server_default="0", nullable=False),
         sa.Column("http_status", sa.Integer(), nullable=True),
         sa.Column("is_error", sa.Boolean(), server_default="0", nullable=False),

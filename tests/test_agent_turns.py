@@ -1,4 +1,4 @@
-"""The rounds of an agent step are written while it works (card #430, ADR-135): when, how they are cut, masked and counted, and what a
+"""The rounds of an agent step are written while it works (card #430, ADR-130): when, how they are cut, masked and counted, and what a
 step that points to them gives back. The guards' views over them are in ``test_guard_agent_views.py``."""
 
 from __future__ import annotations

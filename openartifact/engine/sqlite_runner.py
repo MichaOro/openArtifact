@@ -87,7 +87,7 @@ def application_source(path: Path) -> DataSource:
 
 
 def content_source(path: Path) -> DataSource:
-    """The same database with the views of **text from outside** too (what the agents wrote, their tool arguments and results, ADR-135)."""
+    """The same database with the views of **text from outside** too (what the agents wrote, their tool arguments and results, ADR-130)."""
     from openartifact.engine.guard_views import VIEWS
 
     return DataSource(

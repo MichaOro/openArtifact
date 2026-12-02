@@ -1,4 +1,4 @@
-"""The guards' door into the rounds of an agent (card #430, ADR-135): the views ``v_guard_agent_turns`` and ``v_guard_agent_calls`` over
+"""The guards' door into the rounds of an agent (card #430, ADR-130): the views ``v_guard_agent_turns`` and ``v_guard_agent_calls`` over
 ``run_agent_turns``, read by the SQLite node of a guard action. They hold numbers, names, fingerprints, error signs, times and the cut text of
 the model, **never an argument or a result of a tool** (text from outside, possibly a secret), and the table itself is not readable."""
 

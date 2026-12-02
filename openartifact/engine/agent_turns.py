@@ -1,4 +1,4 @@
-"""The rounds of an agent step, kept while the agent works (card #430, ADR-135).
+"""The rounds of an agent step, kept while the agent works (card #430, ADR-130).
 
 An agent step is written to ``run_node_results`` when it ends, so a stop, a crash or a restart in the middle lost everything the agent had
 done, and nobody could look at its rounds while it worked. Each round is now written to ``run_agent_turns`` when it is made: once when the

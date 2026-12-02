@@ -16,7 +16,7 @@ View                    What it holds
                         the size of the result, whether it failed or was cut, its duration. **No argument and no result** (card #430).
 ``v_guard_outside_agent_content``  **Text from outside**: the full text of the model, the arguments and results of its tool calls and the
                         output of the agent step, one row each (``kind`` ``said``, ``call``, ``output``). Not part of the data source ``app``:
-                        only ``app_content``, which an author chooses on purpose (ADR-135).
+                        only ``app_content``, which an author chooses on purpose (ADR-130).
 ``v_guard_decisions``   The earlier decisions of the guards in this execution: number, time, guard, scope, event, consequence, outcome, the
                         facts as text and the reason (the last 100 are kept).
 ``v_guard_artifacts``   One row per artifact (card): number, title, lane (the lane's id) and lane_title, parent, where it sits in a pipeline, the times.
@@ -74,7 +74,7 @@ VIEWS: dict[str, str] = {
         "FROM run_agent_turns p, json_each(p.calls) c"
     ),
     "v_guard_outside_agent_content": (
-        # TEXT FROM OUTSIDE (ADR-135): what the agent wrote, what it asked its tools and what they gave back, and what the agent step returned.
+        # TEXT FROM OUTSIDE (ADR-130): what the agent wrote, what it asked its tools and what they gave back, and what the agent step returned.
         # Only the data source ``app_content`` reads it, and only an author who chooses that source.
         "SELECT execution_id, node_id, visit, turn, 'said' AS kind, NULL AS call, NULL AS tool, NULL AS arguments, NULL AS result, "
         "json_extract(payload, '$.text') AS text FROM run_agent_turns WHERE json_extract(payload, '$.text') IS NOT NULL "

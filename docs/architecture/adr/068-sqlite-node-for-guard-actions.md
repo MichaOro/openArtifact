@@ -51,7 +51,7 @@ It is for every user, not only for developers; it is never for writing (for that
 - Safe by construction does not mean harmless: a long query can still cost time (the limit bounds it), and a view shows titles and
   numbers of every artifact. The author of the guard action decides what leaves the action (it is a normal action).
 
-## Addendum (2026-12-02, card #430, ADR-135): views for a running agent, text from outside, the guards' decisions
+## Addendum (2026-12-02, card #430, ADR-130): views for a running agent, text from outside, the guards' decisions
 
 - **Health views.** `v_guard_agent_turns` (one row per round of an agent step, also while it works) and `v_guard_agent_calls` (one row per tool call) hold numbers, names, the
   fingerprint of the arguments (`args_key`), the size of each result, error signs, times and the first 500 characters of the model's text. **No argument and no result of a tool.** They

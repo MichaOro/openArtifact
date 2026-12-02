@@ -149,7 +149,7 @@ Everything else is the same: a guard action is edited in the action editor like 
 
 A guard action can read data of the application: the **SQLite** node (a plain query) and the **SQLite Tool** (an agent asks) read the
 views `v_guard_runs`, `v_guard_steps`, `v_guard_tool_calls`, `v_guard_artifacts`, `v_guard_lanes`, `v_guard_agent_turns`, `v_guard_agent_calls` and
-`v_guard_decisions`, read-only (ADR-068, ADR-135; the views and examples are in [execution-nodes](execution-nodes.md#sqlite-node-guard-actions-only)). Both exist only in guard actions.
+`v_guard_decisions`, read-only (ADR-068, ADR-130; the views and examples are in [execution-nodes](execution-nodes.md#sqlite-node-guard-actions-only)). Both exist only in guard actions.
 
 **Two kinds of view for a running agent.** The agent's rounds are written while it works (the Trace shows them too), so a guard can read them before the step ends.
 - **Health** (data source *Application data*): `v_guard_agent_turns` (per round: times, duration, tries and the status of the last one, error yes or no, finish reason, calls and failed
@@ -217,7 +217,7 @@ A fact that is missing makes every condition on it false: an execution without a
 done something), so a condition on one never fires there. The `agent.*` facts come from the **runtime telemetry** of the application, kept in
 memory per execution (`engine/telemetry.py`): the agent loop tells what happens (`agent.turn`, `agent.tool_call` with a fingerprint of the
 arguments, never the arguments), the application hands it to the event bus and to the telemetry. They are the numbers of a running agent. The rounds themselves are
-also written to the database while the agent works (`v_guard_agent_turns`, ADR-135); the facts are still the ones from memory and are lost at a restart (they could be rebuilt from the rounds).
+also written to the database while the agent works (`v_guard_agent_turns`, ADR-130); the facts are still the ones from memory and are lost at a restart (they could be rebuilt from the rounds).
 
 ### Consequences
 

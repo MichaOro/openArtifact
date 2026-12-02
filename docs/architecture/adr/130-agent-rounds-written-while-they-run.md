@@ -1,4 +1,4 @@
-# ADR-135: The rounds of an agent step are written while the agent works: the table `run_agent_turns`, two health views and one content view for guards
+# ADR-130: The rounds of an agent step are written while the agent works: the table `run_agent_turns`, two health views and one content view for guards
 
 **Status:** Accepted  
 **Date:** 2026-12-02  

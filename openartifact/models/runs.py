@@ -236,7 +236,7 @@ class RunNodeResult(Base):
 
 
 class AgentTurn(Base):
-    """One round of an agent step, written while the agent works (card #430, ADR-135): its attempts, the text of the model, the tool calls with
+    """One round of an agent step, written while the agent works (card #430, ADR-130): its attempts, the text of the model, the tool calls with
     arguments and results as the model read them, the tokens and the split of the request.
 
     The step itself is written only when it ends, so a round has no step row to hang on: it belongs to the execution, the node and the
@@ -260,7 +260,7 @@ class AgentTurn(Base):
     node_id: Mapped[str] = mapped_column(String(36))
     visit: Mapped[int] = mapped_column(Integer)
     turn: Mapped[int] = mapped_column(Integer)
-    #: The whole round (JSON, masked and cut). **No guard view reads this column** (ADR-135): it holds the arguments and results of the tools.
+    #: The whole round (JSON, masked and cut). **No guard view reads this column** (ADR-130): it holds the arguments and results of the tools.
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
     size: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     #: What the guard views read, and all they read (``engine/guard_views.py``): numbers, names, fingerprints, error signs and the cut text of the
