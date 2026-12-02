@@ -5,7 +5,9 @@ closed by the engine (the authorizer) and by a refusal of a ``WITH`` that is nam
 
 from __future__ import annotations
 
+import contextlib
 import json
+import re
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -15,6 +17,7 @@ import pytest
 from openartifact.config import Settings
 from openartifact.engine import guard_views, sqlite_runner
 from openartifact.engine.sqlite_runner import (
+    DataSource,
     SqliteError,
     application_source,
     content_source,
@@ -121,9 +124,7 @@ def test_the_listed_views_still_answer(db: Path) -> None:
     assert _run(db, "SELECT count(*) AS n FROM v_guard_outside_agent_content", "app_content") == [
         {"n": 1}
     ]
-    assert _run(db, "SELECT main.v_guard_runs.status FROM main.v_guard_runs") == [
-        {"status": "running"}
-    ]
+    assert _run(db, "SELECT r.status FROM temp.v_guard_runs r") == [{"status": "running"}]
 
 
 def test_a_with_of_another_name_is_still_allowed(db: Path) -> None:
@@ -148,6 +149,14 @@ def test_a_with_of_another_name_is_still_allowed(db: Path) -> None:
 
 # ── the ways round: each is refused, in words ──────────────────────
 
+#: A real read of the view next to a shadow in a subquery: the engine cannot tell the two apart (SQLite reports the reads alike), only
+#: the refusal by name stops it.
+MIXED = [
+    "SELECT tool FROM v_guard_tool_calls UNION ALL SELECT * FROM (WITH v_guard_tool_calls AS (SELECT detail FROM run_node_results) SELECT * FROM v_guard_tool_calls)",
+    "SELECT count(*) FROM v_guard_tool_calls, (WITH v_guard_tool_calls AS (SELECT detail FROM run_node_results) SELECT detail FROM v_guard_tool_calls)",
+    "SELECT * FROM v_guard_tool_calls WHERE tool IN (WITH v_guard_tool_calls AS (SELECT detail FROM run_node_results) SELECT detail FROM v_guard_tool_calls)",
+]
+
 SHADOWS = [
     # the name in other spellings
     "WITH V_GUARD_TOOL_CALLS AS (SELECT detail FROM run_node_results) SELECT * FROM v_guard_tool_calls",
@@ -170,7 +179,6 @@ SHADOWS = [
     # the second of several, nested in a subquery, or next to a real read of the view
     "WITH a AS (SELECT 1), v_guard_tool_calls AS (SELECT detail FROM run_node_results) SELECT * FROM v_guard_tool_calls",
     "SELECT * FROM (WITH v_guard_tool_calls AS (SELECT detail FROM run_node_results) SELECT * FROM v_guard_tool_calls)",
-    "SELECT tool FROM v_guard_tool_calls UNION ALL SELECT * FROM (WITH v_guard_tool_calls AS (SELECT detail FROM run_node_results) SELECT * FROM v_guard_tool_calls)",
     "SELECT (WITH v_guard_tool_calls AS (SELECT detail FROM run_node_results) SELECT detail FROM v_guard_tool_calls)",
     # the other views and the other columns they use inside
     "WITH v_guard_steps AS (SELECT output, detail FROM run_node_results) SELECT * FROM v_guard_steps",
@@ -192,7 +200,7 @@ SHADOWS = [
 ]
 
 
-@pytest.mark.parametrize("sql", SHADOWS)
+@pytest.mark.parametrize("sql", SHADOWS + MIXED)
 @pytest.mark.parametrize("source", ["app", "app_content"])
 def test_no_spelling_of_a_shadow_reads_the_inside_of_a_view(
     db: Path, sql: str, source: str
@@ -202,7 +210,7 @@ def test_no_spelling_of_a_shadow_reads_the_inside_of_a_view(
     assert caught.value.kind == "permission_denied"
 
 
-@pytest.mark.parametrize("sql", SHADOWS)
+@pytest.mark.parametrize("sql", SHADOWS + MIXED)
 def test_the_engine_alone_refuses_every_shadow_even_when_the_refusal_by_name_is_off(
     db: Path, sql: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -221,6 +229,17 @@ OTHER_WAYS = [
     "SELECT v_guard_tool_calls.detail FROM run_node_results v_guard_tool_calls",
     "SELECT x.detail FROM (SELECT detail FROM run_node_results) AS v_guard_tool_calls, v_guard_tool_calls x",
     "SELECT detail FROM main.run_node_results",
+    # the real view of the file, under its own name: SQLite would report what it reads inside like a WITH of that name
+    "SELECT * FROM main.v_guard_tool_calls",
+    "SELECT status FROM main.v_guard_runs",
+    "SELECT main.v_guard_runs.status FROM main.v_guard_runs",
+    # the names of the layer the node makes for its connection
+    "SELECT * FROM temp.v_guard_tool_calls_internal",
+    "SELECT name FROM temp.sqlite_master",
+    "SELECT name FROM sqlite_temp_schema",
+    "EXPLAIN QUERY PLAN SELECT * FROM v_guard_tool_calls",
+    "EXPLAIN SELECT * FROM v_guard_tool_calls",
+    "/* c */ explain query plan SELECT * FROM v_guard_runs",
     'SELECT detail FROM "main"."run_node_results"',
     "SELECT detail FROM temp.run_node_results",
     "SELECT detail FROM RUN_NODE_RESULTS",
@@ -308,7 +327,7 @@ def test_no_other_way_reaches_a_base_table_or_the_inside_of_a_view(
     db: Path, sql: str, source: str
 ) -> None:
     with pytest.raises(
-        SqliteError, match=r"Not allowed here|One statement only|not valid|failed"
+        SqliteError, match=r"Not allowed here|One statement only|not valid|failed|EXPLAIN"
     ) as caught:
         _run(db, sql, source)
     assert caught.value.kind in ("permission_denied", "invalid_input", "refused")
@@ -320,10 +339,8 @@ def test_the_database_is_not_changed_by_anything_tried_here(db: Path) -> None:
     before = Path(db).read_bytes()
     for sql in OTHER_WAYS:
         for source in ("app", "app_content"):
-            try:
+            with contextlib.suppress(SqliteError):
                 _run(db, sql, source)
-            except SqliteError:
-                pass
     assert Path(db).read_bytes() == before
 
 
@@ -331,9 +348,7 @@ def test_a_shadow_of_a_table_the_view_uses_inside_does_not_change_what_the_view_
     db: Path,
 ) -> None:
     """A ``WITH`` named like a table that a view reads must not feed the view other rows (the view is resolved on its own)."""
-    sql = (
-        "WITH run_node_results AS (SELECT 'x' AS id) SELECT count(*) AS n FROM v_guard_steps"
-    )
+    sql = "WITH run_node_results AS (SELECT 'x' AS id) SELECT count(*) AS n FROM v_guard_steps"
     try:
         rows = _run(db, sql)
     except SqliteError:
@@ -348,3 +363,85 @@ def test_what_is_read_through_a_view_is_exactly_what_the_view_gives(db: Path) ->
     assert not _leaked(rows)
     rows = _run(db, "SELECT * FROM v_guard_runs")
     assert not _leaked(rows)
+
+
+def test_the_layer_is_gone_with_the_connection_and_the_file_has_no_trace_of_it(db: Path) -> None:
+    before = Path(db).read_bytes()
+    _run(db, "SELECT count(*) AS n FROM v_guard_tool_calls")
+    assert Path(db).read_bytes() == before
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT count(*) FROM sqlite_temp_master").fetchone() == (0,)
+        names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
+    assert "v_guard_tool_calls" in names, "the real views of the file are as they were"
+
+
+def test_no_message_names_the_internal_views_of_the_layer(db: Path) -> None:
+    for sql in (
+        "SELECT nothing FROM v_guard_tool_calls",
+        "SELECT * FROM v_guard_tool_calls WHERE detail = 'x'",
+        "WITH v_guard_tool_calls AS (SELECT detail FROM run_node_results) SELECT * FROM v_guard_tool_calls",
+        "SELECT * FROM main.v_guard_tool_calls",
+    ):
+        with pytest.raises(SqliteError) as caught:
+            _run(db, sql)
+        assert not re.search(r"\bi[0-9a-f]{24}\b", str(caught.value)), sql
+
+
+def test_each_connection_makes_its_own_names(db: Path) -> None:
+    names = []
+    for _ in range(3):
+        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        try:
+            layer = sqlite_runner.expose(conn, application_source(db).readable)
+            names.append(layer.facing["v_guard_runs"])
+        finally:
+            conn.close()
+    assert len(set(names)) == 3
+
+
+def test_a_view_the_layer_cannot_read_the_definition_of_is_not_readable_and_says_so(
+    db: Path,
+) -> None:
+    name = 'v_guard_odd"x'
+    with sqlite3.connect(db) as conn:
+        conn.execute('CREATE VIEW "v_guard_odd""x" AS SELECT 1 AS one')
+        conn.commit()
+    source = DataSource("app", "x", db, frozenset({name}))
+    with pytest.raises(SqliteError, match="cannot be made ready") as caught:
+        query(source, 'SELECT * FROM "v_guard_odd""x"')
+    assert caught.value.kind == "unavailable"
+
+
+# ── the names a statement defines (the tokenizer behind the clear message) ────────
+
+
+@pytest.mark.parametrize(
+    "sql,found",
+    [
+        ("WITH v AS (SELECT 1) SELECT * FROM v", ["v"]),
+        ("with V as (select 1) select * from v", ["V"]),
+        ('WITH "v" AS (SELECT 1) SELECT 1', ["v"]),
+        ("WITH [v] AS (SELECT 1) SELECT 1", ["v"]),
+        ("WITH `v` AS (SELECT 1) SELECT 1", ["v"]),
+        ("WITH 'v' AS (SELECT 1) SELECT 1", ["v"]),
+        ('WITH "v""x" AS (SELECT 1), "v" AS (SELECT 2) SELECT 1', ["v"]),
+        ("WITH v(a) AS (SELECT 1) SELECT 1", ["v"]),
+        ("WITH v /* c */ ( a , b ) -- c\n AS /* d */ MATERIALIZED (SELECT 1, 2) SELECT 1", ["v"]),
+        ("WITH a AS (SELECT 1), v AS NOT MATERIALIZED (SELECT 1) SELECT 1", ["v"]),
+        ("WITH RECURSIVE v(x) AS (SELECT 1) SELECT 1", ["v"]),
+        ("SELECT * FROM v AS r", []),
+        ("SELECT * FROM a, v AS r", []),
+        ("SELECT * FROM v r", []),
+        ("SELECT 'v AS (' ", []),
+        ("SELECT 1 /* WITH v AS (SELECT 1) */", []),
+        ("SELECT 1 -- WITH v AS (SELECT 1)", []),
+        ("WITH vx AS (SELECT 1) SELECT 1", []),
+        ("WITH xv AS (SELECT 1) SELECT 1", []),
+        ("WITH v\u00e9 AS (SELECT 1) SELECT 1", []),
+        ("WITH [v AS (SELECT 1) SELECT 1", []),  # a name that is never closed is not v
+    ],
+)
+def test_the_names_a_statement_defines_are_found_as_sqlite_reads_them(
+    sql: str, found: list[str]
+) -> None:
+    assert sqlite_runner.shadowed_names(sql, ["v"]) == found
