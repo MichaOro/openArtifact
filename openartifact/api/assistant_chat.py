@@ -157,6 +157,9 @@ def build_assistant_chat_router(prefix: str, tags: Sequence[str]) -> APIRouter:
             session_id = await run.start_session(request.app, payload.message)
         except (AssistantBusyError, AssistantError, ValueError) as error:
             raise _refusal(error) from None
+        request.state.assistant_session_id = (
+            session_id  # for the security event of the start (api/audit.py)
+        )
         return SessionState(id=session_id, status="running")
 
     @router.post(
@@ -188,7 +191,10 @@ def build_assistant_chat_router(prefix: str, tags: Sequence[str]) -> APIRouter:
             raise _refusal(error) from None
         if payload.confirm_start:  # a confirmation is a security event, here as on confirm-start (the audit middleware reads no body)
             await request.app.state.security_log.record(
-                "assistant.confirm_start", "ok", session_id, {"with_message": True}
+                "assistant.confirm_start",
+                "ok",
+                session_id,
+                {"with_message": True, "channel": "assistant", "session_id": session_id},
             )
         return SessionState(id=session_id, status="running")
 

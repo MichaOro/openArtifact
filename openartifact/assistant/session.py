@@ -38,6 +38,7 @@ from openartifact.agents.runtime import endpoint_of, settings_of
 from openartifact.agents.tools import Tool, Toolbox
 from openartifact.assistant import config as setting
 from openartifact.assistant import registry, store
+from openartifact.assistant.audit import AuditedToolbox, SessionAudit
 from openartifact.assistant.config import AssistantError
 from openartifact.assistant.frame import frame_board_tools
 from openartifact.assistant.freeze import freeze_assistant
@@ -52,6 +53,7 @@ from openartifact.engine import stop_switch
 from openartifact.graph.repository import GraphRepository
 from openartifact.logging_config import masked_in_logs
 from openartifact.models import GraphKind, ProviderKind
+from openartifact.security import actor
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +85,8 @@ class _Run:
     loop: asyncio.Task[Any] | None = None
     #: Why the loop was cancelled: ``stopped`` (the user) or ``emergency``; ``None`` while nothing ended it from outside.
     reason: str | None = None
+    #: The user the run is for (``security.actor()`` of the request that claimed it): the requester of its security events.
+    requester: str = ""
 
     def alive(self) -> bool:
         return self.task is None or not self.task.done()
@@ -137,11 +141,21 @@ async def _never_published(ref: str) -> bool | None:
 
 
 def build_toolbox(
-    app: FastAPI, frozen: dict[str, Any], mask: Any = None, session_id: str = ""
+    app: FastAPI,
+    frozen: dict[str, Any],
+    mask: Any = None,
+    session_id: str = "",
+    requester: str | None = None,
 ) -> Toolbox:
     """The toolbox of a session: the tools of :func:`allowed_names`, nothing else. The board tools act as ``Author("assistant", ...)``;
-    the tools of ``assistant/registry.py`` (card #259) read through a session of their own."""
+    the tools of ``assistant/registry.py`` (card #259) read through a session of their own. What the session refuses and what its write
+    calls do goes to the security events with the session id and the ``requester`` (default: the actor of the current request)."""
     names = allowed_names(frozen)
+    audit = SessionAudit(
+        getattr(app.state, "security_log", None),
+        session_id,
+        actor() if requester is None else requester,
+    )
     budget = _budget(app, session_id)
     board_names = [n for n in names if n in BOARD_TOOLS]
     tools: list[Tool] = []
@@ -164,7 +178,7 @@ def build_toolbox(
         # a draft is not run by the assistant (card #272): the user tries it in the editor
         refuse_draft_dry_runs(tools, _never_published)
         # every write call spends the budget of the session and a bulk call holds at most ten cards (card #261)
-        limit_board_tools(tools, budget)
+        limit_board_tools(tools, budget, audit)
     # the tools of the assistant itself (card #259): only those the definition names, each with a session of its own
     context = ToolContext(
         database.new_session,
@@ -180,8 +194,12 @@ def build_toolbox(
     for name in names:
         own = registry.registered(name)
         if own is not None:
-            tools.append(as_tool(own, context, prefix="assistant", node_id=TOOL_NODE, label=ACTOR))
-    return Toolbox(tools, mask=mask, notes=notes)
+            tools.append(
+                as_tool(
+                    own, context, prefix="assistant", node_id=TOOL_NODE, label=ACTOR, audit=audit
+                )
+            )
+    return AuditedToolbox(tools, audit, frozenset(setting.allowed_tools()), mask=mask, notes=notes)
 
 
 async def start_session(app: FastAPI, first_message: str) -> str:
@@ -285,7 +303,7 @@ def _claim(app: FastAPI) -> _Run:
     """Take the one place for a session (no ``await`` between the check and the claim, so two starts cannot both pass)."""
     if _current(app) is not None:
         raise AssistantBusyError("A session of the assistant is running already")
-    run = _Run()
+    run = _Run(requester=actor())
     app.state.assistant_run = run
     return run
 
@@ -376,6 +394,7 @@ async def _supervise(
                 frozen,
                 mask=(lambda text: mask_text(text, values)) if values else None,
                 session_id=session_id,
+                requester=run.requester,
             )
             detail["tool_notes"] = list(box.notes)
             settings = settings_of(frozen)

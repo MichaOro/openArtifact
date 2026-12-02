@@ -49,7 +49,7 @@ _KIND = {
 def _text(args: dict[str, Any], key: str) -> str:
     value = args.get(key)
     if not isinstance(value, str) or not value.strip():
-        raise AssistantToolError(f"{key} is needed (a text)")
+        raise AssistantToolError(f"{key} is needed (a text)", "invalid_arguments")
     return value.strip()
 
 
@@ -58,7 +58,7 @@ def _kind(args: dict[str, Any]) -> GraphKind | None:
     if value is None:
         return None
     if value not in KINDS:
-        raise AssistantToolError(f"kind must be one of: {', '.join(KINDS)}")
+        raise AssistantToolError(f"kind must be one of: {', '.join(KINDS)}", "invalid_arguments")
     return GraphKind(value)
 
 

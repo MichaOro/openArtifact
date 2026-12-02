@@ -9,11 +9,14 @@ tools alone: every call of a write tool spends the write budget of the session (
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from openartifact.agents.tools import Tool
 from openartifact.assistant.frame import Run
 from openartifact.assistant.tool import AssistantToolError, WriteBudget
+
+if TYPE_CHECKING:
+    from openartifact.assistant.audit import SessionAudit
 
 #: Cards in one call of a bulk tool (``move_artifacts``, ``archive_artifacts``, ``set_parent``, ``set_fields``, ``add_comments``).
 ASSISTANT_BULK_MAX = 10
@@ -22,13 +25,15 @@ DRAFT_NOTE = "\nIn the assistant only the published version is run: a draft is n
 BULK_TOOLS = ("move_artifacts", "archive_artifacts", "set_parent", "set_fields", "add_comments")
 
 
-def limited(run: Run, name: str, budget: WriteBudget) -> Run:
+def limited(run: Run, name: str, budget: WriteBudget, audit: SessionAudit | None = None) -> Run:
     """The runner of a write tool: it spends the budget first (so a refused call counts), then holds a bulk call to the limit."""
 
     async def wrapped(arguments: dict[str, Any]) -> str:
         try:
             budget.spend()
         except AssistantToolError as error:
+            if audit is not None and error.reason:
+                await audit.refused(name, error.reason)
             return f"Error: {error}"
         cards = arguments.get("artifacts")
         if name in BULK_TOOLS and isinstance(cards, list) and len(cards) > ASSISTANT_BULK_MAX:
@@ -41,11 +46,13 @@ def limited(run: Run, name: str, budget: WriteBudget) -> Run:
     return wrapped
 
 
-def limit_board_tools(tools: list[Tool], budget: WriteBudget) -> None:
+def limit_board_tools(
+    tools: list[Tool], budget: WriteBudget, audit: SessionAudit | None = None
+) -> None:
     """Apply :func:`limited`, in place, to the board tools that change something."""
     for tool in tools:
         if tool.writes:
-            tool.run = limited(tool.run, tool.name, budget)
+            tool.run = limited(tool.run, tool.name, budget, audit)
 
 
 #: Whether the graph that a reference names has never been published (``True``), or is unknown (``None``).
