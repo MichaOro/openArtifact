@@ -128,11 +128,11 @@ Audit of card #294 (item "no error ends silently"). **Where** means what the car
 | Emergency stop | execution `stopped`, `note` "EMERGENCY STOP" | `test_stop_switch::test_switching_on_aborts_every_running_execution_with_its_note` |
 | A start that is refused (no stages, parallel limit, emergency stop, a card that cannot start) | no execution is made; the caller gets the error (`409`, `422`) and a stored answer is taken back | `test_engine::test_a_pipeline_without_stages_cannot_be_started`, `test_parallel_limit::test_a_start_above_the_limit_is_refused_with_its_code_and_a_finished_run_frees_the_slot`, `test_stop_switch::test_no_source_can_start_an_execution_while_stop_is_on`, `test_questions::test_a_start_that_would_be_refused_stores_no_answer` |
 | Publishing a pipeline that has findings | refused with the findings until acknowledged | `test_preflight::test_publishing_over_findings_is_refused_with_the_findings_until_acknowledged` |
-| The end action of a run (archive or delete of its own card) fails | **log only**; the run stays `done` | `test_errors_visible_on_card::test_a_failing_end_action_of_a_run_leaves_an_entry_on_the_card` (`xfail`, gap) |
+| The end action of a run (archive or delete of its own card) fails | an activity entry `end_action` on the card (which action did not happen and the reason; an unexpected error only says "internal error, see the log"); the run stays `done`, nothing is retried; the log line stays | `test_errors_visible_on_card::test_a_failing_end_action_of_a_run_leaves_an_entry_on_the_card` (archive and delete), `::test_the_note_of_a_failed_end_action_does_not_show_an_unexpected_error_text`, `::test_a_failing_note_of_a_failed_end_action_stays_with_the_log_line` |
 | A pass of the background cleaner fails | **log only**; the Data page keeps the old "last clean" | `test_errors_visible_on_card::test_a_failing_background_cleaning_pass_shows_its_error_in_the_status_or_the_stream` (`xfail`, gap) |
 | The record of a guard's firing cannot be written; the files of a finished execution cannot be removed | log only; the run's result does not change (the files are swept at the next start) | no test |
 
-Two paths end without an entry on the card (the two `xfail` rows); nothing was changed for them. Blocked and waiting for a person are not states of a
+One path still ends without an entry on the card (the `xfail` row); nothing was changed for it. Blocked and waiting for a person are not states of a
 run: a question ends the run as `done` with a note and a comment, a guard's pause as `stopped` with the reason.
 
 ## Live updates

@@ -1715,6 +1715,8 @@
  "tasks.activity.deleted_execution": "hat Ausführung #{number} gelöscht",
  "tasks.activity.deleted_executions.one": "hat {count} Ausführung gelöscht ({numbers})",
  "tasks.activity.deleted_executions.other": "hat {count} Ausführungen gelöscht ({numbers})",
+ "tasks.activity.end_action_failed_archive": "konnte die Karte am Ende des Laufs nicht archivieren: {reason}",
+ "tasks.activity.end_action_failed_delete": "konnte die Karte am Ende des Laufs nicht löschen: {reason}",
  "tasks.activity.errors.one": "{count} Fehler",
  "tasks.activity.errors.other": "{count} Fehler",
  "tasks.activity.execution_was_deleted": "Die Ausführung wurde gelöscht",

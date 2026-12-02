@@ -208,3 +208,12 @@ test("an entry made through a channel without a named person reads as that chann
   assert.equal(actorName(by("user", "You")), "You");
   assert.equal(actorName(by("api", "opencode")), "opencode");
 });
+
+test("an end action that failed says which action did not happen and why", () => {
+  const sys = { actor_kind: "system", actor_name: "system" };
+  const archive = entry("end_action", { action: "archive", outcome: "failed", reason: "the card is locked" }, sys);
+  const remove = entry("end_action", { action: "delete", outcome: "failed", reason: "internal error, see the log" }, sys);
+  assert.equal(sentenceOf(archive), "did not archive the card when the run ended: the card is locked");
+  assert.equal(sentenceOf(remove), "did not delete the card when the run ended: internal error, see the log");
+  assert.deepEqual(markerOf({ type: "change", entry: archive }), { icon: "x", tone: "bad" });
+});

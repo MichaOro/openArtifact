@@ -4,7 +4,7 @@ The table of the error paths and the tests that prove each one is in ``docs/guid
 tests of this file cover what no other test shows from the card's side: the **execution row of the card** (what the card's History lists
 and the Executions page shows: ``status``, ``note``, ``end_cause``) and the **step** carry the reason of the failure.
 
-Two paths still end without an entry; they are written down as ``xfail(strict=True)``: when somebody makes them visible, the test turns
+One path still ends without an entry; it is written down as ``xfail(strict=True)``: when somebody makes it visible, the test turns
 red and has to be changed to a plain test (the table in the guide then changes with it).
 """
 
@@ -24,6 +24,7 @@ from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.engine import run_files
 from openartifact.engine.storage import Cleaner
+from openartifact.exceptions import ArtifactError
 from tests.helpers import build_pipeline, make_task, post, wait_for_run
 from tests.script_support import ScriptedRuntime, chain, script_outcome, use_runtime
 from tests.test_execution_nodes import _definition, _start, _use
@@ -232,20 +233,62 @@ def test_an_execution_the_restart_found_running_says_so_in_note_and_cause_and_th
 # ── what still ends without an entry (found by the audit of card #294, not fixed there) ──────────────
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "GAP found by the audit of card #294: when the end action of a run (archive or delete of its own card, ADR-111) fails, "
-        "RunEngine._apply_end only logs it; the run stays 'done' and the card shows no note, comment or activity entry."
-    ),
+def _end_entries(client: TestClient, task: dict[str, Any]) -> list[dict[str, Any]]:
+    items = client.get(f"/api/tasks/{task['id']}/activity").json()["items"]
+    return [e for e in items if e["kind"] == "end_action"]
+
+
+@pytest.mark.parametrize(
+    ("operation", "action"), [("Archive artifact", "archive"), ("Delete artifact", "delete")]
 )
 def test_a_failing_end_action_of_a_run_leaves_an_entry_on_the_card(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    operation: str,
+    action: str,
+) -> None:
+    async def broken(task_id: str, action: str, actor: Any) -> None:
+        raise ArtifactError(409, "the card is locked (marker 4c1d)")
+
+    # what ArtifactService._end_of_run does for the engine (ADR-111), failing
+    monkeypatch.setattr(client.app.state.engine, "on_run_end", broken)  # type: ignore[attr-defined]
+    pipeline = build_pipeline(client, stages=1)
+    _use(
+        client,
+        pipeline,
+        _definition(
+            client,
+            "artifact",
+            resource="Artifact",
+            operation=operation,
+            allow_delete=action == "delete",
+        ),
+    )
+    task = make_task(client)
+    with caplog.at_level(logging.ERROR):
+        _start(client, pipeline, task)
+        run = wait_for_run(client, task, "done")
+        wait_for_log(caplog, "end action")
+        wait_for_entry(client, task)
+    (entry,) = _end_entries(client, task)
+    assert entry["actor_kind"] == "system"
+    assert entry["data"]["action"] == action
+    assert entry["data"]["outcome"] == "failed"
+    assert entry["data"]["reason"] == "the card is locked (marker 4c1d)"
+    assert entry["execution_id"] == run["execution_id"]
+    # the run stays as it ended, the card is still there
+    assert wait_for_run(client, task, "done")["status"] == "done"
+    assert _execution_row(client, task)["status"] == "done"
+    assert client.get(f"/api/tasks/{task['id']}").status_code == 200
+
+
+def test_the_note_of_a_failed_end_action_does_not_show_an_unexpected_error_text(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     async def broken(task_id: str, action: str, actor: Any) -> None:
-        raise RuntimeError("the archive could not be done")
+        raise RuntimeError("secret-token-9f2 in a traceback")
 
-    # what ArtifactService._end_of_run does for the engine (ADR-111), failing
     monkeypatch.setattr(client.app.state.engine, "on_run_end", broken)  # type: ignore[attr-defined]
     pipeline = build_pipeline(client, stages=1)
     _use(
@@ -256,17 +299,51 @@ def test_a_failing_end_action_of_a_run_leaves_an_entry_on_the_card(
     task = make_task(client)
     with caplog.at_level(logging.ERROR):
         _start(client, pipeline, task)
-        run = wait_for_run(client, task, "done")
+        wait_for_run(client, task, "done")
         wait_for_log(caplog, "end action")
-    shown = json.dumps(
-        [
-            run["note"],
-            _execution_row(client, task)["note"],
-            client.get(f"/api/tasks/{task['id']}/comments").json(),
-            client.get(f"/api/tasks/{task['id']}/activity").json()["items"],
-        ]
-    ).lower()
-    assert "archive" in shown  # any entry that says the archive did not happen
+        wait_for_entry(client, task)
+    (entry,) = _end_entries(client, task)
+    assert entry["data"]["action"] == "archive"
+    assert entry["data"]["reason"] == "internal error, see the log"
+    assert "secret-token" not in json.dumps(entry)
+
+
+def test_a_failing_note_of_a_failed_end_action_stays_with_the_log_line(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from openartifact.activity import recorder
+
+    async def broken(task_id: str, action: str, actor: Any) -> None:
+        raise RuntimeError("the archive could not be done")
+
+    async def no_entry(*args: Any, **kwargs: Any) -> Any:
+        raise OSError("the entry cannot be written")
+
+    monkeypatch.setattr(client.app.state.engine, "on_run_end", broken)  # type: ignore[attr-defined]
+    pipeline = build_pipeline(client, stages=1)
+    _use(
+        client,
+        pipeline,
+        _definition(client, "artifact", resource="Artifact", operation="Archive artifact"),
+    )
+    task = make_task(client)
+    monkeypatch.setattr(recorder, "record", no_entry)
+    with caplog.at_level(logging.ERROR):
+        _start(client, pipeline, task)
+        run = wait_for_run(client, task, "done")
+        wait_for_log(caplog, "could not be noted")
+    assert run["status"] == "done"
+    assert _end_entries(client, task) == []
+
+
+def wait_for_entry(client: TestClient, task: dict[str, Any], timeout: float = 5.0) -> None:
+    import time
+
+    deadline = time.monotonic() + timeout
+    while not _end_entries(client, task):
+        if time.monotonic() > deadline:
+            raise AssertionError("the end action's entry was never written")
+        time.sleep(0.02)
 
 
 def wait_for_log(caplog: pytest.LogCaptureFixture, text: str, timeout: float = 5.0) -> None:
