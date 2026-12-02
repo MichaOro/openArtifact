@@ -653,6 +653,8 @@ class NodeType:
             "menu": self.menu,
             "menu_icon": self.menu_icon,
             "ui": self.ui,
+            # the size a new node of this kind gets (stages only): the editor needs it to place the node before it exists
+            "default_size": {"width": self.size[0], "height": self.size[1]} if self.size else None,
         }
 
 
