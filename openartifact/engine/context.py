@@ -75,6 +75,7 @@ from openartifact.engine.limits import (
     LOOP_MAX_ROUNDS_DEFAULT,
     WorkbenchLimits,
 )
+from openartifact.engine.results import AGENT_OUTPUT_FILE
 from openartifact.graph import field_schema
 from openartifact.runtime import file_paths
 
@@ -836,8 +837,14 @@ class RunView:
                 if len(have) == 1 and _is_workbench_read(found.kind, entry):
                     message += ". Hand over under a fixed name with 'Hand over as' (Workbench Read)"
                 raise ContextError(message)
+            hint = (
+                f" (an agent leaves {AGENT_OUTPUT_FILE} only when its answer is longer than {NODE_OUTPUT_LIMIT_BYTES // 1024} KiB: "
+                "a shorter answer is the output of the node)"
+                if found.kind == "agent" and ref.file == AGENT_OUTPUT_FILE
+                else ""
+            )
             raise ContextError(
-                f'node "{found.name}" returned no file "{ref.file}": it has none in this execution (a node returns files in '
+                f'node "{found.name}" returned no file "{ref.file}": it has none in this execution{hint} (a node returns files in '
                 'result["files"]; they last until the execution ends, which a question to a person also does)'
             )
         if self.mark_files if marked is None else marked:

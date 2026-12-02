@@ -32,6 +32,7 @@ from openartifact.credentials.refs import (
 )
 from openartifact.credentials.store import SecretResolveError
 from openartifact.engine import external_runner
+from openartifact.engine.agent_output import attach_output_file
 from openartifact.engine.agent_turns import TurnLog, TurnStore
 from openartifact.engine.artifact_runner import ArtifactsGateway, CommentsGateway, run_artifact
 from openartifact.engine.branching import evaluate_if, evaluate_switch
@@ -659,7 +660,7 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
         if documents:
             result.recorded = handovers.recorded()
             result.data = {**(result.data or {}), "handovers": documents}
-        return result
+        return attach_output_file(result, str(node.get("name") or ""), limits.files)
 
     return await _with_secrets(list(dict.fromkeys(names)), limits, run)
 

@@ -130,6 +130,8 @@ class NodeTypeRead(BaseModel):
     produces_result: bool = False
     #: The node can return text files that later nodes read as ``${node:ID.file:PATH}`` (ADR-119).
     produces_files: bool = False
+    #: Files the kind leaves under a fixed name (an agent's ``output.md``, card #434).
+    result_files: list[str] = []
     timed: bool = False
     result_data: list[str] = []
     #: The keys of ``data`` that are lists (card #237).

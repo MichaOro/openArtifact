@@ -498,6 +498,7 @@ class NodeType:
         guardable: bool = False,
         produces_result: bool = False,
         produces_files: bool = False,
+        result_files: tuple[str, ...] = (),
         config_texts: bool = False,
         former_settings: tuple[str, ...] = (),
         timed: bool = False,
@@ -521,6 +522,8 @@ class NodeType:
         )
         #: It can return text files that later nodes refer to as ``${node:ID.file:PATH}`` (ADR-119).
         self.produces_files = produces_files
+        #: Files it leaves under a fixed name (an agent's ``output.md``, card #434): offered by the reference suggestions, the only names the check accepts.
+        self.result_files = result_files
         #: Its texts configure a call or a script: the publication check looks for assigned secrets in them too (ADR-101).
         self.config_texts = config_texts
         #: Settings of an earlier version the kind no longer has (ADR-117): kept when stored, refused when written, cleared by ``null``.
@@ -643,6 +646,7 @@ class NodeType:
             "guardable": self.guardable,
             "produces_result": self.produces_result,
             "produces_files": self.produces_files,
+            "result_files": list(self.result_files),
             "timed": self.timed,
             "result_data": list(self.result_data),
             "result_lists": list(self.result_lists),
@@ -825,6 +829,7 @@ def load(directory: Any = NODES_DIR) -> list[NodeType]:
             guardable=manifest.guardable,
             produces_result=manifest.produces_result,
             produces_files=manifest.produces_files,
+            result_files=tuple(manifest.result_files),
             config_texts=manifest.config_texts,
             former_settings=tuple(manifest.former_settings),
             timed=manifest.timed,

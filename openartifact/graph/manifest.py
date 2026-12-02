@@ -340,6 +340,9 @@ class NodeManifest(_Strict):
     #: The node can return text files (``result["files"]``) that later nodes of the execution refer to as ``${node:ID.file:PATH}`` (ADR-119):
     #: the reference suggestions offer a file reference for it and the publication check refuses one to a node that cannot.
     produces_files: bool = False
+    #: Files the kind leaves under a fixed name, not through a script of the user (an agent's ``output.md``, card #434): the reference
+    #: suggestions offer the name and the publication check refuses another name for the kind.
+    result_files: list[str] = Field(default_factory=list)
     #: The texts of the node are the configuration of a call or a script (a header, a URL, a body, a command): the publication check also looks for a
     #: bearer line or a ``password=`` assignment in them (ADR-101). Read by ``graph/preflight.py``; not part of the description the API gives.
     config_texts: bool = False

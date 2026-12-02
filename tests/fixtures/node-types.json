@@ -61,6 +61,7 @@
   "guardable": false,
   "produces_result": false,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -114,6 +115,7 @@
   "guardable": false,
   "produces_result": false,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -238,6 +240,7 @@
   "guardable": false,
   "produces_result": false,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -303,6 +306,7 @@
   "guardable": false,
   "produces_result": false,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -383,6 +387,7 @@
   "guardable": false,
   "produces_result": false,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -445,6 +450,7 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": false,
+  "result_files": [],
   "timed": true,
   "result_data": [],
   "result_lists": [],
@@ -543,6 +549,7 @@
   "guardable": false,
   "produces_result": false,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -800,6 +807,7 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": false,
+  "result_files": [],
   "timed": true,
   "result_data": [],
   "result_lists": [],
@@ -1102,6 +1110,7 @@
   "unavailable": "The Code node runs only in the sandbox: it needs the runner (OPENARTIFACT_CODE_RUNTIME=sandbox and a reachable runner, see the security guide)",
   "produces_result": true,
   "produces_files": true,
+  "result_files": [],
   "timed": true,
   "result_data": [
    "files"
@@ -1308,6 +1317,7 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": false,
+  "result_files": [],
   "timed": true,
   "result_data": [
    "truncated"
@@ -1700,6 +1710,7 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -2100,6 +2111,7 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -2645,6 +2657,9 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": false,
+  "result_files": [
+   "output.md"
+  ],
   "timed": true,
   "result_data": [
    "model",
@@ -2769,6 +2784,7 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -3794,6 +3810,7 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": false,
+  "result_files": [],
   "timed": true,
   "result_data": [],
   "result_lists": [],
@@ -4003,6 +4020,7 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": false,
+  "result_files": [],
   "timed": true,
   "result_data": [
    "rows",
@@ -4070,12 +4088,14 @@
     "default": "app",
     "stored_in": "config",
     "options": [
-     "app"
+     "app",
+     "app_content"
     ],
     "option_labels": {
-     "app": "Application data"
+     "app": "Application data",
+     "app_content": "Application data with the content of agents (text from outside)"
     },
-    "help": "Where the query reads. Application data is this application's own database, through the views v_guard_*.",
+    "help": "Where the query reads. Application data is this application's own database, through the views v_guard_*. The second choice also reads v_guard_outside_agent_content, the text the agents wrote and what their tools were asked and returned; that is text from outside and can try to steer an agent that reads it.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -4206,6 +4226,7 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": false,
+  "result_files": [],
   "timed": true,
   "result_data": [
    "rows",
@@ -4329,6 +4350,7 @@
   "guardable": false,
   "produces_result": false,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -4543,6 +4565,7 @@
   "guardable": false,
   "produces_result": false,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -4718,6 +4741,7 @@
   "guardable": false,
   "produces_result": false,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -4885,6 +4909,7 @@
   "guardable": false,
   "produces_result": false,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -5021,6 +5046,7 @@
   "guardable": false,
   "produces_result": false,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -5145,6 +5171,7 @@
   "guardable": false,
   "produces_result": true,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -5326,6 +5353,7 @@
   "guardable": false,
   "produces_result": false,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -5475,6 +5503,7 @@
   "guardable": false,
   "produces_result": false,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -5597,6 +5626,7 @@
   "guardable": false,
   "produces_result": false,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -5762,6 +5792,7 @@
   "guardable": false,
   "produces_result": false,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -6251,6 +6282,7 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": false,
+  "result_files": [],
   "timed": true,
   "result_data": [
    "comments",
@@ -6478,6 +6510,7 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": false,
+  "result_files": [],
   "timed": true,
   "result_data": [
    "included",
@@ -6635,6 +6668,7 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [
    "items",
@@ -6880,6 +6914,7 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [
    "count",
@@ -7152,6 +7187,7 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [
    "index",
@@ -7346,6 +7382,7 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [
    "round",
@@ -7589,6 +7626,7 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": true,
+  "result_files": [],
   "timed": false,
   "result_data": [
    "path",

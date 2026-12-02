@@ -4,6 +4,8 @@ label: Agent
 behaviour: flow
 produces_result: true
 timed: true
+result_files:
+- output.md
 result_data:
 - model
 - usage.total_tokens
