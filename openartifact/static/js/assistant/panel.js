@@ -34,6 +34,7 @@ async function showNotice() {
   if (mine !== checked) return;
   const missing = notConfigured(options);
   notice.hidden = !missing;
+  if (Number(options?.message_max) > 0) panel.dataset.messageMax = String(options.message_max); // the chat's limit, from the server (card #429)
   panel.dataset.configured = missing ? "no" : "yes"; // the chat reads this at its start and hears the event after it
   document.dispatchEvent(new CustomEvent("assistantconfigured", { detail: { configured: !missing } }));
 }

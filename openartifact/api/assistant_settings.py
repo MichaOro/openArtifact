@@ -26,6 +26,7 @@ from openartifact.assistant.config import (
     AssistantError,
     AssistantWrite,
 )
+from openartifact.schemas_common import BODY_MAX_LENGTH
 from openartifact.security import require_operator
 
 DESCRIPTION = (
@@ -50,7 +51,7 @@ OPTIONS_DESCRIPTION = (
     "The lists the settings page chooses from (ADR-125), read from their sources: ``providers`` with their models (``active``: at least "
     "one model can be chosen; a model can be chosen when it is ``enabled`` and ``available``; ``default`` marks the default provider and "
     "the default model of a provider), ``tools`` (the names the setting accepts, ``kind`` ``read`` or ``write``, ``provider`` the one that offers it (``openartifact`` or ``github``), ``area`` the group of OpenArtifact's tools it sits in (``cards``, ``pipelines``, ``agents``, ``guards`` or ``handbook``; ``null`` for a provider without areas), one line from the "
-    "tool's description), ``limits`` (default and bounds of each limit) and ``current`` (what the saved setting resolves to now, with "
+    "tool's description), ``limits`` (default and bounds of each limit), ``message_max`` (the longest message the chat takes, in characters: the system's own limit for a card body and a comment, which the window reads so that it never cuts a text) and ``current`` (what the saved setting resolves to now, with "
     "the reason when it cannot be used; a stored tool name that is no longer a tool is ignored and named there) and ``github_credentials`` "
     "(the names of the enabled GitHub access tokens that can be assigned to the assistant). Never a key: a provider shows at most the name of its secret."
 )
@@ -99,6 +100,7 @@ class AssistantOptionsRead(BaseModel):
     github_credentials: list[str]
     tools: list[ToolOption]
     limits: dict[str, LimitOption]
+    message_max: int
     current: CurrentChoice
 
 
@@ -185,6 +187,7 @@ def build_assistant_router(prefix: str, tags: Sequence[str]) -> APIRouter:
                 )
                 for name, (low, high, _) in BOUNDS.items()
             },
+            message_max=BODY_MAX_LENGTH,
             current=CurrentChoice(
                 provider_id=provider.id if provider else None,
                 model=model,

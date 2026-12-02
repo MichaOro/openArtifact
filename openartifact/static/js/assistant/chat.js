@@ -29,6 +29,7 @@ import {
   pollDelay,
   readSession,
   statusNote,
+  tooLong,
   writeSession,
 } from "./chat-model.js";
 
@@ -73,7 +74,9 @@ function mount() {
   input.rows = 2;
   input.setAttribute("aria-label", t("assistant.chat.input_label"));
   input.placeholder = t("assistant.chat.placeholder");
-  input.maxLength = 4000;
+  const over = make("p", "assistant-chat__over", t("assistant.chat.too_long")); // a text over the limit is not cut: this says so, Send is held
+  over.setAttribute("role", "status");
+  over.hidden = true;
   const send = make("button", "button button--primary button--sm", t("assistant.chat.send"));
   send.type = "submit";
   const stop = make("button", "button button--ghost button--sm", t("assistant.chat.stop"));
@@ -81,7 +84,7 @@ function mount() {
   stop.hidden = true;
   const actions = make("div", "assistant-chat__actions");
   actions.append(stop, send);
-  form.append(input, actions);
+  form.append(input, over, actions);
   footer.append(form);
 
   // ── the state ───────────────────────────────────────────────────────────────
@@ -101,6 +104,7 @@ function mount() {
   };
   const isOpen = () => root.dataset.assistant === "open";
   const running = () => state.status === "running";
+  const messageMax = () => panel.dataset.messageMax; // the system's limit of a text, read from the assistant's options (card #429): the input itself never cuts
   const drawn = new Map(); // key -> { signature, element }
 
   function showNote(text, tone) {
@@ -111,7 +115,8 @@ function mount() {
 
   function sync() {
     const busy = running() || state.sending;
-    send.disabled = !canSend({ text: input.value, running: running(), sending: state.sending });
+    over.hidden = !tooLong(input.value, messageMax());
+    send.disabled = !canSend({ text: input.value, running: running(), sending: state.sending, max: messageMax() });
     stop.hidden = !running();
     working.hidden = !busy;
     footer.hidden = !state.configured;
@@ -347,7 +352,7 @@ function mount() {
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (canSend({ text: input.value, running: running(), sending: state.sending })) void submit(input.value.trim());
+    if (canSend({ text: input.value, running: running(), sending: state.sending, max: messageMax() })) void submit(input.value.trim());
   });
   input.addEventListener("keydown", (event) => {
     // Enter sends, Shift+Enter is a new line (and a key of an input method that is composing is no Enter)

@@ -209,6 +209,15 @@ class CommentService:
                 raise ArtifactError(422, "That comment is not a question")
             return (await self._reads(session, [row]))[0]
 
+    async def comment(self, ref: str, comment_id: str) -> CommentRead:
+        """One comment of this card (404 for an unknown one and for one of another card). Reads, also on an archived card."""
+        async with self._session() as session:
+            task = await ArtifactService._task(session, ref)
+            row = await session.get(TaskComment, comment_id)
+            if row is None or row.task_id != task.id:
+                raise ArtifactError(404, NOT_FOUND)
+            return (await self._reads(session, [row]))[0]
+
     async def update(self, ref: str, comment_id: str, body: str, caller: Author) -> CommentRead:
         """Change the text of a comment; ``updated_at`` marks it as edited. Only its own writer may (``edit_refusal``: same author kind and
         name); an answer and a question never: 403 ``not_editable`` and the comment stays as it is."""

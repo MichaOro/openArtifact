@@ -339,3 +339,53 @@ def test_the_request_the_page_sends_is_a_plain_message_unless_the_user_confirms(
     _say(page, "second")
     expect(page.locator(".assistant-msg--assistant")).to_have_count(2, timeout=SLOW)
     assert bodies == [{"message": "first"}, {"message": "second"}]  # no flag in a plain message
+
+
+LONG = 14_531  # the length of the comment of card #264, which the old input cut at 4000 characters without a word
+
+
+def _pasted(page: Page, text: str) -> None:
+    """The text as a paste puts it in (an insert of the browser, which a ``maxlength`` of the field would cut), not a ``fill``."""
+    expect(
+        page.locator(f"{PANEL}[data-message-max]")
+    ).to_be_attached()  # the limit is read from the options
+    page.locator(INPUT).focus()
+    page.keyboard.insert_text(text)
+
+
+def test_a_long_pasted_text_is_sent_and_arrives_whole(
+    panel: Page, api: httpx.Client, llm: FakeLlm
+) -> None:
+    _configure(api, llm, ["list_pipelines"])
+    llm.script[:] = [(200, completion("Read it all."))]
+    text = "".join(f"{n % 10}" for n in range(LONG - 3)) + "end"
+    page = panel
+    _open(page)
+    _pasted(page, text)
+    assert len(page.locator(INPUT).input_value()) == LONG  # nothing was cut on the way in
+    expect(page.locator(".assistant-chat__over")).to_be_hidden()
+    expect(page.get_by_role("button", name="Send")).to_be_enabled()
+    page.locator(INPUT).press("Enter")
+    expect(page.locator(f"{LOG} .assistant-msg--assistant")).to_contain_text(
+        "Read it all.", timeout=SLOW
+    )
+    assert next(h["json"]["messages"][-1]["content"] for h in llm.completions()) == text
+
+
+def test_a_text_over_the_limit_is_kept_with_a_short_hint_and_cannot_be_sent(
+    panel: Page, api: httpx.Client, llm: FakeLlm
+) -> None:
+    _configure(api, llm, ["list_pipelines"])
+    page = panel
+    _open(page)
+    limit = api.get(f"{SETTING}/options").json()["message_max"]
+    _pasted(page, "x" * (limit + 1))
+    assert len(page.locator(INPUT).input_value()) == limit + 1  # kept, not cut
+    expect(page.locator(".assistant-chat__over")).to_be_visible()
+    expect(page.locator(".assistant-chat__over")).to_contain_text("Message too long")
+    expect(page.get_by_role("button", name="Send")).to_be_disabled()
+    page.locator(INPUT).press("Enter")  # Enter does not send it either
+    assert not llm.completions()
+    page.locator(INPUT).press("Backspace")  # back at the limit: the hint goes, Send is on
+    expect(page.locator(".assistant-chat__over")).to_be_hidden()
+    expect(page.get_by_role("button", name="Send")).to_be_enabled()

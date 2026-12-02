@@ -1280,6 +1280,8 @@
  "assistant.chat.log_label": "Conversation",
  "assistant.chat.input_label": "Message",
  "assistant.chat.placeholder": "Ask the assistant",
+ "assistant.chat.too_long": "Message too long: shorten it to send. Nothing was cut.",
+ "assistant.chat.answer_cut": "The answer was cut at the model's token limit and may be incomplete.",
  "assistant.chat.send": "Send",
  "assistant.chat.stop": "Stop",
  "assistant.chat.copy": "Copy answer",

@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from openartifact.app import _create_app
 from openartifact.assistant.start_grant import consume_start, has_start
 from openartifact.config import Settings
+from openartifact.schemas_common import BODY_MAX_LENGTH
 from tests.agent_support import HEADERS, SECURE, TOKEN, FakeLlm, completion, fake_llm, make_provider
 from tests.helpers import wait_until
 
@@ -183,7 +184,11 @@ def test_a_second_start_while_one_runs_is_409_and_a_message_too(
 
 @pytest.mark.parametrize(
     ("message", "reason"),
-    [("", "at least 1 character"), ("   ", "The message is empty"), ("x" * 4001, "at most 4000")],
+    [
+        ("", "at least 1 character"),
+        ("   ", "The message is empty"),
+        ("x" * (BODY_MAX_LENGTH + 1), f"at most {BODY_MAX_LENGTH} characters"),
+    ],
 )
 def test_an_empty_or_too_long_message_is_422(
     browser: TestClient, message: str, reason: str
@@ -192,7 +197,36 @@ def test_an_empty_or_too_long_message_is_422(
     assert response.status_code == 422
     assert reason in str(response.json()["detail"])
     assert browser.get(BASE).json() == []
-    assert start(browser, "x" * 4000)  # the limit itself is allowed
+    assert start(browser, "x" * BODY_MAX_LENGTH)  # the limit itself is allowed
+
+
+def test_the_limit_of_a_message_is_the_limit_of_a_card_body_and_a_comment(
+    browser: TestClient,
+) -> None:
+    """One value for all three (card #429), and the window reads it from the options instead of keeping its own copy."""
+    from openartifact.api.assistant_chat import MESSAGE_MAX
+    from openartifact.comments import schemas as comments
+    from openartifact.tasks import schemas as tasks
+
+    assert MESSAGE_MAX == tasks.BODY_MAX_LENGTH == comments.BODY_MAX_LENGTH == BODY_MAX_LENGTH
+    assert BODY_MAX_LENGTH > 14_531  # the comment of card #264 fits
+    options = browser.get("/api/settings/assistant/options").json()
+    assert options["message_max"] == BODY_MAX_LENGTH
+    session_id = start(browser)
+    finished(browser, session_id)
+    follow_up = browser.post(
+        f"{BASE}/{session_id}/messages", json={"message": "x" * (BODY_MAX_LENGTH + 1)}
+    )
+    assert follow_up.status_code == 422
+    assert f"at most {BODY_MAX_LENGTH} characters" in str(follow_up.json()["detail"])
+
+
+def test_a_long_message_arrives_whole_at_the_model(browser: TestClient, llm: FakeLlm) -> None:
+    text = "".join(f"{n % 10}" for n in range(14_531))  # the length of the comment of card #264
+    session_id = start(browser, text)
+    assert finished(browser, session_id)["status"] == "done"
+    sent = llm.hits[-1]["json"]["messages"]
+    assert sent[-1] == {"role": "user", "content": text}
 
 
 def test_an_assistant_that_is_not_set_up_says_why(browser: TestClient) -> None:

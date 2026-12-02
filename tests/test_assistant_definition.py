@@ -96,6 +96,8 @@ def test_a_setting_that_was_never_set_has_its_defaults_and_nothing_is_stored(
         "check_updates",
         # card #289: what the user has on the screen, on request
         "get_ui_context",
+        # card #429: one long comment read in parts
+        "get_comment",
         # card #290: reading GitHub (public interface, or the token the user assigned)
         "github_read_file",
         "github_list_directory",
