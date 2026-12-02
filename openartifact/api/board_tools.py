@@ -387,7 +387,7 @@ class BoardTools:
         card = await guarded(self._service.get(artifact))
         data = (await shown(card))[0]
         run = await guarded(self._service.run(artifact))
-        data["processing"] = run is not None and run.status == "running"
+        data["processing"] = run is not None and run.status in ("running", "waiting")
         data["parent"] = (
             (await guarded(self._service.get(card.parent_id))).number if card.parent_id else None
         )
@@ -1055,7 +1055,7 @@ class BoardTools:
     async def _processing(self, card: TaskRead) -> bool:
         """Whether a run other than the run of these tools works on the card (that run may change its own card, ADR-111)."""
         run = await self._service.run(card.id)
-        if run is None or run.status != "running":
+        if run is None or run.status not in ("running", "waiting"):
             return False
         return self._run is None or run.execution_id != self._run
 
