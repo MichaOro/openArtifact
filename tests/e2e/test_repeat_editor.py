@@ -4,7 +4,7 @@ count on the flow page, the rounds as groups in the history with the measures an
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import httpx
 from playwright.sync_api import Page, expect
@@ -86,7 +86,7 @@ def test_repeat_is_in_the_add_menu_with_its_ports_in_words_and_its_own_icon(
     card = page.locator(".ge-node--repeat")
     expect(card).to_have_count(1)
     ports = {p.get_attribute("data-port"): p for p in card.locator(".ge-port").all()}
-    visible = sorted(name for name, p in ports.items() if p.is_visible())
+    visible = sorted(cast(str, name) for name, p in ports.items() if p.is_visible())
     assert visible == ["in", "limit", "next", "round"], visible  # "fail" only with the error output
     labels = {name: ports[name].get_attribute("data-label") for name in visible}
     assert labels["round"] == "Run round" and labels["limit"] == "Limit reached", labels

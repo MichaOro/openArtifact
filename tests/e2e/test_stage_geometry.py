@@ -62,6 +62,14 @@ def _open(page: Page, base_url: str, pipeline: dict[str, Any]) -> None:
     page.click("[data-zoom-fit]")
 
 
+def _box(locator: Locator) -> dict[str, float]:
+    """The box of a locator as a plain dictionary (empty when the element has none, so a missing key fails as before)."""
+    box = locator.bounding_box()
+    if not box:
+        return {}
+    return {"x": box["x"], "y": box["y"], "width": box["width"], "height": box["height"]}
+
+
 def _action(page: Page, node_id: str) -> Locator:
     return page.locator(f'.ge-node--action[data-node-id="{node_id}"]')
 
@@ -672,7 +680,7 @@ def _drag_middle(
     expect(page.locator(".ge-node--action")).to_have_count(3)
     page.click("[data-zoom-fit]")
     first, middle, last = (_action(page, pipeline[k]["id"]) for k in ("first", "middle", "last"))
-    scale = (first.bounding_box() or {})["width"] / ACTION_WIDTH
+    scale = _box(first)["width"] / ACTION_WIDTH
     x, y = centre(middle.locator(".ge-node__name"))
     page.mouse.move(x, y)
     if alt:
@@ -684,7 +692,7 @@ def _drag_middle(
     page.mouse.up()
     if alt:
         page.keyboard.up("Alt")
-    a, b, c = (loc.bounding_box() or {} for loc in (first, middle, last))
+    a, b, c = (_box(loc) for loc in (first, middle, last))
     return {
         "scale": scale,
         "left_gap": b["x"] - (a["x"] + a["width"]),
@@ -740,7 +748,7 @@ def _tools_and_a_function_node(client: httpx.Client) -> dict[str, Any]:
 def _tool_layout(page: Page, action: dict[str, Any]) -> dict[str, float]:
     """The gaps in the row of function node, left tool and right tool, and the tops of the two tools, in screen pixels."""
     boxes = {
-        key: (page.locator(f'.ge-node[data-node-id="{action[key]["id"]}"]').bounding_box() or {})
+        key: _box(page.locator(f'.ge-node[data-node-id="{action[key]["id"]}"]'))
         for key in ("function", "left", "right")
     }
     return {
@@ -761,7 +769,7 @@ def test_tools_settle_level_and_at_equal_gaps_with_another_tool_and_a_function_n
     before = _tool_layout(page, action)
     assert before["tops"] > 2 * before["scale"], f"the left tool starts 3 units too low: {before}"
     boxes = {
-        k: page.locator(f'.ge-node[data-node-id="{action[k]["id"]}"]').bounding_box() or {}
+        k: _box(page.locator(f'.ge-node[data-node-id="{action[k]["id"]}"]'))
         for k in ("function", "left", "right")
     }
     ideal = (

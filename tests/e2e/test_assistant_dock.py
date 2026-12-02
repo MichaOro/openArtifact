@@ -17,8 +17,8 @@ from pathlib import Path
 import httpx
 from playwright.sync_api import Page, expect
 
-from tests.agent_support import FakeLlm
-from tests.e2e.test_agents import TOKEN, agents_url, api, llm, signed_in
+from tests.agent_support import TOKEN, FakeLlm
+from tests.e2e.test_agents import agents_url, api, llm, signed_in
 from tests.e2e.test_assistant_chat import INPUT, LOG, PANEL, SLOW, _configure, _open, _say, panel
 
 __all__ = ["agents_url", "api", "llm", "panel", "signed_in"]

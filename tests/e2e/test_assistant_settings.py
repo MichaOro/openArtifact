@@ -7,7 +7,7 @@ is shown at its field, and what was saved is there after a reload. There is no f
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, cast
 
 import httpx
 from playwright.sync_api import Page, expect
@@ -169,7 +169,7 @@ def _open(page: Page, provider: str, kind: str = "", area: str = "") -> None:
 
 
 def _area_of(tools: list[dict[str, Any]], name: str) -> str:
-    return next(t["area"] for t in tools if t["name"] == name)
+    return cast(str, next(t["area"] for t in tools if t["name"] == name))
 
 
 def _tool(page: Page, name: str) -> Any:
