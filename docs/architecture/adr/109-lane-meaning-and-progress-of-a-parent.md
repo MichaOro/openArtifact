@@ -98,3 +98,7 @@ label the map does not name when `others` is `remove` (before anything is added)
 of the actor *Lane rule* and only when something changed. A label id that is not defined any more does nothing; a label that any rule names (`add` or `remove`) cannot be deleted (409)
 and a rule that names an unknown label is refused (422). Several rules and actions are applied one after the other, each building on what the one before left (the first holding
 `set_state` wins). See ADR-071 addendum 8 for the rule with several actions and the editor (a row per label with *Add / Remove / Keep*, below it *All other labels: Keep / Remove*).
+
+## Addendum (2026-12-02): several levels
+
+With children of children (ADR-095 add.6, card #291) the progress stays **per card over its direct children**: `children_total`, `children_done`, `all_children_done` and `children_by_lane` are not recursive and nothing is counted twice. The Grouped view shows the progress of a card that is a row in the head of its nested accordion; the check mark stays with the cards drawn in a lane.
