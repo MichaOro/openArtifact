@@ -1474,5 +1474,11 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .workbench__file-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .workbench__file-name { margin: 0; min-width: 0; font-size: 1rem; overflow-wrap: anywhere; }
 .workbench__note { margin: 0 0 var(--space-2); font-size: 0.8125rem; color: var(--color-text-secondary); }
+.workbench__toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); } /* the button Upload and what may be dropped (card 368) */
+.workbench__hint { margin: 0; flex: 1 1 14rem; font-size: 0.8125rem; color: var(--color-text-muted); }
+.workbench__upload-error { margin: 0; white-space: pre-line; }
+.workbench__upload-error[hidden] { display: none; }
+.workbench.is-dropping { outline: 2px dashed var(--color-accent); outline-offset: var(--space-1); background: var(--accent-soft); border-radius: var(--radius-sm); }
+.workbench__remove:hover { color: var(--color-danger); }
 .workbench__text { margin: 0; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
 .workbench__text[data-state="failed"] { color: var(--color-danger); }

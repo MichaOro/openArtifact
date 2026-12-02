@@ -1,10 +1,17 @@
 {% from "components/modal.html" import modal %}
 {% from "components/icons.html" import icon %}
 {# The Workbench of a card (card 241, ADR-123; behaviour in static/js/tasks/workbench-view.js): the files its Workbench nodes kept, one table with a folding row per execution above
-   the text of the picked file. Read only: nothing here writes. #}
+   the text of the picked file, and the files the user uploaded (card 368) as a group of their own. The only things the user can do here: upload a text file (the button or dropping files on the
+   window; the dialog to rename, rename-upload-modal, comes from the page) and remove a file they uploaded (delete-upload-modal). #}
 {% call modal("workbench-modal", t('workbench.title'), size="wide", reason="a table of files with six columns and, below it, the text of the opened file") %}
 <div class="modal__body">
-    <div class="workbench">
+    <div class="workbench" data-wb-drop>
+        <div class="workbench__toolbar">
+            <button type="button" class="button button--ghost button--sm" data-wb-upload>{{ icon("arrow-up") }}<span>{{ t('workbench.upload') }}</span></button>
+            <input type="file" multiple hidden tabindex="-1" data-wb-input aria-label="{{ t('workbench.upload_input') }}">
+            <p class="workbench__hint">{{ t('workbench.drop_hint') }}</p>
+        </div>
+        <p class="form-error workbench__upload-error" role="alert" hidden data-wb-upload-error></p>
         <section class="workbench__side" aria-label="{{ t('workbench.files') }}">
             <div class="workbench__tree" data-wb-tree></div>
             <p class="workbench__empty" data-wb-empty hidden>{{ t('workbench.empty') }}</p>

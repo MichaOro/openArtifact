@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     ForeignKey,
     Index,
     Integer,
@@ -263,10 +264,11 @@ class RunFile(Base):
 
 
 class WorkbenchFile(Base):
-    """A text file a user chose to keep with a Workbench node (card #241, ADR-123): it belongs to the card and to the execution that wrote it.
+    """A text file in the Workbench of a card (card #241, ADR-123): written by a Workbench node, it belongs to the card and to the execution that
+    wrote it; uploaded by the user in the browser (card #368), it belongs to the card only (``source`` ``upload``, no ``execution_id``).
 
     The path is unique per card (``path_key`` is its lower-case form, so ``A.md`` and ``a.md`` are one file). The rows go with the execution
-    that wrote them and with the card (``ON DELETE CASCADE``), and the Workbench of an archived card goes after the days the user set
+    that wrote them and with the card (``ON DELETE CASCADE``; an upload goes with the card only), and the Workbench of an archived card goes after the days the user set
     (``engine/storage.py``). ``content`` is the text as UTF-8 compressed with zlib, a blob never run, never read as anything but text and never
     encrypted; ``size`` is its length in bytes before compressing, ``format`` the lower-case ending of the name (``md``, ``json``, empty for none).
     A file that is written again (Overwrite) keeps ``created_at`` and takes a new ``modified_at`` and the new writer.
@@ -276,15 +278,23 @@ class WorkbenchFile(Base):
     __table_args__ = (
         Index("ux_workbench_files_task_path", "task_id", "path_key", unique=True),
         Index("ix_workbench_files_execution", "execution_id"),
+        CheckConstraint("source IN ('node', 'upload')", name="ck_workbench_files_source"),
+        CheckConstraint(
+            "(source = 'node' AND execution_id IS NOT NULL) OR (source = 'upload' AND execution_id IS NULL)",
+            name="ck_workbench_files_owner",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     task_id: Mapped[str] = mapped_column(String(36), ForeignKey("tasks.id", ondelete="CASCADE"))
-    execution_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("executions.id", ondelete="CASCADE")
+    #: The execution that wrote the file; empty exactly for an upload (``source`` ``upload``), which belongs to the card only (card #368).
+    execution_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("executions.id", ondelete="CASCADE"), nullable=True
     )
+    #: ``node`` (written by a Workbench node) or ``upload`` (put there by the user in the browser, card #368).
+    source: Mapped[str] = mapped_column(String(16), default="node", server_default="node")
     node_id: Mapped[str] = mapped_column(String(36))
-    #: The name of the writing node as it was (a copy: pipelines change).
+    #: The name of the writing node as it was (a copy: pipelines change); ``""`` for an upload.
     node_name: Mapped[str] = mapped_column(String(255))
     path: Mapped[str] = mapped_column(String(255))
     path_key: Mapped[str] = mapped_column(String(255))

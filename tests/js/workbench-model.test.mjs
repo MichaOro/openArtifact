@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { downloadUrl, findFile, isExpanded, rowsOf, sizeText, summaryOf, totalsOf, treeOf } from "../../openartifact/static/js/tasks/workbench-model.js";
+import { downloadUrl, findFile, isEmpty, isExpanded, isNameTaken, nameToOffer, removeUrl, rowsOf, sizeText, summaryOf, toBase64, totalsOf, treeOf, UPLOAD_CLIENT_MAX, UPLOAD_GROUP, uploadBody, uploadsExpanded, uploadUrl } from "../../openartifact/static/js/tasks/workbench-model.js";
 
 const file = (path, id = path) => ({ id, path, size: 1 });
 
@@ -74,4 +74,56 @@ test("only the newest execution is open until the user chooses, and a choice win
   choices.set("b", true);
   assert.equal(isExpanded(choices, a, 0), false);
   assert.equal(isExpanded(choices, b, 1), true);
+});
+
+// ── the uploads (card #368) ─────────────────────────────────────────
+
+test("an uploaded file is found by its id like the file of an execution", () => {
+  const data = { executions: [{ files: [file("a", "1")] }], uploads: [file("u.md", "7")] };
+  assert.equal(findFile(data, "7").path, "u.md");
+  assert.equal(findFile(data, "1").path, "a");
+  assert.equal(findFile({ executions: [] }, "7"), null, "an answer without the list of uploads is no error");
+});
+
+test("the window is empty only when there is neither an execution with files nor an upload", () => {
+  assert.equal(isEmpty(null), true);
+  assert.equal(isEmpty({ executions: [], uploads: [] }), true);
+  assert.equal(isEmpty({ executions: [], uploads: [file("u.md")] }), false);
+  assert.equal(isEmpty({ executions: [{ files: [] }], uploads: [] }), false);
+});
+
+test("the group of uploads is open until the user folds it, and the choice of one group does not touch another", () => {
+  const choices = new Map();
+  assert.equal(uploadsExpanded(choices), true);
+  choices.set(UPLOAD_GROUP, false);
+  assert.equal(uploadsExpanded(choices), false);
+  assert.equal(isExpanded(choices, { execution_id: "e1" }, 1), false);
+  assert.equal(isExpanded(choices, { execution_id: "e1" }, 0), true);
+});
+
+test("bytes become base64 as the server reads them, also for text with umlauts and for a large file", () => {
+  assert.equal(toBase64(new TextEncoder().encode("Hello World")), "SGVsbG8gV29ybGQ=");
+  assert.equal(toBase64(new Uint8Array(0)), "");
+  const text = "Grüße 世界";
+  assert.equal(Buffer.from(toBase64(new TextEncoder().encode(text)), "base64").toString("utf8"), text);
+  const large = new Uint8Array(200000).fill(65);
+  assert.equal(Buffer.from(toBase64(large), "base64").length, 200000);
+  assert.equal(UPLOAD_CLIENT_MAX, 10 * 1024 * 1024);
+});
+
+test("the upload request carries the name and the base64 content, and the addresses are escaped", () => {
+  assert.deepEqual(JSON.parse(uploadBody("a b.md", new TextEncoder().encode("x"))), { name: "a b.md", content_base64: "eA==" });
+  assert.equal(uploadUrl("t 1"), "/api/tasks/t%201/workbench/upload");
+  assert.equal(removeUrl("t 1", "f/2"), "/api/tasks/t%201/workbench/f%2F2");
+});
+
+test("a refused name is told from other refusals by status and code, and the free name the server offered is the one to start with", () => {
+  const taken = { status: 409, code: "name_taken", body: { suggestion: "Plan-1.md" } };
+  assert.equal(isNameTaken(taken), true);
+  assert.equal(isNameTaken({ status: 409, code: "not_an_upload" }), false);
+  assert.equal(isNameTaken({ status: 422, code: "name_taken" }), false);
+  assert.equal(isNameTaken(null), false);
+  assert.equal(nameToOffer(taken, "Plan.md"), "Plan-1.md");
+  assert.equal(nameToOffer({ status: 409, code: "name_taken", body: {} }, "Plan.md"), "Plan.md", "no suggestion (a folder clash): the name stays to be changed");
+  assert.equal(nameToOffer(null, "Plan.md"), "Plan.md");
 });

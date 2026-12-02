@@ -57,14 +57,49 @@ export function sizeText(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }
 
-/** The file with this id in the answer of the API, or null. */
+/** The file with this id in the answer of the API (a file of an execution or an upload), or null. */
 export function findFile(workbench, id) {
   for (const execution of workbench?.executions ?? []) {
     const found = execution.files.find((file) => file.id === id);
     if (found) return found;
   }
-  return null;
+  return (workbench?.uploads ?? []).find((file) => file.id === id) ?? null;
 }
+
+/** The key of the group of uploads in the choices of open and folded groups (an execution's key is its id). */
+export const UPLOAD_GROUP = "upload";
+
+/** Whether the window has no file at all: no execution wrote one and none was uploaded. */
+export const isEmpty = (workbench) => (workbench?.executions?.length ?? 0) === 0 && (workbench?.uploads?.length ?? 0) === 0;
+
+/** The largest file the window sends at all (10 MiB, the largest value of the setting): a bigger one is refused here and not read into memory. */
+export const UPLOAD_CLIENT_MAX = 10 * 1024 * 1024;
+
+/** Bytes as base64 text (what the upload route takes), built in pieces so a large file does not overflow the call stack. */
+export function toBase64(bytes) {
+  const piece = 0x8000;
+  let text = "";
+  for (let at = 0; at < bytes.length; at += piece) text += String.fromCharCode(...bytes.subarray(at, at + piece));
+  return btoa(text);
+}
+
+/** The body of an upload request for one file under a name. @param {Uint8Array} bytes */
+export const uploadBody = (name, bytes) => JSON.stringify({ name, content_base64: toBase64(bytes) });
+
+export const uploadUrl = (taskId) => `/api/tasks/${encodeURIComponent(taskId)}/workbench/upload`;
+export const removeUrl = (taskId, fileId) => `/api/tasks/${encodeURIComponent(taskId)}/workbench/${encodeURIComponent(fileId)}`;
+
+/**
+ * What the dialog to rename starts with after a refused upload: the free name the server offered, else the name that was refused.
+ * @param {{body?: {suggestion?: unknown}}} problem the refusal (an ApiError)
+ */
+export function nameToOffer(problem, name) {
+  const suggestion = problem?.body?.suggestion;
+  return typeof suggestion === "string" && suggestion ? suggestion : name;
+}
+
+/** Whether a refusal says that the name is taken (the window then asks for another name instead of showing an error). */
+export const isNameTaken = (problem) => problem?.status === 409 && problem?.code === "name_taken";
 
 /** What a group row says of one execution: how many files it wrote and their bytes together. */
 export function summaryOf(execution) {
@@ -82,6 +117,9 @@ export function totalsOf(workbench) {
  * @param {Map<string, boolean>} choices
  */
 export const isExpanded = (choices, execution, index) => choices.get(execution.execution_id) ?? index === 0;
+
+/** Whether the group of uploads is open: open unless the user folded it. */
+export const uploadsExpanded = (choices) => choices.get(UPLOAD_GROUP) ?? true;
 
 /** The address of a download (the server sends it as an attachment of the type text/plain). */
 export const downloadUrl = (taskId, fileId) => `/api/tasks/${encodeURIComponent(taskId)}/workbench/${encodeURIComponent(fileId)}/download`;

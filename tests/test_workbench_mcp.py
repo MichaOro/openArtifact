@@ -61,7 +61,7 @@ def test_list_gives_the_files_by_execution_with_ids_and_totals(api: TestClient) 
 
 def test_list_of_a_card_without_files_and_of_an_unknown_card(api: TestClient) -> None:
     card, _ = _execution(api)
-    assert _listed(api, card) == {"executions": [], "files": 0, "bytes": 0}
+    assert _listed(api, card) == {"executions": [], "uploads": [], "files": 0, "bytes": 0}
     result = _tool(api, "list_workbench", artifact="9999")
     assert result["isError"] and "Artifact not found" in _text(result)
 
@@ -121,7 +121,7 @@ def test_an_unknown_foreign_and_deleted_file_id_is_not_found(api: TestClient) ->
     assert api.delete(f"/api/tasks/{card['id']}/executions/{execution}").status_code == 204
     gone = _tool(api, "get_workbench_file", artifact=ref, file_id=mine)
     assert gone["isError"] and "not_found: File not found" in _text(gone)
-    assert _listed(api, card) == {"executions": [], "files": 0, "bytes": 0}
+    assert _listed(api, card) == {"executions": [], "uploads": [], "files": 0, "bytes": 0}
 
 
 def test_the_tools_write_nothing(api: TestClient) -> None:

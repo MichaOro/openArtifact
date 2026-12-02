@@ -8,13 +8,16 @@ export class ApiError extends Error {
    * @param {Record<string, string>} fieldErrors messages by field name
    * @param {string|null} detail the server's own explanation, when it sent a text (a refused rule, a conflict)
    * @param {string|null} code the stable word the server gave a refusal (`stopped`), for what a program must tell apart
+   * @param {Record<string, unknown>} body the whole JSON body of the refusal, for the data a refusal carries besides its text (the free
+   *   name `suggestion` of a taken Workbench name)
    */
-  constructor(message, status, fieldErrors = {}, detail = null, code = null) {
+  constructor(message, status, fieldErrors = {}, detail = null, code = null, body = {}) {
     super(message);
     this.status = status;
     this.fieldErrors = fieldErrors;
     this.detail = detail;
     this.code = code;
+    this.body = body;
   }
 }
 
@@ -63,10 +66,12 @@ async function send(url, options) {
 
   let detail = null;
   let code = null;
+  let data = {};
   try {
     const body = await response.json();
     detail = body.detail;
     code = typeof body.code === "string" ? body.code : null;
+    if (body && typeof body === "object") data = body;
   } catch {
     /* non-JSON error body */
   }
@@ -81,5 +86,5 @@ async function send(url, options) {
   }
   const text = typeof detail === "string" && detail ? detail : null;
   if (response.status >= 500) throw new ApiError(t("http.something_went_wrong_server_please"), response.status, {}, text);
-  throw new ApiError(text ?? t("http.request_was_not_accepted"), response.status, {}, text, code);
+  throw new ApiError(text ?? t("http.request_was_not_accepted"), response.status, {}, text, code, data);
 }

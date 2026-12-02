@@ -32,7 +32,7 @@ EXCEPTIONS = {
     "token-modal": "shows a token once, no fields to fill in",
     "version-modal": "displays a published version of an agent, read-only",
     "children-overlay-modal": "displays the children of a card as rows to open, no fields (ADR-095 add.4)",
-    "workbench-modal": "displays the files kept with a card as a tree and the text of the picked one, read-only, no fields (card #241, ADR-123)",
+    "workbench-modal": "displays the files kept with a card as a tree and the text of the picked one, no fields; the user can only upload a file (a button, dropped files) and remove an uploaded one (card #241, #368, ADR-123)",
     "help-modal": "displays the help document of a setting (the (i) of a field), read-only, no fields",
     "reader-modal": "displays one long text as large as the window allows, read-only (ADR-096)",
     "system-modal": "displays what the system reports (the executions it ended, to open, rerun or acknowledge, and the findings of the start, to acknowledge) as rows in two sections, no fields (ADR-106 add.3, card #295)",
