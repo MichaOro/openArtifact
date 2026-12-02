@@ -68,6 +68,7 @@
 .rl-row__name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rl-row__summary { font-size: 0.8125rem; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rl-row[data-state="off"] .rl-row__summary { text-decoration: line-through; }
+.rl-row[data-state="off"] .rl-row__reason { text-decoration: none; white-space: normal; color: var(--color-text-secondary); }
 .rl-row[data-state="incomplete"] .rl-row__summary,
 .rl-row[data-state="empty"] .rl-row__summary { color: var(--color-danger); }
 .rl-row[data-state="removed"] .rl-row__name { text-decoration: line-through; }

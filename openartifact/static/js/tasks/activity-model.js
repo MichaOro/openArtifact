@@ -54,7 +54,7 @@ export const timeOf = (item) => new Date(item.at).getTime();
 /** Who an entry names: the operator's own actors and the unknown deleter of an old trace in words. */
 export function actorName(entry) {
   if (entry.actor_kind !== "system") return channelName(entry.actor_name); // "user"/"api"/"mcp" as the server writes them when nobody is named read as the channel ("Browser"); a person ("You") or a token's name stays
-  return { unknown: t("tasks.activity.someone"), "retention rule": t("tasks.activity.retention_rule"), "lane rule": t("tasks.activity.lane_rule"), "operator guard": t("tasks.activity.operator_guard") }[entry.actor_name] ?? entry.actor_name;
+  return { unknown: t("tasks.activity.someone"), "retention rule": t("tasks.activity.retention_rule"), "lane rule": t("tasks.activity.lane_rule"), "card rule": t("tasks.activity.card_rule"), "operator guard": t("tasks.activity.operator_guard") }[entry.actor_name] ?? entry.actor_name;
 }
 
 /**
@@ -83,6 +83,8 @@ export function sentenceOf(entry) {
       return d.lane ? t("tasks.activity.created_in_lane", { lane: d.lane }) : t("tasks.activity.created");
     case "lane":
       return t("tasks.activity.moved", { from: d.from ?? "?", to: d.to ?? "?" });
+    case "rule_move_skipped":
+      return t(`tasks.activity.rule_move_skipped_${["processing", "archived", "cycle", "loop"].includes(d.reason) ? d.reason : "refused"}`, { to: d.to ?? "?", rules: (d.rules ?? []).join(", ") || "-" });
     case "labels":
       return labelsSentence(d);
     case "state":

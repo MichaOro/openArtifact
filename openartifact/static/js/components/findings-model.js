@@ -71,6 +71,8 @@ export function describe(finding) {
       };
     case "cleaning_failed":
       return { headline: { name: "cleaning_failed", params: {} }, detail: null };
+    case "rule_loop": // the sentence of the server names the card, the lanes and the rules that were switched off
+      return { headline: { name: "rule_loop", params: { subject } }, detail: null };
     default:
       return { headline: { name: "other", params: {} }, detail: null };
   }

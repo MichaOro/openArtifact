@@ -241,3 +241,25 @@ test("the setting Parent progress shows the bar and the number by default, only 
   const lanes = [{ id: "a", title: "A" }, { id: "d", title: "D", meaning: "done" }];
   assert.equal(P.closeCheck(parent, lanes).visible, true, "the check mark does not depend on the mode");
 });
+
+// ── Move card to lane (card #369) ──
+
+const MOVE_LANES = [{ id: "a", title: "Backlog" }, { id: "b", title: "Review" }, { id: "c", title: "Done" }];
+const MOVE_SERVER = { ...SERVER, consequences: [{ key: "move", available: true }] };
+
+test("Move card to lane offers the other lanes of a lane's rule, all lanes of the board's, starts with the first one it may name", () => {
+  const ofLane = byKey(buildSchema(MOVE_SERVER, { scope: "lane", lanes: MOVE_LANES, own: "a" })).move;
+  assert.deepEqual(ofLane.params[0].options, [{ value: "b", label: "Review" }, { value: "c", label: "Done" }], "not its own lane");
+  assert.deepEqual(ofLane.defaults, { lane_id: "b" });
+  const ofBoard = byKey(buildSchema(MOVE_SERVER, { scope: "board", lanes: MOVE_LANES })).move;
+  assert.deepEqual(ofBoard.params[0].options.map((o) => o.value), ["a", "b", "c"]);
+  assert.deepEqual(ofBoard.defaults, { lane_id: "a" });
+  assert.equal(ofLane.detail({ lane_id: "c" }), "Done", "the row says the lane's title");
+});
+
+test("a Move card to lane rule whose lane is gone, or is its own lane, cannot be saved and says so", () => {
+  const schema = buildSchema(MOVE_SERVER, { scope: "lane", lanes: MOVE_LANES, own: "a" });
+  assert.equal(problemOf(schema, { action: "move", params: { lane_id: "b" } }), null);
+  assert.match(problemOf(schema, { action: "move", params: { lane_id: "gone" } }), /not there any more/);
+  assert.match(problemOf(schema, { action: "move", params: { lane_id: "a" } }), /not there any more/, "a lane's rule cannot name its own lane");
+});

@@ -217,3 +217,12 @@ test("an end action that failed says which action did not happen and why", () =>
   assert.equal(sentenceOf(remove), "did not delete the card when the run ended: internal error, see the log");
   assert.deepEqual(markerOf({ type: "change", entry: archive }), { icon: "x", tone: "bad" });
 });
+
+test("a move a rule did not make is told with the reason, the actor is the card rule (card #369)", () => {
+  const skipped = (data) => entry("rule_move_skipped", data, { actor_kind: "system", actor_name: "card rule" });
+  assert.equal(sentenceOf(skipped({ reason: "processing", to: "Done" })), "did not move the card to Done: a run is working on it");
+  assert.equal(sentenceOf(skipped({ reason: "archived", to: "Done" })), "did not move the card to Done: it is archived");
+  assert.match(sentenceOf(skipped({ reason: "cycle", to: "Done" })), /did not move the card to Done: it was in that lane already/);
+  assert.match(sentenceOf(skipped({ reason: "loop", rules: ["rule 1 of lane A", "board rule 2"] })), /Switched off: rule 1 of lane A, board rule 2/);
+  assert.equal(actorName(skipped({})), "Card rule");
+});

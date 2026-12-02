@@ -76,6 +76,13 @@ const PARAMS = {
       return named.length || params?.others === "remove" ? null : t("cards_rules.labels_no_effect");
     },
   },
+  move: {
+    // the lane a rule moves the card to (card #369): by id, never the rule's own lane (a lane's rule cannot name it; it is refused when saved)
+    defaults: ({ lanes, own }) => ({ lane_id: (lanes ?? []).find((l) => l.id !== own)?.id ?? "" }),
+    params: ({ lanes, own }) => [{ key: "lane_id", kind: "choice", label: t("cards_rules.param.lane"), options: (lanes ?? []).filter((l) => l.id !== own).map((l) => ({ value: l.id, label: l.title })) }],
+    detail: (params, { lanes }) => lanes?.find((l) => l.id === params?.lane_id)?.title ?? "",
+    problem: (params, { lanes, own }) => (lanes?.length && !lanes.some((l) => l.id === params?.lane_id && l.id !== own) ? t("cards_rules.move_lane_missing") : null),
+  },
   unmark: {
     // the text is free (it may name a mark no rule gives yet) with the texts the other rules give as suggestions
     defaults: { text: "" },
@@ -120,16 +127,18 @@ const PARAMS = {
 
 /**
  * @param {{fields: object[], consequences: {key: string, available: boolean}[]}} server the schema of the purpose
- * @param {{lanes?: {id: string, title: string}[], scope?: "lane" | "board", states?: {title: string, states: {id: string, name: string}[]}, marks?: () => string[]}} [options]
+ * @param {{lanes?: {id: string, title: string}[], own?: string | null, scope?: "lane" | "board", states?: {title: string, states: {id: string, name: string}[]}, marks?: () => string[]}} [options]
  *   the board's lanes (for the field "Lane" of the board's rules); `scope` turns on the choice "Always" / "Only when…" (a rule without a
  *   condition holds for every card); `states` the values of the card state (ADR-097) for the field of that name: its label is the title the
  *   board gave the field, its options the values by id (so a rename changes no rule); `labels` the labels (ADR-098) for the field *Label*, the
  *   same way; `marks` the texts of the marks the other rules give (the suggestions of *Remove a mark*), read when the list is opened
  */
-export function buildSchema(server, { lanes = [], scope = null, states = null, labels = null, marks = null } = {}) {
-  const board = { states, labels, marks };
+export function buildSchema(server, { lanes = [], own = null, scope = null, states = null, labels = null, marks = null } = {}) {
+  const board = { states, labels, marks, lanes, own };
   const of = (value) => (typeof value === "function" ? value(board) : value);
   return {
+    lanes, // the board's lanes and, for a lane's rules, the lane they belong to: what *Move card to lane* chooses from
+    own,
     multipleActions: true, // a card rule has one to six *Then* actions (retention and guards keep one)
     maxActions: MAX_ACTIONS,
     marks,
@@ -179,7 +188,7 @@ export function buildSchema(server, { lanes = [], scope = null, states = null, l
 
 /** The board's states or labels changed (the dialog's panes edit them on the spot): the choices of the actions that name them follow, in place. */
 export function setChoices(schema, { states, labels }) {
-  const board = { states, labels, marks: schema.marks };
+  const board = { states, labels, marks: schema.marks, lanes: schema.lanes, own: schema.own };
   for (const action of schema.actions) {
     const spec = PARAMS[action.key];
     if (!spec || !["set_state", "labels"].includes(action.key)) continue;

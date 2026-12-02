@@ -2499,5 +2499,17 @@
  "tasks.history_format.note_queued_later": "Queued: it will take a while until it is your turn",
  "tasks.history_format.note_cancelled_while_queued": "Cancelled while queued",
  "tasks.processing.queued_at": "Queued: position {position}. It starts by itself when a place is free.",
- "tasks.processing.already_queued": "The artifact is already queued. Stop it in the Executions list to cancel it."
+ "tasks.processing.already_queued": "The artifact is already queued. Stop it in the Executions list to cancel it.",
+ "cards_rules.action.move": "Move card to lane",
+ "cards_rules.phrase.move": "Move cards to a lane where",
+ "cards_rules.param.lane": "Move to lane",
+ "cards_rules.move_lane_missing": "The lane of this rule is not there any more: the rule does nothing.",
+ "components.rule_list.off_reason_loop": "Off: the loop guard switched it off because rules moved one card five times within 30 seconds. Check the rules, then switch it on again.",
+ "tasks.activity.card_rule": "Card rule",
+ "tasks.activity.rule_move_skipped_processing": "did not move the card to {to}: a run is working on it",
+ "tasks.activity.rule_move_skipped_archived": "did not move the card to {to}: it is archived",
+ "tasks.activity.rule_move_skipped_cycle": "did not move the card to {to}: it was in that lane already in this chain of moves",
+ "tasks.activity.rule_move_skipped_loop": "stopped moving the card: five moves by rules within 30 seconds are a loop. Switched off: {rules}",
+ "tasks.activity.rule_move_skipped_refused": "could not move the card to {to}",
+ "findings.headline_rule_loop": "Card rules moved {subject} in a loop"
 }

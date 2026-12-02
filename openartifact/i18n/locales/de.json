@@ -3631,5 +3631,17 @@
  "tasks.history_format.note_queued_later": "In der Warteschlange: Es dauert noch, bis du an der Reihe bist",
  "tasks.history_format.note_cancelled_while_queued": "In der Warteschlange abgebrochen",
  "tasks.processing.queued_at": "In der Warteschlange: Position {position}. Der Start erfolgt von selbst, sobald ein Platz frei ist.",
- "tasks.processing.already_queued": "Das Artefakt wartet bereits in der Warteschlange. Zum Abbrechen stoppe es in der Ausführungsliste."
+ "tasks.processing.already_queued": "Das Artefakt wartet bereits in der Warteschlange. Zum Abbrechen stoppe es in der Ausführungsliste.",
+ "cards_rules.action.move": "Karte in Lane verschieben",
+ "cards_rules.phrase.move": "Karten in eine Lane verschieben, wenn",
+ "cards_rules.param.lane": "Verschieben in Lane",
+ "cards_rules.move_lane_missing": "Die Lane dieser Regel gibt es nicht mehr: die Regel tut nichts.",
+ "components.rule_list.off_reason_loop": "Aus: der Schleifenschutz hat sie ausgeschaltet, weil Regeln eine Karte fünfmal innerhalb von 30 Sekunden verschoben haben. Prüfe die Regeln und schalte sie dann wieder ein.",
+ "tasks.activity.card_rule": "Kartenregel",
+ "tasks.activity.rule_move_skipped_processing": "hat die Karte nicht nach {to} verschoben: ein Lauf arbeitet daran",
+ "tasks.activity.rule_move_skipped_archived": "hat die Karte nicht nach {to} verschoben: sie ist archiviert",
+ "tasks.activity.rule_move_skipped_cycle": "hat die Karte nicht nach {to} verschoben: sie war in dieser Verschiebekette schon in der Lane",
+ "tasks.activity.rule_move_skipped_loop": "hat das Verschieben der Karte gestoppt: fünf Verschiebungen durch Regeln innerhalb von 30 Sekunden sind eine Schleife. Ausgeschaltet: {rules}",
+ "tasks.activity.rule_move_skipped_refused": "konnte die Karte nicht nach {to} verschieben",
+ "findings.headline_rule_loop": "Kartenregeln haben {subject} in einer Schleife verschoben"
 }
