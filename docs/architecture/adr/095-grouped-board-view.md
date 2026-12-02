@@ -66,3 +66,9 @@ The owner asked to see all the children of a card at once (a card with ten of th
 - **One window for all the children** (`tasks/children-overlay.js`, `#children-overlay-modal`; it replaces the window of add.1): two blocks of long rows (`bordered`), the children on the board by number and, after a gap, the archived ones, the newest archived first, in the quiet style of the "+N archived" row (`long-row--muted`) but as rows that can be clicked and have the menu (*Open in the archive*, *Remove from archive*). A block that is empty is left out (`overlayBlocks`); there is no "+N archived" row inside the window. The title is *Sub-artifacts of #N Title*; Esc closes it and the focus returns to what opened it.
 - **A click** on a row of the first block opens that card as a click on its card would; a click on an archived row shows the archive with the card open and *Back to board* (add.1, unchanged).
 - **Three ways in, one window:** the expand control, the "+N archived" row of the accordion and the link "· N archived" of the classic view. The last two put the focus on the first archived row (the window is scrolled to its block). The window is current while it is open: the first block is drawn again from the board after each event, the archived block is read again from the server (`parent` filter, add.1).
+
+## Addendum 5 (2026-12-02): the number in the header of an accordion
+
+The number beside the arrow counts the children that are rows of the board, as before. When **none** of them is on the board (all children archived) it shows the number of archived children
+(`grouping-model.js` `childCount`) instead of 0, which wrongly said the card had no children; its accessible name says the same. With children on the board the number is unchanged. The progress bar was
+never wrong: it reads `children_total` from the server, archived children included (ADR-109, addendum of 2026-12-01).

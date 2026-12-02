@@ -110,8 +110,8 @@ def test_archiving_and_restoring_a_child_change_the_row_at_once(epic: Board) -> 
     epic.api.post(f"/api/tasks/{live['id']}/archive").raise_for_status()  # live, from another place
     expect(row).to_have_text("+3 archived")
     expect(epic.card("Epic").locator("[data-group-count]")).to_have_text(
-        "0"
-    )  # no visible child left, the accordion stays with its row
+        "3"
+    )  # no visible child left: the header says how many there are, not 0; the accordion stays with its row
     epic.api.post(f"/api/tasks/{live['id']}/unarchive").raise_for_status()
     expect(row).to_have_text("+2 archived")
     expect(epic.card("Epic").locator("[data-group-count]")).to_have_text("1")
@@ -126,7 +126,7 @@ def test_a_parent_whose_children_are_all_archived_still_has_an_accordion_with_th
     epic.open()
     toggle = epic.card("Solo").locator("[data-group-toggle]")
     expect(toggle).to_be_visible()
-    expect(epic.card("Solo").locator("[data-group-count]")).to_have_text("0")
+    expect(epic.card("Solo").locator("[data-group-count]")).to_have_text("1")
     toggle.click()
     expect(epic.card("Solo").locator("[data-group-list] li")).to_have_count(1)
     expect(epic.card("Solo").locator("[data-archived-row]")).to_have_text("+1 archived")
@@ -398,3 +398,24 @@ def test_the_accordion_is_a_container_with_the_same_gap_on_both_sides_and_its_sc
     assert row["width"] >= list_box["width"] - bar - 1, (
         "the rows use the whole width left by the scrollbar"
     )
+
+
+def test_a_parent_whose_children_are_all_archived_counts_them_in_the_header_and_the_bar(
+    board: Board,
+) -> None:
+    parent = board.create("Epic", "in_progress")
+    for title in ("Old one", "Old two"):
+        child = board.create(title, "done", parent_id=parent["id"])
+        board.api.post(f"/api/tasks/{child['id']}/archive").raise_for_status()
+    board.api.put(
+        URL, json={"board_view": "grouped", "board_groups_open": "closed"}
+    ).raise_for_status()
+    try:
+        board.open()
+        card = board.card("Epic")
+        expect(card.locator("[data-group-count]")).to_have_text("2")  # not 0
+        expect(card.locator("[data-progress-text]")).to_have_text(
+            re.compile(r"of 2$")
+        )  # the bar knows both children (how many are done depends on the lanes' meaning)
+    finally:
+        board.api.put(URL, json={"board_view": "classic", "board_groups_open": "closed"})

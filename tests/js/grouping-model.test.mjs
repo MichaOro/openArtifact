@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   accordionRows,
   archivedCount,
+  childCount,
   childrenByParent,
   hasAccordion,
   hiddenIds,
@@ -176,4 +177,14 @@ test("the expand control of an accordion needs an open accordion whose list scro
 test("the list is as high as three rows and the two gaps between them", () => {
   assert.equal(listHeight(60, 4), 188);
   assert.equal(listHeight(60, 4, 4), 252);
+});
+
+test("the number of children of an accordion counts the archived ones: a parent whose children are all archived does not say 0", () => {
+  const onBoard = [card(1, "Epic", "next"), card(2, "A", "next", 1), card(3, "B", "next", 1)];
+  const plain = plan(onBoard).children;
+  assert.equal(childCount(onBoard[0], plain.get("id1")), 2, "no archived child: the number of rows, as before");
+  const allArchived = withArchived(card(4, "Parent", "next"), 18);
+  assert.equal(childCount(allArchived, undefined), 18, "all children archived: the real number, not 0");
+  const mixed = withArchived(card(1, "Epic", "next"), 3);
+  assert.equal(childCount(mixed, plain.get("id1")), 2, "children on the board and archived ones: the header counts the cards on the board, as before");
 });

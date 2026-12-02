@@ -39,6 +39,15 @@ export function hiddenIds(tasks) {
   return hidden;
 }
 
+/**
+ * The number the header of an accordion shows: the children on the board (the rows that are cards, ADR-095 add.1), and the archived ones only when there
+ * are none on the board: a parent whose children are all archived has no such rows, and "0" would say it has no children.
+ */
+export function childCount(task, children) {
+  const live = children?.length ?? 0;
+  return live > 0 ? live : archivedCount(task);
+}
+
 /** Whether a card has an accordion in the Grouped view: it has children on the board or archived ones. */
 export function hasAccordion(task, children) {
   return (children?.length ?? 0) > 0 || archivedCount(task) > 0;

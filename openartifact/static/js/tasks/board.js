@@ -15,7 +15,7 @@ import { longRow } from "../components/long-row.js";
 import { matches } from "./board-search-model.js";
 import { comparator, describe as describeRule, effectiveCriteria } from "./sort-model.js";
 import { KEYS, readStorage, writeStorage } from "../storage.js";
-import { accordionRows, archivedCount, hasAccordion, isOpen, laneGrouped, listHeight, plan as groupPlan, readOpen, rowLabel, showGroupExpand, writeOpen } from "./grouping-model.js";
+import { accordionRows, archivedCount, childCount, hasAccordion, isOpen, laneGrouped, listHeight, plan as groupPlan, readOpen, rowLabel, showGroupExpand, writeOpen } from "./grouping-model.js";
 import { isScrollable } from "../components/copy-model.js";
 import { IconList } from "../components/icon-list.js";
 import { layoutOf } from "../components/card-id-model.js";
@@ -878,10 +878,11 @@ export class Board {
     const toggle = group.querySelector("[data-group-toggle]");
     const list = group.querySelector("[data-group-list]");
     toggle.setAttribute("aria-expanded", String(open));
-    const label = t("tasks.board.group_toggle", { count: children.length });
+    const total = childCount(task, children); // the archived children count too: with all of them archived there are no rows, but there are children
+    const label = t("tasks.board.group_toggle", { count: total });
     toggle.setAttribute("aria-label", label);
     toggle.title = label;
-    group.querySelector("[data-group-count]").textContent = this.filter ? `${rows.length}/${children.length}` : String(children.length);
+    group.querySelector("[data-group-count]").textContent = this.filter ? `${rows.length}/${total}` : String(total);
     list.hidden = !open;
     this.#groupTools(group, id);
     if (!open) {
