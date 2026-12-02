@@ -11,7 +11,7 @@ flow) is in [Concepts](concepts.md).
   or action is recorded as such (where it started, where it ended).
 - **A number per artifact**, from 1 (`#1`, `#2` ...), never reused, even after executions are deleted. It
   is shown as "Execution #7 of artifact #12".
-- **Status:** `running`, then `done`, `failed` or `stopped`. A `failed` execution carries a note that says
+- **Status:** `queued` when the start had to wait for a place (below), then `running`, then `done`, `failed` or `stopped`. A `failed` execution carries a note that says
   where ("X failed", "X has no On Pass connection", "The pipeline does not come to an end"). `stopped` is a
   user stop, `Interrupted by restart` (when the application restarts, every execution that was still running is closed as
   stopped with that note, because its process is gone) or `EMERGENCY STOP` (the global switch aborted it, see below).
@@ -126,7 +126,8 @@ Audit of card #294 (item "no error ends silently"). **Where** means what the car
 | Restart of the application (ADR-106) | execution `stopped`, `note` "Interrupted by restart", `end_cause` `restart` or `lost`, the overlay | `test_uncontrolled_endings::test_the_recovery_marks_a_run_that_a_restart_interrupted_and_an_execution_that_got_lost`, `test_history::test_recover_closes_running_executions_as_interrupted`, `test_errors_visible_on_card::test_an_execution_the_restart_found_running_says_so_in_note_and_cause_and_the_run_of_the_card` |
 | Stop by the user, the API or MCP | execution `stopped`, `note` "stopped", no `end_cause` | `test_history::test_status_transitions_done_failed_and_stopped`, `test_uncontrolled_endings::test_a_stop_by_the_user_the_api_and_mcp_is_not_an_uncontrolled_ending` |
 | Emergency stop | execution `stopped`, `note` "EMERGENCY STOP" | `test_stop_switch::test_switching_on_aborts_every_running_execution_with_its_note` |
-| A start that is refused (no stages, parallel limit, emergency stop, a card that cannot start) | no execution is made; the caller gets the error (`409`, `422`) and a stored answer is taken back | `test_engine::test_a_pipeline_without_stages_cannot_be_started`, `test_parallel_limit::test_a_start_above_the_limit_is_refused_with_its_code_and_a_finished_run_frees_the_slot`, `test_stop_switch::test_no_source_can_start_an_execution_while_stop_is_on`, `test_questions::test_a_start_that_would_be_refused_stores_no_answer` |
+| A start that meets a limit (operator's cap, personal limit) or finds others waiting | no refusal: the execution is `queued` (`202`, `note` *Queued: position N*), begins when a place is free, `queued_at` stays; stopping the card cancels it (`stopped`, *Cancelled while queued*); a start that cannot begin (archived card, a field the pipeline needs, the pipeline gone) ends `failed` with the reason | `test_execution_queue::test_a_start_at_the_parallel_limit_is_queued_with_202_and_its_place`, `::test_stopping_a_queued_card_cancels_its_entry_and_the_places_close_up`, `::test_a_queued_start_that_cannot_begin_ends_failed_with_the_reason_and_the_queue_goes_on` |
+| A start that is refused (no stages, emergency stop, a card that cannot start) | no execution is made; the caller gets the error (`409`, `422`) and a stored answer is taken back | `test_engine::test_a_pipeline_without_stages_cannot_be_started`, `test_stop_switch::test_no_source_can_start_an_execution_while_stop_is_on`, `test_questions::test_a_start_that_would_be_refused_stores_no_answer` |
 | Publishing a pipeline that has findings | refused with the findings until acknowledged | `test_preflight::test_publishing_over_findings_is_refused_with_the_findings_until_acknowledged` |
 | The end action of a run (archive or delete of its own card) fails | an activity entry `end_action` on the card (which action did not happen and the reason; an unexpected error only says "internal error, see the log"); the run stays `done`, nothing is retried; the log line stays | `test_errors_visible_on_card::test_a_failing_end_action_of_a_run_leaves_an_entry_on_the_card` (archive and delete), `::test_the_note_of_a_failed_end_action_does_not_show_an_unexpected_error_text`, `::test_a_failing_note_of_a_failed_end_action_stays_with_the_log_line` |
 | A pass of the background cleaner fails | a finding *Automatic data cleaning failed* (`cleaning_failed`) with the reason in the system window, once however often it repeats; a later pass that works takes it back; also in the log (the Data page keeps the old "last clean") | `test_errors_visible_on_card::test_a_failing_background_cleaning_pass_shows_its_error_in_the_system_window_findings`, `test_cleaning_finding.py` |
@@ -134,6 +135,19 @@ Audit of card #294 (item "no error ends silently"). **Where** means what the car
 
 Every other path ends visibly; two paths are in the log only (the guard record and the files of a finished execution). The cleaning pass is shown in the system window, not on a card (owner's decision, card #294). Blocked and waiting for a person are not states of a
 run: a question ends the run as `done` with a note and a comment, a guard's pause as `stopped` with the reason.
+
+## The queue
+
+A real start that meets a limit (`OPENARTIFACT_MAX_CONCURRENT_RUNS`, the personal *Limit parallel executions*) or finds others waiting is not refused ([ADR-129](../architecture/adr/129-execution-queue.md)).
+It is an execution with the status **`queued`** (the processing has never begun) and a row in `execution_queue`; the start answers `202` with `queue_position`.
+
+- **Order and waking:** first in first out. When any execution ends (done, failed, stopped, the emergency stop), when a limit is changed, after a restart, when an entry is added or removed, and every 30 seconds, the queue
+  begins as many entries as fit. A restart keeps what waits and ends what ran (*Interrupted by restart*).
+- **The note** is *Queued: position N* for the first ten, *Queued: it will take a while until it is your turn* behind them (*In der Warteschlange: ...* in German); the places are written again whenever the queue changes.
+- **What is held:** only the request (pipeline, stage, action, who started it). The pipeline, the limits and the card fields are frozen when the processing begins, so the card can still be changed while it waits; an archived card does not begin. The card is deleted: its entry goes.
+- **Times:** `queued_at` is when it was queued, `started_at` when it began; the duration and the time limit of the run count from the start of the processing.
+- **Cancel:** stop the card (`POST /api/tasks/{id}/run/stop`, the stop button of the row in the Executions list): `stopped`, note *Cancelled while queued*. The emergency stop ends the waiting ones with its note. A waiting execution cannot be deleted or rerun.
+- **Dry runs** are never queued or refused; they count as running while they run.
 
 ## Live updates
 

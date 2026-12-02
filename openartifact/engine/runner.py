@@ -25,6 +25,7 @@ from typing import Any, cast
 
 from sqlalchemy import CursorResult, delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact import personal_settings
@@ -33,6 +34,7 @@ from openartifact.artifact_fields.service import card_of
 from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
 from openartifact.engine import code_registry, dry_run, needed_fields, run_files, stop_switch
+from openartifact.engine import queue as run_queue
 from openartifact.engine import resume as resume_block
 from openartifact.engine.chain import edge_from, locate, pipeline_chain
 from openartifact.engine.context import (
@@ -68,6 +70,7 @@ from openartifact.graph.publishing import published_numbers, version_for_run
 from openartifact.guards.monitor import GuardSettings, Monitor, Verdict
 from openartifact.models import (
     Execution,
+    ExecutionQueue,
     Graph,
     GuardAttachment,
     Lane,
@@ -104,8 +107,8 @@ _UNSET: Any = object()
 #: How long ``set_stop`` waits for starts that are on their way (they take milliseconds).
 _START_WAIT_SECONDS = 10.0
 
-#: The ``code`` of the 409 a start gets while the user's limit of parallel executions is reached (ADR-100).
-PARALLEL_LIMIT_CODE = "parallel_limit"
+#: The ``code`` of the 409 a start of a card that waits in the queue gets (ADR-129), like a card that is being processed.
+QUEUED_CODE = "queued"
 
 
 def _declared(graph: Mapping[str, Any], kind: NodeKind, key: str) -> list[dict[str, Any]]:
@@ -193,6 +196,10 @@ def _not_observable(name: str) -> _ObservationEndedError:
 
 class _RunPausedError(Exception):
     """A guard paused the run: it ends ``stopped`` with the reason as its note and can be started again."""
+
+
+class _QueueEntryGoneError(Exception):
+    """A queued start was cancelled (or its card deleted) while its processing was about to begin: nothing is started."""
 
 
 class _RunWaitingError(Exception):
@@ -449,6 +456,16 @@ class RunEngine:
         # artifacts whose start has not reached its background task
         self._starting: set[str] = set()
         self._jobs: dict[str, asyncio.Task[None]] = {}
+        #: The cards that wait in the queue (ADR-129), task id -> execution id: a copy of ``execution_queue`` kept in step by this process (the
+        #: database has the truth; :meth:`wake` reads it again). Starts that are being queued are in ``_queuing`` until their commit.
+        self._queued: dict[str, str] = {}
+        self._queuing: set[str] = set()
+        #: One wake-up at a time takes a place for a queued start; the check of the room and the registration of the start are one step.
+        self._wake_lock = asyncio.Lock()
+        #: The application is shutting down: no more wake-ups are asked for (the runs that are cancelled then must not start what waits).
+        self._closing = False
+        #: The wake-ups that were asked for without waiting for them (kept so they are not collected before they ran).
+        self._wakes: set[asyncio.Task[Any]] = set()
         #: The emergency stop (ADR-076) as this process last saw it: no execution starts while it is on.
         self._stopped = False
         #: The user's limit of executions at the same time (ADR-100), as this process last saw it; ``None``: no limit of the user.
@@ -606,6 +623,11 @@ class RunEngine:
         (``retarget``, the default); ``retarget=False`` leaves the artifact's own target as it is, as a dry run does: the answer to a question
         (ADR-103) starts a run elsewhere without moving the card. ``resume`` (ADR-105, ``{"block", "approved", "text"}``): the answer to a yes/no question;
         the run starts at the action that asked, puts the carried results into its context and goes on after the asking node.
+
+        A real start that meets a limit (the operator's ``max_concurrent_runs``, the user's parallel executions) or finds others waiting is not
+        refused but queued (ADR-129): an execution with the status ``queued`` is stored and the answer is a :class:`RunRead` with that status and its
+        ``queue_position``; it starts, first in first out, when a place is free. A dry run is interactive: it always starts at once, never
+        queued and never refused at a limit, but while it runs it counts as an execution for the starts that wait.
         """
         if not dry_run and (inputs is not None or version is not None):
             raise ArtifactError(422, "inputs and version are for a dry run")
@@ -615,7 +637,23 @@ class RunEngine:
             raise ArtifactError(422, "version is draft or published")
         # Everything up to the registration of the background task happens for one artifact at a time:
         # the check below runs before the first await, so a second start cannot slip in.
-        self.check_can_start(task_id)
+        self.check_can_start(task_id, dry_run=dry_run)
+        if not dry_run and self._must_wait():
+            self._queuing.add(task_id)
+            try:
+                return await self._enqueue(
+                    task_id,
+                    {
+                        "pipeline_id": pipeline_id,
+                        "stage_id": stage_id,
+                        "action_id": action_id,
+                        "started_by": str(started_by),
+                        "retarget": retarget,
+                        "resume": dict(resume) if resume is not None else None,
+                    },
+                )
+            finally:
+                self._queuing.discard(task_id)
         self._starting.add(task_id)
         try:
             return await self._start(
@@ -634,40 +672,321 @@ class RunEngine:
         finally:
             self._starting.discard(task_id)
 
-    def check_can_start(self, task_id: str) -> None:
-        """Raise what would refuse a start of this artifact right now (the emergency stop, a run that is on its way or running, the parallel
-        limit, the operator's limit); reads memory only and starts nothing. :meth:`start` runs these checks first, so a caller that must not
-        store anything before a start would be refused (the answer to a question, ADR-103) can ask here beforehand."""
+    # ── the queue (ADR-129) ───────────────────────────────────────────
+
+    async def _enqueue(self, task_id: str, request: dict[str, Any]) -> RunRead:
+        """Keep a real start that has to wait: an execution ``queued`` and its entry in the queue, in one transaction.
+
+        Everything that can be told now is told now (an unknown pipeline, stage or action, a node of an answer that is gone, a card too large:
+        422 or 409 as for a start). Nothing is frozen: the pipeline and the card are read when the processing begins, so the card stays as
+        changeable as it is. The answer is the queued execution with its place; a wake-up follows, because a place may have become free while
+        this was being written.
+        """
+        pipeline_id, stage_id, action_id = (
+            request["pipeline_id"],
+            request["stage_id"],
+            request["action_id"],
+        )
+        resume = request["resume"]
+        async with self._session() as session:
+            task = await session.get(Task, task_id)
+            if task is None:
+                raise ArtifactError(404, "Artifact not found")
+            try:
+                snapshot = await build_snapshot(session, await load_pipeline(session, pipeline_id))
+                chain = pipeline_chain(snapshot["nodes"], snapshot["edges"])
+                _index, entry, first_action = pick_start(chain, stage_id, action_id)
+            except (TargetError, NestingError) as error:
+                raise ArtifactError(422, str(error)) from error
+            if resume is not None:
+                try:
+                    resume_block.check(snapshot, resume["block"])
+                except resume_block.ResumeError as error:
+                    raise ArtifactError(409, str(error), "resume_gone") from error
+            try:
+                check_card(await card_of(session, task))
+            except ContextError as error:
+                raise ArtifactError(422, str(error)) from error
+            execution = await self.history.open(
+                session,
+                task,
+                pipeline_id=pipeline_id,
+                snapshot=snapshot,
+                stage_id=entry["id"],
+                action_id=first_action if entry["kind"] == NodeKind.STAGE else None,
+                started_by=request["started_by"],
+                context=None,
+                queued=True,
+            )
+            try:
+                position = await run_queue.add(session, execution.id, task_id, request)
+            except IntegrityError as error:
+                raise ArtifactError(409, "The artifact is already queued", QUEUED_CODE) from error
+            execution.note = run_queue.note_of(position)
+            changes = Changes()
+            changes.updated.append(ExecutionRead.of(execution))
+            await self.history.prune(session, task, changes)
+            if self._stopped or (await stop_switch.load(session))[0]:
+                raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
+            await session.commit()
+            result = self._queued_read(execution, position)
+        self._queued[task_id] = execution.id
+        self.history.publish(changes)
+        self.wake_soon()
+        return result
+
+    @staticmethod
+    def _queued_read(execution: Execution, position: int | None) -> RunRead:
+        """What a start answers when it was queued (and what a cancelled queued start answers): there is no run row yet, so the answer is
+        built from the execution (``id`` is the execution's id, no stages)."""
+        return RunRead(
+            id=execution.id,
+            task_id=execution.task_id,
+            root_pipeline_id=execution.pipeline_id,
+            root_pipeline_name=execution.pipeline_name,
+            pipeline_id=execution.pipeline_id,
+            pipeline_name=execution.pipeline_name,
+            resume_stage_id=execution.started_stage_id,
+            resume_action_id=execution.started_action_id,
+            status=RunStatus(execution.status),
+            started_by=StartedBy(execution.started_by),
+            note=execution.note,
+            stage_id=execution.started_stage_id,
+            stage_name=execution.started_stage_name,
+            action_id=execution.started_action_id,
+            action_name=execution.started_action_name,
+            stages=[],
+            execution_id=execution.id,
+            execution_number=execution.number,
+            queue_position=position,
+            updated_at=execution.finished_at or execution.queued_at or utcnow(),
+        )
+
+    @staticmethod
+    async def _renumber(session: AsyncSession) -> list[ExecutionRead]:
+        """Write the places into the notes after the queue changed (one statement); the executions that moved, for the events."""
+        ids = await run_queue.renumber(session)
+        if not ids:
+            return []
+        rows = (
+            await session.execute(
+                select(Execution)
+                .where(Execution.id.in_(ids[: run_queue.EVENT_LIMIT]))
+                .execution_options(populate_existing=True)
+            )
+        ).scalars()
+        return [ExecutionRead.of(row) for row in rows]
+
+    def wake_soon(self) -> None:
+        """Ask for :meth:`wake` without waiting for it (the end of an execution, a changed limit, a new entry); without a running loop nothing
+        happens."""
+        if self._closing:
+            return
+        try:
+            task = asyncio.get_running_loop().create_task(self._wake_quietly())
+        except RuntimeError:
+            return
+        self._wakes.add(task)
+        task.add_done_callback(self._wakes.discard)
+
+    async def _wake_quietly(self) -> None:
+        """A wake-up nobody waits for: a failure is logged (the check every 30 seconds tries again), it never ends as a lost task exception."""
+        try:
+            await self.wake()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("The execution queue could not be woken")
+
+    async def wake(self) -> int:
+        """Start what waits as far as places are free, oldest first; returns how many began. Safe to call at any time and from many places at
+        once: one wake-up works at a time, and the check of the room and the registration of the start happen without an await between them,
+        so no place is given twice."""
+        started = 0
+        async with self._wake_lock:
+            await self._sync_queued()
+            await self._publish_places()
+            while not self._stopped:
+                async with self._session() as session:
+                    entry = await run_queue.head(session)
+                if entry is None or not self._has_room():
+                    break
+                if entry.task_id in self._starting or entry.task_id in self._jobs:
+                    break  # cannot be (a queued card is refused another start), but never start one card twice
+                self._starting.add(entry.task_id)
+                try:
+                    outcome = await self._start_entry(entry)
+                finally:
+                    self._starting.discard(entry.task_id)
+                if outcome == "kept":
+                    break
+                if outcome == "started":
+                    started += 1
+        return started
+
+    async def _publish_places(self) -> None:
+        """Make the notes of the queued executions say their places (a card deleted from the queue, or a missed change, moved them)."""
+        async with self._session() as session:
+            changes = Changes()
+            changes.updated.extend(await self._renumber(session))
+            await session.commit()
+        self.history.publish(changes)
+
+    async def _sync_queued(self) -> None:
+        """Read the queue from the database into the copy in memory (what is gone from the database goes; what was added meanwhile stays)."""
+        before = set(self._queued)
+        async with self._session() as session:
+            found = await run_queue.waiting(session)
+        for task_id in before - set(found):
+            self._queued.pop(task_id, None)
+        self._queued.update(found)
+
+    async def _start_entry(self, entry: run_queue.Entry) -> str:
+        """Begin one queued start: ``started``, ``gone`` (cancelled meanwhile, or failed and ended with its reason), ``kept`` (it stays queued:
+        the emergency stop came on, or the database did not answer)."""
+        request = entry.request
+        try:
+            await self._start(
+                entry.task_id,
+                request["pipeline_id"],
+                request["stage_id"],
+                request["action_id"],
+                StartedBy(request["started_by"]),
+                retarget=bool(request["retarget"]),
+                resume=request["resume"],
+                queued_execution_id=entry.execution_id,
+            )
+        except _QueueEntryGoneError:
+            self._queued.pop(entry.task_id, None)
+            return "gone"
+        except ArtifactError as error:
+            if error.code == stop_switch.CODE:
+                return "kept"
+            return await self._end_unstarted(entry, error.message)
+        except Exception:
+            logger.exception("The queued start of artifact %s failed", entry.task_id)
+            return await self._end_unstarted(entry, "Internal error", crash=True)
+        return "started"
+
+    async def _end_unstarted(self, entry: run_queue.Entry, note: str, crash: bool = False) -> str:
+        """A queued start that cannot begin (the pipeline was deleted, the card lacks what it needs, ...) ends as ``failed`` with the reason."""
+        try:
+            async with self._session() as session:
+                execution = await session.get(Execution, entry.execution_id)
+                await run_queue.take(session, entry.execution_id)
+                changes = Changes()
+                if execution is not None and execution.status == RunStatus.QUEUED:
+                    execution.status = RunStatus.FAILED
+                    execution.note = note
+                    execution.finished_at = utcnow()
+                    if crash:
+                        execution.end_cause = END_CRASH
+                    changes.updated.append(ExecutionRead.of(execution))
+                changes.updated.extend(await self._renumber(session))
+                await session.commit()
+        except Exception:
+            logger.exception("The queued start of artifact %s could not be ended", entry.task_id)
+            return "kept"
+        self._queued.pop(entry.task_id, None)
+        self.history.publish(changes)
+        return "gone"
+
+    async def cancel_queued(
+        self, task_id: str, note: str = run_queue.CANCELLED_NOTE
+    ) -> RunRead | None:
+        """Cancel the queued start of a card: its execution ends as ``stopped`` with ``note``, it never ran. ``None`` when the card does not wait;
+        409 when its processing is just beginning."""
+        async with self._session() as session:
+            entry = await session.scalar(
+                select(ExecutionQueue).where(ExecutionQueue.task_id == task_id)
+            )
+            if entry is None:
+                return None
+            execution = await session.get(Execution, entry.execution_id)
+            if not await run_queue.take(session, entry.execution_id):
+                raise ArtifactError(409, "The artifact is just being started")
+            changes = Changes()
+            result = None
+            if execution is not None:
+                execution.status = RunStatus.STOPPED
+                execution.note = note
+                execution.finished_at = utcnow()
+                changes.updated.append(ExecutionRead.of(execution))
+                result = self._queued_read(execution, None)
+            changes.updated.extend(await self._renumber(session))
+            await session.commit()
+        self._queued.pop(task_id, None)
+        self.history.publish(changes)
+        return result
+
+    async def _cancel_all_queued(self, note: str) -> int:
+        """Cancel every queued start (the emergency stop); returns how many."""
+        async with self._session() as session:
+            ids = await run_queue.take_all(session)
+            changes = Changes()
+            for i in range(0, len(ids), 500):
+                chunk = ids[i : i + 500]
+                await session.execute(
+                    update(Execution)
+                    .where(Execution.id.in_(chunk), Execution.status == RunStatus.QUEUED)
+                    .values(status=RunStatus.STOPPED, note=note, finished_at=utcnow())
+                )
+            if ids:
+                rows = (
+                    await session.execute(
+                        select(Execution)
+                        .where(Execution.id.in_(ids[: run_queue.EVENT_LIMIT]))
+                        .execution_options(populate_existing=True)
+                    )
+                ).scalars()
+                changes.updated.extend(ExecutionRead.of(row) for row in rows)
+            await session.commit()
+        self._queued.clear()
+        self.history.publish(changes)
+        return len(ids)
+
+    def forget_queued(self, task_id: str) -> None:
+        """The card was deleted: its queue entry went with it (the foreign key); forget it in memory and let the places behind it move up."""
+        if self._queued.pop(task_id, None) is not None:
+            self.wake_soon()
+
+    async def watch_queue(self, interval: float = run_queue.CHECK_SECONDS) -> None:
+        """Wake the queue now (the start of the application: entries that waited through a restart begin) and then every ``interval`` seconds,
+        in case a wake-up was missed. Runs until it is cancelled; a failed pass is logged and the loop goes on."""
+        while True:
+            try:
+                await self.wake()
+            except Exception:
+                logger.exception("The execution queue could not be checked")
+            await asyncio.sleep(interval)
+
+    def check_can_start(self, task_id: str, *, dry_run: bool = False) -> None:
+        """Raise what would refuse a start of this artifact right now (the emergency stop, a run that is on its way or running or a start that
+        waits in the queue); reads memory only and starts nothing. :meth:`start`
+        runs these checks first, so a caller that must not store anything before a start would be refused (the answer to a question, ADR-103)
+        can ask here beforehand. A real start that meets a limit is queued, not refused, and a dry run is never held back by a limit (ADR-129),
+        so the limits are not asked here."""
         if self._stopped:
             raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
         if task_id in self._starting or task_id in self._jobs:
             raise ArtifactError(409, "The artifact is already being processed")
-        self._check_parallel_limit()
-        if len(self._starting) + len(self._jobs) >= self._max_runs:
-            raise ArtifactError(
-                429, f"{self._max_runs} runs are active, the limit; try again later"
-            )
+        if task_id in self._queued or task_id in self._queuing:
+            raise ArtifactError(409, "The artifact is already queued", QUEUED_CODE)
 
-    def _check_parallel_limit(self) -> None:
-        """Refuse a start while as many executions run as the user's limit allows (ADR-100).
-
-        Called at the one place every start passes, before the first await, so two starts at limit - 1 cannot both get in: the
-        count is the executions of this process (the starts on their way and the running jobs; dry runs count, a pipeline
-        that calls others is one execution), and the start registers itself right after this check.
-        """
-        limit = self._parallel_limit
+    def _has_room(self) -> bool:
+        """Whether one more execution fits under the operator's ``max_concurrent_runs`` and the user's limit (queued ones do not count)."""
         active = len(self._starting) + len(self._jobs)
-        if limit is not None and active >= limit:
-            raise ArtifactError(
-                409,
-                f"The limit of {limit} parallel executions is reached ({active} are running). "
-                "Try again when one has finished.",
-                PARALLEL_LIMIT_CODE,
-            )
+        limit = self._parallel_limit
+        return active < self._max_runs and (limit is None or active < limit)
+
+    def _must_wait(self) -> bool:
+        """Whether a new real start has to queue: no place is free, or others wait already (first in, first out: nobody goes ahead)."""
+        return bool(self._queued) or not self._has_room()
 
     def set_parallel_limit(self, limit: int | None) -> None:
         """Remember the user's limit of executions at the same time (``None``: none); a start that is on its way is not touched."""
         self._parallel_limit = limit
+        self.wake_soon()  # a higher limit (or none) may let queued starts begin (ADR-129)
 
     async def refresh_parallel_limit(self) -> int | None:
         """Read the user's limit from the personal settings (at startup) and remember it."""
@@ -689,11 +1008,24 @@ class RunEngine:
         definition_id: str | None = None,
         retarget: bool = True,
         resume: Mapping[str, Any] | None = None,
+        queued_execution_id: str | None = None,
     ) -> RunRead:
+        """Begin the processing: freeze the pipeline and the card, claim the run row, open the execution, register the job.
+
+        ``queued_execution_id`` (ADR-129): the execution that waited in the queue; it takes its place in the same transaction (the entry is
+        removed, the row becomes ``running`` with the pipeline and the card of NOW), instead of a new execution being opened.
+        """
         async with self._session() as session:
             task = await session.get(Task, task_id)
             if task is None:
                 raise ArtifactError(404, "Artifact not found")
+            if queued_execution_id is not None:
+                if not await run_queue.take(session, queued_execution_id):
+                    raise _QueueEntryGoneError  # cancelled or deleted while this start was on its way
+                if task.archived_at is not None:
+                    raise ArtifactError(
+                        409, "The card was archived while it was queued", "archived"
+                    )
             run = await self._run_of(session, task_id)
             if run is not None and run.status == RunStatus.RUNNING:
                 raise ArtifactError(409, "The artifact is already being processed")
@@ -817,19 +1149,39 @@ class RunEngine:
             run.snapshot = json.dumps(snapshot)
             await session.flush()
             changes = Changes()
-            execution = await self.history.open(
-                session,
-                task,
-                pipeline_id=pipeline_id,
-                snapshot=snapshot,
-                stage_id=entry["id"],
-                action_id=at_action,
-                started_by=started_by,
-                context=start_context,
-                dry_run=dry_run,
-                observed=observed,
-                pipeline_version=root_version,
-            )
+            if queued_execution_id is None:
+                execution = await self.history.open(
+                    session,
+                    task,
+                    pipeline_id=pipeline_id,
+                    snapshot=snapshot,
+                    stage_id=entry["id"],
+                    action_id=at_action,
+                    started_by=started_by,
+                    context=start_context,
+                    dry_run=dry_run,
+                    observed=observed,
+                    pipeline_version=root_version,
+                )
+            else:
+                queued_row = await session.get(Execution, queued_execution_id)
+                if queued_row is None or queued_row.status != RunStatus.QUEUED:
+                    raise _QueueEntryGoneError
+                execution = queued_row
+                await self.history.begin(
+                    session,
+                    execution,
+                    pipeline_id=pipeline_id,
+                    snapshot=snapshot,
+                    stage_id=entry["id"],
+                    action_id=at_action,
+                    context=start_context,
+                    dry_run=dry_run,
+                    observed=observed,
+                    pipeline_version=root_version,
+                )
+                for changed in await self._renumber(session):  # the places behind it move up
+                    changes.updated.append(changed)
             run.execution_id = execution.id
             changes.updated.append(
                 ExecutionRead.of(execution, current=await self._published_now(session, pipeline_id))
@@ -863,6 +1215,7 @@ class RunEngine:
         self._bus.publish("run.updated", result.model_dump(mode="json"))
         self.history.publish(changes)
         self._jobs[task_id] = asyncio.create_task(self._execute(task_id, execution_id))
+        self._queued.pop(task_id, None)
         return result
 
     async def check_start(
@@ -1031,6 +1384,12 @@ class RunEngine:
         """
         if task_id in self._starting:
             raise ArtifactError(409, "The artifact is just being started")
+        if task_id not in self._jobs:
+            cancelled = await self.cancel_queued(
+                task_id
+            )  # a start that waits in the queue (ADR-129)
+            if cancelled is not None:
+                return cancelled
         self._stopping.add(task_id)
         try:
             job = self._jobs.pop(task_id, None)
@@ -1145,6 +1504,9 @@ class RunEngine:
         deadline = time.monotonic() + _START_WAIT_SECONDS
         while self._starting and time.monotonic() < deadline:
             await asyncio.sleep(0.02)
+        queued = await self._cancel_all_queued(
+            stop_switch.NOTE
+        )  # what waits does not start after the switch (ADR-129)
         async with self._session() as session:
             running = set(
                 (
@@ -1153,7 +1515,7 @@ class RunEngine:
                     )
                 ).scalars()
             )
-        aborted = 0
+        aborted = queued
         for task_id in sorted(running | set(self._jobs)):
             try:
                 await self.stop(task_id, note=stop_switch.NOTE)
@@ -1245,7 +1607,12 @@ class RunEngine:
         )
 
     async def shutdown(self) -> None:
-        """Cancel the running background tasks."""
+        """Cancel the running background tasks (and the wake-ups of the queue that are on their way)."""
+        self._closing = True
+        wakes = list(self._wakes)
+        for wake in wakes:
+            wake.cancel()
+        await asyncio.gather(*wakes, return_exceptions=True)
         jobs = list(self._jobs.values())
         for job in jobs:
             job.cancel()
@@ -1516,6 +1883,7 @@ class RunEngine:
             )  # the execution is over, however it ended (ADR-119)
             # a stopped run must not remove the bookkeeping of the run that replaced it
             self._release(task_id)
+            self.wake_soon()  # a place is free: what waits in the queue may begin (ADR-129)
             if task_id not in self._stopping:  # stop() does it after it has closed the run
                 await self._apply_end(task_id, execution_id)
 

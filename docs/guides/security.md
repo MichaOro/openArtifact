@@ -96,7 +96,7 @@ Pure ASGI middlewares around everything, including `/mcp` and Swagger (ADR-017):
   inline styles because the UI sets style attributes), `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: same-origin`, `X-Frame-Options: DENY`, `Strict-Transport-Security` over HTTPS. Swagger
   (`/api/docs`) has its own policy that also allows `cdn.jsdelivr.net`.
-- **Caps:** `OPENARTIFACT_MAX_CONCURRENT_RUNS` (`429`) and `OPENARTIFACT_MAX_SSE_SUBSCRIBERS` (`503`).
+- **Caps:** `OPENARTIFACT_MAX_CONCURRENT_RUNS` (a start above it is queued, `202`) and `OPENARTIFACT_MAX_SSE_SUBSCRIBERS` (`503`).
 - **Output handling:** everything that came from a node, an artifact or a response is shown with
   `textContent`, never as HTML.
 

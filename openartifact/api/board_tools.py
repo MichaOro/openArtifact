@@ -890,7 +890,9 @@ class BoardTools:
         (the artifact stays as it is); ``inputs`` are values for the declared inputs of the entry (of the action when ``action`` is
         given, else of the pipeline); ``version`` is ``published`` (default) or ``draft``. The last two are for a dry run only. A pipeline in the observe mode runs every
         start as a dry run: the answer says ``dry_run: true, observed: true``; once its observation has ended the start is refused
-        (``observation_ended``) until the owner releases it or observes again (``release_observe_block``, ``observe_again``)."""
+        (``observation_ended``) until the owner releases it or observes again (``release_observe_block``, ``observe_again``). When a limit of
+        executions at the same time is reached (or others wait already) the start is not refused but queued: the answer has ``status: queued`` and
+        ``queue_position`` (1 is next), and it begins by itself, first in first out; ``stop_processing`` cancels it. A dry run is never queued."""
         pipeline_id, stage_id, action_id = await self._target(pipeline, stage, action)
         run = await guarded(
             self._service.start(
@@ -939,7 +941,7 @@ class BoardTools:
         ``execution`` (its id) or by ``artifact`` (the card's number) and ``number`` (the execution's number on that card). It runs the
         PUBLISHED version of the pipeline, never the frozen copy of the old run, and starts where the old one started; a dry run stays a
         dry run. An error when the execution still runs, its pipeline was deleted or never published, or when the artifact runs already
-        or is archived."""
+        or is archived. Like a start, it is queued (``status: queued``, ``queue_position``) when a limit of executions is reached."""
         if execution is None:
             if artifact is None or number is None:
                 raise McpError(
@@ -950,7 +952,7 @@ class BoardTools:
         return run.model_dump(mode="json")
 
     async def stop_processing(self, artifact: str) -> dict[str, Any]:
-        """Stop processing an artifact; it keeps its stage and action. An error if it is not being processed."""
+        """Stop processing an artifact; it keeps its stage and action. A start that waits in the queue is cancelled (it never ran). An error if it is not being processed or queued."""
         return (await guarded(self._service.stop(artifact))).model_dump(mode="json")
 
     async def add_comment(

@@ -696,7 +696,7 @@
  "editor.sync.definition_stays_on.other": "Bleibt in der Action „{definition}“ eingeschaltet: {count} weitere Verwendungen haben den Fehlerausgang noch.",
  "editor.draft.changed": "Der Entwurf wurde von {actor} geändert.",
  "editor.draft.refresh": "Aktualisieren",
- "editor.sync.disconnected.one":"{count} Verbindung getrennt ({places}).",
+ "editor.sync.disconnected.one": "{count} Verbindung getrennt ({places}).",
  "editor.sync.disconnected.other": "{count} Verbindungen getrennt ({places}).",
  "editor.view_functions.no_agent_yet": "noch kein Agent",
  "editor.view_functions.no_condition_yet": "noch keine Bedingung",
@@ -3625,5 +3625,11 @@
  "settings.handbook.updated": "Aktualisiert: {when}",
  "settings.handbook.up_to_date": "Bereits aktuell: {when}",
  "settings.handbook.failed": "Aktualisierung fehlgeschlagen ({when}): {error}",
- "settings.handbook.could_not_be_loaded": "Der Stand des Handbuchs konnte nicht geladen werden."
+ "settings.handbook.could_not_be_loaded": "Der Stand des Handbuchs konnte nicht geladen werden.",
+ "common.queued": "In Warteschlange",
+ "tasks.history_format.note_queued_position": "In der Warteschlange: Position {position}",
+ "tasks.history_format.note_queued_later": "In der Warteschlange: Es dauert noch, bis du an der Reihe bist",
+ "tasks.history_format.note_cancelled_while_queued": "In der Warteschlange abgebrochen",
+ "tasks.processing.queued_at": "In der Warteschlange: Position {position}. Der Start erfolgt von selbst, sobald ein Platz frei ist.",
+ "tasks.processing.already_queued": "Das Artefakt wartet bereits in der Warteschlange. Zum Abbrechen stoppe es in der Ausführungsliste."
 }

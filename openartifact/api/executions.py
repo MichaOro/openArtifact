@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response
 
-from openartifact.api.contract import GATED, errors
+from openartifact.api.contract import GATED, STARTED_OR_QUEUED, accepted_if_queued, errors
 from openartifact.api.deps import ServiceDep
 from openartifact.api.schemas import (
     ExecutionsAcknowledge,
@@ -130,11 +130,13 @@ async def delete_executions(payload: ExecutionsDelete, service: ServiceDep) -> E
     response_model=RunRead,
     status_code=201,
     summary="Rerun a finished execution",
-    responses=errors(404, 409, 422, 429, write=True),
+    responses={**errors(404, 409, 422, write=True), **STARTED_OR_QUEUED},
 )
-async def rerun_execution(execution_id: str, service: ServiceDep) -> RunRead:
+async def rerun_execution(execution_id: str, service: ServiceDep, response: Response) -> RunRead:
     """A rerun (ADR-099) is a new execution of the same artifact, started where the old one started, with the PUBLISHED version of the
     pipeline (never the frozen copy of the old run); a dry run stays a dry run. The old execution is not changed. 409 when the execution
     is still running (``running``), its pipeline was deleted (``pipeline_gone``) or never published (``never_published``), and with the
     usual refusals of a start (the artifact runs already, is archived, the emergency stop is on)."""
-    return await service.rerun_execution(execution_id, StartedBy.USER)
+    run = await service.rerun_execution(execution_id, StartedBy.USER)
+    accepted_if_queued(response, run)
+    return run

@@ -139,6 +139,8 @@ class RunRead(BaseModel):
     execution_number: int | None = None
     #: Size of the run context of the execution, in characters (``GET .../executions/{id}`` has it).
     context_size: int = 0
+    #: The place in the queue (1 is next) while ``status`` is ``queued`` (ADR-129): the answer of a start that had to wait. ``None`` otherwise.
+    queue_position: int | None = None
     updated_at: UtcDateTime
 
 
@@ -176,6 +178,9 @@ class ExecutionRead(BaseModel):
     end_cause: str | None = None
     #: The owner has acknowledged such an end (only meaningful with ``end_cause``).
     acknowledged: bool = False
+    #: When the start was put in the queue (ADR-129); ``None`` for an execution that started at once. ``started_at`` is when the processing
+    #: began (while it is queued: the same moment), so the wait is the difference.
+    queued_at: UtcDateTime | None = None
     started_at: UtcDateTime
     finished_at: UtcDateTime | None
     duration_seconds: float | None
@@ -205,6 +210,7 @@ class ExecutionRead(BaseModel):
             pipeline_current_version=current,
             end_cause=row.end_cause,
             acknowledged=row.acknowledged_at is not None,
+            queued_at=row.queued_at,
             started_at=row.started_at,
             finished_at=finished,
             duration_seconds=(

@@ -1,4 +1,5 @@
-"""The user's limit of executions at the same time (ADR-100): the personal setting, and a start above it refused with 409 ``parallel_limit``."""
+"""The user's limit of executions at the same time (ADR-100): the personal setting, and a start above it queued with 202 (ADR-129; it was
+refused with 409 ``parallel_limit`` before card #366)."""
 
 from __future__ import annotations
 
@@ -11,8 +12,7 @@ from fastapi.testclient import TestClient
 
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from openartifact.engine.runner import PARALLEL_LIMIT_CODE
-from tests.helpers import make_task, slow_pipeline
+from tests.helpers import make_task, slow_pipeline, wait_for_run
 from tests.test_integration import HEADERS, TOKEN, _text, _tool
 
 
@@ -52,50 +52,51 @@ def test_a_limit_outside_one_to_999_or_not_a_whole_number_is_refused(
     assert api.get("/api/settings/personal").json()["max_parallel_executions"] is None
 
 
-def test_a_start_above_the_limit_is_refused_with_its_code_and_a_finished_run_frees_the_slot(
+def test_a_start_above_the_limit_is_queued_and_a_finished_run_frees_the_place(
     api: TestClient,
 ) -> None:
+    """Card #366: the start above the limit is no longer the 409 ``parallel_limit``; it is queued (202) and begins when a run ends."""
     pipeline = slow_pipeline(api)
     first, second = make_task(api), make_task(api)
     assert _limit(api, 1).status_code == 200
     assert _run(api, first, pipeline).status_code == 201
-    refused = _run(api, second, pipeline)
-    assert refused.status_code == 409
-    assert refused.json()["code"] == PARALLEL_LIMIT_CODE
-    assert "limit of 1 parallel executions is reached (1 are running)" in refused.json()["detail"]
+    queued = _run(api, second, pipeline)
+    assert queued.status_code == 202
+    assert (queued.json()["status"], queued.json()["queue_position"]) == ("queued", 1)
     assert (
         api.post(f"/api/tasks/{first['id']}/run/stop").status_code == 200
-    )  # the run ends: its slot is free at once
-    assert _run(api, second, pipeline).status_code == 201
+    )  # the run ends: its place goes to the queued start
+    wait_for_run(api, second, "running")
     api.post(f"/api/tasks/{second['id']}/run/stop")
 
 
-def test_with_the_limit_off_or_raised_nothing_is_refused(api: TestClient) -> None:
+def test_with_the_limit_off_or_raised_what_waited_begins(api: TestClient) -> None:
     pipeline = slow_pipeline(api)
     tasks = [make_task(api) for _ in range(3)]
     assert _limit(api, 1).status_code == 200
     assert _run(api, tasks[0], pipeline).status_code == 201
-    assert _run(api, tasks[1], pipeline).status_code == 409
+    assert _run(api, tasks[1], pipeline).status_code == 202
     assert _limit(api, 2).status_code == 200  # raising it takes effect at once
-    assert _run(api, tasks[1], pipeline).status_code == 201
-    assert _run(api, tasks[2], pipeline).status_code == 409
+    wait_for_run(api, tasks[1], "running")
+    assert _run(api, tasks[2], pipeline).status_code == 202
     assert _limit(api, None).status_code == 200  # off: no limit of the user
-    assert _run(api, tasks[2], pipeline).status_code == 201
+    wait_for_run(api, tasks[2], "running")
     for task in tasks:
         api.post(f"/api/tasks/{task['id']}/run/stop")
 
 
-def test_a_dry_run_counts_like_a_real_run(api: TestClient) -> None:
+def test_a_dry_run_is_not_held_back_by_the_limit(api: TestClient) -> None:
+    """The owner's decision for card #366: a dry run always starts, it is never queued and never refused at a limit."""
     pipeline = slow_pipeline(api)
     real, other = make_task(api), make_task(api)
     assert _limit(api, 1).status_code == 200
     assert _run(api, real, pipeline).status_code == 201
-    refused = _run(api, other, pipeline, dry_run=True)
-    assert refused.status_code == 409 and refused.json()["code"] == PARALLEL_LIMIT_CODE
+    started = _run(api, other, pipeline, dry_run=True)
+    assert started.status_code == 201 and started.json()["status"] != "queued"
     api.post(f"/api/tasks/{real['id']}/run/stop")
 
 
-def test_the_other_ways_to_start_are_refused_too(api: TestClient) -> None:
+def test_the_other_ways_to_start_are_queued_too(api: TestClient) -> None:
     pipeline = slow_pipeline(api)
     held, v1_card, mcp_card = make_task(api), make_task(api), make_task(api)
     assert _limit(api, 1).status_code == 200
@@ -103,12 +104,13 @@ def test_the_other_ways_to_start_are_refused_too(api: TestClient) -> None:
     over_v1 = api.post(
         f"/api/v1/artifacts/{v1_card['number']}/run", json={"pipeline_id": pipeline["id"]}
     )
-    assert over_v1.status_code == 409 and over_v1.json()["code"] == PARALLEL_LIMIT_CODE
+    assert over_v1.status_code == 202 and over_v1.json()["status"] == "queued"
     over_mcp = _tool(
         api, "start_processing", artifact=str(mcp_card["number"]), pipeline=pipeline["id"]
     )
-    assert over_mcp["isError"] and "parallel executions" in _text(over_mcp)
-    api.post(f"/api/tasks/{held['id']}/run/stop")
+    assert not over_mcp.get("isError") and "queued" in _text(over_mcp)
+    for task in (held, v1_card, mcp_card):
+        api.post(f"/api/tasks/{task['id']}/run/stop")
 
 
 def test_a_run_is_one_execution_whatever_its_stages_and_steps(api: TestClient) -> None:
@@ -125,27 +127,23 @@ def test_a_run_is_one_execution_whatever_its_stages_and_steps(api: TestClient) -
 
 def test_two_starts_at_the_limit_minus_one_do_not_both_get_in(api: TestClient) -> None:
     """The check and the registration of a start happen without an await between them, so of two starts that race
-    for the last slot exactly one passes."""
+    for the last place exactly one runs and the other is queued (card #366; before it was refused)."""
     pipeline = slow_pipeline(api)
     tasks = [make_task(api) for _ in range(3)]
     assert _limit(api, 2).status_code == 200
-    assert _run(api, tasks[0], pipeline).status_code == 201  # one slot of two is taken
+    assert _run(api, tasks[0], pipeline).status_code == 201  # one place of two is taken
     engine = api.app.state.engine  # type: ignore[attr-defined]
 
     async def race() -> tuple[Any, ...]:
         return await asyncio.gather(
             engine.start(tasks[1]["id"], pipeline["id"]),
             engine.start(tasks[2]["id"], pipeline["id"]),
-            return_exceptions=True,
         )
 
     assert api.portal is not None
     results = api.portal.call(race)
-    started = [r for r in results if not isinstance(r, BaseException)]
-    refused = [r for r in results if isinstance(r, BaseException)]
-    assert len(started) == 1 and len(refused) == 1
-    assert getattr(refused[0], "status", None) == 409
-    assert getattr(refused[0], "code", None) == PARALLEL_LIMIT_CODE
+    assert sorted(r.status for r in results) == ["queued", "running"]
+    assert len(engine._jobs) == 2
     for task in tasks:
         api.post(f"/api/tasks/{task['id']}/run/stop")
 
@@ -169,5 +167,5 @@ def test_the_emergency_stop_keeps_its_precedence(api: TestClient) -> None:
     engine._stopped = True
     refused = _run(api, second, pipeline)
     engine._stopped = False
-    assert refused.status_code == 409 and refused.json()["code"] != PARALLEL_LIMIT_CODE
+    assert refused.status_code == 409 and refused.json()["code"] == "stopped"  # not queued
     api.post(f"/api/tasks/{first['id']}/run/stop")

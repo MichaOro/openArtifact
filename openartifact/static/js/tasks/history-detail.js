@@ -2,7 +2,7 @@
  * never innerHTML): output, reasons and data come from what ran. renderFacts() and renderStep() are
  * the parts to override or to add to; show() / update() are what the tab calls. The flow of the
  * execution is a page of its own (static/js/execution/); this view links to it ("Open flow"). */
-import { executionSeconds, formatDuration, formatTime, originLabel, setChip } from "./history-format.js";
+import { durationText, executionSeconds, formatDuration, formatTime, isOpen, noteText, originLabel, setChip } from "./history-format.js";
 import { contextBlock } from "./context-block.js";
 import { getStep } from "./history-api.js";
 import { RunningClock } from "./history-row.js";
@@ -93,7 +93,7 @@ export class HistoryDetail {
 
   renderSummary(execution) {
     this.heading.textContent = t("tasks.history_detail.execution_number", { number: execution.number });
-    const running = execution.status === "running";
+    const running = isOpen(execution);
     this.deleteButton.setAttribute("aria-disabled", String(running));
     this.deleteButton.title = running ? t("tasks.history_detail.stop_first") : "";
     if (this.rerunButton) {
@@ -102,7 +102,7 @@ export class HistoryDetail {
       this.rerunButton.title = running ? t("tasks.history_detail.stop_first") : t("tasks.rerun.button");
     }
     this.flowLink.href = this.flowHref(execution);
-    this.note.textContent = execution.note ?? "";
+    this.note.textContent = noteText(execution.note);
     this.note.hidden = !execution.note;
     this.renderFacts(execution);
   }
@@ -122,7 +122,7 @@ export class HistoryDetail {
     const rows = [
       [t("common.status"), chip],
       [t("executions.started"), this.#time(execution.started_at)],
-      [t("executions.duration"), formatDuration(executionSeconds(execution))],
+      [t("executions.duration"), durationText(execution)],
       [t("common.pipeline"), execution.pipeline_name ?? ""],
       [t("execution.flow_page.started_at"), startedAt],
       [t("executions.started_by"), originLabel(execution.started_by)],

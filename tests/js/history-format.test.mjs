@@ -78,3 +78,23 @@ test("setChip shows an unknown status as it is, with the clock", () => {
   assert.equal(c.textSlot.textContent, "weird");
   assert.equal(c.iconSlot.children[0].iconName, "clock");
 });
+
+test("the queue (ADR-129): a queued execution is open, shows no duration, and its notes read in the language of the page", () => {
+  assert.equal(f.isOpen({ status: "queued" }), true);
+  assert.equal(f.isOpen({ status: "running" }), true);
+  assert.equal(f.isOpen({ status: "stopped" }), false);
+  assert.equal(f.durationText({ status: "queued", duration_seconds: null, started_at: "2026-03-10T12:00:00Z" }), "", "the wait is not a duration");
+  assert.equal(f.durationText({ status: "done", duration_seconds: 5 }), "5 s");
+  assert.equal(f.noteText("Queued: position 3"), "Queued: position 3");
+  assert.equal(f.noteText("Queued: it will take a while until it is your turn"), "Queued: it will take a while until it is your turn");
+  assert.equal(f.noteText("Cancelled while queued"), "Cancelled while queued");
+  assert.equal(f.noteText("Interrupted by restart"), "Interrupted by restart", "any other note stays as it is");
+  assert.equal(f.noteText(null), "");
+});
+
+test("setChip shows a queued execution with its own mark", () => {
+  const c = chip();
+  f.setChip(c.root, "queued");
+  assert.equal(c.root.dataset.status, "queued");
+  assert.equal(c.textSlot.textContent, "Queued");
+});

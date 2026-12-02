@@ -248,7 +248,7 @@ async def get_execution_context(
     "/{task_id}/executions/{execution_id}/flow",
     response_model=ExecutionFlow,
     summary="Get the flow of an execution of a task",
-    responses=errors(404, 422),
+    responses=errors(404, 409, 422),
 )
 async def get_execution_flow(
     task_id: str, execution_id: str, service: ServiceDep, outputs: bool = False
@@ -264,7 +264,7 @@ async def get_execution_flow(
     "/{task_id}/executions/{execution_id}/position",
     response_model=ExecutionPosition,
     summary="Where an execution of a task is",
-    responses=errors(404, 422),
+    responses=errors(404, 409, 422),
 )
 async def get_execution_position(
     task_id: str, execution_id: str, service: ServiceDep

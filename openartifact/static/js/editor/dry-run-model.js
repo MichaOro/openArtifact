@@ -91,7 +91,6 @@ export function problemLines(problems) {
 /** The server's refusal of a start in plain words: the stop switch, a run in progress, a check that failed. */
 export function startErrorText(error) {
   if (error?.code === "stopped") return t("editor.dry_run.error_stopped");
-  if (error?.code === "parallel_limit") return error.message; // the limit of parallel executions, in the server's words (ADR-100)
   if (error?.status === 409) return t("editor.dry_run.error_busy");
   if (error?.status === 422) return error.detail && typeof error.detail === "string" ? error.detail : error.message;
   return error?.message || t("editor.dry_run.error_unknown");

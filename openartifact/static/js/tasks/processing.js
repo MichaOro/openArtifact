@@ -182,7 +182,10 @@ export class ProcessingPanel {
         this.upsert(await stopRun(taskId));
       } else {
         const draft = this.draft.get(taskId);
-        this.upsert(await startRun(taskId, { pipeline_id: draft.pipeline, stage_id: draft.stage, action_id: draft.action }));
+        const started = await startRun(taskId, { pipeline_id: draft.pipeline, stage_id: draft.stage, action_id: draft.action });
+        // a start that had to wait (202, ADR-129) has no run yet: the card says where it stands in the queue, and its execution is in the history
+        if (started.status === "queued") return this.onError(t("tasks.processing.queued_at", { position: started.queue_position ?? 1 }));
+        this.upsert(started);
       }
     } catch (error) {
       if (error.code === "stopped") return this.onError(t("stop.start_refused"));
@@ -190,8 +193,7 @@ export class ProcessingPanel {
         this.refreshNeeds();
         return this.onError(t("tasks.needs.refused"));
       }
-      if (error.code === "parallel_limit") return this.onError(error.message); // the server's words: the limit, how many run (ADR-100)
-      this.onError(error.status === 409 ? t("tasks.processing.artifact_already_being_processed") : error.message || t("tasks.processing.did_not_work"));
+      this.onError(error.code === "queued" ? t("tasks.processing.already_queued") : error.status === 409 ? t("tasks.processing.artifact_already_being_processed") : error.message || t("tasks.processing.did_not_work"));
     }
   }
 

@@ -19,6 +19,8 @@ from openartifact.api.contract import (
     ARTIFACT_EXECUTIONS_DEFAULT_LIMIT,
     ARTIFACT_EXECUTIONS_MAX_LIMIT,
     GATED,
+    STARTED_OR_QUEUED,
+    accepted_if_queued,
     errors,
 )
 from openartifact.api.deps import FieldsDep, IdempotencyKey, ServiceDep, api_key
@@ -334,13 +336,17 @@ async def get_run_results(ref: str, service: ServiceDep) -> list[NodeResultRead]
     status_code=status.HTTP_201_CREATED,
     response_model=RunRead,
     summary="Start a run",
-    responses=errors(404, 409, 422, 429, write=True, body=True),
+    responses={**errors(404, 409, 422, write=True, body=True), **STARTED_OR_QUEUED},
 )
-async def start_run(ref: str, service: ServiceDep, payload: RunStart | None = None) -> RunRead:
+async def start_run(
+    ref: str, service: ServiceDep, response: Response, payload: RunStart | None = None
+) -> RunRead:
     """Start processing. Without a body it starts with the pipeline, stage and action the artifact has. A pipeline in the observe mode
-    (ADR-088) runs as a dry run (``observed: true``); once its observation has ended the start is 409 ``observation_ended``."""
+    (ADR-088) runs as a dry run (``observed: true``); once its observation has ended the start is 409 ``observation_ended``. When a limit of
+    executions at the same time is reached, or others wait already, the start is queued (ADR-129): ``202`` with ``status: queued`` and
+    ``queue_position``; a second start of a queued artifact is 409 ``queued``. A dry run is never queued and never refused at a limit."""
     body = payload or RunStart()
-    return await service.start(
+    run = await service.start(
         ref,
         body.pipeline_id,
         body.stage_id,
@@ -351,6 +357,8 @@ async def start_run(ref: str, service: ServiceDep, payload: RunStart | None = No
         version=body.version,  # the published version unless the caller asks for the draft
         definition_id=body.definition_id,
     )
+    accepted_if_queued(response, run)
+    return run
 
 
 @router.post(
@@ -358,7 +366,7 @@ async def start_run(ref: str, service: ServiceDep, payload: RunStart | None = No
     status_code=status.HTTP_201_CREATED,
     response_model=RunRead,
     summary="Start a dry run of a pipeline or an action, with or without a card",
-    responses=errors(404, 409, 422, 429, write=True, body=True),
+    responses=errors(404, 409, 422, write=True, body=True),
 )
 async def start_dry_run(
     ref: str, service: ServiceDep, payload: DryRunStart | None = None
@@ -461,13 +469,15 @@ async def acknowledge_execution(execution_id: str, service: ServiceDep) -> Execu
     status_code=status.HTTP_201_CREATED,
     response_model=RunRead,
     summary="Rerun a finished execution",
-    responses=errors(404, 409, 422, 429, write=True),
+    responses={**errors(404, 409, 422, write=True), **STARTED_OR_QUEUED},
 )
-async def rerun_execution(execution_id: str, service: ServiceDep) -> RunRead:
+async def rerun_execution(execution_id: str, service: ServiceDep, response: Response) -> RunRead:
     """A new execution of the same artifact, started where the old one started, with the PUBLISHED version of the pipeline (ADR-099); a
     dry run stays a dry run, the old execution is not changed. 409 ``running``, ``pipeline_gone`` or ``never_published``, and the usual
     refusals of a start (the artifact runs already, is archived, the emergency stop is on)."""
-    return await service.rerun_execution(execution_id, StartedBy.API)
+    run = await service.rerun_execution(execution_id, StartedBy.API)
+    accepted_if_queued(response, run)
+    return run
 
 
 @router.get(

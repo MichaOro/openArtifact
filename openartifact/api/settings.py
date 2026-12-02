@@ -43,7 +43,7 @@ PERSONAL = (
     "Personal preferences of the user (a single-user system): ``mark_resolved_references`` (default off) marks the text "
     "a ``${card.x}`` reference stands for, in the artifact dialog and on the board's cards; ``show_stop_switch`` (default off) "
     "offers the emergency stop (``/settings/stop``), and cannot be switched off while the emergency stop is on; ``max_parallel_executions`` "
-    "(1 to 999, default ``null`` = no limit) is the most executions at the same time, a start above it is refused with ``409`` ``parallel_limit`` (ADR-100). Which settings exist and "
+    "(1 to 999, default ``null`` = no limit) is the most executions at the same time, a real start above it is queued with ``202`` (ADR-129, ADR-100); a dry run is never held back. Which settings exist and "
     "their defaults are declared in the form manifest ``ui/forms/personal.yaml``. A change takes effect at once. ``execution_quota`` "
     "(default ``null`` = none, up to 999) and ``quota_weight_claude_code`` / ``quota_weight_opencode`` / ``quota_weight_internal`` "
     "(defaults 1.0, 0.9, 0.2, up to 100, cannot be cleared) are the weighted quota in session points, numbers more than 0 with at most two "

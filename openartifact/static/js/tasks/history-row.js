@@ -2,7 +2,7 @@
  * filling the same cells and the clock that keeps the duration of running executions moving.
  * Everything is textContent; what a click does is up to the caller. */
 import { icon } from "../components/icons.js";
-import { executionSeconds, formatDuration, formatTime, originLabel } from "./history-format.js";
+import { durationText, formatTime, isOpen, originLabel } from "./history-format.js";
 import { t } from "../i18n.js";
 
 const TICK_MS = 1000;
@@ -21,7 +21,7 @@ export function fillTime(element, iso) {
   element.dateTime = iso;
 }
 
-export const fillDuration = (element, execution) => (element.textContent = formatDuration(executionSeconds(execution)));
+export const fillDuration = (element, execution) => (element.textContent = durationText(execution));
 
 /** The origin label; `data-origin` carries the raw value for styling and tests. */
 export function fillOrigin(element, startedBy, text = originLabel(startedBy)) {
@@ -42,7 +42,7 @@ export function fillRowButton(button, { glyph, label, title = label, disabled = 
 
 /** The delete button of a row: trash icon, a label naming what it deletes, disabled while the execution runs. */
 export function fillDeleteButton(button, execution, subject) {
-  const running = execution.status === "running";
+  const running = isOpen(execution);
   const label = t("tasks.history_row.delete_subject", { subject });
   fillRowButton(button, { glyph: "trash", label, title: running ? t("tasks.history_detail.stop_first") : label, disabled: running });
 }
@@ -50,15 +50,15 @@ export function fillDeleteButton(button, execution, subject) {
 /** The rerun button of a row (ADR-099): the U-turn arrow, there only when the page offers a rerun (`offered`: not on a read-only
  * artifact, not on a page without one) and greyed while the execution runs (stop it first). Like the delete button it keeps its tooltip. */
 export function fillRerunButton(button, execution, subject, offered) {
-  const running = execution.status === "running";
+  const running = isOpen(execution);
   button.hidden = !offered;
   const label = t("tasks.history_row.rerun_subject", { subject });
   fillRowButton(button, { glyph: "rerun", label, title: running ? t("tasks.history_detail.stop_first") : label, disabled: running });
 }
 
-/** The stop button of a row: a square, only there while the execution runs (hidden otherwise). */
+/** The stop button of a row: a square, only there while the execution runs or waits in the queue (it cancels it); hidden otherwise. */
 export function fillStopButton(button, execution, subject) {
-  const running = execution.status === "running";
+  const running = isOpen(execution);
   button.hidden = !running;
   fillRowButton(button, { glyph: "stop", label: t("tasks.history_row.stop_subject", { subject }) });
 }
