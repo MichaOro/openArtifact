@@ -77,6 +77,9 @@ def test_the_assistant_reads_the_selected_node_with_its_script_and_never_the_cre
     expect(page.locator(INPUT)).to_be_visible()
 
 
+MODEL_DELAY = 10  # seconds the fake model waits before its tool call; the test changes the tab's id well inside it
+
+
 def test_a_page_without_the_conversation_gives_no_screen_context(
     panel: Page, api: httpx.Client, llm: FakeLlm, agents_url: str
 ) -> None:
@@ -87,8 +90,8 @@ def test_a_page_without_the_conversation_gives_no_screen_context(
             200,
             tool_call("get_ui_context", {}),
             None,
-            1,
-        ),  # the model is slow: the tab's id is changed before the tool is called
+            MODEL_DELAY,
+        ),  # the model is slow: the tab's id is changed before the tool is called (long enough for a loaded machine)
         (200, completion("I cannot see the screen.")),
     ]
     page = panel
@@ -104,6 +107,6 @@ def test_a_page_without_the_conversation_gives_no_screen_context(
     page.evaluate("sessionStorage.setItem('oa.assistant.session', 'someone-else')")
     log = page.locator(LOG)
     expect(log.locator(".assistant-msg--assistant")).to_contain_text(
-        "cannot see", timeout=SLOW + 10_000
+        "cannot see", timeout=SLOW + 10_000 + MODEL_DELAY * 1000
     )
     assert "no_screen_context" in _tool_answer(llm)
