@@ -40,6 +40,11 @@ def _cut(content: str, keep: int, note: str) -> str:
     )
 
 
+def as_read(content: str, result_chars: int) -> str:
+    """A tool result as the model reads it in the round it came in: cut at ``result_chars`` with the note it got (:data:`CUT_NOTE`)."""
+    return _cut(content, result_chars, CUT_NOTE)
+
+
 def shape_messages(
     messages: list[dict[str, Any]],
     *,

@@ -72,6 +72,7 @@ from openartifact.config import DEFAULT_SECRET_KEY, Settings, get_settings
 from openartifact.credentials.service import CredentialService
 from openartifact.credentials.store import SecretStore
 from openartifact.engine import guard_views
+from openartifact.engine.agent_turns import TurnStore
 from openartifact.engine.cards_gateway import SqlCardsGateway
 from openartifact.engine.executors import Limits
 from openartifact.engine.runner import RunEngine
@@ -299,6 +300,8 @@ def _create_app(settings: Settings) -> FastAPI:
             ),
             # the files a Workbench node keeps for the card (ADR-123)
             workbench=Workbench(database.new_session),
+            # the rounds of an agent step, written while it works (card #430)
+            turns=TurnStore(database.new_session),
         ),
         history_default_keep=settings.execution_history_default_keep,
         guards=GuardSettings(

@@ -55,6 +55,7 @@ VISIBLE_TABLES = frozenset(
     {
         "agent_versions",
         "agents",
+        "run_agent_turns",  # the rounds of an agent step, written while it works: counted in the data of executions, emptied with the step data, removed with the execution (card #430)
         "assistant_messages",  # the transcript of an assistant session: removed with its session, the newest 50 sessions stay (ADR-127)
         "assistant_sessions",  # the sessions of the assistant: only the cap of 50 removes them (ADR-127)
         "app_settings",
@@ -251,9 +252,11 @@ class _Row:
 
 _ROWS = text(
     "SELECT e.id, e.task_id, e.number, e.status, e.started_at, "
-    f"COALESCE((SELECT SUM(length(CAST(r.output AS BLOB)) + {_DETAIL_BYTES}) FROM run_node_results r WHERE r.execution_id = e.id), 0) AS step_bytes, "
+    f"COALESCE((SELECT SUM(length(CAST(r.output AS BLOB)) + {_DETAIL_BYTES}) FROM run_node_results r WHERE r.execution_id = e.id), 0) "
+    "+ COALESCE((SELECT SUM(t.size) FROM run_agent_turns t WHERE t.execution_id = e.id), 0) AS step_bytes, "
     "length(CAST(e.context AS BLOB)) AS context_bytes, length(CAST(e.snapshot AS BLOB)) AS snapshot_bytes, "
-    f"(SELECT COUNT(*) FROM run_node_results r WHERE r.execution_id = e.id AND (r.output != '' OR {_DETAIL_BYTES} > 0)) AS with_data "
+    f"(SELECT COUNT(*) FROM run_node_results r WHERE r.execution_id = e.id AND (r.output != '' OR {_DETAIL_BYTES} > 0)) "
+    "+ (SELECT COUNT(*) FROM run_agent_turns t WHERE t.execution_id = e.id) AS with_data "
     "FROM executions e"
 )
 
@@ -493,6 +496,13 @@ async def empty_step_data(session: AsyncSession, execution_ids: list[str]) -> No
                 "ELSE json_set(data, '$.data_pruned', json('true')) END "
                 "WHERE execution_id IN :ids AND (output != '' OR detail IS NOT NULL AND CAST(detail AS TEXT) != 'null')"
             ).bindparams(bindparam("ids", expanding=True)),
+            {"ids": chunk},
+        )
+        # the rounds of the agent steps are step data: they are kept in a table of their own, so they go the same way (card #430)
+        await session.execute(
+            text("DELETE FROM run_agent_turns WHERE execution_id IN :ids").bindparams(
+                bindparam("ids", expanding=True)
+            ),
             {"ids": chunk},
         )
         await session.execute(

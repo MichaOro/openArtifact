@@ -35,6 +35,7 @@ from openartifact.events import EventBus
 from openartifact.graph.publishing import published_numbers
 from openartifact.models import (
     UNFINISHED,
+    AgentTurn,
     Execution,
     PipelineRun,
     RunNodeResult,
@@ -305,6 +306,8 @@ class ExecutionHistory:
             await session.execute(
                 delete(RunNodeResult).where(RunNodeResult.execution_id.in_(chunk))
             )
+            # the rounds of its agent steps (card #430; the foreign key says the same)
+            await session.execute(delete(AgentTurn).where(AgentTurn.execution_id.in_(chunk)))
             # the files its Workbench nodes kept belong to it and go with it (card #241, ADR-123; the foreign key says the same)
             await session.execute(
                 delete(WorkbenchFile).where(WorkbenchFile.execution_id.in_(chunk))
