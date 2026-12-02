@@ -1,10 +1,15 @@
-/* The widget `tool-picker` (card 286): the tools of the assistant as a quick choice per group and one tick box per tool. The options
- * come from the server (`kind` read or write, `description`), so the list cannot drift from the registry. The group switch is derived
- * from the single boxes (components/tool-picker-model.js): on only when all of its group are on, off as soon as one is not. */
+/* The widget `tool-picker` (cards 286 and 292): the tools of the assistant as a tree, provider (OpenArtifact, GitHub) then access (Read,
+ * Write), each level an accordion (a button with `aria-expanded`) with a switch and a count, the tools themselves one tick box each. The
+ * options come from the server (`provider`, `kind` read or write, `description`), so the list cannot drift from the registry. Every switch
+ * is derived from the single boxes (components/tool-picker-model.js): on only when all below it are on, off as soon as one is not. */
 import { Checkbox } from "./checkbox.js";
 import { registerWidget } from "./form-widgets.js";
-import { groupState, noneOn, toggleGroup, toggleTool } from "./tool-picker-model.js";
+import { icon } from "./icons.js";
+import { createSwitch, Switch } from "./switch.js";
+import { noneOn, scopeState, toggleScope, toggleTool, toolTree } from "./tool-picker-model.js";
 import { t } from "../i18n.js";
+
+let nextId = 0;
 
 function make(tag, className = "", text = null) {
   const el = document.createElement(tag);
@@ -13,13 +18,34 @@ function make(tag, className = "", text = null) {
   return el;
 }
 
-const GROUPS = [
-  { kind: "read", label: () => t("settings.assistant.tools_all_read") },
-  { kind: "write", label: () => t("settings.assistant.tools_all_write") },
-];
+const providerLabel = (provider) => {
+  if (provider === "openartifact") return t("settings.assistant.provider_openartifact");
+  if (provider === "github") return t("settings.assistant.provider_github");
+  return provider; // a provider the page does not know yet is shown by its id
+};
+const accessLabel = (kind) => (kind === "write" ? t("settings.assistant.tools_access_write") : t("settings.assistant.tools_access_read"));
+
+registerWidget } from "./form-widgets.js";
+import { icon } from "./icons.js";
+import { createSwitch, Switch } from "./switch.js";
+import { noneOn, scopeState, toggleScope, toggleTool, toolTree } from "./tool-picker-model.js";
+import { t } from "../i18n.js";
+
+let nextId = 0;
+
+function make(tag, className = "", text = null) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== null) el.textContent = text;
+  return el;
+}
+
+const PROVIDER_LABELS = { openartifact: "settings.assistant.provider_openartifact", github: "settings.assistant.provider_github" };
+const providerLabel = (provider) => (PROVIDER_LABELS[provider] ? t(PROVIDER_LABELS[provider]) : provider);
+const accessLabel = (kind) => t(kind === "write" ? "settings.assistant.tools_access_write" : "settings.assistant.tools_access_read");
 
 registerWidget("tool-picker", (ctx) => {
-  const tools = ctx.options.map((o) => ({ name: o.value, kind: o.kind === "write" ? "write" : "read", description: o.description ?? o.title ?? "" }));
+  const tools = ctx.options.map((o) => ({ name: o.value, kind: o.kind === "write" ? "write" : "read", provider: o.provider || "openartifact", description: o.description ?? o.title ?? "" }));
   let chosen = tools.map((tool) => tool.name).filter((name) => (ctx.value ?? []).includes(name));
   const root = make("div", "tp");
   const boxes = new Map();
@@ -36,44 +62,71 @@ registerWidget("tool-picker", (ctx) => {
   function refresh() {
     for (const [name, box] of boxes) box.checked = chosen.includes(name);
     for (const head of heads) {
-      const state = groupState(tools, chosen, head.kind);
-      head.box.checked = state.on; // a partial choice is off; only the look is dimmed
-      head.box.element.classList.toggle("tp__all--partial", state.partial);
+      const state = scopeState(tools, chosen, head.scope);
+      head.control.on = state.on; // a partial choice is off; only the look is dimmed
+      head.control.button.classList.toggle("tp__switch--partial", state.partial);
       head.count.textContent = t("settings.assistant.tools_count", { on: state.count, total: state.total });
     }
     hint.hidden = !noneOn(tools, chosen);
   }
 
-  for (const { kind, label } of GROUPS) {
-    const names = tools.filter((tool) => tool.kind === kind);
-    if (!names.length) continue;
-    const section = make("div", "tp__group");
+  /** One accordion level: the head (toggle button with its label, the count, the switch of the scope) and the body it opens. */
+  function level(scope, label, depth) {
+    const id = (nextId += 1);
+    const section = make("div", `tp__level tp__level--${depth}`);
     const head = make("div", "tp__head");
-    const all = new Checkbox({ label: label(), checked: false, onChange: () => apply(toggleGroup(tools, chosen, kind)) });
-    all.input.dataset.toolGroup = kind;
-    all.element.classList.add("tp__all");
+    const toggle = make("button", "button button--ghost button--sm tp__toggle");
+    toggle.type = "button";
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-controls", `tp-body-${id}`);
+    const text = make("span", "tp__label", label);
+    text.id = `tp-label-${id}`;
+    toggle.append(icon("chevron-right", "tp__chevron"), text);
     const count = make("span", "tp__count");
-    head.append(all.element, count);
-    heads.push({ kind, box: all, count });
-    const list = make("div", "tp__list");
-    for (const tool of names) {
-      const row = make("div", "tp__row");
-      const box = new Checkbox({ label: tool.name, checked: chosen.includes(tool.name), onChange: (on) => apply(toggleTool(tools, chosen, tool.name, on)) });
-      box.input.dataset.choice = tool.name;
-      box.input.dataset.fieldKey = ctx.field.key;
-      box.input.dataset.focusKey = `${ctx.field.key}:${tool.name}`;
-      boxes.set(tool.name, box);
-      row.append(box.element);
-      if (tool.description) {
-        const text = tool.description.replaceAll("``", "");
-        const desc = make("span", "tp__desc", text);
-        desc.title = text; // one line in the list, the whole text on hover
-        row.append(desc);
-      }
-      list.append(row);
+    const button = createSwitch(text.id);
+    button.dataset.toolScope = [scope.provider, scope.kind].filter(Boolean).join(":");
+    const control = new Switch(button, { onChange: () => apply(toggleScope(tools, chosen, scope)) });
+    head.append(toggle, count, button);
+    const body = make("div", "tp__body");
+    body.id = `tp-body-${id}`;
+    body.hidden = true;
+    toggle.addEventListener("click", () => {
+      const open = toggle.getAttribute("aria-expanded") !== "true";
+      toggle.setAttribute("aria-expanded", String(open));
+      body.hidden = !open;
+    });
+    heads.push({ scope, control, count });
+    section.append(head, body);
+    return { section, body };
+  }
+
+  function row(tool) {
+    const el = make("div", "tp__row");
+    const box = new Checkbox({ label: tool.name, checked: chosen.includes(tool.name), onChange: (on) => apply(toggleTool(tools, chosen, tool.name, on)) });
+    box.input.dataset.choice = tool.name;
+    box.input.dataset.fieldKey = ctx.field.key;
+    box.input.dataset.focusKey = `${ctx.field.key}:${tool.name}`;
+    boxes.set(tool.name, box);
+    el.append(box.element);
+    if (tool.description) {
+      const text = tool.description.replaceAll("``", "");
+      const desc = make("span", "tp__desc", text);
+      desc.title = text; // one line in the list, the whole text on hover
+      el.append(desc);
     }
-    section.append(head, list);
-    root.append(section);
+    return el;
+  }
+
+  for (const { provider, access } of toolTree(tools)) {
+    const top = level({ provider }, providerLabel(provider), "provider");
+    top.section.dataset.toolProvider = provider;
+    for (const { kind, names } of access) {
+      const sub = level({ provider, kind }, accessLabel(kind), "access");
+      sub.section.dataset.toolAccess = kind;
+      for (const name of names) sub.body.append(row(tools.find((tool) => tool.name === name)));
+      top.body.append(sub.section);
+    }
+    root.append(top.section);
   }
   hint.textContent = t("settings.assistant.tools_none_on");
   root.append(hint);
