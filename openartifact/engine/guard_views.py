@@ -18,7 +18,8 @@ View                    What it holds
                         output of the agent step, one row each (``kind`` ``said``, ``call``, ``output``). Not part of the data source ``app``:
                         only ``app_content``, which an author chooses on purpose (ADR-130).
 ``v_guard_decisions``   The earlier decisions of the guards in this execution: number, time, guard, scope, event, consequence, outcome, the
-                        facts as text and the reason (the last 100 are kept).
+                        facts as text and the reason (the last 100 are kept), and for an action that passed the first 500 characters of what it
+                        answered (``reason``, ``reason_cut`` when more was said, card #432).
 ``v_guard_artifacts``   One row per artifact (card): number, title, lane (the lane's id) and lane_title, parent, where it sits in a pipeline, the times.
 ``v_guard_lanes``       The lanes of the board in order: id, title, position.
 ======================  =========================================================================================================
@@ -94,7 +95,8 @@ VIEWS: dict[str, str] = {
         "json_extract(f.value, '$.scope_type') AS scope_type, json_extract(f.value, '$.scope_name') AS scope_name, "
         "json_extract(f.value, '$.event') AS event, json_extract(f.value, '$.consequence') AS consequence, "
         "json_extract(f.value, '$.outcome') AS outcome, json_extract(f.value, '$.summary') AS summary, "
-        "json_extract(f.value, '$.detail') AS detail "
+        "json_extract(f.value, '$.detail') AS detail, substr(json_extract(f.value, '$.reason'), 1, 500) AS reason, "
+        "(json_extract(f.value, '$.reason_cut') IS 1 OR COALESCE(length(json_extract(f.value, '$.reason')), 0) > 500) AS reason_cut "
         "FROM executions e, json_each(e.guard_state, '$.firings') f"
     ),
     "v_guard_artifacts": (

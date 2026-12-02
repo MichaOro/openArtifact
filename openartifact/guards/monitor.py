@@ -48,6 +48,9 @@ logger = logging.getLogger(__name__)
 MAX_FIRINGS_KEPT = 100
 #: Characters of a reason kept with a firing.
 SHORT_REASON = 300
+#: Characters of the text an action that passed answered, kept with a firing (``reason``); a longer text is cut and the firing says so
+#: (``reason_cut``, card #432). The guard's activity entry and the health view show less of it.
+REASON_KEPT = 2000
 
 
 def now() -> datetime:
@@ -76,6 +79,8 @@ class Verdict:
 
     kind: str = "continue"
     note: str = ""
+    #: What the guard's own action answered when it passed (card #432): kept with the firing, never a reason to stop.
+    answer: str = ""
 
     @property
     def stops(self) -> bool:
@@ -586,6 +591,12 @@ class Monitor:
             "summary": describe_facts(facts) if facts else "",
             "detail": (detail or "")[:SHORT_REASON] or None,
         }
+        if (
+            verdict is not None and verdict.answer
+        ):  # the text of an action that passed (card #432); a failure keeps its detail only
+            firing["reason"] = verdict.answer[:REASON_KEPT]
+            if len(verdict.answer) > REASON_KEPT:
+                firing["reason_cut"] = True
         self.firings.append(firing)
         try:
             await self.hooks.fired(firing, self.dump())
@@ -645,7 +656,7 @@ async def _run_action(
     """The guard's own action: On Pass continues, On Error does the fallback."""
     passed, detail = await monitor.hooks.run_body(guard.data, facts)
     if passed:
-        return CONTINUE, f"its action passed{': ' + detail if detail else ''}"
+        return Verdict(answer=detail), f"its action passed{': ' + detail if detail else ''}"
     fallback = str(guard.data.get("fallback") or "pause")
     verdict, _ = await CONSEQUENCES[fallback](monitor, guard, facts, reason)
     return verdict, f"its action failed{': ' + detail if detail else ''}; {fallback}"

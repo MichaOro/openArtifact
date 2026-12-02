@@ -1079,6 +1079,7 @@
  "tasks.activity.field_set": "set {label} to {to}",
  "tasks.activity.guard_capped": "reached its cap of firings at {scope} and stays quiet in this run",
  "tasks.activity.guard_failed": "failed at {scope} and the run went on: {reason}",
+ "tasks.activity.guard_answer": ". It answered: {text}",
  "tasks.activity.guard_fired": "fired at {scope}: {outcome} ({facts})",
  "tasks.activity.guard_outcome.abort": "aborted the run",
  "tasks.activity.guard_outcome.continue": "the run went on",

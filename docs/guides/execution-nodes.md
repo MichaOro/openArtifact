@@ -912,7 +912,7 @@ API, MCP and the interface). Safe by construction (ADR-068):
 | `v_guard_lanes` | lane | `id`, `title`, `position` |
 | `v_guard_agent_turns` | round of an Agent step, **also while it works** | `execution_id`, `node_id`, `visit`, `turn`, `started_at`, `finished_at`, `duration_ms`, `attempts`, `http_status` (of the last try), `is_error`, `finish_reason`, `wrap_up`, `tool_calls`, `tool_errors`, `tokens`, `prompt_tokens`, `completion_tokens`, `cached_tokens`, `text_chars`, `text` (first 500 characters of what the model wrote), `omitted` |
 | `v_guard_agent_calls` | tool call of a round | `execution_id`, `node_id`, `visit`, `turn`, `call`, `tool`, `tool_node`, `args_key` (fingerprint of the arguments), `result_chars`, `is_error`, `cut`, `duration_ms`: **no argument, no result** |
-| `v_guard_decisions` | earlier decision of a guard in the execution (the last 100) | `execution_id`, `number`, `at`, `guard_id`, `guard`, `scope_type`, `scope_name`, `event`, `consequence`, `outcome`, `summary`, `detail` |
+| `v_guard_decisions` | earlier decision of a guard in the execution (the last 100) | `execution_id`, `number`, `at`, `guard_id`, `guard`, `scope_type`, `scope_name`, `event`, `consequence`, `outcome`, `summary`, `detail`, `reason` (the first 500 characters of what the action answered when it passed), `reason_cut` |
 
 The data source *Application data with the content of agents* (`app_content`, chosen in the node) has the same views and **`v_guard_outside_agent_content`**: one row per
 `said` (the full text of a round), `call` (`tool`, `arguments`, `result`) and `output` (what the agent step returned), with `execution_id`, `node_id`, `visit`, `turn`, `call`, `kind`, `text`.

@@ -2736,6 +2736,9 @@ class RunEngine:
                 "port": port,
             }
         reason = ""
+        #: A guard's own action: what the last node that said anything wrote (its output, else its reason), whole (card #432). The guard
+        #: monitor cuts it and says so; ``reason`` stays the short tail it always was, and a failure is told with that.
+        answer = ""
         own_steps = 0
         while True:
             if record:
@@ -2788,7 +2791,7 @@ class RunEngine:
                 outcome = "pass" if passed else "fail"
                 if record:
                     await self._record(walk, definition_id, current, outcome, None, None, started)
-                return bool(passed), reason
+                return bool(passed), (answer or reason) if passed and not record else reason
             executor = EXECUTORS.get(NodeKind(current["kind"]))
             if executor is None:
                 port = Ports.OUT
@@ -2893,6 +2896,8 @@ class RunEngine:
             if port == Ports.FAIL:
                 result, port = _node_failed(current, result)
             reason = result.reason or (result.output or "").strip()[-200:]
+            if not record and result.outcome == "pass":
+                answer = (result.output or "").strip() or (result.reason or "").strip() or answer
             walk.last_error_kind = result.error_kind
             if record:
                 await self._record(

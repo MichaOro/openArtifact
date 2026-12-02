@@ -142,7 +142,9 @@ def db(migrated_settings: Settings) -> Path:
                 "consequence": "run_action",
                 "outcome": "continue",
                 "summary": "agent.turns = 12",
-                "detail": "its action passed",
+                "detail": "its action passed: " + "I need more information " * 40,
+                "reason": "I need more information " * 40 + "ZZZ",
+                "reason_cut": True,
             },
             {
                 "at": "2026-12-02T10:10:00+00:00",
@@ -401,4 +403,29 @@ def test_the_earlier_decisions_of_the_guards_are_a_view_in_order(db: Path) -> No
     assert rows[1]["summary"] == "agent.turns = 30"
     assert _q(db, "SELECT count(*) AS n FROM v_guard_decisions WHERE execution_id = 'x'") == [
         {"n": 0}
+    ]
+
+
+def test_the_text_a_guard_answered_is_in_the_decisions_cut_to_500_characters_with_a_note(
+    db: Path,
+) -> None:
+    """Card #432: the health view shows the start of the answer of a guard action, never more than 500 characters, and says when it is cut;
+    a firing without a text (a failure, an older one) has none."""
+    first, second = _q(
+        db,
+        "SELECT reason, reason_cut, length(reason) AS n FROM v_guard_decisions WHERE execution_id = 'e1' ORDER BY number",
+    )
+    assert first["reason"].startswith("I need more information I need more") and first["n"] == 500
+    assert "ZZZ" not in first["reason"]
+    assert first["reason_cut"] == 1
+    assert (second["reason"], second["reason_cut"]) == (None, 0)
+
+
+def test_a_short_text_of_a_decision_is_whole_and_not_marked_cut(db: Path) -> None:
+    with sqlite3.connect(db) as conn:
+        state = json.loads(conn.execute("SELECT guard_state FROM executions").fetchone()[0])
+        state["firings"][1]["reason"] = "short"
+        conn.execute("UPDATE executions SET guard_state = ?", (json.dumps(state),))
+    assert _q(db, "SELECT reason, reason_cut FROM v_guard_decisions WHERE number = 2") == [
+        {"reason": "short", "reason_cut": 0}
     ]

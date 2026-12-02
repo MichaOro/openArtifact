@@ -163,7 +163,10 @@ reachable through an alias, `main.`, `sqlite_master`, `json_each` or a function 
 - Neither source reaches a table: the views are the only door (the database holds credentials, sessions and settings).
 
 **A guard's own history.** `v_guard_decisions` lists the earlier decisions of the guards in this execution (number, time, guard, scope, event, consequence, outcome, the facts as text and the
-reason; the last 100). A guard that checks every five minutes can send its earlier answers with its next question. The text of a *pass* is not kept yet.
+reason; the last 100). A guard that checks every five minutes can send its earlier answers with its next question. For a guard
+whose own action **passed** the history also holds what the action answered (`reason`: the output of its last node that wrote anything, secrets masked, kept up to 2000 characters, the
+view shows the first 500; `reason_cut` is 1 when it is longer): a guard that always judged "I need more information" can see that. A failing action keeps its reason in `detail` as before.
+The entry of the guard on the card's History shows the start of that answer ("It answered: ...").
 
 ## The guard editor
 

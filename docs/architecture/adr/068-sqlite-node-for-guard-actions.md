@@ -86,3 +86,13 @@ It is for every user, not only for developers; it is never for writing (for that
 - **Left as it was:** `v_guard_tool_calls` still gives `arguments` (first 200 characters) of the steps from before card #430, that is a column of the view and meant. A count (`count(*)`, `EXISTS`) of a base
   table shows how many rows there are; that stays (see above). A statement that names a view with `main.` is refused now (it was allowed before): use the plain name.
 
+## Addendum (2026-12-02, card #432): the text of an action that passed is kept with its firing
+
+- **What is kept.** When the guard's own action passes, the firing keeps `reason`: the output of the last node of the action that wrote anything (its reason when it wrote no output),
+  whole from the engine, cut by the monitor at 2000 characters (`REASON_KEPT`) with `reason_cut: true`; nothing is cut without that mark. A node's secrets are masked in its output
+  before it gets here, as in every step. A failing action keeps what it had (`detail`: "its action failed: ...; fallback"); it gets no `reason`. `detail` (300 characters) is unchanged.
+- **Limits.** The last 100 firings are kept per execution as before, so a guard history holds at most 100 x 2000 characters. The activity entry of the card carries the same fields and
+  shows the first 240 characters with an ellipsis.
+- **Health view.** `v_guard_decisions` has `reason` (the first 500 characters, the length of the model text in `v_guard_agent_turns`) and `reason_cut` (1 when the text is cut anywhere).
+  It is the result of the guard's own evaluation, not the work of an agent; an action that quotes an agent's content in its answer puts that content there on its author's decision.
+  There is no second, full-text view: the stored text is already limited to 2000 characters. No migration: `guard_state` is JSON.

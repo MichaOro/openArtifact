@@ -200,6 +200,18 @@ test("a guard entry says what the guard did and the facts it fired on, belongs t
   assert.equal(A.factsOf({ runs: 3, idle: 45, elapsed: 130, errors: 2 }), "round 3, 45 s without progress, 2 min in the scope, 2 errors");
 });
 
+test("a guard entry whose action passed shows its answer, a long one cut with an ellipsis (card #432)", async () => {
+  const A = await import("../../openartifact/static/js/tasks/activity-model.js");
+  const entry = { id: "g", kind: "guard", actor_kind: "system", actor_name: "Health", created_at: "2026-12-02T10:00:00Z", data: { outcome: "continue", scope_name: "Work", facts: { runs: 6 }, reason: "I need more information" } };
+  assert.equal(A.sentenceOf(entry), "fired at Work: the run went on (round 6). It answered: I need more information");
+  const long = { ...entry, data: { ...entry.data, reason: "x".repeat(400), reason_cut: true } };
+  assert.equal(A.sentenceOf(long), `fired at Work: the run went on (round 6). It answered: ${"x".repeat(240)}…`);
+  const stored_cut = { ...entry, data: { ...entry.data, reason_cut: true } };
+  assert.equal(A.sentenceOf(stored_cut), "fired at Work: the run went on (round 6). It answered: I need more information…");
+  const none = { ...entry, data: { ...entry.data, reason: undefined } };
+  assert.equal(A.sentenceOf(none), "fired at Work: the run went on (round 6)");
+});
+
 test("an entry made through a channel without a named person reads as that channel, a person or a token keeps its name (ADR-099)", () => {
   const by = (kind, name) => entry("comment", {}, { actor_kind: kind, actor_name: name });
   assert.equal(actorName(by("user", "user")), "User");
