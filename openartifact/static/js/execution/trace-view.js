@@ -137,6 +137,12 @@ function events(round, model) {
     rows.push(row.item);
     if (call.arguments != null && call.count === 1) rows.push(dataBlock("arguments", t("execution.trace.arguments"), call.arguments, call.cut));
     if (call.result != null && call.count === 1) rows.push(dataBlock("result", t("execution.trace.result"), call.result, call.cut, call.state));
+    if (call.repeats != null && call.count === 1) {
+      const note = event("note", "", "");
+      note.line.remove();
+      detail(note.item, t("execution.trace.repeat_note", { count: call.repeats }), "trace__meta").dataset.traceRepeatNote = "";
+      rows.push(note.item);
+    }
     if (call.state === "ok" && call.result == null) {
       const back = event("result", "ok", "");
       back.line.remove();

@@ -661,7 +661,7 @@ def test_model_and_limit_settings_are_added_removed_and_saved_as_not_set(
     )
     expect(model.locator(".setting")).to_have_count(0)  # nothing set
     expect(limits.locator(".settings-card__lead")).to_contain_text(
-        "Defaults apply: node time limit 900 s, 100 iterations"
+        "Defaults apply: no node time limit, 100 iterations"
     )
     # the menu offers only what is not added yet
     model.locator("[data-settings-add]").click()
@@ -693,12 +693,17 @@ def test_model_and_limit_settings_are_added_removed_and_saved_as_not_set(
         "Max iterations",
         "Token budget",
         "Tool result limit",
+        "Repeated call note after",
         "On limit",
     ):
         _add_setting(editor, "limits", label)
+    expect(limits.get_by_label("Repeated call note after", exact=True)).to_have_attribute(
+        "placeholder", "3"
+    )  # the default, grey (card #436)
+    limits.get_by_label("Repeated call note after", exact=True).fill("0")  # 0 switches the note off
     expect(
         limits.locator("[data-settings-add]")
-    ).to_be_disabled()  # all seven are added (the two of the engine too, card #104; *On limit* is the seventh, ADR-112)
+    ).to_be_disabled()  # all eight are added (the two of the engine too, card #104; *On limit*, ADR-112; the note of a repeated call, card #436)
     limits.get_by_role("button", name="Remove Max iterations").click()
     expect(limits.locator("[data-settings-add]")).to_be_enabled()
     limits.get_by_role("button", name="Remove Request timeout").click()
@@ -712,11 +717,14 @@ def test_model_and_limit_settings_are_added_removed_and_saved_as_not_set(
         None,
         None,
     )  # removed or never added: not set, not a default
+    assert draft["repeat_hint_after"] == 0, "0 is stored: the note is off, not unset"
     page.reload()
     editor = page.locator("[data-agent-editor]")
     _tab(editor, "Runtime & Limits")
     expect(editor.locator('[data-settings="model"] .setting')).to_have_count(2)
-    expect(editor.locator('[data-settings="limits"] .setting')).to_have_count(1)
+    expect(editor.locator('[data-settings="limits"] .setting')).to_have_count(
+        2
+    )  # Retries, and the note of a repeated call stored as 0 (card #436)
     # a removed setting can be added again, empty
     editor.locator('[data-settings="limits"]').get_by_role("button", name="Remove Retries").click()
     _add_setting(editor, "limits", "Retries")

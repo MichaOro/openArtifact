@@ -186,3 +186,14 @@ test("the search reads the text of the model and the data of the calls too", () 
   assert.equal(matches(r, { query: "hay" }), true);
   assert.equal(matches(r, { query: "absent" }), false);
 });
+
+test("a call that got the note of a repeated call carries its count to the trace, and one that did not carries none (card #436)", () => {
+  const list = roundsFromDetail({
+    turns: [{ tool_calls: [
+      { tool: "get", node_name: "Files", result: "x", hint: "You have made exactly this call 3 times in this run; the result has not changed.", repeats: 3 },
+      { tool: "get", node_name: "Files", result: "x" },
+    ] }],
+  });
+  assert.deepEqual(list[0].calls.map((c) => c.repeats), [3, null]);
+  assert.equal(list[0].calls[0].result, "x", "the result is the tool's own, the note is beside it");
+});

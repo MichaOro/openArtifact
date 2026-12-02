@@ -9,7 +9,7 @@ export const INTERNAL = "internal";
 export const EXTERNAL_KEYS = ["ext_provider", "ext_secret", "ext_gateway", "repo", "base", "push", "git_secret", "max_turns", "bare", "timeout_seconds"];
 
 /** The settings only the internal runtime has (INTERNAL_ONLY): with an external runtime they are all sent as not set. */
-export const INTERNAL_KEYS = ["provider_id", "temperature", "max_tokens", "request_timeout_seconds", "total_timeout_seconds", "retries", "max_iterations", "token_budget", "tool_result_chars", "on_limit"];
+export const INTERNAL_KEYS = ["provider_id", "temperature", "max_tokens", "request_timeout_seconds", "total_timeout_seconds", "retries", "max_iterations", "token_budget", "tool_result_chars", "repeat_hint_after", "on_limit"];
 
 export const isExternal = (runtime) => Boolean(runtime) && runtime !== INTERNAL;
 

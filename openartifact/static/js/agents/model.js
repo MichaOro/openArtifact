@@ -20,6 +20,7 @@ const LABELS = {
   max_iterations: t("agents.editor_page.max_iterations"),
   token_budget: t("agents.editor_page.token_budget"),
   tool_result_chars: t("agents.editor_page.tool_result_limit"),
+  repeat_hint_after: t("agents.editor_page.repeat_hint_after"),
   on_limit: t("agents.editor_page.on_limit"),
   runtime: t("agents.runtime.runtime"),
   ext_provider: t("common.provider"),
@@ -218,7 +219,7 @@ export function toolCallRows(turns) {
 }
 
 /** The settings of "Model & Limits" (agents/schemas.py LIMIT_KEYS); not set is null (ADR-046). */
-export const LIMIT_DEFAULTS = { provider_id: null, model: null, temperature: null, max_tokens: null, request_timeout_seconds: null, total_timeout_seconds: null, retries: null, max_iterations: null, token_budget: null, tool_result_chars: null, on_limit: null };
+export const LIMIT_DEFAULTS = { provider_id: null, model: null, temperature: null, max_tokens: null, request_timeout_seconds: null, total_timeout_seconds: null, retries: null, max_iterations: null, token_budget: null, tool_result_chars: null, repeat_hint_after: null, on_limit: null };
 
 /**
  * Which optional areas of an agent are switched on (ADR-045), as the backend reads them: a stored switch wins;
@@ -233,7 +234,7 @@ export function optionsOf(config) {
 }
 
 /** The limits of an agent a list shows (`[key, value]`, in this order), only those it sets and only while its own limits are in effect. */
-export const PAGE_LIMITS = ["max_iterations", "total_timeout_seconds", "request_timeout_seconds", "retries", "token_budget", "tool_result_chars"];
+export const PAGE_LIMITS = ["max_iterations", "total_timeout_seconds", "request_timeout_seconds", "retries", "token_budget", "tool_result_chars", "repeat_hint_after"];
 export function limitRows(config) {
   if (!optionsOf(config).limits) return [];
   return PAGE_LIMITS.filter((key) => config[key] !== null && config[key] !== undefined).map((key) => [key, config[key]]);

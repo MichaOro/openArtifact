@@ -53,7 +53,7 @@ const promptCopies = ["user_prompt", "system_prompt"].map((key) => attachCopy(co
 const answerFormat = new SchemaFields({ label: t("agent_editor.answer_format"), onInput: () => changed(), onSettle: () => changed() });
 $("[data-answer-format]").append(answerFormat.element);
 
-const NUMBERS = ["temperature", "max_tokens", "request_timeout_seconds", "total_timeout_seconds", "retries", "max_iterations", "token_budget", "tool_result_chars"];
+const NUMBERS = ["temperature", "max_tokens", "request_timeout_seconds", "total_timeout_seconds", "retries", "max_iterations", "token_budget", "tool_result_chars", "repeat_hint_after"];
 
 let agent = null;
 // what the assistant reads when it asks what is on the screen (card #289): the agent and its two prompts as they stand in the fields
@@ -152,6 +152,7 @@ const limitsGroup = new SettingsGroup(
     numberSetting("max_iterations", t("agents.editor_page.max_iterations"), { min: 1, max: 500, hint: t("agents.editor_page.1_50_how_many_requests"), fallback: 100, unit: t("agents.editor_page.only_with_tools") }),
     numberSetting("token_budget", t("agents.editor_page.token_budget"), { min: 1000, max: 10000000, hint: t("agents.editor_page.token_budget_hint"), fallback: t("agents.editor_page.no_budget") }),
     numberSetting("tool_result_chars", t("agents.editor_page.tool_result_limit"), { min: 500, max: 100000, hint: t("agents.editor_page.tool_result_limit_hint"), fallback: 12000, unit: t("agents.editor_page.only_with_tools") }),
+    numberSetting("repeat_hint_after", t("agents.editor_page.repeat_hint_after"), { min: 0, max: 1000, hint: t("agents.editor_page.repeat_hint_after_hint"), fallback: 3, unit: t("agents.editor_page.only_with_tools") }),
     choiceSetting(
       "on_limit",
       t("agents.editor_page.on_limit"),
