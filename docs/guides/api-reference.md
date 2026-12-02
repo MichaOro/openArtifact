@@ -29,8 +29,8 @@ should use `/api/v1` and MCP. Open without a token: `/health`, `/login`, `/logou
 | `415` | a state-changing `/api/...` request with a body that is not `application/json` (or `+json`): `Send the body as application/json` |
 | `422` | a field or parameter is invalid (the answer names it) |
 | `404` / `409` | unknown object / the state forbids it (for example an artifact that is being processed) |
-| `429` | more active runs than `OPENARTIFACT_MAX_CONCURRENT_RUNS` (only starting a run) |
-| `409` with `code: parallel_limit` | as many executions run as the personal setting `max_parallel_executions` allows ([ADR-100](../architecture/adr/100-limit-of-parallel-executions.md)); every way of starting one, dry runs count |
+| `202` | a start that meets a limit (`OPENARTIFACT_MAX_CONCURRENT_RUNS`, the personal `max_parallel_executions`) or finds others waiting is queued: the body is the execution with `status: queued` and `queue_position` (1 is next); it begins by itself, first in first out ([ADR-129](../architecture/adr/129-execution-queue.md)). Every way of starting answers it: the runs, the answer to a question, the rerun, MCP (`status: queued`), the assistant. A dry run is never queued |
+| `409` with `code: queued` | the artifact already waits in the queue (a second start, like a card that is being processed) |
 | `503` | more open event streams than `OPENARTIFACT_MAX_SSE_SUBSCRIBERS` (only `/api/events`) |
 
 Errors are JSON `{"detail": "..."}`. The columns "Errors" below list the statuses specific to a route in
@@ -58,8 +58,8 @@ An *artifact* is addressed by `{ref}`: its number (`12`) or its id.
 | PATCH | `/api/v1/artifacts/{ref}` | Change it (partial; `state`: a state by name or id, [ADR-097](../architecture/adr/097-card-state.md); `labels`: the whole set of labels, each by name or id, `[]` takes them all off, [ADR-098](../architecture/adr/098-card-labels.md)); `fields` are merged into the stored ones (`null` clears one); lane, order, parent, pipeline, type and parameters are locked while it is processed | 404, 409, 422 |
 | DELETE | `/api/v1/artifacts/{ref}` | Delete it (not while it is processed); `204` | 404, 409 |
 | GET | `/api/v1/artifacts/{ref}/run` | State of the run: status, where it is, status of every stage | 404 (never processed) |
-| POST | `/api/v1/graphs/{ref}/dry-run` | As `/api/graphs/{ref}/dry-run`, started as `api`; the **published** version runs unless `version` is `draft` (ADR-089) | 404, 409, 422, 429 |
-| POST | `/api/v1/artifacts/{ref}/run` | Start processing; body optional (`pipeline_id`, `stage_id`, `action_id`, and for a dry run `dry_run`, `inputs`, `version`, and with `dry_run` `definition_id` to run one action by itself: see [execution nodes](execution-nodes.md#dry-run-testlauf)); the run records `started_by: api`; `201`; `409` with `code: stopped` while the emergency stop is on (ADR-076) | 404, 409, 422, 429 |
+| POST | `/api/v1/graphs/{ref}/dry-run` | As `/api/graphs/{ref}/dry-run`, started as `api`; the **published** version runs unless `version` is `draft` (ADR-089); never queued or refused at a limit | 404, 409, 422 |
+| POST | `/api/v1/artifacts/{ref}/run` | Start processing; body optional (`pipeline_id`, `stage_id`, `action_id`, and for a dry run `dry_run`, `inputs`, `version`, and with `dry_run` `definition_id` to run one action by itself: see [execution nodes](execution-nodes.md#dry-run-testlauf)); the run records `started_by: api`; `201`, or `202` with `status: queued` when it had to wait; `409` with `code: stopped` while the emergency stop is on (ADR-076) | 404, 409, 422 |
 | POST | `/api/v1/artifacts/{ref}/run/stop` | Stop; the artifact keeps its stage and action | 404, 409 |
 | GET | `/api/v1/artifacts/{ref}/run/results` | Every step of the run inside action definitions, in order, with complete outputs | 404 |
 | GET | `/api/v1/artifacts/{ref}/executions` | The artifact's executions, newest first, without steps; `limit` 1 to 500 (default 100) | 404, 422 |
@@ -349,7 +349,7 @@ values together are at most 4 KiB. The refusal for a typo:
 |--------|------|---------|--------|
 | GET | `/api/runs` | The state of every artifact that was processed | |
 | GET | `/api/runs/{task_id}/results` | Steps inside action definitions with complete outputs | 404 |
-| POST | `/api/tasks/{task_id}/run` | Start; stages before the starting stage count as done; `dry_run`, `inputs`, `version` for a dry run (the draft by default); `201`. `422` with `code: needed_fields` and `fields: [names]` while a card field the pipeline needs (the repository of an external agent) has no value; a dry run is not refused (ADR-116, addendum 3) | 404, 409, 422, 429 |
+| POST | `/api/tasks/{task_id}/run` | Start; stages before the starting stage count as done; `dry_run`, `inputs`, `version` for a dry run (the draft by default); `201`, or `202` when the start was queued (ADR-129). `422` with `code: needed_fields` and `fields: [names]` while a card field the pipeline needs (the repository of an external agent) has no value; a dry run is not refused (ADR-116, addendum 3) | 404, 409, 422, 429 |
 | GET | `/api/tasks/{task_id}/needed-fields?pipeline_id=` | The card fields the pipeline needs (ADR-116, addendum 3): `[{name, required, used_by, defined, empty}]`, `defined` false when the artifact has no such field, `empty` when the card has no value (nested `${card.x}` resolved); reads only | 404, 422 |
 | GET | `/api/tasks/{task_id}/workbench` | The Workbench of the card ([ADR-123](../architecture/adr/123-the-workbench-of-a-card.md)): `{executions: [{execution_id, number, status, started_at, files: [{id, path, format, size, node, written, modified}]}], files, bytes}`, the newest execution first, metadata only; reads only | 404, 422 |
 | GET | `/api/tasks/{task_id}/workbench/{file_id}` | One file as text: `{id, path, format, size, text, untrusted: true}`; a file of another card is `404`, a damaged one `409` `damaged` | 404, 409, 422 |
