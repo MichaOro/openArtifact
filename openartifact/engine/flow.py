@@ -397,16 +397,18 @@ def build_flow(
     root_id = snapshot.get("id") or execution.pipeline_id or "root"
     snapshot.setdefault("name", execution.pipeline_name)
     graphs = _graphs(snapshot, root_id)
+    # a run that waits for the weighted quota is drawn as it stands: working, where its next action is (ADR-128)
+    status = RunStatus.RUNNING if execution.status == RunStatus.WAITING else execution.status
     standalone = snapshot.get("standalone")
     if (
         standalone and standalone in graphs
     ):  # one action run by itself: its own graph is the root (ADR-089)
         graphs.pop(root_id, None)
         root_id = str(standalone)
-        replay = _Replay(graphs, root_id, steps, execution.status, start)
+        replay = _Replay(graphs, root_id, steps, status, start)
         replay.run_standalone(root_id)
     else:
-        replay = _Replay(graphs, root_id, steps, execution.status, start)
+        replay = _Replay(graphs, root_id, steps, status, start)
         replay.run()
     visits = _finish(replay.visits, execution)
     reached: dict[str, FlowReached] = {}

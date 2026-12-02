@@ -29,17 +29,22 @@ class RunStatus(enum.StrEnum):
 
     ``QUEUED`` is only ever the state of an *execution*: a start that has not begun yet because a limit was reached (ADR-129). A run row
     (``pipeline_runs``) is made when the processing really starts, so it never holds it.
+
+    ``WAITING`` is also only the state of an *execution*: a run in the middle of its pipeline that has to wait before its next action with an agent
+    because the weighted quota has no room for it (ADR-128). It holds no job and no place; the run row stays ``running`` (the card is in
+    processing for every lock) and the run read says ``waiting``.
     """
 
     QUEUED = "queued"
+    WAITING = "waiting"
     RUNNING = "running"
     STOPPED = "stopped"
     DONE = "done"
     FAILED = "failed"
 
 
-UNFINISHED = frozenset({RunStatus.QUEUED, RunStatus.RUNNING})
-"""The statuses of an execution that has not ended: it waits (``queued``) or runs. Retention and deleting never touch these."""
+UNFINISHED = frozenset({RunStatus.QUEUED, RunStatus.WAITING, RunStatus.RUNNING})
+"""The statuses of an execution that has not ended: it waits (``queued``, ``waiting``) or runs. Retention and deleting never touch these."""
 
 
 class StageStatus(enum.StrEnum):
