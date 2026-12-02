@@ -284,7 +284,7 @@ def test_main_runs_its_command_holding_the_lock_and_returns_its_status(
             seen.append(_key(tmp_path) in process_lock._held)
             return 5
 
-        with patch.object(process_lock.subprocess, "call", command):
+        with patch("openartifact.process_lock.subprocess.call", command):
             assert process_lock.main(["the-command"]) == 5
         assert seen == [True]  # the lock was held while the command ran
         assert _key(tmp_path) not in process_lock._held  # and is gone after it
@@ -311,7 +311,7 @@ def test_main_does_not_run_its_command_while_another_process_holds_the_lock(
     monkeypatch.setenv("OPENARTIFACT_DATA_DIR", str(tmp_path))
     config.get_settings.cache_clear()
     try:
-        with patch.object(process_lock.subprocess, "call") as call:
+        with patch("openartifact.process_lock.subprocess.call") as call:
             assert process_lock.main(["the-command"]) == process_lock.REFUSED_STATUS
         call.assert_not_called()
         assert "ERROR: " in capsys.readouterr().err

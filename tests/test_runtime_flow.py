@@ -445,7 +445,7 @@ def test_a_script_host_ended_by_a_signal_is_reported_with_the_signal_mark(
     script_job: Path,
     capfd: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(job_entry.subprocess, "Popen", _Killed)
+    monkeypatch.setattr("openartifact.runtime.job_entry.subprocess.Popen", _Killed)
     assert _entry(monkeypatch, tmp_path, _script("pass")) == 128 + 9
     err = capfd.readouterr().err
     assert err.endswith(f"\n{job_entry.SIGNAL_MARK} 9\n") and job_entry.RESULT_MARK not in err

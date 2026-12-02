@@ -591,7 +591,7 @@ async def test_a_source_whose_gateway_is_not_there_fails_the_node_with_a_400_and
 
 
 async def test_every_source_of_a_card_says_the_run_has_no_card_when_it_has_none() -> None:
-    sources_asked = [
+    sources_asked: list[dict[str, Any]] = [
         {"source": "parent"},
         {"source": "children", "count": 2},
         {"source": "siblings", "count": 2},
@@ -602,7 +602,7 @@ async def test_every_source_of_a_card_says_the_run_has_no_card_when_it_has_none(
         {"sources": sources_asked}, view=RunView(), cards=Cards(), comments=Comments([])
     )
     assert result.outcome == "pass" and result.output == ""
-    omitted = _data(result)["omitted"]
+    omitted: list[dict[str, str]] = _data(result)["omitted"]
     assert {(o["source"], o["reason"]) for o in omitted} == {
         (name["source"], "the run has no card") for name in sources_asked
     }

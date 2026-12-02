@@ -4,13 +4,13 @@ stored never breaks the request it describes, and old events are pruned as the l
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Coroutine
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
-from openartifact import security_events
 from openartifact.security_events import REFUSALS_PER_MINUTE, SecurityLog
 
 
@@ -19,7 +19,7 @@ def _log(client: TestClient) -> SecurityLog:
     return log
 
 
-def _run[T](client: TestClient, work: Any) -> T:
+def _run[T](client: TestClient, work: Callable[[], Coroutine[Any, Any, T]]) -> T:
     assert client.portal is not None
     result: T = client.portal.call(work)
     return result
@@ -28,9 +28,8 @@ def _run[T](client: TestClient, work: Any) -> T:
 def test_refusals_of_nobody_known_beyond_the_budget_are_summed_up_by_the_next_event_of_nobody_known(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        security_events.time, "time", lambda: 1_000_000.0
-    )  # one minute for the whole test
+    # one minute for the whole test
+    monkeypatch.setattr("openartifact.security_events.time.time", lambda: 1_000_000.0)
     log = _log(client)
 
     async def flood() -> list[Any]:
@@ -54,7 +53,7 @@ def test_refusals_of_nobody_known_beyond_the_budget_are_summed_up_by_the_next_ev
 def test_a_known_actors_refusal_never_uses_the_budget_of_nobody_known(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(security_events.time, "time", lambda: 2_000_000.0)
+    monkeypatch.setattr("openartifact.security_events.time.time", lambda: 2_000_000.0)
     log = _log(client)
 
     async def work() -> int:
@@ -79,7 +78,7 @@ class _Broken:
 async def test_an_event_that_cannot_be_stored_is_logged_and_never_breaks_the_request(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    log = SecurityLog(_Broken(RuntimeError("disk full")))  # type: ignore[arg-type]
+    log = SecurityLog(_Broken(RuntimeError("disk full")))
     with caplog.at_level(logging.ERROR, logger="openartifact.security_events"):
         await log.record("credential.create", "ok", "API_KEY")  # does not raise
     assert "A security event could not be stored" in caplog.text and "disk full" in caplog.text
@@ -111,7 +110,7 @@ async def test_every_thousandth_stored_event_prunes_the_old_ones(
 async def test_pruning_before_the_database_is_migrated_deletes_nothing_and_says_nothing(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    log = SecurityLog(_Broken(OperationalError("DELETE", {}, Exception("no such table"))))  # type: ignore[arg-type]
+    log = SecurityLog(_Broken(OperationalError("DELETE", {}, Exception("no such table"))))
     with caplog.at_level(logging.ERROR, logger="openartifact.security_events"):
         assert await log.prune() == 0
     assert caplog.text == ""
@@ -120,7 +119,7 @@ async def test_pruning_before_the_database_is_migrated_deletes_nothing_and_says_
 async def test_pruning_that_fails_for_another_reason_is_logged_and_deletes_nothing(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    log = SecurityLog(_Broken(RuntimeError("locked")))  # type: ignore[arg-type]
+    log = SecurityLog(_Broken(RuntimeError("locked")))
     with caplog.at_level(logging.ERROR, logger="openartifact.security_events"):
         assert await log.prune() == 0
     assert "Old security events could not be deleted" in caplog.text and "locked" in caplog.text

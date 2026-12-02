@@ -10,7 +10,7 @@ import pytest
 from openartifact.graph import artifact_changes as changes
 
 
-def _row(change: str, value: str | None = "x", **extra: Any) -> dict[str, Any]:
+def _row(change: str, value: Any = "x", **extra: Any) -> dict[str, Any]:
     row: dict[str, Any] = {"change": change, **extra}
     if value is not None:
         row["value"] = value

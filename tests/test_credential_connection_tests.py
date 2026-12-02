@@ -130,7 +130,7 @@ async def test_openrouter_accepts_a_key_its_check_lets_through(
     async def accepted(endpoint: client.Endpoint, *, timeout: float) -> None:
         seen.append(endpoint)
 
-    monkeypatch.setattr(testing.client, "check_key", accepted)
+    monkeypatch.setattr(client, "check_key", accepted)
     assert await _test("openrouter_api_key") == (True, "OpenRouter accepted the key")
     assert seen[0].base_url == client.OPENROUTER_URL and seen[0].api_key == VALUE
 
@@ -141,7 +141,7 @@ async def test_openrouter_says_in_its_own_words_why_a_key_is_refused(
     async def refused(endpoint: client.Endpoint, *, timeout: float) -> None:
         raise client.ProviderError("The key was refused (HTTP 401)", status=401)
 
-    monkeypatch.setattr(testing.client, "check_key", refused)
+    monkeypatch.setattr(client, "check_key", refused)
     assert await _test("openrouter_api_key") == (False, "The key was refused (HTTP 401)")
 
 
@@ -151,7 +151,7 @@ async def test_an_endpoint_without_an_address_is_asked_for_one_before_anything_i
     async def never(*args: Any, **kw: Any) -> Any:
         raise AssertionError("nothing may be sent without an address")
 
-    monkeypatch.setattr(testing.client, "list_models", never)
+    monkeypatch.setattr(client, "list_models", never)
     for settings in ({}, {"base_url": "  "}):
         assert await _test("openai_compatible_api_key", settings) == (
             False,
@@ -176,7 +176,7 @@ async def test_an_endpoint_that_lists_models_accepts_the_key_and_says_how_many(
         seen.append(endpoint)
         return models
 
-    monkeypatch.setattr(testing.client, "list_models", listed)
+    monkeypatch.setattr(client, "list_models", listed)
     assert await _test("openai_compatible_api_key", {"base_url": "http://llm.local/v1/"}) == (
         True,
         message,
@@ -200,7 +200,7 @@ async def test_an_endpoint_that_cannot_confirm_the_key_says_why(
     async def failing(endpoint: client.Endpoint, *, timeout: float) -> Any:
         raise error
 
-    monkeypatch.setattr(testing.client, "list_models", failing)
+    monkeypatch.setattr(client, "list_models", failing)
     ok, said = await _test("openai_compatible_api_key", {"base_url": "http://llm.local/v1"})
     assert ok is False
     assert said == (message or str(error)[:200]) and len(said) <= 200
