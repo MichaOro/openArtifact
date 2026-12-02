@@ -30,8 +30,7 @@
     <template id="icons">{% for name in icon_names %}<span data-icon="{{ name }}">{{ icon(name) }}</span>{% endfor %}</template>
     {% include "components/reader_modal.html" %}
     {% include "components/help_modal.html" %}
-    {% include "components/uncontrolled_modal.html" %}
-    {% include "components/findings_modal.html" %}
+    {% include "components/system_modal.html" %}
     <script type="module" src="/static/js/main.js"></script>
     {% block scripts %}{% endblock %}
 {% endblock %}

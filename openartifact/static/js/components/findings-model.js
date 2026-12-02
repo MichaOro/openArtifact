@@ -1,5 +1,5 @@
 /* The list behind the window of the startup findings (card #295; ADR-101 and ADR-106 addenda). Pure: which findings the window shows, how a row is
- * worded, what an acknowledgement elsewhere changes, and when the window opens and closes by itself. The window is components/findings-overlay.js;
+ * worded, what an acknowledgement elsewhere changes, and when the window opens and closes by itself. The section is components/findings-section.js (of components/system-overlay.js);
  * tests/js/findings-model.test.mjs.
  * What the window of the executions the system ended decides (ADR-106) is not decided twice: the delay after which the window takes a deliberate
  * click (ARM_MS, isArmed) and the pages it may open on (mayShow) come from uncontrolled-model.js and are only re-exported here. */

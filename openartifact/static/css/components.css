@@ -1345,17 +1345,28 @@ input.check:disabled { opacity: 0.4; cursor: not-allowed; }
 .lb-confirm .ag-warning { flex: 1 1 14rem; margin: 0; }
 .lb-empty { margin: 0; list-style: none; }
 
-/* ── The overlay for executions the system ended (ADR-106; static/js/components/uncontrolled-overlay.js) ─────── */
+/* ── The one window for what the system reports (ADR-106 addendum 3; static/js/components/system-overlay.js): the sections for the executions the system ended (uncontrolled-section.js) and the findings of the start (findings-section.js) ─────── */
 .uncontrolled__intro { margin: 0 0 var(--space-3); font-size: 0.875rem; color: var(--color-text-secondary); }
 .uncontrolled__hint { margin: calc(var(--space-2) * -1) 0 var(--space-3); font-size: 0.8125rem; color: var(--color-text-muted); }
 .uncontrolled__list { display: flex; flex-direction: column; gap: var(--space-2); max-height: min(60vh, 28rem); overflow-y: auto; margin: 0; padding: 0; list-style: none; }
 .uncontrolled__note { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
-/* The window for the findings of the start (card #295; static/js/components/findings-overlay.js): the rows of the window above, but information only (nothing to click but their own button) and the sentence is shown whole. */
+/* The findings section (card #295; static/js/components/findings-section.js): the rows of the executions section, but information only (nothing to click but their own button) and the sentence is shown whole. */
 .findings__body { cursor: default; }
 .findings__row .mg-card__facts { white-space: normal; overflow: visible; }
 .findings__row .mg-card__name { white-space: normal; }
 .findings__row .findings__ack { align-self: center; }
 .findings__row[data-severity="warning"] .mg-chip { color: var(--color-danger); }
+/* The two sections of the window: each head has a quiet tint and a stripe in a tone of the design tokens (amber for what the system ended, blue for what the
+   start found; no alarm red), so the two are never taken for one list. A single section is the whole window: the title says it, the head is hidden. */
+.system__section { display: flex; flex-direction: column; }
+.system__section[hidden] { display: none; }
+.system__section--executions { --system-tone: var(--card-tone-yellow); }
+.system__section--findings { --system-tone: var(--card-tone-blue); }
+.system__head { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border-left: 4px solid var(--system-tone); border-radius: var(--radius-sm, 4px); background: color-mix(in srgb, var(--system-tone) 14%, transparent); }
+.system__heading { margin: 0; font-size: 0.9375rem; font-weight: 600; color: var(--color-text-primary); }
+.system__section + .system__section { margin-top: var(--space-2); padding-top: var(--space-4); border-top: 1px solid var(--glass-border); }
+.system__foot { padding: var(--space-3) 0 0; border-top: 0; }
+#system-modal[data-single="true"] .system__head { display: none; }
 .uncontrolled__facts { min-width: 0; max-width: 15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Sorting of the lanes (ADR-107): the area in the board's settings and the mark in the lane header. */
