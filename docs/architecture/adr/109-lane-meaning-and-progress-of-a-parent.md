@@ -102,3 +102,9 @@ and a rule that names an unknown label is refused (422). Several rules and actio
 ## Addendum (2026-12-02): several levels
 
 With children of children (ADR-095 add.6, card #291) the progress stays **per card over its direct children**: `children_total`, `children_done`, `all_children_done` and `children_by_lane` are not recursive and nothing is counted twice. The Grouped view shows the progress of a card that is a row in the head of its nested accordion; the check mark stays with the cards drawn in a lane.
+
+## Addendum (2026-12-02, card #369): a card can reach a lane by a rule
+
+The entry rules of a lane (*Set the state*, *Labels*) also run when a card comes in by a **rule that moves it** (ADR-071 addendum 9), in the same chain: the moves of the rules are normal moves, so the state and
+the labels are set before the next rule looks at the card, and that rule can move it on. A done lane (a lane that means `done`) can be the target of such a rule: the progress of a parent is derived as always
+(`children_done` follows the move at once, the event `task.updated` reaches the open pages), and **nothing makes a parent done by itself** is unchanged: a parent moves by a rule only when the user wrote that rule for it.
