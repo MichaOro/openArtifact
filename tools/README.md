@@ -19,6 +19,9 @@ Development tooling, standard library only.
 - `shard_tests.py` — the distribution of the test files over the blocks of the CI (`tests/ci_shards.json`): writes it by measured
   duration, `--check` proves every test file is in exactly one block, `--select GROUP I/N` lists the files of a block, `--verify`
   compares the test IDs of the blocks with all of them. See the [testing guide](../docs/guides/testing.md#tests-in-blocks).
+- `test_redundancy.py [--top N] [--min-statements N] [--tests DIR]` — a list only (card #443): the parametrized groups with the most cases, suspected
+  duplicates (same body, same long assertion in two files, repeated case) and tests without an assertion, read from the source; changes nothing.
+  See [time limits and slow tests](../docs/guides/testing.md#time-limits-and-slow-tests).
 - `test_changed.py [--base REF] [--explain | --full] [--no-types] [--narrow] [--no-browser] [--cores 2,3]` — the quick run (card #440): from the files changed against
   a base (committed, staged, unstaged, new) it chooses the Python, browser and JavaScript tests that belong to them (the functions touched,
   looked up in `tests/coverage_map.json`; imports, names, pages of web files), says at the start what it chose and why, runs them with ruff,
