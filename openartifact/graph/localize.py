@@ -29,6 +29,19 @@ def _own(language: str, key: str) -> str | None:
     return i18n.messages(language).get(key)
 
 
+def _localize_doc(doc: dict[str, Any], base: str, language: str) -> None:
+    """Lay the language over a help document (``graph/help_docs.py``): its title, each section's heading and text and the name of each
+    group of a filled list. The code of an example and the module names stay as they are."""
+    doc["title"] = _own(language, f"{base}.title") or doc["title"]
+    for section in doc["sections"]:
+        key = f"{base}.sections.{section['id']}"
+        for field in ("heading", "text"):
+            if text := _own(language, f"{key}.{field}"):
+                section[field] = text
+        for group in section.get("groups", []):
+            group["label"] = _own(language, f"{key}.groups.{group['id']}") or group["label"]
+
+
 def localize(description: list[dict[str, Any]], language: str) -> list[dict[str, Any]]:
     """The node-type descriptions with the language's overrides put in (a copy; English: the descriptions as they are)."""
     if language == i18n.DEFAULT_LANGUAGE or language not in i18n.languages():
@@ -53,6 +66,8 @@ def localize(description: list[dict[str, Any]], language: str) -> list[dict[str,
             for field in ("label", "help", "placeholder"):
                 if text := _own(language, f"{base}.{field}"):
                     setting[field] = text
+            if doc := setting.get("help_doc"):
+                _localize_doc(doc, f"{base}.help_doc", language)
             labels = {
                 option: text
                 for option in setting.get("options") or []

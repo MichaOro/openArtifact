@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { CHUNK, SHOWN, arrange, cachedSummary, groupCalls, matches, requestFacts, roundsFromDetail, roundsFromLive, splitParts, startsOpen, summarize } = await import("../../openartifact/static/js/execution/trace-model.js");
+const { CHUNK, SHOWN, arrange, cachedSummary, groupCalls, matches, mergeRounds, promptsOf, requestFacts, roundsFromDetail, roundsFromLive, splitParts, startsOpen, summarize } = await import("../../openartifact/static/js/execution/trace-model.js");
 
 const round = (turn, extra = {}) => ({ turn, state: "done", tokens: 100 * turn, ms: 1000, startedAt: null, error: null, wrapUp: null, finishReason: null, text: "", calls: [], ...extra });
 const rounds = (n) => Array.from({ length: n }, (_, i) => round(i + 1));
@@ -92,7 +92,7 @@ test("the summary counts rounds, calls and failures and prefers the known totals
   assert.equal(summarize([]).ms, null);
 });
 
-test("the rounds of a finished step come from its turns: the request time, the tokens, the calls with their errors, no message text", () => {
+test("the rounds of a finished step come from its turns: the request time, the tokens, the calls with their errors, the message text and the data of the calls (card #430)", () => {
   const list = roundsFromDetail({
     turns: [
       { attempts: [{ started_at: "2026-11-27T10:00:00Z", duration_ms: 400 }, { started_at: "2026-11-27T10:00:01Z", duration_ms: 600 }], text: "I will look.", tokens: 90, finish_reason: "tool_calls", tool_calls: [{ tool: "ping", node_name: "Pinger", error: false, result: "pong", duration_ms: 12 }, { tool: "bad", node_name: "Breaker", error: true, result: "  it   broke\nbadly ", duration_ms: 7 }] },
@@ -103,8 +103,8 @@ test("the rounds of a finished step come from its turns: the request time, the t
   assert.equal(list.length, 3);
   assert.deepEqual([list[0].turn, list[0].state, list[0].tokens, list[0].ms, list[0].startedAt], [1, "done", 90, 1000, "2026-11-27T10:00:00Z"]);
   assert.deepEqual(list[0].calls.map((c) => [c.tool, c.node, c.state, c.error]), [["ping", "Pinger", "ok", null], ["bad", "Breaker", "failed", "it broke badly"]]);
-  assert.equal(list[0].text, "", "the message text is for a later stage");
-  assert.equal(JSON.stringify(list).includes("pong"), false, "no result text");
+  assert.equal(list[0].text, "I will look.", "the message of the model is kept whole");
+  assert.deepEqual([list[0].calls[0].arguments, list[0].calls[0].result], [null, "pong"], "the result is data of the call, shown folded");
   assert.equal(list[1].wrapUp, "the limit of 2 iterations");
   assert.equal(list[1].ms, null);
   assert.deepEqual([list[2].state, list[2].error], ["failed", "HTTP 500"]);
@@ -153,4 +153,47 @@ test("the cached share counts only the rounds in which the provider said it, aga
   assert.equal(sum.cached, 500);
   assert.equal(sum.share, 25, "500 of the 2000 prompt tokens of the two rounds that told; the silent round is not in it");
   assert.deepEqual(cachedSummary([round(1), round(2)]), { cached: null, share: null }, "nothing reported: nothing shown");
+});
+
+
+test("a round that asked for calls and has no result yet shows them as running; the attempts keep their status and error", () => {
+  const [one] = roundsFromDetail({
+    turns: [{ turn: 4, text: "Looking.", attempts: [{ number: 1, http_status: 429, error: "HTTP 429", duration_ms: 10 }, { number: 2, http_status: 200, duration_ms: 30 }], asked: [{ tool: "search" }, { tool: "read" }], tool_calls: [{ tool: "search", arguments: "{\"q\":1}", result: "found", error: false }] }],
+  });
+  assert.deepEqual([one.turn, one.state], [4, "running"]);
+  assert.deepEqual(one.calls.map((c) => [c.tool, c.state]), [["search", "ok"], ["read", "running"]]);
+  assert.deepEqual(one.attempts.map((a) => [a.number, a.status, a.error]), [[1, 429, "HTTP 429"], [2, 200, null]]);
+});
+
+test("stored rounds win over what the events told, a round only the events know stays, and the round that asks right now stays running", () => {
+  const live = [round(1, { text: "", calls: [] }), round(2, { state: "running", startedAt: 5 })];
+  const stored = [round(1, { text: "Hello" }), round(2, { text: "Now", state: "done" }), round(3, { text: "Later" })];
+  const merged = mergeRounds(live, stored);
+  assert.deepEqual(merged.map((r) => [r.turn, r.text, r.state]), [[1, "Hello", "done"], [2, "Now", "running"], [3, "Later", "done"]]);
+  assert.deepEqual(mergeRounds([round(1)], []).map((r) => r.turn), [1]);
+});
+
+test("the prompts come from a finished step or from the first stored round, once", () => {
+  assert.deepEqual(promptsOf({ system_prompt: "S", user_prompt: "U" }), { system: "S", user: "U" });
+  assert.deepEqual(promptsOf({ turns: [{ prompts: { system: null, user: "U2" } }] }), { system: null, user: "U2" });
+  assert.equal(promptsOf({ turns: [{}] }), null);
+  assert.equal(promptsOf(null), null);
+});
+
+test("the search reads the text of the model and the data of the calls too", () => {
+  const r = round(1, { text: "the Needle is here", calls: [{ tool: "x", node: "", state: "ok", ms: 1, arguments: "{}", result: "hay" }] });
+  assert.equal(matches(r, { query: "needle" }), true);
+  assert.equal(matches(r, { query: "hay" }), true);
+  assert.equal(matches(r, { query: "absent" }), false);
+});
+
+test("a call that got the note of a repeated call carries its count to the trace, and one that did not carries none (card #436)", () => {
+  const list = roundsFromDetail({
+    turns: [{ tool_calls: [
+      { tool: "get", node_name: "Files", result: "x", hint: "You have made exactly this call 3 times in this run; the result has not changed.", repeats: 3 },
+      { tool: "get", node_name: "Files", result: "x" },
+    ] }],
+  });
+  assert.deepEqual(list[0].calls.map((c) => c.repeats), [3, null]);
+  assert.equal(list[0].calls[0].result, "x", "the result is the tool's own, the note is beside it");
 });

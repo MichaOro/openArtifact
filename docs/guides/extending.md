@@ -99,6 +99,11 @@ model for anything new.
 
 ### Checklist for nodes that run foreign code, call the network or use credentials
 
+- A node that runs text it did not write goes through the runner (`runtime/policy.py`, `runtime/runner.py`) and never in the application's process:
+  a new kind of job is a **profile** of the policy plus, if the container differs, a branch in `container_definition` that only ever makes it stricter. The
+  Code node (ADR-118) is the example: `Profile("script", ...)`, the `script` job kind in `runtime/protocol.py`, no network, workspace or secret that a setting can
+  turn on, and a test of the container's own boundary (`tests/sandbox/test_script_jobs.py`, the probes) that does not depend on any check inside the process.
+  Checks inside the process (a list of modules, an audit hook) are depth: say so in the text, never count them as the boundary.
 - A node that runs text it did not write needs the Execute Command node's safeguards or better: a bounded time, bounded
   output, bounded resources, a clean environment (never the application's settings), the process group
   killed on timeout and on cancel. See `engine/code_runner.py` and [Security](security.md).
@@ -116,6 +121,23 @@ model for anything new.
   rendered with `textContent`, never as HTML.
 - A new node that needs the API token or a secret key must state so in its `help` text and refuse to run
   without it.
+
+### A tool node for an agent: Agent tools or Agent MCP
+
+The "+" menu has two clusters for the nodes that hang below an Agent node (`menu.group` in the manifest, the order of the clusters in `_menu.yaml`, the German titles `nodes.menu.<cluster>`
+in `de.json`). **Agent tools** is for a single tool with one task (HTTP Request, Execute Command Tool, Postgres Tool, SQLite Tool, Keenable Search, Hand Over Tool); **Agent MCP** is for a node that brings a collection of
+tools from an MCP server (MCP Client, GitHub MCP, OpenArtifact MCP, Tavily Search). Choose by that rule, give the kind a label that reads alike in its group (`<Service> MCP` in Agent MCP), and add the cluster entry to
+`tests/js/node-types.test.mjs` and the menu lists of the browser tests only if you add a cluster. A tool node whose model-facing address is the model's own, like the HTTP Request tool (ADR-117), has no setting for what the
+model decides and no way to carry a secret: the manifest simply lacks those settings, so the server refuses them (`PATCH` answers 422 "has no setting"); a stored node of an earlier shape is refused at the run and by the check
+(`tool_config.http_tool_problem` is the model), never rewritten.
+
+### A web research tool (another search service)
+
+The Tavily Search node (ADR-117) is a thin tool node over the MCP client, like the GitHub MCP node, and a second search service reuses its helper: in `agents/search_tools.py` add a
+`SearchProvider` (the kind, the fixed address, the tools of the server that are offered with the arguments the model may pass), list it in `PROVIDERS`; write the manifest
+(`graph/nodes/<kind>.yaml`, copy `tavily_tool.yaml`, group *Agent MCP*), a credential type (`credentials/types.py`, with a test in `credentials/testing.py` if one is cheap), the kind in `NodeKind`,
+and the migration of the kind check. The key goes as a bearer token only (never in an address); answers are marked by `mark_untrusted`. A service without an MCP server needs a
+second runner in `open_toolbox` (REST), built the same way: bounded arguments, cut and marked answers. The stand-in server of the tests is `tests/web_search_support.py`.
 
 ## Where a kind may be used: pipeline actions and guard actions
 
@@ -164,6 +186,7 @@ prints its JSON Schema, which an editor can validate a file against.
 | `ports` | `inputs` / `outputs` with `name`, `label`, `side`, `visible_when` (`{fn: ...}` or `{node: field}`), `label_from`, `repeat` |
 | `menu_icon` | the glyph before the name in every menu that lists the kind (the "+" menus); without it the kind's `ui.icon` is used, and a kind must have one of the two (a test checks that it is an icon of `icons.html`). The card keeps its own look: a stage, a pipeline and a timer have no icon on their card but one in the menus |
 | `ui` | `icon`, `size`, `port_labels`, `caption` (a template or a function), `block`, `size_fn`, `group_used_fn` |
+| `former_settings` | keys an earlier version of the kind had and it no longer has (ADR-117): a node stored with a value keeps it (the check and the run see it and may refuse it), it cannot be written again (422 "has no setting") and `null` clears it. Not drawn by the editor |
 | `settings` | the kind's settings: the fields of `Setting` (key, label, type, bounds, default, options, help, `stored_in`, `section`, `level`, `group`, `inherits`, `references`) and `check` |
 
 What is *named*, not written:
@@ -222,6 +245,10 @@ or one that is a literal); its glyph is `ui.icon` (an icon of `icons.html`). Thr
 - `produces_result: true`: the node leaves `output` and `data` in the run context, so it is offered after `${(` in every
   reference field and in the mapping of an agent's inputs. A kind without it (a trigger, an output, a tool) has nothing to
   reference. `result_data: [comments, count]` lists keys of `data` it always leaves (offered as `${(Name).data.comments}`).
+  `result_lists: [items]` names those of them that are lists (a subset of `result_data`; card #237, ADR-120): the publish check then knows that `${(Name).data.count.length}` is no number of items,
+  and the editor will offer the list, its length and its first item (stage 237-B).
+- `produces_files: true`: the node can return text files that later nodes read as `${node:ID.file:PATH}` (ADR-119): the reference list offers `file:` for it and the check before publishing refuses a file reference to a kind without it. A kind that
+  returns files sets `NodeResult.files` (checked by the rules of `engine/script_runner.check_files`); the engine's runner keeps them in `run_files` for the execution (`engine/run_files.py`) and the kind needs no table of its own.
 - `variables: {setting: sets_variables, format: lines}`: the run variables the node sets are read from that setting
   (`lines`: one name per line; `assignments`: the names before the `=` of `name = value` lines) and offered as `${var.name}`.
 - `config_texts: true`: the texts of the node are the configuration of a call or a script (headers, URL, body, a command): the check before a
@@ -235,6 +262,13 @@ or one that is a literal); its glyph is `ui.icon` (an icon of `icons.html`). Thr
 The labels, helps, placeholders, options and ports of a manifest follow one short rule, kept by `tests/test_node_texts.py` for the
 English text and for the German overrides (a language may be a quarter longer); the rule and its reasons are in the
 [UI catalog](ui-catalog.md#texts-of-a-node). A text that needs more says why in `ALLOWED` of that test.
+
+## Give a setting a help document
+
+A tooltip is for a sentence. A setting that needs a short read-me (the Code node's script, for example) names a **help document**: `help_doc: <id>` on the setting in the node manifest. Its (i) is then a button that opens an overlay
+(`components/help-overlay.js`) instead of a tooltip, and the setting's `help` is not shown. The English text is in `graph/nodes/_help_docs.yaml` (a title and sections: `id`, `heading`, `text` in limited Markdown, optional `example` code and
+optional `list`); another language puts `nodes.<kind>.settings.<key>.help_doc.title` and `.sections.<id>.heading` / `.text` in its locale file (`tests/test_i18n.py` checks the names). A `list` is filled from the code so the text cannot
+differ from it (`script_modules` is `ALLOWED_MODULES` of `runtime/script_host.py`, grouped in `graph/help_docs.py`; `tests/test_help_docs.py` fails when one is missing or shown without being allowed). A manifest that names an unknown document is refused.
 
 ## Add a setting type
 

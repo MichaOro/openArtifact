@@ -21,8 +21,9 @@ from openartifact.credentials.refs import (
     names_in,
     parse_name_lines,
 )
-from openartifact.engine.context import VAR_NAME, ContextError, check_url_placement
+from openartifact.engine.context import VAR_NAME, ContextError, check_url_placement, parse
 from openartifact.engine.fields import FieldsError, parse_fields
+from openartifact.runtime import file_paths
 
 MAX_DECLARED_VARIABLES = 100
 GITHUB_REPOSITORY = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
@@ -106,6 +107,16 @@ def _condition_text(value: str) -> None:
     _text_references(value)
 
 
+def _list_source(value: str) -> None:
+    """The text a list node reads (the text to split, the list to join): the run context only. A secret in it would become data that every
+    later node and the history can read."""
+    if "${secret" in value:
+        raise SettingError(
+            "${secret:NAME} cannot be used here: the list is data that later nodes and the history show"
+        )
+    _text_references(value)
+
+
 def _agent_inputs(value: str) -> None:
     """The input mapping of an agent node: ``name = value`` per line, no secret as a source."""
     try:
@@ -113,6 +124,29 @@ def _agent_inputs(value: str) -> None:
     except MappingError as error:
         raise SettingError(str(error)) from error
     _text_references(value)
+
+
+def _input_files(value: str) -> None:
+    """The input files of a Code node (ADR-119): per line ``${node:ID.file:PATH}`` or ``name = ${node:ID.file:PATH}``; each names one file of
+    another node, the names the script finds them under are plain relative paths and differ. A secret is never a source."""
+    if "${secret" in value:
+        raise SettingError("${secret:NAME} cannot be used here: a file is not a secret")
+    try:
+        lines = file_paths.parse_input_lines(value)
+        names: list[str] = []
+        for line in lines:
+            try:
+                ref = parse(line.reference[2:-1])
+            except ContextError as error:
+                raise SettingError(str(error)) from None
+            if ref.field != "file":
+                raise SettingError(
+                    "Each line names one file of another node: ${node:NAME.file:PATH} (pick it in the list)"
+                )
+            names.append(line.name or ref.file)
+        file_paths.check_distinct(names)
+    except file_paths.FilePathError as error:
+        raise SettingError(str(error)) from None
 
 
 def _agent_prompt(value: str) -> None:
@@ -193,6 +227,25 @@ def _file_path(value: str) -> None:
         raise SettingError("A path must not contain '..'")
 
 
+def _hand_over_name(value: str) -> None:
+    """The fixed name a Workbench Read hands a file over under (card #249): a plain file path, written out in full (no reference), no secret."""
+    if "${secret" in value:
+        raise SettingError(
+            "${secret:NAME} cannot be used in this setting: a secret is not a value of the run"
+        )
+    name = value.strip()
+    if not name:
+        return
+    if "${" in name:
+        raise SettingError(
+            "The name is fixed: write it out (for example current), without a ${...} reference"
+        )
+    try:
+        file_paths.check_path(name)
+    except file_paths.FilePathError as error:
+        raise SettingError(f"The name is not allowed: {error}") from None
+
+
 def _sql_query(value: str) -> None:
     """The SQL is a fixed text: values come in as parameters, never as text of the statement."""
     if "${" in value:
@@ -213,7 +266,7 @@ def _blocked_list(value: str) -> None:
 
 
 def _board_tool_names(value: str) -> None:
-    """The tool names of the OpenArtifact MCP Tool: a known name per line (the tools are the application's own, so a wrong name is
+    """The tool names of the OpenArtifact MCP: a known name per line (the tools are the application's own, so a wrong name is
     refused, and the answer lists the names there are)."""
     try:
         names = tool_config.parse_tool_names(value)
@@ -239,8 +292,10 @@ VALIDATORS: dict[str, Callable[[str], None]] = {
     "secret_name": _references(_secret_name),
     "variable_names": _variable_names,
     "condition_text": _condition_text,
+    "list_source": _list_source,
     "agent_inputs": _references(_agent_inputs),
     "agent_prompt": _agent_prompt,
+    "input_files": _input_files,
     "edit_fields": _edit_fields,
     "not_secret": _not_secret,
     "repository": _repository,
@@ -249,6 +304,7 @@ VALIDATORS: dict[str, Callable[[str], None]] = {
     "github_id": _github_id,
     "github_release": _github_release,
     "file_path": _file_path,
+    "hand_over_name": _hand_over_name,
     "sql_query": _sql_query,
     "query_values": _query_values,
     "blocked_list": _blocked_list,

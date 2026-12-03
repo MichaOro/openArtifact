@@ -545,7 +545,7 @@ def test_a_stopped_run_does_not_take_the_bookkeeping_of_its_successor(client: Te
     assert client.post(f"{url}/stop").status_code == 200  # and can be stopped, nothing is orphaned
 
 
-def test_runs_above_the_limit_are_refused_with_429(
+def test_runs_above_the_limit_are_queued_with_202_not_refused_with_429(
     make_client: Callable[..., TestClient],
 ) -> None:
     client = make_client(secured=False, max_concurrent_runs=2)
@@ -554,10 +554,12 @@ def test_runs_above_the_limit_are_refused_with_429(
     for task in tasks[:2]:
         post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
     refused = client.post(f"/api/tasks/{tasks[2]['id']}/run", json={"pipeline_id": pipeline["id"]})
-    assert refused.status_code == 429 and "2 runs" in refused.json()["detail"]
+    assert (
+        refused.status_code == 202 and refused.json()["status"] == "queued"
+    )  # card #366: queued, not 429
     client.post(f"/api/tasks/{tasks[0]['id']}/run/stop")
-    again = client.post(f"/api/tasks/{tasks[2]['id']}/run", json={"pipeline_id": pipeline["id"]})
-    assert again.status_code == 201
+    run = wait_for_run(client, tasks[2], "running")  # the end of a run began the queued one
+    assert run["status"] == "running"
 
 
 def test_a_run_counts_the_nodes_of_actions_against_the_step_limit(client: TestClient) -> None:
@@ -580,7 +582,7 @@ def test_a_run_counts_the_nodes_of_actions_against_the_step_limit(client: TestCl
     run = wait_for_run(client, task, "failed")
     assert (
         run["note"]
-        == "The pipeline does not come to an end: more than 10 steps (Settings > Run limits)"
+        == "The pipeline does not come to an end: more than 10 steps (Settings > Personal > Execution)"
     )
     assert len(run["node_results"]) == 10  # the steps before the limit were recorded
 

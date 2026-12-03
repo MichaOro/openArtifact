@@ -32,8 +32,10 @@ EXCEPTIONS = {
     "token-modal": "shows a token once, no fields to fill in",
     "version-modal": "displays a published version of an agent, read-only",
     "children-overlay-modal": "displays the children of a card as rows to open, no fields (ADR-095 add.4)",
+    "workbench-modal": "displays the files kept with a card as a tree and the text of the picked one, no fields; the user can only upload a file (a button, dropped files) and remove an uploaded one (card #241, #368, ADR-123)",
+    "help-modal": "displays the help document of a setting (the (i) of a field), read-only, no fields",
     "reader-modal": "displays one long text as large as the window allows, read-only (ADR-096)",
-    "uncontrolled-modal": "displays the executions the system ended as rows to open, rerun or acknowledge, no fields (ADR-106)",
+    "system-modal": "displays what the system reports (the executions it ended, to open, rerun or acknowledge, and the findings of the start, to acknowledge) as rows in two sections, no fields (ADR-106 add.3, card #295)",
     # one choice or one name (binding rule 3: the name is the title)
     "guard-attach-modal": "a picker: attach an existing guard or make a new one",
     "new-modal": "a name dialog (the name goes into the title when it is migrated)",

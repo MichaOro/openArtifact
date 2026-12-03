@@ -2,6 +2,7 @@
 {% from "components/icons.html" import icon, icon_names %}
 {% block styles %}
     <link rel="stylesheet" href="/static/css/modal.css">
+    <link rel="stylesheet" href="/static/css/assistant.css">{# the assistant panel next to the navigation (card 273) #}
     <link rel="stylesheet" href="/static/css/management.css">{# the long rows of the overlay for endings by the system (ADR-106) #}
     {% block page_styles %}{% endblock %}
 {% endblock %}
@@ -24,10 +25,12 @@
             </main>
         </div>
     </div>
+    {% include "components/assistant_panel.html" %}
     {# Every icon once; static/js/components/icons.js clones them. #}
     <template id="icons">{% for name in icon_names %}<span data-icon="{{ name }}">{{ icon(name) }}</span>{% endfor %}</template>
     {% include "components/reader_modal.html" %}
-    {% include "components/uncontrolled_modal.html" %}
+    {% include "components/help_modal.html" %}
+    {% include "components/system_modal.html" %}
     <script type="module" src="/static/js/main.js"></script>
     {% block scripts %}{% endblock %}
 {% endblock %}

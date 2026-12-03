@@ -20,6 +20,7 @@ from typing import Any, Protocol
 from openartifact.agents import tools as agent_tools
 from openartifact.agents.handover import HandoverSink
 from openartifact.agents.runtime import run_node as run_agent_node
+from openartifact.agents.runtimes import is_external
 from openartifact.comments.schemas import Author
 from openartifact.config import Settings
 from openartifact.credentials.refs import (
@@ -30,17 +31,38 @@ from openartifact.credentials.refs import (
     parse_name_lines,
 )
 from openartifact.credentials.store import SecretResolveError
+from openartifact.engine import external_runner
+from openartifact.engine.agent_output import attach_output_file
+from openartifact.engine.agent_turns import TurnLog, TurnStore
 from openartifact.engine.artifact_runner import ArtifactsGateway, CommentsGateway, run_artifact
 from openartifact.engine.branching import evaluate_if, evaluate_switch
 from openartifact.engine.code_runner import CodeLimits, LocalRuntime, execute
-from openartifact.engine.context import RunView
+from openartifact.engine.context import ContextError, RunView
 from openartifact.engine.context_builder import CardsGateway, run_context
 from openartifact.engine.fields import run_set
 from openartifact.engine.github_runner import run_github
 from openartifact.engine.http_runner import run_http
+from openartifact.engine.lists import ListError, join_items, parse_list, unescape
+from openartifact.engine.loops import run_for_each, run_repeat
 from openartifact.engine.postgres_runner import run_postgres
-from openartifact.engine.results import NodeResult, failed
-from openartifact.engine.sqlite_runner import APP_SOURCE, DataSource, application_source, run_sqlite
+from openartifact.engine.results import FileLimits, NodeResult, failed
+from openartifact.engine.script_runner import (
+    SCRIPT_REQUIRES_RUNNER,
+    SCRIPTS_DISABLED_REASON,
+    ScriptResultError,
+    execute_script,
+    resolve_input_files,
+)
+from openartifact.engine.sqlite_runner import (
+    APP_CONTENT_SOURCE,
+    APP_SOURCE,
+    DataSource,
+    application_source,
+    content_source,
+    run_sqlite,
+)
+from openartifact.engine.workbench import Workbench
+from openartifact.engine.workbench_runner import run_workbench
 from openartifact.logging_config import masked_in_logs
 from openartifact.models import NodeKind
 from openartifact.runtime.base import ExecutionRuntime, Job
@@ -51,6 +73,9 @@ logger = logging.getLogger(__name__)
 
 OPEN_MODE_CODE_REASON = (
     "Execute Command nodes need OPENARTIFACT_API_TOKEN: the application is open without it"
+)
+OPEN_MODE_SCRIPT_REASON = (
+    "Code nodes need OPENARTIFACT_API_TOKEN: the application is open without it"
 )
 #: The reason of an Execute Command node (and the Execute Command Tool of an agent) while the instance has them switched off.
 CODE_DISABLED_REASON = (
@@ -67,6 +92,8 @@ class Limits:
     """The settings the executors depend on (taken from :class:`~openartifact.config.Settings`)."""
 
     code_nodes_enabled: bool = True
+    #: Whether Code nodes (kind ``script``, ADR-118) run: ``OPENARTIFACT_CODE_SCRIPTS_ENABLED``; they also need the sandbox runtime.
+    code_scripts_enabled: bool = True
     code_output_limit_bytes: int = 65536
     http_response_limit_bytes: int = 1024 * 1024
     http_allow_private_networks: bool = False
@@ -94,17 +121,26 @@ class Limits:
     #: CPUs a job may use and whether a node may ask for network (``OPENARTIFACT_CODE_CPU_LIMIT``, ``..._NETWORK_ALLOWED``).
     code_cpus: float = 1.0
     code_network_allowed: bool = False
+    #: Whether the job of an external coding agent may ask for network (``OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED``, ADR-116): a
+    #: switch of its own, separate from the one of Execute Command.
+    external_agents_network_allowed: bool = False
     #: Where Execute Command and its tool run (ADR-113). ``from_settings`` chooses by ``OPENARTIFACT_CODE_RUNTIME`` (the sandbox
     #: by default); a ``Limits()`` made by hand (unit tests) runs the code as a child of this process.
     runtime: ExecutionRuntime = field(default_factory=LocalRuntime)
     #: Writes the security event of each run of code (``SecurityLog.record``, WP-06); ``None``: nobody records.
     audit: Callable[..., Awaitable[None]] | None = None
-    #: The board tools an agent's OpenArtifact MCP Tool node calls (``api/board_tools.py``, ADR-079): gives the tools when a run
+    #: The board tools an agent's OpenArtifact MCP node calls (``api/board_tools.py``, ADR-079): gives the tools when a run
     #: needs them (the services do not exist yet when the engine is made); ``None``: such a node fails before its first request.
     board: Callable[..., object] | None = None
+    #: The limits of the files a Code node returns and of the input files it opens (ADR-119).
+    files: FileLimits = field(default_factory=FileLimits)
     #: The artifacts as the Artifact node changes them (``tasks/node_gateway.py``, ADR-111): gives the gateway when a node needs it
     #: (the artifact service comes after the engine); ``None``: the node's artifact operations fail.
     artifacts: Callable[[], ArtifactsGateway] | None = None
+    #: The files a Workbench node keeps for the card (``engine/workbench.py``, ADR-123); ``None``: the node fails.
+    workbench: Workbench | None = None
+    #: Where the rounds of an agent step are written while it works (``engine/agent_turns.py``, card #430); ``None``: the step keeps them itself.
+    turns: TurnStore | None = None
 
     @classmethod
     def from_settings(
@@ -118,9 +154,12 @@ class Limits:
         board: Callable[..., object] | None = None,
         artifacts: Callable[[], ArtifactsGateway] | None = None,
         audit: Callable[..., Awaitable[None]] | None = None,
+        workbench: Workbench | None = None,
+        turns: TurnStore | None = None,
     ) -> Limits:
         return cls(
             settings.code_nodes_enabled,
+            settings.code_scripts_enabled,
             settings.code_output_limit_bytes,
             settings.http_response_limit_bytes,
             settings.http_allow_private_networks,
@@ -138,17 +177,28 @@ class Limits:
             cards=cards,
             credential_settings=credential_settings,
             data_sources={
-                APP_SOURCE: application_source(settings.data_dir / settings.database_filename)
+                APP_SOURCE: application_source(settings.data_dir / settings.database_filename),
+                APP_CONTENT_SOURCE: content_source(settings.data_dir / settings.database_filename),
             },
             publish=publish,
             board=board,
             code_cpus=settings.code_cpu_limit,
             code_network_allowed=settings.code_network_allowed,
+            external_agents_network_allowed=settings.external_agents_network_allowed,
             runtime=SandboxRuntime(settings.code_runner_socket)
             if settings.code_runtime == "sandbox"
             else LocalRuntime(),
             audit=audit,
             artifacts=artifacts,
+            workbench=workbench,
+            turns=turns,
+            files=FileLimits(
+                settings.run_files_max_count,
+                settings.run_files_max_file_bytes,
+                settings.run_files_max_node_bytes,
+                settings.run_files_max_execution_bytes,
+                settings.script_input_max_bytes,
+            ),
         )
 
 
@@ -162,6 +212,7 @@ def operator_limits(limits: Limits) -> OperatorLimits:
         cpus=limits.code_cpus,
         output_bytes=limits.code_output_limit_bytes,
         network_allowed=limits.code_network_allowed,
+        external_network_allowed=limits.external_agents_network_allowed,
     )
 
 
@@ -261,6 +312,36 @@ async def _code(node: dict[str, Any], limits: Limits, view: RunView | None = Non
         return await execute(job, limits.runtime, limits.audit)
 
     return _note_variables(await _with_secrets(names, limits, run), config)
+
+
+async def _script(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:
+    """The Code node (ADR-118): Python in a job of the sandbox with no network, no secrets and no workspace; never anywhere else."""
+    if not limits.code_scripts_enabled:
+        return failed(SCRIPTS_DISABLED_REASON, kind="permission_denied")
+    if limits.code_blocked_in_open_mode:
+        return failed(OPEN_MODE_SCRIPT_REASON, kind="permission_denied")
+    if limits.runtime.name != "sandbox":
+        return failed(SCRIPT_REQUIRES_RUNNER, kind="unavailable")
+    config = node["config"]
+    try:
+        policy = policy_for(NodeKind.SCRIPT.value, config, operator_limits(limits))
+    except PolicyError as error:
+        return failed(error.message, kind=error.kind)
+    try:
+        inputs = resolve_input_files(config.get("input_files"), view or RunView(), limits.files)
+    except ScriptResultError as error:
+        return failed(str(error), kind="invalid_input")
+    job = Job(
+        policy,
+        str(config.get("code") or ""),
+        (view or RunView()).dumps(),
+        {},
+        str(node.get("id") or ""),
+        input_files=inputs,
+    )
+    return await execute_script(
+        job, limits.runtime, policy.limits.output_bytes, limits.audit, limits.files
+    )
 
 
 def _note_variables(result: NodeResult, config: dict[str, Any]) -> NodeResult:
@@ -377,6 +458,19 @@ async def _artifact(
     )
 
 
+async def _workbench(
+    node: dict[str, Any], limits: Limits, view: RunView | None = None
+) -> NodeResult:
+    """Keep, remove, list or read the text files of the run's own card (``engine/workbench_runner.py``, ADR-123); no secret is involved."""
+    return await run_workbench(
+        node["config"],
+        node_name=str(node["name"]),
+        node_id=str(node.get("id") or ""),
+        view=view or RunView(),
+        workbench=limits.workbench,
+    )
+
+
 async def _context(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:
     """Build the package of the node's sources within its size limit (``engine/context_builder.py``, ADR-078); no secret."""
     return await run_context(
@@ -412,6 +506,90 @@ async def _set(node: dict[str, Any], limits: Limits, view: RunView | None = None
     return run_set(node["config"], view or RunView())
 
 
+def _number(config: Mapping[str, Any], key: str, default: int) -> int:
+    """A whole-number setting; the default for one that is not set."""
+    value = config.get(key)
+    if value in (None, ""):
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise ListError(f"the setting '{key}' is not a whole number") from None
+
+
+async def _split_list(
+    node: dict[str, Any], limits: Limits, view: RunView | None = None
+) -> NodeResult:
+    """Split List: the text of ``source`` as a list in ``data.items`` (``engine/lists.py``, card #237); no secret is involved."""
+    view = view or RunView()
+    config = node["config"]
+    source = str(config.get("source") or "")
+    if not source.strip():
+        return failed("No source is set: say which text to split", kind="invalid_input")
+    try:
+        text = view.render(source)
+        items = parse_list(text, str(config.get("mode") or "auto"), max_items=view.list_max_items)
+    except ContextError as error:
+        return failed(f"Field 'source': {error}", kind="invalid_input")
+    except ListError as error:
+        return failed(str(error), kind=error.kind)
+    return NodeResult(
+        "pass",
+        output=f"{len(items)} item" + ("" if len(items) == 1 else "s"),
+        data={"items": items, "count": len(items)},
+    )
+
+
+async def _join_list(
+    node: dict[str, Any], limits: Limits, view: RunView | None = None
+) -> NodeResult:
+    """Join List: a list as one text, every item cut and fenced as asked (``engine/lists.py``, card #237); no secret is involved."""
+    view = view or RunView()
+    config = node["config"]
+    source = str(config.get("list") or "")
+    if not source.strip():
+        return failed("No list is set: say which list to join", kind="invalid_input")
+    try:
+        text = view.render(source)
+        items = parse_list(text, "auto", max_items=view.list_max_items)
+        size_limit = _number(config, "size_limit", 16 * 1024)
+        joined = join_items(
+            items,
+            field=str(config.get("field") or "").strip(),
+            prefix=unescape(str(config.get("prefix") or "")),
+            separator=unescape(str(config.get("separator", "\\n") or "")),
+            item_limit=_number(config, "item_limit", 8 * 1024),
+            size_limit=size_limit,
+            on_overflow=str(config.get("on_overflow") or "fail"),
+            fence=str(config.get("fence") or "untrusted"),
+        )
+    except ContextError as error:
+        return failed(f"Field 'list': {error}", kind="invalid_input")
+    except ListError as error:
+        return failed(str(error), kind=error.kind)
+    return NodeResult(
+        "pass",
+        output=joined.text,
+        data={"count": joined.count, "size_bytes": joined.size_bytes, "cut": joined.cut},
+        reason="The text was cut (marked …[cut])" if joined.cut else None,
+        keep_bytes=size_limit,
+    )
+
+
+async def _for_each(
+    node: dict[str, Any], limits: Limits, view: RunView | None = None
+) -> NodeResult:
+    """For Each: one visit of the loop, by where the walk came from (``engine/loops.py``, card #238); no secret is involved. It chooses its
+    port itself (``each``, ``done``, ``fail``), so the engine neither retries it nor leaves it by On Pass."""
+    return run_for_each(node, view or RunView())
+
+
+async def _repeat(node: dict[str, Any], limits: Limits, view: RunView | None = None) -> NodeResult:
+    """Repeat: one visit of the loop, by where the walk came from (``engine/loops.py``, card #239); no secret is involved. It chooses its
+    port itself (``round``, ``limit``, ``fail``), so the engine neither retries it nor leaves it by On Pass."""
+    return run_repeat(node, view or RunView())
+
+
 def _agent_events(limits: Limits, view: RunView) -> Callable[[str, dict[str, Any]], None] | None:
     """What an agent node tells the application while it runs, with the artifact and the execution: ``agent.tool_call`` (a call of a
     tool node started or ended: the flow page shows the node working) and ``agent.turn`` (a request started or ended, with the start
@@ -434,6 +612,8 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
     reason, the data and the detail (prompts, tool calls) are masked for them and the snapshot only ever
     holds their names."""
     frozen = node.get("agent")
+    if isinstance(frozen, dict) and not frozen.get("error") and is_external(frozen.get("runtime")):
+        return await _external_agent(node, frozen, limits, view)
     usable = isinstance(frozen, dict) and not frozen.get(
         "error"
     )  # else it fails before any request
@@ -448,6 +628,7 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
 
     async def run(values: dict[str, str]) -> NodeResult:
         handovers = HandoverSink()  # the documents the node's Hand Over Tools accept (ADR-080)
+        allowed_urls: set[str] = set()  # URLs discovered by Keenable search in this run
         context = agent_tools.ToolContext(
             values,
             limits.llm_allow_private_networks,
@@ -456,6 +637,7 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
             handovers=handovers,
             dry_run=run_view.dry_run,
             agent_name=str(node.get("name") or "") or None,
+            allowed_urls=allowed_urls,
         )
         result = await run_agent_node(
             node,
@@ -464,17 +646,60 @@ async def _agent(node: dict[str, Any], limits: Limits, view: RunView | None = No
             open_tools=lambda: agent_tools.open_toolbox(tools, context),
             comments=limits.comments,
             on_event=_agent_events(limits, run_view),
+            turns=TurnLog(
+                limits.turns,
+                run_view.execution_id,
+                str(node["id"]),
+                secrets=list(values.values()),
+                entry_chars=run_view.turn_entry_chars,
+            )
+            if limits.turns is not None and run_view.execution_id is not None and node.get("id")
+            else None,
         )
         documents = handovers.documents()
         if documents:
             result.recorded = handovers.recorded()
             result.data = {**(result.data or {}), "handovers": documents}
-        return result
+        return attach_output_file(result, str(node.get("name") or ""), limits.files)
+
+    return await _with_secrets(list(dict.fromkeys(names)), limits, run)
+
+
+async def _external_agent(
+    node: dict[str, Any], frozen: dict[str, Any], limits: Limits, view: RunView | None
+) -> NodeResult:
+    """The agent's runtime is a coding-agent CLI (ADR-116, addendum 2): the model key and the git token are resolved like every secret
+    (so the result is masked for them), then the prompt goes to the CLI in a job of the runner (``engine/external_runner.py``)."""
+    run_view = view or RunView()
+    settings = frozen.get("settings") or {}
+    names = [n for n in (settings.get("ext_secret"), settings.get("git_secret")) if n]
+    if (
+        run_view.dry_run
+    ):  # it clones, may push and spends tokens: a dry run says what it would have done
+        what = external_runner.dry_run_text(node)
+        return NodeResult(
+            "pass",
+            reason=f"Dry run: would have {what}",
+            data={"dry_run": True, "would_have": what},
+        )
+
+    async def run(values: dict[str, str]) -> NodeResult:
+        return await external_runner.run_external_node(
+            node,
+            run_view,
+            values,
+            runtime=limits.runtime,
+            operator=operator_limits(limits),
+            local=isinstance(limits.runtime, LocalRuntime),
+            comments=limits.comments,
+            credential_settings=limits.credential_settings,
+        )
 
     return await _with_secrets(list(dict.fromkeys(names)), limits, run)
 
 
 register_executor(NodeKind.CODE, _code)
+register_executor(NodeKind.SCRIPT, _script)
 register_executor(NodeKind.HTTP, _http)
 register_executor(NodeKind.TIMER, _timer, by_outcome=False)
 register_executor(NodeKind.IF, _if, by_outcome=False)
@@ -486,3 +711,8 @@ register_executor(NodeKind.SQLITE, _sqlite)
 register_executor(NodeKind.GITHUB, _github)
 register_executor(NodeKind.ARTIFACT, _artifact)
 register_executor(NodeKind.CONTEXT, _context)
+register_executor(NodeKind.WORKBENCH, _workbench)
+register_executor(NodeKind.SPLIT_LIST, _split_list)
+register_executor(NodeKind.JOIN_LIST, _join_list)
+register_executor(NodeKind.FOR_EACH, _for_each, by_outcome=False)
+register_executor(NodeKind.REPEAT, _repeat, by_outcome=False)

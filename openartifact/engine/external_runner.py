@@ -1,0 +1,246 @@
+"""An agent node whose runtime is a coding-agent CLI (ADR-116, addendum 2): the node's resolved prompt goes to Claude Code or
+OpenCode in a job of the runner, and what comes back becomes the node's result.
+
+The prompts and the references in ``repo`` and ``base`` are resolved exactly like the internal runtime's prompts (``agents/render.py``).
+The secrets (the model key, the git token) are resolved by the executor (``_with_secrets``), so the answer, the reason, the data and the
+detail are masked for them and the snapshot only holds their names. Nothing here opens a second path to Docker: the job goes to the
+execution runtime of the engine (the runner), through :class:`~openartifact.agents.external.service.ExternalAgents`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
+from typing import Any
+
+from openartifact.agents import runtimes
+from openartifact.agents.artifact_inputs import ArtifactInputError, artifact_values
+from openartifact.agents.external import token_host
+from openartifact.agents.external.adapter import BRANCH_PREFIX, AgentResult, AgentTask, GitTarget
+from openartifact.agents.external.management import ADAPTERS, not_installed_message
+from openartifact.agents.external.service import ExternalAgents
+from openartifact.agents.render import (
+    MappingError,
+    RenderError,
+    fill,
+    input_problems,
+    parse_mapping,
+    resolve_inputs,
+)
+from openartifact.engine.artifact_runner import CommentsGateway
+from openartifact.engine.context import RunView, unresolved_references
+from openartifact.engine.error_kinds import ErrorKind
+from openartifact.engine.results import NodeResult, failed
+from openartifact.runtime.base import ExecutionRuntime
+from openartifact.runtime.policy import OperatorLimits
+
+#: What the adapters call a failure -> the error kind of the node (ADR-112). A verdict of the CLI that says "error" is a script that failed.
+KINDS: dict[str, ErrorKind] = {
+    "invalid_input": "invalid_input",
+    "permission_denied": "permission_denied",
+    "unavailable": "unavailable",
+    "refused": "refused",
+    "timeout": "timeout",
+    "cli_error": "script_failed",
+    "no_result": "script_failed",
+}
+NO_RUNNER = (
+    "External agents run in a job of the runner: this instance runs without one "
+    "(OPENARTIFACT_CODE_RUNTIME=unsandboxed), so Claude Code and OpenCode cannot run here"
+)
+
+
+def dry_run_text(node: Mapping[str, Any]) -> str:
+    """What a dry run says instead of running the CLI: it clones, may push a branch and spends the model's tokens."""
+    settings = (node.get("agent") or {}).get("settings") or {}
+    runtime = runtimes.LABELS[runtimes.runtime_of(settings)]
+    repo = f" on the repository {settings['repo']}" if settings.get("repo") else ""
+    push = (
+        " and push a new branch"
+        if settings.get("push") is not False and settings.get("repo")
+        else ""
+    )
+    return f"run {runtime}{repo}{push}"
+
+
+def _kind(result: AgentResult) -> ErrorKind:
+    if result.timed_out:
+        return "timeout"
+    return KINDS.get(
+        result.error_kind or "", "script_failed" if result.error is None else "unknown"
+    )
+
+
+def _data(frozen: Mapping[str, Any], result: AgentResult | None, runtime: str) -> dict[str, Any]:
+    settings = frozen.get("settings") or {}
+    data: dict[str, Any] = {
+        "agent_id": frozen.get("agent_id"),
+        "agent_version": frozen.get("version"),
+        "runtime": runtime,
+        "model": settings.get("model"),
+        "cli_version": None,
+        "git": None,
+        "usage": None,
+    }
+    if result is not None:
+        git = result.git
+        data.update(
+            cli_version=result.cli_version,
+            model=result.model or settings.get("model"),
+            git=None
+            if git is None
+            else {
+                "branch": git.branch,
+                "base": git.base,
+                "commit": git.commit,
+                "pushed": git.pushed,
+                "changed_files": list(git.changed_files),
+                "reason": git.reason,
+            },
+            usage={"turns": result.num_turns, "cost_usd": result.cost_usd, **dict(result.usage)},
+        )
+    return data
+
+
+async def run_external_node(
+    node: Mapping[str, Any],
+    view: RunView,
+    values: Mapping[str, str],
+    *,
+    runtime: ExecutionRuntime,
+    operator: OperatorLimits,
+    local: bool,
+    comments: CommentsGateway | None = None,
+    agents: ExternalAgents | None = None,
+    credential_settings: Callable[[str], Awaitable[dict[str, str]]] | None = None,
+) -> NodeResult:
+    """Run the node's agent in its external runtime. ``values`` are the secrets of the node by name; ``local``: the engine has no runner.
+    ``credential_settings`` reads the fields of a credential (its GitHub server): the git token goes only to that server's host."""
+    frozen: dict[str, Any] = dict(node.get("agent") or {})
+    settings: dict[str, Any] = frozen.get("settings") or {}
+    kind = runtimes.runtime_of(settings)
+    label = runtimes.LABELS.get(kind, kind)
+    data = _data(frozen, None, kind)
+    detail: dict[str, Any] = {
+        "agent": {
+            "id": frozen.get("agent_id"),
+            "name": frozen.get("name"),
+            "version": frozen.get("version"),
+        },
+        "runtime": kind,
+        "model": settings.get("model"),
+        "overrides": frozen.get("overrides") or {},
+        "settings": {k: settings.get(k) for k in runtimes.EXTERNAL_ONLY},
+        "inputs": [],
+        "system_prompt": None,
+        "user_prompt": None,
+    }
+
+    def refuse(reason: str, error_kind: ErrorKind = "invalid_input") -> NodeResult:
+        return failed(reason, kind=error_kind, data=data, detail=detail)
+
+    if local or kind not in ADAPTERS_BY_RUNTIME:
+        return refuse(NO_RUNNER, "unavailable")
+    try:
+        mapping = parse_mapping(str((node.get("config") or {}).get("inputs") or ""))
+        specs = frozen.get("inputs") or []
+        from_artifact = await artifact_values(specs, view, comments)
+    except (MappingError, ArtifactInputError) as error:
+        return refuse(
+            str(error) if isinstance(error, ArtifactInputError) else f"Input mapping: {error}"
+        )
+    states = resolve_inputs(specs, mapping, view, artifact=from_artifact)
+    detail["inputs"] = [s.model_dump() for s in states]
+    if problems := input_problems(states):
+        return refuse("; ".join(problems))
+    try:
+        system = str(settings.get("system_prompt") or "")
+        parts = []
+        if settings.get("system_prompt_enabled") and system.strip():
+            detail["system_prompt"] = fill(system, states, view=view)
+            parts.append(detail["system_prompt"])
+        detail["user_prompt"] = fill(str(settings.get("user_prompt") or ""), states, view=view)
+        repo = fill(str(settings.get("repo") or ""), states, view=view).strip() or None
+        base = (
+            fill(str(settings.get("base") or ""), states, view=view).strip()
+            or runtimes.DEFAULT_BASE
+        )
+    except RenderError as error:
+        return refuse(str(error))
+    if not detail["user_prompt"].strip():
+        return refuse("The user prompt is empty")
+    if settings.get("repo") and repo is None:
+        return refuse(
+            f"The repository {settings['repo']} resolved to an empty text: the card has no value for it"
+        )
+    parts.append(detail["user_prompt"])
+    detail["prompt_warnings"] = [
+        f"reference {ref} was not resolved"
+        for ref in unresolved_references(
+            "\n".join(p for p in (detail["system_prompt"], detail["user_prompt"]) if p)
+        )
+    ]
+    detail["settings"].update(repo=repo, base=base)
+    branch = f"{BRANCH_PREFIX}{str(view.execution_id or '')[:8] or 'dry'}-{str(node.get('id') or '')[:6]}".rstrip(
+        "-"
+    )
+    push = settings.get("push") is not False
+    git = GitTarget(url=repo, base=base, branch=branch, push=push) if repo else None
+    task = AgentTask(
+        prompt="\n\n".join(parts),
+        model=settings.get("model") or None,
+        max_turns=settings.get("max_turns") or runtimes.DEFAULT_MAX_TURNS,
+        bare=settings.get("bare") is not False,
+        base_url=settings.get("ext_gateway") or None,
+        git=git,
+        timeout_seconds=settings.get("timeout_seconds") or runtimes.DEFAULT_TIMEOUT_SECONDS,
+    )
+    secret, git_secret = settings.get("ext_secret"), settings.get("git_secret")
+    git_token: str | None = None
+    withheld: str | None = None
+    if git is not None and git_secret:
+        # the token goes only to the host of its credential's GitHub server, whatever address the card field names (ADR-116, addendum 3)
+        server = (
+            (await credential_settings(git_secret)).get("base_url", "")
+            if credential_settings
+            else ""
+        )
+        if token_host.allows(git.url, server):
+            git_token = values.get(git_secret)
+            task = replace(task, git=replace(git, token_host=token_host.server_host(server)))
+        else:
+            withheld = token_host.withheld_message(server)
+            if push:  # a push without the token cannot work: say so before the clone, not after the agent's work
+                return refuse(f"{withheld}; the run pushes a branch", "invalid_input")
+    detail["git_token"] = "used" if git_token else "withheld" if withheld else None
+    service = agents or ExternalAgents(runtime, operator)
+    result = await service.run(
+        ADAPTERS[ADAPTERS_BY_RUNTIME[kind]],
+        task,
+        model_key=values.get(secret, "") if secret else "",
+        git_token=git_token,
+        node_id=str(node.get("id") or ""),
+    )
+    data = _data(frozen, result, kind)
+    detail.update(cli_version=result.cli_version, duration=result.duration, turns=result.num_turns)
+    if result.error is not None or result.is_error:
+        reason = (
+            result.error
+            or result.text.strip()
+            or f"{label} reported an error ({result.subtype or 'no detail'})"
+        )
+        if "is not installed" in reason:
+            reason = not_installed_message(ADAPTERS_BY_RUNTIME[kind])
+        elif withheld and reason.startswith(
+            "The clone step failed"
+        ):  # most likely a private repository: say why no token was sent
+            reason = f"{reason}. {withheld}"
+        return failed(reason, kind=_kind(result), data=data, detail=detail, output=result.text)
+    return NodeResult(
+        "pass", output=result.text, data=data, detail=detail, duration=result.duration
+    )
+
+
+#: The CLI name of each external runtime (the key of ``ADAPTERS``).
+ADAPTERS_BY_RUNTIME = runtimes.CLI_OF
+__all__ = ["ADAPTERS", "NO_RUNNER", "dry_run_text", "run_external_node"]

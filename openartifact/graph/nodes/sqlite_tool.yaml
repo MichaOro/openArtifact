@@ -10,7 +10,7 @@ addable: true
 tool: true
 menu:
   group: Agent tools
-  order: 5
+  order: 4
 effect:
   default: read
 ports:

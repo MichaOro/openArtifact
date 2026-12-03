@@ -123,7 +123,10 @@ def test_the_rules_dialog_saves_a_rule_that_marks_the_cards_in_all_tabs(board: B
     dialog.get_by_role("button", name="Done", exact=True).click()
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).not_to_be_visible()
-    assert board.api.get("/api/lanes/done/rules").json()["rules"][0]["action"] == "format"
+    assert (
+        board.api.get("/api/lanes/done/rules").json()["rules"][0]["actions"][0]["action"]
+        == "format"
+    )
     expect(card.locator(".task-card__title")).to_have_css("text-decoration-line", "line-through")
     assert (
         card.locator(".task-card__body").evaluate("e => getComputedStyle(e).textDecorationLine")
@@ -161,7 +164,7 @@ def test_a_rule_is_always_or_only_when_its_conditions_hold(board: Board) -> None
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).not_to_be_visible()
     saved = board.api.get("/api/lanes/done/rules").json()["rules"][0]
-    assert saved["action"] == "format" and saved["when"]["items"] == []
+    assert saved["actions"][0]["action"] == "format" and saved["when"]["items"] == []
     expect(board.card("Shipped thing").locator(".task-card__title")).to_have_css(
         "font-weight", "700"
     )
@@ -251,7 +254,7 @@ def test_every_delete_control_uses_the_one_destructive_style(board: Board, base_
     # menu item: red at rest (when it can be used), a red background only on hover
     board.api.post("/api/lanes", json={"title": "Empty"}).raise_for_status()
     page.reload()
-    page.locator('[data-lane][data-status="empty"] [data-lane-menu]').click()
+    board.lane("Empty").locator("[data-lane-menu]").click()
     item = page.get_by_role("menuitem", name="Delete")
     expect(item).to_have_class(re.compile(r"\bis-danger\b"))
     expect(item).to_have_css("color", danger)

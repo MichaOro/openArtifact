@@ -77,10 +77,10 @@ test("the declared inputs of the graph are offered as input.NAME and a placement
   assert.ok(!all.some((c) => c.head === "node:Nothing."), "an action without a contract leaves no result to read");
 });
 
-test("two nodes with one name are both offered, told apart by (1) and (2), never by an id (ADR-082 add. 1)", () => {
+test("two nodes with one name are both offered, told apart by #1 and #2 like actions, never by an id (ADR-082 add. 1)", () => {
   const twice = [{ id: "1", kind: "code", name: "Same" }, { id: "2", kind: "http", name: "Same" }];
   const outputs = candidatesFor(twice, { kinds }).filter((c) => c.insert.endsWith(".output"));
-  assert.deepEqual(outputs.map((c) => c.insert), ["node:Same (1).output", "node:Same (2).output"]);
+  assert.deepEqual(outputs.map((c) => c.insert), ["node:Same #1.output", "node:Same #2.output"]);
 });
 
 test("filtering is case-insensitive, prefix matches first, and bounded", () => {
@@ -158,7 +158,7 @@ test("a group shows how much is behind it", () => {
   assert.equal(suggestionsFor(all, "")[0].detail, "Card of this run");
   assert.equal(suggestionsFor(all, "")[0].icon, "card");
   const one = candidatesFor([{ id: "1", kind: "http", name: "Ping" }], { kinds });
-  assert.equal(suggestionsFor(one, "").find((c) => c.label === "(Ping).").detail, "http node");
+  assert.equal(suggestionsFor(one, "").find((c) => c.label === "(Ping).").detail, "HTTP request node");
 });
 
 test("every kind the manifests say leaves a result is offered, with no list of kinds in the editor", () => {
@@ -198,6 +198,42 @@ test("an agent node with an answer format offers its fields as data, other nodes
   assert.ok(!candidatesFor(nodes, { kinds }).map(shown).includes("(Review).data.passed"), "without a format nothing is added");
 });
 
+test("a data path that is a list is offered three times: the whole list, its number of items and the first item (card #237)", () => {
+  const nodes = [{ id: "s", kind: "split_list", name: "Split" }];
+  const mine = candidatesFor(nodes, { kinds }).filter((c) => c.insert.includes("data.") && !c.insert.endsWith("data."));
+  assert.deepEqual(mine.map(shown), ["(Split).data.items", "(Split).data.items.length", "(Split).data.items.0", "(Split).data.count"], "the list by result_lists of the manifest, count stays one entry");
+  assert.deepEqual(mine.map((c) => c.insert).slice(0, 3), ["node:Split.data.items", "node:Split.data.items.length", "node:Split.data.items.0"]);
+  assert.ok(mine.slice(0, 3).every((c) => c.complete), "each is a whole reference: the closing brace is added");
+  assert.match(mine[2].detail, /item 1 of items \(path \.0; any other number: \.N\)/, "the first item says it counts from 0 and that any number can be typed");
+  assert.ok(!mine[3].list, "a path that is no list is a plain entry");
+  const typed = filterCandidates(candidatesFor(nodes, { kinds }), "node:Split.data.items.l").map((c) => c.insert);
+  assert.deepEqual(typed, ["node:Split.data.items.length"], "typing the path narrows to one entry");
+});
+
+test("a field of the answer format of the type list and an output of that type are lists as well, a text field is not (card #237)", () => {
+  const nodes = [
+    { id: "a", kind: "agent", name: "Pick" },
+    { id: "p", kind: "action", name: "Use", definition_name: "Use", definition_id: "d1" },
+  ];
+  const answers = (node) => (node.kind === "agent" ? [{ name: "paths", type: "list" }, { name: "verdict", type: "text" }, "legacy"] : []);
+  const contracts = (node) => (node.definition_id === "d1" ? { outputs: ["files", "title"], lists: ["files"] } : null);
+  const inserts = candidatesFor(nodes, { kinds, answers, contracts }).map(shown);
+  for (const wanted of ["(Pick).data.paths", "(Pick).data.paths.length", "(Pick).data.paths.0", "(Use).data.files", "(Use).data.files.length", "(Use).data.files.0"]) assert.ok(inserts.includes(wanted), wanted);
+  for (const none of ["(Pick).data.verdict.length", "(Pick).data.legacy.0", "(Use).data.title.length"]) assert.ok(!inserts.includes(none), none);
+  assert.ok(inserts.includes("(Pick).data.verdict") && inserts.includes("(Pick).data.legacy"), "a plain name (older callers) still works");
+});
+
+test("the entries of a list that comes from outside (http, script, agent) carry the hint, those of a data node do not (card #237)", () => {
+  const nodes = [
+    { id: "a", kind: "agent", name: "Pick" },
+    { id: "s", kind: "split_list", name: "Split" },
+  ];
+  const answers = (node) => (node.kind === "agent" ? [{ name: "paths", type: "list" }] : []);
+  const all = candidatesFor(nodes, { kinds, answers });
+  assert.ok(all.filter((c) => c.insert.startsWith("node:Pick.data.paths")).every((c) => c.outside === true));
+  assert.ok(all.filter((c) => c.insert.startsWith("node:Split.data.items")).every((c) => c.outside === false), "Split List only cuts text that is already in the run");
+});
+
 test("the prompt of an agent offers the card, the inputs the AGENT declares and then those of the trigger it does not declare itself, and neither node results, variables nor secrets (card #209)", () => {
   const nodes = [...NODES, { id: "t", kind: "trigger", name: "Start", config: { inputs: [{ name: "who" }] } }];
   const fields = [{ name: "repository", label: "Repository" }];
@@ -224,4 +260,68 @@ test("the group of the inputs in a prompt says that they are the inputs of the a
   assert.match(suggestionsFor(mixed, "input")[0].detail, /2 inputs of this agent and its graph/);
   const graphOnly = candidatesFor([{ id: "t", kind: "trigger", name: "Start", config: { inputs: [{ name: "who" }] } }], {});
   assert.match(suggestionsFor(graphOnly, "input")[0].detail, /1 input of this graph/);
+});
+
+test("every group of the list has an icon, drawn from the shared set: card, input, variable, secret and the kind of a node", () => {
+  const nodes = [
+    { id: "t", kind: "trigger", name: "Start", config: { inputs: [{ name: "who" }] } },
+    { id: "a", kind: "code", name: "Fetch user", config: { sets_variables: "score" } },
+    { id: "b", kind: "http", name: "Ping" },
+    { id: "g", kind: "agent", name: "Writer" },
+  ];
+  const all = candidatesFor(nodes, { kinds, allowSecrets: true, secrets: ["API_KEY"] });
+  const groups = suggestionsFor(all, "");
+  assert.ok(groups.length >= 6);
+  assert.ok(groups.every((g) => typeof g.icon === "string" && g.icon), `a group without an icon: ${groups.filter((g) => !g.icon).map(shown)}`);
+  const iconOf = (insert) => groups.find((g) => g.insert === insert).icon;
+  assert.deepEqual([iconOf("card."), iconOf("input."), iconOf("var."), iconOf("secret:")], ["card", "plug", "tag", "key"]);
+  assert.equal(iconOf("node:Writer."), kinds("agent").menu_icon, "a node group shows the icon its kind has in the menu and on its card");
+  assert.equal(iconOf("node:Ping."), kinds("http").menu_icon);
+  assert.notEqual(iconOf("node:Ping."), iconOf("node:Writer."), "the kinds are told apart by their icons");
+});
+
+test("the group of a node says what kind it is in the words of the page, with no raw kind key", () => {
+  const one = candidatesFor([{ id: "1", kind: "agent", name: "Writer" }], { kinds });
+  const detail = suggestionsFor(one, "").find((c) => c.label === "(Writer).").detail;
+  assert.equal(detail, `${kinds("agent").label} node`);
+});
+
+test("an input the agent takes from the artifact is told apart in the list of a prompt", () => {
+  const all = candidatesFor([], { scope: "prompt", agentInputs: [{ name: "title", source: "artifact", part: "title" }, { name: "epic" }] });
+  const byName = (name) => all.find((c) => c.insert === `input.${name}`).detail;
+  assert.match(byName("title"), /taken from the artifact/);
+  assert.doesNotMatch(byName("epic"), /artifact/);
+});
+
+test("a node that can return files offers one entry that goes on with the path, a node that cannot offers none (ADR-119)", () => {
+  const nodes = [
+    { id: "a", kind: "script", name: "Report" },
+    { id: "b", kind: "http", name: "Fetch" },
+  ];
+  const describe = (kind) => ({ produces_result: true, result_data: ["files"], produces_files: kind === "script", label: kind });
+  const all = candidatesFor(nodes, { kinds: describe });
+  const files = all.filter((c) => c.insert.endsWith("file:"));
+  assert.deepEqual(files.map((c) => c.insert), ["node:Report.file:"]);
+  assert.equal(files[0].complete, false, "the user goes on typing the path");
+  assert.equal(files[0].label, "(Report).file:");
+  assert.match(files[0].detail, /instructions meant for a model/, "the entry says that the text of a file is input like any other");
+  const typed = "Use ${node:Report.file:out/a.md";
+  assert.deepEqual(openReference(typed, typed.length), { start: 4, query: "node:Report.file:out/a.md" }, "a path holds / and . and the reference stays open");
+  const done = applyCompletion("${node:Rep", 10, openReference("${node:Rep", 10), files[0]);
+  assert.deepEqual(done, { text: "${node:Report.file:", caret: 19 });
+});
+
+test("an agent offers the file it leaves under a fixed name as a complete entry, other kinds only the open `file:` (card #434)", () => {
+  const nodes = [
+    { id: "a", kind: "agent", name: "Report" },
+    { id: "b", kind: "script", name: "Code" },
+  ];
+  const describe = (kind) => ({ produces_result: true, result_data: [], produces_files: kind === "script", result_files: kind === "agent" ? ["output.md"] : [], label: kind });
+  const all = candidatesFor(nodes, { kinds: describe });
+  const named = all.filter((c) => c.insert.includes(".file:"));
+  assert.deepEqual(named.map((c) => c.insert), ["node:Report.file:output.md", "node:Code.file:"]);
+  const [agentFile] = named;
+  assert.equal(agentFile.complete, true, "the name is whole: the reference can be closed");
+  assert.equal(agentFile.label, "(Report).file:output.md");
+  assert.match(agentFile.detail, /longer than 4 KiB/, "the entry says when the file exists");
 });

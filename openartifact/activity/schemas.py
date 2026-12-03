@@ -28,6 +28,7 @@ KINDS = (
     "comment",
     "comment_deleted",
     "guard",
+    "end_action",
 )
 PAGE_DEFAULT = 50
 PAGE_MAX = 200

@@ -3,6 +3,7 @@ groups:
 - Structure
 - AI
 - Agent tools
+- Agent MCP
 - Apps and data
 - Core
 - Data
@@ -16,6 +17,7 @@ kinds:
 - timer
 - output
 - code
+- script
 - http
 - if
 - switch
@@ -24,16 +26,23 @@ kinds:
 - github
 - postgres
 - sqlite
-- mcp_tool
-- github_tool
-- openartifact_tool
 - http_tool
 - code_tool
 - postgres_tool
 - sqlite_tool
+- keenable_search
 - handover_tool
+- mcp_tool
+- github_tool
+- openartifact_tool
+- tavily_tool
 - artifact
 - context
+- split_list
+- join_list
+- for_each
+- repeat
+- workbench
 # Entries of the "+" menu that are not kinds of nodes. `scopes` says in which editors the entry is offered; `soon`
 # marks a place held for something that is coming. Guard (ADR-060) opens the Guard window: a guard of the pipeline
 # (from this menu), of a stage (its "+") or of an action (its node menu); it is never a node of the canvas. An action

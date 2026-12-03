@@ -1,4 +1,4 @@
-"""Settings > Run limits: the step limit and the time limit of an execution, frozen when it starts."""
+"""Settings > Personal > Execution: the step limit and the time limit of an execution, frozen when it starts."""
 
 from __future__ import annotations
 
@@ -64,6 +64,38 @@ def test_limits_are_changed_field_by_field_within_their_bounds(
     assert client.get(URL).json()["max_steps"] == 50
 
 
+def test_the_list_limit_has_its_default_and_bounds_and_an_older_snapshot_gets_the_default(
+    client: TestClient,
+) -> None:
+    limits = client.get(URL).json()
+    assert limits["list_max_items"] == 200 and limits["list_max_items_bounds"] == [1, 1000]
+    assert client.put(URL, json={"list_max_items": 50}).json()["list_max_items"] == 50
+    assert client.get(URL).json()["max_steps"] == 1000  # the others are kept
+    for body in ({"list_max_items": 0}, {"list_max_items": 1001}, {"list_max_items": "many"}):
+        assert client.put(URL, json=body).status_code == 422, body
+    assert client.get(URL).json()["list_max_items"] == 50
+    older = {"limits": {"max_steps": 20, "time_limit_minutes": 3}}  # a snapshot of before card #237
+    assert RunLimits.of_snapshot(older) == RunLimits(20, 3, 200)
+    assert RunLimits.of_snapshot({"limits": {"list_max_items": 7}}).list_max_items == 7
+
+
+def test_the_round_limit_has_its_default_and_bounds_and_an_older_snapshot_gets_the_default(
+    client: TestClient,
+) -> None:
+    limits = client.get(URL).json()
+    assert limits["loop_max_rounds"] == 100 and limits["loop_max_rounds_bounds"] == [1, 1000]
+    assert client.put(URL, json={"loop_max_rounds": 3}).json()["loop_max_rounds"] == 3
+    assert client.get(URL).json()["list_max_items"] == 200  # the others are kept
+    for body in ({"loop_max_rounds": 0}, {"loop_max_rounds": 1001}, {"loop_max_rounds": "many"}):
+        assert client.put(URL, json=body).status_code == 422, body
+    assert client.get(URL).json()["loop_max_rounds"] == 3
+    older = {
+        "limits": {"max_steps": 20, "time_limit_minutes": 3, "list_max_items": 9}
+    }  # before card #239
+    assert RunLimits.of_snapshot(older) == RunLimits(20, 3, 9, 100)
+    assert RunLimits.of_snapshot({"limits": {"loop_max_rounds": 7}}).loop_max_rounds == 7
+
+
 def test_the_integration_api_has_them_too(migrated_settings: Settings) -> None:
     token = "limits-token-" + "x" * 24
     settings = migrated_settings.model_copy(update={"api_token": token, "secret_key": "k" * 40})
@@ -90,7 +122,7 @@ def test_a_run_fails_when_its_time_limit_is_up_and_the_running_node_is_stopped(
     post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
     run = wait_for_run(client, task, "failed", timeout=15)
     assert run["note"] == (
-        "The execution took longer than its time limit of 1 minutes (Settings > Run limits)"
+        "The execution took longer than its time limit of 1 minutes (Settings > Personal > Execution)"
     )
     assert time.monotonic() - started < 10  # the 600 s timer did not run out
     execution = client.get(f"/api/tasks/{task['id']}/executions").json()["items"][0]
@@ -107,7 +139,15 @@ def test_an_execution_keeps_the_limits_it_started_with(client: TestClient) -> No
     settings = client.app.state.settings  # type: ignore[attr-defined]
     with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
         (text,) = db.execute("SELECT snapshot FROM pipeline_runs").fetchone()
-    assert json.loads(text)["limits"] == {"max_steps": 500, "time_limit_minutes": 0}
+    assert json.loads(text)["limits"] == {
+        "max_steps": 500,
+        "time_limit_minutes": 0,
+        "list_max_items": 200,  # card #237: frozen with the others
+        "loop_max_rounds": 100,  # card #239
+        "workbench_max_files": 50,  # card #241: the limits of the Workbench are frozen too
+        "workbench_max_file_kib": 1024,
+        "workbench_max_total_kib": 5120,
+    }
     client.post(f"/api/tasks/{task['id']}/run/stop")
 
 

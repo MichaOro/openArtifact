@@ -1,4 +1,4 @@
-"""The OpenArtifact MCP Tool node (ADR-079): the board tools for an agent inside a run, in this process, held to reading unless
+"""The OpenArtifact MCP node (ADR-079): the board tools for an agent inside a run, in this process, held to reading unless
 *Allow writes* is on."""
 
 from __future__ import annotations
@@ -146,10 +146,10 @@ def test_the_agent_reads_and_moves_cards_and_the_change_is_on_the_board(
     assert {c["title"] for c in json.loads(listed["result"])} >= {"Old A", "Old B"}
     assert (json.loads(moved["result"])["ok"], moved["error"]) == (2, False)
     assert [
-        api.get(f"/api/tasks/{t['id']}").json()["status"]
+        api.get(f"/api/tasks/{t['id']}").json()["lane_name"]
         for t in api.get("/api/tasks").json()
         if t["title"] in ("Old A", "Old B")
-    ] == ["done", "done"]
+    ] == ["Done", "Done"]
     assert step["output"] == "moved two cards"
 
 
@@ -178,7 +178,7 @@ def test_the_agent_may_change_the_card_its_own_run_is_on_and_archiving_it_waits_
     card = wait_until(
         lambda: api.get(f"/api/tasks/{task['id']}").json(), lambda c: c["archived_at"] is not None
     )
-    assert card["status"] == "done"
+    assert card["lane_name"] == "Done"
     entries = api.get(f"/api/tasks/{task['id']}/activity").json()["items"]
     moved = next(e for e in entries if e["kind"] == "lane")
     execution = api.get(f"/api/tasks/{task['id']}/executions").json()["items"][0]

@@ -14,7 +14,7 @@ before(() => loadTypes(loadNodeTypes));
 const node = (id, kind, fields = {}) => ({ id, kind, name: id, x: 0, y: 0, config: {}, ...fields });
 const nodesOf = (...list) => new Map(list.map((n) => [n.id, n]));
 const kindsOf = (types) => types.map((t) => t.kind).sort();
-const TOOLS = ["code_tool", "github_tool", "handover_tool", "http_tool", "mcp_tool", "openartifact_tool", "postgres_tool", "sqlite_tool"];
+const TOOLS = ["code_tool", "github_tool", "handover_tool", "http_tool", "keenable_search", "mcp_tool", "openartifact_tool", "postgres_tool", "sqlite_tool", "tavily_tool"];
 
 test("from an agent's Tools port only tools are offered", () => {
   const agent = node("ag", "agent", { x: 100, y: 100 });
@@ -142,4 +142,19 @@ test("a connection that leaves the dragged output is replaced, and says which no
   assert.deepEqual(plan.replacedEdges(other, edges, nodes), []);
   const input = { node: old, port: "in", direction: "input", slot: 0 };
   assert.deepEqual(plan.replacedEdges(input, edges, nodes), [], "an input may be fed by several nodes: they stay");
+});
+
+test("a stage made from a released line is placed by its ports at the size the server gives a new stage", () => {
+  const trigger = node("t", "trigger", { x: 100, y: 100 });
+  const origin = { node: trigger, port: "out", direction: "output", slot: 0 };
+  const release = { x: 700, y: 400 };
+  const at = plan.placement({ origin, kind: "stage", release, nodes: nodesOf(trigger), edges: new Map(), stage: null });
+  assert.ok(Number.isFinite(at.x) && Number.isFinite(at.y), "a position the server accepts, not NaN");
+  assert.equal(plan.choosePort(origin, "stage").name, "start");
+  assert.equal(at.x, release.x, "the start point of the stage is at the release point");
+  const size = typeOf("stage").default_size;
+  assert.ok(size.width > 0 && size.height > 0);
+  const from = { node: node("e", "complete", { x: 900, y: 100 }), port: "in", direction: "input", slot: 0 };
+  const feeding = plan.placement({ origin: from, kind: "stage", release, nodes: new Map(), edges: new Map(), stage: null });
+  assert.equal(feeding.x, release.x - size.width, "its end point is at the release point when it feeds an input");
 });

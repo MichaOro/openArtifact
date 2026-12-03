@@ -7,11 +7,14 @@ do when you run it. The decisions are in [ADR-016](../architecture/adr/016-acces
 [ADR-024](../architecture/adr/024-credential-store.md); how to report a vulnerability is in
 [SECURITY.md](../../SECURITY.md).
 
+The assistant of the application reads text written by others; what it can and cannot do about injected text is in
+[The assistant and prompt injection](../security/assistant.md).
+
 ## Summary
 
 OpenArtifact is a **single-tenant** application for one owner or one trusting team. There is one access
 token and no user accounts or roles: **whoever holds the environment token or signs in can do everything**, including
-writing Execute Command nodes. A managed token (ADR-051) uses the application but may not manage credentials, secrets, LLM
+writing Execute Command and Code nodes. A managed token (ADR-051) uses the application but may not manage credentials, secrets, LLM
 providers or the instance's settings. Execute Command runs every job in a container of its own
 ([ADR-113](../architecture/adr/113-execution-runtime-with-a-container-per-job.md)): no application data, no network unless granted, its own user, ended with the job. The layers
 below keep out everyone who does not hold a token, keep a malicious web page or text from acting with the token holder's
@@ -25,6 +28,7 @@ rights, and limit the damage of mistakes, untrusted *outputs* and code that turn
 | A web page open in the owner's browser | Can make the browser send requests, and rebind DNS | Cookie `SameSite=Strict`, cross-site guard, JSON-only writes, `Host` check |
 | Content of artifacts, outputs, HTTP responses | Hostile text | Rendered with `textContent` only, Content-Security-Policy, secrets masked in results |
 | A client that holds the token (script, agent) | Trusted as an editor | It can edit actions and run code, in the sandbox only. A managed token gets `403` on credentials, secrets, providers and instance settings. A token that may edit pipelines may use stored secrets in its nodes, and so send them where a node may go: give tokens only to what you would let edit your pipelines |
+| A script of a Code node | Hostile Python | A job on the runner like Execute Command's, with a stricter policy: never a network, no secrets, no workspace, a `noexec` `/job`, at most 16 processes. A list of modules and an audit hook inside the process are depth only (section 5a, [ADR-118](../architecture/adr/118-code-node-python-without-commands.md)) |
 | Code of an Execute Command node (a script that handles hostile input, a dependency it loads) | May turn hostile | A container per job (ADR-113): no `/data`, no database, no Docker socket, no network unless the operator and the node grant it, no other job, its own user, cgroup limits, removed at the end, timeout or stop |
 | A node's output read by an LLM agent | May contain instructions (prompt injection) | Marked as untrusted in the API and MCP descriptions; the application cannot prevent an agent from obeying it |
 | A stolen database file or backup | Can read it | Secrets are encrypted; the key is not in the database |
@@ -92,7 +96,7 @@ Pure ASGI middlewares around everything, including `/mcp` and Swagger (ADR-017):
   inline styles because the UI sets style attributes), `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: same-origin`, `X-Frame-Options: DENY`, `Strict-Transport-Security` over HTTPS. Swagger
   (`/api/docs`) has its own policy that also allows `cdn.jsdelivr.net`.
-- **Caps:** `OPENARTIFACT_MAX_CONCURRENT_RUNS` (`429`) and `OPENARTIFACT_MAX_SSE_SUBSCRIBERS` (`503`).
+- **Caps:** `OPENARTIFACT_MAX_CONCURRENT_RUNS` (a start above it is queued, `202`) and `OPENARTIFACT_MAX_SSE_SUBSCRIBERS` (`503`).
 - **Output handling:** everything that came from a node, an artifact or a response is shown with
   `textContent`, never as HTML.
 
@@ -110,8 +114,9 @@ node. A provider may be on any address (a model server on this host or in the in
 create providers can have the application ask such an address; a provider is saved only when that address answers in
 the OpenAI format. An `http://` address needs the provider's *Allow unencrypted connection (HTTP)*, and OpenRouter's
 address is fixed. `OPENARTIFACT_LLM_ALLOW_PRIVATE_NETWORKS` now governs the tools of an agent only. The
-**tools of an agent** (MCP Client Tool, HTTP Request Tool, Postgres Tool) use the same guard and the same two switches (the tool's
-*Private network* and the operator's); an Execute Command Tool runs under the Execute Command node's rules.
+**tools of an agent** (MCP Client, Postgres Tool) use the same guard and the same two switches (the tool's
+*Private network* and the operator's); an Execute Command Tool runs under the Execute Command node's rules. The **HTTP Request tool** and the search nodes
+(Tavily Search, Keenable Search) use the guard but are never given a private address: the HTTP Request tool has no switch for it, and the operator's switch does not open it ([ADR-117](../architecture/adr/117-web-research-tools-and-a-read-only-http-tool.md)).
 
 **What an agent's tools may do** is what the model decides within what you offer: a tool's answer and an MCP server's
 tool descriptions are text from outside and can steer the model. Offer only the tools an agent needs (for GitHub:
@@ -208,6 +213,50 @@ What it does **not** do:
   the network and its processes (rlimits, a process group and `PR_SET_DUMPABLE=0` only): for development and tests, never on
   a reachable instance. The start warns.
 
+### 5a. Code node: Python in a job with nothing to reach
+
+A Code node ([ADR-118](../architecture/adr/118-code-node-python-without-commands.md), kind `script`) runs Python on the same runner and with the same container hardening as section 5, with a stricter policy.
+It has **no commands** (no shell, no `subprocess`), and **no setting** for a network, a workspace, secrets or a language: the policy ignores a stored one, the runner refuses a request that asks, and the container's network mode is `none` whatever
+the request says. Its `/job` is `noexec` and its working directory is an empty private directory; it has at most 16 processes and threads. It never runs in the unsandboxed runtime: without a reachable runner it fails.
+The switch is `OPENARTIFACT_CODE_SCRIPTS_ENABLED` (**on** by default, because it cannot start programs, reach a network or hold a secret; `false` forbids it). Like Execute Command it is refused in open mode.
+
+- **The boundary is the container:** what the table of section 5 says (no application data, no database, no sockets, a random uid, its own namespaces, a read-only root, cgroup limits, removal at the end).
+- **Depth, not a boundary:** inside the process the script host (`openartifact/runtime/script_host.py`) lets only a list of standard modules be imported, lets `open` open files in the working directory only, and installs an audit hook that refuses
+  starting a program, `fork`, `exec`, every socket and `ctypes` event, files outside the working directory and the loading of code that is not the standard library. These layers turn a mistake into a clear error and force an attacker to do more than `import os`;
+  **Python cannot be locked from the inside**, and a way round them is stopped by the container only. Do not rely on them for anything the container does not already stop.
+- **The result is checked by the application**, never by the container: at most 50 files, 1 MiB each, 5 MiB together, text only, relative plain paths without `..`; `data` at most 16 384 characters. The files are kept only as described next.
+- **The files of an execution** ([ADR-119](../architecture/adr/119-files-of-an-execution-and-input-files-for-the-code-node.md)): what a Code node returns in `result["files"]` is kept in the database table `run_files` for the one execution that made it and removed when it ends (done, failed, stopped, a restart, a question to a person; once more when the job ends, for what a crash left when the application starts, and with the execution by `CASCADE`).
+  It is zlib-compressed text in a blob that is never run and **not encrypted**: the outputs of the steps and the comments are in the same database in clear text, so encrypting only the files would protect nothing, and an encrypted database as a whole covers them. The limits (50 files, 1 MiB, 5 MiB per node, 50 MiB per execution; `OPENARTIFACT_RUN_FILES_*`) and the path rules keep a script from filling it.
+- **Input files** reach a Code node as names and texts in the request to the runner (the runner still chooses no image, path, mount or option); the entry places them under `in/` of the working directory (`0400`, folders `0500`, `O_EXCL | O_NOFOLLOW`) and the audit hook refuses every write there. The container's hardening is unchanged. 50 files and 2 MiB.
+- **The text of a file is input like any other.** A page, a comment or a script can have put instructions for a model into a file. Where the text goes into an agent node's settings it is marked as data, not instructions; that lowers the risk and does not remove it. Do not give an agent that can write to the outside world a file you did not make yourself without a guard.
+- **Not covered:** kernel or runtime exploits against the container (as in section 5), use of CPU, memory and time up to the limits, the runner's own Docker socket.
+
+### 5a2. The SQLite node of a guard action reads only what a view gives
+
+The SQLite node and tool (ADR-068) read the application's database through the `v_guard_*` views only. The boundary is in the database connection: the file is opened read-only, an authorizer
+refuses everything but reads, and the listed views are made again for that one connection as internal views under random names, so that a statement that defines a name like a view
+(`WITH v_guard_tool_calls AS (SELECT detail FROM run_node_results) ...`) cannot read what the view uses inside (card #431: that statement used to return prompts, arguments and results). Such a
+statement is refused with a clear message; aliases, `main.`, `sqlite_master`, `json_each` over columns, `ATTACH`, `PRAGMA`, load functions, `RETURNING`, `EXPLAIN` and several statements are refused too
+(`tests/test_sqlite_shadow.py`). What remains: a count of a table shows how many rows there are, and an author who chooses the data source with the content of agents reads text from outside.
+
+### 5b. Loops: For Each, Repeat and resources
+
+A [For Each](execution-nodes.md#for-each) ([ADR-121](../architecture/adr/121-for-each-as-a-branch-with-a-back-edge.md)) multiplies what its branch does: an HTTP call, an agent request (and its cost), a write, for every item. What holds it in:
+
+- **It cannot run for ever.** The list has at most `list_max_items` items (200 by default, the operator lowers it), the loop has its own *Longest time* (60 minutes by default, between two items), the run has its step limit (`max_steps`) and its time limit, an interval guard watches a node of the branch like any other. A node in the branch that hangs is limited by its own time limit.
+  Items go **one after the other**; there is no parallel run of a branch, so the load is that of one request at a time.
+- **An item is data from outside.** It is put in and never read again, so a `${secret:...}` or `${var...}` inside an item stays that text. The texts a loop collects are marked as data for an agent by default (`fence: untrusted`: every text between two lines that say it is not an instruction); that lowers the risk of a hidden instruction, it does not remove it.
+- **An item in a URL path** keeps its `/` and is refused with `..`, `.`, a first `/` or `\` or a control character, so a list that came from a model or a web page cannot climb out of the path the author wrote. The host stays fixed and the checks of the HTTP node (private networks, redirects, the dot segments) apply to every round.
+- **Secrets are resolved and masked in every round** by the node that uses them, as everywhere; `list` and `collect` take no secret. A round shares the run context with the others: there is **no isolation per item** (a variable an item set is seen by the next one).
+- **Sizes:** what is collected is at most 32 KiB, an item at most 16 KiB, a list at most 32 KiB as JSON; more fails with `limit_reached` or, where the author chose it, is cut and marked.
+- **No question inside a loop**, no state on disk: a restart or stop ends the run.
+
+A [Repeat](execution-nodes.md#repeat) ([ADR-122](../architecture/adr/122-repeat-rounds-the-progress-rule-and-the-limit.md)) repeats what its branch does (an agent request and its cost, a write) round after round, so it is bounded in a way that needs no care of the author: **it always has a limit of rounds** (*Most rounds*, 5 by default, at most 100; there is no "unlimited"), the operator lowers it for all Repeats with `loop_max_rounds` (*Settings > Personal > Execution*, API `PUT /api/settings/run-limits`, frozen in the snapshot of an execution), *Longest time* (60 minutes by default, between two rounds), the step limit and the time limit of the run and, where the author sets a *Progress measure*, the rule for the marginal gain, which ends a loop that no longer gets better. A loop that never reaches its condition ends at its limit with a clear message (the error kind `limit_reached`) and not in a silent dead end. The *Progress measure* is read as a number and nothing else (a text that is not a plain number fails the node), and it takes no secret. A branch that is wired back to *Start* instead of *Next round*, or a cycle through nodes without a Repeat, is not a loop with a counter: only the step limit ends it.
+
+The [Workbench](execution-nodes.md#workbench-node) ([ADR-123](../architecture/adr/123-the-workbench-of-a-card.md)) keeps files only when a node says so, and only text (UTF-8, no NUL, no binary), within three limits per execution that you set and that are frozen with the execution; a `${secret:...}` is refused in its settings. What a file holds is **untrusted**: a run made it, possibly from an HTTP answer or an agent. The explorer shows it as plain text, the download is an attachment of the type `text/plain` and never a page, and the text is never run. The content is compressed and **not encrypted**: do not keep a secret in a file. A file goes with its execution, with its card or by the days after archiving that you set.
+
+**Uploading a file** (card #368) is something only the signed-in browser does: the route refuses a request with a Bearer header (`403`), is not on `/api/v1`, not in MCP, and the assistant has no tool for it (it only reads). The server judges the **bytes**, not the name: valid UTF-8 without NUL, so a PDF, an image or any binary is refused, and so is a draw.io file with a compressed diagram; the file is never run and is shown only as plain text. A name that is taken is refused (nothing is overwritten) and the window asks for another. The limits of the Workbench hold. Every upload and every removal of an upload is a security event (`workbench.upload`, `workbench.upload_remove`: the number of the card, the name and the size, never the content; a refused upload is an event with its reason). A node cannot replace or remove a file the user uploaded; an upload belongs to the card, so deleting executions never removes it.
+
 ### 6. Container hardening
 
 The Docker image runs as a non-root user (uid 1000) with `/app` owned by root; the compose file
@@ -218,6 +267,14 @@ the image in exactly this shape. Inside the container the application listens on
 `OPENARTIFACT_HOST=0.0.0.0` itself); a start by hand listens on `127.0.0.1` by default, so it is reachable from the local machine only
 until the operator sets `OPENARTIFACT_HOST` deliberately ([ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md)). A compromised Execute Command node is therefore confined to the container, not to the
 host, as far as the container runtime enforces it.
+
+### The start reports weak settings and misspelled names
+
+The weak-but-allowed settings of `Settings.security_warnings()` (a token or secret key with fewer than 8 different characters, a token without
+`OPENARTIFACT_ALLOWED_HOSTS`) and every `OPENARTIFACT_*` name that is not a setting (a typo such as `OPENARTIFACT_API_TOCKEN` silently changes nothing) are
+**startup findings**: logged at every start, written to the security events (`startup.finding`, names only) when new, and shown in a window on the next page until a signed-in browser acknowledges them
+([operations](operations.md#findings-at-start), [ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md) addendum 2). A value is never part of a finding. A data directory the
+application cannot write is not a finding but stops the start (exit code 2).
 
 ## What the owner of a deployment must do
 

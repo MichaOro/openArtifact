@@ -76,6 +76,7 @@ const TIGHT = 48; // a forward connection with less room than this would bend to
  */
 export function edgePath(from, to, fromBox, toBox, { routed = true, style = "curved", kind = EDGE_KINDS.flow } = {}) {
   if (kind.route === "hang") return attachmentPath(from, to, fromBox, toBox, { routed, style }); // the route of the kind (edge-kinds.js)
+  if (kind.route === "back") return backPath(from, to, fromBox, toBox, { routed, style });
   const dx = to.x - from.x;
   const level = Math.abs(to.y - from.y) < 1; // a straight run needs no room to bend: it is drawn as it is
   if (routed && dx < TIGHT && !(dx > 0 && level)) {
@@ -90,6 +91,20 @@ export function edgePath(from, to, fromBox, toBox, { routed = true, style = "cur
   }
   const reach = Math.min(Math.max(dx / 2, 48), 220);
   return `M ${from.x} ${from.y} C ${from.x + reach} ${from.y}, ${to.x - reach} ${to.y}, ${to.x} ${to.y}`;
+}
+
+/**
+ * The line that leads the end of a loop's branch back to the loop node's input at its bottom (kind `loop`): out to the right of the last node of the
+ * branch, down below both nodes, left under the loop node and up into its bottom port, in the corner style of the other routed lines (rounded for curved and
+ * elbow, sharp for straight). It always runs below the two nodes it joins, so it reads as the way back whatever the nodes' places are. While it is dragged
+ * (`routed` false, no second box yet) it runs below the lower of the two points.
+ */
+export function backPath(from, to, fromBox, toBox, { routed = true, style = "curved" } = {}) {
+  const floor = routed && fromBox && toBox ? Math.max(fromBox.y + fromBox.height, toBox.y + toBox.height) : Math.max(from.y, to.y);
+  const low = floor + DETOUR;
+  const out = from.x + DETOUR;
+  const points = [from, { x: out, y: from.y }, { x: out, y: low }, { x: to.x, y: low }, to];
+  return polyline(points, style === "straight" ? 0 : CORNER);
 }
 
 /** How far below the bottom of the agent the tool's top must be for the short direct line (a tool lower than this hangs below its agent). */
@@ -235,4 +250,113 @@ export function slotPairs(node, nodes) {
     heights.forEach((y) => pairs.push({ own: mine.y, other: stage.y + y, from: mine.x, to: edge === "start" ? stage.x : stage.x + stage.width }));
   }
   return pairs;
+}
+
+const LINES = { x: (b) => [b.x, b.x + b.width / 2, b.x + b.width], y: (b) => [b.y, b.y + b.height / 2, b.y + b.height] }; // left/centre/right, top/middle/bottom
+
+/**
+ * Where a dragged node settles on the edges and centres of other nodes. `box` is the node's rectangle and `candidates` are the
+ * other nodes' rectangles, all in ONE frame (the canvas: use `boxOf`, never a stage-relative position). The horizontal position
+ * settles when a left, centre or right line of the node lies within `threshold` of such a line of a candidate, the vertical one
+ * likewise with top, middle and bottom. The nearest line wins per direction (the first candidate when equally near).
+ * `portDelta` is how far a connected port would move the node vertically (`snapY`, or null): a port wins over an edge unless
+ * the edge is strictly nearer, and then `y` is null (the port's own guide shows it).
+ * Returns `{ x, y }`, each null or `{ delta, at, from, to }`: how far to move, the coordinate of the shared line and the
+ * span (on the other axis) of the guide that runs through the node and every candidate sharing that line.
+ */
+export function snapToNodes(box, candidates, threshold, portDelta = null) {
+  const result = { x: null, y: null };
+  for (const axis of ["x", "y"]) {
+    const across = axis === "x" ? ["y", "height"] : ["x", "width"];
+    let best = null;
+    for (const other of candidates) {
+      for (const theirs of LINES[axis](other)) {
+        for (const mine of LINES[axis](box)) {
+          const delta = theirs - mine;
+          if (Math.abs(delta) <= threshold && (!best || Math.abs(delta) < Math.abs(best.delta))) best = { delta, at: theirs };
+        }
+      }
+    }
+    if (!best || (axis === "y" && portDelta !== null && Math.abs(portDelta) <= Math.abs(best.delta))) continue;
+    // the guide spans the node (where it settles) and every candidate that has a line there
+    const placed = { ...box, [axis]: box[axis] + best.delta };
+    const sharing = [placed, ...candidates.filter((c) => LINES[axis](c).some((line) => Math.abs(line - best.at) < 0.5))];
+    best.from = Math.min(...sharing.map((b) => b[across[0]]));
+    best.to = Math.max(...sharing.map((b) => b[across[0]] + b[across[1]]));
+    result[axis] = best;
+  }
+  return result;
+}
+
+/**
+ * The rectangles a dragged `node` may settle on (`snapToNodes`, `snapSpacing`): the other nodes of its own level, the same stage or,
+ * for a free node (a stage among them), the free ones, in the canvas frame. Not the nodes in `moving` (moved with it). A tool that
+ * hangs below an agent is a node like any other here (card #297); only its ports are not levelled (see `levelsPorts`).
+ */
+export function snapCandidates(node, nodes, moving) {
+  return [...nodes.values()]
+    .filter((other) => !moving.has(other.id) && (other.stage_id ?? null) === (node.stage_id ?? null))
+    .map((other) => boxOf(other, nodes));
+}
+
+/** How far two spans [a0, a1] and [b0, b1] overlap (zero or less when they do not meet). */
+const overlap = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0);
+
+/**
+ * Where a dragged node settles so that gaps are equal (card #248, stage 2): horizontal gaps between boxes of a row, vertical gaps
+ * between boxes of a column. Like `snapToNodes` it works on rectangles of ONE frame (`boxOf`). Per direction there are two cases,
+ * both only with neighbours that overlap the node in the OTHER direction:
+ * 1. "between": the node lies between a neighbour before it and one after it and settles where both gaps are equal;
+ * 2. "pair": the gap to one neighbour becomes the gap of an existing pair of neighbouring candidates (no candidate in between) of that row or column.
+ * The shift must be within `threshold`; the nearest wins, the first found when equally near ("between" before "pair"), and a position
+ * that would lie on a node is not offered. `beaten` is, per direction, the distance of a snap that already exists there (an edge
+ * alignment or a connected port): spacing is used only when STRICTLY nearer, so each direction keeps one snap and the older one wins ties.
+ * Returns `{ x, y }`, each null or `{ delta, rule, gaps }`: how far to move, the case, and the gaps to mark as segments
+ * `{ from, to, at }` along the direction (`at` is the coordinate on the other axis, the middle of the overlap of the two boxes).
+ */
+export function snapSpacing(box, candidates, threshold, beaten = { x: null, y: null }) {
+  const result = { x: null, y: null };
+  for (const axis of ["x", "y"]) {
+    const [pos, size, cross, span] = axis === "x" ? ["x", "width", "y", "height"] : ["y", "height", "x", "width"];
+    const end = (b) => b[pos] + b[size];
+    const meets = (a, b) => overlap(a[cross], a[cross] + a[span], b[cross], b[cross] + b[span]) > 0;
+    const middle = (a, b) => { const lo = Math.max(a[cross], b[cross]); return lo + (Math.min(a[cross] + a[span], b[cross] + b[span]) - lo) * 0.75; }; // three quarters down the shared span: clear of the ports and their lines in the middle
+    const row = candidates.filter((c) => meets(box, c));
+    const centre = box[pos] + box[size] / 2;
+    const options = [];
+    // 1. between the nearest neighbour before and the nearest one after
+    const before = row.filter((c) => c[pos] + c[size] / 2 < centre).sort((a, b) => end(b) - end(a))[0];
+    const after = row.filter((c) => c[pos] + c[size] / 2 > centre).sort((a, b) => a[pos] - b[pos])[0];
+    if (before && after && after[pos] - end(before) >= box[size]) {
+      const target = (end(before) + after[pos] - box[size]) / 2;
+      options.push({ target, gaps: (placed) => [{ from: end(before), to: target, at: middle(before, placed) }, { from: end(placed), to: after[pos], at: middle(placed, after) }], rule: "between" });
+    }
+    // 2. the same gap as an existing pair
+    for (const a of candidates) {
+      for (const b of candidates) {
+        const gap = b[pos] - end(a);
+        if (a === b || gap <= 0 || !meets(a, b)) continue;
+        const crowded = candidates.some((c) => c !== a && c !== b && c[pos] < b[pos] && end(c) > end(a) && (meets(c, a) || meets(c, b)));
+        if (crowded) continue; // something lies in the gap: it is not a gap of the row
+        for (const n of row) {
+          for (const target of [end(n) + gap, n[pos] - gap - box[size]]) {
+            const reference = { from: end(a), to: b[pos], at: middle(a, b) };
+            options.push({ target, rule: "pair", gaps: (placed) => [target > n[pos] ? { from: end(n), to: target, at: middle(n, placed) } : { from: end(placed), to: n[pos], at: middle(placed, n) }, reference] });
+          }
+        }
+      }
+    }
+    let best = null;
+    for (const option of options) {
+      const delta = option.target - box[pos];
+      if (Math.abs(delta) > threshold || (best && Math.abs(delta) >= Math.abs(best.delta))) continue;
+      const placed = { ...box, [pos]: option.target };
+      if (candidates.some((c) => meets(placed, c) && overlap(placed[pos], end(placed), c[pos], end(c)) > 0)) continue; // it would lie on a node
+      best = { ...option, delta, placed };
+    }
+    const older = beaten[axis];
+    if (!best || (older !== null && older !== undefined && Math.abs(best.delta) >= older)) continue;
+    result[axis] = { delta: best.delta, rule: best.rule, gaps: best.gaps(best.placed) };
+  }
+  return result;
 }

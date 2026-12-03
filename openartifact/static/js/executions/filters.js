@@ -11,7 +11,7 @@
  * The kind (`dryRun`): "exclude" (the real runs), "only" (the dry runs started by hand), "observed" (the runs of an observed pipeline, ADR-088). An observed
  * run is a dry run for the server, so "only" also asks it to leave the observed ones out (`observed=exclude`): the two kinds are apart in the list. */
 
-export const STATUSES = ["running", "done", "failed", "stopped"];
+export const STATUSES = ["queued", "waiting", "running", "done", "failed", "stopped"];
 export const ORIGINS = ["user", "api", "mcp", "system"];
 export const DRY_RUN = ["only", "exclude", "observed"];
 export const RANGES = { "1h": 3600, "24h": 86400, "7d": 7 * 86400 };

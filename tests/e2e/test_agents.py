@@ -581,7 +581,7 @@ def test_a_new_agent_shows_only_the_prompts_and_the_options_switch_areas_on_and_
     _option(editor, "inputs")
     _option(editor, "limits")
     _option(editor, "test")
-    assert _tabs(editor) == ["Prompts", "Inputs", "Model & Limits", "Versions & use"]
+    assert _tabs(editor) == ["Prompts", "Inputs", "Runtime & Limits", "Versions & use"]
     expect(editor.locator("[data-quick-test]")).to_be_visible()
     expect(editor.get_by_role("tab", name="Prompts")).to_have_attribute(
         "aria-selected", "true"
@@ -590,7 +590,7 @@ def test_a_new_agent_shows_only_the_prompts_and_the_options_switch_areas_on_and_
     _tab(editor, "Inputs")
     editor.locator("[data-add-input]").click()
     editor.locator(".ag-input").get_by_label("Name", exact=True).fill("ticket")
-    _tab(editor, "Model & Limits")
+    _tab(editor, "Runtime & Limits")
     _add_setting(editor, "limits", "Retries")
     editor.get_by_label("Retries", exact=True).fill("1")
     _tab(editor, "Inputs")
@@ -627,20 +627,20 @@ def test_the_switches_are_kept_with_the_draft_and_quick_test_and_the_panel_are_n
     expect(editor.locator("[data-options]")).to_have_attribute("data-state", "closed")
     assert _tabs(editor) == [
         "Prompts",
-        "Model & Limits",
+        "Runtime & Limits",
         "Versions & use",
     ]  # Quick test is off again
-    # a switched-off area is kept, not deleted: Model & Limits off and on keeps its values
-    _tab(editor, "Model & Limits")
+    # a switched-off area is kept, not deleted: Runtime & Limits off and on keeps its values
+    _tab(editor, "Runtime & Limits")
     _add_setting(editor, "limits", "Retries")
     editor.get_by_label("Retries", exact=True).fill("1")
     _option(editor, "limits")
     _option(editor, "limits")
-    _tab(editor, "Model & Limits")
+    _tab(editor, "Runtime & Limits")
     expect(editor.get_by_label("Retries", exact=True)).to_have_value("1")
 
 
-# ── Model & Limits: optional settings (ADR-046) ──────────────────────
+# ── Runtime & Limits: optional settings (ADR-046) ──────────────────────
 
 
 def test_model_and_limit_settings_are_added_removed_and_saved_as_not_set(
@@ -654,14 +654,14 @@ def test_model_and_limit_settings_are_added_removed_and_saved_as_not_set(
     page.goto(f"{agents_url}/agents/{agent['id']}")
     editor = page.locator("[data-agent-editor]")
     _option(editor, "limits")
-    _tab(editor, "Model & Limits")
+    _tab(editor, "Runtime & Limits")
     model, limits = (
         editor.locator('[data-settings="model"]'),
         editor.locator('[data-settings="limits"]'),
     )
     expect(model.locator(".setting")).to_have_count(0)  # nothing set
     expect(limits.locator(".settings-card__lead")).to_contain_text(
-        "Defaults apply: node time limit 900 s, 100 iterations"
+        "Defaults apply: no node time limit, 100 iterations"
     )
     # the menu offers only what is not added yet
     model.locator("[data-settings-add]").click()
@@ -693,12 +693,17 @@ def test_model_and_limit_settings_are_added_removed_and_saved_as_not_set(
         "Max iterations",
         "Token budget",
         "Tool result limit",
+        "Repeated call note after",
         "On limit",
     ):
         _add_setting(editor, "limits", label)
+    expect(limits.get_by_label("Repeated call note after", exact=True)).to_have_attribute(
+        "placeholder", "3"
+    )  # the default, grey (card #436)
+    limits.get_by_label("Repeated call note after", exact=True).fill("0")  # 0 switches the note off
     expect(
         limits.locator("[data-settings-add]")
-    ).to_be_disabled()  # all seven are added (the two of the engine too, card #104; *On limit* is the seventh, ADR-112)
+    ).to_be_disabled()  # all eight are added (the two of the engine too, card #104; *On limit*, ADR-112; the note of a repeated call, card #436)
     limits.get_by_role("button", name="Remove Max iterations").click()
     expect(limits.locator("[data-settings-add]")).to_be_enabled()
     limits.get_by_role("button", name="Remove Request timeout").click()
@@ -712,11 +717,14 @@ def test_model_and_limit_settings_are_added_removed_and_saved_as_not_set(
         None,
         None,
     )  # removed or never added: not set, not a default
+    assert draft["repeat_hint_after"] == 0, "0 is stored: the note is off, not unset"
     page.reload()
     editor = page.locator("[data-agent-editor]")
-    _tab(editor, "Model & Limits")
+    _tab(editor, "Runtime & Limits")
     expect(editor.locator('[data-settings="model"] .setting')).to_have_count(2)
-    expect(editor.locator('[data-settings="limits"] .setting')).to_have_count(1)
+    expect(editor.locator('[data-settings="limits"] .setting')).to_have_count(
+        2
+    )  # Retries, and the note of a repeated call stored as 0 (card #436)
     # a removed setting can be added again, empty
     editor.locator('[data-settings="limits"]').get_by_role("button", name="Remove Retries").click()
     _add_setting(editor, "limits", "Retries")
@@ -1089,7 +1097,9 @@ def test_a_published_version_is_shown_read_only_before_it_is_published_again(
     ).to_have_count(0)  # read only
     dialog.get_by_role("tab", name="Inputs").click()
     expect(dialog.locator("[data-version-panel=inputs] td").first).to_have_text("ticket")
-    expect(dialog.get_by_role("tab", name="Model & Limits")).to_be_hidden()  # that version set none
+    expect(
+        dialog.get_by_role("tab", name="Runtime & Limits")
+    ).to_be_hidden()  # that version set none
     expect(dialog.locator("[data-version-facts]")).to_contain_text("Read only")
     # the version in use has no "Publish again"; an older one has, and it asks with the accent, not red
     dialog.get_by_role("button", name="Publish again").click()
@@ -1150,16 +1160,23 @@ def _agent_dialog(page: Page, agents_url: str, api: httpx.Client, agent: dict[st
     return inspector
 
 
-def _settled_box(page: Page, locator: Locator) -> Any:
-    """The box of an element once two measurements in a row agree (the window animates when it opens)."""
+_BOXES = """(selectors) => selectors.map((selector) => {
+  const r = document.querySelector(selector).getBoundingClientRect();
+  return {x: r.x, y: r.y, width: r.width, height: r.height};
+})"""
+
+
+def _settled_boxes(page: Page, *selectors: str) -> list[Any]:
+    """The boxes of the elements, all read in one instant, once two such readings in a row agree (the window animates when it opens). Read one after
+    the other, two boxes of a moving window come from two moments and differ by the distance it moved in between."""
     last: Any = None
     for _ in range(60):
-        now = locator.bounding_box()
+        now = page.evaluate(_BOXES, list(selectors))
         if now == last:
-            return now
+            return now  # type: ignore[no-any-return]
         last = now
         page.wait_for_timeout(50)
-    return last
+    return last  # type: ignore[no-any-return]
 
 
 def test_the_version_is_a_badge_next_to_the_close_button_and_opens_the_agent_after_a_question(
@@ -1173,9 +1190,10 @@ def test_the_version_is_a_badge_next_to_the_close_button_and_opens_the_agent_aft
     expect(badge).to_have_text("v1")
     expect(badge).to_have_attribute("title", re.compile(r"^Version published at .+\d"))
     # the window may still be opening: measure when both boxes stand still (a measurement in the middle of the animation made this flaky)
-    close = _settled_box(page, page.locator("#node-modal [data-modal-close]"))
-    box = _settled_box(page, badge)
-    assert close and box and box["x"] + box["width"] <= close["x"] + 1, "left of the X"
+    close, box = _settled_boxes(
+        page, "#node-modal [data-modal-close]", "#node-modal [data-node-version]"
+    )
+    assert box["x"] + box["width"] <= close["x"] + 1, "left of the X"
     assert abs(box["y"] + box["height"] / 2 - (close["y"] + close["height"] / 2)) < 6, "same line"
     expect(inspector.locator(".ag-node__status")).to_have_count(0)  # the line of text is gone
     expect(inspector.get_by_role("link", name="Open agent")).to_have_count(0)

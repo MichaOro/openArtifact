@@ -30,6 +30,7 @@ import { ActionMenu } from "../components/action-menu.js";
 import { FieldRail } from "./field-rail.js";
 import { ArchiveView } from "./archive-view.js";
 import { ChildrenOverlay } from "./children-overlay.js";
+import { WorkbenchView } from "./workbench-view.js";
 import { BoardSearch } from "./board-search.js";
 import { listStates } from "./state-api.js";
 import { listLabels } from "./label-api.js";
@@ -38,6 +39,7 @@ import { listLaneHeader } from "./lane-header-api.js";
 import { LabelPicker } from "./label-picker.js";
 import { carriedIds, pickerItems, toggled } from "./label-model.js";
 import { stateChoices } from "./state-model.js";
+import { registerScreenReader } from "../assistant/ui-context.js";
 import { t, tn } from "../i18n.js";
 
 const board = new Board({ loadTasks: listTasks, renameLane: (status, title) => laneControls.rename(status, title), saveCollapsed: (status, collapsed) => laneControls.setCollapsed(status, collapsed) });
@@ -54,12 +56,12 @@ const search = new BoardSearch({ board, root: document.querySelector("[data-boar
  *   beforeId: place before this task, null = end of the lane, undefined = keep (same lane) or
  *   top (other lane). position: the sort key that matches that placement, for the optimistic view.
  */
-async function moveTaskTo(task, { status = task.status, beforeId, position } = {}) {
+async function moveTaskTo(task, { status = task.lane_id, beforeId, position } = {}) {
   if (board.locked.has(task.id)) return false;
-  const laneChanged = status !== task.status;
+  const laneChanged = status !== task.lane_id;
   if (!laneChanged && beforeId === undefined) return true;
   const previous = task;
-  board.upsert({ ...task, status, position: position ?? board.landingPosition(status, task) });
+  board.upsert({ ...task, lane_id: status, position: position ?? board.landingPosition(status, task) });
   board.announce(
     laneChanged
       ? t("tasks.main.title_moved_lanetitle", { title: task.title, laneTitle: board.laneTitle(status) })
@@ -191,10 +193,12 @@ function showTask(task, { follow = false } = {}) {
   else if (!follow && !artifactDialog.modal.isOpen) trail.length = 0;
   fieldRail.show(task); // before the dialog is sized: the rail's fields are part of the height it needs
   fieldRail.setLocked(board.locked.has(task.id));
+  neededRail.show(task);
+  neededRail.setLocked(board.locked.has(task.id));
   artifactDialog.openView(
     task,
-    board.laneTitle(task.status),
-    board.laneHue(task.status),
+    board.laneTitle(task.lane_id),
+    board.laneHue(task.lane_id),
     board.parentLabel(task),
     trail.length > 0,
   );
@@ -217,6 +221,8 @@ let artifactFields = [];
 function showFields(read) {
   artifactFields = read.fields;
   fieldRail.setFields(read.fields);
+  neededRail.setFields(read.fields);
+  processing.refreshNeeds(); // a field was added or removed: what the pipeline needs may now exist, or no longer
 }
 
 const deleteDialog = new ConfirmDialog(new Modal(document.getElementById("delete-task-modal")));
@@ -252,8 +258,25 @@ const fieldRail = new FieldRail({
   rail: cardNavRoot,
   nav: cardNav,
   save: (id, values) => updateTask(id, { fields: values }),
-  onSaved: (task) => board.upsert(task),
+  onSaved: (task) => {
+    board.upsert(task);
+    neededRail.show(task);
+    processing.refreshNeeds(); // what the card has for the fields the pipeline needs changed: Start follows
+  },
   onLayout: () => artifactDialog.refit(), // the dialog grows with its navigation, as it does with its text
+});
+// The same fields again, only those the selected pipeline needs, between Pipeline and Stage (ADR-116, addendum 3); drawn while it needs one.
+const neededRail = new FieldRail({
+  rail: cardNavRoot,
+  nav: cardNav,
+  group: "needed",
+  save: (id, values) => updateTask(id, { fields: values }),
+  onSaved: (task) => {
+    board.upsert(task);
+    fieldRail.show(task);
+    processing.refreshNeeds();
+  },
+  onLayout: () => artifactDialog.refit(),
 });
 
 // The board's menu next to "Add lane": the artifact fields every artifact has.
@@ -304,13 +327,27 @@ const childrenOverlay = new ChildrenOverlay({
   },
 });
 
+// The Workbench of the card in the window (card #241, ADR-123): the storage entry of the rail opens an explorer of the files its Workbench nodes kept; the user can upload
+// text files there and remove the ones they uploaded (card #368, the dialog to rename and the question before a removal are the shared ones).
+const workbenchView = new WorkbenchView({
+  modal: new Modal(document.getElementById("workbench-modal")),
+  rename: new FormDialog(new Modal(document.getElementById("rename-upload-modal"))),
+  confirm: new ConfirmDialog(new Modal(document.getElementById("delete-upload-modal"))),
+});
+cardNavRoot.querySelector('[data-card-action="workbench"]').addEventListener("click", () => {
+  const task = artifactDialog.editing;
+  if (task) workbenchView.open(task);
+});
+
 /** An archived card in the same window as a card of the board, read only; its rail offers "Remove from archive" (ADR-071). */
 async function showArchived(task) {
   processing.show(task.id);
   trail.length = 0;
-  artifactDialog.openView(task, task.archived_from_lane ?? "–", board.laneHue(task.archived_from_status), board.parentLabel(task), false, { readOnly: true });
+  artifactDialog.openView(task, task.archived_from_lane ?? "–", board.laneHue(task.archived_from_lane_id), board.parentLabel(task), false, { readOnly: true });
   fieldRail.show(task);
   fieldRail.setLocked(true);
+  neededRail.show(task);
+  neededRail.setLocked(true);
 }
 /** Reorder the lanes (ADR-092): the board's menu switches it; a failed save draws the lanes the server has. */
 const laneReorder = new LaneReorder({
@@ -355,9 +392,11 @@ const processing = new ProcessingPanel({
     if (artifactDialog.editing?.id === taskId && !artifactDialog.readOnly) {
       artifactDialog.subtitle.disabled = locked;
       fieldRail.setLocked(locked);
+      neededRail.setLocked(locked);
     }
   },
   onError: (message) => board.showError(message),
+  onNeeds: (needs) => neededRail.setNeeds(needs),
 });
 processing.onRun = (taskId, run) => board.setRun(taskId, run);
 
@@ -369,7 +408,7 @@ function pickLane(trigger, placement, variant = "list") {
     label: t("modal.move_to_lane"),
     current: artifactDialog.currentStatus(),
     lanes: board.statuses.map((status) => ({
-      status,
+      id: status,
       title: board.laneTitle(status),
       hue: board.laneHue(status),
     })),
@@ -394,7 +433,7 @@ new ReferencePicker({
     board
       .inBoardOrder()
       .filter((t) => t.id !== artifactDialog.editing?.id)
-      .map((t) => ({ number: t.number, title: t.title, hue: board.laneHue(t.status) })),
+      .map((t) => ({ number: t.number, title: t.title, hue: board.laneHue(t.lane_id) })),
 });
 
 // Parent: any other artifact except the task itself and everything below it (no cycles).
@@ -427,7 +466,7 @@ cardNavRoot.querySelector('[data-card-field="parent"]').addEventListener("click"
     blocked,
     currentParentId: task.parent_id,
     noParentLabel: t("tasks.main.no_parent"),
-    hueOf: (card) => board.laneHue(card.status),
+    hueOf: (card) => board.laneHue(card.lane_id),
   });
   lanePicker.toggle({
     trigger: event.currentTarget,
@@ -552,7 +591,7 @@ cardNavRoot.querySelector('[data-card-action="delete"]').addEventListener("click
 
 board.element.addEventListener("click", (event) => {
   const button = event.target.closest("[data-create-task]");
-  if (button) artifactDialog.openCreate(button.dataset.status, button.dataset.laneTitle, board.laneHue(button.dataset.status));
+  if (button) artifactDialog.openCreate(button.dataset.laneId, button.dataset.laneTitle, board.laneHue(button.dataset.laneId));
 });
 
 board.element.addEventListener("click", (event) => {
@@ -576,8 +615,8 @@ function markDone(task, trigger) {
   const check = closeCheck(task, board.laneMeanings(), { locked: board.locked.has(task.id) });
   if (!check.visible || check.blocked) return;
   const go = (status) => moveTaskTo(task, { status });
-  if (check.targets.length === 1) go(check.targets[0].status);
-  else doneMenu.toggle(trigger, check.targets.map((lane) => ({ label: lane.title, onSelect: () => go(lane.status) })), t("tasks.board.mark_done_menu"));
+  if (check.targets.length === 1) go(check.targets[0].id);
+  else doneMenu.toggle(trigger, check.targets.map((lane) => ({ label: lane.title, onSelect: () => go(lane.id) })), t("tasks.board.mark_done_menu"));
 }
 
 /** The progress of a parent follows its children: a child that arrived, moved or went is a reason to read its parent again (ADR-109). */
@@ -630,7 +669,7 @@ board.element.addEventListener("keydown", (event) => {
     showTask(task);
   } else if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
     event.preventDefault();
-    const index = board.statuses.indexOf(task.status) + (event.key === "ArrowLeft" ? -1 : 1);
+    const index = board.statuses.indexOf(task.lane_id) + (event.key === "ArrowLeft" ? -1 : 1);
     const status = board.statuses[index];
     if (status) moveTaskTo(task, { status }).then(focusAgain);
   } else if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
@@ -662,6 +701,7 @@ connectEvents({
   onEvent: (type, data) => {
     archive.handleEvent(type);
     childrenOverlay.handleEvent(type);
+    workbenchView.handleEvent(type, data);
     if ((type === "task.updated" || type === "task.moved" || type === "task.created") && data.archived_at) {
       board.remove(data.id); // an archived card is not on the board
       if (artifactDialog.editing?.id === data.id && !artifactDialog.readOnly) artifactDialog.modal.close(); // the read-only window is where an archived card is looked at
@@ -709,12 +749,18 @@ connectEvents({
       board.upsert(data); // task.created / task.updated / task.moved
       refreshParent(data.parent_id);
       artifactDialog.refreshView(data);
-      if (artifactDialog.mode === "view" && artifactDialog.editing?.id === data.id) fieldRail.show(data);
+      if (artifactDialog.mode === "view" && artifactDialog.editing?.id === data.id) {
+        fieldRail.show(data);
+        neededRail.show(data);
+        processing.refreshNeeds(); // changed here or in another window
+      }
     }
   },
 });
 
 // `/?artifact=12` opens that artifact once the board has loaded (the global execution list links here).
+registerScreenReader(() => artifactDialog.screen()); // the open card, for the assistant when it asks what is on the screen (card #289)
+
 const wanted = new URLSearchParams(window.location.search).get("artifact");
 /** The board view of the personal settings (ADR-095); a failing read leaves the classic view. */
 async function applyBoardView() {

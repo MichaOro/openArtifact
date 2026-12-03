@@ -1,14 +1,16 @@
 """What the ``openartifact`` command checks before it starts the server, so that a mistake reads as a sentence (ADR-101).
 
-Two things go wrong when the application is started by hand and are answered with a traceback or with nothing useful:
+Three things go wrong when the application is started by hand and are answered with a traceback or with nothing useful:
 
+* the **data directory** cannot be written (card #295: ``startup_findings.directory_problem``),
 * the **port** is taken (another OpenArtifact, another program),
 * the **database** is not at the revision of the code (the migrations were not run after an update, or the file comes from a newer version).
 
-Both are checked in plain Python before uvicorn is started; a finding is a message and the exit code 2 (``cli.py``). Nothing here
+All are checked in plain Python before uvicorn is started; a problem is a message and the exit code 2 (``cli.py``). Nothing here
 changes behaviour that works today: a data directory without a database file is a new installation and passes (the application
 creates the file), and where the migration scripts cannot be found (an install without the ``alembic`` directory) the database is not
-judged. The Docker entrypoint migrates before it starts, so there the check always passes. The lock of the data directory (ADR-094) is
+judged. What is wrong without stopping the start is not checked here but found by the application itself and shown as a startup finding
+(``startup_findings.py``). The Docker entrypoint migrates before it starts, so there the check always passes. The lock of the data directory (ADR-094) is
 taken later, by the application itself; a second process for the same directory most likely fails on the port first, which is said here.
 """
 
@@ -21,6 +23,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from openartifact.config import Settings
+from openartifact.startup_findings import directory_problem
 
 #: The ``alembic.ini`` of a checkout or of the image (``/app``): next to the package, else in the working directory
 _INI_CANDIDATES = (
@@ -96,7 +99,11 @@ def database_state(
 
 
 def problem(settings: Settings) -> str | None:
-    """The message that says why the server cannot be started now, or ``None`` when it can. The port first, then the database."""
+    """The message that says why the server cannot be started now, or ``None`` when it can. The data directory first (it cannot be
+    written: nothing else matters), then the port, then the database. Everything that is wrong but does not stop the start is a finding
+    (``startup_findings.py``), stored and shown by the application."""
+    if message := directory_problem(settings):
+        return message
     if port_in_use(settings.host, settings.port):
         return (
             f"Port {settings.port} is already in use on {settings.host}. Another program (maybe another OpenArtifact) uses it. "

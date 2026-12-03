@@ -1,15 +1,17 @@
 """A lane has an id (uuid) and a name (its title); the key it was made from says nothing after a rename (ADR-090).
 
 The owner's board: the lane that was made as ``in_progress`` is called *Must have*, ``done`` is *MVP*, a later lane called *DONE* got the key
-``done_2``. An agent that took the keys for the meaning found 0 cards in *Must have* and *DONE*. Every interface now takes the name (or the id),
-shows names, and an unknown lane is an error that lists the lanes, never an empty answer.
+``done_2`` (since migration 0096 the key is the id, nothing of that is left in the storage; the tests keep the board and the refusals). An agent that took the keys for the meaning found 0 cards in *Must have* and *DONE*. Every interface now takes the name (or the id),
+shows names, and an unknown lane is an error that lists the lanes, never an empty answer. The key is not an input any more (addendum 2):
+``status: "done"`` once landed in *MVP*.
 """
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Callable, Generator
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -27,22 +29,32 @@ from tests.test_mcp import _call
 def api(migrated_settings: Settings) -> Generator[TestClient, None, None]:
     settings = migrated_settings.model_copy(update={"api_token": TOKEN, "secret_key": "k" * 40})
     with TestClient(_create_app(settings), headers=HEADERS) as c:
+        c.db = settings.data_dir / settings.database_filename  # type: ignore[attr-defined]
         yield c
 
 
-def _rename(api: TestClient, key: str, title: str) -> None:
-    response = api.put(f"/api/lanes/{key}", json={"title": title})
+def _stored_keys(api: TestClient) -> dict[str, str]:
+    """title -> the key the lane carries in storage: its id (migration 0096)."""
+    with sqlite3.connect(api.db) as conn:  # type: ignore[attr-defined]
+        return {title: key for key, title in conn.execute("SELECT key, title FROM lanes")}
+
+
+def _rename(api: TestClient, lane: str, title: str) -> None:
+    response = api.put(f"/api/lanes/{lane}", json={"title": title})
     assert response.status_code == 200, response.text
 
 
 def _board(api: TestClient) -> dict[str, dict[str, Any]]:
     """The owner's lanes, with a card or more in each: title -> {lane, cards}."""
-    _rename(api, "backlog", "Optional")
-    _rename(api, "in_progress", "Must have")
-    _rename(api, "done", "MVP")
+    _rename(api, "Backlog", "Optional")
+    _rename(api, "In Progress", "Must have")
+    _rename(api, "Done", "MVP")
     assert api.post("/api/lanes", json={"title": "DONE"}).status_code == 201
     lanes = {lane["title"]: lane for lane in api.get("/api/lanes").json()}
-    assert lanes["DONE"]["status"] == "done_2" and lanes["Must have"]["status"] == "in_progress"
+    keys = _stored_keys(
+        api
+    )  # no slug of a first title is left to mislead: the key is the id (migration 0096)
+    assert keys == {title: lane["id"] for title, lane in lanes.items()}
     for title, how_many in (("Optional", 2), ("Must have", 3), ("MVP", 4), ("DONE", 1)):
         for n in range(how_many):
             created = api.post("/api/tasks", json={"title": f"{title} {n}", "status": title})
@@ -55,11 +67,11 @@ def _names(cards: list[dict[str, Any]]) -> list[str]:
 
 
 def test_every_lane_has_a_uuid_and_a_rename_keeps_it(api: TestClient) -> None:
-    before = {lane["status"]: lane["id"] for lane in api.get("/api/lanes").json()}
+    before = {lane["position"]: lane["id"] for lane in api.get("/api/lanes").json()}
     assert len(set(before.values())) == 3 and all(len(i) == 36 for i in before.values())
-    _rename(api, "in_progress", "Must have")
-    after = {lane["status"]: lane["id"] for lane in api.get("/api/lanes").json()}
-    assert after == before, "the id survives a rename, and so does the key"
+    _rename(api, "In Progress", "Must have")
+    after = {lane["position"]: lane["id"] for lane in api.get("/api/lanes").json()}
+    assert after == before, "the id survives a rename"
     added = api.post("/api/lanes", json={"title": "Later"}).json()
     new = next(lane for lane in added if lane["title"] == "Later")
     assert len(new["id"]) == 36 and new["id"] not in before.values()
@@ -149,25 +161,27 @@ def test_move_artifacts_takes_a_name_or_an_id_and_says_where_to(api: TestClient)
 def test_the_rest_interface_keeps_its_fields_and_takes_the_new_forms(api: TestClient) -> None:
     lanes = _board(api)
     card = api.get("/api/tasks").json()[0]
-    assert {"status", "lane_name", "lane_id"} <= set(card)
-    assert card["status"] == "backlog" and card["lane_name"] == "Optional"
+    assert {"status", "lane_name", "lane_id"} <= set(
+        card
+    )  # `status` stays the internal storage key
+    assert card["lane_name"] == "Optional"
     assert card["lane_id"] == lanes["Optional"]["id"]
-    by_key = api.post("/api/tasks", json={"title": "by key", "status": "in_progress"})
     by_id = api.post("/api/tasks", json={"title": "by id", "status": lanes["MVP"]["id"]})
     by_name = api.post("/api/tasks", json={"title": "by name", "status": "must HAVE"})
-    assert [r.status_code for r in (by_key, by_id, by_name)] == [201, 201, 201]
-    assert by_key.json()["status"] == "in_progress" and by_id.json()["status"] == "done"
-    assert by_name.json()["status"] == "in_progress", "the name was turned into the storage key"
-    moved = api.patch(f"/api/tasks/{by_key.json()['id']}", json={"status": "DONE"})
-    assert moved.status_code == 200 and moved.json()["status"] == "done_2"
-    assert moved.json()["lane_name"] == "DONE"
-    bad = api.patch(f"/api/tasks/{by_key.json()['id']}", json={"status": "in-progress"})
-    assert bad.status_code == 422 and "Lanes: Optional, Must have, MVP, DONE" in bad.text
+    assert [r.status_code for r in (by_id, by_name)] == [201, 201]
+    assert by_id.json()["lane_name"] == "MVP", "the id was taken"
+    assert by_name.json()["lane_name"] == "Must have", "the name, ignoring its case, was taken"
+    moved = api.patch(f"/api/tasks/{by_id.json()['id']}", json={"status": "DONE"})
+    assert moved.status_code == 200 and moved.json()["lane_name"] == "DONE"
+    for old_key in ("in_progress", "in-progress", "done_2"):
+        bad = api.patch(f"/api/tasks/{by_id.json()['id']}", json={"status": old_key})
+        assert bad.status_code == 422, old_key
+        assert "Lanes: Optional, Must have, MVP, DONE" in bad.text, old_key
     integration = api.get("/api/v1/artifacts").json()
     assert all("lane_name" in c and "lane_id" in c for c in integration)
 
 
-def test_a_lane_in_a_path_is_taken_by_name_id_or_key(api: TestClient) -> None:
+def test_a_lane_in_a_path_is_taken_by_name_or_id_not_by_key(api: TestClient) -> None:
     lanes = _board(api)
     renamed = api.put(f"/api/lanes/{lanes['MVP']['id']}", json={"title": "Shipped"})
     assert renamed.status_code == 200, renamed.text
@@ -176,29 +190,38 @@ def test_a_lane_in_a_path_is_taken_by_name_id_or_key(api: TestClient) -> None:
     assert again.status_code == 200, again.text
     unknown = api.put("/api/lanes/nowhere", json={"title": "x"})
     assert unknown.status_code == 404
+    for old_key in ("in_progress", "done_2"):  # a key is a relic: not a lane in a path either
+        assert api.put(f"/api/lanes/{old_key}", json={"title": "x"}).status_code == 404, old_key
+        assert api.get(f"/api/lanes/{old_key}/rules").status_code == 404, old_key
+    by_id = api.get(f"/api/lanes/{lanes['MVP']['id']}/rules")
+    assert by_id.status_code == 200 and by_id.json() == {"rules": []}
 
 
-def test_a_name_beats_an_id_beats_an_old_key(api: TestClient) -> None:
-    """A lane can be called what another lane's old key is: the name wins (the order is name, id, key)."""
-    _rename(api, "done", "Shipped")  # the lane with the key ``done`` is called Shipped now
-    _rename(
-        api, "backlog", "done"
-    )  # the lane made as backlog is called ``done``: the key of another lane
-    lanes = {lane["status"]: lane for lane in api.get("/api/lanes").json()}
-    assert lanes["backlog"]["title"] == "done" and lanes["done"]["title"] == "Shipped"
+def test_a_lane_called_like_another_lanes_old_key_is_found_by_its_name(api: TestClient) -> None:
+    """A lane can be called what another lane's old key is: the name is the lane, the key is nothing (the id still reaches the other lane)."""
+    _rename(api, "Done", "Shipped")  # the lane with the key ``done`` is called Shipped now
+    _rename(api, "Backlog", "done")  # the lane made as backlog is called ``done``
+    lanes = {lane["title"]: lane for lane in api.get("/api/lanes").json()}
     created = api.post("/api/tasks", json={"title": "x", "status": "done"})
     assert created.status_code == 201
-    assert created.json()["status"] == "backlog", "the name won over the old key of the other lane"
-    by_id = api.post("/api/tasks", json={"title": "y", "status": lanes["done"]["id"]})
-    assert by_id.json()["status"] == "done", "its id still reaches that other lane"
+    assert created.json()["lane_id"] == lanes["done"]["id"], (
+        "the name, not the key of the other lane"
+    )
+    by_id = api.post("/api/tasks", json={"title": "y", "status": lanes["Shipped"]["id"]})
+    assert by_id.json()["lane_name"] == "Shipped", "its id reaches that other lane"
 
 
 def test_the_web_page_never_shows_a_lane_id(api: TestClient) -> None:
+    """The page uses a lane's id as the address of the lane (``data-lane``), but never as something the user reads."""
     lanes = _board(api)
     page = api.get("/", headers={"Accept": "text/html"})
     assert page.status_code == 200
+    visible = re.sub(
+        r"<[^>]*>", " ", page.text
+    )  # what is left when the markup, with its attributes, is gone
     for lane in lanes.values():
-        assert lane["id"] not in page.text
+        assert f'data-lane="{lane["id"]}"' in page.text
+        assert lane["id"] not in visible
 
 
 # ── the migration ────────────────────────────────────────────────────
@@ -248,19 +271,68 @@ def test_migration_0069_is_not_disturbed_by_the_empty_copy_a_failed_start_left_b
         assert conn.execute("SELECT COUNT(*) FROM lanes WHERE uuid != ''").fetchone()[0] == 3
 
 
-def test_a_key_the_web_page_sends_is_not_taken_for_another_lanes_title(api: TestClient) -> None:
-    """The web page sends the old key of the lane a card is dropped on. The lane made as ``done`` is titled MVP and another lane is titled
-    DONE (key ``done_2``): dropping a card on MVP must put it in MVP, not in the lane whose title only looks like the key."""
-    lanes = _board(api)
+def _owners_lanes_without_a_done_title(api: TestClient) -> dict[str, dict[str, Any]]:
+    """The lane made as ``done`` is titled MVP and no lane is titled DONE: ``done`` fits no title at all."""
+    _rename(api, "Backlog", "Optional")
+    _rename(api, "In Progress", "Must have")
+    _rename(api, "Done", "MVP")
+    lanes = {lane["title"]: lane for lane in api.get("/api/lanes").json()}
+    assert _stored_keys(api) == {title: lane["id"] for title, lane in lanes.items()}
+    return lanes
+
+
+def test_an_old_key_is_not_a_lane_it_is_the_error_with_the_names(api: TestClient) -> None:
+    """The mistake of 2026-12-01: ``status: "done"`` landed in the lane titled MVP, because that lane had been made as ``done``."""
+    lanes = _owners_lanes_without_a_done_title(api)
     card = api.post("/api/tasks", json={"title": "Dropped", "status": "Optional"}).json()
-    moved = api.patch(f"/api/tasks/{card['id']}", json={"status": "done"})
-    assert moved.status_code == 200, moved.text
-    assert moved.json()["status"] == lanes["MVP"]["status"] == "done"
-    by_title = api.patch(f"/api/tasks/{card['id']}", json={"status": "DONE"})
-    assert by_title.json()["status"] == lanes["DONE"]["status"] == "done_2", (
-        "the title as typed still works"
+    names = "Lanes: Optional, Must have, MVP"
+    for key in ("done", "in_progress", "in-progress", "backlog"):
+        created = api.post("/api/tasks", json={"title": "x", "status": key})
+        assert created.status_code == 422, key
+        assert f"Unknown lane '{key}'. {names}" in created.json()["detail"], key
+        moved = api.patch(f"/api/tasks/{card['id']}", json={"status": key})
+        assert moved.status_code == 422 and names in moved.json()["detail"], key
+        failed, text = _call(api, "update_artifact", artifact=str(card["number"]), lane=key)
+        assert failed and f"Unknown lane '{key}'" in text and names in text, (key, text)
+        failed, text = _call(api, "list_artifacts", lane=key)
+        assert failed and names in text, key
+    assert api.get(f"/api/tasks/{card['id']}").json()["lane_id"] == lanes["Optional"]["id"]
+    assert [t["title"] for t in api.get("/api/tasks").json()] == ["Dropped"], "no card was made"
+
+
+def test_a_lane_is_found_by_id_by_the_exact_title_and_by_the_title_in_another_case(
+    api: TestClient,
+) -> None:
+    lanes = _owners_lanes_without_a_done_title(api)
+    card = api.post("/api/tasks", json={"title": "Moves", "status": "Optional"}).json()
+    for value in (lanes["MVP"]["id"], "MVP", "mvp", "  Mvp  "):
+        moved = api.patch(f"/api/tasks/{card['id']}", json={"status": value})
+        assert moved.status_code == 200 and moved.json()["lane_name"] == "MVP", value
+        back = api.patch(f"/api/tasks/{card['id']}", json={"status": "Optional"})
+        assert back.json()["lane_name"] == "Optional"
+    assert (
+        api.patch(f"/api/tasks/{card['id']}", json={"status": "must have"}).json()["lane_name"]
+        == "Must have"
     )
-    lowercase_title = api.patch(f"/api/tasks/{card['id']}", json={"status": "must have"})
-    assert lowercase_title.json()["status"] == "in_progress", (
-        "a title with another case still works"
+    failed, listed = _call(api, "list_artifacts", lane="MVP", brief=True)
+    assert not failed and listed == []
+
+
+def test_a_title_that_fits_several_lanes_is_an_error_not_a_guess() -> None:
+    """Titles are unique ignoring case (a unique index), so the data must be broken to have two: the resolver still refuses to guess."""
+    from types import SimpleNamespace
+
+    from openartifact.models import Lane
+    from openartifact.tasks.lanes import pick_lane
+
+    rows = cast(
+        list[Lane],
+        [
+            SimpleNamespace(key="a", uuid="11111111-1111-1111-1111-111111111111", title="Done"),
+            SimpleNamespace(key="b", uuid="22222222-2222-2222-2222-222222222222", title="done"),
+        ],
     )
+    assert pick_lane(rows, "DONE") is None, "two titles fit, neither is taken"
+    assert pick_lane(rows, "Done") is rows[0], "the exact title is one lane"
+    assert pick_lane(rows, rows[1].uuid) is rows[1], "the id is always one lane"
+    assert pick_lane(rows, "a") is None, "a key is not a lane"

@@ -28,13 +28,21 @@ URL). Every start leaves an execution in the history.
 
 ## Terms
 
+**List.** A JSON array under a name in the `data` of a node's result (`data.paths` of an agent with an answer format, `data.items` of Split List): no type of its own. `${node:ID.data.paths}` is the whole list as JSON, `${node:ID.data.paths.0}` its first item (counted from 0), `${node:ID.data.paths.length}` the number of items. An item is text, a number, true, false, an object or a list. A list has at most `list_max_items` items (default 200); more fails the node with the error kind `limit_reached`. The reference menu offers a list as the whole list, `.length` and the first item (`.0`); the step detail shows it as a folded, numbered list; the limit is set on *Settings > Personal > Execution* (*Items per list*). See [execution nodes](execution-nodes.md#lists).
+
+**Loop, For Each.** A **For Each** node runs a branch of an action definition once for every item of a list, one after the other; the end of the branch is connected back to its input *Next item*. In the branch `${loop.item}` is the item and `${loop.index}` its number (from 1). It collects a text from every round into its output. A failure in the branch ends the action unless its On Fail leads back to *Next item* (the item is then skipped and reported); a question cannot be asked in a loop. The way back is drawn below the nodes, dashed, with the word *repeats*; on the flow page it shows how often it was gone along (`×8`) and the history groups the steps by item. See [execution nodes](execution-nodes.md#for-each).
+
+**Loop, Repeat.** A **Repeat** node runs a branch of an action definition round after round; the end of the branch is connected back to its input *Next round*. The condition that ends the loop is an ordinary If or Switch in the branch (for example "no gaps found"); the node itself counts the rounds (`${loop.round}` from 1, `${loop.max_rounds}`), limits them (*Most rounds*, 5 by default, and the operator's `loop_max_rounds`) and has a **rule for the marginal gain**: it reads a number (the *Progress measure*) at the end of every round and leaves by *Limit reached* when the measure has not got better by *Least gain* for *Patience* rounds in a row (the measure after round 1 is only the baseline). Without a connection at *Limit reached* the node fails with a clear message instead of ending in a dead end. Every step of the branch carries its round; the card says *Round 3 of 5* on the flow page and the history groups the steps by round. See [execution nodes](execution-nodes.md#repeat).
+
+**Workbench.** The text files a user chose to keep with a card. Nothing is kept by itself: a **Workbench** node adds, removes, lists or reads files, and the files belong to the card and to the execution that wrote them (they are gone when that execution or the card is deleted, or some days after the card was archived, a setting). A taken name becomes `name-1.ext` unless *Overwrite* is on. You can also upload a text file in the browser: it belongs to the card only (the group *Manual upload*) and stays when executions are deleted. The storage entry of the card's window opens the explorer: the files by execution, the uploads, the text of a file; only a file you uploaded can be removed there. See [execution nodes](execution-nodes.md#workbench-node) ([ADR-123](../architecture/adr/123-the-workbench-of-a-card.md)).
+
 **Mock data.** The result a node of the draft hands over in a dry run instead of running (outcome, output, data, reason). A real run and a published version never hold or use it (ADR-087). See [execution nodes](execution-nodes.md#mock-data).
 
 **Hidden card.** A dry run started without a card belongs to a technical card of its graph that is in no list, count or rule of the board; an action's dry run runs the action by itself, from its Trigger to its Output (ADR-089). See [execution nodes](execution-nodes.md#dry-run-testlauf).
 
 **Observe mode.** A pipeline whose published version says so runs every start as a dry run that nobody asked for by hand (flag `observed`); it is set with a publication, ends after its days or runs by refusing starts until the owner releases it or observes again (ADR-088). See [execution nodes](execution-nodes.md#observe-mode).
 
-**Artifact.** The unit of work: a card on the board with a title, a body, a lane (the board starts with Backlog, In Progress and Done; lanes can be added, renamed by clicking the name or through the lane's menu, deleted when they are empty, and given a look in their Settings: a *finished* lane shows its cards' titles struck through; a lane has an unchanging id (a uuid) and a name (its title): agents and the tools name a lane by its name or its id, and an unknown name is an error that lists the lanes; the key a lane was made from, e.g. `in_progress`, stays the storage value and says nothing after a rename, [ADR-090](../architecture/adr/090-lane-ids-and-names.md)), an optional parent and a
+**Artifact.** The unit of work: a card on the board with a title, a body, a lane (the board starts with Backlog, In Progress and Done; lanes can be added, renamed by clicking the name or through the lane's menu, deleted when they are empty, and given a look in their Settings: a *finished* lane shows its cards' titles struck through; a lane has an unchanging id (a uuid) and a name (its title): agents and the tools name a lane by its name or its id, and an unknown name is an error that lists the lanes; the key a lane was made from, e.g. `in_progress`, stays the storage value, is no input of any interface and says nothing after a rename, [ADR-090](../architecture/adr/090-lane-ids-and-names.md)), an optional parent and a
 permanent number (`#12`, never reused; `#12` in another artifact's body is a link). An artifact is processed by
 at most one run at a time. While that run is running the artifact is locked: its lane, parent, target, type and parameters cannot be
 changed and it cannot be deleted (title and body stay editable); stopping the run releases it. In the
@@ -79,6 +87,9 @@ every node that ran. Later nodes use them through references such as `${node.Fet
 `${card.urgency}` (HTTP nodes) or the file `context.json` (Execute Command nodes). It is stored with the execution and shown in its history
 ([execution nodes](execution-nodes.md#the-run-context-and-references)).
 
+**Files of an execution.** The text files a Code node returns in `result["files"]` are kept in the database while the execution runs, so that a later node can read one as `${node:Name.file:PATH}` and a second Code node can open it under `in/` (its setting *Input files*).
+They are removed when the execution ends, however it ends, and they are not the permanent work folder of card #232 ([ADR-119](../architecture/adr/119-files-of-an-execution-and-input-files-for-the-code-node.md), [Code node](execution-nodes.md#code-node)).
+
 **Pipeline.** What an artifact runs through: a trigger, a main line of stages (and pipeline nodes) and a
 complete node, joined by connections you draw in the editor (point at a connection to get a bin to delete it and a pencil to choose its line style: curved, straight or elbow; a double click on a node opens its settings in an overlay, where an action offers Edit to open its definition). A pipeline can be started at any stage, and
 at any action inside it; the stages before the starting point count as done (or skipped, if the artifact
@@ -102,8 +113,11 @@ the top one is level with an action at the very top of the stage's inner border 
 bottom one with an action dragged to the inner border at the bottom, the middle one is halfway; on the left they face the actions' input, on the right their On Pass.
 So a line from the top or the bottom point to an action there runs horizontally, whatever the other actions do, and
 the lower points move with the bottom edge when you resize the stage. A node you drag settles level with a port it is
-connected to or with a point of its stage as soon as it comes within 8 pixels (a thin dashed line shows it); hold
-**Alt** to move it freely. A
+connected to or with a point of its stage, and on the left, centre or right edge and the top, middle or bottom edge of another node
+of the same stage (of the free nodes, for one that is not in a stage), as soon as it comes within 8 pixels (a thin dashed line shows it;
+with a connected port as near as an edge, the port wins). It also settles so that **gaps are equal**: between two nodes of a row
+(or a column) so that both gaps match, or at the same distance from a neighbour as two other neighbours have from each other; short
+markers with a tick at each end show the equal gaps (only when that is strictly nearer than an edge or a port). Tools that hang below an agent settle the same way, with each other and with the other nodes. Hold **Alt** to move it freely. A
 stage has grips on its right edge, its bottom edge and its bottom-right corner (shown when it is hovered or selected,
 also reachable with Tab): drag one to make the stage larger or smaller, never smaller than its actions plus the band (below); arrow keys
 on a grip change the size by 10 (Shift: 40), a double click or Enter fits the stage to its actions. There are no grips
@@ -179,6 +193,8 @@ version can be shown read-only (the *Graph* tab draws it) and published again (a
 stays, the draft is not touched). A pipeline follows the published versions of its actions. See
 [ADR-070](../architecture/adr/070-versions-of-actions-and-pipelines.md).
 
+The **Changes** tab next to *Versions* (on *Pipelines*, *Actions*, *Guards* and *Agents*) lists the change log of the object, newest first: who changed what and when, with the assistant marked by its own icon and name, and "Load older" for more; a new entry appears without reloading. When someone else (another client or the assistant) changes the draft you have open in the editor, the editor loads the change and says who made it; while a window is open it shows a bar with **Refresh** instead, and your own changes say nothing. See [ADR-126](../architecture/adr/126-change-log-of-definitions.md)).
+
 **Execution nodes.** The nodes of an action definition that do work:
 
 | Node | What it does | Leaves by |
@@ -189,10 +205,14 @@ stays, the draft is not touched). A pipeline follows the published versions of i
 | If | Compares values of the run context | Yes, No or Else |
 | Switch | Compares one value with up to six cases, each with its own operator | Case 1 ... 6 or Else |
 | Edit Fields | Sets variables of the run from text and references, without code | On Pass or On Fail |
+| Split List | Turns a text into a list (one item per line, or a JSON array) | On Pass or On Fail |
+| Join List | Joins a list to one text, every item marked as data | On Pass or On Fail |
+| For Each | Runs a branch once for every item of a list, one after the other, and collects a text from every round | Each item, then Done (and On Fail) |
+| Repeat | Runs a branch round after round until an If in the branch leaves it or a limit (rounds, time, marginal gain) is reached | Run round, then Limit reached (and On Fail) |
 | Agent | Asks a language model for an [agent](agents.md); the tools attached below it can be called by the model | On Pass or On Fail |
 | GitHub | Reads GitHub (repository, issues, pull requests, files, comments) and, if allowed, comments, without a model | On Pass or On Fail |
 | Postgres | Runs one SQL statement on a Postgres database, read-only unless changes are allowed; returns the rows as a list | On Pass or On Fail |
-| MCP Client Tool, HTTP Request Tool, Execute Command Tool, Postgres Tool | A tool of an Agent node, attached to its *Tools* port; runs only when the model calls it | none (attached, not part of the flow) |
+| Agent tools (HTTP Request, which only reads pages the agent names; Execute Command Tool; Postgres Tool; SQLite Tool; Keenable Search; Hand Over Tool) and Agent MCP (MCP Client, GitHub MCP, OpenArtifact MCP, Tavily Search) | A tool of an Agent node, attached to its *Tools* port; runs only when the model calls it | none (attached, not part of the flow) |
 
 Details in the [execution nodes guide](execution-nodes.md). Further kinds are added through a registry
 ([Extending](extending.md)).

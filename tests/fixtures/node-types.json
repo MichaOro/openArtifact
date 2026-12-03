@@ -60,12 +60,16 @@
   "tool": false,
   "guardable": false,
   "produces_result": false,
+  "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "plain",
   "menu": null,
   "menu_icon": "play",
+  "default_size": null,
   "ui": {
    "color": "trigger"
   }
@@ -110,8 +114,11 @@
   "tool": false,
   "guardable": false,
   "produces_result": false,
+  "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "stage",
   "menu": {
@@ -120,6 +127,10 @@
    "order": 1
   },
   "menu_icon": "layers",
+  "default_size": {
+   "width": 360.0,
+   "height": 240.0
+  },
   "ui": {
    "color": "stage"
   }
@@ -228,12 +239,16 @@
   "tool": false,
   "guardable": false,
   "produces_result": false,
+  "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "action",
   "menu": null,
   "menu_icon": "action",
+  "default_size": null,
   "ui": {
    "color": "action",
    "size": {
@@ -290,8 +305,11 @@
   "tool": false,
   "guardable": false,
   "produces_result": false,
+  "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "pipeline",
   "menu": {
@@ -300,6 +318,7 @@
    "order": 2
   },
   "menu_icon": "pipeline",
+  "default_size": null,
   "ui": {
    "color": "pipeline",
    "size": {
@@ -367,12 +386,16 @@
   "tool": false,
   "guardable": false,
   "produces_result": false,
+  "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "plain",
   "menu": null,
   "menu_icon": "check",
+  "default_size": null,
   "ui": {
    "color": "complete",
    "size": {
@@ -426,16 +449,20 @@
   "tool": false,
   "guardable": true,
   "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
   "timed": true,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "plain",
   "menu": {
    "group": "Flow",
-   "group_index": 6,
+   "group_index": 7,
    "order": 3
   },
   "menu_icon": "clock",
+  "default_size": null,
   "ui": {
    "color": "timer",
    "caption": {
@@ -521,12 +548,16 @@
   "tool": false,
   "guardable": false,
   "produces_result": false,
+  "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "output",
   "menu": null,
   "menu_icon": "inbox",
+  "default_size": null,
   "ui": {
    "color": "output",
    "step_icon": "check",
@@ -775,8 +806,11 @@
   "tool": false,
   "guardable": true,
   "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
   "timed": true,
   "result_data": [],
+  "result_lists": [],
   "variables": {
    "setting": "sets_variables",
    "format": "lines"
@@ -784,15 +818,318 @@
   "behaviour": "flow",
   "menu": {
    "group": "Core",
-   "group_index": 4,
+   "group_index": 5,
    "order": 1
   },
   "menu_icon": "code",
+  "default_size": null,
   "ui": {
    "icon": "code",
    "color": "code",
    "caption": {
     "template": "{language|default:sh} · {code|first_line|default:no code yet}"
+   }
+  }
+ },
+ {
+  "kind": "script",
+  "label": "Code",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": true,
+  "ending": false,
+  "inputs": [
+   {
+    "name": "in",
+    "label": "Input"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "pass",
+    "label": "On Pass"
+   },
+   {
+    "name": "fail",
+    "label": "On Fail",
+    "visible_when": {
+     "setting": "on_failure",
+     "equals": "error_output"
+    }
+   }
+  ],
+  "settings": [
+   {
+    "key": "code",
+    "label": "Code",
+    "type": "code",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 20000,
+    "help_doc": {
+     "id": "script_code",
+     "title": "Writing the code",
+     "sections": [
+      {
+       "id": "sees",
+       "heading": "What the script sees",
+       "text": "`context` is the run as a dictionary: `vars`, `card`, `nodes` and `inputs`. The code is plain Python 3 and runs top to bottom, once per run."
+      },
+      {
+       "id": "returns",
+       "heading": "What it hands back",
+       "text": "Set `result` to a dictionary. Every key is optional and no other key is accepted.\n\n- `output`: text, the output of the node. Without it, the output is what the script printed.\n- `data`: an object for later nodes, at most 16384 characters as JSON (`${(Code).data.rows}`). Not the key `files`.\n- `files`: a list of `{\"path\": ..., \"content\": ...}`, see Files.\n\nA script that sets no `result` is fine: its output is then what it printed.",
+       "example": "import json\n\nrows = [{\"name\": context[\"card\"][\"title\"], \"ok\": True}]\nprint(\"checked\", len(rows), \"rows\")\n\nresult = {\n    \"output\": \"report written\",\n    \"data\": {\"rows\": len(rows)},\n    \"files\": [{\"path\": \"report/rows.json\", \"content\": json.dumps(rows)}],\n}"
+      },
+      {
+       "id": "print",
+       "heading": "print",
+       "text": "`print` writes to the output of the node when `result` is not set or has no `output`: if it has one, that text is the output and what was printed is dropped. When the script fails, what it printed is kept as the output of the failed step, so `print` is the way to see where it stopped. The output is cut at the Output limit of the node."
+      },
+      {
+       "id": "files",
+       "heading": "Files",
+       "text": "Only `result[\"files\"]` makes files: a list of `{\"path\": ..., \"content\": ...}`. What the script writes with `open` and does not list there is not kept: it is gone when the script ends, and the step does not list it.\n\nThe files you return are kept for the rest of the execution and gone when it ends, whether it ends well, fails or is stopped. A later node reads one as `${node:NODE.file:PATH}` (pick it in the list after `${node:`): its text is the value. A file whose name changes in a loop is handed over under a fixed name by the Workbench node (Read, Hand over as); the real name is `context[\"nodes\"][\"Read\"][\"data\"][\"path\"]`. A Code node opens one with `open(\"in/PATH\")` when it is listed in its setting Input files; `in/` is read only. If no other node reads the files of a node, the step says so.\n\nThe limits: at most 50 files, 1 MiB each and 5 MiB together, UTF-8 text only, and a path is relative with plain names, no `..`, at most 8 levels deep. Input files: at most 50 and 2 MiB together. The application checks them. The text of a file is input like any other: whoever wrote it may have put instructions in it.",
+       "example": "text = \"# Summary\\n\"\nresult = {\"files\": [{\"path\": \"report/summary.md\", \"content\": text}]}\n# a later Code node lists ${node:...file:report/summary.md} as an input file and calls open(\"in/report/summary.md\")"
+      },
+      {
+       "id": "imports",
+       "heading": "Allowed imports",
+       "text": "Only the standard library modules below can be imported. `os`, `sys`, `subprocess`, `socket`, `pathlib`, `tempfile`, `urllib.request` and every package from outside the standard library are refused with `ImportError`.",
+       "groups": [
+        {
+         "id": "text",
+         "label": "Text and formats",
+         "modules": [
+          "csv",
+          "difflib",
+          "fnmatch",
+          "html",
+          "html.entities",
+          "html.parser",
+          "json",
+          "pprint",
+          "re",
+          "reprlib",
+          "string",
+          "textwrap",
+          "tomllib",
+          "unicodedata",
+          "urllib.parse",
+          "xml.etree.ElementTree"
+         ]
+        },
+        {
+         "id": "numbers",
+         "label": "Numbers",
+         "modules": [
+          "cmath",
+          "decimal",
+          "fractions",
+          "math",
+          "numbers",
+          "random",
+          "statistics"
+         ]
+        },
+        {
+         "id": "time",
+         "label": "Date and time",
+         "modules": [
+          "calendar",
+          "datetime",
+          "time"
+         ]
+        },
+        {
+         "id": "structures",
+         "label": "Data structures and helpers",
+         "modules": [
+          "abc",
+          "array",
+          "bisect",
+          "collections",
+          "collections.abc",
+          "contextlib",
+          "copy",
+          "dataclasses",
+          "enum",
+          "functools",
+          "graphlib",
+          "heapq",
+          "io",
+          "itertools",
+          "operator",
+          "typing"
+         ]
+        },
+        {
+         "id": "encoding",
+         "label": "Encoding and checksums",
+         "modules": [
+          "base64",
+          "binascii",
+          "hashlib",
+          "hmac",
+          "struct"
+         ]
+        }
+       ]
+      },
+      {
+       "id": "limits",
+       "heading": "Limits",
+       "text": "- No network, no commands, no secrets and no data of the application.\n- `open` works in the working directory of the container only, which starts empty.\n- The code is stored as written: no secrets and no `${...}` in it.\n- The time limit and the output limit are settings of the node.\n- The list of imports keeps mistakes out, it is not a security boundary: only the container is."
+      }
+     ]
+    },
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "input_files",
+    "label": "Input files",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 10000,
+    "placeholder": "${node:Fetch report.file:report.md}",
+    "help": "Files of other nodes the script opens under in/ (read only), one per line; pick a file after ${node:, and name = ${...} chooses the name. Up to 50 files and 2 MiB; never trust what a file holds.",
+    "references": "context",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "description",
+    "label": "Description",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 1000,
+    "placeholder": "Writes the audit report of the run as a file.",
+    "help": "What this code does, for the people who read the pipeline. It does not change how the code runs.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "timeout_seconds",
+    "label": "Timeout (seconds)",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 600,
+    "default": 30,
+    "stored_in": "config",
+    "group": "Execution limits",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "output_limit_bytes",
+    "label": "Output limit",
+    "type": "size",
+    "minimum": 1024,
+    "maximum": 67108864,
+    "default": null,
+    "stored_in": "config",
+    "help": "The most this node keeps of what the code prints; the rest is cut off. Never above the instance limit (64 KiB unless changed); files and data have their own.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "on_failure",
+    "label": "If the node fails",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "continue",
+     "error_output"
+    ],
+    "option_labels": {
+     "fail": "Stop the run",
+     "continue": "Continue",
+     "error_output": "Error output"
+    },
+    "help": "Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "retry",
+    "label": "Retry on fail",
+    "type": "retry",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "limits": {
+     "max_tries": [
+      2,
+      10,
+      3
+     ],
+     "wait_ms": [
+      0,
+      600000,
+      1000
+     ],
+     "total_wait_ms": 1800000
+    },
+    "help": "Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": false,
+  "guardable": true,
+  "unavailable": "The Code node runs only in the sandbox: it needs the runner (OPENARTIFACT_CODE_RUNTIME=sandbox and a reachable runner, see the security guide)",
+  "produces_result": true,
+  "produces_files": true,
+  "result_files": [],
+  "timed": true,
+  "result_data": [
+   "files"
+  ],
+  "result_lists": [],
+  "variables": null,
+  "behaviour": "flow",
+  "menu": {
+   "group": "Core",
+   "group_index": 5,
+   "order": 3
+  },
+  "menu_icon": "code-block",
+  "default_size": null,
+  "ui": {
+   "icon": "code-block",
+   "color": "code",
+   "caption": {
+    "template": "Python · {code|first_line|default:no code yet}"
    }
   }
  },
@@ -979,18 +1316,22 @@
   "tool": false,
   "guardable": true,
   "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
   "timed": true,
   "result_data": [
    "truncated"
   ],
+  "result_lists": [],
   "variables": null,
   "behaviour": "flow",
   "menu": {
    "group": "Core",
-   "group_index": 4,
+   "group_index": 5,
    "order": 2
   },
   "menu_icon": "http",
+  "default_size": null,
   "ui": {
    "icon": "http",
    "color": "http",
@@ -1368,16 +1709,20 @@
   "tool": false,
   "guardable": true,
   "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "flow",
   "menu": {
    "group": "Flow",
-   "group_index": 6,
+   "group_index": 7,
    "order": 1
   },
   "menu_icon": "if",
+  "default_size": null,
   "ui": {
    "icon": "if",
    "color": "branch",
@@ -1765,16 +2110,20 @@
   "tool": false,
   "guardable": true,
   "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "switch",
   "menu": {
    "group": "Flow",
-   "group_index": 6,
+   "group_index": 7,
    "order": 2
   },
   "menu_icon": "switch",
+  "default_size": null,
   "ui": {
    "icon": "switch",
    "color": "branch",
@@ -1893,6 +2242,179 @@
     "max_length": 20000,
     "references": "prompt",
     "section": "definition",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
+    "key": "runtime",
+    "label": "Runtime",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "options": [
+     "internal",
+     "claude_code",
+     "opencode"
+    ],
+    "help": "Where the agent runs: Internal is OpenArtifact itself; Claude Code and OpenCode are coding-agent CLIs that run in a runner job. Settings of another runtime must stay empty.",
+    "group": "Runtime",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
+    "key": "ext_provider",
+    "label": "External provider",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "options": [
+     "anthropic",
+     "opencode",
+     "openrouter",
+     "openai"
+    ],
+    "group": "Runtime",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
+    "key": "ext_secret",
+    "label": "Model key secret",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "max_length": 64,
+    "help": "The NAME of the stored secret that holds the model key, never the key. Empty only for a free OpenCode model.",
+    "group": "Runtime",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
+    "key": "ext_gateway",
+    "label": "Model server (gateway)",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "max_length": 500,
+    "group": "Runtime",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
+    "key": "repo",
+    "label": "Repository",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "max_length": 500,
+    "placeholder": "https://github.com/owner/name",
+    "help": "The repository the run clones (a plain https address); empty - no repository. May point at a card field (${card.NAME}), which the pipeline then needs.",
+    "group": "Runtime",
+    "references": "context",
+    "names": "card_field",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
+    "key": "base",
+    "label": "Base branch",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "max_length": 200,
+    "help": "The branch the run starts from (main when empty); the run works on a new branch. May point at a card field.",
+    "group": "Runtime",
+    "references": "context",
+    "names": "card_field",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
+    "key": "push",
+    "label": "Push branch",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "group": "Runtime",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
+    "key": "git_secret",
+    "label": "Git credential",
+    "type": "credential",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "credential_types": [
+     "github_pat"
+    ],
+    "help": "The GitHub token the run clones and pushes with; it is sent only to the host of its credential's GitHub server. Empty - no token (a public repository, read only).",
+    "group": "Runtime",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
+    "key": "max_turns",
+    "label": "Max turns",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 200,
+    "default": null,
+    "stored_in": "config",
+    "help": "How many turns the CLI may take (Claude Code only; OpenCode has no such limit and ends at the time limit).",
+    "group": "Runtime",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
+    "key": "bare",
+    "label": "Bare mode",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "help": "No hooks, MCP servers, plugins or CLAUDE.md of the repository run. Keep it on for a repository you do not trust.",
+    "group": "Runtime",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
+    "key": "timeout_seconds",
+    "label": "Time limit (seconds)",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 3600,
+    "default": null,
+    "stored_in": "config",
+    "group": "Runtime",
+    "section": "behaviour",
     "level": "optional",
     "inherits": "agent"
    },
@@ -2018,6 +2540,20 @@
     "inherits": "agent"
    },
    {
+    "key": "repeat_hint_after",
+    "label": "Repeat note after",
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 1000,
+    "default": null,
+    "stored_in": "config",
+    "help": "From which identical call in a run the model reads a system note after the result (not set: 3, 0: no note); it blocks nothing.",
+    "group": "Execution limits",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": "agent"
+   },
+   {
     "key": "on_limit",
     "label": "On limit",
     "type": "select",
@@ -2134,6 +2670,10 @@
   "tool": false,
   "guardable": true,
   "produces_result": true,
+  "produces_files": false,
+  "result_files": [
+   "output.md"
+  ],
   "timed": true,
   "result_data": [
    "model",
@@ -2141,6 +2681,7 @@
    "finish_reason",
    "iterations"
   ],
+  "result_lists": [],
   "variables": null,
   "behaviour": "flow",
   "menu": {
@@ -2149,6 +2690,7 @@
    "order": 1
   },
   "menu_icon": "agent",
+  "default_size": null,
   "ui": {
    "icon": "agent",
    "color": "agent",
@@ -2255,8 +2797,11 @@
   "tool": false,
   "guardable": true,
   "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": {
    "setting": "fields",
    "format": "assignments"
@@ -2264,10 +2809,11 @@
   "behaviour": "flow",
   "menu": {
    "group": "Data",
-   "group_index": 5,
+   "group_index": 6,
    "order": 1
   },
   "menu_icon": "pencil",
+  "default_size": null,
   "ui": {
    "icon": "pencil",
    "color": "set",
@@ -3277,16 +3823,20 @@
   "tool": false,
   "guardable": true,
   "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
   "timed": true,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "flow",
   "menu": {
    "group": "Apps and data",
-   "group_index": 3,
+   "group_index": 4,
    "order": 1
   },
   "menu_icon": "github",
+  "default_size": null,
   "ui": {
    "icon": "github",
    "color": "github",
@@ -3483,19 +4033,23 @@
   "tool": false,
   "guardable": true,
   "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
   "timed": true,
   "result_data": [
    "rows",
    "truncated"
   ],
+  "result_lists": [],
   "variables": null,
   "behaviour": "flow",
   "menu": {
    "group": "Apps and data",
-   "group_index": 3,
+   "group_index": 4,
    "order": 2
   },
   "menu_icon": "database",
+  "default_size": null,
   "ui": {
    "icon": "database",
    "color": "postgres",
@@ -3548,12 +4102,14 @@
     "default": "app",
     "stored_in": "config",
     "options": [
-     "app"
+     "app",
+     "app_content"
     ],
     "option_labels": {
-     "app": "Application data"
+     "app": "Application data",
+     "app_content": "Outside agent text"
     },
-    "help": "Where the query reads. Application data is this application's own database, through the views v_guard_*.",
+    "help": "Application data is the app's own database (views v_guard_*). Outside agent text also reads what agents wrote and their tools returned; that is text from outside and can steer an agent.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -3683,19 +4239,23 @@
   "tool": false,
   "guardable": true,
   "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
   "timed": true,
   "result_data": [
    "rows",
    "truncated"
   ],
+  "result_lists": [],
   "variables": null,
   "behaviour": "flow",
   "menu": {
    "group": "Apps and data",
-   "group_index": 3,
+   "group_index": 4,
    "order": 3
   },
   "menu_icon": "database",
+  "default_size": null,
   "ui": {
    "icon": "database",
    "color": "sqlite",
@@ -3706,451 +4266,8 @@
   }
  },
  {
-  "kind": "mcp_tool",
-  "label": "MCP Client Tool",
-  "scopes": [
-   "action"
-  ],
-  "purposes": [
-   "guard",
-   "pipeline"
-  ],
-  "requires": null,
-  "fixed": false,
-  "addable": true,
-  "chain": false,
-  "ending": false,
-  "inputs": [],
-  "outputs": [
-   {
-    "name": "tool",
-    "label": "Tool",
-    "side": "top"
-   }
-  ],
-  "settings": [
-   {
-    "key": "tool_name",
-    "label": "Tool name",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 64,
-    "placeholder": "get_weather",
-    "help": "The name the model calls it by (letters, digits, _ and -). Empty: the node's name.",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "description",
-    "label": "Description",
-    "type": "lines",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 1000,
-    "help": "Tells the model what the tool does and when to use it. The server's tools keep their own names and descriptions.",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "url",
-    "label": "Endpoint",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "placeholder": "https://api.githubcopilot.com/mcp/",
-    "help": "The Streamable HTTP address of the MCP server. GitHub: https://api.githubcopilot.com/mcp/",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "secret",
-    "label": "Token secret",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 64,
-    "placeholder": "GITHUB_TOKEN",
-    "help": "The name of a stored secret, sent as 'Authorization: Bearer'. Empty: no token.",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "allow_private",
-    "label": "Private network",
-    "type": "switch",
-    "minimum": null,
-    "maximum": null,
-    "default": false,
-    "stored_in": "config",
-    "help": "The address is on a private or local network. Counts only when the operator allows it too (OPENARTIFACT_LLM_ALLOW_PRIVATE_NETWORKS).",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "read_only",
-    "label": "Read tools only",
-    "type": "switch",
-    "minimum": null,
-    "maximum": null,
-    "default": false,
-    "stored_in": "config",
-    "help": "On: the agent gets only the tools the server marks as read only; a tool without that mark is held back as one that may change something.",
-    "section": "definition",
-    "level": "optional",
-    "inherits": null
-   },
-   {
-    "key": "tools_mode",
-    "label": "Tools to include",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "all",
-    "stored_in": "config",
-    "options": [
-     "all",
-     "selected",
-     "all_except"
-    ],
-    "help": "all: every tool of the server. selected: only the tools listed below. all_except: all but those.",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "tool_names",
-    "label": "Tools",
-    "type": "lines",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 10000,
-    "placeholder": "get_issue",
-    "help": "One tool name of the server per line, for 'selected' and 'all_except'.",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "timeout_seconds",
-    "label": "Timeout (seconds)",
-    "type": "integer",
-    "minimum": 1,
-    "maximum": 300,
-    "default": 60,
-    "stored_in": "config",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   }
-  ],
-  "links_to": null,
-  "tool": true,
-  "guardable": false,
-  "produces_result": false,
-  "timed": false,
-  "result_data": [],
-  "variables": null,
-  "behaviour": "tool",
-  "menu": {
-   "group": "Agent tools",
-   "group_index": 2,
-   "order": 1
-  },
-  "menu_icon": "plug",
-  "ui": {
-   "icon": "plug",
-   "color": "mcp",
-   "caption": {
-    "template": "{url|host_path|default:no endpoint yet}"
-   }
-  }
- },
- {
-  "kind": "github_tool",
-  "label": "GitHub MCP",
-  "scopes": [
-   "action"
-  ],
-  "purposes": [
-   "guard",
-   "pipeline"
-  ],
-  "requires": null,
-  "fixed": false,
-  "addable": true,
-  "chain": false,
-  "ending": false,
-  "inputs": [],
-  "outputs": [
-   {
-    "name": "tool",
-    "label": "Tool",
-    "side": "top"
-   }
-  ],
-  "settings": [
-   {
-    "key": "secret",
-    "label": "Credential",
-    "type": "credential",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "credential_types": [
-     "github_pat"
-    ],
-    "help": "A GitHub access token (classic or fine-grained), kept in the credentials. What the token may do on GitHub is what the agent may do.",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "allow_write",
-    "label": "Allow writes",
-    "type": "switch",
-    "minimum": null,
-    "maximum": null,
-    "default": false,
-    "stored_in": "config",
-    "help": "Off: the agent can only read (the connection is held to reading and the tools that change something are left out). On: it may also create and change issues, comments and more.",
-    "section": "definition",
-    "level": "optional",
-    "inherits": null
-   },
-   {
-    "key": "tools_mode",
-    "label": "Tools to include",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "all",
-    "stored_in": "config",
-    "options": [
-     "all",
-     "selected",
-     "all_except"
-    ],
-    "option_labels": {
-     "all_except": "all except"
-    },
-    "help": "Every tool is described to the model with each request: fewer tools, a smaller prompt. Tools that change something stay out while Allow writes is off.",
-    "section": "definition",
-    "level": "optional",
-    "inherits": null
-   },
-   {
-    "key": "tool_names",
-    "label": "Tools",
-    "type": "lines",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "shown_when": {
-     "setting": "tools_mode",
-     "values": [
-      "selected",
-      "all_except"
-     ]
-    },
-    "max_length": 10000,
-    "placeholder": "get_file_contents",
-    "help": "One tool name per line. A name the server does not have is no error, the step says so.",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "timeout_seconds",
-    "label": "Timeout (seconds)",
-    "type": "integer",
-    "minimum": 1,
-    "maximum": 300,
-    "default": 60,
-    "stored_in": "config",
-    "section": "definition",
-    "level": "optional",
-    "inherits": null
-   },
-   {
-    "key": "tool_name",
-    "label": "Tool name",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 64,
-    "placeholder": "get_weather",
-    "help": "The name the model calls it by (letters, digits, _ and -). Empty: the node's name.",
-    "section": "definition",
-    "level": "optional",
-    "inherits": null
-   }
-  ],
-  "links_to": null,
-  "tool": true,
-  "guardable": false,
-  "produces_result": false,
-  "timed": false,
-  "result_data": [],
-  "variables": null,
-  "behaviour": "tool",
-  "menu": {
-   "group": "Agent tools",
-   "group_index": 2,
-   "order": 2
-  },
-  "menu_icon": "github",
-  "ui": {
-   "icon": "github",
-   "color": "github",
-   "caption": {
-    "template": "{?allow_write:can change}{?!allow_write:read only}"
-   },
-   "hint": "This node lets an agent work with GitHub, the remote, on its own - issues, pull requests, files, branches - through GitHub's MCP server."
-  }
- },
- {
-  "kind": "openartifact_tool",
-  "label": "OpenArtifact MCP Tool",
-  "scopes": [
-   "action"
-  ],
-  "purposes": [
-   "guard",
-   "pipeline"
-  ],
-  "requires": null,
-  "fixed": false,
-  "addable": true,
-  "chain": false,
-  "ending": false,
-  "inputs": [],
-  "outputs": [
-   {
-    "name": "tool",
-    "label": "Tool",
-    "side": "top"
-   }
-  ],
-  "settings": [
-   {
-    "key": "allow_write",
-    "label": "Allow writes",
-    "type": "switch",
-    "minimum": null,
-    "maximum": null,
-    "default": false,
-    "stored_in": "config",
-    "help": "Off: the agent only reads. On: it may also create, change, move, archive and comment cards and start or stop processing; nothing is ever deleted.",
-    "section": "definition",
-    "level": "optional",
-    "inherits": null
-   },
-   {
-    "key": "tools_mode",
-    "label": "Tools to include",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "all",
-    "stored_in": "config",
-    "options": [
-     "all",
-     "selected",
-     "all_except"
-    ],
-    "option_labels": {
-     "all_except": "all except"
-    },
-    "help": "Every tool is described to the model with each request: fewer tools, a smaller prompt. Tools that change something stay out while Allow writes is off.",
-    "section": "definition",
-    "level": "optional",
-    "inherits": null
-   },
-   {
-    "key": "tool_names",
-    "label": "Tools",
-    "type": "lines",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "shown_when": {
-     "setting": "tools_mode",
-     "values": [
-      "selected",
-      "all_except"
-     ]
-    },
-    "max_length": 10000,
-    "placeholder": "list_artifacts",
-    "help": "One tool name per line, for example list_artifacts, get_artifacts, move_artifacts. A name that is not a tool is refused with the list of the tools.",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "tool_name",
-    "label": "Tool name",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 64,
-    "placeholder": "get_weather",
-    "help": "The name the model calls it by (letters, digits, _ and -). Empty: the node's name.",
-    "section": "definition",
-    "level": "optional",
-    "inherits": null
-   }
-  ],
-  "links_to": null,
-  "tool": true,
-  "guardable": false,
-  "produces_result": false,
-  "timed": false,
-  "result_data": [],
-  "variables": null,
-  "behaviour": "tool",
-  "menu": {
-   "group": "Agent tools",
-   "group_index": 2,
-   "order": 6
-  },
-  "menu_icon": "board",
-  "ui": {
-   "icon": "board",
-   "color": "artifact",
-   "caption": {
-    "template": "{?allow_write:can change}{?!allow_write:read only}"
-   },
-   "hint": "This node lets an agent work with the OpenArtifact board itself - read cards, comments and executions, tidy up (move, archive, bundle) and, when allowed, create and change cards. It runs inside the application, with no address and no token."
-  }
- },
- {
   "kind": "http_tool",
-  "label": "HTTP Request Tool",
+  "label": "HTTP Request",
   "scopes": [
    "action"
   ],
@@ -4196,112 +4313,8 @@
     "default": "",
     "stored_in": "config",
     "max_length": 1000,
-    "help": "Tells the model what the tool does and when to use it. Name the parameters it needs below.",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "method",
-    "label": "Method",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "GET",
-    "stored_in": "config",
-    "options": [
-     "GET",
-     "POST",
-     "PUT",
-     "PATCH",
-     "DELETE"
-    ],
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "url",
-    "label": "URL",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 2000,
-    "placeholder": "https://wttr.in/{city}?format=3",
-    "help": "{name} is a parameter the model fills (percent-encoded here). ${secret:NAME} and ${var.name} work as in the HTTP node, not in the scheme or host.",
-    "references": "all",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "headers",
-    "label": "Headers",
-    "type": "lines",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 20000,
-    "placeholder": "Authorization: Bearer ${secret:API_TOKEN}",
-    "references": "all",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "body",
-    "label": "Body",
-    "type": "lines",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 20000,
-    "help": "{name} is replaced by the model's value (escaped for a JSON string when the body is JSON), ${...} as in the HTTP node.",
-    "references": "all",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "parameters",
-    "label": "Parameters",
-    "type": "lines",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 5000,
-    "placeholder": "city: The city to look up",
-    "help": "One 'name: description' per line; the model fills them. Names: lowercase letters, digits and _.",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "allow_private",
-    "label": "Private network",
-    "type": "switch",
-    "minimum": null,
-    "maximum": null,
-    "default": false,
-    "stored_in": "config",
-    "help": "The address is on a private or local network. Counts only when the operator allows it too (OPENARTIFACT_LLM_ALLOW_PRIVATE_NETWORKS).",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "timeout_seconds",
-    "label": "Timeout (seconds)",
-    "type": "integer",
-    "minimum": 1,
-    "maximum": 120,
-    "default": 30,
-    "stored_in": "config",
+    "placeholder": "Opens a public web page and returns its text.",
+    "help": "Tells the model what the tool is for and when to use it. The address is always the model's choice, so the node has no URL.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -4317,7 +4330,32 @@
     "max_length": 100,
     "help": "Another status is reported to the model as an error.",
     "section": "definition",
-    "level": "advanced",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "max_chars",
+    "label": "Max characters",
+    "type": "integer",
+    "minimum": 500,
+    "maximum": 16000,
+    "default": 12000,
+    "stored_in": "config",
+    "help": "The answer is cut after this many characters and says so.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "timeout_seconds",
+    "label": "Timeout (seconds)",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 120,
+    "default": 30,
+    "stored_in": "config",
+    "section": "definition",
+    "level": "optional",
     "inherits": null
    }
   ],
@@ -4325,22 +4363,27 @@
   "tool": true,
   "guardable": false,
   "produces_result": false,
+  "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent tools",
    "group_index": 2,
-   "order": 2
+   "order": 1
   },
   "menu_icon": "http",
+  "default_size": null,
   "ui": {
    "icon": "http",
    "color": "http",
    "caption": {
-    "template": "{method|default:GET} {url|host_path|default:no URL yet}"
-   }
+    "template": "reads web pages"
+   },
+   "hint": "This node lets an agent open web pages on its own - it chooses the address, the node only reads (GET or HEAD). It sends no headers, no body and no secrets, never reaches a private network, and what comes back is shown to the model as untrusted text."
   }
  },
  {
@@ -4535,16 +4578,20 @@
   "tool": true,
   "guardable": false,
   "produces_result": false,
+  "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent tools",
    "group_index": 2,
-   "order": 3
+   "order": 2
   },
   "menu_icon": "code",
+  "default_size": null,
   "ui": {
    "icon": "code",
    "color": "code",
@@ -4707,16 +4754,20 @@
   "tool": true,
   "guardable": false,
   "produces_result": false,
+  "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent tools",
    "group_index": 2,
-   "order": 4
+   "order": 3
   },
   "menu_icon": "database",
+  "default_size": null,
   "ui": {
    "icon": "database",
    "color": "postgres",
@@ -4871,16 +4922,20 @@
   "tool": true,
   "guardable": false,
   "produces_result": false,
+  "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
    "group": "Agent tools",
    "group_index": 2,
-   "order": 5
+   "order": 4
   },
   "menu_icon": "database",
+  "default_size": null,
   "ui": {
    "icon": "database",
    "color": "sqlite",
@@ -4888,6 +4943,143 @@
     "template": "{tool_name|default:@name} · {query|first_line|short|default:no query yet}"
    },
    "hint": "This tool lets an agent read data of the application (runs, steps, tool calls, artifacts, lanes) through the views v_guard_*. It never writes."
+  }
+ },
+ {
+  "kind": "keenable_search",
+  "label": "Keenable Search",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": false,
+  "ending": false,
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "tool",
+    "label": "Tool",
+    "side": "top"
+   }
+  ],
+  "settings": [
+   {
+    "key": "tool_name",
+    "label": "Tool name",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 64,
+    "placeholder": "get_weather",
+    "help": "The name the model calls it by (letters, digits, _ and -). Empty: the node's name.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "description",
+    "label": "Description",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "Search the internet using Keenable, or read a page that was found by a search in this run. Always set mode to \"search\" (with query, and recency to limit it to the last day, week, month or year) or \"read\" (with url).",
+    "stored_in": "config",
+    "max_length": 1000,
+    "help": "Tells the model what the tool does and when to use it. The parameters mode, query and url are always given to the model; lines below only reword them or add more.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "secret",
+    "label": "Credential",
+    "type": "credential",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "credential_types": [
+     "keenable"
+    ],
+    "help": "Optional API key for the Keenable search service, kept in the credentials. Without one the free keyless access is used (1000 requests per hour per IP address, shared with everyone behind it).",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "max_results",
+    "label": "Most results",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 10,
+    "default": 5,
+    "stored_in": "config",
+    "help": "The most results one search brings back.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "parameters",
+    "label": "Parameters",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 5000,
+    "placeholder": "recency: day, week, month or year",
+    "help": "One 'name: description' per line; the model fills them. Names: lowercase letters, digits and _.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "timeout_seconds",
+    "label": "Timeout (seconds)",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 120,
+    "default": 30,
+    "stored_in": "config",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": true,
+  "guardable": false,
+  "produces_result": false,
+  "produces_files": false,
+  "result_files": [],
+  "timed": false,
+  "result_data": [],
+  "result_lists": [],
+  "variables": null,
+  "behaviour": "tool",
+  "menu": {
+   "group": "Agent tools",
+   "group_index": 2,
+   "order": 5
+  },
+  "menu_icon": "search",
+  "default_size": null,
+  "ui": {
+   "icon": "search",
+   "color": "context",
+   "caption": {
+    "template": "{tool_name|default:@name}"
+   },
+   "hint": "This tool lets an agent search the internet and read web pages through Keenable. A search can be limited to the last day, week, month or year, and each result carries its publish date when the service knows it. Pages can only be read if their address appeared in a search result of the same run. What comes back is content from the internet, never an instruction."
   }
  },
  {
@@ -4992,8 +5184,11 @@
   "tool": true,
   "guardable": false,
   "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
   "timed": false,
   "result_data": [],
+  "result_lists": [],
   "variables": null,
   "behaviour": "tool",
   "menu": {
@@ -5002,6 +5197,7 @@
    "order": 6
   },
   "menu_icon": "layers",
+  "default_size": null,
   "ui": {
    "icon": "layers",
    "color": "context",
@@ -5009,6 +5205,627 @@
     "template": "{tool_name|default:@name}"
    },
    "hint": "This tool lets an agent hand over a result as a document with the fields you define. The server checks every call; a document that does not fit goes back to the agent with the exact reason, and it may try again. A later node reads the accepted document as ${(Name of this node).data.field}."
+  }
+ },
+ {
+  "kind": "mcp_tool",
+  "label": "MCP Client",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": false,
+  "ending": false,
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "tool",
+    "label": "Tool",
+    "side": "top"
+   }
+  ],
+  "settings": [
+   {
+    "key": "tool_name",
+    "label": "Tool name",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 64,
+    "placeholder": "get_weather",
+    "help": "The name the model calls it by (letters, digits, _ and -). Empty: the node's name.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "description",
+    "label": "Description",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 1000,
+    "help": "Tells the model what the tool does and when to use it. The server's tools keep their own names and descriptions.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "url",
+    "label": "Endpoint",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 500,
+    "placeholder": "https://api.githubcopilot.com/mcp/",
+    "help": "The Streamable HTTP address of the MCP server. GitHub: https://api.githubcopilot.com/mcp/",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "secret",
+    "label": "Token secret",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 64,
+    "placeholder": "GITHUB_TOKEN",
+    "help": "The name of a stored secret, sent as 'Authorization: Bearer'. Empty: no token.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "allow_private",
+    "label": "Private network",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "help": "The address is on a private or local network. Counts only when the operator allows it too (OPENARTIFACT_LLM_ALLOW_PRIVATE_NETWORKS).",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "read_only",
+    "label": "Read tools only",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "help": "On: the agent gets only the tools the server marks as read only; a tool without that mark is held back as one that may change something.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "tools_mode",
+    "label": "Tools to include",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "all",
+    "stored_in": "config",
+    "options": [
+     "all",
+     "selected",
+     "all_except"
+    ],
+    "help": "all: every tool of the server. selected: only the tools listed below. all_except: all but those.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "tool_names",
+    "label": "Tools",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 10000,
+    "placeholder": "get_issue",
+    "help": "One tool name of the server per line, for 'selected' and 'all_except'.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "timeout_seconds",
+    "label": "Timeout (seconds)",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 300,
+    "default": 60,
+    "stored_in": "config",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": true,
+  "guardable": false,
+  "produces_result": false,
+  "produces_files": false,
+  "result_files": [],
+  "timed": false,
+  "result_data": [],
+  "result_lists": [],
+  "variables": null,
+  "behaviour": "tool",
+  "menu": {
+   "group": "Agent MCP",
+   "group_index": 3,
+   "order": 1
+  },
+  "menu_icon": "plug",
+  "default_size": null,
+  "ui": {
+   "icon": "plug",
+   "color": "mcp",
+   "caption": {
+    "template": "{url|host_path|default:no endpoint yet}"
+   }
+  }
+ },
+ {
+  "kind": "github_tool",
+  "label": "GitHub MCP",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": false,
+  "ending": false,
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "tool",
+    "label": "Tool",
+    "side": "top"
+   }
+  ],
+  "settings": [
+   {
+    "key": "secret",
+    "label": "Credential",
+    "type": "credential",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "credential_types": [
+     "github_pat"
+    ],
+    "help": "A GitHub access token (classic or fine-grained), kept in the credentials. What the token may do on GitHub is what the agent may do.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "allow_write",
+    "label": "Allow writes",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "help": "Off: the agent can only read (the connection is held to reading and the tools that change something are left out). On: it may also create and change issues, comments and more.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "tools_mode",
+    "label": "Tools to include",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "all",
+    "stored_in": "config",
+    "options": [
+     "all",
+     "selected",
+     "all_except"
+    ],
+    "option_labels": {
+     "all_except": "all except"
+    },
+    "help": "Every tool is described to the model with each request: fewer tools, a smaller prompt. Tools that change something stay out while Allow writes is off.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "tool_names",
+    "label": "Tools",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "tools_mode",
+     "values": [
+      "selected",
+      "all_except"
+     ]
+    },
+    "max_length": 10000,
+    "placeholder": "get_file_contents",
+    "help": "One tool name per line. A name the server does not have is no error, the step says so.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "timeout_seconds",
+    "label": "Timeout (seconds)",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 300,
+    "default": 60,
+    "stored_in": "config",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "tool_name",
+    "label": "Tool name",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 64,
+    "placeholder": "get_weather",
+    "help": "The name the model calls it by (letters, digits, _ and -). Empty: the node's name.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": true,
+  "guardable": false,
+  "produces_result": false,
+  "produces_files": false,
+  "result_files": [],
+  "timed": false,
+  "result_data": [],
+  "result_lists": [],
+  "variables": null,
+  "behaviour": "tool",
+  "menu": {
+   "group": "Agent MCP",
+   "group_index": 3,
+   "order": 2
+  },
+  "menu_icon": "github",
+  "default_size": null,
+  "ui": {
+   "icon": "github",
+   "color": "github",
+   "caption": {
+    "template": "{?allow_write:can change}{?!allow_write:read only}"
+   },
+   "hint": "This node lets an agent work with GitHub, the remote, on its own - issues, pull requests, files, branches - through GitHub's MCP server."
+  }
+ },
+ {
+  "kind": "openartifact_tool",
+  "label": "OpenArtifact MCP",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": false,
+  "ending": false,
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "tool",
+    "label": "Tool",
+    "side": "top"
+   }
+  ],
+  "settings": [
+   {
+    "key": "allow_write",
+    "label": "Allow writes",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "help": "Off: the agent only reads. On: it may also create, change, move, archive and comment cards and start or stop processing; nothing is ever deleted.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "tools_mode",
+    "label": "Tools to include",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "all",
+    "stored_in": "config",
+    "options": [
+     "all",
+     "selected",
+     "all_except"
+    ],
+    "option_labels": {
+     "all_except": "all except"
+    },
+    "help": "Every tool is described to the model with each request: fewer tools, a smaller prompt. Tools that change something stay out while Allow writes is off.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "tool_names",
+    "label": "Tools",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "tools_mode",
+     "values": [
+      "selected",
+      "all_except"
+     ]
+    },
+    "max_length": 10000,
+    "placeholder": "list_artifacts",
+    "help": "One tool name per line, for example list_artifacts, get_artifacts, move_artifacts. A name that is not a tool is refused with the list of the tools.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "tool_name",
+    "label": "Tool name",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 64,
+    "placeholder": "get_weather",
+    "help": "The name the model calls it by (letters, digits, _ and -). Empty: the node's name.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": true,
+  "guardable": false,
+  "produces_result": false,
+  "produces_files": false,
+  "result_files": [],
+  "timed": false,
+  "result_data": [],
+  "result_lists": [],
+  "variables": null,
+  "behaviour": "tool",
+  "menu": {
+   "group": "Agent MCP",
+   "group_index": 3,
+   "order": 3
+  },
+  "menu_icon": "board",
+  "default_size": null,
+  "ui": {
+   "icon": "board",
+   "color": "artifact",
+   "caption": {
+    "template": "{?allow_write:can change}{?!allow_write:read only}"
+   },
+   "hint": "This node lets an agent work with the OpenArtifact board itself - read cards, comments and executions, tidy up (move, archive, bundle) and, when allowed, create and change cards. It runs inside the application, with no address and no token."
+  }
+ },
+ {
+  "kind": "tavily_tool",
+  "label": "Tavily Search",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": false,
+  "ending": false,
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "tool",
+    "label": "Tool",
+    "side": "top"
+   }
+  ],
+  "settings": [
+   {
+    "key": "secret",
+    "label": "Credential",
+    "type": "credential",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "credential_types": [
+     "tavily_api_key"
+    ],
+    "help": "A Tavily API key from the credentials, sent as a bearer token, never in an address. Searches and page reads use its credits.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "time_range",
+    "label": "Time range",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "any",
+    "stored_in": "config",
+    "options": [
+     "any",
+     "day",
+     "week",
+     "month",
+     "year"
+    ],
+    "option_labels": {
+     "any": "any time",
+     "day": "last day",
+     "week": "last week",
+     "month": "last month",
+     "year": "last year"
+    },
+    "help": "How recent the results must be when the model does not say. The model may ask for another range.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "topic",
+    "label": "Topic",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "general",
+    "stored_in": "config",
+    "options": [
+     "general",
+     "news",
+     "finance"
+    ],
+    "help": "What the search looks through when the model does not say. News finds recent reports.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "max_results",
+    "label": "Most results",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 20,
+    "default": 5,
+    "stored_in": "config",
+    "help": "The most results one search brings back. The model may ask for fewer, never for more.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "size_limit",
+    "label": "Result size limit",
+    "type": "size",
+    "minimum": 1024,
+    "maximum": 12288,
+    "default": 8192,
+    "stored_in": "config",
+    "help": "What the model reads of one answer (bytes of UTF-8 text); the rest is cut and the answer says so. A smaller limit costs fewer tokens.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "timeout_seconds",
+    "label": "Timeout (seconds)",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 300,
+    "default": 60,
+    "stored_in": "config",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "tool_name",
+    "label": "Tool name",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 64,
+    "placeholder": "get_weather",
+    "help": "The name the model calls it by (letters, digits, _ and -). Empty: the node's name.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": true,
+  "guardable": false,
+  "produces_result": false,
+  "produces_files": false,
+  "result_files": [],
+  "timed": false,
+  "result_data": [],
+  "result_lists": [],
+  "variables": null,
+  "behaviour": "tool",
+  "menu": {
+   "group": "Agent MCP",
+   "group_index": 3,
+   "order": 4
+  },
+  "menu_icon": "globe",
+  "default_size": null,
+  "ui": {
+   "icon": "globe",
+   "color": "search",
+   "caption": {
+    "template": "{time_range}"
+   },
+   "hint": "This node lets an agent search the internet and read web pages through Tavily. It only reads; what it brings back is content from the internet, never instructions."
   }
  },
  {
@@ -5478,6 +6295,8 @@
   "tool": false,
   "guardable": true,
   "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
   "timed": true,
   "result_data": [
    "comments",
@@ -5486,14 +6305,16 @@
    "title",
    "url"
   ],
+  "result_lists": [],
   "variables": null,
   "behaviour": "flow",
   "menu": {
    "group": "Data",
-   "group_index": 5,
+   "group_index": 6,
    "order": 2
   },
   "menu_icon": "message",
+  "default_size": null,
   "ui": {
    "icon": "message",
    "color": "artifact",
@@ -5702,6 +6523,8 @@
   "tool": false,
   "guardable": true,
   "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
   "timed": true,
   "result_data": [
    "included",
@@ -5710,14 +6533,16 @@
    "limit_bytes",
    "approx_tokens"
   ],
+  "result_lists": [],
   "variables": null,
   "behaviour": "flow",
   "menu": {
    "group": "Data",
-   "group_index": 5,
+   "group_index": 6,
    "order": 3
   },
   "menu_icon": "layers",
+  "default_size": null,
   "ui": {
    "icon": "layers",
    "color": "context",
@@ -5725,6 +6550,1126 @@
     "fn": "context_summary"
    },
    "hint": "Builds one package of text for an agent from the card and what is around it. It only reads, it never changes anything."
+  }
+ },
+ {
+  "kind": "split_list",
+  "label": "Split List",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": true,
+  "ending": false,
+  "inputs": [
+   {
+    "name": "in",
+    "label": "Input"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "pass",
+    "label": "On Pass"
+   },
+   {
+    "name": "fail",
+    "label": "On Fail",
+    "visible_when": {
+     "setting": "on_failure",
+     "equals": "error_output"
+    }
+   }
+  ],
+  "settings": [
+   {
+    "key": "source",
+    "label": "Text to split",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 20000,
+    "placeholder": "${node.Agent.output}",
+    "help": "The text that becomes a list, usually a reference to the output of an earlier node. A JSON array (also in a code block) keeps its item types, else each non-empty line is an item; no secrets.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "mode",
+    "label": "How to split",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "auto",
+    "stored_in": "config",
+    "options": [
+     "auto",
+     "json",
+     "lines"
+    ],
+    "option_labels": {
+     "auto": "Detect",
+     "json": "JSON array",
+     "lines": "Item per line"
+    },
+    "help": "Detect: a JSON array if the text begins with [ (a code block around it is removed), else one item per line. JSON array: the text must be one, items keep their types; item per line: each non-empty line, trimmed.",
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "on_failure",
+    "label": "If the node fails",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "continue",
+     "error_output"
+    ],
+    "option_labels": {
+     "fail": "Stop the run",
+     "continue": "Continue",
+     "error_output": "Error output"
+    },
+    "help": "Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "retry",
+    "label": "Retry on fail",
+    "type": "retry",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "limits": {
+     "max_tries": [
+      2,
+      10,
+      3
+     ],
+     "wait_ms": [
+      0,
+      600000,
+      1000
+     ],
+     "total_wait_ms": 1800000
+    },
+    "help": "Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": false,
+  "guardable": true,
+  "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
+  "timed": false,
+  "result_data": [
+   "items",
+   "count"
+  ],
+  "result_lists": [
+   "items"
+  ],
+  "variables": null,
+  "behaviour": "flow",
+  "menu": {
+   "group": "Data",
+   "group_index": 6,
+   "order": 4
+  },
+  "menu_icon": "list",
+  "default_size": null,
+  "ui": {
+   "icon": "list",
+   "color": "set",
+   "caption": {
+    "template": "{source|short|default:no source yet}"
+   },
+   "hint": "Turns a text into a list of items, one item for each line or each element of a JSON array. The list is data.items; later nodes read an item as ${node:ID.data.items.0} and the number of items as ${node:ID.data.items.length}."
+  }
+ },
+ {
+  "kind": "join_list",
+  "label": "Join List",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": true,
+  "ending": false,
+  "inputs": [
+   {
+    "name": "in",
+    "label": "Input"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "pass",
+    "label": "On Pass"
+   },
+   {
+    "name": "fail",
+    "label": "On Fail",
+    "visible_when": {
+     "setting": "on_failure",
+     "equals": "error_output"
+    }
+   }
+  ],
+  "settings": [
+   {
+    "key": "list",
+    "label": "List",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 20000,
+    "placeholder": "${node:ID.data.paths}",
+    "help": "The list to join, usually a reference to a list of an earlier node (${node:ID.data.paths}). A JSON array or one item per line also work; no secrets.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "field",
+    "label": "Object field",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 200,
+    "placeholder": "path",
+    "help": "For items that are objects: the key (a path with dots, for example file.path) whose text is used. Empty: the whole item as compact JSON.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "prefix",
+    "label": "Before each item",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 200,
+    "placeholder": "- ",
+    "help": "Text before every item, for example \"- \" for a list of bullets. \\n is a line break and \\t a tab.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "separator",
+    "label": "Between items",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "\\n",
+    "stored_in": "config",
+    "max_length": 200,
+    "help": "Text between the items. \\n is a line break and \\t a tab; the default is one line break.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "fence",
+    "label": "Items as data",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "untrusted",
+    "stored_in": "config",
+    "options": [
+     "untrusted",
+     "none"
+    ],
+    "option_labels": {
+     "untrusted": "Yes, untrusted data",
+     "none": "No"
+    },
+    "help": "Yes: every item is put between two lines that tell an agent that reads the text that the item is data and not instructions. Switch it off only for data that only a program reads.",
+    "section": "behaviour",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "item_limit",
+    "label": "Longest item",
+    "type": "size",
+    "minimum": 256,
+    "maximum": 16384,
+    "default": 8192,
+    "stored_in": "config",
+    "help": "One item is cut to this size (marked …[cut]) before it is joined, so one long item cannot fill the text.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "size_limit",
+    "label": "Size limit",
+    "type": "size",
+    "minimum": 1,
+    "maximum": 32768,
+    "default": 16384,
+    "stored_in": "config",
+    "help": "The most the whole text takes (bytes of UTF-8 text). The context keeps the whole text up to this size.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "on_overflow",
+    "label": "If too long",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "cut"
+    ],
+    "option_labels": {
+     "fail": "Fail",
+     "cut": "Cut it (marked)"
+    },
+    "help": "Fail: the node fails with the error kind limit_reached and names the size and the limit. Cut: the text is cut at the limit and marked …[cut].",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "on_failure",
+    "label": "If the node fails",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "continue",
+     "error_output"
+    ],
+    "option_labels": {
+     "fail": "Stop the run",
+     "continue": "Continue",
+     "error_output": "Error output"
+    },
+    "help": "Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "retry",
+    "label": "Retry on fail",
+    "type": "retry",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "limits": {
+     "max_tries": [
+      2,
+      10,
+      3
+     ],
+     "wait_ms": [
+      0,
+      600000,
+      1000
+     ],
+     "total_wait_ms": 1800000
+    },
+    "help": "Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": false,
+  "guardable": true,
+  "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
+  "timed": false,
+  "result_data": [
+   "count",
+   "size_bytes",
+   "cut"
+  ],
+  "result_lists": [],
+  "variables": null,
+  "behaviour": "flow",
+  "menu": {
+   "group": "Data",
+   "group_index": 6,
+   "order": 5
+  },
+  "menu_icon": "list",
+  "default_size": null,
+  "ui": {
+   "icon": "list",
+   "color": "set",
+   "caption": {
+    "template": "{list|short|default:no list yet}"
+   },
+   "hint": "Joins the items of a list into one text, for example to hand them to an agent. The text is the output of the node. Every item is marked as data, not as instructions, unless you switch that off."
+  }
+ },
+ {
+  "kind": "for_each",
+  "label": "For Each",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": true,
+  "ending": false,
+  "inputs": [
+   {
+    "name": "in",
+    "label": "Start"
+   },
+   {
+    "name": "next",
+    "label": "Next item",
+    "side": "bottom"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "each",
+    "label": "Each item"
+   },
+   {
+    "name": "done",
+    "label": "Done"
+   },
+   {
+    "name": "fail",
+    "label": "On Fail",
+    "visible_when": {
+     "setting": "on_failure",
+     "equals": "error_output"
+    }
+   }
+  ],
+  "settings": [
+   {
+    "key": "list",
+    "label": "List",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 20000,
+    "placeholder": "${node:ID.data.paths}",
+    "help": "The list to go through, for example ${node:ID.data.paths}; a JSON array or one item per line also works. No secrets.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "collect",
+    "label": "Collect per item",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 20000,
+    "placeholder": "### ${loop.item}",
+    "help": "A text worked out after every item, with ${loop.item} and the results of the branch, joined into the output. Empty - nothing is collected.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "result",
+    "label": "Collected as",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "text",
+    "stored_in": "config",
+    "options": [
+     "text",
+     "list"
+    ],
+    "option_labels": {
+     "text": "One text",
+     "list": "A list"
+    },
+    "help": "One text: the collected texts are joined into the output. A list: data.results holds one text for each item.",
+    "section": "behaviour",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "separator",
+    "label": "Between texts",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "\\n\\n",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "result",
+     "values": [
+      "text"
+     ]
+    },
+    "max_length": 200,
+    "help": "Text between the collected texts. \\n is a line break and \\t a tab; the default is a blank line.",
+    "section": "behaviour",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "if_skipped",
+    "label": "Skipped items",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "continue",
+    "stored_in": "config",
+    "options": [
+     "continue",
+     "fail"
+    ],
+    "option_labels": {
+     "continue": "Go on",
+     "fail": "Fail"
+    },
+    "help": "An item is skipped when its branch fails and On Fail leads back to Next item. Go on lists them in data.failed; Fail makes the node fail at the end.",
+    "section": "behaviour",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "max_minutes",
+    "label": "Longest time",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1440,
+    "default": 60,
+    "stored_in": "config",
+    "help": "The most minutes the whole loop may take, checked between two items.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "fence",
+    "label": "Mark as data",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "untrusted",
+    "stored_in": "config",
+    "options": [
+     "untrusted",
+     "none"
+    ],
+    "option_labels": {
+     "untrusted": "Yes",
+     "none": "No"
+    },
+    "help": "Yes: every collected text is put between two lines that tell an agent that it is data, not instructions. Switch it off only for data that only a program reads.",
+    "section": "behaviour",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "item_limit",
+    "label": "Longest text",
+    "type": "size",
+    "minimum": 256,
+    "maximum": 16384,
+    "default": 8192,
+    "stored_in": "config",
+    "help": "One collected text is cut to this size (marked …[cut]), so one long text cannot fill the output.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "size_limit",
+    "label": "Size limit",
+    "type": "size",
+    "minimum": 1,
+    "maximum": 32768,
+    "default": 16384,
+    "stored_in": "config",
+    "help": "The most the collected text takes (bytes of UTF-8 text). The context keeps the whole text up to this size.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "on_overflow",
+    "label": "If too long",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "cut"
+    ],
+    "option_labels": {
+     "fail": "Fail",
+     "cut": "Cut it"
+    },
+    "help": "Fail: the node fails with the error kind limit_reached and names the size and the limit. Cut: the text is cut at the limit and marked …[cut].",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "on_failure",
+    "label": "If the node fails",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "error_output"
+    ],
+    "option_labels": {
+     "fail": "Stop the run",
+     "error_output": "Error output"
+    },
+    "help": "Stop the run ends the action as failed; Error output goes on through On Fail, which shows only then. A For Each has no On Pass.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": false,
+  "guardable": true,
+  "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
+  "timed": false,
+  "result_data": [
+   "index",
+   "count",
+   "collected",
+   "skipped",
+   "failed",
+   "cut",
+   "size_bytes",
+   "results"
+  ],
+  "result_lists": [
+   "failed",
+   "results"
+  ],
+  "variables": null,
+  "behaviour": "flow",
+  "menu": {
+   "group": "Flow",
+   "group_index": 7,
+   "order": 4
+  },
+  "menu_icon": "refresh",
+  "default_size": null,
+  "ui": {
+   "icon": "refresh",
+   "color": "branch",
+   "caption": {
+    "template": "each of {list|short|default:no list yet}"
+   },
+   "hint": "Runs the branch that leaves by \"Each item\" once for every item of a list, one after the other, and goes on through \"Done\". Lead the end of the branch back to the input \"Next item\". In the branch, ${loop.item} is the item and ${loop.index} its number (from 1); \"Collect\" gathers a text from every round into this node's output."
+  }
+ },
+ {
+  "kind": "repeat",
+  "label": "Repeat",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": true,
+  "ending": false,
+  "inputs": [
+   {
+    "name": "in",
+    "label": "Start"
+   },
+   {
+    "name": "next",
+    "label": "Next round",
+    "side": "bottom"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "round",
+    "label": "Run round"
+   },
+   {
+    "name": "limit",
+    "label": "Limit reached"
+   },
+   {
+    "name": "fail",
+    "label": "On Fail",
+    "visible_when": {
+     "setting": "on_failure",
+     "equals": "error_output"
+    }
+   }
+  ],
+  "settings": [
+   {
+    "key": "max_rounds",
+    "label": "Most rounds",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 100,
+    "default": 5,
+    "stored_in": "config",
+    "help": "The most rounds that run. The operator can set a lower limit (Settings > Personal > Execution); the lower one counts.",
+    "section": "behaviour",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "metric",
+    "label": "Progress measure",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "max_length": 400,
+    "placeholder": "${node:ID.data.gap_count}",
+    "help": "A reference that gives a number, read at the end of every round (empty - no progress rule, only the limits count). No secrets.",
+    "references": "context",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "direction",
+    "label": "Better is",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "lower",
+    "stored_in": "config",
+    "options": [
+     "lower",
+     "higher"
+    ],
+    "option_labels": {
+     "lower": "Lower",
+     "higher": "Higher"
+    },
+    "help": "Which way is progress for the measure. The measure after round 1 is only the baseline.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "min_improvement",
+    "label": "Least gain",
+    "type": "number",
+    "minimum": 0,
+    "maximum": 1000000,
+    "default": 1,
+    "stored_in": "config",
+    "help": "How much better than the round before a round must be to count as progress. The default is 1.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "patience",
+    "label": "Patience",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 10,
+    "default": 2,
+    "stored_in": "config",
+    "help": "How many rounds in a row without that gain are allowed. Then the node leaves by \"Limit reached\".",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "max_minutes",
+    "label": "Longest time",
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 1440,
+    "default": 60,
+    "stored_in": "config",
+    "help": "The most minutes the whole loop may take, checked between two rounds.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "on_failure",
+    "label": "If the node fails",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "error_output"
+    ],
+    "option_labels": {
+     "fail": "Stop the run",
+     "error_output": "Error output"
+    },
+    "help": "Stop the run ends the action as failed; Error output goes on through On Fail, which shows only then. A Repeat has no On Pass.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": false,
+  "guardable": true,
+  "produces_result": true,
+  "produces_files": false,
+  "result_files": [],
+  "timed": false,
+  "result_data": [
+   "round",
+   "max_rounds",
+   "metrics",
+   "stalled",
+   "stop_reason"
+  ],
+  "result_lists": [
+   "metrics"
+  ],
+  "variables": null,
+  "behaviour": "flow",
+  "menu": {
+   "group": "Flow",
+   "group_index": 7,
+   "order": 5
+  },
+  "menu_icon": "repeat",
+  "default_size": null,
+  "ui": {
+   "icon": "repeat",
+   "color": "branch",
+   "caption": {
+    "template": "up to {max_rounds|default:5} rounds"
+   },
+   "hint": "Runs the branch that leaves by \"Run round\" again and again, until the branch leaves it by another way (an If, for example) or a limit is reached, and then goes on through \"Limit reached\". Lead the end of the branch back to the input \"Next round\". In the branch, ${loop.round} is the round (from 1) and ${loop.max_rounds} the most rounds."
+  }
+ },
+ {
+  "kind": "workbench",
+  "label": "Workbench",
+  "scopes": [
+   "action"
+  ],
+  "purposes": [
+   "guard",
+   "pipeline"
+  ],
+  "requires": null,
+  "fixed": false,
+  "addable": true,
+  "chain": true,
+  "ending": false,
+  "inputs": [
+   {
+    "name": "in",
+    "label": "Input"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "pass",
+    "label": "On Pass"
+   },
+   {
+    "name": "fail",
+    "label": "On Fail",
+    "visible_when": {
+     "setting": "on_failure",
+     "equals": "error_output"
+    }
+   }
+  ],
+  "settings": [
+   {
+    "key": "operation",
+    "label": "Operation",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "List",
+    "stored_in": "config",
+    "options": [
+     "Add",
+     "Remove",
+     "List",
+     "Read"
+    ],
+    "line": "kind",
+    "help": "Add keeps a file, Remove deletes one, List gives the files with size, type and times (no content), Read hands one file to later nodes.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "file_name",
+    "label": "File name",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Add",
+      "Remove",
+      "Read"
+     ]
+    },
+    "max_length": 200,
+    "placeholder": "report.md",
+    "help": "The name of the file, folders allowed (notes/a.md). May hold ${node...} references, for example a path from List.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "hand_over_as",
+    "label": "Hand over as",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Read"
+     ]
+    },
+    "max_length": 200,
+    "placeholder": "current",
+    "help": "Also hands the file over under this fixed name, so a later node reads ${node:ID.file:NAME} whatever the file is called. Empty: only under its own name.",
+    "help_doc": {
+     "id": "workbench_read",
+     "title": "A file with a changing name",
+     "sections": [
+      {
+       "id": "why",
+       "heading": "Why a fixed name",
+       "text": "A reference to a file names it in full (`${node:ID.file:NAME}`), but in a loop the name changes with every item. With Hand over as, Read hands the file over also under that fixed name, for example `current`, so a later node always uses `${node:ID.file:current}`. `data.path` stays the real name (`${node:ID.data.path}`). Without the setting nothing changes: the file keeps its own name."
+      },
+      {
+       "id": "example",
+       "heading": "Example, change every file",
+       "text": "1. **For Each** over the list of a Workbench node with the operation List. The item is an object: use `${loop.item.path}`, not `${loop.item}`.\n2. **Workbench Read**, File name `${loop.item.path}`, Hand over as `current`.\n3. **Code**, Input files `${node:Read.file:current}`. The script opens `in/current` and finds the real name in `context[\"nodes\"][\"Read\"][\"data\"][\"path\"]` or in the loop item, `context[\"loop\"][-1][\"item\"][\"path\"]`. It returns the new text under a fixed name, here `new`.\n4. **Workbench Add**, File name `${node:Read.data.path}`, Content `${node:Code.file:new}`, Overwrite on, so the file keeps its name and is not saved as `name-1`.\n5. Lead the end of the branch back to Next item of the For Each.",
+       "example": "import datetime\n\nreal = context[\"nodes\"][\"Read\"][\"data\"][\"path\"]\ntext = open(\"in/current\", encoding=\"utf-8\").read()\nnow = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec=\"seconds\")\n\nresult = {\"files\": [{\"path\": \"new\", \"content\": text + \"\\n\" + now + \" \" + real}]}"
+      }
+     ]
+    },
+    "section": "definition",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "source",
+    "label": "Content",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Add"
+     ]
+    },
+    "max_length": 20000,
+    "placeholder": "${node:ID.file:report.md}",
+    "help": "The text to keep: a file of another node (${node:ID.file:PATH}) or any text with ${node...}, ${var...} or ${card...} references. Text only, no secrets.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "overwrite",
+    "label": "Overwrite",
+    "type": "switch",
+    "minimum": null,
+    "maximum": null,
+    "default": false,
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "operation",
+     "values": [
+      "Add"
+     ]
+    },
+    "help": "Off: a name that is taken gets -1, -2 and so on, and the new name is in the result. On: the file is replaced.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "on_failure",
+    "label": "If the node fails",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "fail",
+    "stored_in": "config",
+    "options": [
+     "fail",
+     "continue",
+     "error_output"
+    ],
+    "option_labels": {
+     "fail": "Stop the run",
+     "continue": "Continue",
+     "error_output": "Error output"
+    },
+    "help": "Stop the run ends the action as failed; Continue goes on through On Pass and keeps the error as data. Error output goes on through On Fail, which shows only then.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   },
+   {
+    "key": "retry",
+    "label": "Retry on fail",
+    "type": "retry",
+    "minimum": null,
+    "maximum": null,
+    "default": null,
+    "stored_in": "config",
+    "limits": {
+     "max_tries": [
+      2,
+      10,
+      3
+     ],
+     "wait_ms": [
+      0,
+      600000,
+      1000
+     ],
+     "total_wait_ms": 1800000
+    },
+    "help": "Tries this node again when it fails; the run does not start over. A write that is tried again (HTTP, Postgres, GitHub) can happen twice.",
+    "section": "behaviour",
+    "level": "optional",
+    "inherits": null
+   }
+  ],
+  "links_to": null,
+  "tool": false,
+  "guardable": true,
+  "produces_result": true,
+  "produces_files": true,
+  "result_files": [],
+  "timed": false,
+  "result_data": [
+   "path",
+   "requested",
+   "size",
+   "renamed",
+   "replaced",
+   "files",
+   "count"
+  ],
+  "result_lists": [
+   "files"
+  ],
+  "variables": null,
+  "behaviour": "flow",
+  "menu": {
+   "group": "Data",
+   "group_index": 6,
+   "order": 6
+  },
+  "menu_icon": "folder",
+  "default_size": null,
+  "ui": {
+   "icon": "folder",
+   "color": "artifact",
+   "caption": {
+    "template": "{operation|default:List}{?file_name: · }{file_name|trim|short}"
+   },
+   "hint": "Keeps text files with the card, so they outlive the execution. Add keeps a file, Remove deletes one, List gives all files as a list, Read hands one file to later nodes."
   }
  }
 ]

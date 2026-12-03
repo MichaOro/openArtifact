@@ -13,7 +13,10 @@ from typing import Any
 
 from fastapi import APIRouter, Response, status
 from fastapi.params import Depends
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact.agents import runtimes as agent_runtimes
 from openartifact.agents.schemas import (
     AgentConfig,
     AgentCreate,
@@ -30,10 +33,14 @@ from openartifact.agents.schemas import (
     ProviderUpdate,
     ProviderWrite,
     PublishResult,
+    RuntimeCatalog,
     VersionRead,
 )
+from openartifact.api.changes import add_changes_route
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import AgentsDep, ProvidersDep
+from openartifact.comments.service import author_of
+from openartifact.models import Agent
 from openartifact.security import require_operator
 
 #: The dependency of the routes only the operator may use (SA-02): a managed token gets 403.
@@ -45,7 +52,7 @@ DRAFT_DESCRIPTION = (
     "``string``, ``number`` or ``boolean``, ``required``, ``default`` for an optional one). "
     "``provider_id`` and ``model`` are optional (the default provider and its default model "
     "apply), ``temperature`` 0 to 2, ``max_tokens`` 1 to 8192, ``request_timeout_seconds`` 1 to 300 "
-    "(default 60), ``total_timeout_seconds`` 1 to 1800 (default 600), ``retries`` 0 to 4 (default "
+    "(default 60), ``total_timeout_seconds`` 1 to 1800 (default: not set, no time limit), ``retries`` 0 to 4 (default "
     "3). Saving a draft changes no execution; ``problems`` in the answer lists what publishing "
     "would refuse. Publishes ``agents.changed``."
 )
@@ -84,6 +91,18 @@ def build_agents_router(
         many agent nodes refer to each."""
         return await agents.list_all()
 
+    @router.get(
+        "/runtime-catalog",
+        response_model=RuntimeCatalog,
+        name=f"{tag}get_runtime_catalog",
+        summary="List the runtimes of an agent",
+        responses=errors(),
+    )
+    async def get_runtime_catalog() -> RuntimeCatalog:
+        """The runtimes an agent may have (``internal``, ``claude_code``, ``opencode``), and for each external one its providers, the
+        variable each key goes into, whether a run needs no key and the models offered as suggestions (the model stays free text)."""
+        return RuntimeCatalog(**agent_runtimes.catalog())
+
     @router.post(
         "",
         response_model=AgentDetail,
@@ -94,7 +113,7 @@ def build_agents_router(
     )
     async def create_agent(payload: AgentCreate, agents: AgentsDep) -> AgentDetail:
         """Create an agent with a draft (optional). Nothing is published yet, so no node can run it."""
-        return await agents.create(payload)
+        return await agents.create(payload, author_of(via))
 
     @router.get(
         "/{ref}",
@@ -117,7 +136,7 @@ def build_agents_router(
     async def update_agent(ref: str, payload: AgentUpdate, agents: AgentsDep) -> AgentDetail:
         """``name``, ``description``, ``active``. An inactive agent is not run: a node that refers to
         it fails in every execution that starts while it is inactive (a running one is not affected)."""
-        return await agents.update(ref, payload)
+        return await agents.update(ref, payload, author_of(via))
 
     @router.delete(
         "/{ref}",
@@ -128,7 +147,7 @@ def build_agents_router(
     )
     async def delete_agent(ref: str, agents: AgentsDep) -> Response:
         """Delete an agent with its versions; 409 (naming the nodes) while agent nodes refer to it."""
-        await agents.delete(ref)
+        await agents.delete(ref, author_of(via))
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @router.put(
@@ -140,7 +159,7 @@ def build_agents_router(
         responses=errors(404, 422, write=True, body=True),
     )
     async def save_draft(ref: str, payload: AgentConfig, agents: AgentsDep) -> AgentDetail:
-        return await agents.save_draft(ref, payload)
+        return await agents.save_draft(ref, payload, author_of(via))
 
     @router.post(
         "/{ref}/draft/discard",
@@ -151,7 +170,7 @@ def build_agents_router(
     )
     async def discard_draft(ref: str, agents: AgentsDep) -> AgentDetail:
         """Make the draft equal to the published version again (409 if nothing is published)."""
-        return await agents.discard_draft(ref)
+        return await agents.discard_draft(ref, author_of(via))
 
     @router.post(
         "/{ref}/publish",
@@ -162,7 +181,7 @@ def build_agents_router(
         responses=errors(404, 422, write=True),
     )
     async def publish(ref: str, agents: AgentsDep) -> PublishResult:
-        return await agents.publish(ref, via)
+        return await agents.publish(ref, via, author_of(via))
 
     @router.get(
         "/{ref}/versions",
@@ -196,7 +215,7 @@ def build_agents_router(
         """A rollback: a **new** version whose content is that of version ``number`` (its
         ``source_number`` says so). No version is changed or removed. 409 if ``number`` is the
         published one already."""
-        return await agents.republish(ref, number, via)
+        return await agents.republish(ref, number, via, author_of(via))
 
     @router.get(
         "/{ref}/uses",
@@ -222,6 +241,18 @@ def build_agents_router(
         inputs; with ``node_id`` the overrides and the input mapping of that agent node are applied
         (an input whose mapping reads the run is ``pending`` unless an example is given)."""
         return await agents.preview(ref, payload)
+
+    if (
+        via == "user"
+    ):  # the change log is read in the editor, not through the integration API (ADR-126)
+
+        async def _agent_id(session: AsyncSession, ref: str) -> str | None:
+            agent = await session.get(Agent, ref)
+            if agent is None:
+                agent = await session.scalar(select(Agent).where(Agent.name == ref.strip()))
+            return agent.id if agent is not None else None
+
+        add_changes_route(router, "agent", "ref", _agent_id, name="list_agent_changes")
 
     return router
 

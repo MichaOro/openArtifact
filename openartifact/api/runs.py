@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from typing import Any
 
-from openartifact.api.contract import GATED, errors
+from fastapi import APIRouter, Response
+
+from openartifact.api.contract import GATED, STARTED_OR_QUEUED, accepted_if_queued, errors
 from openartifact.api.deps import EngineDep, ServiceDep, SessionDep
 from openartifact.engine import dry_run
 from openartifact.engine.schemas import NodeResultRead, RunRead
@@ -15,6 +17,7 @@ from openartifact.tasks.schemas import (
     DryRunProblems,
     DryRunStart,
     DryRunTarget,
+    NeededFieldRead,
     RunStart,
 )
 
@@ -46,15 +49,19 @@ async def list_results(task_id: str, service: ServiceDep) -> list[NodeResultRead
     status_code=201,
     response_model=RunRead,
     summary="Start a run",
-    responses=errors(404, 409, 422, 429, write=True, body=True),
+    responses={**errors(404, 409, 422, write=True, body=True), **STARTED_OR_QUEUED},
 )
-async def start_run(task_id: str, service: ServiceDep, payload: RunStart | None = None) -> RunRead:
+async def start_run(
+    task_id: str, service: ServiceDep, response: Response, payload: RunStart | None = None
+) -> RunRead:
     """Start processing an artifact (``stage_id``/``action_id`` default to the first ones).
 
-    Stages before the starting stage count as done. Publishes ``run.updated`` on every step.
+    Stages before the starting stage count as done. Publishes ``run.updated`` on every step. When a limit of executions at the same time is
+    reached (or others wait already) the start is queued: ``202`` with the execution (``status: queued``) and its ``queue_position``.
+    A dry run is never queued and never refused at a limit.
     """
     body = payload or RunStart()
-    return await service.start(
+    run = await service.start(
         task_id,
         body.pipeline_id,
         body.stage_id,
@@ -65,6 +72,23 @@ async def start_run(task_id: str, service: ServiceDep, payload: RunStart | None 
         version=body.version or ("draft" if body.dry_run else None),
         definition_id=body.definition_id,
     )
+    accepted_if_queued(response, run)
+    return run
+
+
+@router.get(
+    "/tasks/{task_id}/needed-fields",
+    response_model=list[NeededFieldRead],
+    summary="Get the card fields a pipeline needs",
+    responses=errors(404, 422),
+)
+async def needed_fields(
+    task_id: str, engine: EngineDep, pipeline_id: str, version: str | None = None
+) -> list[dict[str, Any]]:
+    """The card fields the pipeline's settings point at (``${card.NAME}`` in the repository of an external agent, for now), each with
+    whether it is required, whether the artifact has the field and whether this card has a value. A start is refused while a required
+    one is empty (422, ``code: needed_fields``). Reads only."""
+    return await engine.card_needs(task_id, pipeline_id, version)
 
 
 @router.post(
@@ -96,7 +120,7 @@ async def check_dry_run(task_id: str, body: DryRunCheck, engine: EngineDep) -> D
     status_code=201,
     response_model=RunRead,
     summary="Start a dry run of a pipeline or an action, with or without a card",
-    responses=errors(404, 409, 422, 429, write=True, body=True),
+    responses=errors(404, 409, 422, write=True, body=True),
 )
 async def start_dry_run(
     ref: str, service: ServiceDep, payload: DryRunStart | None = None
@@ -171,5 +195,6 @@ async def action_placements(action_id: str, session: SessionDep) -> list[DryRunT
     responses=errors(404, 422, 409, write=True),
 )
 async def stop_run(task_id: str, service: ServiceDep) -> RunRead:
-    """Stop the processing of an artifact; it keeps its stage and action."""
+    """Stop the processing of an artifact; it keeps its stage and action. A start that waits in the queue is cancelled: its execution
+    ends as ``stopped`` with the note "Cancelled while queued"."""
     return await service.stop(task_id)

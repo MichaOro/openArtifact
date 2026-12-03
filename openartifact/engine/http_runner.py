@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import logging
 import re
 import socket
 import time
@@ -56,6 +57,11 @@ _EMBEDDED_IPV4 = tuple(
     )
 )
 _TOKEN = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
+
+logger = logging.getLogger(__name__)
+
+#: Seconds before the second lookup after a temporary failure.
+RESOLVE_RETRY_PAUSE = 0.5
 
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
@@ -100,18 +106,44 @@ async def _resolve(host: str, port: int) -> list[IPAddress]:
     return found
 
 
+def _resolution_failure(host: str, error: BaseException) -> str:
+    """What the answer says about a failed lookup: the host and the kind of failure, nothing else."""
+    if isinstance(error, socket.gaierror) and error.errno is not None:
+        code = error.errno
+        name = next(
+            (n for n in dir(socket) if n.startswith("EAI_") and getattr(socket, n) == code),
+            None,
+        )
+        detail = f"{name or 'error ' + str(code)}, {error.strerror}"
+    else:
+        detail = f"{type(error).__name__}, {error}"[:200]
+    return f"The host name '{host}' could not be resolved (getaddrinfo: {detail})"
+
+
 async def vetted_addresses(host: str, port: int, allow_private: bool) -> list[IPAddress]:
     """The addresses of ``host`` that may be called; raises :class:`AddressRefusedError` if any is not.
 
     One refused address refuses the host: a name that also points at an internal address is not
-    trusted for the others.
+    trusted for the others. A lookup that fails only for now (``EAI_AGAIN``) is tried once more after a
+    short pause; a final one (``EAI_NONAME``) is not. The failure is logged with the host and its kind.
     """
-    try:
-        addresses = await _resolve(host, port)
-    except (OSError, ValueError) as error:
-        raise AddressRefusedError("The host name could not be resolved") from error
+    attempt = 1
+    while True:
+        try:
+            addresses = await _resolve(host, port)
+            break
+        except (OSError, ValueError) as error:
+            message = _resolution_failure(host, error)
+            temporary = isinstance(error, socket.gaierror) and error.errno == socket.EAI_AGAIN
+            if temporary and attempt == 1:
+                logger.warning("%s; trying once more", message, exc_info=error)
+                attempt = 2
+                await asyncio.sleep(RESOLVE_RETRY_PAUSE)
+                continue
+            logger.warning("%s (attempt %d)", message, attempt, exc_info=error)
+            raise AddressRefusedError(message) from error
     if not addresses:
-        raise AddressRefusedError("The host name could not be resolved")
+        raise AddressRefusedError(f"The host name '{host}' could not be resolved (no address)")
     for address in addresses:
         problem = address_problem(address, allow_private)
         if problem:
@@ -170,7 +202,7 @@ def _status_ok(status: int, spec: str) -> bool:
     return any(low <= status <= high for low, high in parse_status_spec(spec))
 
 
-async def _read_capped(response: httpx.Response, limit: int) -> tuple[str, bool]:
+async def _read_capped_bytes(response: httpx.Response, limit: int) -> tuple[bytes, bool]:
     body = bytearray()
     cut = False
     async for chunk in response.aiter_raw():
@@ -179,6 +211,11 @@ async def _read_capped(response: httpx.Response, limit: int) -> tuple[str, bool]
         if len(chunk) > room:
             cut = True
             break
+    return bytes(body), cut
+
+
+async def _read_capped(response: httpx.Response, limit: int) -> tuple[str, bool]:
+    body, cut = await _read_capped_bytes(response, limit)
     return body.decode("utf-8", errors="replace"), cut
 
 
@@ -266,6 +303,8 @@ class Exchange:
     headers: httpx.Headers
     text: str
     truncated: bool
+    #: The body as bytes, only when the caller asked for it (``raw=True``); then ``text`` is empty.
+    body: bytes = b""
 
 
 async def _exchange(
@@ -279,6 +318,7 @@ async def _exchange(
     addresses: list[IPAddress],
     timeout: float,
     limit: int,
+    raw: bool = False,
 ) -> Exchange:
     """Send one request to the checked addresses of ``host``, one after the other until one connects.
 
@@ -309,13 +349,17 @@ async def _exchange(
                 )
                 response = await client.send(request, stream=True)
                 try:
-                    text, cut = await _read_capped(response, limit)
+                    if raw:
+                        data, cut = await _read_capped_bytes(response, limit)
+                        text = ""
+                    else:
+                        data, (text, cut) = b"", await _read_capped(response, limit)
                 finally:
                     await response.aclose()
         except (httpx.ConnectError, httpx.ConnectTimeout) as error:
             last_error = f"The connection failed ({type(error).__name__})"
             continue
-        return Exchange(response.status_code, response.headers, text, cut)
+        return Exchange(response.status_code, response.headers, text, cut, data)
     raise ConnectFailedError(last_error)
 
 
@@ -328,11 +372,12 @@ async def guarded_exchange(
     timeout: float,
     limit: int,
     allow_private: bool,
+    raw: bool = False,
 ) -> Exchange:
     """One request with every check an HTTP node gets, for the parts of the application that call out
     themselves (the LLM providers): only http(s) without credentials in the address, every address of
     the host vetted (:func:`vetted_addresses`), the connection pinned to a vetted address, no redirect,
-    no proxy, a capped body.
+    no proxy, a capped body. ``raw=True`` keeps the body as bytes in ``Exchange.body`` (an archive), not as text.
 
     Raises ``ValueError`` (the address is not usable), :class:`AddressRefusedError`,
     :class:`ConnectFailedError` and ``httpx.HTTPError``; the caller bounds the time as a whole.
@@ -340,7 +385,7 @@ async def guarded_exchange(
     scheme, host, port = _url_parts(url)
     addresses = await vetted_addresses(host, port, allow_private)
     return await _exchange(
-        method, url, scheme, host, port, headers, body, addresses, timeout, limit
+        method, url, scheme, host, port, headers, body, addresses, timeout, limit, raw
     )
 
 

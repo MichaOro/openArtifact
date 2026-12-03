@@ -267,9 +267,10 @@ _SECRET_KINDS = (
     NodeKind.POSTGRES,
     NodeKind.MCP_TOOL,
     NodeKind.GITHUB_TOOL,
-    NodeKind.HTTP_TOOL,
+    NodeKind.TAVILY_TOOL,
     NodeKind.CODE_TOOL,
     NodeKind.POSTGRES_TOOL,
+    NodeKind.KEENABLE_SEARCH,
 )
 #: Kinds with a list of secret names, and kinds with the name of one secret in ``secret``.
 _NAME_LIST = frozenset({NodeKind.CODE, NodeKind.CODE_TOOL})
@@ -279,6 +280,7 @@ _ONE_NAME = frozenset(
         NodeKind.POSTGRES,
         NodeKind.MCP_TOOL,
         NodeKind.GITHUB_TOOL,
+        NodeKind.TAVILY_TOOL,
         NodeKind.POSTGRES_TOOL,
     }
 )

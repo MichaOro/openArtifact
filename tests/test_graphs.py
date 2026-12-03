@@ -505,6 +505,7 @@ def test_node_types_are_served_under_their_own_path(client: TestClient) -> None:
         "set",
         "mcp_tool",
         "github_tool",
+        "tavily_tool",
         "openartifact_tool",
         "http_tool",
         "code_tool",
@@ -514,8 +515,15 @@ def test_node_types_are_served_under_their_own_path(client: TestClient) -> None:
         "sqlite",
         "sqlite_tool",
         "handover_tool",
+        "keenable_search",
+        "script",
         "artifact",
         "context",
+        "split_list",
+        "join_list",
+        "for_each",
+        "repeat",
+        "workbench",
     }
     timer = by_kind["timer"]
     assert (timer["scopes"], timer["addable"], timer["fixed"]) == (["action"], True, False)

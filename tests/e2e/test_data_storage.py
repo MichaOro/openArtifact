@@ -139,14 +139,14 @@ def test_no_tab_has_an_element_lying_over_another_or_out_of_its_card(
         )
 
 
-def test_there_are_two_tabs_the_tab_is_in_the_address_and_an_old_database_link_opens_the_data_storage_tab(
+def test_there_are_four_tabs_the_tab_is_in_the_address_and_an_old_database_link_opens_the_data_storage_tab(
     page: Page, base_url: str
 ) -> None:
     page.goto(f"{base_url}/settings/personal")
     tabs = page.get_by_role("tablist").first
     expect(tabs.get_by_role("tab")).to_have_text(
-        ["General", "Data storage"]
-    )  # the Database tab is gone: it is part of Data storage
+        ["General", "Data storage", "Execution", "Runtimes", "Assistant"]
+    )  # the Database tab is gone: it is part of Data storage; Execution holds the run limits; Runtimes is the operator's (this session is)
     expect(tabs.get_by_role("tab", name="General")).to_have_attribute("aria-selected", "true")
     page.get_by_role("tab", name="Data storage").click()
     assert page.url.endswith("#storage")
@@ -167,7 +167,7 @@ def test_there_are_two_tabs_the_tab_is_in_the_address_and_an_old_database_link_o
 
 _GEOMETRY = """() => {
   const box = (sel) => { const e = document.querySelector(sel); const r = e.getBoundingClientRect(); return {l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width}; };
-  const buttons = [...document.querySelectorAll('.st-buttons button')].map((b) => { const r = b.getBoundingClientRect(); return {text: b.textContent.trim(), l: r.left, r: r.right, t: r.top, b: r.bottom}; });
+  const buttons = [...document.querySelectorAll('.st-col--database .st-buttons button')].map((b) => { const r = b.getBoundingClientRect(); return {text: b.textContent.trim(), l: r.left, r: r.right, t: r.top, b: r.bottom}; });
   const col = box('.st-col--database');
   const intros = [...document.querySelectorAll('#st-panel-storage .st-intro')].map((e) => e.getBoundingClientRect().width);
   const colpad = parseFloat(getComputedStyle(document.querySelector('.st-col--database')).paddingLeft) || 0;

@@ -16,8 +16,36 @@ from typing import Any, Literal
 
 from openartifact.engine.error_kinds import ErrorKind
 
+#: The fixed name of the file an agent hands on when its answer is longer than the run context keeps (``engine/agent_output.py``, card #434).
+AGENT_OUTPUT_FILE = "output.md"
+
 #: Longest ``reason`` kept; reasons are text for people, never the input of anything.
 REASON_MAX_CHARS = 1000
+
+
+@dataclass(frozen=True)
+class FileLimits:
+    """What the files of a node and of an execution may be (ADR-119); the defaults are the instance's (``OPENARTIFACT_RUN_FILES_*``)."""
+
+    #: Files in one result, bytes of one file, bytes of all files of one node, bytes of all files of one execution.
+    max_files: int = 50
+    max_file_bytes: int = 1024 * 1024
+    max_node_bytes: int = 5 * 1024 * 1024
+    max_execution_bytes: int = 50 * 1024 * 1024
+    #: The bytes of the input files one Code node may open.
+    max_input_bytes: int = 2 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class ResultFile:
+    """A text file a node made (ADR-118): a path inside the run's working folder and its content, both already checked by the application.
+
+    The engine's runner takes the files of a result into the carrier of the execution (``engine/run_files.py``, ADR-119), where later nodes
+    read them for as long as the execution runs. They are never in the run context (limited to 64 KiB); the context holds only their paths,
+    sizes and checksums (``data["files"]``)."""
+
+    path: str
+    content: str
 
 
 @dataclass
@@ -49,6 +77,8 @@ class NodeResult:
     #: Results of other nodes that this node produced while it ran, to be stored in the run context under their own names: the documents
     #: an agent handed over through its Hand Over Tools (ADR-080), as ``(the tool node, its result)``. Never stored as steps.
     recorded: list[tuple[dict[str, Any], NodeResult]] = field(default_factory=list)
+    #: The text files the node made (a Code node, ADR-118); see :class:`ResultFile`. Not stored with the step and not part of the run context.
+    files: list[ResultFile] = field(default_factory=list)
 
     @property
     def success(self) -> bool:

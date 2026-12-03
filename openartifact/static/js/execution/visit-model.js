@@ -7,6 +7,7 @@
  * stopped (the execution was stopped there), skipped (in front of where it started) or not-run. */
 
 import { requestFacts } from "./trace-model.js";
+import { LOOPS } from "../editor/loop-model.js";
 
 /** What a node is called (a linked node carries the name of what it links to, as in the editor). */
 export const nameOf = (node) => {
@@ -98,6 +99,18 @@ export function liveSummary(agent) {
   return { rounds: agent.rounds.length, calls: calls.length, failed: calls.filter((c) => c.state === "failed").length, running: calls.filter((c) => c.state === "running").length, tokens: agent.tokens };
 }
 
+/** How far a loop node got, from one of its steps. For Each: `{index, count, done}`, the item it started (`data.index` of `data.count`), or all of them (`done`: the
+ * count). Repeat: `{round, maxRounds, done}`, the round it runs (`data.round` of `data.max_rounds`, the limit that counts), `done` when it left by `limit`. `null`
+ * for a step that says neither (it failed before the first item or round). */
+export function loopProgress(step) {
+  const data = step?.data;
+  if (Number.isInteger(data?.round) && Number.isInteger(data?.max_rounds)) return { round: data.round, maxRounds: data.max_rounds, done: step.port === "limit" };
+  const count = data?.count;
+  if (!Number.isInteger(count)) return null;
+  if (step.port === "done") return { index: count, count, done: true };
+  return Number.isInteger(data.index) ? { index: data.index, count, done: false } : null;
+}
+
 const FINISHED = { pass: "pass", fail: "fail", running: "running" };
 const outcomeState = (outcome) => FINISHED[outcome] ?? "stopped";
 
@@ -168,7 +181,7 @@ export class FlowModel {
   /**
    * What was walked in a visit: `entries` (the nodes in the order reached, each with its step or its
    * child visits), `states` (node id -> state, for every node of the graph) and `edgeOrder`
-   * (edge id -> 1, 2, ... in the order gone along). The tool nodes of an agent that was asked something have their own state
+   * (edge id -> 1, 2, ... in the order gone along), `edgeCount` (edge id -> how often it was gone along, card #238). The tool nodes of an agent that was asked something have their own state
    * (`tool`: its calls and errors): from what the finished steps say (`data.tools`), and while the agent still runs from
    * `live` (see {@link noteToolCall}), a node that never worked stays "not-run".
    */
@@ -201,6 +214,10 @@ export class FlowModel {
       states.set(entry.id, { state: entry.state, passes: Math.max(known?.passes ?? 0, entry.children.length), step: entry.step ?? known?.step ?? null });
     }
     for (const entry of entries) {
+      const progress = entry.step && entry.node && entry.node.kind in LOOPS ? loopProgress(entry.step) : null;
+      if (progress) states.set(entry.id, { ...states.get(entry.id), loop: progress }); // the last visit of a loop node says how far it got
+    }
+    for (const entry of entries) {
       for (const used of entry.step?.data?.tools ?? []) {
         const state = states.has(used.node) ? toolState(used) : null;
         if (state) states.set(used.node, { ...state, passes: 0, tool: true });
@@ -217,7 +234,8 @@ export class FlowModel {
       } // otherwise what a finished step says wins over what was heard live
     }
     const edgeOrder = new Map(visit.edges.map((e, i) => [e.id, i + 1]));
-    return { entries, states, edgeOrder };
+    const edgeCount = new Map(visit.edges.map((e) => [e.id, e.count ?? 1])); // how often an edge was gone along (a flow written before the count has none: once)
+    return { entries, states, edgeOrder, edgeCount };
   }
 
   /** A short description of what the visit is: its graph's name and, for an action, where it sits. */

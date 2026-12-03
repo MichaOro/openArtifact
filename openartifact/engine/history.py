@@ -28,12 +28,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from openartifact.activity.recorder import record
 from openartifact.activity.schemas import ActivityRead
 from openartifact.comments.schemas import Author
-from openartifact.engine import retention
+from openartifact.engine import retention, run_files
 from openartifact.engine.context import RunContext
 from openartifact.engine.schemas import ExecutionRead
 from openartifact.events import EventBus
 from openartifact.graph.publishing import published_numbers
-from openartifact.models import Execution, PipelineRun, RunNodeResult, RunStatus, Task
+from openartifact.models import (
+    UNFINISHED,
+    AgentTurn,
+    Execution,
+    PipelineRun,
+    RunNodeResult,
+    RunStatus,
+    Task,
+    WorkbenchFile,
+)
 
 #: Rows per ``IN`` list when deleting (SQLite limits the number of variables of a statement).
 _CHUNK = 500
@@ -108,12 +117,18 @@ class ExecutionHistory:
         stage_id: str | None,
         action_id: str | None,
         started_by: str,
-        context: RunContext,
+        context: RunContext | None,
         dry_run: bool = False,
         observed: bool = False,
         pipeline_version: int | None = None,
+        queued: bool = False,
     ) -> Execution:
-        """Add a running execution with the next number of the artifact and its first context (not committed)."""
+        """Add a running execution with the next number of the artifact and its first context (not committed).
+
+        ``queued`` (ADR-129): the start has to wait. The row says ``queued`` with the moment it was queued, and holds neither the frozen pipeline nor a
+        context (``snapshot`` and ``context`` stay empty): both are made when the processing begins (:meth:`begin`), so nothing of the card or of the
+        pipeline is held while it waits.
+        """
         labels = labels_of(snapshot)
         now = utcnow()
         task.execution_seq += 1
@@ -129,19 +144,55 @@ class ExecutionHistory:
             started_action_name=labels.get(action_id or ""),
             final_stage_name=labels.get(stage_id or ""),
             final_action_name=labels.get(action_id or ""),
-            status=RunStatus.RUNNING,
+            status=RunStatus.QUEUED if queued else RunStatus.RUNNING,
             started_by=started_by,
             dry_run=dry_run,
             observed=observed,
             pipeline_version=pipeline_version,
-            snapshot=json.dumps(snapshot),
-            context=context.dumps(),
+            snapshot="{}" if queued else json.dumps(snapshot),
+            context="{}" if context is None else context.dumps(),
             created_at=now,
             started_at=now,
+            queued_at=now if queued else None,
         )
         session.add(execution)
         await session.flush()
         return execution
+
+    @staticmethod
+    async def begin(
+        session: AsyncSession,
+        execution: Execution,
+        *,
+        pipeline_id: str,
+        snapshot: dict[str, Any],
+        stage_id: str | None,
+        action_id: str | None,
+        context: RunContext,
+        dry_run: bool,
+        observed: bool,
+        pipeline_version: int | None,
+    ) -> None:
+        """A queued execution begins to run (ADR-129): it takes the frozen pipeline, the first context and where it starts now, and
+        ``started_at`` becomes this moment (``queued_at`` keeps the earlier one), so the wait is not part of its duration (not committed)."""
+        labels = labels_of(snapshot)
+        execution.status = RunStatus.RUNNING
+        execution.pipeline_id = pipeline_id
+        execution.pipeline_name = snapshot["name"]
+        execution.started_stage_id = stage_id
+        execution.started_stage_name = labels.get(stage_id or "")
+        execution.started_action_id = action_id
+        execution.started_action_name = labels.get(action_id or "")
+        execution.final_stage_name = labels.get(stage_id or "")
+        execution.final_action_name = labels.get(action_id or "")
+        execution.dry_run = dry_run
+        execution.observed = observed
+        execution.pipeline_version = pipeline_version
+        execution.snapshot = json.dumps(snapshot)
+        execution.context = context.dumps()
+        execution.note = None
+        execution.started_at = utcnow()
+        await session.flush()
 
     async def close(
         self,
@@ -164,8 +215,11 @@ class ExecutionHistory:
         execution.note = run.note
         if execution.status == RunStatus.RUNNING:
             execution.finished_at = None
-        elif execution.finished_at is None:
-            execution.finished_at = utcnow()
+        else:
+            if execution.finished_at is None:
+                execution.finished_at = utcnow()
+            # the files its nodes made lived for this execution only: it ended (done, failed, stopped, a question, a restart) (ADR-119)
+            await run_files.remove(session, execution.id)
         try:
             labels = labels_of(json.loads(run.snapshot))
         except (ValueError, KeyError):
@@ -206,7 +260,7 @@ class ExecutionHistory:
         doomed = [
             row.id
             for rank, row in enumerate(rows, start=1)
-            if rank > keep_last and rank != 1 and row.status != RunStatus.RUNNING
+            if rank > keep_last and rank != 1 and row.status not in UNFINISHED
         ]
         await self.remove(
             session,
@@ -251,6 +305,12 @@ class ExecutionHistory:
             gone.extend((row.id, row.number, row.started_at) for row in rows)
             await session.execute(
                 delete(RunNodeResult).where(RunNodeResult.execution_id.in_(chunk))
+            )
+            # the rounds of its agent steps (card #430; the foreign key says the same)
+            await session.execute(delete(AgentTurn).where(AgentTurn.execution_id.in_(chunk)))
+            # the files its Workbench nodes kept belong to it and go with it (card #241, ADR-123; the foreign key says the same)
+            await session.execute(
+                delete(WorkbenchFile).where(WorkbenchFile.execution_id.in_(chunk))
             )
             await session.execute(
                 update(PipelineRun)

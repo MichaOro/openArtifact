@@ -12,7 +12,8 @@ const PREFERRED = { source: ["in", "start"], target: ["pass", "out", "yes", "cas
 
 /** A stand-in for a node that does not exist yet: enough for the rules and for the geometry of its ports. */
 export function sampleOf(kind, fields = {}) {
-  return { id: "__new__", kind, name: "", x: 0, y: 0, config: {}, ...fields };
+  const size = typeOf(kind)?.default_size ?? {}; // a stage has the size the server gives a new one, its ports sit at heights that depend on it
+  return { id: "__new__", kind, name: "", x: 0, y: 0, config: {}, ...size, ...fields };
 }
 
 /** `source`: the dragged port gives the line (an output, or a stage's two-way point) and the new node takes it in; `target`: the dragged port is an input and the new node feeds it. */

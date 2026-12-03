@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from openartifact.graph import artifact_changes, context_sources, field_schema
+from openartifact.graph import artifact_changes, context_sources, field_schema, help_docs
 from openartifact.graph.manifest import (
     NODES_DIR,
     PortSpec,
@@ -123,6 +123,13 @@ class Ports:
     YES = "yes"
     NO = "no"
     ELSE = "else"
+    #: The ports of a For Each (card #238): the branch it repeats for every item, its way out, and the input the branch comes back to.
+    EACH = "each"
+    DONE = "done"
+    NEXT = "next"
+    #: The ports of a Repeat (card #239): the branch it repeats every round and its way out when a limit is reached (``next`` is shared).
+    ROUND = "round"
+    LIMIT = "limit"
 
     @staticmethod
     def case(number: int) -> str:
@@ -200,6 +207,8 @@ class Setting:
     max_length: int | None = None
     placeholder: str | None = None
     help: str | None = None
+    #: The id of a help document the (i) opens as an overlay (``graph/help_docs.py``); ``None``: the help is a tooltip.
+    help_doc: str | None = None
     stored_in: str = "column"
     check: Callable[[str], None] | None = None
     #: Settings of one group (a condition row) are shown together under this title.
@@ -208,7 +217,8 @@ class Setting:
     #: variables), ``"all"`` (and secret names) or ``"prompt"`` (an agent's prompt: the artifact and the inputs only, card #209).
     #: ``None``: the text takes no references.
     references: str | None = None
-    #: What a ``text`` names (``"card"``: the number of a card); the editor shows what it points at under the field. ``None``: plain text.
+    #: What a ``text`` names (``"card"``: the number of a card, the editor shows what it points at under the field; ``"card_field"``: it may
+    #: point at a field of the run's card, the editor offers it as a choice). ``None``: plain text.
     names: str | None = None
     #: Where the setting goes in the node's dialog (ADR-053): ``"definition"`` (what the node is, the left
     #: column) or ``"behaviour"`` (how it runs: timeouts, limits, failure handling; the right column).
@@ -280,6 +290,8 @@ class Setting:
             data["placeholder"] = self.placeholder
         if self.help is not None:
             data["help"] = self.help
+        if self.help_doc is not None:
+            data["help_doc"] = help_docs.describe(self.help_doc)
         if self.group is not None:
             data["group"] = self.group
         if self.references is not None:
@@ -485,9 +497,13 @@ class NodeType:
         tool: bool = False,
         guardable: bool = False,
         produces_result: bool = False,
+        produces_files: bool = False,
+        result_files: tuple[str, ...] = (),
         config_texts: bool = False,
+        former_settings: tuple[str, ...] = (),
         timed: bool = False,
         result_data: tuple[str, ...] = (),
+        result_lists: tuple[str, ...] = (),
         variables: dict[str, str] | None = None,
         reference_keys: tuple[str, ...] = (),
         menu: dict[str, Any] | None = None,
@@ -504,10 +520,17 @@ class NodeType:
         self.produces_result = (
             produces_result  # leaves output/data for later nodes (the reference suggestions)
         )
+        #: It can return text files that later nodes refer to as ``${node:ID.file:PATH}`` (ADR-119).
+        self.produces_files = produces_files
+        #: Files it leaves under a fixed name (an agent's ``output.md``, card #434): offered by the reference suggestions, the only names the check accepts.
+        self.result_files = result_files
         #: Its texts configure a call or a script: the publication check looks for assigned secrets in them too (ADR-101).
         self.config_texts = config_texts
+        #: Settings of an earlier version the kind no longer has (ADR-117): kept when stored, refused when written, cleared by ``null``.
+        self.former_settings = former_settings
         self.timed = timed  # the flow panel shows how long a step took
         self.result_data = result_data  # keys of `data` it always leaves
+        self.result_lists = result_lists  # those of them that are lists (card #237)
         self.variables = variables  # the setting it sets run variables from
         self.scopes = scopes
         #: The kinds of action definition it may be used in (``pipeline`` and/or ``guard``, ADR-067) and the right it needs
@@ -562,7 +585,9 @@ class NodeType:
     def effective_config(self, stored: dict[str, Any] | None) -> dict[str, Any]:
         """The kind's config settings: what is stored, the defaults for the rest."""
         stored = stored or {}
-        return {s.key: stored.get(s.key, s.default) for s in self.config_settings}
+        found = {s.key: stored.get(s.key, s.default) for s in self.config_settings}
+        found.update({k: stored[k] for k in self.former_settings if stored.get(k) is not None})
+        return found
 
     def merge_config(
         self, stored: dict[str, Any] | None, changes: dict[str, Any]
@@ -574,6 +599,11 @@ class NodeType:
         known = {s.key: s for s in self.config_settings}
         merged = dict(stored or {})
         for key, value in changes.items():
+            if key in self.former_settings and key in (stored or {}) and value is None:
+                merged.pop(
+                    key, None
+                )  # the only thing a setting of an earlier version still takes: to be cleared
+                continue
             if key not in known:
                 raise SettingError(f"A {self.kind.value} has no setting '{key}'")
             if value is None:
@@ -615,8 +645,11 @@ class NodeType:
             "tool": self.tool,
             "guardable": self.guardable,
             "produces_result": self.produces_result,
+            "produces_files": self.produces_files,
+            "result_files": list(self.result_files),
             "timed": self.timed,
             "result_data": list(self.result_data),
+            "result_lists": list(self.result_lists),
             "variables": self.variables,
             "settings": [s.describe() for s in self.settings],
             "links_to": self.links_to.value if self.links_to else None,
@@ -624,6 +657,8 @@ class NodeType:
             "menu": self.menu,
             "menu_icon": self.menu_icon,
             "ui": self.ui,
+            # the size a new node of this kind gets (stages only): the editor needs it to place the node before it exists
+            "default_size": {"width": self.size[0], "height": self.size[1]} if self.size else None,
         }
 
 
@@ -793,9 +828,13 @@ def load(directory: Any = NODES_DIR) -> list[NodeType]:
             tool=manifest.tool,
             guardable=manifest.guardable,
             produces_result=manifest.produces_result,
+            produces_files=manifest.produces_files,
+            result_files=tuple(manifest.result_files),
             config_texts=manifest.config_texts,
+            former_settings=tuple(manifest.former_settings),
             timed=manifest.timed,
             result_data=tuple(manifest.result_data),
+            result_lists=tuple(manifest.result_lists),
             variables=manifest.variables.model_dump() if manifest.variables else None,
             reference_keys=tuple(manifest.reference_keys),
             menu=menu,

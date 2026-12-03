@@ -56,7 +56,7 @@ def test_create_after_viewing_starts_with_an_empty_form(board: Board) -> None:
     board.create("Plan", body="text")
     dialog = board.open().open_card("Plan")
     dialog.root.locator("[data-modal-close]").first.click()
-    board.page.locator('[data-create-task][data-status="backlog"]').click()
+    board.page.locator('[data-create-task][data-lane-title="Backlog"]').click()
     expect(dialog.heading).to_have_text("Create Artifact")
     expect(dialog.title_input).to_have_value("")
     expect(dialog.number).to_be_hidden()
@@ -66,7 +66,7 @@ def test_lane_can_be_changed_in_the_read_view_through_the_chip(board: Board) -> 
     board.create("Plan")
     dialog = board.open().open_card("Plan")
     dialog.lane_chip.click()
-    dialog.root.locator('.lane-chips [data-status="done"]').click()
+    dialog.root.locator('.lane-chips [data-lane-id]:text-is("Done")').click()
     expect(dialog.view).to_be_visible()  # still read-only
     expect(dialog.lane_chip).to_have_text("In Done")
     expect(board.lane("done").locator(".task-card")).to_have_count(1)
@@ -86,14 +86,14 @@ def test_chip_offers_only_the_other_lanes_in_board_order(board: Board) -> None:
     board.create("Plan", status="in_progress")
     dialog = board.open().open_card("Plan")
     dialog.lane_chip.click()
-    expect(dialog.root.locator(".lane-chips [data-status]")).to_have_text(["Backlog", "Done"])
+    expect(dialog.root.locator(".lane-chips [data-lane-id]")).to_have_text(["Backlog", "Done"])
 
 
 def test_create_mode_chip_picks_the_target_lane(board: Board) -> None:
-    board.open().page.locator('[data-create-task][data-status="backlog"]').click()
+    board.open().page.locator('[data-create-task][data-lane-title="Backlog"]').click()
     dialog = board.page.locator("#create-task-modal")
     dialog.locator("[data-modal-subtitle]").click()
-    dialog.locator('.lane-chips [data-status="done"]').click()
+    dialog.locator('.lane-chips [data-lane-id]:text-is("Done")').click()
     dialog.locator("#create-task-modal-field-title").fill("Straight to done")
     dialog.locator("[data-submit]").click()
     expect(board.lane("done").locator(".task-card")).to_have_count(1)
@@ -199,7 +199,7 @@ def test_lane_chips_carry_the_lane_colours(board: Board) -> None:
     board.create("Plan")
     dialog = board.open().open_card("Plan")
     dialog.lane_chip.click()
-    colours = dialog.root.locator(".lane-chips [data-status]").evaluate_all(
+    colours = dialog.root.locator(".lane-chips [data-lane-id]").evaluate_all(
         "els => els.map((e) => getComputedStyle(e).backgroundColor)"
     )
     assert len(colours) == 2 and len(set(colours)) == 2
@@ -264,7 +264,13 @@ def test_a_short_artifact_keeps_the_base_width(board: Board) -> None:
     dialog.settle()
     width, height = _size(dialog)
     assert abs(width - BASE_WIDTH) <= 1
-    assert height < 700  # as tall as its content, not as tall as the window
+    # as tall as its content, not as tall as the window. The rail is part of the content (the dialog is at least as high as its rail, and a short
+    # text is lower than the rail: tests/e2e/test_card_dialog_height.py), so the layout is as high as the rail and no higher.
+    rail, layout = dialog.root.evaluate(
+        "(root) => [root.querySelector('[data-card-nav]').scrollHeight, root.querySelector('.modal__layout').getBoundingClientRect().height]"
+    )
+    assert abs(layout - rail) <= 1
+    assert height < 1400 * 0.9
 
 
 def test_a_medium_artifact_leaves_no_empty_space_below_the_text(board: Board) -> None:
@@ -368,7 +374,7 @@ def test_creating_keeps_the_small_fixed_size(board: Board) -> None:
     board.create("Plan", body=LONG_BODY)
     dialog = board.open().open_card("Plan")
     dialog.root.locator("[data-modal-close]").first.click()
-    board.page.locator('[data-create-task][data-status="backlog"]').click()
+    board.page.locator('[data-create-task][data-lane-title="Backlog"]').click()
     dialog.settle()
     width, height = _size(dialog)
     assert (
@@ -387,7 +393,7 @@ def test_the_create_dialog_has_the_rail_with_lane_status_and_labels_and_the_choi
     board.api.post(
         "/api/board/labels", json={"name": "Bug", "tone": "red", "show_on_card": True}
     ).raise_for_status()
-    board.open().page.locator('[data-create-task][data-status="backlog"]').click()
+    board.open().page.locator('[data-create-task][data-lane-title="Backlog"]').click()
     dialog = Dialog(board.page)
     rail = dialog.root.locator("[data-card-nav]")
     expect(dialog.heading).to_have_text("Create Artifact")
@@ -424,7 +430,7 @@ def test_the_create_dialog_has_the_rail_with_lane_status_and_labels_and_the_choi
     dialog.root.locator("[data-submit]").click()
     expect(board.lane("in_progress").locator(".task-card")).to_have_count(1)
     saved = board.stored()["Born with properties"]
-    assert saved["status"] == "in_progress"
+    assert saved["status"] == board.lane_id("in_progress")
     assert saved["state_name"] == "MVP"
     assert [label["name"] for label in saved["labels"]] == ["Bug"]
 
@@ -442,7 +448,7 @@ def test_the_same_rail_of_a_saved_artifact_offers_archive_delete_and_pin(board: 
     ):
         expect(rail.locator(shown)).to_be_visible()
     dialog.root.locator("[data-modal-close]").first.click()
-    board.page.locator('[data-create-task][data-status="backlog"]').click()
+    board.page.locator('[data-create-task][data-lane-title="Backlog"]').click()
     expect(
         rail.locator('[data-card-action="delete"]')
     ).to_be_hidden()  # and again not offered when creating
@@ -450,7 +456,7 @@ def test_the_same_rail_of_a_saved_artifact_offers_archive_delete_and_pin(board: 
 
 
 def test_the_create_button_says_create(board: Board) -> None:
-    board.open().page.locator('[data-create-task][data-status="backlog"]').click()
+    board.open().page.locator('[data-create-task][data-lane-title="Backlog"]').click()
     expect(board.page.locator("#create-task-modal [data-submit]")).to_have_text("Create")
     board.page.keyboard.press("Escape")
     board.create("Plan")

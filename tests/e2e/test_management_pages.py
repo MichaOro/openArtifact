@@ -32,7 +32,9 @@ def test_a_click_selects_and_shows_the_panel_a_double_click_and_the_pencil_open_
     expect(panel).to_be_visible()
     expect(panel.locator("h2")).to_have_text("Gap analysis")
     expect(_card(page, "Gap analysis")).to_have_attribute("aria-current", "true")
-    expect(panel.get_by_role("tab")).to_have_text(["Overview", "Graph", "Versions", "Usage"])
+    expect(panel.get_by_role("tab")).to_have_text(
+        ["Overview", "Graph", "Versions", "Changes", "Usage"]
+    )
     expect(
         panel.get_by_role("tab", name="Versions")
     ).to_be_enabled()  # pipelines and actions have versions now (ADR-070)

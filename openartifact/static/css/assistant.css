@@ -1,0 +1,265 @@
+/* The assistant panel (card 273, ADR-125): an overlay to the right of the main navigation, over the content, never over the navigation.
+   Open or closed is `data-assistant="open"` on <html> (assistant/early.js sets it before first paint). Tokens only. */
+
+/* The edge of the navigation as it is now (components.css): the panel sits next to it, collapsed or expanded. On a narrow screen the
+   column stays at the collapsed width (the expanded navigation is itself an overlay, above the panel). */
+:root {
+  --assistant-nav-width: var(--sidebar-width);
+}
+:root[data-sidebar="collapsed"] {
+  --assistant-nav-width: var(--sidebar-width-collapsed);
+}
+@media (max-width: 640px), (max-height: 500px) and (max-width: 960px) {
+  :root,
+  :root[data-sidebar="expanded"] {
+    --assistant-nav-width: var(--sidebar-width-collapsed);
+  }
+}
+
+.assistant-panel {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: var(--assistant-nav-width);
+  z-index: 25; /* over the content and its header, under the navigation when that is an overlay (30) */
+  display: flex;
+  flex-direction: column;
+  width: min(var(--assistant-panel-width), calc(100vw - var(--assistant-nav-width)));
+  background: color-mix(in srgb, var(--color-surface) 94%, var(--color-background));
+  border-right: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-card);
+  /* closed: gone for the eye, the keyboard and the screen reader (visibility), and a little to the left */
+  visibility: hidden;
+  opacity: 0;
+  transform: translateX(-1rem);
+  outline: none;
+}
+:root[data-assistant="open"] .assistant-panel {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+}
+/* The slide is only for a change the user makes (panel.js adds the class after the first paint). */
+.assistant-panel.is-animated {
+  transition:
+    opacity var(--transition-base),
+    transform var(--transition-base),
+    left var(--transition-base),
+    visibility 0s linear var(--transition-base); /* closing: hidden only after it has faded out */
+}
+:root[data-assistant="open"] .assistant-panel.is-animated {
+  transition:
+    opacity var(--transition-base),
+    transform var(--transition-base),
+    left var(--transition-base),
+    visibility 0s; /* opening: visible at once, so that it can take the focus */
+}
+
+.assistant-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  height: var(--header-height);
+  padding: 0 var(--space-4);
+  flex: none;
+  border-bottom: 1px solid var(--glass-border);
+}
+.assistant-panel__title { margin: 0; font-size: 1rem; font-weight: 600; }
+.assistant-panel__tools { display: flex; align-items: center; gap: var(--space-1); }
+.assistant-panel__tools [hidden] { display: none; }
+
+/* The conversation (assistant/chat.js, card 275). */
+.assistant-panel__body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-4); overflow-wrap: anywhere; }
+.assistant-panel__notice {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+}
+.assistant-panel__notice[hidden] { display: none; }
+.assistant-panel__link { color: var(--color-accent); text-decoration: underline; }
+.assistant-panel__link:hover { text-decoration: none; }
+
+/* The input (assistant/chat.js). */
+.assistant-panel__footer { flex: none; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--glass-border); }
+.assistant-panel__footer[hidden] { display: none; }
+
+/* The divider that sets the assistant entry apart in the main navigation. */
+.nav-divider { height: 1px; background: var(--glass-border); list-style: none; }
+.sidebar .nav-divider { margin: var(--space-2) var(--space-1); }
+
+/* ── the conversation (card 275): a quiet list, tokens only ─────────────────────────────────────────── */
+.assistant-chat { display: flex; flex-direction: column; gap: var(--space-3); }
+.assistant-chat__log { display: flex; flex-direction: column; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.assistant-chat__log:empty { display: none; }
+.assistant-msg { max-width: 100%; }
+.assistant-msg--user { align-self: flex-end; max-width: 88%; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--accent-soft); color: var(--color-text-primary); }
+.assistant-msg__text { margin: 0; white-space: pre-wrap; }
+.assistant-msg--assistant { display: flex; flex-direction: column; gap: var(--space-1); }
+.assistant-msg__body { color: var(--color-text-primary); }
+.assistant-msg__tools { display: flex; align-items: center; gap: var(--space-1); }
+.assistant-msg__tools .copy-button__status.visually-hidden { position: absolute; }
+
+/* a tool call: one quiet line, open for the cut arguments and the result as plain text */
+.assistant-tool { font-size: 0.8125rem; color: var(--color-text-secondary); }
+.assistant-tool__line { display: flex; align-items: center; gap: var(--space-2); cursor: pointer; list-style: none; min-width: 0; }
+.assistant-tool__line::-webkit-details-marker { display: none; }
+.assistant-tool__line:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+.assistant-tool__chevron { width: 0.875rem; height: 0.875rem; transition: transform var(--transition-fast); }
+.assistant-tool__details[open] .assistant-tool__chevron { transform: rotate(90deg); }
+.assistant-tool__name { font-family: var(--font-mono); font-size: 0.75rem; flex: none; }
+.assistant-tool__summary { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-muted); }
+.assistant-tool__mark { display: inline-flex; flex: none; margin-left: auto; }
+.assistant-tool__mark .icon { width: 0.875rem; height: 0.875rem; }
+.assistant-tool__mark[data-ok="false"] { color: var(--color-danger); }
+.assistant-tool__full { margin: var(--space-1) 0 0 1.375rem; }
+.assistant-tool__label { margin: var(--space-1) 0 2px; font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-text-muted); }
+.assistant-tool__text { margin: 0; padding: var(--space-2); max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.75rem; border: 1px solid var(--glass-border); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--color-text-primary) 5%, transparent); }
+
+/* the confirmation of a start */
+.assistant-ask { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-2) 0 0 1.375rem; padding: var(--space-3); border: 1px solid var(--glass-border); border-left: 3px solid var(--color-accent); border-radius: var(--radius-md); color: var(--color-text-primary); }
+.assistant-ask__title, .assistant-ask__text, .assistant-ask__facts { margin: 0; }
+.assistant-ask__title { font-weight: 600; }
+.assistant-ask__facts { display: flex; flex-direction: column; font-size: 0.8125rem; color: var(--color-text-secondary); }
+.assistant-ask__buttons { display: flex; gap: var(--space-2); }
+
+.assistant-chat__working { display: flex; align-items: center; gap: var(--space-1); margin: 0; font-size: 0.8125rem; color: var(--color-text-muted); }
+.assistant-chat__working[hidden], .assistant-chat__note[hidden] { display: none; }
+.assistant-chat__limit { margin: 0; padding: var(--space-2) var(--space-3); border: 1px dashed var(--glass-border); border-radius: var(--radius-sm); font-size: 0.8125rem; color: var(--color-text-secondary); }
+.assistant-chat__limit[hidden] { display: none; }
+.assistant-chat__dots::after { content: "..."; }
+@media (prefers-reduced-motion: no-preference) {
+  .assistant-chat__dots { animation: assistant-pulse 1.6s ease-in-out infinite; }
+}
+@keyframes assistant-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+.assistant-chat__note { margin: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--glass-border); border-radius: var(--radius-sm); font-size: 0.8125rem; color: var(--color-text-secondary); }
+.assistant-chat__note[data-tone="error"] { border-color: var(--danger-ring); background: var(--danger-soft); color: var(--color-danger); }
+
+.assistant-chat__form { display: flex; flex-direction: column; gap: var(--space-2); }
+textarea.assistant-chat__input { min-height: 3.5rem; max-height: 9rem; field-sizing: content; }
+.assistant-chat__over { margin: 0; font-size: 0.8125rem; color: var(--color-danger); }
+.assistant-chat__over[hidden] { display: none; }
+.assistant-chat__actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.assistant-chat__actions [hidden] { display: none; }
+
+/* ── the phone (card 276): below 640 px the panel is the whole screen ───────────────────────────────────
+   The line is the one of the navigation (components.css); at 640 px and above nothing here applies. The height follows the visible area
+   when the on-screen keyboard is up (assistant/panel.js sets --assistant-vv-height and --assistant-vv-top from visualViewport; 100dvh
+   until then). The page behind does not scroll while the panel is open: the attribute on <html> is the only switch, so it is released
+   on close with no script. */
+@media (max-width: 639.98px) {
+  :root[data-assistant="open"],
+  :root[data-assistant="open"] body { overflow: hidden; overscroll-behavior: none; }
+  .assistant-panel {
+    inset: auto;
+    top: var(--assistant-vv-top, 0px);
+    left: 0;
+    right: 0;
+    width: auto;
+    height: 100vh;
+    height: var(--assistant-vv-height, 100dvh);
+    z-index: 35; /* over the navigation, also when that is expanded as an overlay (30) */
+    border-right: 0;
+    box-shadow: none;
+    transform: none; /* no slide from the left: it would show the page behind for a moment */
+    overscroll-behavior: contain;
+  }
+  .assistant-panel__header {
+    height: auto;
+    min-height: var(--header-height);
+    padding: env(safe-area-inset-top, 0px) max(var(--space-3), env(safe-area-inset-right, 0px)) 0 max(var(--space-3), env(safe-area-inset-left, 0px));
+  }
+  .assistant-panel__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .assistant-panel__tools { flex: none; gap: var(--space-2); }
+  /* a touch target of at least 44 x 44 px for every control of the header */
+  .assistant-panel__tools .icon-button { width: 2.75rem; height: 2.75rem; }
+  .assistant-panel__body { padding: var(--space-3) max(var(--space-3), env(safe-area-inset-right, 0px)) var(--space-3) max(var(--space-3), env(safe-area-inset-left, 0px)); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .assistant-panel__footer {
+    padding: var(--space-2) max(var(--space-3), env(safe-area-inset-right, 0px)) max(var(--space-2), env(safe-area-inset-bottom, 0px)) max(var(--space-3), env(safe-area-inset-left, 0px));
+  }
+  /* 16 px at least: a smaller text in an input makes iOS zoom the page on focus */
+  textarea.assistant-chat__input { font-size: 1rem; max-height: 7rem; }
+  .assistant-chat__actions .button { min-height: 2.75rem; }
+  .assistant-chat, .assistant-chat__log, .assistant-msg { min-width: 0; }
+  .assistant-msg--user { max-width: 94%; }
+  .assistant-tool__full, .assistant-ask { margin-left: 0; }
+  .assistant-ask__buttons { flex-wrap: wrap; }
+  .assistant-ask__buttons .button { min-height: 2.75rem; }
+  .assistant-ask__facts { overflow-wrap: anywhere; }
+}
+
+/* ── the history (card 274): a list in the body in place of the chat ───────────────────────────────── */
+.assistant-panel[data-view="history"] .assistant-chat,
+.assistant-panel[data-view="history"] .assistant-panel__footer { display: none; }
+.assistant-history { display: flex; flex-direction: column; gap: var(--space-3); }
+.assistant-history[hidden], .assistant-history [hidden] { display: none; }
+.assistant-history__heading { margin: 0; font-size: 0.875rem; font-weight: 600; color: var(--color-text-secondary); }
+.assistant-history__empty, .assistant-history__note { margin: 0; font-size: 0.875rem; color: var(--color-text-secondary); }
+.assistant-history__list { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.assistant-history__item { display: flex; align-items: center; gap: var(--space-1); border: 1px solid transparent; border-radius: var(--radius-md); }
+.assistant-history__item:hover { background: var(--accent-soft); }
+.assistant-history__item[data-current="true"] { border-color: var(--color-accent); background: var(--accent-soft); }
+.assistant-history__open { all: unset; box-sizing: border-box; display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; padding: var(--space-2) var(--space-3); cursor: pointer; border-radius: var(--radius-md); }
+.assistant-history__open:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.assistant-history__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-primary); }
+.assistant-history__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font-size: 0.75rem; color: var(--color-text-muted); }
+.assistant-history__status { display: inline-flex; align-items: center; gap: 4px; color: var(--color-text-secondary); }
+.assistant-history__status .icon { width: 0.75rem; height: 0.75rem; }
+.assistant-history__status[data-tone="active"] { color: var(--color-accent); }
+.assistant-history__status[data-tone="danger"] { color: var(--color-danger); }
+.assistant-history__status[data-tone="warning"] { color: var(--color-text-primary); }
+.assistant-history__current { font-weight: 600; color: var(--color-accent); }
+.assistant-history__tools { display: flex; flex: none; align-items: center; gap: var(--space-1); padding-right: var(--space-1); }
+.assistant-history__more { align-self: center; }
+
+/* ── the floating window (card 277): the panel undocked into a window inside the application ──────────────
+   Docked is the default and the rules above. A window has a FIXED size (tokens: 28rem x 36rem, never larger than the viewport minus a
+   margin), no resizing, and lies where `--assistant-float-x/-y` say (assistant/early.js and dock.js set them from sessionStorage; px).
+   The place is clamped here as well (a percentage of a fixed box is the viewport), so a resize or a stale value never leaves the window
+   partly outside, with no script and no flash. It is a non-modal window: no dimming, no scroll lock, the page behind stays usable. The
+   z-index (25) is over the content and under the navigation overlay (30); native dialogs are in the top layer, above it.
+   From 640 px only: below it the whole-screen layout of the phone block applies in any case (the stored place is kept for the way back). */
+.assistant-panel__handle { flex: 1 1 auto; min-width: 0; }
+@media (min-width: 640px) {
+  :root[data-assistant-dock="floating"] {
+    --assistant-window-w: min(var(--assistant-window-width), calc(100% - 2 * var(--assistant-window-margin)));
+    --assistant-window-h: min(var(--assistant-window-height), calc(100% - 2 * var(--assistant-window-margin)));
+  }
+  :root[data-assistant-dock="floating"] .assistant-panel {
+    top: clamp(0px, var(--assistant-float-y, var(--assistant-window-margin)), calc(100% - var(--assistant-window-h)));
+    left: clamp(0px, var(--assistant-float-x, var(--assistant-nav-width)), calc(100% - var(--assistant-window-w)));
+    bottom: auto;
+    width: var(--assistant-window-w);
+    height: var(--assistant-window-h);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card-hover);
+    overflow: hidden;
+  }
+  /* it moves with the pointer, not with a slide: only the fade is animated */
+  :root[data-assistant-dock="floating"] .assistant-panel.is-animated {
+    transition: opacity var(--transition-base), transform var(--transition-base), visibility 0s linear var(--transition-base);
+  }
+  :root[data-assistant-dock="floating"][data-assistant="open"] .assistant-panel.is-animated {
+    transition: opacity var(--transition-base), transform var(--transition-base), visibility 0s;
+  }
+  :root[data-assistant-dock="floating"] .assistant-panel__handle {
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    border-radius: var(--radius-sm);
+  }
+  :root[data-assistant-dock="floating"] .assistant-panel.assistant-panel--moving .assistant-panel__handle { cursor: grabbing; }
+  :root[data-assistant-dock="floating"] .assistant-panel__handle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+  :root[data-assistant-dock="floating"] .assistant-panel.assistant-panel--moving { user-select: none; }
+}
+/* no undocking on a phone */
+@media (max-width: 639.98px) {
+  .assistant-panel [data-assistant-dock-toggle] { display: none; }
+}

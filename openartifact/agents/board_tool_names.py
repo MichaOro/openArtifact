@@ -30,7 +30,11 @@ READ_TOOLS = (
     "get_execution",
     "get_execution_flow",
     "get_execution_position",
+    "list_workbench",
+    "get_workbench_file",
     "get_graph_neighbours",
+    "search_docs",
+    "read_doc",
 )
 #: The tools that change something: the node holds them back while *Allow writes* is off.
 WRITE_TOOLS = (
@@ -54,3 +58,11 @@ WRITE_TOOLS = (
 BOARD_TOOLS = READ_TOOLS + WRITE_TOOLS
 #: The tools only an agent inside a run has (ADR-111): the MCP server of the application does not offer them, there is no run to end.
 RUN_ONLY_TOOLS = ("ask_yes_no",)
+#: The tools that start or stop work (ADR-125 addendum, card #261): the assistant channel offers none of them (card #271 gives it one
+#: safe start tool); the channels ``mcp`` and ``run`` keep them.
+ASSISTANT_EXCLUDED_TOOLS = (
+    "start_processing",
+    "stop_processing",
+    "rerun_execution",
+    "acknowledge_executions",
+)

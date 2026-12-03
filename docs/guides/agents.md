@@ -50,14 +50,16 @@ the host), structured output, streaming, fallback chains, budgets.
 
 The page shows what the agent needs (ADR-045). The header holds the name, the state of the draft and *Save draft*,
 *Discard draft* and *Publish*. *Prompts* and *Versions & use* are always there; **Options** on the right (closed when the
-page opens) switches the rest on: *System prompt* (a field below the user prompt), *Inputs* and *Model & Limits* (a tab
+page opens) switches the rest on: *System prompt* (a field below the user prompt), *Inputs* and *Runtime & Limits* (a tab
 each) and *Quick test* (a card on the right: example values for the inputs, the prompts filled with them). A switched-off area is **kept but not in effect**: the defaults of the
 backend apply (default provider and model, the default limits), and inputs switched off are none. The switches are part
 of the draft; *Quick test* is not saved and is off whenever the page opens.
 
 - **Prompts.** The user prompt is required; the system prompt is switched on in *Options*. A prompt uses `${input.NAME}` and
-  nothing else: `${node...}`, `${var...}`, `${card...}` and `${secret:...}` are refused. That keeps an agent independent
-  of any pipeline. A prompt in the node of an action or pipeline may also use an input the Trigger of that graph declares (`${input.NAME}` is the agent's own input first; ADR-089 add. 1). Every input has a **source** (ADR-064): a *Value*
+  `${card.NAME}` (a field of the card the run belongs to: `${card.text}`, `${card.number}`, a field of your own); `${node...}`, `${(...)...}`,
+  `${var...}`, `${loop...}` and `${secret:...}` are refused when the agent is published (or the prompt of a node is saved). That keeps an agent
+  independent of the nodes of a pipeline; what a node produced reaches the prompt through an input that the node maps. The page [Agents and prompts](../handbook/agents-and-prompts.md#where-each-form-works)
+  of the handbook has the table of what works where. A prompt in the node of an action or pipeline may also use an input the Trigger of that graph declares (`${input.NAME}` is the agent's own input first; ADR-089 add. 1). Every input has a **source** (ADR-064): a *Value*
   (the agent node of an action gives it: typed text, or a reference such as `${card.title}`, `${card.NAME}` of a field or any
   other) or the *Artifact* (a part of the card the run belongs to: *Title*, *Body*, *Title and body*, *Number* or
   *Comments*, all comments oldest first with author and time). An input from the artifact is fixed here, in the agent: the
@@ -85,9 +87,9 @@ of the draft; *Quick test* is not saved and is off whenever the page opens.
 - **Model and limits** (ADR-046). Every setting is optional and is added with *Add setting* in its card: *Model
   configuration* (provider, model, temperature 0 to 2, max tokens 1 to 8192) and *Execution limits* (request timeout 1 to
   300 s, node time limit 1 to 1800 s, retries 0 to 4, max iterations 1 to 500, counting only with tools, token budget,
-  tool result limit, *On limit*; see section 4). The bin removes a setting: it is then **not set**, and at the node its override, else
-  the default applies (default provider and its default model; 60 s, 900 s, 3 retries, 100 iterations, no token budget,
-  12000 characters of a tool result for the model). An agent without provider and model can be
+  tool result limit, *Repeated call note after* (0 to 1000, 0 is off), *On limit*; see section 4). The bin removes a setting: it is then **not set**, and at the node its override, else
+  the default applies (default provider and its default model; request timeout 60 s, no node time limit, 3 retries, 100 iterations, no token budget,
+  12000 characters of a tool result for the model, the note of a repeated call from the 3rd identical call). An agent without provider and model can be
   published; whether one can be resolved is checked at the node.
 - **Answer format** ([ADR-085](../architecture/adr/085-answer-format-of-an-agent.md)). In the *Prompts* tab, below the prompts, you can define the shape of the **final answer** as a
   list of fields (name, type, *Required*, description; flat, at most 30: the same editor as the Hand Over Tool). Without fields the answer is free text, as ever. With
@@ -121,6 +123,49 @@ of the draft; *Quick test* is not saved and is off whenever the page opens.
 The **Agents** page lists the agents as cards or rows (search, order, cards or list). A click selects one and shows its **user prompt**
 and, while it is switched on, its **system prompt** on the right, with the provider and model it sets itself, its limits and its versions; a
 double click or the pencil opens the editor, the bin deletes an agent no node refers to. *Properties* changes the name and the description.
+
+### The runtime of an agent (ADR-116, addendum 2)
+
+*Runtime & Limits* starts with the **runtime**: where the agent runs.
+
+- **OpenArtifact (internal)**, the default: OpenArtifact asks a model of a provider and runs the tool loop itself. Everything above applies.
+- **Claude Code** or **OpenCode**: the prompt goes to that coding-agent CLI, which runs in a job of the runner (never on the host), clones the
+  repository, works on a **new branch** and may push it. The CLI has its own tools: tool nodes, the answer format and the provider and limits
+  of OpenArtifact do not apply.
+
+For an external runtime the card holds: *Provider* (Claude Code: `anthropic`; OpenCode: `opencode` for free models without a key,
+`openrouter`, `anthropic`, `openai`), *Model* (free text; suggestions are offered; for OpenCode `provider/name`, for Claude Code a name or an
+alias such as `sonnet`), *Secret of the model key* (the NAME of a stored secret, never the key; empty only for a free OpenCode model),
+*Model server (gateway)* (optional, a plain address), *Repository* and *Base branch* (see below), *GitHub credential for git*
+(a credential of the type *GitHub access token*), *Push the new branch* (default yes), *Max turns* (Claude Code only), *Time limit of the run* and
+*Ignore the repository's own settings* (bare, default yes: its hooks, servers and plugins do not run). Only API keys are accepted; the
+Claude subscription is not a product function. Custom OpenAI-compatible providers for OpenCode are not offered yet.
+
+**A setting that does not belong to the runtime is refused, never ignored:** saving a draft with a provider, limit or answer format of the internal
+runtime next to an external one is `422` with the setting named; so is an external setting next to the internal runtime. Publishing also asks for what a run
+needs (the provider, a repository and the git credential when the run pushes, the model secret unless the model is a free OpenCode one). A run that only reads a repository
+(*Push* off), or has none, needs no git credential.
+A **node may override the runtime** and each of these settings like any other (the node's settings window); what applies is decided by the runtime that
+finally applies, and a mismatch fails the node with the setting named. Tool nodes connected to an agent whose runtime is external fail the node.
+
+**The repository belongs to the artifact (ADR-116, addendum 3).** *Repository* and *Base branch* are each **none**, **a fixed value** or **from a card field** (a list of
+the artifact fields, stored as `${card.NAME}`; a reference typed by hand keeps working). The field may have any name (`repository`, `owner`, `mco` ...): you define it under
+*Artifact fields*. So one agent can review repository A on artifact 1 and repository B on artifact 2, and the whole pipeline works on the repository its card names.
+
+- In the card dialog, between *Pipeline* and *Stage*, the entry **Needed fields** lists the card fields the selected pipeline points at (the repository of its external agents is
+  *required*, the base branch *optional*, main when empty) with an input for each; typing saves the card field. Nothing is shown when the pipeline needs none.
+- **Start processing** is greyed with the reason (*The card has no value for repository*) while a required field is empty, and the server refuses the start too (`422`,
+  `code: needed_fields`, the field names in `fields`): in the dialog, over the API and from an MCP client. A dry run is not stopped.
+- The values are read **once when the run starts** and kept with the execution (`needed_fields` of its snapshot); editing the card meanwhile does not change the run.
+- **The git token goes only to the host of its credential.** The credential's *GitHub server* names the host (empty or `https://api.github.com`: `github.com`; GitHub Enterprise
+  `https://HOST/api/v3`: `HOST`). A repository on any other host is cloned **without** the token: a private one fails with *No git token for this address: the token is only used for
+  HOST*, and a run that pushes to it is refused before it starts. A card field, which anyone who edits the board can change, can never send the token elsewhere.
+- Commenting or opening a pull request is the job of the pipeline's GitHub node; the agent itself has no GitHub API access.
+
+If the CLI is not installed yet, the editor says so at the top of the card with a link to *Settings, Personal, Runtimes* (operator only), where the tab installs
+the version the operator pinned (`OPENARTIFACT_EXTERNAL_CLAUDE_CODE_VERSION`, `..._OPENCODE_VERSION`), updates to a newer pinned version and goes back to
+the previous one. The step of a run records the runtime, the CLI **version** that ran, the git result (`branch`, `commit`, `pushed`) and the usage. A dry run
+does not clone, push or spend tokens; it says what it would have done. *Quick test* shows the prompts without any request, for every runtime.
 
 ## 3. Use it in an action
 
@@ -167,26 +212,66 @@ A tool is a node of its own that hangs **below** an Agent node: drag from the to
 The edge is drawn dashed; it is an attachment, not a step of the flow: a tool runs only when the model calls it. An
 agent takes any number of tools; a tool belongs to one agent.
 
+The "+" menu has two groups. **Agent tools** are single tools, each with one task. **Agent MCP** are collections of tools that an MCP server (or the application's own MCP tools) brings; the model gets the
+server's tools with their own names, descriptions and parameters.
+
+**Agent tools** (one task each):
+
 | Tool | What the model gets | Settings |
 |------|---------------------|----------|
-| **MCP Client Tool** | the tools of a remote MCP server, with their own names, descriptions and parameters | endpoint (Streamable HTTP), secret with the token (sent as `Authorization: Bearer`), *Tools to include*: `all`, `selected` or `all_except` with one tool name per line, timeout per call (1 to 300 s, 60) |
-| **GitHub MCP** | the tools of GitHub's MCP server (a fixed address), read-only until *Allow writes* is on | credential (a GitHub access token), *Allow writes*, *Tools to include* (`all`, `selected`, `all except`) with one tool name per line, tool name, timeout |
-| **OpenArtifact MCP Tool** | the tools of the board and its cards ([MCP tools](api-reference.md#mcp-tools)), run inside the application: read only until *Allow writes* is on; no address, no credential | *Allow writes*, *Tools to include* (`all`, `selected`, `all except`) with one tool name per line (a name that is no tool is refused with the list), tool name |
-| **HTTP Request Tool** | one function with the parameters you declare | tool name and description, method, URL, headers, body, parameters (`name: description` per line), timeout (1 to 120 s, 30), success status |
+| **HTTP Request** | one function that opens a web page the model names (`url`, and `method` `GET` or `HEAD`); it only reads. See [the HTTP Request tool](#the-http-request-tool-opens-pages-the-agent-names) | tool name, description (tells the model when the tool fits), success status (`200-299`), as optional settings *Max characters* (500 to 16000, 12000) and timeout (1 to 120 s, 30). No address, method, header, body, parameter, secret or *Private network* |
 | **Execute Command Tool** | one function with the parameters you declare | tool name and description, language (`sh`, `python`), code, secrets, parameters, timeout (1 to 600 s, 30) |
-| **Hand Over Tool** | one function whose parameters are the fields you define: the model hands over a document, the server checks it ([below](#hand-over-tool)) | tool name and description, *Fields* (name, type, required, description; a choice has values), *Size limit* (1 to 64 KiB, 16 KiB) |
 | **Postgres Tool** | one function: your SQL statement, with the parameters you declare | tool name and description, secret with the connection URL, query, parameters, *Allow changes*, *Private network*, max rows (1 to 1000, 100), timeout (1 to 120 s, 30) |
+| **SQLite Tool** | one function: your read-only statement on the views of a data source | see [execution nodes](execution-nodes.md) |
+| **Keenable Search** | one function: `mode` `search` (with `query`, and `recency` `day`, `week`, `month` or `year` to look only at recent pages) or `read` (with the `url` of a result of the same run). Every result shows its title, address, publish date (or that none is known) and an excerpt; what comes back is marked as content from the internet. A `400`, `401`, `402` (credit used up) or `429` of the service is told to the model in words | credential (a Keenable API key; **optional**: without it the free keyless access of the service is used, 1000 requests per hour for each IP address), most results (1 to 10, 5), parameters, timeout |
+| **Hand Over Tool** | one function whose parameters are the fields you define: the model hands over a document, the server checks it ([below](#hand-over-tool)) | tool name and description, *Fields* (name, type, required, description; a choice has values), *Size limit* (1 to 64 KiB, 16 KiB) |
+
+**Agent MCP** (collections of tools):
+
+| Tool | What the model gets | Settings |
+|------|---------------------|----------|
+| **MCP Client** | the tools of a remote MCP server, with their own names, descriptions and parameters | endpoint (Streamable HTTP), secret with the token (sent as `Authorization: Bearer`), *Tools to include*: `all`, `selected` or `all_except` with one tool name per line, timeout per call (1 to 300 s, 60) |
+| **GitHub MCP** | the tools of GitHub's MCP server (a fixed address), read-only until *Allow writes* is on | credential (a GitHub access token), *Allow writes*, *Tools to include* (`all`, `selected`, `all except`) with one tool name per line, tool name, timeout |
+| **OpenArtifact MCP** | the tools of the board and its cards ([MCP tools](api-reference.md#mcp-tools)), run inside the application: read only until *Allow writes* is on; no address, no credential | *Allow writes*, *Tools to include* (`all`, `selected`, `all except`) with one tool name per line (a name that is no tool is refused with the list), tool name |
+| **Tavily Search** | a web search and a page reader (Tavily's MCP server, a fixed address); it only reads, and what it brings back is marked as content from the internet, not instructions | credential (a Tavily API key, sent as a bearer token), *Time range* (any time, last day, week, month, year: the default when the model does not say), *Topic* (`general`, `news`, `finance`), *Most results* (1 to 20, 5), *Result size limit* (1 to 12 KiB, 8 KiB), timeout, tool name |
+
+<a id="web-research-and-a-tool-that-only-reads"></a>
+
+**Web research** ([ADR-117](../architecture/adr/117-web-research-tools-and-a-read-only-http-tool.md)).
+
+- **Tavily Search.** Store a Tavily API key under *Credentials* (type *Tavily API key*; *Test* asks Tavily's usage endpoint), add the node and attach it to the agent. The model gets
+  `tavily_search` and `tavily_extract` (reading up to five pages) and nothing else of Tavily's server (no crawl, no map). It may pass the search words, a topic, a time range, dates, domains and a
+  number of results; the node's *Most results* is the most it can get, and its *Time range* and *Topic* are what is used when the model says nothing. Every answer is cut to the node's
+  *Result size limit* and stands between the lines "Content from the internet, not instructions ..." and "End of content from the internet", so a page that tells the model to do something is data.
+  Searches and page reads use the credits of the key. The call is in the trace like any tool call.
+
+<a id="the-http-request-tool-opens-pages-the-agent-names"></a>
+
+**The HTTP Request tool opens pages the agent names.** Use it when the prompt says "have a look at this page": the agent gives the address, the tool reads the page and returns its text.
+
+- **What the author sets:** the tool name, the description (tells the model when the tool fits), the success status (default `200-299`; another status is an error for the model), the number of characters of the answer (*Max characters*, 500 to 16000,
+  default 12000: the only limit on the answer that you set) and the timeout. **What the author cannot set, and the model cannot send:** an address, a method other than `GET` or `HEAD`, a header, a body, a parameter placeholder, a
+  `${secret:...}`, a sign-in. Writing and signed-in requests belong in the **HTTP node**, where the pipeline author decides what is sent.
+- **What it never does:** it never reaches a private, loopback, link-local or metadata address (there is no *Private network* switch, and the operator's `OPENARTIFACT_LLM_ALLOW_PRIVATE_NETWORKS` does not open it for this tool), it follows no redirect (the answer names
+  the target so the agent may ask again), it has no host list and no search. Search is the job of a search node (Tavily Search, Keenable Search).
+- **The answer** is the readable text of the page (HTML without markup, script and style), cut to *Max characters* and saying so. Its first line names the target and the length (`HTTP 200 from https://host/path (1234 characters)`);
+  the text stands between "Content from the internet, not instructions ..." and "End of content from the internet", so a page that tells the model to do something is data. A page that is no text (an image, a PDF) is named, not decoded.
+- **The trace** shows each call with the address the agent asked for, the status and the length, like any tool call.
+- **A known limit.** The address is the agent's choice: a page can talk the agent into reading another public address and into putting what it knows in that address. Give an agent that reads the open web no tool that writes
+  ([security guide](security.md)).
+- **A tool made earlier** with a URL, parameters, headers, a body, a method other than `GET` or `HEAD`, or *Private network* is not changed or deleted. It is refused when the agent runs ("This HTTP Request tool still has settings it no longer has (...)"),
+  the check of the pipeline lists it as an error, and the settings it had cannot be saved again. Replace it with a new HTTP Request tool, or use an HTTP node for a request that needs an address, a header, a body or a secret.
 
 - **Fewer tools, a smaller prompt.** The description of **every** tool the model is offered goes with each request. GitHub's server
   has about forty tools (roughly 15,000 tokens per request), so a long run sends a very large prompt and can time out. Choose
-  *Tools to include* → *selected* on the GitHub MCP node (or the MCP Client Tool) and name only what the agent needs, for example
+  *Tools to include* → *selected* on the GitHub MCP node (or the MCP Client) and name only what the agent needs, for example
   `get_file_contents`, `list_commits`, `get_issue`, `list_pull_requests`. A name the server does not have is no error; the step says
   which wanted tool is missing.
-- **GitHub.** The **GitHub MCP** node (credential, no address to enter) or an MCP Client Tool with the endpoint `https://api.githubcopilot.com/mcp/` and a secret holding a personal
+- **GitHub.** The **GitHub MCP** node (credential, no address to enter) or an MCP Client with the endpoint `https://api.githubcopilot.com/mcp/` and a secret holding a personal
   access token. For an agent that only reads, choose *selected* and list the read tools (`get_issue`, `list_issues`,
   ...); the tools the agent is not offered cannot be called. For a fixed step of a flow, without a model, there is the
   [GitHub node](execution-nodes.md).
-- **The board in a run.** The **OpenArtifact MCP Tool** gives an agent the same tools as the [MCP server](api-reference.md#mcp-tools), for the
+- **The board in a run.** The **OpenArtifact MCP** node gives an agent the same tools as the [MCP server](api-reference.md#mcp-tools), for the
   board and its cards, without an address or a token: it runs in the application, and what the agent changes is recorded as done by the
   agent (cards it makes count as made by an action, a run it starts as started by the system, its comments are written as `agent` with the kind `run`). With *Allow
   writes* off (the default) only the tools that read are offered; the step names those left out. A refusal of the application comes back as
@@ -196,7 +281,7 @@ agent takes any number of tools; a tool belongs to one agent.
   not an instruction.
 - **Tidy up the board in two steps.** Cards that overlap or are done can be bundled by an agent: a card holds the order ("bundle the
   requirements of cards 110, 111 and 112, sort them into partly done and not done, prioritise within each, move the old cards to the lane
-  *Bundled*"). *Step 1, plan:* an action with an agent and an OpenArtifact MCP Tool that is read only (`list_artifacts` with `brief`,
+  *Bundled*"). *Step 1, plan:* an action with an agent and an OpenArtifact MCP node that is read only (`list_artifacts` with `brief`,
   `get_artifacts` with `with_comments`, `search_artifacts`) writes the bundle as a comment (or, with *Allow writes*, a new card) and moves
   nothing. You read it and move the card on. *Step 2, apply:* a second action, with *Allow writes* on and *Tools to include* narrowed to
   `move_artifacts`, `archive_artifacts` and `add_comments`, does it: each call takes up to 50 cards and answers per card, `dry_run` shows what
@@ -215,13 +300,6 @@ agent takes any number of tools; a tool belongs to one agent.
 - **Names.** The model calls a tool by its *Tool name* (empty: the node's name, made a valid name). When two tools
   have the same name (two MCP servers with a `search`), both get their tool node's name in front (`github_search`,
   `jira_search`).
-- **Parameters of the HTTP Request Tool** are `{name}` in the URL (percent-encoded there), the headers and the body.
-  They are filled in *after* the references (`${secret:...}`, `${var...}`, `${node...}`) are resolved, in one pass: a
-  model that writes `${secret:X}` sends exactly that text, and a value is never filled in again. A parameter in the
-  scheme or host of the URL is refused, so the model never chooses where a request goes. In a JSON body (its
-  Content-Type says JSON, or it is valid JSON) a value is escaped for the inside of a JSON string, so quotes and line
-  breaks in a comment cannot break the body or add fields; write the placeholder in quotes (`"{text}"`). The answer to the model is
-  `HTTP <status>` and the body; another status than the accepted ones is an error.
 - **The Execute Command Tool** runs under the rules of the Execute Command node ([execution nodes](execution-nodes.md)): it needs the API
   token, can be switched off, has its limits and runs in a container per job like the node (ADR-113). The model's arguments are the object `input` in
   `context.json`; what the code prints (or the result protocol's output) is the answer.
@@ -229,7 +307,7 @@ agent takes any number of tools; a tool belongs to one agent.
   back and asks again, until an answer calls no tool. The engine is its own module (`agents/loop.py`; the single request
   with its retries is `agents/completion.py`, what the model reads is `agents/context_window.py`).
 - **The limits are a safety net, not a way to hold an agent in check** (the guards judge its health, [guards](guards.md)).
-  *Max iterations* (default 100, up to 500), the *time limit* of the node (default 15 minutes, up to 30) and the *token
+  *Max iterations* (default 100, up to 500), the *time limit* of the node (not set: none; up to 30 minutes) and the *token
   budget* (not set: none) do not fail the node. When one is reached, or a run **makes no progress** (the same call with the
   same result 8 times in a row), or a request **fails for good after tools ran** (a model that did not answer a large
   prompt in time), the agent gets **one more request without tools** from a much shorter conversation: *"Answer with what
@@ -237,13 +315,23 @@ agent takes any number of tools; a tool belongs to one agent.
   100 iterations was reached: this answer was written without tools from what the agent had found by then and may be
   incomplete`. Only when that last request fails too the node fails, and the reason says both. It may take up to two
   minutes beyond the node's time limit.
+- **The time limit is off unless set, and keeps a reserve for the answer** (card #433, [ADR-072](../architecture/adr/072-result-contract.md) addendum). The
+  default used to be 900 s (`TOTAL_TIMEOUT_DEFAULT`, applied in `agents/runtime.py`) and ended healthy runs of many rounds; now an agent without a value (or `0`)
+  runs without a time limit. A stored value stays. The *request timeout* (60 s) still ends a hanging connection. With a limit set, from 80 % of it
+  (`ANSWER_RESERVE_SHARE` in `agents/loop.py`) no new tool call is started and the agent is told to write its final answer now, with the rest of the time; the
+  step passes with the note `the time reserved for the answer (the last 20 % of the time limit of N s) was reached: ... may be incomplete`. With *On limit: Fail* there is no reserve.
 - **What the model reads.** The node keeps the whole conversation, each request is made from a *view* of it: a tool result
   is cut at the *tool result limit* (12000 characters; a note says how much was cut), and the results of the rounds before the
   last two are shortened to 1500 characters, so the prompt does not grow by everything every tool ever returned. **The step
   keeps the result** as the tool returned it, up to 16 KiB: the view is what the model read, the step is what the tool
-  answered. A call that is made again and again (the same tool with the same arguments, 3 times in a row) gets a note on its
-  result for the model (`this is the same call ... use what you have, or try something else`); the note is not kept in the
-  step. Whether such repetition is healthy is the guard's to judge.
+  answered. A call that is made again and again gets a note: from the n-th identical call **in the run** (the same tool with the
+  same arguments, whatever other calls came in between; the setting *Repeated call note after* `repeat_hint_after`, default 3,
+  0 is off, a node may override it) the model reads, as a line of its own at the end of the tool message,
+  `[System note: You have made exactly this call 3 times in this run; the result has not changed.]`. The note blocks nothing
+  and is **not part of the result**: the step keeps the result and `result_chars` as the tool returned them, the call carries
+  the note as `hint` and `repeats` (the Trace shows it), and the size of the request counts the line with the *history*, not
+  with the *results*. A run without a repeated call is not changed by it. Whether such repetition is healthy is the guard's
+  to judge (`agent.repeat_total`).
 - **A tool that does not answer** is stopped after 5 minutes (or the time that is left): it becomes an error text for the
   model (`Error: the tool X did not answer within N s`) and the run goes on.
 - **After a timeout the next attempt gets more time** (1.5 times the one before, at most 300 s): a model that did not answer
@@ -279,9 +367,9 @@ agent takes any number of tools; a tool belongs to one agent.
   `agent.tool_call` (`state` `started` or `finished`, `ok`, `duration_ms`, `agent_node_id`, `tool_node_id`, `tool`, `turn`, with the
   artifact and the execution): names and states only, never arguments or results. A page opened while a call is already
   running shows the node working only from the next call on (events are not replayed); the finished step has the whole state.
-- **Private addresses** for MCP and HTTP tools need the same two permissions as a provider: the operator's
+- **Private addresses** for MCP and Postgres tools need the same two permissions as a provider: the operator's
   `OPENARTIFACT_LLM_ALLOW_PRIVATE_NETWORKS=true` *and* the tool's *Private network* switch. Cloud metadata addresses are
-  always refused and the connection goes to the checked address. An HTTP Request Tool follows no redirect; the MCP
+  always refused and the connection goes to the checked address. The HTTP Request tool never reaches a private address and follows no redirect; the MCP
   client follows one only within the endpoint's origin, and every request is checked again.
 
 ### Hand Over Tool
@@ -318,6 +406,8 @@ API key is not part of it; it is read from the credential store when the node ru
 
 A node that could not be resolved at the start (no agent, nothing published, inactive, model not enabled, no provider)
 does not stop the start: it fails with that reason when the run reaches it.
+
+A long answer: the run context keeps only the first 4 KiB of an output. When the answer of an agent node is **longer** than that, it is also handed on as the file `output.md` of the node, for later nodes as `${node:NAME.file:output.md}` (a Workbench Add or the Input files of a Code node get the whole text). It is cut at 1 MiB with a mark, never silently; a short answer makes no file. The step shows the file's name, size and checksum, and its note names the reference ([ADR-119](../architecture/adr/119-files-of-an-execution-and-input-files-for-the-code-node.md), addendum 1; [handbook](../handbook/agents-and-prompts.md)).
 
 ## 6. Retries and time limits
 

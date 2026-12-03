@@ -53,7 +53,9 @@ class Profile:
     #: Whether the node has an output limit of its own (``output_limit_bytes``).
     own_output_limit: bool = False
     #: Where the job runs (:data:`~openartifact.runtime.protocol.JobKind`). Only ``code`` takes a language and a workspace of the node.
-    job_kind: Literal["code", "agent", "install"] = "code"
+    job_kind: Literal["code", "agent", "install", "script"] = "code"
+    #: The most processes and threads a job of this kind gets, whatever the operator allows (0: no ceiling of its own).
+    ceiling_processes: int = 0
     #: The least a job of this kind gets of each limit (the operator's own may be higher; the runner's ceilings still apply): the CLI
     #: needs more memory and a longer output than a command does.
     floor_memory_mb: int = 0
@@ -66,6 +68,10 @@ class Profile:
 PROFILES: dict[str, Profile] = {
     "code": Profile("code", "sh", 30, own_output_limit=True),
     "code_tool": Profile("code_tool", "python", 30),
+    # the Code node (ADR-118): Python only, no network, no workspace, no secret; no shell, so a few processes are enough
+    "script": Profile(
+        "script", "python", 30, own_output_limit=True, job_kind="script", ceiling_processes=16
+    ),
     # an external coding agent (ADR-116): the job script is the application's own, written in Python
     "external_agent": Profile(
         "external_agent",
@@ -103,7 +109,7 @@ class ExecutionPolicy:
     network: bool
     workspace: WorkspaceRequest | None
     secret_names: tuple[str, ...]
-    job_kind: Literal["code", "agent", "install"] = "code"
+    job_kind: Literal["code", "agent", "install", "script"] = "code"
 
 
 def _integer(value: Any, default: int) -> int:
@@ -120,11 +126,14 @@ def policy_for(
     profile = PROFILES.get(kind)
     if profile is None:
         raise PolicyError(f"A {kind} node cannot run code", "invalid_input")
-    external = profile.job_kind != "code"
-    # the job script of an external kind is the application's own: the node does not choose a language
+    external = profile.job_kind in ("agent", "install")
+    script = profile.job_kind == "script"
+    if script and secret_names:
+        raise PolicyError("A Code node takes no secrets", "invalid_input")
+    # the job script of an external kind is the application's own, and a Code node is Python only: the node does not choose a language
     language = (
         profile.default_language
-        if external
+        if external or script
         else str(config.get("language") or profile.default_language)
     )
     if language not in LANGUAGES:
@@ -138,7 +147,8 @@ def policy_for(
     own = config.get("output_limit_bytes") if profile.own_output_limit else None
     if isinstance(own, int) and not isinstance(own, bool) and own > 0:
         output = min(own, operator.output_bytes)
-    network = config.get("network") is True
+    # a Code node has no setting for network and none is read: its jobs never have a network interface (ADR-118)
+    network = config.get("network") is True and not script
     if network and not (
         operator.external_network_allowed if external else operator.network_allowed
     ):
@@ -152,7 +162,7 @@ def policy_for(
             "permission_denied",
         )
     workspace = None
-    name = "" if external else str(config.get("workspace") or "").strip()
+    name = "" if external or script else str(config.get("workspace") or "").strip()
     if name:
         if WORKSPACE_NAME.fullmatch(name) is None:
             raise PolicyError(
@@ -172,7 +182,10 @@ def policy_for(
         limits=JobLimits(
             timeout_seconds=timeout,
             memory_mb=max(operator.memory_mb, profile.floor_memory_mb),
-            processes=max(operator.processes, profile.floor_processes),
+            processes=min(
+                max(operator.processes, profile.floor_processes),
+                profile.ceiling_processes or 4096,
+            ),
             cpus=float(operator.cpus),
             file_mb=max(operator.file_mb, profile.floor_file_mb),
             open_files=max(operator.open_files, profile.floor_open_files),

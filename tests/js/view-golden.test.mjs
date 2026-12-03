@@ -13,7 +13,7 @@ const GOLDEN = new URL("./fixtures/views-golden.json", import.meta.url);
 const { loadNodeTypes, typeOf, rememberAgents } = await import(`${JS}node-types.js`);
 
 const description = JSON.parse(readFileSync(DESCRIPTION, "utf8"));
-installDocument(["code", "http", "if", "switch", "agent", "pencil", "github", "database", "plug", "message", "layers"]);
+installDocument(["code", "code-block", "http", "if", "switch", "agent", "pencil", "github", "database", "plug", "message", "layers"]);
 const real = globalThis.fetch;
 globalThis.fetch = async () => ({ status: 200, ok: true, json: async () => description });
 await loadNodeTypes();
@@ -31,6 +31,7 @@ const CASES = {
   timer: [{ seconds: 5 }, { seconds: 90 }],
   output: [{ fail_enabled: false }, { fail_enabled: true }],
   code: [{}, { config: { language: "python", code: "\n  print('hi')\nmore" } }, { config: { code: "echo one" } }, { config: { code: "x", on_failure: "error_output" } }, { config: { code: "x", on_failure: "continue" } }],
+  script: [{}, { config: { code: "\n  result = {}\nmore" } }, { config: { code: "x", on_failure: "error_output" } }],
   http: [{}, { config: { method: "POST", url: "https://user:pw@example.org/hook?token=secret#frag" } }, { config: { url: "user:pw@example.org/a?x=1" } }, { config: { on_failure: "error_output" } }],
   if: [{}, { config: { left_1: "${var.p}", operator_1: "equals", right_1: "high" } }, { config: { left_2: "x", operator_2: "is empty", left_3: "y", right_3: "z", operator_3: "contains" } }, { config: { left_1: "a very long value that goes on and on and on forever", operator_1: "not equals", right_1: "b" } }],
   switch: [{}, { config: { value: "${var.tier}", case_1: "silver", case_2: "gold" } }, { config: { case_operator_1: "is empty", case_2: "10", case_operator_2: "greater than", case_3: "urgent", case_operator_3: "contains" } }, { config: { value: "v", case_1: "a", case_2: "b", case_3: "c", case_4: "d", case_5: "e", case_6: "f" } }],
@@ -40,11 +41,12 @@ const CASES = {
   postgres: [{}, { config: { query: "\n  SELECT 1\nFROM t" } }, { config: { query: "UPDATE t SET a = 1", allow_write: true } }],
   sqlite: [{}, { config: { query: "\n  SELECT 1\nFROM v_guard_runs" } }],
   mcp_tool: [{}, { config: { url: "https://api.example.org/mcp/?k=1" } }],
-  http_tool: [{}, { config: { method: "POST", url: "https://api.example.org/items/{id}?x=1" } }],
+  http_tool: [{}, { config: { max_chars: 2000, success_status: "200-399" } }],
   code_tool: [{}, { config: { language: "sh", tool_name: "run_it" } }],
   artifact: [{}, { config: { operation: "Add comment" } }],
   context: [{}, { config: { sources: [{ source: "card" }, { source: "comments", count: 5 }, { source: "executions", count: 3 }] } }, { config: { sources: [] } }],
   postgres_tool: [{}, { config: { query: "SELECT 1", tool_name: "find" } }, { config: { query: "DELETE FROM t", allow_write: true } }],
+  workbench: [{}, { config: { operation: "Add", file_name: "report.md" } }, { config: { operation: "Read", file_name: "notes/a.txt", on_failure: "error_output" } }],
 };
 
 const GROUPS = ["Condition 1", "Condition 2", "Case 1", "Case 2", "Case 3", "Model & Generation", "Other"];

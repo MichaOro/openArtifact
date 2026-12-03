@@ -17,7 +17,6 @@ from alembic import command
 from openartifact import database
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from openartifact.engine.runner import PARALLEL_LIMIT_CODE
 from tests.helpers import (
     alembic_config,
     build_pipeline,
@@ -273,7 +272,24 @@ def test_the_three_pickers_are_required_and_must_fit_together(api: TestClient) -
     assert _answer(api, task, question, by_name).status_code == 201, "a name works like an id"
 
 
-@pytest.mark.parametrize("why", ["archived", "running", "limit", "stopped"])
+def test_an_answer_at_the_limit_is_queued_with_the_answer_stored_and_202(api: TestClient) -> None:
+    """The limit of parallel executions no longer refuses the answer (ADR-129): it stands on the card and the run it starts waits."""
+    task, question = _asked(api)
+    target = _target(_carry_pipeline(api))
+    other = make_task(api, "busy")
+    assert _run(api, other, slow_pipeline(api, stage_name="S{}")).status_code == 201
+    wait_for_run(api, other, "running")
+    api.put("/api/settings/personal", json={"max_parallel_executions": 1}).raise_for_status()
+    queued = _answer(api, task, question, target)
+    assert queued.status_code == 202, queued.text
+    assert (
+        queued.json()["run"]["status"] == "queued" and queued.json()["run"]["queue_position"] == 1
+    )
+    assert [c["kind"] for c in _comments(api, task)] == ["question", "answer"]
+    api.post(f"/api/tasks/{other['id']}/run/stop").raise_for_status()
+
+
+@pytest.mark.parametrize("why", ["archived", "running", "stopped"])
 def test_a_start_that_would_be_refused_stores_no_answer(api: TestClient, why: str) -> None:
     task, question = _asked(api)
     target = _target(_carry_pipeline(api))
@@ -284,18 +300,11 @@ def test_a_start_that_would_be_refused_stores_no_answer(api: TestClient, why: st
         hold = slow_pipeline(api)
         assert _run(api, task, hold).status_code == 201
         wait_for_run(api, task, "running")
-    elif why == "limit":
-        other = make_task(api, "busy")
-        assert _run(api, other, slow_pipeline(api, stage_name="S{}")).status_code == 201
-        wait_for_run(api, other, "running")
-        api.put("/api/settings/personal", json={"max_parallel_executions": 1}).raise_for_status()
     else:
         api.put("/api/settings/personal", json={"show_stop_switch": True}).raise_for_status()
         api.put("/api/settings/stop", json={"active": True}).raise_for_status()
     refused = _answer(api, task, question, target)
     assert refused.status_code == expected, refused.text
-    if why == "limit":
-        assert refused.json()["code"] == PARALLEL_LIMIT_CODE
     if why == "archived":
         found = api.get(f"/api/tasks/{task['id']}/comments").json()
     else:

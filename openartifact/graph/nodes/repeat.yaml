@@ -1,0 +1,122 @@
+schema: 1
+kind: repeat
+label: Repeat
+behaviour: flow
+produces_result: true
+result_data:
+- round
+- max_rounds
+- metrics
+- stalled
+- stop_reason
+result_lists:
+- metrics
+guardable: true
+scopes:
+- action
+addable: true
+chain: true
+reference_keys:
+- metric
+menu:
+  group: Flow
+  order: 5
+effect:
+  default: none
+ports:
+  inputs:
+  - name: in
+    label: Start
+  - name: next
+    label: Next round
+    side: bottom
+  outputs:
+  - name: round
+    label: Run round
+  - name: limit
+    label: Limit reached
+  - name: fail
+    label: On Fail
+    visible_when:
+      setting: on_failure
+      equals: error_output
+ui:
+  color: branch
+  icon: repeat
+  caption:
+    template: 'up to {max_rounds|default:5} rounds'
+  hint: Runs the branch that leaves by "Run round" again and again, until the branch leaves it by another way (an If, for example) or a limit is reached, and then goes on through "Limit reached". Lead the end of the branch back to the input "Next round". In the branch, ${loop.round} is the round (from 1) and ${loop.max_rounds} the most rounds.
+settings:
+- key: max_rounds
+  label: Most rounds
+  type: integer
+  minimum: 1
+  maximum: 100
+  default: 5
+  help: The most rounds that run. The operator can set a lower limit (Settings > Personal > Execution); the lower one counts.
+  stored_in: config
+  section: behaviour
+- key: metric
+  label: Progress measure
+  type: text
+  default: ''
+  max_length: 400
+  placeholder: ${node:ID.data.gap_count}
+  help: A reference that gives a number, read at the end of every round (empty - no progress rule, only the limits count). No secrets.
+  stored_in: config
+  check: list_source
+  references: context
+  section: behaviour
+  level: optional
+- key: direction
+  label: Better is
+  type: select
+  default: lower
+  options:
+  - lower
+  - higher
+  option_labels:
+    lower: Lower
+    higher: Higher
+  help: Which way is progress for the measure. The measure after round 1 is only the baseline.
+  stored_in: config
+  section: behaviour
+  level: optional
+- key: min_improvement
+  label: Least gain
+  type: number
+  minimum: 0
+  maximum: 1000000
+  default: 1
+  help: How much better than the round before a round must be to count as progress. The default is 1.
+  stored_in: config
+  section: behaviour
+  level: optional
+- key: patience
+  label: Patience
+  type: integer
+  minimum: 1
+  maximum: 10
+  default: 2
+  help: How many rounds in a row without that gain are allowed. Then the node leaves by "Limit reached".
+  stored_in: config
+  section: behaviour
+  level: optional
+- key: max_minutes
+  label: Longest time
+  type: integer
+  minimum: 1
+  maximum: 1440
+  default: 60
+  help: The most minutes the whole loop may take, checked between two rounds.
+  stored_in: config
+  section: behaviour
+  level: optional
+- use: on_failure
+  options:
+  - fail
+  - error_output
+  option_labels:
+    fail: Stop the run
+    error_output: Error output
+  help: Stop the run ends the action as failed; Error output goes on through On Fail, which shows only then. A Repeat has no On Pass.

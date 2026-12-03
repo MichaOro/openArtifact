@@ -11,7 +11,7 @@ flow) is in [Concepts](concepts.md).
   or action is recorded as such (where it started, where it ended).
 - **A number per artifact**, from 1 (`#1`, `#2` ...), never reused, even after executions are deleted. It
   is shown as "Execution #7 of artifact #12".
-- **Status:** `running`, then `done`, `failed` or `stopped`. A `failed` execution carries a note that says
+- **Status:** `queued` when the start had to wait for a place (below), `waiting` while a run stands still between two actions for the weighted quota (below), `running`, then `done`, `failed` or `stopped`. A `failed` execution carries a note that says
   where ("X failed", "X has no On Pass connection", "The pipeline does not come to an end"). `stopped` is a
   user stop, `Interrupted by restart` (when the application restarts, every execution that was still running is closed as
   stopped with that note, because its process is gone) or `EMERGENCY STOP` (the global switch aborted it, see below).
@@ -97,6 +97,75 @@ On every page an **overlay** lists the ones nobody has acknowledged yet, at a lo
 differs; a started rerun counts as seen), *Acknowledge*, *Acknowledge all* and *Show in the overview*. An acknowledged one is stored on the server and never comes back, in any browser;
 Acknowledging means "seen" and happens only through the window's controls: *Acknowledge all*, *Show in the overview*, a click (or Enter) on one row (that one), the entries of a row's menu, and the close button or Escape (they acknowledge all listed); a click on the backdrop or on any free spot and a reload do not ([ADR-106](../architecture/adr/106-uncontrolled-endings.md) addendum 2). The Executions page filters them with *Ended by the system* and *Not acknowledged* (`?ended=system&unseen=1`).
 
+## Where an error shows
+
+Audit of card #294 (item "no error ends silently"). **Where** means what the card (its History tab, the Executions page) shows: the execution row
+(`status`, `note`, `end_cause`), the steps of the execution (`outcome`, `reason`, `error_kind`) and the activity of the card. Tests are
+`file::name` under `tests/`; the new ones are in `test_errors_visible_on_card.py`.
+
+| Error path | Where it shows | Test |
+|---|---|---|
+| A node fails, *If the node fails* = stop (Code, HTTP, Postgres, GitHub, ...) | execution `failed`, `note` = `"<action>" failed: <reason>`; the step `fail` with `reason` and `error_kind` | `test_on_failure::test_stop_ends_the_action_and_the_run_fails`, `test_errors_visible_on_card::test_a_failing_node_puts_its_reason_on_the_execution_row_of_the_card` |
+| ... = continue | execution `done`; the failure is only in the step (`fail`, `reason` "continued through On Pass", `data.error`) | `test_on_failure::test_continue_goes_on_through_on_pass_and_keeps_the_error_as_data`, `test_errors_visible_on_card::test_a_node_that_continues_after_a_failure_keeps_the_failure_in_its_step_and_the_card_shows_a_done_run` |
+| ... = error output | the step `fail` leaves by On Fail; without a connection behind it the run fails like "stop" | `test_on_failure::test_the_error_output_leads_to_the_fallback_and_without_one_the_action_fails`, `test_errors_visible_on_card::test_an_action_the_error_output_leads_nowhere_fails_the_run_with_the_reason_on_the_row` |
+| An action fails (*If the action fails*: stop, continue, error output) | `note` `"<action>" failed[: reason]`, or the action's result in the context | `test_on_failure::test_an_action_that_fails_stops_the_run_by_default`, `::test_an_action_set_to_continue_goes_on_through_on_pass`, `::test_an_action_set_to_the_error_output_with_nothing_connected_fails_the_run`, `test_engine::test_a_failed_run_is_published_with_its_note` |
+| An action or a pipeline has no way to its output | execution `failed`, `note` | `test_engine::test_an_action_without_a_way_to_its_output_fails_the_run`, `::test_an_action_that_passes_without_an_on_pass_connection_fails_the_run`, `::test_a_failure_inside_a_called_pipeline_fails_the_entry_of_the_outer_one` |
+| A `${...}` that does not resolve, an input or an output that does not fit | the step `fail`, `error_kind` `invalid_input`; the run's `note` | `test_run_context::test_an_unresolvable_reference_fails_the_http_node_with_a_visible_reason`, `test_action_contract::test_a_required_input_without_a_value_fails_the_run_and_names_the_input`, `::test_an_output_that_cannot_be_worked_out_fails_the_action_and_names_the_output`, `test_errors_visible_on_card` (HTTP row `http-unresolved-reference`) |
+| A stored file of the run cannot be read | execution `failed`, `note` names the file | `test_errors_visible_on_card::test_a_damaged_stored_file_fails_the_run_and_the_note_says_so` |
+| Code, HTTP, Postgres, GitHub, Artifact, Workbench, list and loop nodes fail | the step (`reason`, `error_kind`), then as "node fails" | `test_execution_nodes::test_an_http_node_without_url_fails_clearly`, `test_postgres_node::test_a_node_without_a_secret_or_with_an_unknown_one_fails_clearly`, `test_github_node::test_an_unknown_secret_fails_naming_it`, `test_artifact_node_writes::test_delete_needs_its_switch_and_then_every_later_operation_on_the_card_is_refused`, `test_workbench_runs::test_a_read_of_a_name_that_is_not_there_fails_as_not_found_and_names_what_is`, `test_list_nodes::test_a_list_of_250_items_fails_the_split_with_limit_reached_which_an_if_can_read`, `test_for_each::test_a_404_in_round_three_ends_the_action_with_the_message_of_the_node_and_the_step_of_that_item` |
+| The SQLite node fails | it exists only in the action of a guard: the guard's entry says "its action failed: <reason>" | `test_guard_monitor::test_the_guards_action_continues_on_pass_and_does_the_fallback_on_error`, `test_sqlite_node.py` (the node itself) |
+| An agent fails (no provider answer, missing secret, refused request, time of the node, limit with *On limit: Fail*) | the step `fail` with `reason`, `error_kind` (`unavailable`, `credentials_missing`, `timeout`, `budget_*`, `stalled`), the attempts in its detail | `test_agent_node::test_a_missing_secret_fails_the_node_before_any_request`, `::test_a_permanent_error_fails_at_once_with_status_and_no_usage`, `::test_the_time_limit_of_the_node_ends_slow_attempts`, `test_agent_on_limit::test_fail_at_the_iteration_limit_ends_the_step_with_its_keyword_and_asks_no_more`, `::test_a_request_the_provider_refuses_names_what_the_status_says`, `test_agent_engine::test_when_the_final_request_fails_too_the_node_fails_and_says_so` |
+| An external agent fails (no runner, refused job, missing secret) | the step `fail` with `reason` and `error_kind` | `test_external_node::test_without_a_runner_the_node_fails_and_says_why`, `::test_a_runner_that_refuses_the_job_gives_its_reason_with_its_kind`, `::test_a_missing_secret_fails_as_credentials_missing_before_any_job_starts` |
+| Step limit of the run | execution `failed`, `note` "does not come to an end: more than N steps" | `test_engine::test_a_definition_without_a_way_out_is_a_loop_that_ends`, `test_for_each::test_the_step_limit_ends_a_loop_that_has_too_many_steps_and_says_which_setting` |
+| Time limit of the run | execution `failed`, `note` "took longer than its time limit" | `test_run_limits::test_a_run_fails_when_its_time_limit_is_up_and_the_running_node_is_stopped` |
+| Time or item limit of a loop or list | the step `fail`, `error_kind` `timeout` / `limit_reached` | `test_loops::test_after_max_minutes_the_loop_fails_between_two_items_with_a_timeout`, `test_lists::test_200_items_pass_and_201_fail_with_the_number_and_the_limit_as_limit_reached` |
+| A guard stops the run (pause or abort) | execution `stopped` (pause) or `failed` (abort) with the guard's reason as `note`; an activity entry of the guard | `test_guards::test_a_round_guard_fires_at_round_5_and_8_by_its_escalation_table_and_pauses_the_run`, `::test_an_interval_guard_stops_a_stalled_code_node_and_aborts_the_run` |
+| A guard cannot be evaluated or does not answer (fail open, ADR-060) | the run goes on; an activity entry of the guard with outcome `failed` and the reason | `test_guard_monitor::test_a_guard_that_raises_or_does_not_answer_fails_open_and_is_recorded` |
+| The action of a guard fails and the fallback is *continue* | the run goes on; an activity entry "its action failed: <reason>; continue" | `test_errors_visible_on_card::test_a_guard_whose_action_fails_and_is_told_to_go_on_leaves_its_entry_and_the_run_goes_on` |
+| An unexpected internal error | execution `failed`, `note` "Internal error", `end_cause` `crash`, the overlay (details only in the log) | `test_uncontrolled_endings::test_an_unexpected_internal_error_is_a_crash_the_owner_is_told_about`, `test_engine::test_an_unexpected_error_fails_the_run_without_leaking_details` |
+| Restart of the application (ADR-106) | execution `stopped`, `note` "Interrupted by restart", `end_cause` `restart` or `lost`, the overlay | `test_uncontrolled_endings::test_the_recovery_marks_a_run_that_a_restart_interrupted_and_an_execution_that_got_lost`, `test_history::test_recover_closes_running_executions_as_interrupted`, `test_errors_visible_on_card::test_an_execution_the_restart_found_running_says_so_in_note_and_cause_and_the_run_of_the_card` |
+| Stop by the user, the API or MCP | execution `stopped`, `note` "stopped", no `end_cause` | `test_history::test_status_transitions_done_failed_and_stopped`, `test_uncontrolled_endings::test_a_stop_by_the_user_the_api_and_mcp_is_not_an_uncontrolled_ending` |
+| Emergency stop | execution `stopped`, `note` "EMERGENCY STOP" | `test_stop_switch::test_switching_on_aborts_every_running_execution_with_its_note` |
+| A start that meets a limit (operator's cap, personal limit) or finds others waiting | no refusal: the execution is `queued` (`202`, `note` *Queued: position N*), begins when a place is free, `queued_at` stays; stopping the card cancels it (`stopped`, *Cancelled while queued*); a start that cannot begin (archived card, a field the pipeline needs, the pipeline gone) ends `failed` with the reason | `test_execution_queue::test_a_start_at_the_parallel_limit_is_queued_with_202_and_its_place`, `::test_stopping_a_queued_card_cancels_its_entry_and_the_places_close_up`, `::test_a_queued_start_that_cannot_begin_ends_failed_with_the_reason_and_the_queue_goes_on` |
+| An action with an agent finds no room in the weighted quota (ADR-128) | no refusal and no failure: a start before its first action is `queued`; a run in the middle of its pipeline is `waiting` (same execution row and number, `note` *Waiting: position N · weight x of quota y (in use z)*), goes on by itself first in first out; stop cancels it (`stopped`, *Cancelled while waiting*) | `test_weighted_quota::test_a_run_that_waits_mid_pipeline_goes_before_a_start_that_was_queued_earlier`, `::test_stopping_a_waiting_run_ends_it_and_frees_its_place_in_the_queue` |
+| A start that is refused (no stages, emergency stop, a card that cannot start) | no execution is made; the caller gets the error (`409`, `422`) and a stored answer is taken back | `test_engine::test_a_pipeline_without_stages_cannot_be_started`, `test_stop_switch::test_no_source_can_start_an_execution_while_stop_is_on`, `test_questions::test_a_start_that_would_be_refused_stores_no_answer` |
+| Publishing a pipeline that has findings | refused with the findings until acknowledged | `test_preflight::test_publishing_over_findings_is_refused_with_the_findings_until_acknowledged` |
+| The end action of a run (archive or delete of its own card) fails | an activity entry `end_action` on the card (which action did not happen and the reason; an unexpected error only says "internal error, see the log"); the run stays `done`, nothing is retried; the log line stays | `test_errors_visible_on_card::test_a_failing_end_action_of_a_run_leaves_an_entry_on_the_card` (archive and delete), `::test_the_note_of_a_failed_end_action_does_not_show_an_unexpected_error_text`, `::test_a_failing_note_of_a_failed_end_action_stays_with_the_log_line` |
+| A pass of the background cleaner fails | a finding *Automatic data cleaning failed* (`cleaning_failed`) with the reason in the system window, once however often it repeats; a later pass that works takes it back; also in the log (the Data page keeps the old "last clean") | `test_errors_visible_on_card::test_a_failing_background_cleaning_pass_shows_its_error_in_the_system_window_findings`, `test_cleaning_finding.py` |
+| The record of a guard's firing cannot be written; the files of a finished execution cannot be removed | log only; the run's result does not change (the files are swept at the next start) | no test |
+
+Every other path ends visibly; two paths are in the log only (the guard record and the files of a finished execution). The cleaning pass is shown in the system window, not on a card (owner's decision, card #294). Blocked and waiting for a person are not states of a
+run: a question ends the run as `done` with a note and a comment, a guard's pause as `stopped` with the reason.
+
+## The queue
+
+A real start that meets a limit (`OPENARTIFACT_MAX_CONCURRENT_RUNS`, the personal *Limit parallel executions*) or finds others waiting is not refused ([ADR-129](../architecture/adr/129-execution-queue.md)).
+It is an execution with the status **`queued`** (the processing has never begun) and a row in `execution_queue`; the start answers `202` with `queue_position`.
+
+- **Order and waking:** first in first out. When any execution ends (done, failed, stopped, the emergency stop), when a limit is changed, after a restart, when an entry is added or removed, and every 30 seconds, the queue
+  begins as many entries as fit. A restart keeps what waits and ends what ran (*Interrupted by restart*).
+- **The note** is *Queued: position N* for the first ten, *Queued: it will take a while until it is your turn* behind them (*In der Warteschlange: ...* in German); the places are written again whenever the queue changes.
+- **What is held:** only the request (pipeline, stage, action, who started it). The pipeline, the limits and the card fields are frozen when the processing begins, so the card can still be changed while it waits; an archived card does not begin. The card is deleted: its entry goes.
+- **Times:** `queued_at` is when it was queued, `started_at` when it began; the duration and the time limit of the run count from the start of the processing.
+- **Cancel:** stop the card (`POST /api/tasks/{id}/run/stop`, the stop button of the row in the Executions list): `stopped`, note *Cancelled while queued*. The emergency stop ends the waiting ones with its note. A waiting execution cannot be deleted or rerun.
+- **Dry runs** are never queued or refused; they count as running while they run.
+
+## Waiting for the weighted quota
+
+With the quota on (*Settings > Personal > General > Weighted quota*, [ADR-128](../architecture/adr/128-weighted-quota-of-executions.md)) an action with an agent begins only when the weights of what is held plus the weight of its own agent fit into the quota.
+The check is at one place, before the first action of a stage and at every transition between two actions (a loop back and the way out of an error pass it again); an action without an agent, a dry run and a quota that is off are never checked.
+
+- **`queued`** is a start whose processing has never begun (its first action has an agent and does not fit); **`waiting`** is a run in the middle of its pipeline whose next action with an agent does not fit. `waiting` holds no job and no place of
+  `OPENARTIFACT_MAX_CONCURRENT_RUNS` or the personal limit; the card stays in processing (it cannot be moved, archived, deleted or started again; stop it first).
+- **Order:** strictly first in first out, no overtaking: when a heavy entry waits, everything behind it waits too, even what would fit. A `waiting` run goes before a `queued` start. The place is held only while the action with the agent runs; the end of that action
+  gives it back and looks at the queue again.
+- **The same execution goes on:** same row, same number, same snapshot and context (the pipeline is not frozen again, the card not read again). A run inside a called pipeline keeps its job and is let go by the check.
+- **Notes:** *Waiting: position N · weight x of quota y (in use z)* (the first ten places; behind them *Waiting: it will take a while until it is your turn*). A weight above the whole quota says *… weight x of quota y: more than the whole quota, it waits until the quota is raised*
+  and holds everything behind it until the quota or the weight is changed (the check runs again at once).
+- **Time:** neither the time in the queue nor in `waiting` counts for the time limit of the run; what it ran before the wait is kept.
+- **Restart:** `waiting` and `queued` survive it; what ran was *Interrupted by restart*; the check runs at once. A run that waited inside a called pipeline does not survive it.
+- **Cancel:** stop the card or the emergency stop: `stopped`, note *Cancelled while waiting*. The guards of the run count again from the wait on.
+
 ## Live updates
 
 Changes arrive through the page's one event stream (`GET /api/events`) as
@@ -138,7 +207,9 @@ execution (not while it runs: `409`) and clear all finished executions of the ar
 selected node and the output of its step), **Trace** (for an agent: its rounds) and **Context** (the run context). The Trace shows the **newest round on top**, the
 latest three open to read, *Show more rounds* (no counts: the highest round number says how many there are) for the ones between and the **first round at the bottom** (it holds the request). The round that works and a
 round that failed are open; a **Live** pill follows a working agent (*Paused* once you scrolled away). A search and a filter narrow the rounds. A finished
-agent shows the same Trace. The text of the agent's messages is not shown yet. The register you chose is in the address (`#trace`).
+agent shows the same Trace. Each round shows **what the model wrote**, its **tool calls with name, arguments and result** (the arguments and the result are folded: open them with a click;
+they are shown as plain text, never rendered, and a note says when an entry was cut), the **tries** of the request (a 429 or a timeout with its status), the tokens, the time and the split of the request.
+The **system and the user prompt** are shown once above the rounds, folded. The rounds are written while the agent works (ADR-130): you see them while it runs and they stay after a stop or a restart; an agent whose run was stopped before its step was written still shows its rounds. The register you chose is in the address (`#trace`).
 
 **Guard entries.** A guard ([Guards](guards.md)) that fires writes an entry of the artifact's History with a shield marker,
 under *Executions*: "**Stall guard** fired at Build: paused the run (round 1, 15 min without progress)". The actor is the

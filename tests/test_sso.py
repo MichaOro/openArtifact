@@ -36,6 +36,11 @@ def make(migrated_settings: Settings, idp: FakeIdp) -> Generator[Make, None, Non
     clients: list[TestClient] = []
 
     def build(**overrides: Any) -> TestClient:
+        # One process has one shared database engine and one live application: the client before is shut down
+        # (a restart of the application, which is what the tests with several clients stand for), not left
+        # running beside the next one, whose shutdown would then find the engine already disposed.
+        while clients:
+            clients.pop().__exit__(None, None, None)
         settings = migrated_settings.model_copy(
             update={
                 "api_token": TOKEN,

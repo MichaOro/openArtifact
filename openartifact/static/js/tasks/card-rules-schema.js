@@ -3,6 +3,7 @@
  * some (a label's text and tone, a colour's tone and mode) and, for the board, its lanes as the choices of the field
  * "Lane". Without a DOM, so it is tested alone. */
 import { CUSTOM, EFFECTS, TONES } from "./card-marks.js";
+import { actionsOf } from "../components/rule-model.js";
 import { t } from "../i18n.js";
 
 const keyOf = (fieldKey) => fieldKey.replace(/\.$/, "").replace(/\./g, "_");
@@ -24,6 +25,14 @@ const formatPart = (key) => ({
 /** What a lane can mean (ADR-109): the usual columns of a board. */
 export const PHASES = ["backlog", "in_progress", "done"];
 
+/** What a rule's *Labels* action does with one label (a label that is not named is kept), and with all the others. */
+const LABEL_EFFECTS = ["add", "remove", "keep"];
+const OTHERS = ["keep", "remove"];
+/** The most actions (*Then* rows) of one rule (the server's `MAX_ACTIONS`). */
+export const MAX_ACTIONS = 6;
+/** The actions that may be given more than once in a rule (several marks); the others would contradict themselves. */
+const REPEATABLE = ["label", "unmark"];
+
 /** The settings each action takes, with their defaults (what a new rule of that action starts with). `defaults` and `params` may be functions of the
  * board's `{states, labels}` (the choices of a rule that sets a state or labels are the board's own values). */
 const PARAMS = {
@@ -38,15 +47,48 @@ const PARAMS = {
     detail: (params, { states }) => states?.states?.find((s) => s.id === params?.state)?.name ?? "",
     problem: (params, { states }) => (states && !states.states.some((s) => s.id === params?.state) ? t("cards_rules.state_missing") : null),
   },
-  add_labels: {
-    defaults: { labels: [] },
-    params: ({ labels }) => [{ key: "labels", kind: "choices", label: t("cards_rules.param.labels"), empty: t("cards_rules.no_labels_defined"), options: (labels?.labels ?? []).map((l) => ({ value: l.id, label: l.name })) }],
-    detail: (params, { labels }) => (params?.labels ?? []).map((id) => labels?.labels?.find((l) => l.id === id)?.name).filter(Boolean).join(", "),
+  labels: {
+    // the matrix (ADR-071 addendum 8): per label Add / Remove / Keep (a label that is not in the map is kept) and what happens to all the others
+    defaults: { labels: {}, others: "keep" },
+    params: ({ labels }) => [
+      {
+        key: "labels",
+        kind: "label-effects",
+        label: t("cards_rules.param.labels"),
+        empty: t("cards_rules.no_labels_defined"),
+        effects: LABEL_EFFECTS.map((effect) => ({ value: effect, label: t(`cards_rules.labels.${effect}`) })),
+        options: (labels?.labels ?? []).map((l) => ({ value: l.id, label: l.name })),
+      },
+      { key: "others", kind: "radio", label: t("cards_rules.labels.others"), options: OTHERS.map((value) => ({ value, label: t(`cards_rules.labels.${value}`) })) },
+    ],
+    detail: (params, { labels }) => {
+      const nameOf = (id) => labels?.labels?.find((l) => l.id === id)?.name;
+      const named = (effect) => Object.entries(params?.labels ?? {}).filter(([, v]) => v === effect).map(([id]) => nameOf(id)).filter(Boolean);
+      const added = named("add").map((n) => `+ ${n}`);
+      const removed = named("remove").map((n) => `− ${n}`);
+      if (!added.length && !removed.length && params?.others === "remove") return t("cards_rules.detail.labels_clear");
+      return [...added, ...removed, params?.others === "remove" ? t("cards_rules.detail.others_removed") : t("cards_rules.detail.others_stay")].join(", ");
+    },
     problem: (params, { labels }) => {
       const known = new Set((labels?.labels ?? []).map((l) => l.id));
-      if (!(params?.labels ?? []).length) return t("cards_rules.pick_labels");
-      return labels && params.labels.some((id) => !known.has(id)) ? t("cards_rules.labels_missing") : null;
+      const named = Object.keys(params?.labels ?? {});
+      if (labels && named.some((id) => !known.has(id))) return t("cards_rules.labels_missing");
+      return named.length || params?.others === "remove" ? null : t("cards_rules.labels_no_effect");
     },
+  },
+  move: {
+    // the lane a rule moves the card to (card #369): by id, never the rule's own lane (a lane's rule cannot name it; it is refused when saved)
+    defaults: ({ lanes, own }) => ({ lane_id: (lanes ?? []).find((l) => l.id !== own)?.id ?? "" }),
+    params: ({ lanes, own }) => [{ key: "lane_id", kind: "choice", label: t("cards_rules.param.lane"), options: (lanes ?? []).filter((l) => l.id !== own).map((l) => ({ value: l.id, label: l.title })) }],
+    detail: (params, { lanes }) => lanes?.find((l) => l.id === params?.lane_id)?.title ?? "",
+    problem: (params, { lanes, own }) => (lanes?.length && !lanes.some((l) => l.id === params?.lane_id && l.id !== own) ? t("cards_rules.move_lane_missing") : null),
+  },
+  unmark: {
+    // the text is free (it may name a mark no rule gives yet) with the texts the other rules give as suggestions
+    defaults: { text: "" },
+    params: ({ marks }) => [{ key: "text", kind: "suggest", label: t("cards_rules.param.unmark_text"), max: 24, suggestions: () => (marks ? marks() : []) }],
+    detail: (params) => params?.text ?? "",
+    problem: (params) => (String(params?.text ?? "").trim() ? null : t("cards_rules.unmark_text_missing")),
   },
   label: {
     defaults: { text: "", tone: "blue" },
@@ -85,16 +127,21 @@ const PARAMS = {
 
 /**
  * @param {{fields: object[], consequences: {key: string, available: boolean}[]}} server the schema of the purpose
- * @param {{lanes?: {status: string, title: string}[], scope?: "lane" | "board", states?: {title: string, states: {id: string, name: string}[]}}} [options]
+ * @param {{lanes?: {id: string, title: string}[], own?: string | null, scope?: "lane" | "board", states?: {title: string, states: {id: string, name: string}[]}, marks?: () => string[]}} [options]
  *   the board's lanes (for the field "Lane" of the board's rules); `scope` turns on the choice "Always" / "Only when…" (a rule without a
  *   condition holds for every card); `states` the values of the card state (ADR-097) for the field of that name: its label is the title the
  *   board gave the field, its options the values by id (so a rename changes no rule); `labels` the labels (ADR-098) for the field *Label*, the
- *   same way
+ *   same way; `marks` the texts of the marks the other rules give (the suggestions of *Remove a mark*), read when the list is opened
  */
-export function buildSchema(server, { lanes = [], scope = null, states = null, labels = null } = {}) {
-  const board = { states, labels };
+export function buildSchema(server, { lanes = [], own = null, scope = null, states = null, labels = null, marks = null } = {}) {
+  const board = { states, labels, marks, lanes, own };
   const of = (value) => (typeof value === "function" ? value(board) : value);
   return {
+    lanes, // the board's lanes and, for a lane's rules, the lane they belong to: what *Move card to lane* chooses from
+    own,
+    multipleActions: true, // a card rule has one to six *Then* actions (retention and guards keep one)
+    maxActions: MAX_ACTIONS,
+    marks,
     ...(scope ? { always: { label: t(`cards_rules.always_${scope}`) } } : {}),
     actions: server.consequences
       .filter((c) => c.available)
@@ -103,6 +150,7 @@ export function buildSchema(server, { lanes = [], scope = null, states = null, l
         label: t(`cards_rules.action.${c.key}`),
         phrase: t(`cards_rules.phrase.${c.key}`),
         effect: c.key === "delete" ? "deletes" : c.key === "archive" ? "hides" : "",
+        once: !REPEATABLE.includes(c.key), // two of these in one rule would contradict each other
         legacy: Boolean(c.legacy), // offered only on the rule that already has it (Set card as done, replaced by Format)
         startsOff: c.key === "delete", // a rule that deletes starts switched off (ADR-071)
         needsCondition: c.key === "delete", // ... and names what it deletes: it is never "always"
@@ -122,7 +170,7 @@ export function buildSchema(server, { lanes = [], scope = null, states = null, l
         default: f.kind === "duration" ? 604800 : 0,
         options:
           f.key === "lane"
-            ? lanes.map((l) => ({ value: l.status, label: l.title }))
+            ? lanes.map((l) => ({ value: l.id, label: l.title }))
             : f.key === "state"
               ? (states?.states ?? []).map((s) => ({ value: s.id, label: s.name }))
               : f.key === "label"
@@ -140,10 +188,10 @@ export function buildSchema(server, { lanes = [], scope = null, states = null, l
 
 /** The board's states or labels changed (the dialog's panes edit them on the spot): the choices of the actions that name them follow, in place. */
 export function setChoices(schema, { states, labels }) {
-  const board = { states, labels };
+  const board = { states, labels, marks: schema.marks, lanes: schema.lanes, own: schema.own };
   for (const action of schema.actions) {
     const spec = PARAMS[action.key];
-    if (!spec || !(action.key === "set_state" || action.key === "add_labels")) continue;
+    if (!spec || !["set_state", "labels"].includes(action.key)) continue;
     action.params = spec.params(board);
     action.detail = (params) => spec.detail(params, board);
     action.problem = (params) => spec.problem(params, board);
@@ -151,7 +199,11 @@ export function setChoices(schema, { states, labels }) {
   }
 }
 
-/** Why a rule cannot be saved yet because of its settings (the text), or null: the state it sets or a label it puts on is not there, or it names no label. */
+/** Why a rule cannot be saved yet because of its settings (the text), or null: the state it sets or a label it changes is not there, or an action has no effect. */
 export function problemOf(schema, rule) {
-  return schema.actions.find((a) => a.key === rule.action)?.problem?.(rule.params ?? {}) ?? null;
+  for (const { action, params } of actionsOf(rule)) {
+    const found = schema.actions.find((a) => a.key === action)?.problem?.(params ?? {});
+    if (found) return found;
+  }
+  return null;
 }

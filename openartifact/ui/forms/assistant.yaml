@@ -1,0 +1,77 @@
+# The form of the assistant's definition in the settings (ADR-125): provider, model, tools, write permission, the GitHub token and the limits of a session.
+# What exists and its bounds are declared in assistant/config.py (a test keeps the two the same). The system prompt and the runtime are not
+# fields: the prompt is fixed in the code and the assistant always uses the internal runtime.
+schema: 1
+name: assistant
+columns: 2
+width: 60
+sections:
+  - key: model
+    title: Model
+    column: 1
+    fields:
+      - key: provider_id
+        widget: select
+        label: Provider
+        help: The provider the assistant asks. Empty uses the default provider.
+        config: {options_from_code: true}
+      - key: model
+        widget: select
+        label: Model
+        help: A model enabled for the provider. Empty uses the default model of the provider.
+        config: {options_from_code: true, depends_on: [provider_id]}
+  - key: rights
+    title: Tools
+    column: 2
+    fields:
+      - key: enabled_tools
+        widget: tool-picker
+        label: Enabled tools
+        help: The tools the assistant may use. A tool that is off does not exist for it.
+        default: []
+        config: {options_from_code: true}
+      - key: allow_writes
+        widget: switch
+        label: Allow writes
+        help: Off holds back every tool that changes something. Publishing and credentials are never done by the assistant, whatever is set here.
+        default: false
+      - key: github_credential
+        widget: select
+        label: GitHub token
+        help: A GitHub token from Credentials, used only to read GitHub. Empty reads public data only, with a lower limit.
+        config: {options_from_code: true}
+  - key: limits
+    title: Limits
+    column: 1
+    fields:
+      - key: max_iterations
+        widget: number
+        label: Requests per session
+        help: How many requests to the model one session may make while it uses tools.
+        default: 100
+        min: 1
+        max: 500
+      - key: token_budget
+        widget: optional-number
+        label: Token budget
+        help: "Switch on to limit the tokens one session may use; at the limit the assistant answers from what it has. Default: off."
+        default: null
+        min: 1000
+        max: 10000000
+        config:
+          unit: tokens
+          on_value: 200000
+      - key: total_timeout_seconds
+        widget: number
+        label: Time limit
+        help: The most seconds one session may run.
+        default: 900
+        min: 1
+        max: 1800
+      - key: max_parallel_sessions
+        widget: number
+        label: Parallel sessions
+        help: How many sessions may run at the same time. For now there is one.
+        default: 1
+        min: 1
+        max: 1

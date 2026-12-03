@@ -9,15 +9,16 @@
  *    takes every node it touches; Shift adds) and moves the selected nodes together; wheel or the zoom buttons zoom;
  *  - read-only: dragging the background with the left button pans;
  *  - click a node or an edge to select it. */
-import { EDGE_STYLES, actionsOf, clampInStage, boxOf, displayName, nameParts, canConnectFrom, edgePath, fitStage, minStageSize, originOf, portPoint, sizeOf, slotPairs, snapY } from "./geometry.js";
+import { EDGE_STYLES, actionsOf, clampInStage, boxOf, displayName, nameParts, canConnectFrom, edgePath, fitStage, minStageSize, originOf, portPoint, sizeOf, slotPairs, snapCandidates, snapSpacing, snapToNodes, snapY } from "./geometry.js";
 import { icon } from "../components/icons.js";
 import { FAILING_PORTS, HEADER, typeOf } from "./node-types.js";
 import { kindOfEdge, kindOfPort } from "./edge-kinds.js";
+import { edgePill } from "./edge-pill.js";
 import { t } from "../i18n.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const DRAG_THRESHOLD = 4;
-const SNAP_DISTANCE = 8; // screen pixels within which a dragged node settles level with a connected port
+const SNAP_DISTANCE = 8; // screen pixels within which a dragged node settles level with a connected port or on an edge or the centre of another node
 const RESIZE_STEP = 10; // a key press on a resize handle changes the stage by this much (Shift: four times)
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2;
@@ -253,6 +254,7 @@ export class Canvas {
       const line = svg("path", kind.arrow ? { class: "ge-edge__line", d, "marker-end": `url(#ge-arrow-${FAILING_PORTS.includes(edge.source_port) ? "error" : "pass"})` } : { class: "ge-edge__line", d });
       group.append(...(this.readOnly ? [line] : [svg("path", { class: "ge-edge__hit", d }), line]));
       this.edgeLayer.append(group);
+      if (kind.label) group.append(edgePill(line, kind.label, "ge-edge__label")); // what this kind of connection is called on the line (the way back of a loop)
       this.handlers.onEdgeDrawn?.(edge, group);
       used.add(`${edge.source_id}|${edge.source_port}|${edge.source_slot}`).add(`${edge.target_id}|${edge.target_port}|${edge.target_slot}`);
     }
@@ -642,12 +644,47 @@ export class Canvas {
    * distances: the primary node decides.
    */
   #snap(g, off) {
+    this.#guide(null);
+    if (off) return;
     const moving = new Set(g.items.map((item) => item.node.id));
+    const threshold = SNAP_DISTANCE / this.view.zoom;
     // the ports it is connected to come first: with equally near candidates a connected one wins
-    const pairs = off ? [] : [...this.#levelPairs(g.node, moving), ...slotPairs(g.node, this.nodes)];
-    const hit = snapY(pairs, SNAP_DISTANCE / this.view.zoom);
-    if (hit && hit.delta !== 0) for (const { node } of g.items) this.#moveNode(node, node.x, node.y + hit.delta);
-    this.#guide(hit ? pairs.find((pair) => pair.other === hit.y) : null);
+    const pairs = [...this.#levelPairs(g.node, moving), ...slotPairs(g.node, this.nodes)];
+    const hit = snapY(pairs, threshold);
+    // a tool hanging below its agent settles on the edges and gaps of its level like any node (card #297)
+    const box = boxOf(g.node, this.nodes);
+    const candidates = snapCandidates(g.node, this.nodes, moving);
+    const aligned = snapToNodes(box, candidates, threshold, hit ? hit.delta : null);
+    // equal gaps (stage 2) only where they are strictly nearer than an edge alignment or a connected port: one snap per direction
+    const beaten = { x: aligned.x ? Math.abs(aligned.x.delta) : null, y: aligned.y ? Math.abs(aligned.y.delta) : hit ? Math.abs(hit.delta) : null };
+    const spaced = snapSpacing(box, candidates, threshold, beaten);
+    const dx = spaced.x ? spaced.x.delta : aligned.x ? aligned.x.delta : 0;
+    const dy = spaced.y ? spaced.y.delta : aligned.y ? aligned.y.delta : hit ? hit.delta : 0;
+    if (dx !== 0 || dy !== 0) for (const { node } of g.items) this.#moveNode(node, node.x + dx, node.y + dy);
+    if (!aligned.y && !spaced.y && hit) this.#guide(pairs.find((pair) => pair.other === hit.y));
+    if (aligned.x && !spaced.x) this.#alignGuide("x", aligned.x);
+    if (aligned.y && !spaced.y) this.#alignGuide("y", aligned.y);
+    for (const axis of ["x", "y"]) if (spaced[axis]) this.#gapMarkers(axis, spaced[axis]);
+  }
+
+  /** The markers of equal gaps: in each gap a short segment along the axis with a tick across at both ends. */
+  #gapMarkers(axis, hit) {
+    const tick = 5 / this.view.zoom;
+    for (const { from, to, at } of hit.gaps) {
+      const [a, b] = from < to ? [from, to] : [to, from];
+      const line = axis === "x" ? `M ${a} ${at} L ${b} ${at}` : `M ${at} ${a} L ${at} ${b}`;
+      const ticks = axis === "x"
+        ? `M ${a} ${at - tick} L ${a} ${at + tick} M ${b} ${at - tick} L ${b} ${at + tick}`
+        : `M ${at - tick} ${a} L ${at + tick} ${a} M ${at - tick} ${b} L ${at + tick} ${b}`;
+      // the segment is dashed like the other guides; the ticks at its ends are short and solid so they stay crisp
+      this.edgeLayer.append(svg("path", { class: "ge-gap", d: line }), svg("path", { class: "ge-gap-tick", d: ticks }));
+    }
+  }
+
+  /** The guide of an alignment on one axis: a vertical line for a shared x, a horizontal one for a shared y. */
+  #alignGuide(axis, hit) {
+    const at = axis === "x" ? { x1: hit.at, x2: hit.at, y1: hit.from - 24, y2: hit.to + 24 } : { y1: hit.at, y2: hit.at, x1: hit.from - 24, x2: hit.to + 24 };
+    this.edgeLayer.append(svg("line", { class: "ge-align", ...at }));
   }
 
   /** For each connection of `node` to a node that stays put (also its own stage, whose points no longer follow it): the height of its port, of the other port, and where both are. */
@@ -669,7 +706,7 @@ export class Canvas {
 
   /** Show (or, given null, remove) the guide line of an alignment. */
   #guide(pair) {
-    this.edgeLayer.querySelector(".ge-guide")?.remove();
+    this.edgeLayer.querySelectorAll(".ge-guide, .ge-align, .ge-gap, .ge-gap-tick").forEach((line) => line.remove());
     if (!pair) return;
     const [left, right] = [Math.min(pair.from, pair.to) - 24, Math.max(pair.from, pair.to) + 24];
     this.edgeLayer.append(svg("line", { class: "ge-guide", x1: left, x2: right, y1: pair.other, y2: pair.other }));

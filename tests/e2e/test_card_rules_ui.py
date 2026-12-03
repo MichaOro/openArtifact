@@ -56,8 +56,9 @@ def test_a_rule_is_built_in_the_dialog_with_its_settings_and_a_preview_card(boar
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).not_to_be_visible()
     saved = board.api.get("/api/lanes/done/rules").json()["rules"]
-    assert saved[0]["action"] == "label"
-    assert saved[0]["params"] == {"text": "Check", "tone": "yellow"}
+    assert saved[0]["actions"] == [
+        {"action": "label", "params": {"text": "Check", "tone": "yellow"}}
+    ]
     expect(board.card("Marked").locator(".card-label")).to_have_text(["Check"])
 
 

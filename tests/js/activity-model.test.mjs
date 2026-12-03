@@ -200,6 +200,18 @@ test("a guard entry says what the guard did and the facts it fired on, belongs t
   assert.equal(A.factsOf({ runs: 3, idle: 45, elapsed: 130, errors: 2 }), "round 3, 45 s without progress, 2 min in the scope, 2 errors");
 });
 
+test("a guard entry whose action passed shows its answer, a long one cut with an ellipsis (card #432)", async () => {
+  const A = await import("../../openartifact/static/js/tasks/activity-model.js");
+  const entry = { id: "g", kind: "guard", actor_kind: "system", actor_name: "Health", created_at: "2026-12-02T10:00:00Z", data: { outcome: "continue", scope_name: "Work", facts: { runs: 6 }, reason: "I need more information" } };
+  assert.equal(A.sentenceOf(entry), "fired at Work: the run went on (round 6). It answered: I need more information");
+  const long = { ...entry, data: { ...entry.data, reason: "x".repeat(400), reason_cut: true } };
+  assert.equal(A.sentenceOf(long), `fired at Work: the run went on (round 6). It answered: ${"x".repeat(240)}…`);
+  const stored_cut = { ...entry, data: { ...entry.data, reason_cut: true } };
+  assert.equal(A.sentenceOf(stored_cut), "fired at Work: the run went on (round 6). It answered: I need more information…");
+  const none = { ...entry, data: { ...entry.data, reason: undefined } };
+  assert.equal(A.sentenceOf(none), "fired at Work: the run went on (round 6)");
+});
+
 test("an entry made through a channel without a named person reads as that channel, a person or a token keeps its name (ADR-099)", () => {
   const by = (kind, name) => entry("comment", {}, { actor_kind: kind, actor_name: name });
   assert.equal(actorName(by("user", "user")), "User");
@@ -207,4 +219,22 @@ test("an entry made through a channel without a named person reads as that chann
   assert.equal(actorName(by("mcp", "mcp")), "MCP");
   assert.equal(actorName(by("user", "You")), "You");
   assert.equal(actorName(by("api", "opencode")), "opencode");
+});
+
+test("an end action that failed says which action did not happen and why", () => {
+  const sys = { actor_kind: "system", actor_name: "system" };
+  const archive = entry("end_action", { action: "archive", outcome: "failed", reason: "the card is locked" }, sys);
+  const remove = entry("end_action", { action: "delete", outcome: "failed", reason: "internal error, see the log" }, sys);
+  assert.equal(sentenceOf(archive), "did not archive the card when the run ended: the card is locked");
+  assert.equal(sentenceOf(remove), "did not delete the card when the run ended: internal error, see the log");
+  assert.deepEqual(markerOf({ type: "change", entry: archive }), { icon: "x", tone: "bad" });
+});
+
+test("a move a rule did not make is told with the reason, the actor is the card rule (card #369)", () => {
+  const skipped = (data) => entry("rule_move_skipped", data, { actor_kind: "system", actor_name: "card rule" });
+  assert.equal(sentenceOf(skipped({ reason: "processing", to: "Done" })), "did not move the card to Done: a run is working on it");
+  assert.equal(sentenceOf(skipped({ reason: "archived", to: "Done" })), "did not move the card to Done: it is archived");
+  assert.match(sentenceOf(skipped({ reason: "cycle", to: "Done" })), /did not move the card to Done: it was in that lane already/);
+  assert.match(sentenceOf(skipped({ reason: "loop", rules: ["rule 1 of lane A", "board rule 2"] })), /Switched off: rule 1 of lane A, board rule 2/);
+  assert.equal(actorName(skipped({})), "Card rule");
 });

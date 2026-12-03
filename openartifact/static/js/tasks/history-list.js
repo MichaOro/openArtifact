@@ -1,7 +1,7 @@
 /* The rows of the history list: one per execution, newest first, kept in place as executions are
  * created, change status or are deleted. Rows are built from <template id="history-row-template">
  * with textContent only. What a click does is up to the caller (onOpen, onDelete). */
-import { originLabel, plural, setChip } from "./history-format.js";
+import { noteText, originLabel, plural, setChip } from "./history-format.js";
 import { fillDeleteButton, fillDuration, fillOrigin, fillRerunButton, fillTime, placeByTime, RunningClock } from "./history-row.js";
 import { markerOf } from "./activity-model.js";
 import { drawRunFlag } from "../components/run-flag.js";
@@ -114,7 +114,7 @@ export class HistoryList {
     row.querySelector("[data-row-pipeline]").textContent = e.pipeline_name ?? "";
     fillOrigin(row.querySelector("[data-row-meta]"), e.started_by, `${originLabel(e.started_by)} · ${plural(e.step_count, "step")}`);
     const note = row.querySelector("[data-row-note]");
-    note.textContent = e.note ?? "";
+    note.textContent = noteText(e.note);
     note.hidden = !e.note;
     fillDeleteButton(row.querySelector("[data-row-delete]"), e, `execution #${e.number}`);
     fillRerunButton(row.querySelector("[data-row-rerun]"), e, `execution #${e.number}`, this.onRerun !== null && this.canRerun());

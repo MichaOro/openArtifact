@@ -11,7 +11,7 @@ label here is stored on the card. Neither is the single state of the card (ADR-0
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 from uuid import uuid4
 
@@ -160,7 +160,7 @@ async def changed_set(
 
 async def add_labels(session: AsyncSession, task: Task, label_ids: Iterable[str]) -> list[str]:
     """Put the labels with these ids on the card, keeping the ones it has (a label that is not defined any more is skipped). Returns the names added
-    (empty when the card carried them all): what a lane's *Put labels on the card* rule does (ADR-109), never taking a label off."""
+    (empty when the card carried them all): what a lane's *Labels* action does for the labels it puts on (ADR-109), never taking a label off."""
     rows = {row.id: row for row in await _rows(session)}
     have = {ref.id for ref in (await labels_of(session, [task.id])).get(task.id, [])}
     added: list[str] = []
@@ -173,6 +173,38 @@ async def add_labels(session: AsyncSession, task: Task, label_ids: Iterable[str]
     if added:
         await session.flush()
     return added
+
+
+async def remove_labels(session: AsyncSession, task: Task, label_ids: Iterable[str]) -> list[str]:
+    """Remove the labels with these ids from the card (a label that is not defined any more is skipped). Returns the names removed."""
+    have = {ref.id: ref.name for ref in (await labels_of(session, [task.id])).get(task.id, [])}
+    removed: list[str] = []
+    for label_id in label_ids:
+        if label_id in have:
+            await session.execute(
+                delete(TaskLabel).where(
+                    TaskLabel.task_id == task.id, TaskLabel.label_id == label_id
+                )
+            )
+            removed.append(have[label_id])
+    if removed:
+        await session.flush()
+    return removed
+
+
+async def apply_effects(
+    session: AsyncSession, task: Task, effects: Mapping[str, str], others: str
+) -> tuple[list[str], list[str]]:
+    """What a lane's *Labels* action does to a card that enters it (ADR-071 addendum 8): the labels the map takes off (``remove``), every label the
+    map does not name when ``others`` is ``remove`` (the ones created later as well: they are read from the card), then the labels it puts on
+    (``add``). A label id that is not defined any more does nothing. Returns the names added and the names removed (both empty: nothing changed)."""
+    have = [ref.id for ref in (await labels_of(session, [task.id])).get(task.id, [])]
+    drop = [
+        i for i in have if effects.get(i) == "remove" or (others == "remove" and i not in effects)
+    ]
+    removed = await remove_labels(session, task, drop) if drop else []
+    added = await add_labels(session, task, [i for i, effect in effects.items() if effect == "add"])
+    return added, removed
 
 
 async def tasks_with_all(session: AsyncSession, label_ids: list[str]) -> set[str]:
@@ -199,15 +231,15 @@ def _walk(group: Any) -> Iterable[Any]:
 
 
 def _named_in(rule: card_rules.Rule) -> set[str]:
-    """The label ids a rule names: in a *Has label ...* condition, or as the labels a lane *Put labels on the card* rule gives (ADR-109)."""
+    """The label ids a rule names: in a *Has label ...* condition, or in the map of a lane *Labels* action (ADR-109, ADR-071 addendum 8)."""
     named = {
         str(v)
         for condition in _walk(rule.when)
         if condition.field == "label"
         for v in (condition.value if isinstance(condition.value, list) else [condition.value])
     }
-    if rule.action == "add_labels":
-        named |= {str(x) for x in rule.params["labels"]}
+    for action in rule.of("labels"):
+        named |= {str(x) for x in action.params["labels"]}
     return named
 
 

@@ -7,7 +7,7 @@ scopes:
 addable: true
 tool: true
 menu:
-  group: Agent tools
+  group: Agent MCP
   order: 2
 effect:
   default: read

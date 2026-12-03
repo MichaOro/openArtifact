@@ -7,13 +7,13 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+from openartifact.schemas_common import BODY_MAX_LENGTH as BODY_MAX_LENGTH
 from openartifact.schemas_common import UtcDateTime
 
-#: A comment is at most 100,000 characters (the owner's decision of 2026-11-29, like a card's body). What a run reads of
+#: A comment is at most ``BODY_MAX_LENGTH`` characters (``schemas_common``, like a card's body). What a run reads of
 #: the comments is a different bound: one input of 64 KiB (ADR-064), and a larger one fails the node, it is never cut.
-BODY_MAX_LENGTH = 100_000
 AUTHOR_MAX_LENGTH = 64
-AUTHOR_KINDS = ("user", "api", "mcp", "run", "system")
+AUTHOR_KINDS = ("user", "api", "mcp", "run", "system", "assistant")
 #: What a comment is (ADR-103): a normal one, a question to the user, or the answer to a question.
 COMMENT, QUESTION, ANSWER = "comment", "question", "answer"
 COMMENT_KINDS = (COMMENT, QUESTION, ANSWER)
@@ -25,7 +25,7 @@ AuthorName = Annotated[
 
 @dataclass(frozen=True)
 class Author:
-    """Who writes: a kind (``user``, ``api``, ``mcp``, ``run``, ``system``), a name and, for a run, its execution."""
+    """Who writes: a kind (``user``, ``api``, ``mcp``, ``run``, ``system``, ``assistant``), a name and, for a run, its execution."""
 
     kind: str
     name: str

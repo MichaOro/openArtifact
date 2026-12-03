@@ -1,39 +1,42 @@
-"""The tools of an agent that run here: the HTTP Request Tool and the Code Tool (ADR-040).
+"""The tools of an agent that run here: the HTTP Request Tool and the Code Tool (ADR-040, ADR-117).
 
 Both are built from a tool node frozen into the snapshot and called with the model's arguments. They
 follow the rules of the HTTP node and the Code node: the guarded HTTP path (SSRF rules, pinned
 addresses, no redirect, capped body), the Code node's switches and limits.
 
-Model values never meet a reference: the templates are rendered first (``${secret:...}``,
-``${var...}``, ``${node...}``), then every ``{name}`` of a declared parameter is replaced in one pass.
-A model that writes ``${secret:X}`` sends exactly that text, and a filled-in value is not filled again.
-A parameter is not allowed in the scheme or host of the URL: the model never picks where a request goes.
+The HTTP Request Tool only reads (ADR-117): the model gives the address, the method is GET or HEAD, and the tool has no header, body or
+secret and no private-network switch. A stored node of the first kind of this tool (ADR-040: the author's URL, headers, body, other
+methods) is refused when it is built; nothing is changed or deleted.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-import re
 from collections.abc import Mapping
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import urlsplit
 
 import httpx
 
+from openartifact.agents import keenable
 from openartifact.agents.handover import HANDOVER_KIND
-from openartifact.agents.tool_config import parse_parameters
+from openartifact.agents.search_tools import mark_untrusted, wrap_untrusted
+from openartifact.agents.tool_config import (
+    HTTP_TOOL_READ_METHODS,
+    http_tool_problem,
+    parse_parameters,
+)
 from openartifact.agents.tools import LOCAL_TOOLS, Tool, ToolContext
+from openartifact.agents.web_text import html_to_text
 from openartifact.comments.origin import mark_tool_origin
-from openartifact.credentials.refs import SecretReferenceError, names_in, parse_name_lines
+from openartifact.credentials.refs import parse_name_lines
 from openartifact.engine.code_runner import execute
-from openartifact.engine.context import ContextError, RunView
+from openartifact.engine.context import RunView
 from openartifact.engine.http_runner import (
     AddressRefusedError,
     ConnectFailedError,
-    dot_segments_added,
     guarded_exchange,
-    parse_headers,
 )
 from openartifact.engine.postgres_runner import PostgresError, bind_values, run_query
 from openartifact.engine.sqlite_runner import APP_SOURCE, SqliteError, blocked_names
@@ -47,17 +50,17 @@ from openartifact.runtime.policy import PolicyError, policy_for
 
 #: The rows of a Postgres Tool answer, so that the answer (the rows as JSON) stays under the tool result limit.
 TOOL_ANSWER_LIMIT_BYTES = 15 * 1024
-_PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]{0,31})\}")
 
 
 def secret_names(kind: str, config: Mapping[str, Any]) -> list[str]:
-    """The secrets a local tool uses: ``${secret:NAME}`` in the request, the Code Tool's list."""
-    if kind == NodeKind.HTTP_TOOL:
-        return list(names_in(*(str(config.get(k) or "") for k in ("url", "headers", "body"))))
+    """The secrets a local tool uses: the Code Tool's and the Postgres Tool's. The HTTP Request Tool uses none (ADR-117)."""
     if kind == NodeKind.CODE_TOOL:
         return list(parse_name_lines(str(config.get("secrets") or "")))
     if kind == NodeKind.POSTGRES_TOOL:
         return list(parse_name_lines(str(config.get("secret") or "")))
+    if kind == NodeKind.KEENABLE_SEARCH:
+        name = str(config.get("secret") or "").strip()
+        return [name] if name else []
     return []
 
 
@@ -69,107 +72,104 @@ def _schema(declared: Mapping[str, str]) -> dict[str, Any]:
     }
 
 
+def _keenable_schema(declared: Mapping[str, str]) -> dict[str, Any]:
+    """The Keenable tool's own parameters: ``mode`` is always there (search or read), whatever the author listed.
+
+    The model fills only what the schema names; an empty list would make it call with ``{}`` and fail every time. The
+    author's lines may reword the three parameters and add more, never remove or retype ``mode``.
+    """
+    fixed = {
+        "mode": 'Either "search" (look something up) or "read" (fetch a page found by a search in this run). Always required.',
+        "query": 'The search query. Needed for mode "search".',
+        "url": 'The page address, exactly as a search result gave it. Needed for mode "read".',
+        "recency": 'Optional, for mode "search": only pages published in the last "day", "week", "month" or "year". Leave it out for any age.',
+    }
+    properties: dict[str, Any] = {
+        name: {"type": "string", "description": declared.get(name) or text}
+        for name, text in fixed.items()
+    }
+    properties["mode"]["enum"] = ["search", "read"]
+    properties["recency"]["enum"] = list(keenable.RECENCY)
+    for name, text in declared.items():
+        properties.setdefault(name, {"type": "string", "description": text})
+    return {"type": "object", "properties": properties, "required": ["mode"]}
+
+
 def _text(value: Any) -> str:
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 
-def _fill(template: str, values: Mapping[str, str], *, encode: bool = False) -> str:
-    """Every ``{name}`` of a given parameter replaced in one pass (others stay as they are)."""
-
-    def replace(match: re.Match[str]) -> str:
-        name = match.group(1)
-        if name not in values:
-            return match.group(0)
-        return quote(values[name], safe="") if encode else values[name]
-
-    return _PLACEHOLDER.sub(replace, template)
+#: Texts the HTTP Request Tool reads; any other type (an image, a PDF, an archive) is reported, not decoded.
+_READABLE_TYPES = ("text/", "application/json", "application/xml", "application/xhtml+xml")
+_HTML_TYPES = ("text/html", "application/xhtml+xml")
+WEB_ANSWER_CHARS = 12000
+#: The most characters the author may allow (the toolbox cuts every result at 16 KiB, ADR-117).
+WEB_ANSWER_MAX_CHARS = 16000
+HEADERS_SHOWN = ("content-type", "content-length", "last-modified", "location")
 
 
-def _is_json(body: str, headers: Mapping[str, str], declared: Mapping[str, str]) -> bool:
-    """Whether the body is JSON: its Content-Type says so, or it is valid JSON with sample values."""
-    if any(n.lower() == "content-type" and "json" in v.lower() for n, v in headers.items()):
-        return True
+def _is_readable(content_type: str) -> bool:
+    kind = content_type.split(";")[0].strip().lower()
+    return kind.startswith(_READABLE_TYPES) or kind.endswith(("+json", "+xml"))
+
+
+def _dot_segment(url: str) -> bool:
     try:
-        json.loads(_fill(body, dict.fromkeys(declared, "x")))
+        path = urlsplit(url.strip()).path
     except ValueError:
         return False
-    return bool(body.strip())
+    return any(segment in (".", "..") for segment in path.split("/"))
 
 
-def _json_escaped(value: str) -> str:
-    """A value for the inside of a JSON string: quotes, backslashes and line breaks escaped."""
-    return json.dumps(value, ensure_ascii=False)[1:-1]
-
-
-def _check_placement(url: str) -> None:
-    scheme, separator, rest = url.partition("://")
-    authority = re.split(r"[/?#]", rest, maxsplit=1)[0] if separator else url
-    if "{" in scheme or "{" in authority:
-        raise ValueError("A parameter is allowed in the path and the query of the URL only")
+def _where(url: str) -> str:
+    """The address as the answer names it: scheme, host and path, no query or user part."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "the address"
+    return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}{parts.path}"[:300]
 
 
 def build_http_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
-    """The HTTP Request Tool of a frozen tool node; :class:`ValueError` when it cannot be used."""
+    """The HTTP Request Tool of a frozen tool node (ADR-117): the model names a web page, the tool reads it with GET or HEAD.
+
+    The author sets no address, header, body or secret and has no private-network switch: a private, loopback or metadata address is always
+    refused, nothing is signed in, no redirect is followed, and what comes back is cut to *Max characters* and marked as content from the
+    internet. :class:`ValueError` when the stored node still has settings of the first kind of this tool (ADR-040): it is refused, not changed.
+    """
     config = frozen.get("config") or {}
-    declared = parse_parameters(str(config.get("parameters") or ""))
-    url_template = str(config.get("url") or "").strip()
-    if not url_template:
-        raise ValueError("The URL is empty")
-    _check_placement(url_template)
-    header_templates = parse_headers(str(config.get("headers") or ""))
-    body_template = str(config.get("body") or "")
-    method = str(config.get("method") or "GET")
+    if problem := http_tool_problem(config):
+        raise ValueError(problem)
+    name = str(frozen.get("tool_name") or "tool")
     timeout = float(config.get("timeout_seconds") or 30)
-    accepted = str(config.get("success_status") or "200-299")
-    ranges = parse_status_spec(accepted)
-    allow_private = bool(config.get("allow_private")) and context.allow_private_networks
+    ranges = parse_status_spec(str(config.get("success_status") or "200-299"))
+    max_chars = min(
+        WEB_ANSWER_MAX_CHARS, max(500, int(config.get("max_chars") or WEB_ANSWER_CHARS))
+    )
     limit = int(getattr(context.limits, "http_response_limit_bytes", 1024 * 1024))
-    view: RunView = context.view or RunView()
-    secrets = dict(context.secrets)
 
     async def run(arguments: dict[str, Any]) -> str:
-        used = " ".join([url_template, body_template, *header_templates.values()])
-        wanted = set(_PLACEHOLDER.findall(used))
-        for name in declared:
-            if name in wanted and arguments.get(name) is None:
-                return f"Error: the parameter {name} is missing"
-        values = {n: _text(arguments[n]) for n in declared if arguments.get(n) is not None}
-        try:
-            url = _fill(
-                view.render(url_template, secrets=secrets, percent_encode=True), values, encode=True
-            )
-            if dot_segments_added(
-                url_template, url
-            ):  # N-05: a value of the model may not climb out of the author's path
-                return "Error: a parameter in the path of the URL may not be '.' or '..'"
-            headers = {
-                name: _fill(view.render(value, secrets=secrets), values)
-                for name, value in header_templates.items()
-            }
-            body = view.render(body_template, secrets=secrets)
-            if _is_json(body, headers, declared):
-                # a value goes inside a JSON string: it cannot end the string and add fields
-                body = _fill(body, {n: _json_escaped(v) for n, v in values.items()})
-            else:
-                body = _fill(body, values)
-        except (ContextError, SecretReferenceError) as error:
-            return f"Error: {error}"
-        for name, value in headers.items():
-            if any((ord(c) < 32 and c != "\t") or ord(c) == 127 for c in value):
-                return f"Error: The header '{name}' has a control character"
-        headers = mark_tool_origin(
-            headers
-        )  # the server refuses to let a tool answer a question (ADR-110)
+        url = str(arguments.get("url") or "").strip()
+        if not url:
+            return "Error: the parameter url is missing"
+        method = str(arguments.get("method") or "GET").strip().upper()
+        if method not in HTTP_TOOL_READ_METHODS:
+            return f"Error: this tool reads only: the method is GET or HEAD, not {method[:20]}"
+        if any(ord(c) < 32 or ord(c) == 127 for c in url):
+            return "Error: the address has a control character"
+        if _dot_segment(url):
+            return "Error: the path of the address may not contain '.' or '..'"
         try:
             async with asyncio.timeout(timeout):
                 got = await guarded_exchange(
                     method,
                     url,
-                    headers,
-                    body.encode("utf-8") if body else None,
+                    # only the marker of an agent's tool (ADR-110); no header of the author or the model, no credential
+                    mark_tool_origin({}),
+                    None,
                     timeout=timeout,
                     limit=limit,
-                    allow_private=allow_private,
+                    allow_private=False,  # never opened, by no setting and no operator switch (ADR-117)
                 )
         except (AddressRefusedError, ConnectFailedError) as error:
             return f"Error: {error}"
@@ -179,17 +179,54 @@ def build_http_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
             return f"Error: {error}"
         except httpx.HTTPError as error:
             return f"Error: the request failed ({type(error).__name__})"
-        answer = f"HTTP {got.status}\n{got.text}"
+        kind = got.headers.get("content-type", "")
+        if method == "HEAD":
+            text = "\n".join(
+                f"{header}: {got.headers[header]}"[:300]
+                for header in HEADERS_SHOWN
+                if header in got.headers
+            )
+        elif not got.text:
+            text = ""
+        elif kind and not _is_readable(kind):
+            text = f"(not text: content type {kind[:80]})"
+        elif kind.split(";")[0].strip().lower() in _HTML_TYPES:
+            text = html_to_text(got.text)
+        else:
+            text = got.text
+        shown = text[:max_chars]
+        note = f"{len(shown)} characters" + (
+            ", cut" if got.truncated or len(text) > max_chars else ""
+        )
+        if (
+            got.status in (301, 302, 303, 307, 308)
+            and "location" in got.headers
+            and method != "HEAD"
+        ):
+            shown += f"\nRedirect (not followed): {got.headers['location'][:500]}"
+        answer = f"HTTP {got.status} from {_where(url)} ({note})\n" + wrap_untrusted(name, shown)
         if not any(low <= got.status <= high for low, high in ranges):
             return f"Error: {answer}"
         return answer
 
     return Tool(
-        str(frozen.get("tool_name") or "tool"),
-        str(config.get("description") or ""),
-        _schema(declared),
+        name,
+        str(config.get("description") or "")
+        or "Opens a web page with GET or HEAD and returns its text.",
+        {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string", "description": "The address of the page, http or https."},
+                "method": {
+                    "type": "string",
+                    "enum": list(HTTP_TOOL_READ_METHODS),
+                    "description": "GET reads the page (default), HEAD only its headers.",
+                },
+            },
+            "required": ["url"],
+        },
         run,
-        writes=writes_of(NodeKind.HTTP_TOOL, config),
+        writes=False,
     )
 
 
@@ -396,8 +433,104 @@ def build_handover_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool
     )
 
 
+def build_keenable_search_tool(frozen: Mapping[str, Any], context: ToolContext) -> Tool:
+    """The Keenable Search Tool of a frozen tool node: search the internet or read a page found by a search in this run.
+
+    The wire format is in ``agents/keenable.py``. The service address is fixed (never configurable). The credential is optional: without
+    one the keyless endpoints of the service are used. Reading is only allowed for an address that a search of this run returned
+    (protection against sending data out through an address the model made up); what comes back is marked as content from the internet.
+    """
+    config = frozen.get("config") or {}
+    declared = parse_parameters(str(config.get("parameters") or ""))
+    secret = str(config.get("secret") or "").strip()
+    api_key: str | None = None
+    if secret:
+        api_key = context.secrets.get(secret)
+        if not api_key:
+            raise ValueError(f"The credential {secret} is not available")
+    timeout = float(config.get("timeout_seconds") or 30)
+    limit = int(getattr(context.limits, "http_response_limit_bytes", 1024 * 1024))
+    results = max(
+        1, min(int(config.get("max_results") or keenable.DEFAULT_RESULTS), keenable.MAX_RESULTS)
+    )
+    #: Addresses (normalised) that searches of this run returned; the context's set lives as long as the run.
+    seen: set[str] = context.allowed_urls
+
+    async def send(url: str, headers: dict[str, str], body: bytes) -> str:
+        """The answer text of one call, or ``Error: ...``."""
+        try:
+            async with asyncio.timeout(timeout):
+                got = await guarded_exchange(
+                    "POST", url, headers, body, timeout=timeout, limit=limit, allow_private=False
+                )
+        except (AddressRefusedError, ConnectFailedError, ValueError) as error:
+            return f"Error: could not reach the search service ({error})"
+        except TimeoutError:
+            return f"Error: the search service did not answer within {timeout:g} s"
+        except httpx.HTTPError as error:
+            return f"Error: the call to the search service failed ({type(error).__name__})"
+        if got.status != 200:
+            return keenable.failure(got.status, got.text, got.headers.get("retry-after"), api_key)
+        return got.text
+
+    async def run(arguments: dict[str, Any]) -> str:
+        mode = _text(arguments.get("mode")) if arguments.get("mode") is not None else ""
+        if mode not in ("search", "read"):
+            return (
+                f'Error: mode must be "search" or "read", got "{mode}". Call again with mode "search" and a query, '
+                'or mode "read" and a url from a search result'
+            )
+        name = str(frozen.get("tool_name") or "Keenable")
+        if mode == "search":
+            query = (
+                _text(arguments.get("query")).strip() if arguments.get("query") is not None else ""
+            )
+            if not query:
+                return "Error: query is required for search"
+            recency = (
+                _text(arguments.get("recency")).strip().lower() if arguments.get("recency") else ""
+            )
+            if recency and recency not in keenable.RECENCY:
+                return (
+                    f'Error: recency must be one of {", ".join(keenable.RECENCY)}, got "{recency}"'
+                )
+            answer = await send(*keenable.search_request(query, results, recency or None, api_key))
+            if answer.startswith("Error:"):
+                return answer
+            formatted = keenable.format_search(answer, recency or None)
+            if isinstance(formatted, str):
+                return formatted
+            text, urls = formatted
+            seen.update(urls)
+            return mark_untrusted(name, text, keenable.ANSWER_LIMIT_BYTES)
+        url = _text(arguments.get("url")).strip() if arguments.get("url") is not None else ""
+        if not url:
+            return "Error: url is required for read"
+        if not keenable.allowed(url, seen):
+            return f'Error: read is blocked for "{_where(url)}"; only addresses that a search of this run returned may be read'
+        answer = await send(*keenable.fetch_request(url, api_key))
+        if answer.startswith("Error:"):
+            return answer
+        page = keenable.format_page(answer)
+        if page.startswith("Error:"):
+            return page
+        return mark_untrusted(name, page, keenable.ANSWER_LIMIT_BYTES)
+
+    return Tool(
+        str(frozen.get("tool_name") or "tool"),
+        str(config.get("description") or ""),
+        _keenable_schema(declared),
+        run,
+        writes=writes_of(NodeKind.KEENABLE_SEARCH, config),
+    )
+
+
 LOCAL_TOOLS[NodeKind.HTTP_TOOL] = build_http_tool
 LOCAL_TOOLS[NodeKind.CODE_TOOL] = build_code_tool
 LOCAL_TOOLS[NodeKind.POSTGRES_TOOL] = build_postgres_tool
 LOCAL_TOOLS[NodeKind.SQLITE_TOOL] = build_sqlite_tool
 LOCAL_TOOLS[NodeKind.HANDOVER_TOOL] = build_handover_tool
+LOCAL_TOOLS[NodeKind.KEENABLE_SEARCH] = build_keenable_search_tool
+
+
+_KEENABLE_API_URL = keenable.API_URL

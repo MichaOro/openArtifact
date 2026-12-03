@@ -530,7 +530,7 @@ def test_uses_lists_only_nodes_that_name_the_secret_and_skips_a_broken_code_sett
 
 
 def test_uses_lists_the_github_and_postgres_nodes_and_the_tools_of_agents_too(
-    secured: TestClient,
+    secured: TestClient, migrated_settings: Settings
 ) -> None:
     """Deleting a secret a node still names breaks that node: every kind that names one must be listed."""
     for name in ("GH_TOKEN", "DB_URL", "HTTP_KEY", "SCRIPT_KEY", "UNUSED"):
@@ -543,17 +543,26 @@ def test_uses_lists_the_github_and_postgres_nodes_and_the_tools_of_agents_too(
         for kind, config in (
             ("postgres_tool", {"secret": "DB_URL", "query": "SELECT 1"}),
             ("mcp_tool", {"secret": "GH_TOKEN", "url": "https://api.githubcopilot.com/mcp/"}),
-            ("http_tool", {"url": "https://example.org/", "headers": "X: ${secret:HTTP_KEY}"}),
+            ("http_tool", {"description": "Reads pages"}),
             ("code_tool", {"language": "sh", "code": "true", "secrets": "SCRIPT_KEY"}),
         )
     }
+
+    # an agent's HTTP tool takes no secret (ADR-117): it has no setting that names one, and a node stored before with a header that does is
+    # refused at the run, so it is no user of the secret
+    path = migrated_settings.data_dir / migrated_settings.database_filename
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            "UPDATE graph_nodes SET config = json_set(config, '$.headers', ?) WHERE id = ?",
+            ("X: ${secret:HTTP_KEY}", made["http_tool"]["id"]),
+        )
 
     def users(name: str) -> list[str]:
         return sorted(u["node_id"] for u in secured.get(f"/api/secrets/{name}/uses").json())
 
     assert users("GH_TOKEN") == sorted([github["node"]["id"], made["mcp_tool"]["id"]])
     assert users("DB_URL") == sorted([postgres["node"]["id"], made["postgres_tool"]["id"]])
-    assert users("HTTP_KEY") == [made["http_tool"]["id"]]
+    assert users("HTTP_KEY") == []
     assert users("SCRIPT_KEY") == [made["code_tool"]["id"]]
     assert users("UNUSED") == []
 

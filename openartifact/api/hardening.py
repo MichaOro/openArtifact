@@ -7,6 +7,7 @@ it protects pages, the browser API, the integration API and ``/mcp`` alike.
 
 from __future__ import annotations
 
+import re
 from urllib.parse import urlsplit
 
 from starlette.responses import JSONResponse, PlainTextResponse
@@ -65,8 +66,14 @@ class HostCheck:
         await self.app(scope, receive, send)
 
 
+#: The upload of a file to the Workbench of a card (card #368): the body is the file as base64 in JSON, so it may be larger than the usual limit; the largest
+#: file the settings allow is 10 MiB (14 MiB of base64 with the rest of the body). The route checks the real limit of one file and answers ``422``.
+UPLOAD_PATH = re.compile(r"^/api/tasks/[^/]+/workbench/upload$")
+UPLOAD_BODY_LIMIT = 15 * 1024 * 1024
+
+
 class BodyLimit:
-    """Refuse a request body larger than ``limit`` bytes with ``413``, declared or streamed."""
+    """Refuse a request body larger than ``limit`` bytes with ``413``, declared or streamed (the upload route of the Workbench has a limit of its own)."""
 
     def __init__(self, app: ASGIApp, limit: int) -> None:
         self.app = app
@@ -78,7 +85,12 @@ class BodyLimit:
             return
         declared = _headers(scope).get("content-length", "")
         too_large = PlainTextResponse("The request is too large", 413)
-        if declared.isdigit() and int(declared) > self.limit:
+        limit = (
+            max(self.limit, UPLOAD_BODY_LIMIT)
+            if scope["method"] == "POST" and UPLOAD_PATH.match(scope["path"])
+            else self.limit
+        )
+        if declared.isdigit() and int(declared) > limit:
             await too_large(scope, receive, send)
             return
 
@@ -91,7 +103,7 @@ class BodyLimit:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.limit:
+                if received > limit:
                     exceeded = True
                     # the application sees the client leave; nothing it answers is sent
                     return {"type": "http.disconnect"}

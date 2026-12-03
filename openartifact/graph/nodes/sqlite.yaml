@@ -47,9 +47,11 @@ settings:
   default: app
   options:
   - app
+  - app_content
   option_labels:
     app: Application data
-  help: Where the query reads. Application data is this application's own database, through the views v_guard_*.
+    app_content: Outside agent text
+  help: Application data is the app's own database (views v_guard_*). Outside agent text also reads what agents wrote and their tools returned; that is text from outside and can steer an agent.
   stored_in: config
 - key: query
   label: Query

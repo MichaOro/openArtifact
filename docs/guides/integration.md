@@ -72,7 +72,7 @@ The most used routes (all 24 are listed with errors in the [API reference](api-r
 | Endpoint | Purpose |
 |----------|---------|
 | `GET /api/v1/pipelines` | Pipelines with stages in running order and the actions of each stage |
-| `GET`, `POST /api/v1/lanes`, `PUT`, `DELETE /api/v1/lanes/{status}` | The lanes (at most 12); add one (`{"title": "Review"}`), change one (`PUT` with `{"title"?, "style"?}`, at least one; `style` is `normal` or `finished`: how its cards look), delete an empty one (`409` while it holds artifacts). Artifacts use the lane's key (`status`, e.g. `backlog`, `in_progress`, `done`, or `review` for a lane added later), whatever the lane is called; without a lane an artifact goes to the first lane, an unknown key is `422` and lists the valid ones |
+| `GET`, `POST /api/v1/lanes`, `PUT`, `DELETE /api/v1/lanes/{lane}` | The lanes (at most 12); add one (`{"title": "Review"}`), change one (`PUT` with `{"title"?, "style"?}`, at least one; `style` is `normal` or `finished`: how its cards look), delete an empty one (`409` while it holds artifacts). A lane is named by its `id` (a uuid, for programs) or its `title` (exactly as typed, then ignoring case); an artifact's `status` takes either. The key a lane was made from (`in_progress`, `done`) is storage only and not an input: it says nothing after a rename (`done` can be the lane titled *MVP*), so it is `422` like any unknown value and the error lists the lane names. Without a lane an artifact goes to the first lane |
 | `GET /api/v1/artifacts`, `POST /api/v1/artifacts` | List, create (`title`, optional `body`, `status`, `parent_id`, `pipeline_id`, `stage_id`, `action_id`) |
 | `GET`, `PUT /api/v1/artifact-fields` | The artifact fields every artifact has; an artifact takes `fields` (`{name: value}`, checked when saved) |
 | `GET`, `PATCH`, `DELETE /api/v1/artifacts/{ref}` | Read, change (partial), delete; `ref` is the number (`12`) or the id |
@@ -104,7 +104,7 @@ Rules that scripts meet:
 - **Send `Content-Type: application/json`** with every body. `curl -d` alone sends a form type and gets `415`.
 - An artifact can only be started when it has a pipeline (`422 Choose a pipeline first` otherwise): give `pipeline_id` when creating it or in the start body, ids from `GET /api/v1/pipelines`.
 - Creating and starting are two calls. A run records who started it in `started_by`: `user` (a browser), `api` (a call to `/api/v1`), `mcp` (an MCP tool) or `system` (reserved; no code path sets it today, only rows from before the origin was recorded carry it). The artifact records `created_by` (`user`, `api`, `mcp`, or `action` for one created by a pipeline).
-- While a run is `running`, changing lane, order, parent, pipeline, type or parameters and deleting the artifact answer `409`. Starting twice also answers `409`; more active runs than `OPENARTIFACT_MAX_CONCURRENT_RUNS` answers `429`.
+- While a run is `running` (or `waiting` in the middle of its pipeline for the weighted quota, [ADR-128](../architecture/adr/128-weighted-quota-of-executions.md): its card is in processing all the same), changing lane, order, parent, pipeline, type or parameters and deleting the artifact answer `409`. Starting twice also answers `409` (also while the first start waits in the queue, `code: queued`); a start above `OPENARTIFACT_MAX_CONCURRENT_RUNS` or the personal limit is queued and answers `202` with `status: queued` and `queue_position`; `POST …/run/stop` cancels it ([ADR-129](../architecture/adr/129-execution-queue.md)).
 - Errors are `{"detail": "..."}` with the HTTP status. A request body over `OPENARTIFACT_MAX_REQUEST_BYTES` (1 MiB) gets `413`; an unknown artifact `404`; an invalid field `422`.
 - **CSRF and Host rules.** Requests that carry `Origin` or `Sec-Fetch-Site` headers (browsers) must come from the same site (otherwise `403`); plain HTTP clients such as `curl` send neither and pass. If `OPENARTIFACT_ALLOWED_HOSTS` is set, a `Host` header outside the list gets `400`; a reverse proxy must pass the original `Host` ([Reverse proxy](reverse-proxy.md)).
 - **No body or a non-JSON body.** A state-changing `/api/...` request with a body must be `application/json` (or `+json`), otherwise `415 Send the body as application/json`. A `POST` without any body (start, stop) is fine.
@@ -236,6 +236,10 @@ Tools (39; all go through the same service as the browser and the REST API; argu
 | `get_execution_flow(artifact, execution, outputs?)` | Frozen graphs, walked path, steps |
 | `get_execution_position(artifact, execution)` | Where the execution is and what leaves that node ([neighbours and position](api-reference.md#neighbours-and-position)) |
 | `get_graph_neighbours(graph, kind?, version?)` | Predecessors and successors of every node of a pipeline or an action |
+| `list_workbench(artifact)` | The files the card's Workbench nodes kept, by execution, with their ids (no content) |
+| `get_workbench_file(artifact, file_id, max_chars?, offset?)` | The text of one Workbench file, marked untrusted and framed, cut with a notice when long |
+| `search_docs(query, limit?)` | Keyword search in the handbook the user has loaded into the application (Personal > Assistant): id, title, summary, since, excerpt |
+| `read_doc(id, section?, max_chars?, offset?)` | A handbook page or section, marked untrusted and framed; a page newer than the running version is marked |
 | `list_secrets()` | Names and dates of credentials |
 
 A refused call returns the reason as the tool's error text. An artifact created through MCP records
@@ -243,7 +247,7 @@ A refused call returns the reason as the tool's error text. An artifact created 
 cards, lanes or executions or changes retention rules: those stay with the browser and the REST API. Outputs the tools return are text from
 outside: an agent must not treat them as instructions.
 
-An agent inside a pipeline needs no MCP client for the board: the node **OpenArtifact MCP Tool** gives it the tools for the board and its
+An agent inside a pipeline needs no MCP client for the board: the node **OpenArtifact MCP** gives it the tools for the board and its
 cards in this process, with no address and no token, read only until *Allow writes* is on ([agents guide](agents.md#4-tools)).
 
 ## Comments

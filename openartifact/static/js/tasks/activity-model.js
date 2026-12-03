@@ -23,7 +23,7 @@ export function typeOfEntry(entry) {
 }
 
 /** The filter an item belongs to: executions (live and deleted, and what guards did to them), changes, or comments. */
-export const groupOf = (item) => (item.entry?.kind === "guard" ? "runs" : { execution: "runs", trace: "runs", comment: "comments", change: "changes" }[item.type]);
+export const groupOf = (item) => (item.entry?.kind === "guard" || item.entry?.kind === "end_action" ? "runs" : { execution: "runs", trace: "runs", comment: "comments", change: "changes" }[item.type]);
 
 /** A duration in seconds as the facts of a guard say it: "45 s", "14 min". */
 function span(seconds) {
@@ -45,8 +45,15 @@ function guardSentence(d) {
   if (d.outcome === "failed") return t("tasks.activity.guard_failed", { scope: scopeOf(d), reason: d.detail ?? "" });
   if (d.outcome === "capped") return t("tasks.activity.guard_capped", { scope: scopeOf(d) });
   if (d.outcome === "unavailable") return t("tasks.activity.guard_unavailable", { scope: scopeOf(d) });
-  return t("tasks.activity.guard_fired", { outcome: t(`tasks.activity.guard_outcome.${d.outcome}`), scope: scopeOf(d), facts });
+  const fired = t("tasks.activity.guard_fired", { outcome: t(`tasks.activity.guard_outcome.${d.outcome}`), scope: scopeOf(d), facts });
+  if (!d.reason) return fired;
+  // what the guard's action answered when it passed (card #432): the start of it, the rest is in the guard's own history
+  const cut = d.reason.length > GUARD_ANSWER_CHARS || d.reason_cut;
+  return `${fired}${t("tasks.activity.guard_answer", { text: d.reason.slice(0, GUARD_ANSWER_CHARS) })}${cut ? "…" : ""}`;
 }
+
+/** How much of the answer of a guard's action the history shows. */
+const GUARD_ANSWER_CHARS = 240;
 
 /** The time an entry belongs to, in milliseconds. */
 export const timeOf = (item) => new Date(item.at).getTime();
@@ -54,7 +61,7 @@ export const timeOf = (item) => new Date(item.at).getTime();
 /** Who an entry names: the operator's own actors and the unknown deleter of an old trace in words. */
 export function actorName(entry) {
   if (entry.actor_kind !== "system") return channelName(entry.actor_name); // "user"/"api"/"mcp" as the server writes them when nobody is named read as the channel ("Browser"); a person ("You") or a token's name stays
-  return { unknown: t("tasks.activity.someone"), "retention rule": t("tasks.activity.retention_rule"), "lane rule": t("tasks.activity.lane_rule"), "operator guard": t("tasks.activity.operator_guard") }[entry.actor_name] ?? entry.actor_name;
+  return { unknown: t("tasks.activity.someone"), "retention rule": t("tasks.activity.retention_rule"), "lane rule": t("tasks.activity.lane_rule"), "card rule": t("tasks.activity.card_rule"), "operator guard": t("tasks.activity.operator_guard") }[entry.actor_name] ?? entry.actor_name;
 }
 
 /**
@@ -83,6 +90,8 @@ export function sentenceOf(entry) {
       return d.lane ? t("tasks.activity.created_in_lane", { lane: d.lane }) : t("tasks.activity.created");
     case "lane":
       return t("tasks.activity.moved", { from: d.from ?? "?", to: d.to ?? "?" });
+    case "rule_move_skipped":
+      return t(`tasks.activity.rule_move_skipped_${["processing", "archived", "cycle", "loop"].includes(d.reason) ? d.reason : "refused"}`, { to: d.to ?? "?", rules: (d.rules ?? []).join(", ") || "-" });
     case "labels":
       return labelsSentence(d);
     case "state":
@@ -105,6 +114,8 @@ export function sentenceOf(entry) {
       return t("tasks.activity.action_set", { to: d.to ?? "?" });
     case "guard":
       return guardSentence(d);
+    case "end_action":
+      return t(`tasks.activity.end_action_failed_${d.action === "delete" ? "delete" : "archive"}`, { reason: d.reason ?? "" });
     case "pinned":
       return t("tasks.activity.pinned");
     case "unpinned":
@@ -238,6 +249,7 @@ const GUARD_TONES = { pause: "accent", abort: "bad", failed: "bad", capped: "mut
 
 /** The round marker of an item: the icon and the tone say what kind of event it is. */
 export function markerOf(item) {
+  if (item.entry?.kind === "end_action") return { icon: "x", tone: "bad" };
   if (item.entry?.kind === "guard") return { icon: "shield", tone: GUARD_TONES[item.entry.data?.outcome] ?? "ok" };
   if (item.type === "execution") return STATUS_MARKERS[item.execution.status] ?? { icon: "clock", tone: "muted" };
   if (item.type === "trace") return { icon: "trash", tone: "bad" };

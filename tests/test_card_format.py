@@ -33,7 +33,7 @@ def test_a_colour_rule_takes_the_tone_custom_with_its_hex() -> None:
     parsed = Rule.model_validate(
         {"action": "colour", "params": {"tone": "custom", "hex": "#2e7d32"}}
     )
-    assert parsed.params == {"tone": "custom", "hex": "#2E7D32", "mode": "fill"}
+    assert parsed.actions[0].params == {"tone": "custom", "hex": "#2E7D32", "mode": "fill"}
 
 
 @pytest.mark.parametrize(
@@ -77,7 +77,7 @@ def test_a_format_rule_keeps_the_colour_and_the_effects_that_are_on() -> None:
             },
         }
     )
-    assert parsed.params == {
+    assert parsed.actions[0].params == {
         "title": {"bold": True, "strikethrough": True},
         "body": {"tone": "custom", "hex": "#AABBCC"},
     }
@@ -125,4 +125,6 @@ def test_the_old_set_card_as_done_still_works(client: TestClient) -> None:
     card(client, "Finished")
     put_lane(client, "backlog", {"action": "set_done"}).raise_for_status()
     assert visible(client)["Finished"]["marks"]["done"] is True
-    assert client.get("/api/lanes/backlog/rules").json()["rules"][0]["action"] == "set_done"
+    assert client.get("/api/lanes/backlog/rules").json()["rules"][0]["actions"] == [
+        {"action": "set_done", "params": {}}
+    ]

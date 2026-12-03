@@ -87,6 +87,17 @@ class NavAction(NavItem):
 
 
 @dataclass(frozen=True)
+class NavPanel(NavItem):
+    """An entry that is no page: a button that opens and closes a panel over the content (the assistant, card #273).
+
+    ``panel`` is the id of the panel it controls (``aria-controls``)."""
+
+    panel: str = ""
+
+    kind = "panel"
+
+
+@dataclass(frozen=True)
 class NavDivider:
     """A line between groups of entries."""
 
@@ -217,6 +228,17 @@ class NavActionEntry(NavEntry):
         return NavAction(self.key, self.icon, self.only, danger=self.danger, toggle=self.toggle)
 
 
+class NavPanelEntry(NavEntry):
+    """A button of the sidebar that toggles a panel; it has no page, so it never is the active entry."""
+
+    def __init__(self, key: str, icon: str, panel: str, *, order: int = 0) -> None:
+        super().__init__(key, icon, order=order)
+        self.panel = panel
+
+    def to_item(self, children: tuple[NavItem, ...] = ()) -> NavPanel:
+        return NavPanel(self.key, self.icon, panel=self.panel)
+
+
 class NavDividerEntry(NavEntry):
     """A line between entries."""
 
@@ -324,12 +346,14 @@ def build_registry() -> NavigationRegistry:
             NavLinkEntry("executions", "list", "/executions", paths=("/artifacts",), order=30),
         ),
         (SIDEBAR, NavLinkEntry("settings", "settings", "/settings/providers", order=40)),
+        # the one entry of the assistant (card #273, ADR-125): after a divider, no page of its own; it toggles the panel of the shell
+        (SIDEBAR, NavDividerEntry("div-assistant", order=90)),
+        (SIDEBAR, NavPanelEntry("assistant", "message", "assistant-panel", order=100)),
         ("pipeline", NavLinkEntry("actions", "action", "/actions", order=10)),
         ("pipeline", NavLinkEntry("guards", "shield", "/guards", order=20)),
         ("pipeline", NavLinkEntry("agents", "agent", "/agents", order=30)),
         ("settings", NavLinkEntry("providers", "plug", "/settings/providers", order=10)),
         ("settings", NavLinkEntry("credentials", "key", "/settings/credentials", order=20)),
-        ("settings", NavLinkEntry("run-limits", "clock", "/settings/run-limits", order=30)),
         ("settings", NavLinkEntry("personal", "user", "/settings/personal", order=40)),
     ]
     for parent, entry in pages:
@@ -344,12 +368,17 @@ def build_registry() -> NavigationRegistry:
         ("fields", NavFieldEntry("parent", "parent", dot=False, order=20, only="edit")),
         ("fields", NavDividerEntry("div-fields", order=30, only="edit")),
         ("fields", NavFieldEntry("pipeline", "pipeline", order=40, only="edit")),
+        # the card fields the selected pipeline needs (ADR-116, addendum 3): an entry with sub-entries like Fields, between Pipeline and Stage;
+        # it is drawn only when the pipeline needs one (static/js/tasks/main.js, ``neededRail``)
+        ("fields", NavGroupEntry("needed", "tag", order=45, only="edit")),
         ("fields", NavFieldEntry("stage", "layers", order=50, only="edit")),
         ("fields", NavFieldEntry("action", "action", order=60, only="edit")),
         ("custom", NavDividerEntry("div-custom", order=10, only="edit")),
         ("custom", NavGroupEntry("fields", "tag", order=20, only="edit")),
         # pin the card to the top of its lane (ADR-108); its words turn into "Unpin card" while it is pinned (static/js/tasks/artifact-dialog.js)
         ("actions", NavActionEntry("pin", "pin", toggle=True, order=3, only="edit")),
+        # the files its Workbench nodes kept with the card (card #241, ADR-123): a read-only explorer, also for an archived card
+        ("actions", NavActionEntry("workbench", "folder", order=4, only="edit")),
         ("actions", NavActionEntry("archive", "inbox", order=5, only="edit")),
         ("actions", NavActionEntry("delete", "trash", danger=True, order=10, only="edit")),
         # only drawn in the read-only window of an archived card, in the place of Delete (static/js/tasks/artifact-dialog.js)

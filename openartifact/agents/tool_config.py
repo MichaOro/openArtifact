@@ -7,6 +7,8 @@ model (``agents/tools.py``).
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
+from typing import Any
 from urllib.parse import urlsplit
 
 #: What a model accepts as a function name (OpenAI: letters, digits, ``_`` and ``-``, at most 64).
@@ -79,3 +81,38 @@ def check_endpoint(url: str) -> None:
         raise ToolConfigError("The address must be an http or https URL with a host")
     if parts.username is not None or parts.password is not None:
         raise ToolConfigError("The address must not contain a user name or password")
+
+
+#: What the HTTP Request Tool of the first kind (ADR-040) had that the reading tool (ADR-117) does not: the author's address, the parameters
+#: that filled it, headers, a body, a method that writes, the private-network switch. A stored node may still carry such a setting.
+_FORMER_TEXT = (
+    ("url", "URL"),
+    ("parameters", "Parameters"),
+    ("headers", "Headers"),
+    ("body", "Body"),
+)
+HTTP_TOOL_READ_METHODS = ("GET", "HEAD")
+
+
+def former_http_settings(config: Mapping[str, Any]) -> list[str]:
+    """The settings of a stored HTTP Request Tool that the reading tool no longer has (empty: none, the node may run), as the editor names them."""
+    found = [label for key, label in _FORMER_TEXT if str(config.get(key) or "").strip()]
+    method = str(config.get("method") or "GET").strip().upper()
+    if method not in HTTP_TOOL_READ_METHODS:
+        found.append(f"Method {method[:20]}")
+    if config.get("allow_private"):
+        found.append("Private network")
+    return found
+
+
+def http_tool_problem(config: Mapping[str, Any]) -> str | None:
+    """Why a stored HTTP Request Tool does not run (``None``: it does): it still has settings of the first kind of this tool (ADR-117).
+
+    One text for the run and for the check of a pipeline. Nothing is changed or deleted: the settings stay where they are, the tool is refused."""
+    if not (found := former_http_settings(config)):
+        return None
+    return (
+        f"This HTTP Request tool still has settings it no longer has ({', '.join(found)}). It now only opens web pages "
+        "the agent names, with no address, header, body or secret of its own: use an HTTP node for such a request, "
+        "or replace this node with a new HTTP Request tool"
+    )

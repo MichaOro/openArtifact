@@ -1,4 +1,4 @@
-"""The MCP Client Tool: the tools of a remote MCP server (Streamable HTTP) for an agent (ADR-040).
+"""The MCP Client: the tools of a remote MCP server (Streamable HTTP) for an agent (ADR-040).
 
 :func:`open_mcp` connects to the server for the time of one agent run, lists its tools (filtered by *Tools to
 include*) and calls them. Every HTTP request of the MCP SDK goes through :class:`GuardedTransport`: the host is
@@ -259,7 +259,7 @@ async def open_mcp(
     read_only: bool = False,
     strict: bool = False,
 ) -> AsyncIterator[McpServer]:
-    """Connect to the server of an MCP Client Tool node and list its tools; :class:`McpToolError` if that fails.
+    """Connect to the server of an MCP Client node and list its tools; :class:`McpToolError` if that fails.
 
     ``headers`` are sent with every request besides the token. ``read_only`` leaves out every tool the server announces as one
     that changes something (``readOnlyHint`` false): a second line behind whatever the server enforces itself."""
@@ -269,7 +269,7 @@ async def open_mcp(
     except ToolConfigError as error:
         raise McpToolError(str(error)) from None
     if not url:
-        raise McpToolError("The MCP Client Tool has no endpoint")
+        raise McpToolError("The MCP Client has no endpoint")
     timeout = float(config.get("timeout_seconds") or 60)
     # every request of the tool carries the marker of an agent's tool: a question to the user is not answered through it (ADR-110)
     sent = mark_tool_origin(

@@ -102,6 +102,11 @@ def test_the_http_node_offers_the_card_inputs_variables_earlier_nodes_and_secret
         "(Fetch).",
         "(Remember).",
     ]
+    # every group has its icon, drawn by the component (one look for all of them)
+    _heads(page, field, "${")
+    options = page.locator(MENU).locator("[role=option]")
+    assert options.count() == 6
+    assert page.locator(MENU).locator("[role=option] svg.popover__icon").count() == 6
     assert _heads(page, field, "${node:") == ["(Fetch).", "(Remember)."]
     assert _heads(page, field, "${(") == ["(Fetch).", "(Remember)."]
     assert _heads(page, field, "${input.") == ["input.who"]
@@ -164,8 +169,6 @@ ALL = [*CONTEXT, "secret:"]
     ("kind", "config", "key", "groups"),
     [
         ("http", {}, "url", ALL),
-        ("http_tool", {}, "url", ALL),
-        ("http_tool", {}, "body", ALL),
         ("set", {"fields": "x = y"}, "fields", CONTEXT),
         ("if", {"left_1": "x", "right_1": "x"}, "left_1", CONTEXT),
         ("if", {"left_1": "x", "right_1": "x"}, "right_1", CONTEXT),
@@ -193,8 +196,7 @@ def test_every_field_that_takes_references_offers_the_list_its_manifest_declares
     setter = node(secured, action, "set", name="Remember", config={"fields": "level = high"})
     target = node(secured, action, kind, name="Target", config=config)
     connect(secured, action, trigger, "out", setter, "in")
-    if kind != "http_tool":  # a tool hangs on an agent: it has no input to connect
-        connect(secured, action, setter, "pass", target, "in")
+    connect(secured, action, setter, "pass", target, "in")
     _sign_in(page, secured_url, f"/actions/{action['slug']}")
     field = _focus(
         page,

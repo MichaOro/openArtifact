@@ -15,6 +15,25 @@ const time = (task) => new Date(task.archived_at ?? 0).getTime();
 /** What the search looks at: number, title and the first words of the text. */
 export const searchText = (task) => `#${task.number} ${task.title} ${task.preview ?? task.body ?? ""}`;
 
+/**
+ * Whether an archived card stays for a typed query. `#123` is a number search: only the card with exactly that number stays, a
+ * card that merely mentions "#123" in its text does not. Plain digits (`123`) are the card with that number and the cards whose TITLE contains the digits (the
+ * same rule as the board search, ADR-091), never the text. Words read the number, title and text as before.
+ */
+export function archiveMatches(task, query) {
+  const typed = String(query ?? "").trim();
+  const hashed = /^#(\d+)$/.exec(typed);
+  if (hashed) return task.number === Number(hashed[1]);
+  if (/^\d+$/.test(typed)) return task.number === Number(typed) || String(task.title ?? "").includes(typed);
+  return !typed || searchText(task).toLowerCase().includes(typed.toLowerCase());
+}
+
+/** The place of a card in the result: 0 for the card whose number is the typed digits (`272`), 1 for all others. Lower comes first. */
+export function archiveRank(task, query) {
+  const typed = String(query ?? "").trim();
+  return /^\d+$/.test(typed) && task.number === Number(typed) ? 0 : 1;
+}
+
 /** The text of a field value as the Context tab says it (booleans in words, nothing as null). */
 export function fieldText(value) {
   if (value === null || value === undefined || value === "") return null;

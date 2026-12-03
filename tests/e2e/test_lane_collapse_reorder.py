@@ -177,6 +177,6 @@ def test_an_icon_dragged_onto_another_lane_moves_the_card_there(board: Board) ->
     board.open()
     _collapse(board)
     board.drag(_icon_in(board, "B"), board.card("Elsewhere"), edge="top")
-    eventually(lambda: board.stored()["B"]["status"], "in_progress")
+    eventually(lambda: board.stored()["B"]["status"], board.lane_id("in_progress"))
     eventually(lambda: _order(board), ["C", "A"])
     assert board.titles("in_progress") == ["B", "Elsewhere"]

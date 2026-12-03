@@ -19,10 +19,13 @@ import json
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact.changes.sites import Entries, differing
+from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
 from openartifact.engine.snapshot import definition_data
 from openartifact.events import EventBus
@@ -39,6 +42,7 @@ from openartifact.guards.schemas import (
     GuardDefinitionCreate,
     GuardDefinitionRead,
     GuardDefinitionWrite,
+    GuardGroup,
     GuardVersionDetail,
     GuardVersionRead,
     PublishedGuard,
@@ -52,6 +56,8 @@ from openartifact.models import (
     GuardVersion,
     NodeKind,
 )
+from openartifact.tasks import lanes as lane_rules
+from openartifact.tasks.lanes import LaneError
 
 MAX_GUARDS_PER_PIPELINE = 100  # per graph that holds scopes
 MAX_DEFINITIONS = 1000
@@ -159,6 +165,30 @@ def read(
     )
 
 
+_LOGGED = (
+    "name",
+    "description",
+    "consequence",
+    "fallback",
+    "fire",
+    "action_id",
+    "scope_types",
+    "trigger",
+    "condition",
+    "escalation",
+)
+
+
+def _state(row: GuardDefinition) -> dict[str, Any]:
+    """The fields of a definition a change is told by (the stored texts, to be compared, never stored in the log)."""
+    return {name: getattr(row, name) for name in _LOGGED}
+
+
+def _field(column: str) -> str:
+    """The name of a field as the API calls it (``when`` is stored as ``condition``)."""
+    return "when" if column == "condition" else column
+
+
 class GuardService:
     """The guard library and its attachments, for every way in (browser, ``/api/v1``, MCP)."""
 
@@ -221,40 +251,59 @@ class GuardService:
                 row, attachments, await names_of(session, attachments), await fingerprints(session)
             )
 
-    async def create(self, data: GuardDefinitionCreate) -> GuardDefinitionRead:
+    async def create(
+        self, data: GuardDefinitionCreate, actor: Author | None = None
+    ) -> GuardDefinitionRead:
         """A new definition: a draft that watches nothing until it is published (ADR-081)."""
         async with self._session() as session:
             count = await session.scalar(select(func.count()).select_from(GuardDefinition))
             if (count or 0) >= MAX_DEFINITIONS:
                 raise ArtifactError(422, f"The library holds at most {MAX_DEFINITIONS} guards")
             row = GuardDefinition(id=str(uuid.uuid4()), name=data.name)
+            await self._lanes_by_id(session, data)
             self._apply(row, data)
             await self._check(session, row, [])
             if row.consequence == "run_action" and row.action_id is None:
                 row.action_id = (await self._new_action(session, f"{row.name} (guard)")).id
             session.add(row)
+            entries = Entries(actor)
+            await entries.add(session, "guard", row.id, "created", {"name": row.name})
             await session.commit()
             result = read(row, [])
+        entries.announce(self._bus)
         self._changed(guard_id=result.id)
         return result
 
-    async def update(self, guard_id: str, data: GuardDefinitionWrite) -> GuardDefinitionRead:
+    async def update(
+        self, guard_id: str, data: GuardDefinitionWrite, actor: Author | None = None
+    ) -> GuardDefinitionRead:
         """Save the draft. Executions use the published version, so nothing changes for them until it is published."""
         async with self._session() as session:
             row = await self._row(session, guard_id)
             attachments = await self._attachments_of(session, row.id)
+            before = _state(row)
+            await self._lanes_by_id(session, data)
             self._apply(row, data)
             await self._check(session, row, attachments)
             if row.consequence == "run_action" and row.action_id is None:
                 row.action_id = (await self._new_action(session, f"{row.name} (guard)")).id
+            entries = Entries(actor)
+            after = _state(row)
+            if after["name"] != before["name"]:
+                await entries.add(
+                    session, "guard", row.id, "renamed", {"from": before["name"], "to": row.name}
+                )
+            if fields := [_field(k) for k in differing(before, after) if k != "name"]:
+                await entries.add(session, "guard", row.id, "settings_changed", {"fields": fields})
             await session.commit()
             result = read(
                 row, attachments, await names_of(session, attachments), await fingerprints(session)
             )
+        entries.announce(self._bus)
         self._changed(guard_id=result.id)
         return result
 
-    async def delete(self, guard_id: str) -> None:
+    async def delete(self, guard_id: str, actor: Author | None = None) -> None:
         """Delete a definition that is attached nowhere (its own action stays: an action definition like any
         other). 409 while it is attached: detach it first."""
         async with self._session() as session:
@@ -266,13 +315,18 @@ class GuardService:
                     f"The guard {row.name!r} is attached in {used} place{'s' if used != 1 else ''}: "
                     "detach it first",
                 )
+            entries = Entries(actor)
+            await entries.add(session, "guard", row.id, "deleted", {"name": row.name})
             await session.delete(row)
             await session.commit()
+        entries.announce(self._bus)
         self._changed(guard_id=guard_id)
 
     # ── versions (ADR-081) ───────────────────────────────────────────
 
-    async def publish(self, guard_id: str, via: str = "user") -> PublishedGuard:
+    async def publish(
+        self, guard_id: str, via: str = "user", actor: Author | None = None
+    ) -> PublishedGuard:
         """Publish the draft as a new version; executions that start from now on use it. 409 when the draft equals the published
         version; 422 when the draft cannot work (a guard that runs an action without one)."""
         async with self._session() as session:
@@ -282,6 +336,8 @@ class GuardService:
             if row.consequence == "run_action" and row.action_id is None:
                 raise ArtifactError(422, "A guard that runs an action needs that action")
             version = await guard_versions.publish(session, row, via)
+            entries = Entries(actor)
+            await entries.add(session, "guard", row.id, "published", {"version": version.number})
             await session.commit()
             result = PublishedGuard(
                 guard=read(
@@ -292,15 +348,26 @@ class GuardService:
                 ),
                 version=self._version_read(version, row),
             )
+        entries.announce(self._bus)
         self._changed(guard_id=guard_id)
         return result
 
-    async def republish(self, guard_id: str, number: int, via: str = "user") -> PublishedGuard:
+    async def republish(
+        self, guard_id: str, number: int, via: str = "user", actor: Author | None = None
+    ) -> PublishedGuard:
         """Publish an earlier version again (a rollback); the history stays and the draft is not touched."""
         async with self._session() as session:
             row = await self._row(session, guard_id)
             attachments = await self._attachments_of(session, row.id)
             version = await guard_versions.republish(session, row, number, via)
+            entries = Entries(actor)
+            await entries.add(
+                session,
+                "guard",
+                row.id,
+                "republished",
+                {"version": version.number, "from_version": number},
+            )
             await session.commit()
             result = PublishedGuard(
                 guard=read(
@@ -311,10 +378,13 @@ class GuardService:
                 ),
                 version=self._version_read(version, row),
             )
+        entries.announce(self._bus)
         self._changed(guard_id=guard_id)
         return result
 
-    async def discard_draft(self, guard_id: str) -> GuardDefinitionRead:
+    async def discard_draft(
+        self, guard_id: str, actor: Author | None = None
+    ) -> GuardDefinitionRead:
         """The draft becomes the published version again. 409 while nothing is published and while they are equal; 422 when the
         scope types of that version no longer cover where the guard is attached."""
         async with self._session() as session:
@@ -322,10 +392,15 @@ class GuardService:
             attachments = await self._attachments_of(session, row.id)
             await guard_versions.discard_draft(session, row)
             await self._check(session, row, attachments)
+            entries = Entries(actor)
+            await entries.add(
+                session, "guard", row.id, "discarded", {"version": row.published_number}
+            )
             await session.commit()
             result = read(
                 row, attachments, await names_of(session, attachments), await fingerprints(session)
             )
+        entries.announce(self._bus)
         self._changed(guard_id=guard_id)
         return result
 
@@ -394,7 +469,7 @@ class GuardService:
             row, name = await self._attachment(session, attachment_id)
             return read_attachment(row, name, await names_of(session, [row]))
 
-    async def attach(self, data: AttachmentCreate) -> AttachmentRead:
+    async def attach(self, data: AttachmentCreate, actor: Author | None = None) -> AttachmentRead:
         """Attach a definition to a scope: 404 for an unknown definition or graph; 422 when the definition may not
         watch that kind of scope, the graph cannot hold it (a pipeline holds ``pipeline``, ``stage`` and ``action``, an
         action definition ``definition`` and ``node``) or the scope is not part of the graph; 409 when it is attached
@@ -444,8 +519,11 @@ class GuardService:
                 enabled=data.enabled,
             )
             session.add(row)
+            entries = Entries(actor)
+            await self._log_attachment(session, entries, "attached", definition, holder, row)
             await session.commit()
             result = read_attachment(row, definition.name, await names_of(session, [row]))
+        entries.announce(self._bus)
         self._changed(guard_id=result.guard_id, graph_id=result.graph_id)
         return result
 
@@ -467,24 +545,79 @@ class GuardService:
             )
         return node.id
 
-    async def set_enabled(self, attachment_id: str, enabled: bool) -> AttachmentRead:
+    async def set_enabled(
+        self, attachment_id: str, enabled: bool, actor: Author | None = None
+    ) -> AttachmentRead:
         """Switch an attachment on or off: off acts on running executions at once, on at the next start."""
         async with self._session() as session:
             row, name = await self._attachment(session, attachment_id)
+            entries = Entries(actor)
+            if row.enabled != enabled:
+                await self._log_attachment(
+                    session,
+                    entries,
+                    "activated" if enabled else "deactivated",
+                    await self._row(session, row.guard_id),
+                    await session.get(Graph, row.graph_id),
+                    row,
+                )
             row.enabled = enabled
             await session.commit()
             result = read_attachment(row, name, await names_of(session, [row]))
+        entries.announce(self._bus)
         self._changed(guard_id=result.guard_id, graph_id=result.graph_id)
         return result
 
-    async def detach(self, attachment_id: str) -> None:
+    async def detach(self, attachment_id: str, actor: Author | None = None) -> None:
         """Take a definition off a scope (the definition stays in the library)."""
         async with self._session() as session:
             row, _name = await self._attachment(session, attachment_id)
             guard_id, graph_id = row.guard_id, row.graph_id
+            entries = Entries(actor)
+            await self._log_attachment(
+                session,
+                entries,
+                "detached",
+                await self._row(session, guard_id),
+                await session.get(Graph, graph_id),
+                row,
+            )
             await session.delete(row)
             await session.commit()
+        entries.announce(self._bus)
         self._changed(guard_id=guard_id, graph_id=graph_id)
+
+    @staticmethod
+    async def _log_attachment(
+        session: AsyncSession,
+        entries: Entries,
+        kind: str,
+        guard: GuardDefinition,
+        holder: Graph | None,
+        row: GuardAttachment,
+    ) -> None:
+        """An attachment acts at once and is not versioned (ADR-081), so it is told on both sides: on the guard (where it is attached)
+        and on the pipeline or action that holds it (which guard)."""
+        place = holder.name if holder is not None else ""
+        await entries.add(
+            session,
+            "guard",
+            guard.id,
+            kind,
+            {
+                "holder": place,
+                "holder_kind": str(getattr(holder, "kind", "")),
+                "scope_type": row.scope_type,
+            },
+        )
+        if holder is not None:
+            await entries.add(
+                session,
+                str(holder.kind.value if hasattr(holder.kind, "value") else holder.kind),
+                holder.id,
+                f"guard_{kind}",
+                {"guard": guard.name, "scope_type": row.scope_type},
+            )
 
     # ── checks ───────────────────────────────────────────────────────
 
@@ -511,6 +644,27 @@ class GuardService:
         row.fire = row.fire or "every"
         row.condition = row.condition or json.dumps({"type": "group", "mode": "all", "items": []})
         row.escalation = row.escalation or "[]"
+
+    @staticmethod
+    async def _lanes_by_id(session: AsyncSession, data: GuardDefinitionWrite) -> None:
+        """A condition on ``lane.<x>`` names the lane by its **id** (ADR-090 addendum 3): a title (or an id) is turned into the id, so the guard
+        keeps working when the lane is renamed. 422 with the names of the lanes for one that is not there."""
+        if data.when is None:
+            return
+
+        async def walk(group: GuardGroup) -> None:
+            for item in group.items:
+                if isinstance(item, GuardGroup):
+                    await walk(item)
+                elif item.field.startswith("lane."):
+                    try:
+                        item.field = "lane." + await lane_rules.lane_id_of(
+                            session, item.field.removeprefix("lane.")
+                        )
+                    except LaneError as error:
+                        raise ArtifactError(error.code, error.message) from error
+
+        await walk(data.when)
 
     async def _check(
         self,

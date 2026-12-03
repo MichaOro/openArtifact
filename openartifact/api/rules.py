@@ -21,6 +21,8 @@ class RuleFieldRead(BaseModel):
     minimum: float | None
     maximum: float | None
     prefix: str | None
+    #: What the name after the prefix is: ``lanes`` (a lane's id) or ``None`` (a result field's name).
+    names: str | None = None
     units: list[str]
 
 

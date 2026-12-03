@@ -13,6 +13,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from openartifact.agents import runtimes
 from openartifact.graph import field_schema
 from openartifact.schemas_common import UtcDateTime
 
@@ -32,6 +33,7 @@ REQUEST_TIMEOUT_MIN, REQUEST_TIMEOUT_MAX, REQUEST_TIMEOUT_DEFAULT = 1, 300, 60
 #: The limits of a node run are a loose safety net, not the way an agent is held in check (the guards judge its health, ADR-060): a
 #: long review may take many minutes and many tool calls. A limit that is reached makes the agent write its answer from what it has
 #: (agents/loop.py), it does not fail the node.
+#: The default is the assistant's (``assistant/config.py``); an agent has none: not set means no time limit (card #433).
 TOTAL_TIMEOUT_MIN, TOTAL_TIMEOUT_MAX, TOTAL_TIMEOUT_DEFAULT = 1, 1800, 900
 RETRIES_MIN, RETRIES_MAX, RETRIES_DEFAULT = 0, 4, 3
 ITERATIONS_MIN, ITERATIONS_MAX, ITERATIONS_DEFAULT = 1, 500, 100
@@ -39,6 +41,8 @@ ITERATIONS_MIN, ITERATIONS_MAX, ITERATIONS_DEFAULT = 1, 500, 100
 TOOL_RESULT_MIN, TOOL_RESULT_MAX, TOOL_RESULT_DEFAULT = 500, 100000, 12000
 #: The most tokens (prompts and answers of all requests) a node run may use; not set: no budget.
 TOKEN_BUDGET_MIN, TOKEN_BUDGET_MAX = 1000, 10_000_000
+#: The identical call (in the whole run) from which the model reads a note; 0 switches the note off, not set: 3 (``agents/loop.py``).
+REPEAT_HINT_MIN, REPEAT_HINT_MAX = 0, 1000
 
 #: The fields of an agent's configuration a node may set for itself (an override).
 OVERRIDABLE = (
@@ -55,8 +59,12 @@ OVERRIDABLE = (
     "max_iterations",
     "token_budget",
     "tool_result_chars",
+    "repeat_hint_after",
     "on_limit",
     "answer_format",
+    # the runtime and what only the external runtimes have (ADR-116, addendum 2): a node may change all of them
+    "runtime",
+    *runtimes.EXTERNAL_ONLY,
 )
 
 
@@ -168,6 +176,9 @@ class AgentConfig(_Strict):
     token_budget: int | None = Field(default=None, ge=TOKEN_BUDGET_MIN, le=TOKEN_BUDGET_MAX)
     #: How many characters of one tool result the model reads (not set: the default); the step keeps the result up to 16 KiB.
     tool_result_chars: int | None = Field(default=None, ge=TOOL_RESULT_MIN, le=TOOL_RESULT_MAX)
+    #: From which identical call in the run (same tool, same arguments, whatever came in between) the model reads a note after the result
+    #: (not set: 3, 0: no note). The note blocks nothing and is not part of the result (ADR-072 addendum).
+    repeat_hint_after: int | None = Field(default=None, ge=REPEAT_HINT_MIN, le=REPEAT_HINT_MAX)
     #: What happens when a limit ends the loop (ADR-112): ``wrap_up`` (not set: today's behaviour) writes the answer from what the agent has; ``fail``
     #: fails the step with the error kind of the limit (``budget_tokens``, ``budget_time``, ``iterations_limit``, ``stalled``).
     on_limit: Literal["wrap_up", "fail"] | None = None
@@ -175,6 +186,31 @@ class AgentConfig(_Strict):
     #: The model reports it through a tool with these fields and the server checks it; the checked fields become the node's ``data``.
     answer_format: list[dict[str, Any]] = Field(
         default_factory=list, max_length=field_schema.MAX_FIELDS
+    )
+    #: Where the agent runs (ADR-116, addendum 2): ``internal`` (OpenArtifact asks the model and runs the tools), ``claude_code`` or
+    #: ``opencode`` (a coding-agent CLI in a job of the runner). The fields below are the external runtimes' and unset with ``internal``;
+    #: the internal runtime's own fields (provider, limits, answer format) must be unset with an external one (422, never ignored).
+    runtime: Literal["internal", "claude_code", "opencode"] = "internal"
+    #: The provider of the model, a key of the runtime's catalog (``agents/runtimes.py``); ``model`` is the model (free text).
+    ext_provider: str | None = Field(default=None, max_length=40)
+    #: The NAME of the stored secret that holds the model key (never the key). Empty only for a free model of OpenCode.
+    ext_secret: str | None = Field(default=None, max_length=64)
+    #: The address of a model server (a gateway) instead of the provider's own.
+    ext_gateway: str | None = Field(default=None, max_length=500)
+    #: The repository to clone (a plain https address); may hold references such as ``${card.repo}``. ``base``: its branch (``main``).
+    repo: str | None = Field(default=None, max_length=500)
+    base: str | None = Field(default=None, max_length=200)
+    #: Whether the run pushes its new branch (not set: yes).
+    push: bool | None = None
+    #: The NAME of the stored secret with the git token of the repository.
+    git_secret: str | None = Field(default=None, max_length=64)
+    max_turns: int | None = Field(
+        default=None, ge=runtimes.MAX_TURNS_MIN, le=runtimes.MAX_TURNS_MAX
+    )
+    #: ``--bare``: the repository's own hooks, MCP servers and plugins do not run (not set: yes).
+    bare: bool | None = None
+    timeout_seconds: int | None = Field(
+        default=None, ge=runtimes.TIMEOUT_MIN, le=runtimes.TIMEOUT_MAX
     )
     #: Whether the inputs are in effect (ADR-045); switched off they are kept but the agent has none.
     #: ``None`` (agents from before the switch): in effect when any input is declared.
@@ -189,6 +225,10 @@ class AgentConfig(_Strict):
 
     @property
     def limits_on(self) -> bool:
+        if runtimes.is_external(self.runtime):
+            return (
+                True  # an external runtime has no switch: its model and limits are always in effect
+            )
         if self.limits_enabled is not None:
             return self.limits_enabled
         return any(getattr(self, key) != getattr(_DEFAULT_CONFIG, key) for key in LIMIT_KEYS)
@@ -218,10 +258,26 @@ class AgentConfig(_Strict):
         except ValueError as error:
             raise ValueError(str(error)) from None
 
-    @field_validator("provider_id", "model")
+    @field_validator(
+        "provider_id",
+        "model",
+        "ext_provider",
+        "ext_secret",
+        "ext_gateway",
+        "repo",
+        "base",
+        "git_secret",
+    )
     @classmethod
     def _blank_is_none(cls, value: str | None) -> str | None:
         return (value or "").strip() or None
+
+    @model_validator(mode="after")
+    def _runtime_fields(self) -> AgentConfig:
+        """The settings fit the runtime: what does not apply is unset, the provider is one of the runtime's, the model fits the CLI."""
+        if problems := runtimes.runtime_problems(self.model_dump()):
+            raise ValueError("\n".join(problems))
+        return self
 
     @model_validator(mode="after")
     def _unique_inputs(self) -> AgentConfig:
@@ -270,6 +326,7 @@ LIMIT_KEYS = (
     "max_iterations",
     "token_budget",
     "tool_result_chars",
+    "repeat_hint_after",
     "on_limit",
 )
 _DEFAULT_CONFIG = AgentConfig()
@@ -319,6 +376,8 @@ class AgentRead(BaseModel):
     #: from the draft while nothing is published (``shown_from``).
     user_prompt_start: str = ""
     system_prompt_enabled: bool = False
+    #: ``internal``, ``claude_code`` or ``opencode`` (ADR-116, addendum 2).
+    runtime: str = "internal"
     provider_id: str | None = None
     model: str | None = None
     shown_from: Literal["published", "draft"] = "draft"
@@ -417,6 +476,30 @@ class PreviewRead(BaseModel):
     provider: str | None
     model: str | None
     problems: list[str]
+
+
+class RuntimeProviderRead(BaseModel):
+    """A provider of an external runtime: its key, the variable its key goes into, whether a run needs no key, the model suggestions."""
+
+    key: str
+    key_variable: str | None
+    keyless: bool
+    models: list[str]
+
+
+class RuntimeKindRead(BaseModel):
+    """One runtime of an agent; ``cli`` is the name of the CLI in the tools volume (``None``: the internal runtime)."""
+
+    key: str
+    label: str
+    cli: str | None
+    providers: list[RuntimeProviderRead]
+
+
+class RuntimeCatalog(BaseModel):
+    """The fixed list of runtimes with their providers (the one registry in ``agents/runtimes.py``)."""
+
+    runtimes: list[RuntimeKindRead]
 
 
 # ── providers ────────────────────────────────────────────────────────

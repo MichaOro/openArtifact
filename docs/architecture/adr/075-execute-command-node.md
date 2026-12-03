@@ -4,6 +4,7 @@
 **Date:** 2026-11-26  
 **Supersedes:** —  
 **Superseded by:** —  
+**Amended by:** [ADR-118](118-code-node-python-without-commands.md) (the name *Code* is used again for a new node, kind `script`; Execute Command is unchanged)  
 **Amends:** [ADR-021](021-execution-nodes-as-executors.md) (the node's name and default), [ADR-023](023-safety-model-of-execution-nodes.md) (the switch is off unless set), [ADR-053](053-canonical-node-configuration.md) (a `size` setting), [ADR-059](059-one-catalog-of-ui-building-blocks.md) (a new component, `SizeInput`), [ADR-074](074-setting-row-and-durations.md) (sizes follow the rule of durations)  
 **Implemented in:** `config.py` (`code_nodes_enabled` is `false`), `engine/executors.py` (`CODE_DISABLED_REASON`, `node_output_limit`), `agents/local_tools.py`, `api/graphs.py` (`unavailable`), `graph/nodes/code.yaml`, `graph/nodes/code_tool.yaml`, `graph/node_types.py` (`size`), `static/js/components/size-input.js`, `static/js/components/size-model.js`, `static/js/editor/setting-controls.js` (`SizeControl`), `static/js/editor/add-menu.js`, `static/js/editor/inspector-panel.js`, `tests/test_execution_nodes.py`, `tests/js/size-model.test.mjs`, `tests/e2e/test_execute_command.py`  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [security](../../guides/security.md), [configuration](../../guides/configuration.md), [operations](../../guides/operations.md), [agents](../../guides/agents.md)

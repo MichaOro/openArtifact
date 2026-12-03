@@ -32,7 +32,7 @@ def api(migrated_settings: Settings) -> Generator[TestClient, None, None]:
 
 
 def _lane(client: TestClient, number: int) -> str:
-    return str(client.get(f"/api/v1/artifacts/{number}").json()["status"])
+    return str(client.get(f"/api/v1/artifacts/{number}").json()["lane_name"])
 
 
 def _ok(result: dict[str, Any]) -> Any:
@@ -72,7 +72,7 @@ def test_every_tool_of_the_class_is_on_the_read_or_the_write_list() -> None:
 def test_a_card_is_archived_and_taken_out_again_with_the_reason_of_a_refusal(
     api: TestClient,
 ) -> None:
-    _create(api, title="Old", status="in_progress")
+    _create(api, title="Old", status="In Progress")
     archived = _ok(_tool(api, "archive_artifact", artifact="#1"))
     assert archived["archived_at"] is not None and archived["archived_from_lane"] == "In Progress"
     assert _content(_tool(api, "list_artifacts")) == []
@@ -120,7 +120,7 @@ def test_cards_are_moved_in_one_call_and_each_says_why_it_was_refused(
         "reason": "named twice in this call",
     }
     assert (answer["ok"], answer["failed"]) == (2, 4)
-    assert (_lane(api, 1), _lane(api, 3), _lane(api, 4)) == ("done", "done", "backlog")
+    assert (_lane(api, 1), _lane(api, 3), _lane(api, 4)) == ("Done", "Done", "Backlog")
 
 
 def test_a_dry_run_says_what_would_happen_and_changes_nothing(api: TestClient) -> None:
@@ -131,7 +131,7 @@ def test_a_dry_run_says_what_would_happen_and_changes_nothing(api: TestClient) -
     assert moved["dry_run"] is True and (moved["ok"], moved["failed"]) == (1, 1)
     archived = _ok(_tool(api, "archive_artifacts", artifacts=["1", "2"], dry_run=True))
     assert _by_number(archived)[2]["ok"] is False
-    assert _lane(api, 1) == "backlog"
+    assert _lane(api, 1) == "Backlog"
     assert _content(_tool(api, "list_artifacts", brief=True))[0]["archived"] is False
 
 
@@ -143,7 +143,7 @@ def test_a_bulk_call_has_a_cap_and_a_known_lane(api: TestClient) -> None:
     assert empty["isError"] and "at least one card" in _text(empty)
     unknown = _tool(api, "move_artifacts", artifacts=["1"], lane="sideways")
     assert unknown["isError"] and "Unknown lane 'sideways'. Lanes: " in _text(unknown)
-    assert _lane(api, 1) == "backlog"
+    assert _lane(api, 1) == "Backlog"
 
 
 def test_cards_are_archived_in_one_call(api: TestClient) -> None:
@@ -162,7 +162,7 @@ def test_cards_are_archived_in_one_call(api: TestClient) -> None:
 def test_the_list_pages_filters_and_can_be_brief(api: TestClient) -> None:
     parent = _create(api, title="Epic", status="backlog")
     for index in range(3):
-        _create(api, title=f"Story {index}", status="in_progress", parent_id=parent["id"])
+        _create(api, title=f"Story {index}", status="In Progress", parent_id=parent["id"])
     _tool(api, "archive_artifact", artifact="4")
 
     brief = _content(_tool(api, "list_artifacts", brief=True))
@@ -217,7 +217,7 @@ def test_the_list_pages_filters_and_can_be_brief(api: TestClient) -> None:
         "archived": "exclude",
     }
     assert (
-        _content(_tool(api, "count_artifacts", lane="in_progress", archived="include"))["total"]
+        _content(_tool(api, "count_artifacts", lane="In Progress", archived="include"))["total"]
         == 3
     )
     assert _content(_tool(api, "count_artifacts", archived="only"))["total"] == 1

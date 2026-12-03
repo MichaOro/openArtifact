@@ -19,10 +19,13 @@ from starlette.routing import Route
 
 from openartifact import database, process_lock
 from openartifact.activity.service import ActivityService
+from openartifact.agents.external.management import RuntimeManager
 from openartifact.agents.providers import ProviderService
 from openartifact.agents.service import AgentService
 from openartifact.api.agents import routers as agent_routers
 from openartifact.api.artifact_fields import router as artifact_fields_router
+from openartifact.api.assistant_chat import build_assistant_chat_router
+from openartifact.api.assistant_settings import build_assistant_router
 from openartifact.api.audit import AuditTrail
 from openartifact.api.board_tools import BoardTools
 from openartifact.api.card_rules import router as card_rules_router
@@ -33,6 +36,7 @@ from openartifact.api.executions import router as executions_router
 from openartifact.api.forms import router as forms_router
 from openartifact.api.graphs import actions_router, node_types_router, pipelines_router
 from openartifact.api.guards import build_guards_router
+from openartifact.api.handbook_settings import build_handbook_router
 from openartifact.api.hardening import (
     BodyLimit,
     CrossSiteGuard,
@@ -54,21 +58,27 @@ from openartifact.api.security_events import router as security_events_router
 from openartifact.api.sessions import router as sessions_router
 from openartifact.api.settings import build_settings_router
 from openartifact.api.sort import build_sort_router
+from openartifact.api.startup_findings import router as startup_findings_router
 from openartifact.api.states import build_states_router
 from openartifact.api.tasks import router as tasks_router
 from openartifact.api.ui_layouts import build_ui_layouts_router
 from openartifact.api.v1 import router as v1_router
+from openartifact.api.workbench import router as workbench_router
 from openartifact.artifact_fields.service import ArtifactFieldService
+from openartifact.assistant import session as assistant_session
+from openartifact.assistant.notices import NoticeBoard
 from openartifact.comments.service import CommentService
 from openartifact.config import DEFAULT_SECRET_KEY, Settings, get_settings
 from openartifact.credentials.service import CredentialService
 from openartifact.credentials.store import SecretStore
 from openartifact.engine import guard_views
+from openartifact.engine.agent_turns import TurnStore
 from openartifact.engine.cards_gateway import SqlCardsGateway
 from openartifact.engine.executors import Limits
 from openartifact.engine.runner import RunEngine
 from openartifact.engine.storage import Cleaner
 from openartifact.engine.telemetry import Telemetry
+from openartifact.engine.workbench import Workbench
 from openartifact.events import EventBus
 from openartifact.exceptions import (
     ArtifactError,
@@ -78,11 +88,14 @@ from openartifact.exceptions import (
 from openartifact.graph.observe_service import ObserveService
 from openartifact.guards.monitor import GuardSettings
 from openartifact.guards.service import GuardService
+from openartifact.handbook import store as handbook_store
 from openartifact.logging_config import configure_logging
 from openartifact.oidc import Oidc
 from openartifact.security import AccessGate, TokenProtected, require_api_token
 from openartifact.security_events import SecurityLog
 from openartifact.sessions import SessionService
+from openartifact.startup_findings import collect as collect_startup_findings
+from openartifact.startup_findings_service import StartupFindings
 from openartifact.tasks.node_gateway import NodeArtifacts
 from openartifact.tasks.service import ArtifactService
 from openartifact.version import __version__
@@ -136,6 +149,10 @@ def _create_app(settings: Settings) -> FastAPI:
                 )
         for warning in settings.security_warnings():
             logger.warning(warning)
+        if settings.code_scripts_enabled and settings.code_runtime == "unsandboxed":
+            logger.warning(
+                "OPENARTIFACT_CODE_RUNTIME is unsandboxed: Code nodes (Python without commands) do not run, they need the runner (ADR-118)"
+            )
         if settings.code_nodes_enabled and settings.code_runtime == "unsandboxed":
             logger.warning(
                 "OPENARTIFACT_CODE_RUNTIME is unsandboxed: Execute Command runs as a child of the application, with its "
@@ -156,10 +173,17 @@ def _create_app(settings: Settings) -> FastAPI:
 
         await app.state.security_log.prune()  # the events older than the retention (WP-06)
         try:
+            # what is wrong or weak in the configuration: logged, written to the security events, shown in a window until acknowledged (card #295)
+            await app.state.startup_findings.record(collect_startup_findings(settings))
+        except OperationalError:
+            logger.warning("Startup findings skipped: the database is not migrated yet")
+        try:
             await app.state.engine.recover()  # no run survives a restart as "running"
+            await assistant_session.recover()  # nor does a session of the assistant (card #268)
             await (
                 app.state.engine.refresh_parallel_limit()
             )  # the user's limit of parallel executions (ADR-100)
+            await app.state.engine.refresh_quota()  # the weighted quota and its weights (ADR-128)
         except OperationalError:
             logger.warning("Run recovery skipped: the database is not migrated yet")
 
@@ -172,6 +196,9 @@ def _create_app(settings: Settings) -> FastAPI:
             logger.warning(
                 "The views for guard actions could not be made: the database is not migrated yet"
             )
+
+        # search_docs and read_doc read the handbook from the database (empty until the user updates it, ADR-124)
+        handbook_store.bind(settings.data_dir / settings.database_filename)
 
         async def sweeper() -> None:
             while True:
@@ -187,13 +214,25 @@ def _create_app(settings: Settings) -> FastAPI:
         cleaning = asyncio.create_task(
             app.state.storage.loop()
         )  # runs a pass when the user's interval has passed
+        # the queue of executions (ADR-129): what waited through the restart begins, and every 30 seconds it is looked at again
+        queue_watch = asyncio.create_task(app.state.engine.watch_queue())
         async with app.state.mcp_app.router.lifespan_context(app.state.mcp_app):
             yield
         cleaning.cancel()
+        queue_watch.cancel()
         if sweeping is not None:
             sweeping.cancel()
+        # wait for what was cancelled: a loop that is still in a database call when the engine is disposed leaves its connection open
+        await asyncio.gather(
+            cleaning,
+            queue_watch,
+            *([sweeping] if sweeping is not None else []),
+            return_exceptions=True,
+        )
 
         # ── Shutdown ─────────────────────────────────────────
+        handbook_store.bind(None)
+        await assistant_session.shutdown(app)  # its transcript is stored while the database is open
         await app.state.engine.shutdown()
         app.state.event_bus.close()
 
@@ -214,6 +253,10 @@ def _create_app(settings: Settings) -> FastAPI:
     app.state.event_bus = EventBus(max_subscribers=settings.max_sse_subscribers)
     #: The security events (WP-06): a row per event and a JSON line on the logger ``openartifact.security``.
     app.state.security_log = SecurityLog(database.new_session, settings.security_events_keep_days)
+    app.state.startup_findings = StartupFindings(
+        database.new_session, app.state.security_log, app.state.event_bus
+    )
+    app.state.handbook_lock = asyncio.Lock()  # one handbook sync at a time (card #283)
     app.state.secret_store = SecretStore(database.new_session, settings)
     app.state.credentials = CredentialService(
         database.new_session, app.state.secret_store, settings, app.state.event_bus
@@ -262,6 +305,10 @@ def _create_app(settings: Settings) -> FastAPI:
             audit=lambda action, outcome, target, detail: app.state.security_log.record(
                 action, outcome, target, detail, who="engine"
             ),
+            # the files a Workbench node keeps for the card (ADR-123)
+            workbench=Workbench(database.new_session),
+            # the rounds of an agent step, written while it works (card #430)
+            turns=TurnStore(database.new_session),
         ),
         history_default_keep=settings.execution_history_default_keep,
         guards=GuardSettings(
@@ -272,18 +319,33 @@ def _create_app(settings: Settings) -> FastAPI:
         ),
         telemetry=app.state.telemetry,
     )
+    # the board tools of an assistant session (card #268): channel ``assistant``, no run; the domain code gets them from here
+    app.state.assistant_board = lambda agent: BoardTools(
+        app.state.artifacts,
+        app.state.artifact_fields,
+        app.state.comments,
+        app.state.activity,
+        channel="assistant",
+        agent=agent,
+    )
+    # the small notices of the assistant window (card #290), e.g. GitHub's limit without a token
+    app.state.assistant_notices = NoticeBoard(app.state.event_bus)
     #: The data storage pass, the shrink and the numbers the Data storage section shows (ADR-084).
     app.state.storage = Cleaner(
         database.new_session,
         app.state.engine.history,
         settings.data_dir / settings.database_filename,
         app.state.event_bus,
+        findings=app.state.startup_findings,
     )
     app.state.guards = GuardService(
         database.new_session, app.state.event_bus, settings.guard_min_interval_seconds
     )
     app.state.artifacts = ArtifactService(
-        database.new_session, app.state.event_bus, app.state.engine
+        database.new_session,
+        app.state.event_bus,
+        app.state.engine,
+        findings=app.state.startup_findings,
     )
     app.state.artifact_fields = ArtifactFieldService(database.new_session, app.state.event_bus)
     app.state.agents = AgentService(database.new_session, app.state.event_bus)
@@ -291,6 +353,9 @@ def _create_app(settings: Settings) -> FastAPI:
         database.new_session, app.state.event_bus, settings, app.state.secret_store
     )
     app.state.settings = settings
+    app.state.runtimes = RuntimeManager(
+        settings
+    )  # the external coding-agent CLIs: status, install, rollback (ADR-116)
     app.state.oidc = Oidc(settings) if settings.oidc_enabled else None
     #: Browser sessions kept on the server (WP-05); an SSO session is checked against the list of who may sign in at every use.
     app.state.sessions = SessionService(
@@ -387,6 +452,7 @@ def _create_app(settings: Settings) -> FastAPI:
     app.include_router(pipelines_router)
     app.include_router(actions_router)
     app.include_router(runs_router)
+    app.include_router(workbench_router)
     app.include_router(rules_router)
     app.include_router(forms_router)
     app.include_router(
@@ -396,10 +462,16 @@ def _create_app(settings: Settings) -> FastAPI:
     app.include_router(credentials_router)
     app.include_router(sessions_router)
     app.include_router(security_events_router)
+    app.include_router(startup_findings_router)
     app.include_router(v1_router)
     for router in agent_routers([Depends(require_api_token)]):
         app.include_router(router)
     app.include_router(build_settings_router("/api", ["settings"]))
+    app.include_router(build_assistant_router("/api", ["settings"]))  # the browser only (ADR-125)
+    app.include_router(build_handbook_router("/api", ["settings"]))  # the browser only (card #283)
+    app.include_router(
+        build_assistant_chat_router("/api", ["assistant"])
+    )  # the browser only, refuses a Bearer (card #262)
     app.include_router(build_ui_layouts_router("/api", ["ui-layouts"]))
     app.include_router(
         build_settings_router("/api/v1", ["integration API"], [Depends(require_api_token)])

@@ -383,3 +383,20 @@ def test_an_mcp_token_opens_the_mcp_server_and_a_revoked_one_does_not(
     assert status("oa_000000000000_nope") == 401
     app_client.post("/api/credentials/agent/revoke")
     assert status(mcp) == 401
+
+
+def test_a_keenable_credential_is_stored_with_its_value(app_client: TestClient) -> None:
+    made = _store(app_client, "KEENABLE_KEY", "keenable")
+    assert made.status_code == 201 and VALUE not in made.text
+    assert made.json()["type"] == "keenable"
+    assert [s["name"] for s in app_client.get("/api/secrets").json()] == ["KEENABLE_KEY"]
+
+
+def test_a_keenable_credential_without_a_value_is_refused_with_the_reason(
+    app_client: TestClient,
+) -> None:
+    r = app_client.post(
+        "/api/credentials/external", json={"type": "keenable", "name": "KEENABLE_KEY", "fields": {}}
+    )
+    assert r.status_code == 422
+    assert "Field value: a value is needed" in r.text

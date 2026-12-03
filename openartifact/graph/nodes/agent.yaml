@@ -4,6 +4,8 @@ label: Agent
 behaviour: flow
 produces_result: true
 timed: true
+result_files:
+- output.md
 result_data:
 - model
 - usage.total_tokens
@@ -82,6 +84,130 @@ settings:
   stored_in: config
   check: agent_prompt
   references: prompt
+  level: optional
+  inherits: agent
+- key: runtime
+  label: Runtime
+  type: select
+  options:
+  - internal
+  - claude_code
+  - opencode
+  help: "Where the agent runs: Internal is OpenArtifact itself; Claude Code and OpenCode are coding-agent CLIs that run in a runner job. Settings of another runtime must stay empty."
+  stored_in: config
+  group: Runtime
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: ext_provider
+  label: External provider
+  type: select
+  options:
+  - anthropic
+  - opencode
+  - openrouter
+  - openai
+  stored_in: config
+  group: Runtime
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: ext_secret
+  label: Model key secret
+  type: text
+  max_length: 64
+  check: secret_name
+  help: The NAME of the stored secret that holds the model key, never the key. Empty only for a free OpenCode model.
+  stored_in: config
+  group: Runtime
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: ext_gateway
+  label: Model server (gateway)
+  type: text
+  max_length: 500
+  stored_in: config
+  group: Runtime
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: repo
+  label: Repository
+  type: text
+  max_length: 500
+  placeholder: https://github.com/owner/name
+  help: The repository the run clones (a plain https address); empty - no repository. May point at a card field (${card.NAME}), which the
+    pipeline then needs.
+  names: card_field
+  stored_in: config
+  references: context
+  group: Runtime
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: base
+  label: Base branch
+  type: text
+  max_length: 200
+  help: The branch the run starts from (main when empty); the run works on a new branch. May point at a card field.
+  names: card_field
+  stored_in: config
+  references: context
+  group: Runtime
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: push
+  label: Push branch
+  type: switch
+  stored_in: config
+  group: Runtime
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: git_secret
+  label: Git credential
+  type: credential
+  credential_types:
+  - github_pat
+  max_length: 64
+  check: secret_name
+  help: The GitHub token the run clones and pushes with; it is sent only to the host of its credential's GitHub server. Empty - no token
+    (a public repository, read only).
+  stored_in: config
+  group: Runtime
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: max_turns
+  label: Max turns
+  type: integer
+  minimum: 1
+  maximum: 200
+  help: How many turns the CLI may take (Claude Code only; OpenCode has no such limit and ends at the time limit).
+  stored_in: config
+  group: Runtime
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: bare
+  label: Bare mode
+  type: switch
+  help: No hooks, MCP servers, plugins or CLAUDE.md of the repository run. Keep it on for a repository you do not trust.
+  stored_in: config
+  group: Runtime
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: timeout_seconds
+  label: Time limit (seconds)
+  type: integer
+  minimum: 1
+  maximum: 3600
+  stored_in: config
+  group: Runtime
+  section: behaviour
   level: optional
   inherits: agent
 - key: provider_id
@@ -169,6 +295,17 @@ settings:
   minimum: 1000
   maximum: 10000000
   help: The most tokens all requests of one run may use. Not set - no budget; at the budget the agent answers from what it has.
+  stored_in: config
+  group: Execution limits
+  section: behaviour
+  level: optional
+  inherits: agent
+- key: repeat_hint_after
+  label: Repeat note after
+  type: integer
+  minimum: 0
+  maximum: 1000
+  help: 'From which identical call in a run the model reads a system note after the result (not set: 3, 0: no note); it blocks nothing.'
   stored_in: config
   group: Execution limits
   section: behaviour

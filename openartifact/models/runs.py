@@ -8,9 +8,11 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
 )
@@ -71,7 +73,7 @@ class Execution(Base):
         started_stage_*, started_action_*: Where it started (copies); ``None`` for executions that were
             backfilled from a run of before migration 0023, where this is not known.
         final_stage_name, final_action_name: Where the run was when the execution ended.
-        status: ``running``, ``done``, ``failed`` or ``stopped`` (``RunStatus``).
+        status: ``queued`` (waiting for a place, ADR-129), ``running``, ``done``, ``failed`` or ``stopped`` (``RunStatus``).
         note: Why it stopped or failed.
         started_by: ``user``, ``api``, ``mcp`` or ``system``.
         pipeline_version: The version of the root graph the run read: n, ``0`` for the draft, ``None`` when unknown (migration 0073).
@@ -121,6 +123,9 @@ class Execution(Base):
     #: When the owner acknowledged such an end in the overlay, and through which channel (``user``, ``api``, ``mcp``); ``None``: not yet.
     acknowledged_at: Mapped[datetime | None] = mapped_column(nullable=True, default=None)
     acknowledged_by: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+    #: When a start that had to wait was put in the queue (ADR-129, migration 0099); ``None`` for an execution that started at once. ``started_at``
+    #: is then the moment the processing began, so the wait is ``started_at - queued_at`` and the time limit of the run never counts it.
+    queued_at: Mapped[datetime | None] = mapped_column(nullable=True, default=None)
     step_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     snapshot: Mapped[str] = mapped_column(Text, default="{}", server_default="{}", deferred=True)
     context: Mapped[str] = mapped_column(Text, default="{}", server_default="{}", deferred=True)
@@ -130,6 +135,28 @@ class Execution(Base):
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     started_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     finished_at: Mapped[datetime | None] = mapped_column(nullable=True, default=None)
+
+
+class ExecutionQueue(Base):
+    """A start that waits for a place (ADR-129): one row per queued execution, removed when it starts, is cancelled or its card is deleted.
+
+    ``seq`` is the order of the queue (first in, first out; it only grows, so entries queued in the same instant keep their order).
+    ``request`` is what ``RunEngine.start`` was called with, as JSON (pipeline, stage, action, who started it, inputs, version, definition,
+    ``retarget``, ``resume``): nothing of the card or of the pipeline is held, both are read when the processing really starts. One entry
+    per card (``task_id`` is unique), so a second start of a queued card is the 409 of a card that is being processed.
+    """
+
+    __tablename__ = "execution_queue"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    execution_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("executions.id", ondelete="CASCADE"), unique=True
+    )
+    task_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tasks.id", ondelete="CASCADE"), unique=True
+    )
+    request: Mapped[str] = mapped_column(Text)
+    queued_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
 
 class RunStage(Base):
@@ -200,5 +227,128 @@ class RunNodeResult(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     #: Why a failed step failed: a keyword of ``engine/error_kinds.py`` (ADR-112, migration 0080); empty for a step that passed.
     error_kind: Mapped[str] = mapped_column(String(24), default="", server_default="")
+    #: The item of a For Each the step ran for, counted from 1 (card #238, migration 0090); ``None`` outside a For Each.
+    item_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: The round of a Repeat the step ran in, counted from 1 (card #239, migration 0091); ``None`` outside a Repeat.
+    round: Mapped[int | None] = mapped_column(Integer, nullable=True)
     started_at: Mapped[datetime] = mapped_column()
     finished_at: Mapped[datetime] = mapped_column()
+
+
+class AgentTurn(Base):
+    """One round of an agent step, written while the agent works (card #430, ADR-130): its attempts, the text of the model, the tool calls with
+    arguments and results as the model read them, the tokens and the split of the request.
+
+    The step itself is written only when it ends, so a round has no step row to hang on: it belongs to the execution, the node and the
+    *visit* (the n-th time this node's agent ran in the execution: a loop or a retry runs it again), and to its own number ``turn`` from 1. The
+    finished step says which visit is its own (``detail["turns_visit"]``), and the step read through the API gets its ``detail["turns"]`` back
+    from these rows. ``payload`` is the round as JSON, masked for the secrets of the node and cut (every cut says so); ``size`` is its length in
+    bytes (what ``storage_run_data_mib`` counts). ``started_at`` is when the request began, ``finished_at`` when the round's last write was made
+    (the end of the request, then the end of its tool calls). The rows go with the execution (``ON DELETE CASCADE``) and with the emptying of
+    the step data.
+    """
+
+    __tablename__ = "run_agent_turns"
+    __table_args__ = (
+        Index("ux_run_agent_turns_round", "execution_id", "node_id", "visit", "turn", unique=True),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    execution_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("executions.id", ondelete="CASCADE")
+    )
+    node_id: Mapped[str] = mapped_column(String(36))
+    visit: Mapped[int] = mapped_column(Integer)
+    turn: Mapped[int] = mapped_column(Integer)
+    #: The whole round (JSON, masked and cut). **No guard view reads this column** (ADR-130): it holds the arguments and results of the tools.
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    size: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    #: What the guard views read, and all they read (``engine/guard_views.py``): numbers, names, fingerprints, error signs and the cut text of the
+    #: model. They are made from the payload when the round is written (``agent_turns.columns_of``); none of them holds an argument or a result.
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_error: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    finish_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    wrap_up: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cached_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    text_chars: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    said: Mapped[str | None] = mapped_column(Text, nullable=True)
+    omitted: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    #: ``[{"tool", "tool_node", "args_key", "result_chars", "is_error", "cut", "duration_ms"}]``: the calls of the round without argument and result.
+    calls: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, server_default="[]")
+    started_at: Mapped[datetime] = mapped_column()
+    finished_at: Mapped[datetime] = mapped_column()
+
+
+class RunFile(Base):
+    """A text file a node made, kept for the later nodes of the execution that made it (ADR-119); gone when the execution ends.
+
+    ``content`` is the text as UTF-8 compressed with zlib, a blob that is never run, never read as anything but text and never encrypted
+    (ADR-119 section 3). ``size`` is the length of the text in bytes before compressing, ``sha256`` its checksum. A node's files belong
+    to its latest step (``seq``): a node that runs again replaces them. The rows go when the execution ends (``engine/run_files.py``),
+    at the start of the application for those a crash left, and with the execution (``ON DELETE CASCADE``).
+    """
+
+    __tablename__ = "run_files"
+    __table_args__ = (
+        Index("ux_run_files_execution_node_path", "execution_id", "node_id", "path", unique=True),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    execution_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("executions.id", ondelete="CASCADE")
+    )
+    node_id: Mapped[str] = mapped_column(String(36))
+    #: The step of the execution that made the file (``run_node_results.seq``).
+    seq: Mapped[int] = mapped_column(Integer)
+    path: Mapped[str] = mapped_column(String(255))
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column()
+
+
+class WorkbenchFile(Base):
+    """A text file in the Workbench of a card (card #241, ADR-123): written by a Workbench node, it belongs to the card and to the execution that
+    wrote it; uploaded by the user in the browser (card #368), it belongs to the card only (``source`` ``upload``, no ``execution_id``).
+
+    The path is unique per card (``path_key`` is its lower-case form, so ``A.md`` and ``a.md`` are one file). The rows go with the execution
+    that wrote them and with the card (``ON DELETE CASCADE``; an upload goes with the card only), and the Workbench of an archived card goes after the days the user set
+    (``engine/storage.py``). ``content`` is the text as UTF-8 compressed with zlib, a blob never run, never read as anything but text and never
+    encrypted; ``size`` is its length in bytes before compressing, ``format`` the lower-case ending of the name (``md``, ``json``, empty for none).
+    A file that is written again (Overwrite) keeps ``created_at`` and takes a new ``modified_at`` and the new writer.
+    """
+
+    __tablename__ = "workbench_files"
+    __table_args__ = (
+        Index("ux_workbench_files_task_path", "task_id", "path_key", unique=True),
+        Index("ix_workbench_files_execution", "execution_id"),
+        CheckConstraint("source IN ('node', 'upload')", name="ck_workbench_files_source"),
+        CheckConstraint(
+            "(source = 'node' AND execution_id IS NOT NULL) OR (source = 'upload' AND execution_id IS NULL)",
+            name="ck_workbench_files_owner",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    task_id: Mapped[str] = mapped_column(String(36), ForeignKey("tasks.id", ondelete="CASCADE"))
+    #: The execution that wrote the file; empty exactly for an upload (``source`` ``upload``), which belongs to the card only (card #368).
+    execution_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("executions.id", ondelete="CASCADE"), nullable=True
+    )
+    #: ``node`` (written by a Workbench node) or ``upload`` (put there by the user in the browser, card #368).
+    source: Mapped[str] = mapped_column(String(16), default="node", server_default="node")
+    node_id: Mapped[str] = mapped_column(String(36))
+    #: The name of the writing node as it was (a copy: pipelines change); ``""`` for an upload.
+    node_name: Mapped[str] = mapped_column(String(255))
+    path: Mapped[str] = mapped_column(String(255))
+    path_key: Mapped[str] = mapped_column(String(255))
+    format: Mapped[str] = mapped_column(String(32))
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column()
+    modified_at: Mapped[datetime] = mapped_column()

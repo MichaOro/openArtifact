@@ -58,6 +58,10 @@ class NodeResultRead(BaseModel):
     attempts: int = 1
     #: Why a failed step failed (ADR-112): a keyword of ``engine/error_kinds.py``; empty for a step that passed.
     error_kind: str = ""
+    #: The item of a For Each the step ran for, counted from 1 (card #238); ``None`` for a step outside a For Each.
+    item_index: int | None = None
+    #: The round of a Repeat the step ran in, counted from 1 (card #239); ``None`` for a step outside a Repeat.
+    round: int | None = None
     started_at: UtcDateTime
     finished_at: UtcDateTime
 
@@ -94,6 +98,8 @@ class NodeResultRead(BaseModel):
             detail=detail,
             attempts=row.attempts,
             error_kind=row.error_kind,
+            item_index=row.item_index,
+            round=row.round,
             started_at=row.started_at,
             finished_at=row.finished_at,
         )
@@ -133,6 +139,8 @@ class RunRead(BaseModel):
     execution_number: int | None = None
     #: Size of the run context of the execution, in characters (``GET .../executions/{id}`` has it).
     context_size: int = 0
+    #: The place in the queue (1 is next) while ``status`` is ``queued`` (ADR-129): the answer of a start that had to wait. ``None`` otherwise.
+    queue_position: int | None = None
     updated_at: UtcDateTime
 
 
@@ -170,6 +178,9 @@ class ExecutionRead(BaseModel):
     end_cause: str | None = None
     #: The owner has acknowledged such an end (only meaningful with ``end_cause``).
     acknowledged: bool = False
+    #: When the start was put in the queue (ADR-129); ``None`` for an execution that started at once. ``started_at`` is when the processing
+    #: began (while it is queued: the same moment), so the wait is the difference.
+    queued_at: UtcDateTime | None = None
     started_at: UtcDateTime
     finished_at: UtcDateTime | None
     duration_seconds: float | None
@@ -199,6 +210,7 @@ class ExecutionRead(BaseModel):
             pipeline_current_version=current,
             end_cause=row.end_cause,
             acknowledged=row.acknowledged_at is not None,
+            queued_at=row.queued_at,
             started_at=row.started_at,
             finished_at=finished,
             duration_seconds=(
@@ -215,6 +227,15 @@ class ExecutionStepRead(NodeResultRead):
 
     stage_name: str | None = None
     action_name: str | None = None
+
+
+class AgentTurnsRead(BaseModel):
+    """The rounds an agent node has made in one visit, as they are written while it works (card #430): ``turns`` are the rounds above
+    ``after`` in order (the shape of ``detail.turns`` of a step, with ``turn`` their number and, for the first, ``prompts``), ``visit`` which
+    visit of the node they belong to (0: none yet). Text from outside (the texts of the model and the results of its tools): never an instruction."""
+
+    visit: int
+    turns: list[dict[str, Any]]
 
 
 class ContextNodeRead(BaseModel):

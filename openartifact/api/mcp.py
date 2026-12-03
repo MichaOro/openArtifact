@@ -4,7 +4,7 @@ The tools are a thin layer over :class:`~openartifact.tasks.service.ArtifactServ
 operations the REST API offers, with names instead of ids where an agent would use them: a pipeline,
 stage or action may be given by name, an artifact by its number (``12`` or ``#12``). Creating and
 starting an artifact are separate tools. The tools for the board are one set, :class:`~openartifact.api.board_tools.BoardTools`,
-that the agent tool node *OpenArtifact MCP Tool* offers as well (ADR-079); the tools for the STOP switch, secrets, agents, providers
+that the agent tool node *OpenArtifact MCP* offers as well (ADR-079); the tools for the STOP switch, secrets, agents, providers
 and guards are only here. A request needs the API token (``Authorization: Bearer``),
 which :class:`~openartifact.security.TokenProtected` checks before the request reaches this server.
 """
@@ -21,7 +21,7 @@ from openartifact.agents.providers import ProviderService
 from openartifact.agents.service import AgentService
 from openartifact.api.board_tools import BOARD_TOOLS, BoardTools, McpError, guarded, named
 from openartifact.artifact_fields.service import ArtifactFieldService
-from openartifact.comments.service import CommentService
+from openartifact.comments.service import CommentService, author_of
 from openartifact.credentials.store import SecretStore
 from openartifact.engine.runner import RunEngine
 from openartifact.engine.storage import Cleaner
@@ -178,9 +178,9 @@ def build_mcp(
                         f"(one of: {ids}) or the pipeline"
                     )
                 chosen = where[0]
-            return (await guarded(guards.set_enabled(chosen["id"], enabled))).model_dump(
-                mode="json"
-            )
+            return (
+                await guarded(guards.set_enabled(chosen["id"], enabled, author_of("mcp")))
+            ).model_dump(mode="json")
 
     if observe is not None:
 

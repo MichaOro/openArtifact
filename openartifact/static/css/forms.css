@@ -218,6 +218,7 @@ textarea.field__control--lines { resize: vertical; }
 .info-tip:focus-visible { color: var(--color-accent); outline: none; }
 .info-tip:focus-visible { box-shadow: 0 0 0 2px var(--accent-ring, var(--color-accent)); }
 .info-tip .icon { width: 0.95rem; height: 0.95rem; }
+.info-tip--doc { cursor: pointer; } /* the (i) that opens a help document (components/help-overlay.js) is clicked, it is not a hover tip */
 .info-tip__text {
   position: fixed;
   z-index: 60;
@@ -311,6 +312,9 @@ textarea.field__control--lines { resize: vertical; }
 .fv-section .rb-choices { flex: none; } /* in a column: the rule builder's row basis would make it 12rem high */
 .modal__panel .fv-number { width: 7rem; min-width: 0; flex: none; } /* a count, not a text: narrower than the dialog's usual control */
 .fv-readonly { margin: 0; }
+/* the conversion line of the weighted quota (ADR-128): one row per kind, no bullets */
+.fv-quota { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.25rem; }
+.fv-quota__row { margin: 0; }
 /* The Markdown view widget (`markdown-view`, ADR-103): the rendering rules of the other Markdown places (components.css) apply to it; a long text scrolls. */
 .fv-markdown { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow: auto; }
 .fv-error { margin: 0; }
@@ -359,3 +363,9 @@ textarea.field__control--lines { resize: vertical; }
 /* A field that cannot be changed now (enabled_when): greyed, with the reason under it */
 .field.is-disabled .field__label { color: var(--color-text-muted); }
 .field.is-disabled .field__control { opacity: 0.6; cursor: not-allowed; }
+
+/* "Where does this text come from?" (components/card-field-choice.js): the lists of none / a fixed value / a card field sit in a row above the text
+ * they store; the text input is hidden while a card field or none is chosen. */
+.card-field-choice { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.card-field-choice .field__control { flex: 1 1 10rem; min-width: 0; }
+.card-field-choice + .field__control { margin-top: var(--space-2); }

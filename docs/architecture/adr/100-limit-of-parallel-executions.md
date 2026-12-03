@@ -4,6 +4,7 @@
 **Date:** 2026-11-28  
 **Supersedes:** —  
 **Superseded by:** —  
+**Amended by:** [ADR-129](129-execution-queue.md) (a start above the limit is queued, a dry run is never held back)  
 **Amends:** [ADR-013](013-execution-engine-and-runs.md) (the operator's cap of active runs stays; the user's limit is a second, lower one), [ADR-095](095-grouped-board-view.md) (a personal setting that is a switch with a number)  
 **Implemented in:** `engine/runner.py` (`RunEngine._check_parallel_limit`, `set_parallel_limit`, `refresh_parallel_limit`, `PARALLEL_LIMIT_CODE`), `api/settings.py` (`max_parallel_executions`), `app.py` (read at startup), `ui/forms/personal.yaml`, `static/js/tasks/processing.js` and `static/js/editor/dry-run-model.js` (the refusal in the user's words)  
 **Affected chapters:** guides [API reference](../../guides/api-reference.md), [operations](../../guides/operations.md), [UI catalog](../../guides/ui-catalog.md)
@@ -41,3 +42,10 @@ to leave it off.
   *Eingang, Warteschlange und Kapazität*; when it exists the refusal becomes a wait without changing the setting.
 - The limit is for the whole system, not per person: there is one user today. It is stored with the personal settings, which are one set.
 - A limit above the operator's cap changes nothing (the cap applies); a limit of 3 under a cap of 8 shows the limit's reason.
+
+## Update (2026-12-02): the refusal became a wait (card #366, ADR-129)
+
+A real start above the limit (the user's or the operator's) is no longer refused with `409 parallel_limit` or `429`: it is **queued** and answers `202` with its place
+([ADR-129](129-execution-queue.md)). A dry run is never queued and never refused at a limit; a running one still counts as an execution for the starts that wait. The code
+`parallel_limit` and `PARALLEL_LIMIT_CODE` are gone; the engine's `_check_parallel_limit` is replaced by `_has_room` (the same count). The setting, its range and the remembering by the engine
+are unchanged; a changed limit now wakes the queue.

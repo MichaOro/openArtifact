@@ -77,9 +77,9 @@ export class EditorGuards {
   /** Load the library with its attachments and draw the shields. The editor works without them. */
   async load() {
     try {
-      const [guards, schema] = await Promise.all([request("/api/guards"), loadSchema()]);
+      const [guards, schema, lanes] = await Promise.all([request("/api/guards"), loadSchema(), request("/api/lanes")]);
       this.guards = guards;
-      this.schema = model.builderSchema(schema);
+      this.schema = model.builderSchema(schema, lanes);
       this.loaded = true;
     } catch {
       return;

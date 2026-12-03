@@ -10,7 +10,7 @@ import { formatDuration, formatTime, secondsBetween, setChip } from "../tasks/hi
 import { fillStep, stepDuration } from "../tasks/history-step.js";
 import { STATES } from "./flow-view.js";
 import { nameOf } from "./visit-model.js";
-import { roundsFromDetail, roundsFromLive } from "./trace-model.js";
+import { mergeRounds, promptsOf, roundsFromDetail, roundsFromLive } from "./trace-model.js";
 import { traceView } from "./trace-view.js";
 import { t } from "../i18n.js";
 
@@ -21,7 +21,9 @@ const el = (tag, className, text) => {
   return node;
 };
 
-const visitSeconds = (visit) => (visit.started_at ? secondsBetween(visit.started_at, visit.finished_at) : null);
+/** The time of a visit: up to now while it runs (the server's `finished_at` of a running visit is only the end of its last finished step). */
+const visitRunning = (visit) => visit.outcome === "running";
+const visitSeconds = (visit) => (visit.started_at ? secondsBetween(visit.started_at, visitRunning(visit) ? null : visit.finished_at) : null);
 
 export class FlowPanel {
   /**
@@ -29,15 +31,19 @@ export class FlowPanel {
    * @param {HTMLElement} options.root the <aside>
    * @param {HTMLTemplateElement} options.stepTemplate
    * @param {(step: object) => Promise<object>} options.loadStep the step with its whole output (only when it is opened)
+   * @param {(nodeId: string, after: number) => Promise<{visit: number, turns: object[]}>} options.loadTurns the rounds an agent node has made, as the server keeps them while it works
    * @param {() => Promise<object>} options.loadContext the run context of the execution (only when its block is opened)
    * @param {(nodeId: string) => void} options.onSelect
    * @param {(visit: object) => void} options.onOpen go down into a visit
    * @param {(visit: object) => void} options.onPass show another pass
    */
-  constructor({ root, stepTemplate, loadStep, loadContext, onSelect, onOpen, onPass }) {
+  constructor({ root, stepTemplate, loadStep, loadTurns = async () => ({ visit: 0, turns: [] }), loadContext, onSelect, onOpen, onPass }) {
     this.root = root;
     this.stepTemplate = stepTemplate;
     this.loadStep = loadStep;
+    this.loadTurns = loadTurns;
+    this.turnCache = new Map(); // node id -> {turns: stored rounds of a working agent, key: what the events said when they were read, busy}
+    this.orphans = new Map(); // node id -> the rounds of an agent whose step was never written (a stop, a restart), or null when it has none
     this.handlers = { onSelect, onOpen, onPass };
     this.kind = root.querySelector("[data-panel-kind]");
     this.title = root.querySelector("[data-panel-title]");
@@ -127,10 +133,22 @@ export class FlowPanel {
   #facts(visit) {
     const rows = [
       [t("executions.started"), visit.started_at ? formatTime(visit.started_at) : ""],
-      [t("executions.duration"), visit.started_at && visit.finished_at ? formatDuration(visitSeconds(visit)) : ""],
+      [t("executions.duration"), visit.started_at && (visit.finished_at || visitRunning(visit)) ? formatDuration(visitSeconds(visit)) : ""],
       ["Left by", visit.left_port ? (visit.left_port === "error" ? "On Error" : "On Pass") : ""],
     ].filter(([, value]) => value !== "");
-    this.facts.replaceChildren(...rows.flatMap(([term, value]) => [el("dt", "", term), el("dd", "", value)]));
+    this.facts.replaceChildren(
+      ...rows.flatMap(([term, value]) => {
+        const dd = el("dd", "", value);
+        if (term === t("executions.duration") && visitRunning(visit)) dd.dataset.liveDuration = ""; // counted up by tickDuration()
+        return [el("dt", "", term), dd];
+      }),
+    );
+  }
+
+  /** Count the time of the shown visit up while it runs; the page's one clock calls this every second. */
+  tickDuration() {
+    const cell = this.facts.querySelector("[data-live-duration]");
+    if (cell && this.view && visitRunning(this.view.visit)) cell.textContent = formatDuration(visitSeconds(this.view.visit));
   }
 
   #passes(model, visit) {
@@ -254,7 +272,8 @@ export class FlowPanel {
     const step = node ? walk.entries.find((e) => e.id === node.id && e.step)?.step : null;
     // an agent that works has its Trace from the moment the node starts, empty until the first round is heard (the events only tell of it then)
     const liveAgent = node?.kind === "agent" && info?.state === "running" ? (agentLive?.get(node.id) ?? { rounds: [], tokens: null }) : null;
-    const available = Boolean(node?.kind === "agent" && (liveAgent || step));
+    if (node?.kind === "agent" && !liveAgent && !step && !this.orphans.has(node.id)) this.#findOrphan(node.id); // the rounds a stopped agent made before its step was written
+    const available = Boolean(node?.kind === "agent" && (liveAgent || step || this.orphans.get(node.id)?.length));
     this.quiet = true;
     this.tabs.setVisible("trace", available);
     this.tabs.select(this.wanted === "trace" && !available ? "overview" : this.wanted, { notify: false });
@@ -266,15 +285,58 @@ export class FlowPanel {
     this.#drawTrace(node, liveAgent, step);
   }
 
+  /** Ask the server once for the rounds of an agent node that has no step: a run that was stopped keeps them, the Trace then shows them. */
+  async #findOrphan(nodeId) {
+    this.orphans.set(nodeId, null);
+    try {
+      const { turns } = await this.loadTurns(nodeId, 0);
+      this.orphans.set(nodeId, turns);
+    } catch {
+      return;
+    }
+    if (this.orphans.get(nodeId)?.length && this.view?.selected === nodeId) this.render(this.view);
+  }
+
+  /** Read the rounds of a working agent again when its events say something changed (a new round, a call finished): one request per change. */
+  async #refreshTurns(node, liveAgent) {
+    const cache = this.turnCache.get(node.id) ?? { turns: [], key: null, busy: false };
+    this.turnCache.set(node.id, cache);
+    const key = JSON.stringify([liveAgent.tokens, liveAgent.rounds.map((r) => [r.turn, r.state, r.calls.map((c) => c.state)])]);
+    if (cache.busy || cache.key === key) return;
+    cache.busy = true;
+    try {
+      const after = Math.max(0, (cache.turns.at(-1)?.turn ?? 1) - 1); // the last round is written twice: read it again
+      const got = await this.loadTurns(node.id, after);
+      const byTurn = new Map(cache.turns.map((r) => [r.turn, r]));
+      for (const round of got.turns) byTurn.set(round.turn, round);
+      cache.turns = [...byTurn.values()].sort((a, b) => a.turn - b.turn);
+      cache.key = key;
+    } catch {
+      cache.key = null;
+      return;
+    } finally {
+      cache.busy = false;
+    }
+    if (this.view?.selected === node.id) this.render(this.view);
+  }
+
   async #drawTrace(node, liveAgent, step) {
     const state = this.traceStates.get(node.id) ?? { extra: 0, query: "", kind: "all", open: new Map(), paused: false };
     this.traceStates.set(node.id, state);
     let rounds;
     let totals = {};
     let model = "";
+    let prompts = null;
     if (liveAgent) {
-      rounds = roundsFromLive(liveAgent);
+      const stored = this.turnCache.get(node.id)?.turns ?? [];
+      rounds = mergeRounds(roundsFromLive(liveAgent), roundsFromDetail({ turns: stored }));
+      prompts = promptsOf({ turns: stored });
       totals = { totalTokens: liveAgent.tokens ?? null, durationMs: rounds[0]?.startedAt ? Date.now() - rounds[0].startedAt : null };
+      this.#refreshTurns(node, liveAgent);
+    } else if (!step) {
+      const turns = this.orphans.get(node.id) ?? [];
+      rounds = roundsFromDetail({ turns });
+      prompts = promptsOf({ turns });
     } else {
       if (!this.traceSteps.has(step.id)) {
         this.trace.replaceChildren(el("p", "ef-panel__note", t("execution.trace.loading")));
@@ -288,12 +350,13 @@ export class FlowPanel {
       }
       const detail = this.traceSteps.get(step.id);
       rounds = roundsFromDetail(detail);
+      prompts = promptsOf(detail);
       totals = { totalTokens: detail.usage?.total_tokens ?? step.data?.usage?.total_tokens ?? null, durationMs: detail.duration_ms ?? null };
       model = step.data?.model ?? "";
     }
     const draw = (focus) => {
       const top = this.root.scrollTop;
-      const view = traceView({ rounds, totals, model, live: Boolean(liveAgent), state, handlers: { onChange: ({ focus: what } = {}) => draw(what), onJumpLive: () => {
+      const view = traceView({ rounds, totals, model, prompts, live: Boolean(liveAgent), state, handlers: { onChange: ({ focus: what } = {}) => draw(what), onJumpLive: () => {
         state.paused = false;
         this.root.scrollTop = 0;
         draw();

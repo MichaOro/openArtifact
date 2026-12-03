@@ -9,7 +9,7 @@ its refusals and failures are. Nothing of the request's body is read: the event 
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Any, Literal
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -52,6 +52,16 @@ AUDITED: tuple[tuple[str, re.Pattern[str], str, bool], ...] = tuple(
             False,
         ),
         ("PUT", r"^/api(?:/v1)?/settings/personal$", "settings.personal", False),
+        ("POST", r"^/api/assistant/sessions$", "assistant.start", False),
+        (
+            "POST",
+            r"^/api/assistant/sessions/(?P<target>[^/]+)/confirm-start$",
+            "assistant.confirm_start",
+            False,
+        ),
+        ("PUT", r"^/api/settings/assistant$", "settings.assistant", False),
+        # the handbook sync (card #283): the route writes the success of a sync and of a change (it knows the result), here are the refusals
+        ("POST", r"^/api/settings/handbook/sync$", "handbook.sync", True),
         ("PUT", r"^/api(?:/v1)?/settings/run-limits$", "settings.run_limits", False),
         ("PUT", r"^/api(?:/v1)?/settings/retention$", "settings.retention", False),
         ("PUT", r"^/api(?:/v1)?/settings/stop$", "settings.stop_switch", False),
@@ -59,6 +69,12 @@ AUDITED: tuple[tuple[str, re.Pattern[str], str, bool], ...] = tuple(
             "POST",
             r"^/api(?:/v1)?/settings/storage/(?P<target>clean|shrink)$",
             "settings.storage",
+            False,
+        ),
+        (
+            "POST",
+            r"^/api(?:/v1)?/settings/runtimes/(?P<target>[^/]+)/(?:install|rollback)$",
+            "settings.runtime",
             False,
         ),
         ("DELETE", r"^/api/sessions$", "session.revoke_others", False),
@@ -110,4 +126,10 @@ class AuditTrail:
             log = getattr(getattr(scope.get("app"), "state", None), "security_log", None)
             if log is not None and not (by_service and outcome == "ok"):
                 target = match.groupdict().get("target") or ""
-                await log.record(action, outcome, target, {"status": status, "path": scope["path"]})
+                detail: dict[str, Any] = {"status": status, "path": scope["path"]}
+                if action.startswith(
+                    "assistant."
+                ):  # the fields every event of the assistant has (card #288)
+                    started = (scope.get("state") or {}).get("assistant_session_id")
+                    detail |= {"channel": "assistant", "session_id": target or started or ""}
+                await log.record(action, outcome, target, detail)

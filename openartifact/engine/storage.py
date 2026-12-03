@@ -14,7 +14,8 @@ A pass is a :class:`Plan` made by :func:`plan` (the preview shows it) and carrie
 2. the *outputs and details of the steps* (and the run context) of finished executions older than N days: the execution and its steps
    stay, the heavy text goes and each step says so in ``data.data_pruned``;
 3. the same for the oldest finished executions until the data of all executions fits the size limit;
-4. a write-ahead log checkpoint with ``TRUNCATE`` (technical).
+4. the Workbench files of cards archived longer ago than the user's days (ADR-123), never those of a running execution;
+5. a write-ahead log checkpoint with ``TRUNCATE`` (technical).
 A running execution is never touched.
 """
 
@@ -30,7 +31,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,8 +41,12 @@ from openartifact.engine import retention
 from openartifact.engine.history import GUARD, RULES, Changes, ExecutionHistory, utcnow
 from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
-from openartifact.models.enums import RunStatus
+from openartifact.models.enums import UNFINISHED, RunStatus
 from openartifact.models.settings import AppSetting
+from openartifact.startup_findings import cleaning_failed
+
+if TYPE_CHECKING:
+    from openartifact.startup_findings_service import StartupFindings
 
 logger = logging.getLogger(__name__)
 
@@ -50,12 +55,16 @@ VISIBLE_TABLES = frozenset(
     {
         "agent_versions",
         "agents",
+        "run_agent_turns",  # the rounds of an agent step, written while it works: counted in the data of executions, emptied with the step data, removed with the execution (card #430)
+        "assistant_messages",  # the transcript of an assistant session: removed with its session, the newest 50 sessions stay (ADR-127)
+        "assistant_sessions",  # the sessions of the assistant: only the cap of 50 removes them (ADR-127)
         "app_settings",
         "artifact_fields",
         "browser_sessions",  # the signed-in browsers, listed for the operator (WP-05)
         "card_labels",  # the labels of the board (ADR-097)
         "card_states",  # the states of the cards (ADR-097)
         "credential_events",  # the history of a credential
+        "definition_changes",  # the change log of pipelines, actions, guards and agents: only the cap of 500 per object removes entries (ADR-126)
         "credentials",
         "executions",
         "external_credentials",
@@ -66,25 +75,36 @@ VISIBLE_TABLES = frozenset(
         "guard_attachments",
         "guard_definitions",
         "guard_versions",
+        "handbook_pages",  # the pages of the handbook (ADR-124): replaced as a whole by the user's update from the repository; 512 KiB a page, 16 MiB together
         "internal_credentials",
         "internal_tokens",  # the managed tokens, listed on the credentials page
         "lanes",
         "llm_models",
         "llm_providers",
         "pipeline_runs",  # the state of a run
+        "run_files",  # the files of the nodes of a running execution, removed when it ends (ADR-119)
         "run_node_results",  # the steps of an execution
+        "workbench_files",  # the files a user kept with a Workbench node: removed by the days after archiving the card (ADR-123)
         "run_stages",
         "secrets",  # the names, listed by the API and by MCP
         "security_events",  # sign-ins, refused tokens, changes of credentials and settings (WP-06)
+        "startup_findings",  # what the start found that was wrong or weak, shown until acknowledged (card #295): unchanged ones are one row, the acknowledged ones are capped at 200
         "task_activity",
         "task_comments",
         "task_labels",  # the labels of a card
         "tasks",
     }
 )
+#: Tables SQLite derives from a visible table and the application keeps in step with it (they are not models): the FTS5 index of the
+#: handbook (``handbook_fts``; the tables ``handbook_fts_*`` SQLite makes for it belong to it). It holds nothing ``handbook_pages`` does not.
+DERIVED_TABLES = frozenset({"handbook_fts"})
 #: Tables nobody can reach: bookkeeping of the application itself. Nothing in them grows (one row each), except ``create_requests`` (the
 #: idempotency keys of ADR-111): a row goes when the next key is stored once it is older than the window, so it never outgrows a few days.
-TECHNICAL_TABLES = frozenset({"alembic_version", "task_number_seq", "create_requests"})
+#: ``execution_queue`` (ADR-129) holds one row per queued start: what the start was asked with, read only by the engine; the engine removes the
+#: row when the start begins or is cancelled, and the card's deletion removes it, so it holds only what waits right now.
+TECHNICAL_TABLES = frozenset(
+    {"alembic_version", "task_number_seq", "create_requests", "execution_queue"}
+)
 
 #: The author of the executions deleted by the limit *Executions kept per artifact*.
 STORAGE_LIMIT = Author("system", "storage limit")
@@ -99,6 +119,7 @@ _MIB = 1024 * 1024
 #: suggestion the user changes.
 ON_VALUES: dict[str, int] = {
     "storage_step_data_days": 30,
+    "storage_workbench_days": 14,
     "storage_run_data_mib": 1024,
     "storage_clean_interval_hours": 24,
     "storage_warn_mib": 1024,
@@ -144,6 +165,7 @@ class StoragePolicy:
 
     keep_executions: int | None
     step_data_days: int | None
+    workbench_days: int | None
     run_data_bytes: int | None
     step_output_chars: int
     run_output_chars: int
@@ -161,6 +183,7 @@ class StoragePolicy:
         return cls(
             keep_executions=number("storage_keep_executions"),
             step_data_days=number("storage_step_data_days"),
+            workbench_days=number("storage_workbench_days"),
             run_data_bytes=mib * _MIB if mib else None,
             step_output_chars=min(kib * 1024, STEP_OUTPUT_CHARS) if kib else STEP_OUTPUT_CHARS,
             run_output_chars=min(run_kib * 1024, RUN_OUTPUT_CHARS) if run_kib else RUN_OUTPUT_CHARS,
@@ -229,9 +252,11 @@ class _Row:
 
 _ROWS = text(
     "SELECT e.id, e.task_id, e.number, e.status, e.started_at, "
-    f"COALESCE((SELECT SUM(length(CAST(r.output AS BLOB)) + {_DETAIL_BYTES}) FROM run_node_results r WHERE r.execution_id = e.id), 0) AS step_bytes, "
+    f"COALESCE((SELECT SUM(length(CAST(r.output AS BLOB)) + {_DETAIL_BYTES}) FROM run_node_results r WHERE r.execution_id = e.id), 0) "
+    "+ COALESCE((SELECT SUM(t.size) FROM run_agent_turns t WHERE t.execution_id = e.id), 0) AS step_bytes, "
     "length(CAST(e.context AS BLOB)) AS context_bytes, length(CAST(e.snapshot AS BLOB)) AS snapshot_bytes, "
-    f"(SELECT COUNT(*) FROM run_node_results r WHERE r.execution_id = e.id AND (r.output != '' OR {_DETAIL_BYTES} > 0)) AS with_data "
+    f"(SELECT COUNT(*) FROM run_node_results r WHERE r.execution_id = e.id AND (r.output != '' OR {_DETAIL_BYTES} > 0)) "
+    "+ (SELECT COUNT(*) FROM run_agent_turns t WHERE t.execution_id = e.id) AS with_data "
     "FROM executions e"
 )
 
@@ -280,6 +305,8 @@ class Plan:
     by_rules: dict[str, list[str]] = field(default_factory=dict)
     by_age: list[str] = field(default_factory=list)
     by_size: list[str] = field(default_factory=list)
+    #: The ids of the Workbench files of cards archived longer ago than the user's days (ADR-123).
+    workbench: list[str] = field(default_factory=list)
     categories: list[Category] = field(default_factory=list)
 
     @property
@@ -317,7 +344,7 @@ async def plan(
             ids = [
                 row.id
                 for rank, row in enumerate(listed, start=1)
-                if rank > keep and rank != 1 and row.status != RunStatus.RUNNING
+                if rank > keep and rank != 1 and row.status not in UNFINISHED
             ]
             if ids:
                 result.by_keep[task_id] = ids
@@ -325,7 +352,7 @@ async def plan(
     # 2. executions the retention rules match (not those already doomed)
     rules = await retention.load_rules(session)
     for task_id, execution_id in await retention.matching_ids(session, rules, now):
-        if execution_id not in doomed and by_id[execution_id].status != RunStatus.RUNNING:
+        if execution_id not in doomed and by_id[execution_id].status not in UNFINISHED:
             result.by_rules.setdefault(task_id, []).append(execution_id)
             doomed.add(execution_id)
 
@@ -341,7 +368,7 @@ async def plan(
         cutoff = (now - timedelta(days=policy.step_data_days)).replace(tzinfo=None)
         for row in kept:
             if (
-                row.status != RunStatus.RUNNING
+                row.status not in UNFINISHED
                 and row.started_at.replace(tzinfo=None) < cutoff
                 and _heavy(row)
             ):
@@ -355,7 +382,7 @@ async def plan(
         for row in sorted(kept, key=lambda r: r.started_at):
             if current <= policy.run_data_bytes:
                 break
-            if row.id in emptied or row.status == RunStatus.RUNNING or not _heavy(row):
+            if row.id in emptied or row.status in UNFINISHED or not _heavy(row):
                 continue
             result.by_size.append(row.id)
             emptied.add(row.id)
@@ -385,7 +412,55 @@ async def plan(
                 sum(by_id[i].step_bytes + by_id[i].context_bytes - _EMPTY_CONTEXT for i in ids),
             )
         )
+    result.workbench, workbench_bytes = await _archived_workbench(session, policy, now)
+    result.categories.append(
+        Category(
+            "workbench_archived",
+            "Workbench files of archived cards older than the set days",
+            len(result.workbench),
+            workbench_bytes,
+        )
+    )
     return result
+
+
+async def _archived_workbench(
+    session: AsyncSession, policy: StoragePolicy, now: datetime
+) -> tuple[list[str], int]:
+    """The files of the Workbench of every card archived more than ``policy.workbench_days`` days ago (none while the setting is empty), and
+    their size in bytes. The files of a running execution are never in it; the files the user uploaded (no execution) are in it like any other (card #368)."""
+    if not policy.workbench_days:
+        return [], 0
+    cutoff = (now - timedelta(days=policy.workbench_days)).replace(tzinfo=None)
+    rows = (
+        await session.execute(
+            text(
+                "SELECT f.id, f.size FROM workbench_files f "
+                "JOIN tasks t ON t.id = f.task_id LEFT JOIN executions e ON e.id = f.execution_id "
+                "WHERE t.archived_at IS NOT NULL AND t.archived_at < :cutoff "
+                "AND (e.id IS NULL OR e.status NOT IN (:queued, :waiting, :running)) "
+                "ORDER BY f.id"
+            ),
+            {
+                "cutoff": cutoff,
+                "queued": RunStatus.QUEUED.value,
+                "waiting": RunStatus.WAITING.value,
+                "running": RunStatus.RUNNING.value,
+            },
+        )
+    ).all()
+    return [row.id for row in rows], sum(int(row.size) for row in rows)
+
+
+async def remove_workbench(session: AsyncSession, file_ids: list[str]) -> None:
+    """Delete these Workbench files (the pass carries out what :func:`plan` found)."""
+    for i in range(0, len(file_ids), _CHUNK):
+        await session.execute(
+            text("DELETE FROM workbench_files WHERE id IN :ids").bindparams(
+                bindparam("ids", expanding=True)
+            ),
+            {"ids": file_ids[i : i + _CHUNK]},
+        )
 
 
 #: ``"{}"``, what an emptied context holds.
@@ -424,6 +499,13 @@ async def empty_step_data(session: AsyncSession, execution_ids: list[str]) -> No
             ).bindparams(bindparam("ids", expanding=True)),
             {"ids": chunk},
         )
+        # the rounds of the agent steps are step data: they are kept in a table of their own, so they go the same way (card #430)
+        await session.execute(
+            text("DELETE FROM run_agent_turns WHERE execution_id IN :ids").bindparams(
+                bindparam("ids", expanding=True)
+            ),
+            {"ids": chunk},
+        )
         await session.execute(
             text("UPDATE executions SET context = '{}' WHERE id IN :ids").bindparams(
                 bindparam("ids", expanding=True)
@@ -453,6 +535,7 @@ async def clean(
     for task_id, ids in made.by_rules.items():
         await history.remove(session, task_id, ids, changes, RULES)
     await empty_step_data(session, made.by_age + made.by_size)
+    await remove_workbench(session, made.workbench)
     await session.commit()
     history.publish(changes)
     wal = await asyncio.to_thread(checkpoint_truncate, db_path)
@@ -591,7 +674,9 @@ class Cleaner:
         db_path: Path,
         bus: EventBus | None = None,
         check_seconds: float = LOOP_CHECK_SECONDS,
+        findings: StartupFindings | None = None,
     ) -> None:
+        self._findings = findings
         self._session = session_factory
         self.history = history
         self.db_path = db_path
@@ -619,6 +704,11 @@ class Cleaner:
             else:
                 row.value = value
             await session.commit()
+        if self._findings is not None:
+            try:
+                await self._findings.withdraw("cleaning_failed")
+            except Exception:  # the pass itself worked
+                logger.exception("The finding of a failed pass could not be withdrawn")
         if self._bus is not None:
             self._bus.publish(
                 "storage.cleaned", {"at": report.at, "entries": report.plan["entries"]}
@@ -679,5 +769,15 @@ class Cleaner:
             try:
                 if await self.due():
                     await self.clean()
-            except Exception:  # a failed pass must not end the loop
+            except Exception as error:  # a failed pass must not end the loop
                 logger.exception("The data storage pass could not be done")
+                await self._report_failure(error)
+
+    async def _report_failure(self, error: Exception) -> None:
+        """A failed pass becomes a finding in the system window (card #294, owner's decision); that must not end the loop either."""
+        if self._findings is None:
+            return
+        try:
+            await self._findings.raise_one(cleaning_failed(error))
+        except Exception:
+            logger.exception("The failed data storage pass could not be reported")

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
@@ -109,7 +110,12 @@ def _guard_on(
 
 
 def _code_definition(
-    client: TestClient, name: str, code: str, language: str = "sh", purpose: str = "pipeline"
+    client: TestClient,
+    name: str,
+    code: str,
+    language: str = "sh",
+    purpose: str = "pipeline",
+    secrets: str = "",
 ) -> dict[str, Any]:
     """trigger -> code -> On Pass / On Fail. ``purpose``: ``guard`` for the action a guard runs (ADR-067)."""
     definition = post(client, "/api/actions", name=name, purpose=purpose)
@@ -118,7 +124,11 @@ def _code_definition(
         client.delete(f"{graph_url(definition)}/edges/{edge['id']}")
     client.patch(f"{graph_url(definition)}/nodes/{out['id']}", json={"fail_enabled": True})
     step = node(
-        client, definition, "code", name="Check", config={"language": language, "code": code}
+        client,
+        definition,
+        "code",
+        name="Check",
+        config={"language": language, "code": code, **({"secrets": secrets} if secrets else {})},
     )
     connect(client, definition, trigger, "out", step, "in")
     connect(client, definition, step, "pass", out, "pass")
@@ -348,12 +358,15 @@ def test_a_round_guard_fires_at_round_5_and_8_by_its_escalation_table_and_pauses
 def test_a_guard_action_knows_the_execution_and_the_facts_of_the_board_as_variables(
     client: TestClient,
 ) -> None:
-    """A fact with a dot reaches the guard's action as a variable with an underscore (``lane.backlog`` -> ``guard_lane_backlog``), and it
-    knows which execution and artifact it is about (``guard_execution``, ``guard_task``): a SQLite node reads them with ``?1`` (ADR-068)."""
+    """A fact with a dot reaches the guard's action as a variable with an underscore (``lane.<id>`` -> ``guard_lane_<id>``, the hyphens of the id
+    too: a lane is named by its id, ADR-090 addendum 3), and it knows which execution and artifact it is about (``guard_execution``,
+    ``guard_task``): a SQLite node reads them with ``?1`` (ADR-068)."""
     pipeline, stage = _looping_pipeline(client)
+    backlog = next(x["id"] for x in client.get("/api/lanes").json() if x["title"] == "Backlog")
+    variable = "guard_lane_" + backlog.replace("-", "_")
     judge = (
         "import json, sys\nv = json.load(open('context.json'))['vars']\n"
-        "ok = v.get('guard_execution') and v.get('guard_task') and v.get('guard_lane_backlog', 0) >= 1\n"
+        f"ok = v.get('guard_execution') and v.get('guard_task') and v.get({variable!r}, 0) >= 1\n"
         "sys.exit(2 if not ok else (0 if v['guard_firing'] < 2 else 1))"
     )
     body = _code_definition(client, "Judge", judge, "python", purpose="guard")
@@ -365,7 +378,7 @@ def test_a_guard_action_knows_the_execution_and_the_facts_of_the_board_as_variab
         consequence="run_action",
         fallback="pause",
         action_id=body["id"],
-        when=_group(_at_least("runs", 1), _at_least("lane.backlog", 1)),
+        when=_group(_at_least("runs", 1), _at_least(f"lane.{backlog}", 1)),
         escalation=[{"from_firing": 1, "every_runs": 3}],
     )
     task = make_task(client)  # a card in the backlog
@@ -376,7 +389,7 @@ def test_a_guard_action_knows_the_execution_and_the_facts_of_the_board_as_variab
     assert entries[1]["data"]["detail"] == "its action failed: Exit code 1; pause", (
         "exit code 2 would mean a variable was missing"
     )
-    assert entries[0]["data"]["facts"]["lane.backlog"] >= 1 and run["note"].startswith(
+    assert entries[0]["data"]["facts"][f"lane.{backlog}"] >= 1 and run["note"].startswith(
         "Paused by guard"
     )
 
@@ -1032,3 +1045,85 @@ def test_mcp_lists_the_library_switches_an_attachment_off_and_sends_a_heartbeat(
     assert error and "Unknown guard 'nope'" in text
     error, text = _tool(client, "heartbeat", execution_id="nothing")
     assert error and "Execution not found" in text
+
+
+def _judging_run(client: TestClient, judge: str, secrets: str = "") -> tuple[dict[str, Any], Any]:
+    """A stage guard whose action runs ``judge`` (a Python script) at the rounds 3, 6, 9...: the run is paused by its first failure."""
+    pipeline, stage = _looping_pipeline(client)
+    body = _code_definition(client, "Judge", judge, "python", purpose="guard", secrets=secrets)
+    _guard_on(
+        client,
+        pipeline,
+        "stage",
+        stage["id"],
+        consequence="run_action",
+        fallback="pause",
+        action_id=body["id"],
+        escalation=[{"from_firing": 1, "every_runs": 3}],
+    )
+    task = make_task(client)
+    post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+    return task, wait_for_run(client, task, "stopped", timeout=30)
+
+
+def test_the_text_of_a_guard_action_that_passed_stays_with_its_entry_in_order_and_a_failure_is_as_before(
+    client: TestClient,
+) -> None:
+    """Card #432: a health guard sees what it said before; the failing firing keeps only its reason as it did."""
+    judge = (
+        "import json, sys\n"
+        'n = json.load(open("context.json"))["vars"]["guard_firing"]\n'
+        'print("I need more information (look %d)" % n)\n'
+        "sys.exit(0 if n < 3 else 1)"
+    )
+    task, run = _judging_run(client, judge)
+    entries = list(reversed(_activity(client, task)))
+    assert [e["data"]["outcome"] for e in entries] == ["continue", "continue", "pause"]
+    assert [e["data"].get("reason") for e in entries] == [
+        "I need more information (look 1)",
+        "I need more information (look 2)",
+        None,
+    ]
+    assert entries[0]["data"]["detail"] == "its action passed: I need more information (look 1)"
+    assert entries[2]["data"]["detail"].startswith("its action failed: ")
+    assert entries[2]["data"]["detail"].endswith("; pause")
+    flow = client.get(f"/api/tasks/{task['id']}/executions/{run['execution_id']}/flow").json()[
+        "guards"
+    ]
+    assert [f.get("reason") for f in flow["firings"]] == [e["data"].get("reason") for e in entries]
+
+
+def test_the_text_of_a_guard_action_is_masked_and_a_long_one_is_cut_with_a_note(
+    client: TestClient,
+) -> None:
+    value = "hunter2-very-secret"
+    assert client.put("/api/secrets/PASSWORD", json={"value": value}).status_code == 201
+    judge = (
+        "import os, sys\n"
+        'print("the password is " + os.environ["PASSWORD"] + " " + "x" * 3000)\n'
+        "sys.exit(0)"
+    )
+    pipeline, stage = _looping_pipeline(client)
+    body = _code_definition(client, "Judge", judge, "python", purpose="guard", secrets="PASSWORD")
+    _guard_on(
+        client,
+        pipeline,
+        "stage",
+        stage["id"],
+        consequence="run_action",
+        action_id=body["id"],
+        escalation=[{"from_firing": 1, "every_runs": 3}],
+        fire="once",
+    )
+    task = make_task(client)
+    post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+    deadline = time.monotonic() + 30
+    entries: list[dict[str, Any]] = []
+    while not entries and time.monotonic() < deadline:
+        time.sleep(0.2)
+        entries = _activity(client, task)
+    client.post(f"/api/tasks/{task['id']}/stop")
+    (entry,) = entries[:1]
+    assert entry["data"]["reason"].startswith("the password is *** xxx")
+    assert value not in json.dumps(entry["data"])
+    assert entry["data"]["reason_cut"] is True and len(entry["data"]["reason"]) == 2000

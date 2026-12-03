@@ -29,9 +29,13 @@ NO_ENTRY = {
     "/login": "the sign-in page has no sidebar",
     "/login/sso": "a redirect to the identity provider",
     "/login/sso/callback": "the way back from the identity provider",
+    "/settings/run-limits": "a redirect to the Execution tab of Settings > Personal (the old address)",
 }
 #: Templates that may link to a page of the sidebar without being the navigation, with the reason.
-LINKS_ALLOWED = {"agent_editor.html": "the back link of the agent page (a way back, not an entry)"}
+LINKS_ALLOWED = {
+    "agent_editor.html": "the back link of the agent page (a way back, not an entry)",
+    "components/assistant_panel.html": "the notice of the assistant panel points to the Assistant tab of Personal settings (a deep link, not an entry; card #273)",
+}
 LINK = re.compile(r'href="/(settings/|pipelines"|actions"|agents"|executions"|guards")')
 
 
@@ -71,13 +75,19 @@ def test_every_page_of_the_application_has_an_entry_or_a_reason() -> None:
 def test_the_shipped_sidebar_and_rail() -> None:
     registry = build_registry()
     sidebar = registry.build_sidebar()
-    assert [item.key for item in sidebar] == ["board", "pipeline", "executions", "settings"]
+    assert [item.key for item in sidebar] == [
+        "board",
+        "pipeline",
+        "executions",
+        "settings",
+        "div-assistant",  # the line that sets the assistant apart (card #273)
+        "assistant",  # no page: the button that toggles the panel of the shell
+    ]
     by_key = {item.key: item for item in sidebar}
     assert [c.key for c in by_key["pipeline"].children] == ["actions", "guards", "agents"]  # type: ignore[union-attr]  # the entries of the sidebar are links
     assert [c.key for c in by_key["settings"].children] == [  # type: ignore[union-attr]  # the entries of the sidebar are links
         "providers",
         "credentials",
-        "run-limits",
         "personal",
     ]
     rail = registry.build_rail()
@@ -89,6 +99,7 @@ def test_the_shipped_sidebar_and_rail() -> None:
         "parent",
         "div-fields",
         "pipeline",
+        "needed",  # the card fields the pipeline needs (ADR-116, addendum 3)
         "stage",
         "action",
     ]
@@ -96,6 +107,7 @@ def test_the_shipped_sidebar_and_rail() -> None:
         [i.key for i in rail["actions"]]
         == [
             "pin",
+            "workbench",  # the files kept with the card (card #241); a saved artifact has them
             "archive",
             "delete",
             "unarchive",
@@ -112,11 +124,13 @@ def test_the_rail_is_one_definition_and_says_which_entries_only_a_saved_artifact
         "parent",
         "div-fields",
         "pipeline",
+        "needed",
         "stage",
         "action",
         "div-custom",
         "fields",
         "pin",
+        "workbench",
         "archive",
         "delete",
         "unarchive",
@@ -172,7 +186,7 @@ def test_a_new_entry_is_registered_with_a_parent_and_an_order() -> None:
     )
     registry.register(NavLinkEntry("late", "key", "/late", order=5), parent="settings")
     keys = [c.key for c in {i.key: i for i in registry.build_sidebar()}["settings"].children]  # type: ignore[union-attr]  # the entries of the sidebar are links
-    assert keys == ["late", "providers", "credentials", "reports", "run-limits", "personal"]
+    assert keys == ["late", "providers", "credentials", "reports", "personal"]
     assert registry.active_key("/settings/reports") == "reports"
 
 

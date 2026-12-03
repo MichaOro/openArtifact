@@ -10,6 +10,7 @@
  *   const page = new ManagementPage(document.querySelector("[data-management]"), {
  *     name: "actions", label: "Actions", items, itemKey: (item) => item.id,
  *     tabs: [{key: "pipeline", label, icon, match: (item) => item.purpose === "pipeline"}],      // optional
+ *     matches: (item, query) => boolean, rank: (item, query) => number   // both optional: replace the plain text search / put some hits first
  *     search: (item) => `${item.name} ${item.description}`, tagsOf: (item) => item.tags,        // both optional
  *     sorts: [{key: "name", label: "Name (A-Z)", compare: (a, b) => a.name.localeCompare(b.name)}],
  *     card: (item, view) => element,                    // the content of a card ("cards") or a row ("list")
@@ -316,9 +317,10 @@ export class ManagementPage {
     const sort = c.sorts.find((s) => s.key === this.prefs.sort) ?? c.sorts[0];
     return this.items
       .filter((i) => !this.tab || c.tabs.find((x) => x.key === this.tab).match(i))
-      .filter((i) => !needle || (c.search?.(i) ?? "").toLowerCase().includes(needle))
+      .filter((i) => !needle || (c.matches ? c.matches(i, this.search) : (c.search?.(i) ?? "").toLowerCase().includes(needle)))
       .filter((i) => !this.tag || (c.tagsOf?.(i) ?? []).some((x) => x.toLowerCase() === this.tag.toLowerCase()))
-      .sort(sort.compare);
+      .sort(sort.compare)
+      .sort((a, b) => (needle && c.rank ? c.rank(a, this.search) - c.rank(b, this.search) : 0)); // stable: the order above stays inside a rank
   }
 
   // ── drawing ─────────────────────────────────────────────────────────

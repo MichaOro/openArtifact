@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from openartifact.database import SessionOpener
 from openartifact.engine.context_builder import CardInfo, PastExecution
 from openartifact.models import Execution, Lane, RunNodeResult, Task, TaskComment
+from openartifact.models.enums import UNFINISHED
 
 #: Steps whose output is no result worth showing for an earlier execution (they only start or end an action).
 _NO_RESULT_KINDS = ("trigger", "output", "stage", "action", "pipeline", "complete")
@@ -82,7 +83,9 @@ class SqlCardsGateway:
     async def executions(
         self, task_id: str, exclude: str | None, newest: int
     ) -> tuple[list[PastExecution], int]:
-        query = select(Execution).where(Execution.task_id == task_id, Execution.status != "running")
+        query = select(Execution).where(
+            Execution.task_id == task_id, Execution.status.notin_(UNFINISHED)
+        )
         if exclude is not None:
             query = query.where(Execution.id != exclude)
         async with self._session() as session:

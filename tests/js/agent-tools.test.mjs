@@ -63,7 +63,7 @@ test("an attachment is a vertical curve from the top of the tool up to the agent
 test("tool cards say what they reach, never a query string", () => {
   assert.equal(typeOf("mcp_tool").caption(tool("mcp_tool", { url: "https://api.githubcopilot.com/mcp/?token=x" })), "api.githubcopilot.com/mcp/");
   assert.equal(typeOf("mcp_tool").caption(tool("mcp_tool")), "no endpoint yet");
-  assert.equal(typeOf("http_tool").caption(tool("http_tool", { method: "POST", url: "https://wttr.in/{city}?key=s" })), "POST wttr.in/{city}");
+  assert.equal(typeOf("http_tool").caption(tool("http_tool", { max_chars: 2000 })), "reads web pages", "no address of its own: the agent picks it");
   assert.equal(typeOf("code_tool").caption(tool("code_tool", { language: "sh", tool_name: "add" })), "sh · add");
   assert.equal(typeOf("code_tool").caption(tool("code_tool")), "python · GitHub");
 });

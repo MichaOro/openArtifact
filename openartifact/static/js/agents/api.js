@@ -30,6 +30,8 @@ export const addModel = (id, data) => send("POST", `${provider(id)}/models`, dat
 export const updateModel = (id, modelId, data) => send("PATCH", `${provider(id)}/models/${encodeURIComponent(modelId)}`, data);
 export const deleteModel = (id, modelId) => send("DELETE", `${provider(id)}/models/${encodeURIComponent(modelId)}`);
 
+/** The external credentials (metadata only, never a value): the GitHub tokens an external agent clones and pushes with are among them. */
+export const listCredentials = () => request("/api/credentials?category=external");
 export const listSecrets = () => request("/api/secrets");
 /** Stores or replaces a secret; the value is never read back. */
 export const putSecret = (name, value) => send("PUT", `/api/secrets/${encodeURIComponent(name)}`, { value });
@@ -37,3 +39,10 @@ export const putSecret = (name, value) => send("PUT", `/api/secrets/${encodeURIC
 /** Take an agent out of one agent node: the node's agent_id is emptied (the existing graph API; ADR-047). */
 export const removeAgentReference = (actionId, nodeId) =>
   request(`/api/actions/${encodeURIComponent(actionId)}/nodes/${encodeURIComponent(nodeId)}`, { method: "PATCH", body: JSON.stringify({ config: { agent_id: "" } }) });
+
+/** The runtimes of an agent with their providers and model suggestions (the server's one registry, ADR-116 addendum 2). */
+export const runtimeCatalog = () => request("/api/agents/runtime-catalog");
+/** Installed, previous and pinned version of every external runtime; only the operator may ask. */
+export const runtimeStatuses = () => request("/api/settings/runtimes");
+export const installRuntime = (runtime) => send("POST", `/api/settings/runtimes/${encodeURIComponent(runtime)}/install`);
+export const rollbackRuntime = (runtime) => send("POST", `/api/settings/runtimes/${encodeURIComponent(runtime)}/rollback`);

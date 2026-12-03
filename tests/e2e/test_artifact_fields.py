@@ -72,7 +72,7 @@ def test_the_fields_hang_below_fields_in_the_rail_and_a_change_is_saved_at_once(
     page = board.page
     rail = dialog.root.locator("[data-card-nav]")
     page.evaluate("() => localStorage.clear()")
-    toggle = rail.locator("[data-nav-group-toggle]")
+    toggle = rail.locator("[data-field-rail] [data-nav-group-toggle]")
     expect(toggle).to_be_visible()
     if (
         rail.get_attribute("data-state") != "expanded"
@@ -108,7 +108,7 @@ def test_a_wrong_value_is_shown_under_its_field(board: Board) -> None:
     board.open()
     dialog = board.open_card("Card")
     rail = dialog.root.locator("[data-card-nav]")
-    rail.locator("[data-nav-group-toggle]").click()
+    rail.locator("[data-field-rail] [data-nav-group-toggle]").click()
     popover = dialog.root.locator(".nav-popover")
     popover.locator("#card-field-estimate").fill("50")
     popover.locator("#card-field-estimate").press("Enter")
@@ -141,7 +141,7 @@ def test_the_dialog_grows_with_its_navigation_and_shrinks_again(board: Board) ->
         rail.locator("[data-card-nav-toggle]").click()
     closed = panel.bounding_box()
     assert closed
-    rail.locator("[data-nav-group-toggle]").click()
+    rail.locator("[data-field-rail] [data-nav-group-toggle]").click()
     expect(rail.locator(".card-field")).to_have_count(4)
     page.wait_for_timeout(300)
     opened = panel.bounding_box()
@@ -149,7 +149,9 @@ def test_the_dialog_grows_with_its_navigation_and_shrinks_again(board: Board) ->
     assert rail.evaluate(
         "e => e.scrollHeight <= e.clientHeight + 1"
     )  # and the rail has no scroll bar
-    rail.locator("[data-nav-group-toggle]").click()  # closed again: it shrinks back
+    rail.locator(
+        "[data-field-rail] [data-nav-group-toggle]"
+    ).click()  # closed again: it shrinks back
     page.wait_for_timeout(300)
     shrunk = panel.bounding_box()
     assert shrunk and abs(shrunk["height"] - closed["height"]) < 2
@@ -165,7 +167,7 @@ def test_beyond_the_window_the_dialog_stops_growing_and_the_rail_scrolls(board: 
     rail = dialog.root.locator("[data-card-nav]")
     if rail.get_attribute("data-state") != "expanded":
         rail.locator("[data-card-nav-toggle]").click()
-    rail.locator("[data-nav-group-toggle]").click()
+    rail.locator("[data-field-rail] [data-nav-group-toggle]").click()
     page.wait_for_timeout(300)
     box = dialog.root.locator(".modal__panel").bounding_box()
     assert box and box["height"] <= 800 * 0.9 + 2  # never more than the window allows
@@ -184,7 +186,7 @@ def test_with_the_rail_collapsed_the_fields_open_beside_the_icon_like_the_other_
     page.evaluate("() => localStorage.clear()")
     if rail.get_attribute("data-state") == "expanded":
         rail.locator("[data-card-nav-toggle]").click()
-    toggle = rail.locator("[data-nav-group-toggle]")
+    toggle = rail.locator("[data-field-rail] [data-nav-group-toggle]")
     toggle.click()
     popover = dialog.root.locator(".nav-popover")
     expect(popover).to_be_visible()
@@ -269,7 +271,7 @@ def test_the_icon_of_fields_is_on_the_axis_of_the_other_entries_and_the_entry_is
     board.open()
     dialog = board.open_card("Plain")
     rail = dialog.root.locator("[data-card-nav]")
-    expect(rail.locator("[data-nav-group-toggle]")).to_be_visible()
+    expect(rail.locator("[data-field-rail] [data-nav-group-toggle]")).to_be_visible()
     for state in ("collapsed", "expanded"):
         if rail.get_attribute("data-state") != state:
             rail.locator("[data-card-nav-toggle]").click()
@@ -410,7 +412,9 @@ def test_a_multi_select_holds_several_values_on_the_card(board: Board) -> None:
     board.page.keyboard.press("Escape")
     dialog = board.open_card("Card")
     rail = dialog.root.locator("[data-card-nav]")
-    rail.locator("[data-nav-group-toggle]").click()  # collapsed rail: a popover beside the icon
+    rail.locator(
+        "[data-field-rail] [data-nav-group-toggle]"
+    ).click()  # collapsed rail: a popover beside the icon
     popover = dialog.root.locator(".nav-popover")
     expect(popover).to_be_visible()
     popover.get_by_label("bug").check()
@@ -465,7 +469,7 @@ def test_a_long_text_in_a_field_does_not_widen_the_rail_or_push_its_button_away(
     rail = dialog.root.locator("[data-card-nav]")
     if rail.get_attribute("data-state") != "expanded":
         rail.locator("[data-card-nav-toggle]").click()
-    rail.locator("[data-nav-group-toggle]").click()
+    rail.locator("[data-field-rail] [data-nav-group-toggle]").click()
     control = rail.locator("#card-field-summary")
     expect(control).to_have_value(long_text)
     board.page.wait_for_timeout(600)  # the rail has finished growing

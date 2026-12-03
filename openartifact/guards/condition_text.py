@@ -43,12 +43,13 @@ def _value(spec: FieldSpec | None, value: Any) -> str:
     return str(int(value)) if float(value).is_integer() else str(value)
 
 
-def _label(spec: FieldSpec | None, key: str) -> str:
-    """The name of a field: the catalog's label; a field that stands for many (``lane.NAME``, ``var.NAME``) says which one."""
+def _label(spec: FieldSpec | None, key: str, lanes: Mapping[str, str]) -> str:
+    """The name of a field: the catalog's label; a field that stands for many (``lane.ID``, ``var.NAME``) says which one (a lane by its title)."""
     if spec is None:
         return key
     if spec.prefix and key.startswith(spec.prefix):
-        return f"{spec.label} {key[len(spec.prefix) :]}"
+        name = key[len(spec.prefix) :]
+        return f"{spec.label} {lanes.get(name, name) if spec.names == 'lanes' else name}"
     return spec.label
 
 
@@ -61,18 +62,21 @@ def _holding(group: Any, facts: Mapping[str, Any]) -> Iterator[Any]:
             yield item
 
 
-def sentence(condition: Any, facts: Mapping[str, Any]) -> str:
-    """One condition that holds, with its fact and its limit: ``Rounds of the scope is 10 (limit: at least 10)``."""
+def sentence(
+    condition: Any, facts: Mapping[str, Any], lanes: Mapping[str, str] | None = None
+) -> str:
+    """One condition that holds, with its fact and its limit: ``Rounds of the scope is 10 (limit: at least 10)``. ``lanes`` (id -> title)
+    lets a condition on a lane say the lane's title."""
     spec = GUARD.field_for(condition.field)
     actual = _value(spec, facts.get(condition.field))
     limit = f"{_LIMIT.get(condition.op, condition.op)} {_value(spec, condition.value)}"
-    return f"{_label(spec, condition.field)} is {actual} (limit: {limit})"
+    return f"{_label(spec, condition.field, lanes or {})} is {actual} (limit: {limit})"
 
 
-def describe(group: Any, facts: Mapping[str, Any]) -> str:
+def describe(group: Any, facts: Mapping[str, Any], lanes: Mapping[str, str] | None = None) -> str:
     """The conditions that hold, at most :data:`MAX_NAMED` of them, then "and N more"; empty when none holds (an empty tree)."""
     holding = list(_holding(group, facts))
-    named = [sentence(c, facts) for c in holding[:MAX_NAMED]]
+    named = [sentence(c, facts, lanes) for c in holding[:MAX_NAMED]]
     if len(holding) > MAX_NAMED:
         named.append(f"and {len(holding) - MAX_NAMED} more")
     return "; ".join(named)

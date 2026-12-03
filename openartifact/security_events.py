@@ -11,7 +11,8 @@ a credential or a secret, LLM providers, run limits, retention, storage cleaning
 holds names, counts and booleans, and every text in it is cut short.
 
 Refusals (wrong tokens, failed sign-ins) are written to the table at most :data:`REFUSALS_PER_MINUTE` times a minute, so that a
-flood of wrong tokens cannot fill the disk; the log line is written every time.
+flood of wrong tokens cannot fill the disk; the log line is written every time. A source that can repeat a refusal of a known actor
+(the refused tool calls of the assistant, ``assistant/audit.py``) names a budget of its own with ``throttle=``.
 """
 
 from __future__ import annotations
@@ -73,23 +74,33 @@ class SecurityLog:
     def __init__(self, session: SessionOpener, keep_days: int = 365) -> None:
         self._session = session
         self.keep_days = keep_days
-        self._window = 0
-        self._refusals = 0
         self._written = 0
-        #: Refusals not stored since the last summary; the next stored event of nobody known says how many.
-        self._dropped = 0
+        #: Per budget (``anonymous``, or the ``throttle`` name of a source): the minute, the refusals in it, and the refusals not
+        #: stored since the last summary (the next stored refusal of that budget says how many).
+        self._window: dict[str, int] = {}
+        self._refusals: dict[str, int] = {}
+        self._dropped: dict[str, int] = {}
 
-    def _counts(self, outcome: Outcome, who: str) -> bool:
-        """Whether a refusal still goes into the table this minute. Only refusals of nobody known (a wrong token, a failed
-        sign-in) share the budget: a refusal of a known actor (a managed token's 403) is always stored."""
-        if outcome != "refused" or who != "anonymous":
+    def _budget(self, outcome: Outcome, who: str, throttle: str | None) -> str | None:
+        """The budget a refusal is counted in. Refusals of nobody known (a wrong token, a failed sign-in) share ``anonymous``; a source
+        that can repeat a refusal of a known actor (the assistant's tool calls) names its own budget with ``throttle``. A refusal of a
+        known actor without one (a managed token's 403) is always stored."""
+        if outcome != "refused":
+            return None
+        if throttle:
+            return throttle
+        return "anonymous" if who == "anonymous" else None
+
+    def _counts(self, budget: str | None) -> bool:
+        """Whether a refusal of this budget still goes into the table this minute."""
+        if budget is None:
             return True
         minute = int(time.time() // 60)
-        if minute != self._window:
-            self._window, self._refusals = minute, 0
-        self._refusals += 1
-        if self._refusals > REFUSALS_PER_MINUTE:
-            self._dropped += 1
+        if minute != self._window.get(budget):
+            self._window[budget], self._refusals[budget] = minute, 0
+        self._refusals[budget] += 1
+        if self._refusals[budget] > REFUSALS_PER_MINUTE:
+            self._dropped[budget] = self._dropped.get(budget, 0) + 1
             return False
         return True
 
@@ -101,8 +112,10 @@ class SecurityLog:
         detail: Mapping[str, Any] | None = None,
         *,
         who: str | None = None,
+        throttle: str | None = None,
     ) -> None:
-        """One event. Never raises: a failed write is logged, the request it belongs to goes on."""
+        """One event. Never raises: a failed write is logged, the request it belongs to goes on. ``throttle`` names the budget of a
+        source whose refusals can repeat (they are written to the table at most :data:`REFUSALS_PER_MINUTE` times a minute)."""
         row = SecurityEvent(
             id=str(uuid.uuid4()),
             at=_now(),
@@ -125,13 +138,20 @@ class SecurityLog:
                 ensure_ascii=False,
             ),
         )
-        if not self._counts(outcome, row.actor):
+        budget = self._budget(outcome, row.actor, throttle)
+        if not self._counts(budget):
             return
-        if self._dropped and row.actor == "anonymous":
-            dropped, self._dropped = self._dropped, 0
-            await self.record(
-                "events.suppressed", "ok", "", {"refusals_not_stored": dropped}, who="system"
-            )
+        # The summary comes with the next stored event of the same budget; for nobody known that is any event of nobody known (a sign-in
+        # that worked too), as before the budgets of other sources existed.
+        flush = (
+            budget if budget is not None else ("anonymous" if row.actor == "anonymous" else None)
+        )
+        if flush is not None and self._dropped.get(flush):
+            dropped = self._dropped.pop(flush)
+            summary: dict[str, Any] = {"refusals_not_stored": dropped}
+            if flush != "anonymous":
+                summary["source"] = flush
+            await self.record("events.suppressed", "ok", "", summary, who="system")
         try:
             async with self._session() as session:
                 session.add(row)

@@ -1,0 +1,89 @@
+# Help documents a setting can open from its (i): `help_doc: <id>` on a setting of a node manifest (graph/help_docs.py).
+# A section: id, heading, text (limited Markdown), optional `example` (code, shown as written) and optional `list` (filled by the application).
+# The other languages: nodes.<kind>.settings.<key>.help_doc.title and ...help_doc.sections.<section id>.heading / .text (graph/localize.py).
+script_code:
+  title: Writing the code
+  sections:
+    - id: sees
+      heading: What the script sees
+      text: >-
+        `context` is the run as a dictionary: `vars`, `card`, `nodes` and `inputs`.
+        The code is plain Python 3 and runs top to bottom, once per run.
+    - id: returns
+      heading: What it hands back
+      text: |-
+        Set `result` to a dictionary. Every key is optional and no other key is accepted.
+
+        - `output`: text, the output of the node. Without it, the output is what the script printed.
+        - `data`: an object for later nodes, at most 16384 characters as JSON (`${(Code).data.rows}`). Not the key `files`.
+        - `files`: a list of `{"path": ..., "content": ...}`, see Files.
+
+        A script that sets no `result` is fine: its output is then what it printed.
+      example: |-
+        import json
+
+        rows = [{"name": context["card"]["title"], "ok": True}]
+        print("checked", len(rows), "rows")
+
+        result = {
+            "output": "report written",
+            "data": {"rows": len(rows)},
+            "files": [{"path": "report/rows.json", "content": json.dumps(rows)}],
+        }
+    - id: print
+      heading: print
+      text: >-
+        `print` writes to the output of the node when `result` is not set or has no `output`: if it has one, that text is the output and what was
+        printed is dropped. When the script fails, what it printed is kept as the output of the failed step, so `print` is the way to see
+        where it stopped. The output is cut at the Output limit of the node.
+    - id: files
+      heading: Files
+      text: |-
+        Only `result["files"]` makes files: a list of `{"path": ..., "content": ...}`. What the script writes with `open` and does not list there is not kept: it is gone when the script ends, and the step does not list it.
+
+        The files you return are kept for the rest of the execution and gone when it ends, whether it ends well, fails or is stopped. A later node reads one as `${node:NODE.file:PATH}` (pick it in the list after `${node:`): its text is the value. A file whose name changes in a loop is handed over under a fixed name by the Workbench node (Read, Hand over as); the real name is `context["nodes"]["Read"]["data"]["path"]`. A Code node opens one with `open("in/PATH")` when it is listed in its setting Input files; `in/` is read only. If no other node reads the files of a node, the step says so.
+
+        The limits: at most 50 files, 1 MiB each and 5 MiB together, UTF-8 text only, and a path is relative with plain names, no `..`, at most 8 levels deep. Input files: at most 50 and 2 MiB together. The application checks them. The text of a file is input like any other: whoever wrote it may have put instructions in it.
+      example: |-
+        text = "# Summary\n"
+        result = {"files": [{"path": "report/summary.md", "content": text}]}
+        # a later Code node lists ${node:...file:report/summary.md} as an input file and calls open("in/report/summary.md")
+    - id: imports
+      heading: Allowed imports
+      text: >-
+        Only the standard library modules below can be imported. `os`, `sys`, `subprocess`, `socket`, `pathlib`, `tempfile`,
+        `urllib.request` and every package from outside the standard library are refused with `ImportError`.
+      list: script_modules
+    - id: limits
+      heading: Limits
+      text: |-
+        - No network, no commands, no secrets and no data of the application.
+        - `open` works in the working directory of the container only, which starts empty.
+        - The code is stored as written: no secrets and no `${...}` in it.
+        - The time limit and the output limit are settings of the node.
+        - The list of imports keeps mistakes out, it is not a security boundary: only the container is.
+workbench_read:
+  title: A file with a changing name
+  sections:
+    - id: why
+      heading: Why a fixed name
+      text: >-
+        A reference to a file names it in full (`${node:ID.file:NAME}`), but in a loop the name changes with every item. With Hand over as,
+        Read hands the file over also under that fixed name, for example `current`, so a later node always uses `${node:ID.file:current}`.
+        `data.path` stays the real name (`${node:ID.data.path}`). Without the setting nothing changes: the file keeps its own name.
+    - id: example
+      heading: Example, change every file
+      text: |-
+        1. **For Each** over the list of a Workbench node with the operation List. The item is an object: use `${loop.item.path}`, not `${loop.item}`.
+        2. **Workbench Read**, File name `${loop.item.path}`, Hand over as `current`.
+        3. **Code**, Input files `${node:Read.file:current}`. The script opens `in/current` and finds the real name in `context["nodes"]["Read"]["data"]["path"]` or in the loop item, `context["loop"][-1]["item"]["path"]`. It returns the new text under a fixed name, here `new`.
+        4. **Workbench Add**, File name `${node:Read.data.path}`, Content `${node:Code.file:new}`, Overwrite on, so the file keeps its name and is not saved as `name-1`.
+        5. Lead the end of the branch back to Next item of the For Each.
+      example: |-
+        import datetime
+
+        real = context["nodes"]["Read"]["data"]["path"]
+        text = open("in/current", encoding="utf-8").read()
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+        result = {"files": [{"path": "new", "content": text + "\n" + now + " " + real}]}

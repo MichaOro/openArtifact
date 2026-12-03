@@ -1,4 +1,4 @@
-"""The MCP Client Tool: a remote MCP server reached through the guarded transport (ADR-040)."""
+"""The MCP Client: a remote MCP server reached through the guarded transport (ADR-040)."""
 
 from __future__ import annotations
 

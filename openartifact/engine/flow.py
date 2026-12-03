@@ -139,14 +139,20 @@ class _Visit:
     via: EnteredVia | None
     nodes: list[str] = field(default_factory=list)
     edges: list[Raw] = field(default_factory=list)
+    #: How many times each edge (by its id) was gone along: a loop leads back along the same edge once for every item (card #238).
+    counts: dict[str, int] = field(default_factory=dict)
     skipped: list[str] = field(default_factory=list)
     outcome: Outcome = None
     left_port: Literal["pass", "error"] | None = None
     steps: list[ExecutionStepRead] = field(default_factory=list)
 
     def add_edge(self, edge: Raw | None) -> None:
-        if edge is not None and all(e["id"] != edge["id"] for e in self.edges):
+        """The edge was gone along: it is listed once, however often, and counted every time."""
+        if edge is None:
+            return
+        if all(e["id"] != edge["id"] for e in self.edges):
             self.edges.append(edge)
+        self.counts[edge["id"]] = self.counts.get(edge["id"], 0) + 1
 
 
 def _groups(steps: list[ExecutionStepRead]) -> list[list[ExecutionStepRead]]:
@@ -391,16 +397,18 @@ def build_flow(
     root_id = snapshot.get("id") or execution.pipeline_id or "root"
     snapshot.setdefault("name", execution.pipeline_name)
     graphs = _graphs(snapshot, root_id)
+    # a run that waits for the weighted quota is drawn as it stands: working, where its next action is (ADR-128)
+    status = RunStatus.RUNNING if execution.status == RunStatus.WAITING else execution.status
     standalone = snapshot.get("standalone")
     if (
         standalone and standalone in graphs
     ):  # one action run by itself: its own graph is the root (ADR-089)
         graphs.pop(root_id, None)
         root_id = str(standalone)
-        replay = _Replay(graphs, root_id, steps, execution.status, start)
+        replay = _Replay(graphs, root_id, steps, status, start)
         replay.run_standalone(root_id)
     else:
-        replay = _Replay(graphs, root_id, steps, execution.status, start)
+        replay = _Replay(graphs, root_id, steps, status, start)
         replay.run()
     visits = _finish(replay.visits, execution)
     reached: dict[str, FlowReached] = {}
@@ -475,7 +483,10 @@ def _finish(replayed: list[_Visit], execution: ExecutionRead) -> list[FlowVisit]
                 level=v.level,
                 entered_via=v.via,
                 nodes=v.nodes,
-                edges=[TraversedEdge.model_validate(e) for e in v.edges],
+                edges=[
+                    TraversedEdge.model_validate({**e, "count": v.counts.get(e["id"], 1)})
+                    for e in v.edges
+                ],
                 skipped_nodes=v.skipped,
                 outcome=v.outcome,
                 left_port=v.left_port,

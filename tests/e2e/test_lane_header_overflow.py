@@ -48,7 +48,7 @@ def _sorted_board(board: Board) -> Locator:
             "default": {"mode": "manual", "criteria": []},
             "lanes": [
                 {
-                    "lane": "backlog",
+                    "lane": board.lane_id("backlog"),
                     "mode": "rule",
                     "criteria": [{"key": "title", "direction": "asc"}],
                 }

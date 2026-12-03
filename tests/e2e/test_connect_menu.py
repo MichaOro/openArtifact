@@ -161,6 +161,7 @@ def test_from_an_agents_tools_port_only_tools_are_offered_and_one_hangs_below_it
         "mcp_tool",
         "openartifact_tool",
         "postgres_tool",
+        "tavily_tool",
     ]
     assert _offered(page, "code") == ["code_tool"], "the Code node cannot be a tool"
     _offered(page, "http_tool")
@@ -231,7 +232,7 @@ def test_the_plus_menu_still_works_and_is_not_filtered_after_a_cancelled_line(
     page.fill(".ge-add__search", "code")
     assert sorted(
         el.get_attribute("data-add") or "" for el in page.locator(".ge-add__menu [data-add]").all()
-    ) == ["code", "code_tool"]
+    ) == ["code", "code_tool", "script"]  # script is the Code node (ADR-118)
     page.click(".ge-add__menu [data-add=code]")
     eventually(lambda: sum(1 for n in _nodes(api, graph).values() if n["kind"] == "code"), 1)
 
@@ -287,6 +288,74 @@ def test_a_line_released_inside_a_stage_offers_only_an_action_and_makes_it_there
     created = next(n for i, n in _nodes(api, pipeline).items() if i not in before)
     assert created["kind"] == "action" and created["stage_id"] == stage["id"]
     eventually(lambda: (first["id"], "pass", created["id"], "in") in _edges(api, pipeline), True)
+
+
+def _bare_pipeline(api: httpx.Client, name: str) -> dict[str, Any]:
+    """A pipeline whose start and ending are not connected to each other (nothing in the way of a new line)."""
+    pipeline: dict[str, Any] = api.post("/api/pipelines", json={"name": name}).json()
+    for edge in api.get(graph_url(pipeline)).json()["edges"]:
+        api.delete(f"{graph_url(pipeline)}/edges/{edge['id']}").raise_for_status()
+    return pipeline
+
+
+def _stage_from_menu(
+    page: Page,
+    api: httpx.Client,
+    pipeline: dict[str, Any],
+    origin: str,
+    port: str,
+    dx: float,
+    dy: float,
+) -> dict[str, Any]:
+    """Release a line from `port` of the `origin` node and choose "Stage"; returns the stage that was made."""
+    before = set(_nodes(api, pipeline))
+    page.locator(
+        f'.ge-node[data-node-id="{origin}"]'
+    ).hover()  # a stage shows all its points only while it is hovered
+    _release(page, page.locator(f'[data-node-id="{origin}"] .ge-port--{port}').first, dx, dy)
+    page.fill(f"{MENU} .ge-add__search", "stage")
+    page.click(f"{MENU} [data-add=stage]")
+    eventually(lambda: len(_nodes(api, pipeline)) - len(before), 1)
+    return next(n for i, n in _nodes(api, pipeline).items() if i not in before)
+
+
+def test_a_stage_chosen_from_a_line_released_on_the_trigger_is_made_and_connected(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    pipeline = _bare_pipeline(api, "Quick stage from trigger")
+    trigger = next(n for n in _nodes(api, pipeline).values() if n["kind"] == "trigger")
+    _show(page, base_url, pipeline, "pipelines")
+    port = next(
+        p
+        for p in ("out", "pass")
+        if page.locator(f'[data-node-id="{trigger["id"]}"] .ge-port--{p}').count()
+    )
+    stage = _stage_from_menu(page, api, pipeline, trigger["id"], port, 120, 260)
+    assert stage["kind"] == "stage"
+    eventually(lambda: (trigger["id"], port, stage["id"], "start") in _edges(api, pipeline), True)
+    expect(page.locator(f'.ge-node[data-node-id="{stage["id"]}"]')).to_be_visible()
+
+
+def test_a_stage_chosen_from_a_line_released_on_the_ending_is_made_and_feeds_it(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    pipeline = _bare_pipeline(api, "Quick stage from complete")
+    complete = next(n for n in _nodes(api, pipeline).values() if n["kind"] == "complete")
+    _show(page, base_url, pipeline, "pipelines")
+    stage = _stage_from_menu(page, api, pipeline, complete["id"], "in", -60, 260)
+    assert stage["kind"] == "stage"
+    eventually(lambda: (stage["id"], "end", complete["id"], "in") in _edges(api, pipeline), True)
+
+
+def test_a_stage_chosen_from_a_line_released_on_a_stage_is_made_and_connected_to_its_end(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    pipeline = _bare_pipeline(api, "Quick stage from stage")
+    first = node(api, pipeline, "stage", name="First", x=520, y=40)
+    _show(page, base_url, pipeline, "pipelines")
+    stage = _stage_from_menu(page, api, pipeline, first["id"], "end", 40, 300)
+    assert stage["kind"] == "stage" and stage["id"] != first["id"]
+    eventually(lambda: (first["id"], "end", stage["id"], "start") in _edges(api, pipeline), True)
 
 
 def test_the_menu_header_and_an_empty_result_speak_german(

@@ -80,6 +80,8 @@ class SettingRead(BaseModel):
     max_length: int | None = None
     placeholder: str | None = None
     help: str | None = None
+    #: A help document the (i) of the setting opens as an overlay (``graph/help_docs.py``): ``{id, title, sections}``.
+    help_doc: dict[str, Any] | None = None
     group: str | None = None
     references: str | None = None
     #: What a ``text`` names: ``card`` is the number of a card, the editor shows its title under the field (ADR-111 add. 1).
@@ -126,14 +128,22 @@ class NodeTypeRead(BaseModel):
     #: The node leaves ``output`` and ``data`` for later nodes; its duration is worth showing; the keys of ``data`` it always
     #: leaves; the setting that holds the run variables it sets (``{setting, format}``).
     produces_result: bool = False
+    #: The node can return text files that later nodes read as ``${node:ID.file:PATH}`` (ADR-119).
+    produces_files: bool = False
+    #: Files the kind leaves under a fixed name (an agent's ``output.md``, card #434).
+    result_files: list[str] = []
     timed: bool = False
     result_data: list[str] = []
+    #: The keys of ``data`` that are lists (card #237).
+    result_lists: list[str] = []
     variables: dict[str, str] | None = None
     #: How the kind connects and is drawn (``plain``, ``flow``, ``stage``, ``action``, ``pipeline``, ``output``, ``tool``, ``switch``).
     behaviour: str = "plain"
     #: Where the kind sits in the "+" menu: its cluster, the cluster's place and its own place in it.
     menu: dict[str, Any] | None = None
     menu_icon: str | None = None
+    #: The size a new node of this kind gets (stages only): the editor places the node by its ports before it exists.
+    default_size: dict[str, float] | None = None
     #: How its card looks: icon, size, caption, ... (``graph/manifest.py`` ``UiSpec``).
     ui: dict[str, Any] = {}
     #: A saved arrangement of the window of this kind (ADR-063): the sides left to right; only present when one is saved.

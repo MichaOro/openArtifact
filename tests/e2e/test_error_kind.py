@@ -124,8 +124,8 @@ def test_the_if_offers_the_words_for_the_value_of_a_comparison_on_the_error_kind
     value.focus()
     expect(value).to_have_attribute("list", "error-kinds-list")
     options = page.locator("#error-kinds-list option")
-    expect(options).to_have_count(15)
-    values = [options.nth(i).get_attribute("value") for i in range(15)]
+    expect(options).to_have_count(16)  # limit_reached, card #237
+    values = [options.nth(i).get_attribute("value") for i in range(16)]
     assert {"result_missing", "result_invalid", "timeout", "not_found", "unknown"} <= set(values)
     value.fill("something_else")  # free text stays possible
     expect(value).to_have_value("something_else")
@@ -189,7 +189,7 @@ def test_the_agent_page_sets_on_limit_and_keeps_it_with_the_draft(
     page.goto(f"{agents_url}/agents/{agent['id']}")
     editor = page.locator("[data-agent-editor]")
     _option(editor, "limits")
-    _tab(editor, "Model & Limits")
+    _tab(editor, "Runtime & Limits")
     limits = editor.locator('[data-settings="limits"]')
     _add_setting(editor, "limits", "On limit")
     select = limits.get_by_label("On limit", exact=True)
@@ -202,7 +202,7 @@ def test_the_agent_page_sets_on_limit_and_keeps_it_with_the_draft(
     expect(editor.locator("[data-draft-state]")).to_contain_text("The draft is saved")
     assert api.get(f"/api/agents/{agent['id']}").json()["draft"]["on_limit"] == "fail"
     page.reload()
-    _tab(editor, "Model & Limits")
+    _tab(editor, "Runtime & Limits")
     expect(
         editor.locator('[data-settings="limits"]').get_by_label("On limit", exact=True)
     ).to_have_value("fail")

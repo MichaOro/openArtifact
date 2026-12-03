@@ -11,13 +11,15 @@ from tests.e2e.helpers import add_setting, eventually, pick_node
 from tests.helpers import graph_url
 
 
-def _code_node_dialog(page: Page, base_url: str, api: httpx.Client) -> dict[str, Any]:
+def _code_node_dialog(
+    page: Page, base_url: str, api: httpx.Client, kind: str = "code"
+) -> dict[str, Any]:
     definition: dict[str, Any] = api.post("/api/actions", json={"name": "Retry check"}).json()
     page.goto(f"{base_url}/actions/{definition['slug']}")
     expect(page.locator(".ge-node--output")).to_be_visible()
     page.click("[data-add-menu]")
-    pick_node(page, "code")
-    node = page.locator(".ge-node--code")
+    pick_node(page, kind)
+    node = page.locator(f".ge-node--{kind}")
     expect(node).to_have_count(1)
     node.dblclick(position={"x": 30, "y": 5})
     expect(page.locator("#node-modal")).to_be_visible()
@@ -122,7 +124,8 @@ def test_off_hides_the_numbers_keeps_them_and_the_bin_takes_the_setting_away(
 def test_the_bin_of_a_setting_never_lies_over_its_control(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
-    """The overlap the owner saw: the select of 'If the node fails' and its bin. Every removable setting is one row: control, then bin."""
+    """The overlap the owner saw: the bin of 'Input files' (a text area with a copy button in its corner) and the bin of 'If the node fails'.
+    A field with its label above the control has the bin in the label's row, above the control; a switch keeps it after the control."""
     _code_node_dialog(page, base_url, api)
     add_setting(page, "If the node fails")
     add_setting(page, "Retry on fail")
@@ -132,13 +135,50 @@ def test_the_bin_of_a_setting_never_lies_over_its_control(
         control = row.locator(".field__control, .ge-switch").first.bounding_box()
         bin_ = row.locator(".ge-optional__remove").bounding_box()
         assert control is not None and bin_ is not None, key
-        assert control["x"] + control["width"] <= bin_["x"] + 0.5, (
-            f"{key}: the bin lies over its control"
-        )
-        centre = bin_["y"] + bin_["height"] / 2
-        assert control["y"] <= centre <= control["y"] + control["height"], (
-            f"{key}: the bin is not on the control's line"
-        )
+        apart_across = control["x"] + control["width"] <= bin_["x"] + 0.5
+        apart_down = bin_["y"] + bin_["height"] <= control["y"] + 0.5
+        assert apart_across or apart_down, f"{key}: the bin lies over its control"
+        if (
+            key != "retry"
+        ):  # label above the control: the bin is in the label's row, never beside or over the control
+            assert apart_down, f"{key}: the bin is not above the control"
+            label = row.locator(".field__label").bounding_box()
+            assert label is not None
+            centre = bin_["y"] + bin_["height"] / 2
+            assert label["y"] <= centre <= label["y"] + label["height"] + 8, (
+                f"{key}: the bin is not in the label's row"
+            )
+        else:  # a switch has its label on its own line: the bin closes that line
+            assert apart_across, key
+            centre = bin_["y"] + bin_["height"] / 2
+            assert control["y"] <= centre <= control["y"] + control["height"], key
     select = page.locator('#node-modal .ge-optional[data-setting="on_failure"] select')
     box = select.bounding_box()
-    assert box is not None and box["width"] > 80, "the select gave way to the bin but stays usable"
+    assert box is not None and box["width"] > 80, "the select keeps its width"
+
+
+def test_the_bin_of_input_files_is_above_the_text_area_and_clear_of_its_copy_button(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """The overlap the owner saw in the Code node: the text area of 'Input files' has its copy button in the corner."""
+    _code_node_dialog(page, base_url, api, "script")
+    add_setting(page, "Input files")
+    row = '#node-modal .ge-optional[data-setting="input_files"]'
+    page.locator(f"{row} textarea").fill(
+        "${node:Fetch report.file:report.md}\n"
+    )  # the copy button shows once there is a text
+    page.locator(f"{row} textarea").hover()
+    area = page.locator(f"{row} textarea").bounding_box()
+    label = page.locator(f"{row} .field__label").bounding_box()
+    copy_box = page.locator(f"{row} .copy-button").first.bounding_box()
+    bin_box = page.locator(f"{row} .ge-optional__remove").bounding_box()
+    assert area and label and copy_box and bin_box
+    assert bin_box["y"] + bin_box["height"] <= area["y"] + 0.5, "the bin is not above the text area"
+    assert label["y"] <= bin_box["y"] + bin_box["height"] / 2 <= label["y"] + label["height"] + 8, (
+        "the bin is not in the label's row"
+    )
+    assert bin_box["y"] + bin_box["height"] <= copy_box["y"] + 0.5, (
+        "the bin lies over the copy button"
+    )
+    page.locator(f"{row} .ge-optional__remove").click()
+    expect(page.locator(row)).to_have_count(0)

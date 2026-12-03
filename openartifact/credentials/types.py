@@ -87,7 +87,7 @@ TYPES: dict[str, CredentialType] = {
             "github_pat",
             "GitHub access token",
             EXTERNAL,
-            "A classic or fine-grained personal access token. For the GitHub node and the GitHub MCP server.",
+            "A classic or fine-grained personal access token. For the GitHub node, the GitHub MCP server and the git clone and push of an external coding agent (only sent to the host of the GitHub server below).",
             (
                 _value("Token", "ghp_…"),
                 FieldDef(
@@ -99,7 +99,16 @@ TYPES: dict[str, CredentialType] = {
                 ),
             ),
             testable=True,
-            consumers=("github", "github_tool", "mcp_tool"),
+            consumers=("github", "github_tool", "mcp_tool", "agent"),
+        ),
+        CredentialType(
+            "tavily_api_key",
+            "Tavily API key",
+            EXTERNAL,
+            "For the Tavily Search node of an agent. Sent as a bearer token to Tavily's MCP server, never in an address. Searches and page reads use the credits of the key.",
+            (_value("API key", "tvly-…"),),
+            testable=True,
+            consumers=("tavily_tool",),
         ),
         CredentialType(
             "openrouter_api_key",
@@ -142,13 +151,13 @@ TYPES: dict[str, CredentialType] = {
             EXTERNAL,
             "For the HTTP nodes and tools: Authorization: Bearer ${secret:NAME}.",
             (_value("Token"),),
-            consumers=("http", "http_tool", "mcp_tool"),
+            consumers=("http", "mcp_tool"),
         ),
         CredentialType(
             "mcp_auth",
             "MCP authentication",
             EXTERNAL,
-            "The token an MCP server expects from the MCP Client Tool.",
+            "The token an MCP server expects from the MCP Client.",
             (_value("Token"),),
             consumers=("mcp_tool",),
         ),
@@ -161,7 +170,6 @@ TYPES: dict[str, CredentialType] = {
             consumers=(
                 "http",
                 "code",
-                "http_tool",
                 "code_tool",
                 "github",
                 "postgres",
@@ -169,6 +177,15 @@ TYPES: dict[str, CredentialType] = {
                 "mcp_tool",
                 "provider",
             ),
+        ),
+        CredentialType(
+            "keenable",
+            "Keenable API key",
+            EXTERNAL,
+            "An API key for the Keenable internet search service. The service address is fixed; the agent only needs a key. A Keenable Search node works without one, on the service's free keyless access.",
+            (_value("API key"),),
+            testable=False,
+            consumers=("keenable_search",),
         ),
     )
 }

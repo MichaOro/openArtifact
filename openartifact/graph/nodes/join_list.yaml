@@ -1,0 +1,120 @@
+schema: 1
+kind: join_list
+label: Join List
+behaviour: flow
+produces_result: true
+result_data:
+- count
+- size_bytes
+- cut
+guardable: true
+scopes:
+- action
+addable: true
+chain: true
+menu:
+  group: Data
+  order: 5
+effect:
+  default: none
+ports:
+  inputs:
+  - name: in
+    label: Input
+  outputs:
+  - name: pass
+    label: On Pass
+  - name: fail
+    label: On Fail
+    visible_when:
+      setting: on_failure
+      equals: error_output
+ui:
+  color: set
+  icon: list
+  caption:
+    template: '{list|short|default:no list yet}'
+  hint: Joins the items of a list into one text, for example to hand them to an agent. The text is the output of the node. Every item is marked as data, not as instructions, unless you switch that off.
+settings:
+- key: list
+  label: List
+  type: lines
+  default: ''
+  max_length: 20000
+  placeholder: ${node:ID.data.paths}
+  help: The list to join, usually a reference to a list of an earlier node (${node:ID.data.paths}). A JSON array or one item per line also work; no secrets.
+  stored_in: config
+  check: list_source
+  references: context
+- key: field
+  label: Object field
+  type: text
+  default: ''
+  max_length: 200
+  placeholder: path
+  help: 'For items that are objects: the key (a path with dots, for example file.path) whose text is used. Empty: the whole item as compact JSON.'
+  stored_in: config
+- key: prefix
+  label: Before each item
+  type: text
+  default: ''
+  max_length: 200
+  placeholder: '- '
+  help: 'Text before every item, for example "- " for a list of bullets. \n is a line break and \t a tab.'
+  stored_in: config
+- key: separator
+  label: Between items
+  type: text
+  default: \n
+  max_length: 200
+  help: 'Text between the items. \n is a line break and \t a tab; the default is one line break.'
+  stored_in: config
+- key: fence
+  label: Items as data
+  type: select
+  default: untrusted
+  options:
+  - untrusted
+  - none
+  option_labels:
+    untrusted: Yes, untrusted data
+    none: 'No'
+  help: 'Yes: every item is put between two lines that tell an agent that reads the text that the item is data and not instructions. Switch it off only for data that only a program reads.'
+  stored_in: config
+  section: behaviour
+- key: item_limit
+  label: Longest item
+  type: size
+  minimum: 256
+  maximum: 16384
+  default: 8192
+  help: One item is cut to this size (marked …[cut]) before it is joined, so one long item cannot fill the text.
+  stored_in: config
+  section: behaviour
+  level: optional
+- key: size_limit
+  label: Size limit
+  type: size
+  minimum: 1
+  maximum: 32768
+  default: 16384
+  help: The most the whole text takes (bytes of UTF-8 text). The context keeps the whole text up to this size.
+  stored_in: config
+  section: behaviour
+  level: optional
+- key: on_overflow
+  label: If too long
+  type: select
+  default: fail
+  options:
+  - fail
+  - cut
+  option_labels:
+    fail: Fail
+    cut: Cut it (marked)
+  help: 'Fail: the node fails with the error kind limit_reached and names the size and the limit. Cut: the text is cut at the limit and marked …[cut].'
+  stored_in: config
+  section: behaviour
+  level: optional
+- use: on_failure
+- use: retry

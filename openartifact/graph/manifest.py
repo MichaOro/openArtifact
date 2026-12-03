@@ -22,6 +22,7 @@ from typing import Any, Literal, cast
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from openartifact.graph import help_docs
 from openartifact.graph.validators import VALIDATORS
 
 SCHEMA_VERSION = 1
@@ -149,12 +150,16 @@ class SettingSpec(_Strict):
     max_length: int | None = None
     placeholder: str | None = None
     help: str | None = None
+    #: The id of a help document (``graph/help_docs.py``): the setting's (i) is then a button that opens it, not a tooltip.
+    help_doc: str | None = None
     stored_in: Literal["column", "config"] | None = None
     check: str | None = None
     group: str | None = None
     references: Literal["context", "all", "prompt"] | None = None
-    #: What a ``text`` setting names: ``card`` is the number of a card (the editor shows the card's title under the field, ADR-111 add. 1).
-    names: Literal["card"] | None = None
+    #: What a ``text`` setting names: ``card`` is the number of a card (the editor shows the card's title under the field, ADR-111 add. 1);
+    #: ``card_field`` is a text that may point at a field of the card the run belongs to, so the editor offers none / a fixed text / a card
+    #: field (``${card.NAME}``) instead of a bare text (ADR-116, addendum 3).
+    names: Literal["card", "card_field"] | None = None
     section: Literal["definition", "behaviour"] | None = None
     level: Literal["core", "optional", "advanced"] | None = None
     inherits: str | None = None
@@ -169,6 +174,10 @@ class SettingSpec(_Strict):
     def _complete(self) -> SettingSpec:
         if self.use is None and not (self.key and self.label and self.type):
             raise ValueError("a setting needs key, label and type (or use a shared one)")
+        if self.help_doc is not None and self.help_doc not in help_docs.ids():
+            raise ValueError(
+                f"unknown help_doc {self.help_doc!r}: use {', '.join(help_docs.ids())}"
+            )
         if self.check is not None and self.check not in VALIDATORS:
             raise ValueError(f"unknown rule {self.check!r}: use {', '.join(sorted(VALIDATORS))}")
         if self.option_labels is not None and self.options is not None:
@@ -328,13 +337,24 @@ class NodeManifest(_Strict):
     guardable: bool = False
     #: The node leaves ``output`` and ``data`` in the run context for later nodes (the ``${(Name).output}`` suggestions).
     produces_result: bool = False
+    #: The node can return text files (``result["files"]``) that later nodes of the execution refer to as ``${node:ID.file:PATH}`` (ADR-119):
+    #: the reference suggestions offer a file reference for it and the publication check refuses one to a node that cannot.
+    produces_files: bool = False
+    #: Files the kind leaves under a fixed name, not through a script of the user (an agent's ``output.md``, card #434): the reference
+    #: suggestions offer the name and the publication check refuses another name for the kind.
+    result_files: list[str] = Field(default_factory=list)
     #: The texts of the node are the configuration of a call or a script (a header, a URL, a body, a command): the publication check also looks for a
     #: bearer line or a ``password=`` assignment in them (ADR-101). Read by ``graph/preflight.py``; not part of the description the API gives.
     config_texts: bool = False
+    #: Settings an earlier version of the kind had and the kind no longer has (ADR-117). A node stored with a value keeps it, visible to the check and
+    #: the run (which refuse it), and it cannot be written again; sending ``null`` clears it. They are not settings: the editor does not draw them.
+    former_settings: list[str] = Field(default_factory=list)
     #: The flow panel shows how long a step of this kind took (it is a step that takes time worth showing).
     timed: bool = False
     #: Keys of ``data`` the kind always leaves (dotted paths), offered after ``${(Name).data.``.
     result_data: list[str] = Field(default_factory=list)
+    #: The keys of ``data`` (dotted paths) that are lists (card #237): the editor offers the list, its length and its first item for them.
+    result_lists: list[str] = Field(default_factory=list)
     #: The run variables the node sets, read from one of its settings (offered as ``${var.name}``).
     variables: VariablesSpec | None = None
     links_to: Literal["pipeline", "action"] | None = None

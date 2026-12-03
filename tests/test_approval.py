@@ -18,7 +18,6 @@ from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.engine import resume as resume_block
 from openartifact.engine.context import RunContext
-from openartifact.engine.runner import PARALLEL_LIMIT_CODE
 from tests.helpers import (
     alembic_config,
     build_pipeline,
@@ -323,6 +322,24 @@ def test_a_free_text_question_still_needs_text_and_target_and_takes_no_decision(
     assert _decide(api, task, question, text="").status_code == 422
 
 
+def test_a_decision_at_the_limit_is_queued_with_its_answer_stored_and_202(api: TestClient) -> None:
+    """The limit of parallel executions no longer refuses the run that goes on after the node (ADR-129): the answer stands, the run waits."""
+    task, _, question = _asked(api)
+    other = make_task(api, "busy")
+    assert _run(api, other, slow_pipeline(api, stage_name="S{}")).status_code == 201
+    wait_for_run(api, other, "running")
+    api.put("/api/settings/personal", json={"max_parallel_executions": 1}).raise_for_status()
+    queued = _decide(api, task, question, decision="approve")
+    assert queued.status_code == 202, queued.text
+    assert (
+        queued.json()["run"]["status"] == "queued" and queued.json()["run"]["queue_position"] == 1
+    )
+    found = api.get(f"/api/tasks/{task['id']}/comments").json()
+    assert [c["kind"] for c in found] == ["comment", "question", "answer"]
+    api.post(f"/api/tasks/{other['id']}/run/stop").raise_for_status()
+    wait_for_run(api, task, "done")  # the queued run began by itself and went on after the node
+
+
 def test_a_second_decision_is_refused(api: TestClient) -> None:
     task, _, question = _asked(api)
     first = wait_for_run(api, task, "done")["execution_id"]
@@ -335,7 +352,7 @@ def test_a_second_decision_is_refused(api: TestClient) -> None:
 # ── a start that would be refused stores nothing ──────────────────────
 
 
-@pytest.mark.parametrize("why", ["archived", "running", "limit", "node_gone"])
+@pytest.mark.parametrize("why", ["archived", "running", "node_gone"])
 def test_a_decision_whose_run_cannot_start_stores_no_answer(api: TestClient, why: str) -> None:
     task, pipeline, question = _asked(api)
     if why == "archived":
@@ -343,11 +360,6 @@ def test_a_decision_whose_run_cannot_start_stores_no_answer(api: TestClient, why
     elif why == "running":
         assert _run(api, task, slow_pipeline(api)).status_code == 201
         wait_for_run(api, task, "running")
-    elif why == "limit":
-        other = make_task(api, "busy")
-        assert _run(api, other, slow_pipeline(api, stage_name="S{}")).status_code == 201
-        wait_for_run(api, other, "running")
-        api.put("/api/settings/personal", json={"max_parallel_executions": 1}).raise_for_status()
     else:  # the node that asked is gone from the version that would run now
         definition = pipeline["stages"][0][1]
         graph = api.get(graph_url(pipeline)).json()
@@ -358,8 +370,6 @@ def test_a_decision_whose_run_cannot_start_stores_no_answer(api: TestClient, why
         api.delete(f"/api/actions/{used}/nodes/{asking['id']}").raise_for_status()
     refused = _decide(api, task, question, decision="approve")
     assert refused.status_code == 409, refused.text
-    if why == "limit":
-        assert refused.json()["code"] == PARALLEL_LIMIT_CODE
     if why == "node_gone":
         assert (
             refused.json()["code"] == "resume_gone"

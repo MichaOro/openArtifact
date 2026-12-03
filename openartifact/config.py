@@ -139,6 +139,10 @@ class Settings(BaseSettings):
     #: They run in a container per job through the runner (``code_runtime``, ADR-113); the default stays OFF
     #: (ADR-075): a node then fails with a message that names this switch. Switch on with ``OPENARTIFACT_CODE_NODES_ENABLED=true``.
     code_nodes_enabled: bool = False
+    #: Whether Code nodes (kind ``script``: Python without commands, ADR-118) run. On by default, unlike Execute Command: a Code node runs
+    #: only in the sandbox (``code_runtime`` must be ``sandbox`` and the runner must be reachable), with no network, no application data and
+    #: no secrets, so it needs no extra consent; without the runner it fails with a message. ``OPENARTIFACT_CODE_SCRIPTS_ENABLED=false`` forbids it.
+    code_scripts_enabled: bool = True
     #: Execute Command nodes in *open mode* (no ``api_token``). Off by default: without a token everyone who reaches
     #: the port can create and run one, i.e. run commands as the application's user, so they
     #: then fail with an explanation. Switch on only for local development on a trusted machine.
@@ -151,7 +155,14 @@ class Settings(BaseSettings):
     #: Whether HTTP nodes may call loopback, private, link-local and metadata addresses. Off by
     #: default (protects the host network); self-hosters calling their own services switch it on.
     http_allow_private_networks: bool = False
-    #: Whether the tools of an agent (MCP Client Tool, HTTP Request Tool, Postgres Tool) may be on a
+    #: For the tests of the handbook sync only (card #283): scheme and host the archive is fetched from instead of ``https://codeload.github.com``
+    #: (a fake server on this machine; it also lets that one request reach a loopback address). Never set in a deployment; the user and the
+    #: assistant cannot set it, only the process's environment.
+    handbook_test_base: str | None = None
+    #: For the tests of the reading GitHub tools of the assistant only (card #290): scheme and host the requests go to instead of
+    #: ``https://api.github.com`` (a fake server on this machine; it also lets those requests reach a loopback address). Never set in a deployment.
+    assistant_github_test_base: str | None = None
+    #: Whether the tools of an agent (MCP Client, Postgres Tool) may be on a
     #: loopback, private or link-local address; a tool must also have its own switch on. An LLM provider
     #: needs none of this (ADR-042). It does not open HTTP nodes (``http_allow_private_networks``
     #: does), and cloud metadata addresses stay refused.
@@ -179,6 +190,18 @@ class Settings(BaseSettings):
     code_network_allowed: bool = False
     #: CPUs a job may use (a cgroup limit of its container; the sandbox only).
     code_cpu_limit: float = Field(default=1.0, gt=0, le=64)
+
+    # ── Files of an execution (ADR-119) ─────────────────────────────
+    #: The limits of the text files a Code node returns and keeps for the later nodes of its execution: files in one result, bytes of one
+    #: file, bytes of all files of one node, bytes of all files of one execution, and the bytes of the input files one Code node may
+    #: open (the request to the runner is bounded to 4 MiB, so this one cannot be raised above 2 MiB).
+    run_files_max_count: int = Field(default=50, ge=1, le=200)
+    run_files_max_file_bytes: int = Field(default=1024 * 1024, ge=1024, le=4 * 1024 * 1024)
+    run_files_max_node_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=16 * 1024 * 1024)
+    run_files_max_execution_bytes: int = Field(
+        default=50 * 1024 * 1024, ge=1024, le=1024 * 1024 * 1024
+    )
+    script_input_max_bytes: int = Field(default=2 * 1024 * 1024, ge=1024, le=2 * 1024 * 1024)
 
     # ── External coding agents (ADR-116) ────────────────────────────
     #: Whether a job of an external coding agent (and the install job of its CLI) may ask for network access: the model server and

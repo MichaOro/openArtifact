@@ -208,7 +208,8 @@ def test_the_json_schema_of_a_manifest_can_be_exported() -> None:
 def test_the_menu_clusters_and_the_kind_order_come_from_the_menu_file() -> None:
     assert manifest.menu_groups()[:2] == ["Structure", "AI"]
     flow = [t for t in NODE_TYPES.values() if t.menu and t.menu["group"] == "Flow"]
-    assert sorted((t.menu or {})["order"] for t in flow) == [1, 2, 3]
+    # If, Switch, Timer, For Each (card #238) and Repeat (card #239): each kind of the group has its own place
+    assert sorted((t.menu or {})["order"] for t in flow) == [1, 2, 3, 4, 5]
     assert all(
         t.menu is None for t in NODE_TYPES.values() if not t.addable
     )  # what cannot be added has no place in the menu
@@ -378,6 +379,7 @@ def test_a_menu_icon_must_be_a_plain_icon_name(tmp_path: Path) -> None:
 TOKENS_CSS = Path(__file__).parent.parent / "openartifact" / "static" / "css" / "tokens.css"
 RESULT_KINDS = {
     "code",
+    "script",
     "http",
     "github",
     "postgres",
@@ -390,6 +392,11 @@ RESULT_KINDS = {
     "if",
     "switch",
     "timer",
+    "split_list",
+    "join_list",
+    "for_each",
+    "repeat",
+    "workbench",  # card #241: it leaves a result (path, size, files)
 }
 
 
@@ -423,6 +430,15 @@ def test_the_kinds_that_leave_a_result_for_later_nodes_say_so() -> None:
             )
 
 
+def test_the_list_kinds_say_which_keys_of_their_data_are_lists() -> None:
+    """``result_lists`` (card #237) names the keys of ``data`` that are lists, each also one of the keys the kind leaves."""
+    split = node_type(NodeKind("split_list")).describe()
+    assert split["result_lists"] == ["items"] and "items" in split["result_data"]
+    assert node_type(NodeKind("join_list")).describe()["result_lists"] == []
+    for kind, node in NODE_TYPES.items():
+        assert set(node.result_lists) <= set(node.result_data), kind.value
+
+
 def test_result_data_and_variables_are_declared_by_the_kind_not_by_the_editor() -> None:
     artifact = node_type(NodeKind("artifact")).describe()
     assert "comments" in artifact["result_data"]
@@ -442,6 +458,7 @@ def test_a_timed_kind_shows_its_duration_in_the_flow_panel() -> None:
     timed = {k.value for k, n in NODE_TYPES.items() if n.describe()["timed"]}
     assert timed == {
         "code",
+        "script",
         "http",
         "github",
         "postgres",

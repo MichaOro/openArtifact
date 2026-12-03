@@ -4,6 +4,8 @@ advanced settings folded, and nothing drawn for what a kind does not have."""
 from __future__ import annotations
 
 import re
+import sqlite3
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -364,3 +366,91 @@ def test_the_openartifact_mcp_tool_has_no_credential_and_no_address_and_keeps_it
         },
         {"tools_mode": "selected", "tool_names": "list_artifacts\nmove_artifacts"},
     )
+
+
+def test_an_agents_http_tool_has_no_address_header_body_method_secret_or_private_network(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """ADR-117: the agent names the page, so the form holds the name, the description, the success status and the limits only."""
+    definition = _open(page, base_url, api, "http_tool")
+    dialog = page.locator("#node-modal")
+    for label in (
+        "URL",
+        "Method",
+        "Headers",
+        "Body",
+        "Parameters",
+        "Private network",
+        "Credential",
+    ):
+        expect(dialog.get_by_label(label, exact=True)).to_have_count(0)
+    # the success status is a normal setting (not under Advanced), the description tells the model when the tool fits
+    status = dialog.get_by_label("Success status", exact=True)
+    expect(status).to_have_value("200-299")
+    status.fill("200-399")
+    status.press("Tab")
+    eventually(lambda: _config(api, definition, "http_tool")["success_status"], "200-399")
+    add_setting(page, "Max characters")
+    chars = dialog.get_by_label("Max characters", exact=True)
+    expect(chars).to_have_attribute(
+        "placeholder", "12000"
+    )  # the default, shown until a number is typed
+    chars.fill("3000")
+    chars.press("Tab")
+    eventually(lambda: _config(api, definition, "http_tool")["max_chars"], 3000)
+    add_setting(page, "Timeout (seconds)")
+    expect(dialog.get_by_label("Timeout (seconds)", exact=True)).to_have_attribute(
+        "placeholder", "30"
+    )
+
+
+def test_a_http_tool_stored_with_settings_of_the_first_kind_is_kept_and_the_check_names_them(
+    page: Page, base_url: str, api: httpx.Client, database: Path
+) -> None:
+    definition = api.post("/api/actions", json={"name": "Old tool"}).json()
+    made = api.post(
+        f"{graph_url(definition)}/nodes", json={"kind": "http_tool", "name": "Poster"}
+    ).json()
+    with sqlite3.connect(database) as conn:
+        conn.execute(
+            "UPDATE graph_nodes SET config = json_set(config, '$.method', 'POST', '$.body', 'a=b') WHERE id = ?",
+            (made["id"],),
+        )
+    page.goto(f"{base_url}/actions/{definition['slug']}")
+    page.locator(".ge-node--http_tool").dblclick(position={"x": 30, "y": 5})
+    expect(page.locator("#node-modal").get_by_label("Body", exact=True)).to_have_count(0)
+    assert _config(api, definition, "http_tool")["method"] == "POST"  # nothing was removed
+    found = api.get(f"/api/actions/{definition['id']}/check").json()["findings"]
+    (finding,) = [f for f in found if f["code"] == "http_tool_former_settings"]
+    assert "(Body, Method POST)" in finding["message"]
+
+
+def test_the_tavily_search_node_has_a_credential_and_a_time_range_and_the_bounds_on_request(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    definition = _open(page, base_url, api, "tavily_tool")
+    dialog = page.locator("#node-modal")
+    labels = dialog.locator('.ge-settings__column[data-section="definition"] .field__label')
+    assert [x.strip() for x in labels.all_inner_texts()] == ["Credential", "Time range"]
+    for label in ("URL", "Tools to include", "Allow writes", "Method"):
+        expect(dialog.get_by_label(label, exact=True)).to_have_count(
+            0
+        )  # a fixed address, fixed tools, no writes
+    range_ = dialog.get_by_label("Time range", exact=True)
+    expect(range_).to_have_value("any")
+    expect(range_.locator("option")).to_have_text(
+        ["any time", "last day", "last week", "last month", "last year"]
+    )
+    range_.select_option("week")
+    eventually(lambda: _config(api, definition, "tavily_tool")["time_range"], "week")
+    add_setting(page, "Most results")
+    most = dialog.get_by_label("Most results", exact=True)
+    expect(most).to_have_attribute("placeholder", "5")  # the default, shown until a number is typed
+    expect(most).to_have_value("")
+    most.fill("3")
+    most.press("Tab")
+    eventually(lambda: _config(api, definition, "tavily_tool")["max_results"], 3)
+    add_setting(page, "Topic")
+    expect(dialog.get_by_label("Topic", exact=True)).to_have_value("general")
+    add_setting(page, "Result size limit")
+    expect(dialog.get_by_label("Result size limit", exact=True)).to_be_visible()

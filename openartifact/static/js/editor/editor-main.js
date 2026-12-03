@@ -1,6 +1,8 @@
 /* Entry point of the graph editor page: loads the node kinds, then the graph. */
 import { AlertBar } from "../components/alert-bar.js";
+import { registerScreenReader } from "../assistant/ui-context.js";
 import { GraphEditor } from "./editor.js";
+import { editorScreen } from "./screen-reader.js";
 import { loadAgentNames } from "./agent-inspector.js";
 import { loadNodeTypes, setPlaceholders } from "./node-types.js";
 import { t } from "../i18n.js";
@@ -14,5 +16,9 @@ try {
 }
 // the names of the agents are for the cards of agent nodes: the editor works without them
 Promise.all([loadNodeTypes(), loadAgentNames()])
-  .then(() => new GraphEditor(root).load({ fit: true }))
+  .then(() => {
+    const editor = new GraphEditor(root);
+    registerScreenReader(() => editorScreen(editor)); // what the assistant reads when it asks what is on the screen (card #289)
+    return editor.load({ fit: true });
+  })
   .catch(() => new AlertBar(root.querySelector("[data-alert]")).show(t("editor.editor_main.editor_could_not_be_loaded")));

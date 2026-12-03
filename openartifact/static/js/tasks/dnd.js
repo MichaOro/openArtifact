@@ -166,7 +166,7 @@ export class CardDragController {
       origin: { parent: card.parentElement, next: card.nextElementSibling },
       ghost,
       shape: icon ? "icon" : "card",
-      iconStatus: icon ? task.status : null, // the lane whose strip the icon ghost was made from
+      iconStatus: icon ? task.lane_id : null, // the lane whose strip the icon ghost was made from
       cardTemplate,
       offsets: { [icon ? "icon" : "card"]: { x: x - rect.left, y: y - rect.top } }, // where the pointer holds each shape
       pointerId,
@@ -187,7 +187,7 @@ export class CardDragController {
     this.#reposition(lane, y);
     this.#follow(lane);
     this.#place(d.ghost, d.offsets[d.shape]);
-    const target = lane && lane.dataset.status !== d.task.status ? lane : null;
+    const target = lane && lane.dataset.lane !== d.task.lane_id ? lane : null;
     if (target !== d.hoverLane) {
       d.hoverLane?.classList.remove("lane--drop-target");
       target?.classList.add("lane--drop-target");
@@ -242,7 +242,7 @@ export class CardDragController {
   #follow(lane) {
     const d = this.drag;
     if (!lane) return; // outside the lanes the ghost keeps its shape
-    const status = lane.dataset.status;
+    const status = lane.dataset.lane; // the lane's id
     let next;
     let shape;
     if (this.board.isCollapsed(status)) {
@@ -292,7 +292,7 @@ export class CardDragController {
       return;
     }
     const list = lane.querySelector(".lane__cards");
-    const status = lane.dataset.status;
+    const status = lane.dataset.lane; // the lane's id
     const others = [...list.children].filter((c) => c !== d.card);
     // over a collapsed lane (its own or another) the pointer is read on the icons, and the real card moves (the strip follows it)
     const reference = this.board.isCollapsed(status)
@@ -312,7 +312,7 @@ export class CardDragController {
       items: others.map((c) => this.board.taskOf(c)),
       dragged: d.task,
       wanted: reference ? others.indexOf(reference) : others.length,
-      sameLane: status === d.task.status,
+      sameLane: status === d.task.lane_id,
       sorted: this.board.isSorted(status),
     });
     d.refused = plan.refuse ? plan.reason : null;
@@ -400,7 +400,7 @@ export class CardDragController {
       this.#restore(d); // aborted: Escape, pointercancel or dropped outside
       return;
     }
-    const status = lane.dataset.status;
+    const status = lane.dataset.lane; // the lane's id
     if (d.refused) {
       this.#restore(d);
       this.board.showError(
@@ -414,7 +414,7 @@ export class CardDragController {
     }
     const next = d.card.nextElementSibling;
     const unchanged =
-      status === d.task.status && d.card.parentElement === d.origin.parent && next === d.origin.next;
+      status === d.task.lane_id && d.card.parentElement === d.origin.parent && next === d.origin.next;
     if (unchanged) return;
     this.onDrop(d.task, {
       status,

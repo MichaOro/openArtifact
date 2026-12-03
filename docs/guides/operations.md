@@ -55,9 +55,11 @@ if it must be reachable from the network, set `OPENARTIFACT_HOST` explicitly, se
 
 ## Start messages
 
-The `openartifact` command checks two things before it starts the server and says what is wrong in a sentence, with exit code 2
+The `openartifact` command checks three things before it starts the server and says what is wrong in a sentence, with exit code 2
 ([ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md)):
 
+- **The data directory cannot be written:** *The data directory /data is not writable for this user. Fix its permissions or set
+  `OPENARTIFACT_DATA_DIR` to a directory the application may write to.* (A directory that does not exist yet is judged by the one it would be made in.)
 - **The port is taken:** *Port 2909 is already in use on 127.0.0.1. Another program (maybe another OpenArtifact) uses it. Stop it or set
   `OPENARTIFACT_PORT` to a free port.*
 - **The database is not at the revision of the code:** *The database is not up to date (revision X, expected Y). Run: `alembic upgrade head`*, or,
@@ -66,6 +68,17 @@ The `openartifact` command checks two things before it starts the server and say
 A data directory without a database file is a new installation and passes. The Docker image migrates before it starts, so the check
 always passes there. The lock of the data directory ([One process, one volume](#one-process-one-volume)) is taken by the application itself
 after these checks; a second process for the same directory usually stops at the port first.
+
+## Findings at start
+
+What is wrong or weak but does not stop the start is a **finding** (card #295,
+[ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md) addendum 2): a name with the prefix `OPENARTIFACT_` in the
+environment or in `.env` that is not a setting (*`OPENARTIFACT_API_TOCKEN` is not a setting of OpenArtifact and is ignored. Did you mean `OPENARTIFACT_API_TOKEN`?*;
+the names of the compose file and of the runner are known), a security warning of the settings (a token or key with few different characters, a token without
+`OPENARTIFACT_ALLOWED_HOSTS`), and the runner's socket directory missing while Execute Command is on. Every start writes them to the log (`oa logs openartifact | grep "Startup finding"`),
+a new one also to the security events (`startup.finding`), and every page shows the unacknowledged ones in a window, **information only**: nothing to open or run, only *Acknowledge*
+(one, or all of the findings section; the close button and Escape acknowledge **no** finding: they stay and the window comes back at the next load). The window is the same one that lists the executions the system ended, as a second section with its own heading and colour. An acknowledged finding does not come back at a later start unless its wording changed (it is identified by a fingerprint of its kind and sentence);
+one that is gone because you fixed the setting disappears by itself. Findings never contain a value, only names. The window is titled *System findings* because a finding can also arise while the application runs: if a pass of the automatic data cleaning fails (*Settings → Data storage*), the finding *Automatic data cleaning failed* (code `cleaning_failed`, warning) says why (the kind of the error and the first line of its text, no statements or values). The same failure at every pass stays one finding, an open page shows it at once, an acknowledged one stays acknowledged while the sentence is the same, and a later pass that works takes it back (card #294). They are read at `GET /api/startup-findings` and acknowledged only from the application window.
 
 ## Token rotation and key rotation
 
@@ -136,7 +149,7 @@ version) and the start of the log (below).
 
 A restart (an update, a crash, a killed container) ends every run that was still running as *stopped* with the note *Interrupted by restart*
 ([execution history](execution-history.md#executions-the-system-ended)). Nobody stopped them, so the web interface tells you: the next page you open shows an
-overlay with the executions that were interrupted, and you accept them (*Acknowledge*) or run them again (*Rerun*, with the published version). The same list is
+overlay with the executions that were interrupted, and you accept them (*Acknowledge*) or run them again (*Rerun*, with the published version). If the start also found problems, the same window shows them as a second section (*System findings*), tinted differently; closing the window acknowledges the interrupted executions and never the start findings. The same list is
 `GET /api/v1/executions?end_cause=any&acknowledged=false` and the MCP tool `list_uncontrolled_executions`; `POST /api/v1/executions/acknowledge` marks them as seen.
 Executions that earlier restarts interrupted (before the overlay existed) are marked as seen by the migration, so they do not come up.
 
@@ -151,7 +164,7 @@ $TOKEN" -H "Content-Type: application/json" -d '{"active": true}' http://127.0.0
 
 ## Limiting parallel executions
 
-Executions run side by side. Two limits apply: the operator's `OPENARTIFACT_MAX_CONCURRENT_RUNS` (default 8; a start above it answers `429`), and the **personal limit** (*Settings > Personal > General > Limit parallel executions*, off by default, 1 to 999; `PUT /api/v1/settings/personal` with `max_parallel_executions`, `null` switches it off). While as many executions run as the personal limit says, every start (browser, API, MCP, rerun) is refused with `409` and the code `parallel_limit` until one has finished; dry runs count, a pipeline that calls other pipelines is one execution, nothing is queued ([ADR-100](../architecture/adr/100-limit-of-parallel-executions.md)). The limit is for the whole instance and is read again when the container starts.
+Executions run side by side. Two limits apply: the operator's `OPENARTIFACT_MAX_CONCURRENT_RUNS` (default 8; a start above it is queued), and the **personal limit** (*Settings > Personal > General > Limit parallel executions*, off by default, 1 to 999; `PUT /api/v1/settings/personal` with `max_parallel_executions`, `null` switches it off). While as many executions run as the personal limit says, a real start (browser, API, MCP, assistant, answer, rerun) is **queued** (`202`, state `queued`, note *Queued: position N*) and begins by itself, first in first out, when an execution ends, when a limit is raised, after a restart (the queue survives it) and at the latest 30 seconds later; a dry run always starts at once, is never queued, and counts as running while it runs; a pipeline that calls other pipelines is one execution; the time in the queue does not count for the time limit of the run ([ADR-129](../architecture/adr/129-execution-queue.md), [ADR-100](../architecture/adr/100-limit-of-parallel-executions.md)). Stop the card to cancel a waiting start; the emergency stop ends all of them. The limit is for the whole instance and is read again when the container starts. A **weighted quota** (*Settings > Personal > General*, `execution_quota` and `quota_weight_claude_code`, `quota_weight_opencode`, `quota_weight_internal`, off by default) is checked before every action with an agent: what does not fit waits, strictly first in first out (a start before its first action is `queued`, a run in the middle of its pipeline is `waiting` and holds no job); actions without an agent and dry runs are never held back ([ADR-128](../architecture/adr/128-weighted-quota-of-executions.md)). It applies **in addition** to `OPENARTIFACT_MAX_CONCURRENT_RUNS` and to the personal limit above: the strictest limit wins, so with a quota larger than what the operator's cap allows, the cap is what holds. The runner's own `max_parallel` (default 4) still limits the external agents running at once on the host. Check these three together before switching the quota on.
 
 ## Health, logs and log levels
 
@@ -176,10 +189,11 @@ Every security-relevant event is written twice (security remediation WP-06): as 
 `GET /api/security-events` (newest first, `limit` up to 500, `before=<at>` pages back) and as one JSON line on the logger
 `openartifact.security` (`oa logs openartifact | grep security_event`). Recorded: sign-ins and failed sign-ins (token and SSO,
 with the client address uvicorn trusts), sign-outs, refused bearer tokens, every change and refused change of a credential,
-secrets, LLM providers, run limits, retention, storage cleaning, the emergency stop, ended sessions, and every run of code
+secrets, LLM providers, run limits, retention, storage cleaning, the emergency stop, ended sessions, the findings of a start (`startup.finding`), and every run of code
 (runtime, language, network and workspace grants, how many secrets, how it ended). Never a value, a token, a hash, code or
 output. Events are kept `OPENARTIFACT_SECURITY_EVENTS_KEEP_DAYS` (365) days; refusals are stored at most 30 a minute (the log
 line is written every time), so a flood of wrong tokens cannot fill the disk.
+The assistant's events (`assistant.*`: the start of a session, the confirmation, refused tool calls with their reason, successful write calls; each with `session_id`, `channel` and `requester` in `detail`) are described in [The assistant and prompt injection](../security/assistant.md#where-to-find-what-the-assistant-did).
 
 **Which copy to trust:** the table is part of the database, and whatever can write the database can change it: the application
 itself, and code of the unsandboxed runtime. Code in the sandbox cannot reach it. Ship the log lines to a collector outside the
@@ -267,7 +281,7 @@ output (up to 256 KiB each, 1 MiB per execution), the details of agent steps and
 executions per artifact are kept (`OPENARTIFACT_EXECUTION_HISTORY_DEFAULT_KEEP`; `0` keeps everything and lets the file grow
 with every run); the retention rules (*Executions → Retention*) decide the rest ([Execution history](execution-history.md)).
 
-**The limits are the user's.** *Settings → Personal* has two tabs (ADR-084, addenda 1 and 2): *General* and *Data storage*. The *Data
+**The limits are the user's.** *Settings → Personal* has the tabs *General*, *Data storage*, *Execution* (the two run limits of one execution with their own Save, and the operator's number of runs at the same time, read-only) for the operator *Runtimes* (ADR-084, addenda 1 and 2; ADR-039, addendum) and *Assistant* (provider, model, tools, write permission and the limits of the assistant's sessions, with its own Save; ADR-125, addendum). The *Data
 storage* tab shows the seven limits on the left and the database on the right. **Nothing changes until the user changes a field:** a field nobody set shows its default (the operator's value above
 for the executions kept per artifact, 256 KiB and 1024 KiB for the longest stored output of a step and of an execution) and is stored as *not set*;
 step outputs and details emptied after N days, a size limit for the data of all executions (MiB), the background cleaner (every N hours) and a warning

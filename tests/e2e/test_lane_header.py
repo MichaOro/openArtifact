@@ -18,7 +18,7 @@ def _set(board: Board, default: dict[str, bool] | None = None, **lanes: dict[str
     """Save the set over the API, as another device would; the open board follows by the event."""
     body = {
         "default": {**ALL, **(default or {})},
-        "lanes": [{"lane": lane, **choices} for lane, choices in lanes.items()],
+        "lanes": [{"lane": board.lane_id(lane), **choices} for lane, choices in lanes.items()],
     }
     board.api.put(PATH, json=body).raise_for_status()
 

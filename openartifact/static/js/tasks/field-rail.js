@@ -3,10 +3,15 @@
  * click opens them beside the icon, like the Lane entry opens its list. Each field shows its name, the reference
  * pipelines read it by (${card.NAME}) and below them its control (text, number, a yes/no switch, a choice list, the
  * boxes of a multi select). A change is saved at once; a refusal is shown under the field. While the artifact is
- * processed the fields are locked. */
+ * processed the fields are locked.
+ *
+ * The same component draws the block "Needed fields" between Pipeline and Stage (ADR-116, addendum 3, `group: "needed"`): it shows only the fields
+ * the selected pipeline points at (`setNeeds`, the server's answer), each marked required or optional, with the same controls and the same save
+ * path; a needed field the artifact does not have is named with the way to add it. It is drawn only while the pipeline needs one. */
 import { effectiveValue, parseProblems, valueOf } from "../artifact-fields/model.js";
 import { NavGroup } from "../components/nav-group.js";
 import { t } from "../i18n.js";
+import { shown } from "./needs-model.js";
 
 function element(tag, className, text) {
   const el = document.createElement(tag);
@@ -23,13 +28,16 @@ export class FieldRail {
    * @param {(id: string, values: object) => Promise<object>} options.save sends {name: value} of one artifact
    * @param {(task: object) => void} options.onSaved the artifact as the server answered
    * @param {() => void} [options.onLayout] the rail got taller or shorter: the dialog sizes itself again
+   * @param {"fields" | "needed"} [options.group] which entry of the rail this draws: all the fields, or the ones the pipeline needs
    */
-  constructor({ rail, nav, save, onSaved, onLayout = () => {} }) {
-    Object.assign(this, { nav, save, onSaved });
-    this.root = rail.querySelector("[data-field-rail]");
-    this.group = new NavGroup(this.root.querySelector("[data-nav-group=fields]"), nav, { onLayout });
+  constructor({ rail, nav, save, onSaved, onLayout = () => {}, group = "fields" }) {
+    Object.assign(this, { nav, save, onSaved, onLayout, kind: group });
+    this.root = group === "needed" ? rail.querySelector("[data-nav-group=needed]") : rail.querySelector("[data-field-rail]");
+    this.group = new NavGroup(group === "needed" ? this.root : this.root.querySelector(`[data-nav-group=${group}]`), nav, { onLayout });
     this.list = this.group.list;
+    if (group === "needed") this.root.hidden = true; // drawn only while the pipeline needs a field
     this.fields = [];
+    this.needs = [];
     this.task = null;
     this.locked = false;
   }
@@ -42,6 +50,14 @@ export class FieldRail {
   setFields(fields) {
     this.fields = fields;
     this.#render();
+  }
+
+  /** What the selected pipeline needs (GET /api/tasks/{id}/needed-fields): the block shows exactly these. */
+  setNeeds(needs) {
+    const was = this.root.hidden;
+    this.needs = needs ?? [];
+    this.#render();
+    if (this.root.hidden !== was) this.onLayout(); // the block came or went: the rail changed its height
   }
 
   /** Show the fields of an artifact (null: the dialog shows none, e.g. while creating one). */
@@ -61,21 +77,35 @@ export class FieldRail {
   }
 
   #render() {
-    this.root.hidden = !this.task || this.fields.length === 0;
+    const rows = this.kind === "needed" ? shown(this.fields, this.needs) : this.fields.map((field) => ({ field, need: null }));
+    this.root.hidden = !this.task || rows.length === 0;
     if (this.root.hidden) {
       this.group.close({ restoreFocus: false });
       this.group.fill();
       return;
     }
-    this.group.fill(...this.fields.map((field) => this.#item(field)));
+    this.group.fill(...rows.map(({ field, need }) => (field ? this.#item(field, need) : this.#absent(need))));
     this.setLocked(this.locked);
   }
 
-  #item(field) {
+  /** The id of a field's control: the ids of the all-fields list are the field's name, the needed block has its own (both can be drawn at once). */
+  #idOf(name) {
+    return this.kind === "needed" ? `card-field-needed-${name}` : `card-field-${name}`;
+  }
+
+  /** A needed field the artifact does not have: it cannot be typed in, so the block says what to do. */
+  #absent(need) {
+    const item = element("li", "card-field");
+    item.dataset.field = need.name;
+    item.append(element("span", "card-field__label", need.name), element("code", "card-field__reference", `\${card.${need.name}}`), element("p", "card-field__error", t("tasks.needs.field_missing", { name: need.name })));
+    return item;
+  }
+
+  #item(field, need = null) {
     const item = element("li", "card-field");
     item.dataset.field = field.name;
-    const id = `card-field-${field.name}`;
-    const label = element("label", "card-field__label", field.label);
+    const id = this.#idOf(field.name);
+    const label = element("label", "card-field__label", need ? `${field.label} (${need.required ? t("tasks.needs.required") : t("tasks.needs.optional")})` : field.label);
     label.htmlFor = id;
     const reference = element("code", "card-field__reference", `\${card.${field.name}}`);
     reference.title = t("tasks.field_rail.pipelines_read_field_as_card", { name: field.name });
@@ -87,6 +117,7 @@ export class FieldRail {
     const control = this.#control(field, value, (raw) => this.#change(field, raw, error));
     control.id = id;
     control.setAttribute("aria-describedby", error.id);
+    if (need?.required) control.setAttribute("aria-required", "true");
     item.append(label, reference, control, error);
     return item;
   }
@@ -158,7 +189,7 @@ export class FieldRail {
       const message = byField.get(field.name) || other.join(" ") || t("tasks.field_rail.could_not_save_field");
       if (field.kind === "boolean" || field.multiple) {
         this.#render(); // back to what is stored
-        error = this.list.querySelector(`#card-field-${field.name}-error`) ?? error;
+        error = this.list.querySelector(`#${this.#idOf(field.name)}-error`) ?? error;
       }
       error.textContent = message;
       error.hidden = false;

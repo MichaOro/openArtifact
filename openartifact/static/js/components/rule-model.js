@@ -26,6 +26,15 @@ export function fieldOf(schema, key) {
   return schema.fields.find((f) => f.key === key) ?? schema.fields.find((f) => f.prefix && key?.startsWith(f.prefix));
 }
 
+/** A field whose name after the prefix is a lane (`lane.<id>`): the editor shows the lane's title, the condition holds its id. */
+export const namesLane = (field) => field?.names === "lanes";
+
+/** The name of a condition as the user reads it: the title of a lane (given the field's `lanes`), else the name itself. */
+export function shownName(field, key) {
+  const name = nameOf(field, key);
+  return namesLane(field) ? (field.lanes?.find((lane) => lane.id === name)?.title ?? name) : name;
+}
+
 /** The name after a field's prefix (`gain` of `var.gain`); "" for a field without one. */
 export const nameOf = (field, key) => (field?.prefix && key.startsWith(field.prefix) ? key.slice(field.prefix.length) : "");
 
@@ -88,7 +97,9 @@ export function isComplete(group, schema = null) {
   return group.items.every((item) => {
     if (item.type === "group") return isComplete(item, schema);
     const field = schema ? fieldOf(schema, item.field) : null;
-    if (field?.prefix && !NAME.test(nameOf(field, item.field))) return false;
+    if (namesLane(field)) {
+      if (!nameOf(field, item.field).trim()) return false;
+    } else if (field?.prefix && !NAME.test(nameOf(field, item.field))) return false;
     if (field?.kind === "number") return typeof item.value === "number" && Number.isFinite(item.value);
     if (field && (field.kind === "count" || field.kind === "duration")) return Number.isInteger(item.value) && item.value >= (field.minimum ?? 1);
     if (Array.isArray(item.value)) return item.value.length > 0;
@@ -123,7 +134,7 @@ function words(condition, schema) {
   } else {
     value = `"${condition.value}"`;
   }
-  const label = field?.prefix ? `${field.label} ${nameOf(field, condition.field)}` : field?.label;
+  const label = field?.prefix ? `${field.label} ${shownName(field, condition.field)}` : field?.label;
   return `${label ?? condition.field} ${op} ${value}`;
 }
 
@@ -135,19 +146,28 @@ export function describe(group, schema, nested = false) {
   return nested && parts.length > 1 ? `(${text})` : text;
 }
 
-/** A new rule: no conditions yet, the first action of the schema. */
-export const emptyRule = (schema) => ({ when: emptyGroup(), action: schema.actions[0].key, ...(schema.actions[0].defaults ? { params: { ...schema.actions[0].defaults } } : {}) });
+/** The actions of a rule as a list: a rule of a schema with `multipleActions` (the card rules) has `actions: [{action, params}]`, the other rules
+ * (retention, guards) one `action` with its `params`. */
+export const actionsOf = (rule) => rule.actions ?? [{ action: rule.action, params: rule.params }];
+
+/** A new rule: no conditions yet, the first action of the schema (as the one `action`, or as the only entry of `actions` in a schema with `multipleActions`). */
+export function emptyRule(schema) {
+  const first = schema.actions[0];
+  const params = first.defaults ? { ...first.defaults } : undefined;
+  if (schema.multipleActions) return { when: emptyGroup(), actions: [{ action: first.key, params: params ?? {} }] };
+  return { when: emptyGroup(), action: first.key, ...(params ? { params } : {}) };
+}
 
 /** A rule in a sentence: its action's phrase and its conditions ("Delete finished executions where Status is Failed."). */
 export function describeRule(rule, schema) {
   const conditions = describe(rule.when, schema);
   if (!conditions) return "";
-  const action = schema.actions.find((a) => a.key === rule.action) ?? schema.actions[0];
+  const action = schema.actions.find((a) => a.key === actionsOf(rule)[0]?.action) ?? schema.actions[0];
   return `${action.phrase} ${conditions}.`;
 }
 
 /** What saving does to the executions the rules match now ("deletes", "deletes or archives"); "" when nothing matches. */
 export function effectOf(schema, rules, perRule) {
-  const used = new Set(rules.filter((_, i) => perRule[i] > 0).map((r) => r.action));
+  const used = new Set(rules.filter((_, i) => perRule[i] > 0).flatMap((r) => actionsOf(r).map((a) => a.action)));
   return schema.actions.filter((a) => used.has(a.key)).map((a) => a.effect).join(" or ");
 }

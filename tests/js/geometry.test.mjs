@@ -290,3 +290,176 @@ test("at the least size of a stage the loop, with its corner, still lies inside 
   assert.equal(Math.max(...ys), lowest + g.DETOUR, "DETOUR below the lowest action");
   assert.ok(Math.max(...ys) <= stage.y + least.height - g.CORNER, "and inside the outer border at the least size");
 });
+
+const rect = (x, y, width = 100, height = 60) => ({ x, y, width, height });
+
+test("snapToNodes: left, centre and right edges settle the horizontal position, with a vertical guide through both nodes", () => {
+  const other = rect(200, 300); // lines 200, 250, 300
+  const left = g.snapToNodes(rect(195, 0), [other], 8);
+  assert.deepEqual(left.x, { delta: 5, at: 200, from: 0, to: 360 });
+  assert.equal(left.y, null);
+  assert.equal(g.snapToNodes(rect(228, 0, 40), [other], 8).x.at, 250, "centre (248) on the centre (250)");
+  assert.equal(g.snapToNodes(rect(306, 0, 40), [other], 8).x.at, 300, "left edge (306) on the right edge (300)");
+  assert.deepEqual(g.snapToNodes(rect(105, 0, 90), [other], 8).x.delta, 5, "its right edge (195) on the left edge (200)");
+  assert.equal(g.snapToNodes(rect(209, 0, 10), [other], 8).x, null, "outside the threshold");
+});
+
+test("snapToNodes: top, middle and bottom settle the vertical position, with a horizontal guide", () => {
+  const other = rect(200, 300); // lines 300, 330, 360
+  assert.deepEqual(g.snapToNodes(rect(0, 296, 100, 20), [other], 8).y, { delta: 4, at: 300, from: 0, to: 300 });
+  assert.equal(g.snapToNodes(rect(0, 303, 100, 20), [other], 8).y.at, 300, "top on top");
+  assert.equal(g.snapToNodes(rect(0, 322, 100, 20), [other], 8).y.at, 330, "top (322) on the middle (330); its middle (332) is 2 from it");
+  assert.equal(g.snapToNodes(rect(0, 366, 100, 20), [other], 8).y.at, 360, "top (366) on the bottom (360)");
+  assert.equal(g.snapToNodes(rect(0, 0), [other], 8).y, null);
+});
+
+test("snapToNodes: the nearest line wins, the first candidate when equally near", () => {
+  assert.equal(g.snapToNodes(rect(200, 0), [rect(206, 700), rect(203, 500)], 8).x.at, 203);
+  assert.equal(g.snapToNodes(rect(200, 0), [rect(196, 500), rect(204, 700)], 8).x.at, 196, "the first of two equally near");
+});
+
+test("snapToNodes: a connected port wins over an edge when equally near, an edge only when strictly nearer", () => {
+  const other = rect(0, 304);
+  assert.equal(g.snapToNodes(rect(500, 300), [other], 8, 4).y, null, "equal: the port keeps it");
+  assert.equal(g.snapToNodes(rect(500, 300), [other], 8, -4).y, null, "equally near on the other side");
+  assert.equal(g.snapToNodes(rect(500, 300), [other], 8, 6).y.delta, 4, "the edge is nearer than the port");
+  assert.equal(g.snapToNodes(rect(500, 300), [other], 8, null).y.delta, 4, "no port");
+  assert.equal(g.snapToNodes(rect(200, 300), [rect(204, 0)], 8, 2).x.delta, 4, "the port only concerns the vertical position");
+});
+
+test("snapToNodes: nothing near, or no candidates, gives null in both directions", () => {
+  assert.deepEqual(g.snapToNodes(rect(0, 0), [rect(500, 500)], 8), { x: null, y: null });
+  assert.deepEqual(g.snapToNodes(rect(0, 0), [], 8), { x: null, y: null });
+});
+
+test("snapToNodes: the threshold in world units is 8 screen pixels divided by the zoom", () => {
+  const other = rect(0, 0);
+  assert.equal(g.snapToNodes(rect(12, 500), [other], 8 / 1).x, null, "zoom 1: 12 > 8");
+  assert.equal(g.snapToNodes(rect(12, 500), [other], 8 / 0.5).x.delta, -12, "zoom 0.5: 16 world units");
+  assert.equal(g.snapToNodes(rect(6, 500), [other], 8 / 2).x, null, "zoom 2: 4 world units");
+  assert.equal(g.snapToNodes(rect(4, 500), [other], 8 / 2).x.delta, -4);
+});
+
+test("snapToNodes: the guide spans every node that shares the line", () => {
+  assert.deepEqual(g.snapToNodes(rect(197, 600), [rect(200, 100), rect(200, 400)], 8).x, { delta: 3, at: 200, from: 100, to: 660 });
+});
+
+test("snapToNodes: nodes of a stage are compared on the canvas, not by their stage-relative position", () => {
+  const a = action("a", 24);
+  const b = action("b", 300, { y: 100 });
+  const nodes = nodesOf(stage, a, b); // the stage is at x 100: b is at 400 on the canvas, a at 124
+  const dragged = { ...g.boxOf(a, nodes), x: g.boxOf(b, nodes).x - 5 };
+  assert.equal(g.snapToNodes(dragged, [g.boxOf(b, nodes)], 8).x.delta, 5);
+  assert.equal(g.snapToNodes({ ...dragged, x: 295 }, [g.boxOf(b, nodes)], 8).x, null, "295 is near b's relative 300 but 105 from its place on the canvas");
+});
+
+// ── snapSpacing: equal gaps (card #248, stage 2) ──
+
+test("snapSpacing: between two neighbours it settles where both gaps are equal, and marks both gaps", () => {
+  const set = [rect(0, 0), rect(300, 0)]; // room 200 for a node 100 wide: 50 each side, so x 150
+  const hit = g.snapSpacing(rect(146, 0), set, 8);
+  assert.deepEqual(hit.x, { delta: 4, rule: "between", gaps: [{ from: 100, to: 150, at: 45 }, { from: 250, to: 300, at: 45 }] });
+  assert.equal(hit.y, null, "no neighbour above or below");
+  assert.equal(g.snapSpacing(rect(140, 0), set, 8).x, null, "10 away is outside the threshold");
+});
+
+test("snapSpacing: equal gaps in a column are the vertical direction", () => {
+  const hit = g.snapSpacing(rect(0, 156), [rect(0, 0), rect(0, 300)], 8); // room 240 for 60: 90 each, so y 150
+  assert.deepEqual(hit.y, { delta: -6, rule: "between", gaps: [{ from: 60, to: 150, at: 75 }, { from: 210, to: 300, at: 75 }] });
+  assert.equal(hit.x, null);
+});
+
+test("snapSpacing: the gap to a neighbour becomes the gap of an existing pair, in a row", () => {
+  const pair = [rect(0, 0), rect(160, 0)]; // gap 60
+  const right = g.snapSpacing(rect(325, 0), pair, 8).x;
+  assert.deepEqual(right, { delta: -5, rule: "pair", gaps: [{ from: 260, to: 320, at: 45 }, { from: 100, to: 160, at: 45 }] }, "the new gap and the one it copies");
+  const left = g.snapSpacing(rect(-165, 0), pair, 8).x;
+  assert.deepEqual([left.delta, left.rule, left.gaps[0]], [5, "pair", { from: -60, to: 0, at: 45 }], "left of the pair: x -160");
+});
+
+test("snapSpacing: the same gap as a pair, in a column", () => {
+  const hit = g.snapSpacing(rect(0, 207), [rect(0, 0), rect(0, 100)], 8).y; // gap 40, so y 200
+  assert.deepEqual([hit.delta, hit.rule], [-7, "pair"]);
+});
+
+test("snapSpacing: the nearest wins, and 'between' before 'pair' when equally near", () => {
+  const row = [rect(0, 0), rect(160, 0), rect(600, 0)]; // pair gap 60 (x 320); between the 2nd and 3rd: x 380
+  assert.deepEqual([g.snapSpacing(rect(382, 0), row, 8).x.rule, g.snapSpacing(rect(382, 0), row, 8).x.delta], ["between", -2]);
+  assert.equal(g.snapSpacing(rect(322, 0), row, 8).x.rule, "pair");
+  // both give x 400: the gap of the first two (100) is also the gap each side of a node of 50 between the others
+  const tie = [rect(0, 0), rect(200, 0), rect(550, 0)];
+  const hit = g.snapSpacing(rect(397, 0, 50), tie, 8).x;
+  assert.deepEqual([hit.rule, hit.delta], ["between", 3]);
+});
+
+test("snapSpacing: an existing snap is beaten only when spacing is strictly nearer", () => {
+  const set = [rect(0, 0), rect(300, 0)]; // spacing is 4 away
+  assert.equal(g.snapSpacing(rect(146, 0), set, 8, { x: 4, y: null }).x, null, "as near: the older snap keeps the direction");
+  assert.equal(g.snapSpacing(rect(146, 0), set, 8, { x: 3, y: null }).x, null, "the older is nearer");
+  assert.equal(g.snapSpacing(rect(146, 0), set, 8, { x: 5, y: null }).x.delta, 4, "strictly nearer wins");
+  assert.equal(g.snapSpacing(rect(146, 0), set, 8, { x: null, y: 0 }).x.delta, 4, "the other direction does not matter");
+});
+
+test("snapSpacing: neighbours must overlap the node in the other direction", () => {
+  const set = [rect(0, 0), rect(300, 0)];
+  assert.deepEqual(g.snapSpacing(rect(146, 0), [], 8), { x: null, y: null }, "no candidates");
+  assert.equal(g.snapSpacing(rect(146, 500), set, 8).x, null, "the neighbours are in another row");
+  assert.equal(g.snapSpacing(rect(146, 60), set, 8).x, null, "touching is no overlap");
+  assert.equal(g.snapSpacing(rect(146, 40), set, 8).x.delta, 4, "an overlap of 20 is enough");
+  assert.equal(g.snapSpacing(rect(146, 0), [rect(0, 0), rect(300, 500)], 8).x, null, "one of the two is in another row");
+});
+
+test("snapSpacing: a node in the gap spoils the pair and a place on a node is never offered", () => {
+  const crowded = [rect(0, 0), rect(300, 0), rect(150, 0, 50)]; // the gap of the outer two (200) holds the third
+  assert.equal(g.snapSpacing(rect(604, 0), crowded, 8).x, null, "x 600 would copy a gap that is not one");
+  assert.equal(g.snapSpacing(rect(46, 0), [rect(0, 0), rect(160, 0)], 8).x, null, "no room between: it would lie on a node");
+});
+
+test("snapSpacing: the threshold in world units is 8 screen pixels divided by the zoom", () => {
+  const set = [rect(0, 0), rect(300, 0)]; // x 150
+  assert.equal(g.snapSpacing(rect(134, 0), set, 8 / 0.5).x.delta, 16, "zoom 0.5: 16 world units");
+  assert.equal(g.snapSpacing(rect(144, 0), set, 8 / 2).x, null, "zoom 2: 4 world units, 6 away");
+  assert.equal(g.snapSpacing(rect(147, 0), set, 8 / 2).x.delta, 3);
+});
+
+test("snapSpacing: boxes of different stages' frames are compared on the canvas", () => {
+  const a = action("a", 24); // on the canvas at x 124 (the stage is at 100)
+  const b = { id: "b", kind: "action", name: "Action", x: 600, y: 132 }; // free: its x is its place on the canvas
+  const nodes = nodesOf(stage, a, b);
+  const [boxA, boxB] = [g.boxOf(a, nodes), g.boxOf(b, nodes)];
+  assert.deepEqual([boxA.x, boxB.x], [124, 600]);
+  const width = boxA.width;
+  const target = (boxA.x + width + boxB.x - width) / 2; // 362 on the canvas; with a at its relative 24 it would be 312
+  assert.ok(boxB.x - (boxA.x + width) >= width, "room for the node");
+  const dragged = { ...boxA, x: target - 3 };
+  assert.equal(g.snapSpacing(dragged, [boxA, boxB], 8).x.delta, 3);
+  assert.equal(g.snapSpacing(dragged, [{ ...boxA, x: a.x }, boxB], 8).x, null, "the relative position would put it 50 away");
+});
+
+// ── tools take part in the settling (card #297) ──
+
+const tool = (id, x, y) => ({ id, kind: "http_tool", name: "Fetch", x, y });
+const loose = (id, x, y) => ({ id, kind: "agent", name: "Agent", x, y });
+
+test("snapCandidates: tools hanging below an agent are candidates, like any node of their level", () => {
+  const nodes = nodesOf(loose("agent", 0, 0), tool("t1", 0, 200), tool("t2", 300, 200), tool("t3", 600, 200));
+  const found = g.snapCandidates(nodes.get("t3"), nodes, new Set(["t3"]));
+  assert.deepEqual(found, ["agent", "t1", "t2"].map((id) => g.boxOf(nodes.get(id), nodes)));
+});
+
+test("snapCandidates: a node moved with the dragged one and a node of another stage are no candidates", () => {
+  const a = action("a", 24);
+  const nodes = nodesOf(stage, a, tool("t1", 0, 0), tool("t2", 0, 300), loose("f", 400, 0));
+  assert.deepEqual(g.snapCandidates(nodes.get("f"), nodes, new Set(["f", "t2"])), [stage, nodes.get("t1")].map((n) => g.boxOf(n, nodes)), "the stage is free like f, its action is not");
+  assert.deepEqual(g.snapCandidates(a, nodes, new Set(["a"])), [], "an action of the stage compares only with the stage's own actions");
+});
+
+test("a tool settles level with another tool and with a function node, and at equal gaps, on the same rules", () => {
+  const { width: w } = g.sizeOf(tool("t", 0, 0));
+  const nodes = nodesOf(loose("f", -1000, -1000), tool("t1", 0, 200), tool("t2", 4 * w, 200), tool("t3", 2 * w + 4, 203));
+  const candidates = g.snapCandidates(nodes.get("t3"), nodes, new Set(["t3"]));
+  const dragged = g.boxOf(nodes.get("t3"), nodes);
+  assert.equal(g.snapToNodes(dragged, candidates, 8).y.delta, -3, "level with the top edge of the other tools");
+  assert.equal(g.snapSpacing(dragged, candidates, 8).x.delta, -4, "between the two tools: room 3w for w, so both gaps are w");
+  assert.equal(g.snapToNodes({ ...dragged, x: -1000 + 3 }, candidates, 8).x.delta, -3, "level with the left edge of the function node");
+});

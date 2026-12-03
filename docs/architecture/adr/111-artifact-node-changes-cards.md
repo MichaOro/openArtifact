@@ -73,7 +73,7 @@ for 24 hours (`create_requests`, migration 0079). The same key and request give 
 
 ### 2.5 An agent asks one yes/no question (part B)
 
-An agent with the OpenArtifact MCP Tool and *Allow writes* has `ask_yes_no(question)`, which only an agent inside a run has (the MCP server does
+An agent with the OpenArtifact MCP and *Allow writes* has `ask_yes_no(question)`, which only an agent inside a run has (the MCP server does
 not offer it). One question per run: a second is refused; an open question cannot be asked (the answer is approve or reject, with an optional
 text). The question is written when the agent node ends, under the agent node's name, with the resume block of ADR-105 marked `rerun`, and the
 run ends as usual. The answer starts a new run **at the agent node itself**, whose user prompt then, and only then, ends with a fixed addendum
@@ -112,3 +112,21 @@ native `<select>`. Individual code stood where a catalog component exists ([ui-c
   card found is remembered while the field lives. The rules are `card-ref-model.js`. It shows no id.
 - The tests (`tests/e2e/test_artifact_node_ui.py`) hold it: no `<datalist>` in the node window, the popup is the shared list, "Add change" is the ghost
   button with the menu, the three states of the card line and the parent line.
+
+## Addendum (card #294, owner's decision 2026-12-02): who may put a card in a Done lane
+
+Nothing puts a card in a lane that means done *by itself*: not the progress of a parent (ADR-109: "nothing makes a parent done by itself"), not the end of a
+run. A card reaches such a lane only when someone **defined or asked for it**: the user moves it, the user's pipeline does it through an Artifact node whose
+*Move to lane* change the user wrote (the pipeline may also set the state, labels, fields and the parent), **a card rule the user wrote** (*Move card to lane*,
+card #369, ADR-071 addendum 9: a done lane is a target like any other, the rule is a source the user fixed, not "by itself"), or the user asks the assistant to
+do it in the chat. There is no lock on the lane and none is wanted; the definition of the pipeline, or of the rule, is the decision. The assistant cannot be started by a pipeline, an action or any program (every `/api/assistant/*` route refuses a Bearer call, see
+`docs/security/assistant.md`), so a card never moves because of the assistant without a person in the chat asking for it.
+
+## Addendum (card #294, owner's decision 2026-12-02): a failed end action is shown on the card
+
+When the end action of a run (archive or delete of its own card, section 2.2) fails, the engine (`RunEngine._apply_end`) writes one **activity entry** of kind
+`end_action` on the card, which is still there: `data` = `{action: "archive" | "delete", outcome: "failed", reason}`, actor `system`, `execution_id` of the run.
+The activity was chosen over a comment because a guard whose action fails does the same (ADR-060, `guard` entry with outcome `failed`) and the History tab
+already lists such entries among the runs; the reason is the message of the refusal (`ArtifactError`), any other error shows "internal error, see the log"
+(no secrets, the details stay in the log). The run keeps the status it ended with, the action is not retried, and if the entry cannot be written the log line
+is all that is left (no exception leaves `_apply_end`). The History tab says "did not archive the card when the run ended: <reason>" (or "delete").

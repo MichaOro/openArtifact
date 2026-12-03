@@ -101,7 +101,9 @@ def test_cards_cannot_be_moved_in_the_mode_and_can_again_after_it(
     page.mouse.up()
     page.wait_for_timeout(300)
     statuses = {t["title"]: t["status"] for t in api.get("/api/tasks").json()}
-    assert statuses["Card 0"] == "backlog", "a card stays in its lane while lanes are reorganized"
+    assert statuses["Card 0"] == board.lane_id("backlog"), (
+        "a card stays in its lane while lanes are reorganized"
+    )
     page.keyboard.press("Escape")
     box = card.bounding_box()
     assert box
@@ -111,7 +113,9 @@ def test_cards_cannot_be_moved_in_the_mode_and_can_again_after_it(
     page.mouse.up()
     page.wait_for_timeout(500)
     statuses = {t["title"]: t["status"] for t in api.get("/api/tasks").json()}
-    assert statuses["Card 0"] == "in_progress", "and moves again after the mode ended"
+    assert statuses["Card 0"] == board.lane_id("in_progress"), (
+        "and moves again after the mode ended"
+    )
 
 
 def test_a_lane_dragged_by_its_handle_moves_and_the_order_is_saved(

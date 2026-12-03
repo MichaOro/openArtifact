@@ -16,12 +16,19 @@ URL = "/api/settings/personal"
 STORAGE = {
     "storage_keep_executions": None,
     "storage_step_data_days": None,
+    "storage_workbench_days": None,
     "storage_run_data_mib": None,
     "storage_step_output_kib": None,
     "storage_run_output_kib": None,
     "storage_clean_interval_hours": None,
     "storage_warn_mib": None,
 }  # the Data storage settings (ADR-084): all empty by default
+QUOTA = {
+    "execution_quota": None,
+    "quota_weight_claude_code": 1.0,
+    "quota_weight_opencode": 0.9,
+    "quota_weight_internal": 0.2,
+}  # the weighted quota (ADR-128): off, the owner's weights
 OFF = {
     "mark_resolved_references": False,
     "show_stop_switch": False,
@@ -29,6 +36,7 @@ OFF = {
     "board_groups_open": "closed",
     "board_progress": "both",
     "max_parallel_executions": None,
+    **QUOTA,
     **STORAGE,
 }  # every setting at its default
 
@@ -49,9 +57,10 @@ def test_the_models_and_the_manifest_declare_the_same_settings() -> None:
             "board_groups_open": "closed",
             "board_progress": "both",
             "max_parallel_executions": None,
+            **QUOTA,
             **STORAGE,
         }
-    )  # ADR-076 added the second, ADR-095 the board view, ADR-100 the limit, ADR-084 the seven of Data storage, ADR-109 add. 2 the parent progress
+    )  # ADR-076 added the second, ADR-095 the board view, ADR-100 the limit, ADR-084 the seven of Data storage, ADR-109 add. 2 the parent progress, ADR-128 the weighted quota
     field = FORMS["personal"].sections[0].fields[0]
     assert (field.key, field.widget) == ("mark_resolved_references", "switch")
 

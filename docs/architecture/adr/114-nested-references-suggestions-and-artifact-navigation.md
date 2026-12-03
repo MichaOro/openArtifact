@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-29
 - **Amends:** [ADR-108](108-pinned-cards.md) (the pin shows in the dialog)
+- **Amended by:** [ADR-120](120-lists-are-arrays-in-data.md) (`.length`), [ADR-121](121-for-each-as-a-branch-with-a-back-edge.md) (the reference kind `loop`), [ADR-122](122-repeat-rounds-the-progress-rule-and-the-limit.md) (`loop.round`, `loop.max_rounds`)
 - **Relates to:** [ADR-064](064-the-card-is-a-source-of-the-run.md) (the card as a source), [ADR-102](102-secrets-only-through-credentials.md) (no secret in a text),
   [ADR-089](089-card-less-dry-run-and-action-by-itself.md), [ADR-040](040-agent-tools.md) (the tool loop)
 - **Implemented in:** `engine/context.py` (`RunView._through`, `unresolved_references`), `agents/tools.py`, `agents/runtime.py`, `agents/loop.py` (section 1); `graph/nodes/agent.yaml`, `editor/reference-completion.js`, `agents/editor-page.js` (2); `web/navigation.py`, `templates/components/nav.html`, `task-dialog.css` (3, 5); `components.css`, `header-tools.js`, `tasks/pin-model.js`, `tasks/artifact-dialog.js` (4); tests `tests/test_nested_references.py`, `tests/js/reference-completion.test.mjs`, `tests/e2e/test_dialog.py`
@@ -124,3 +125,18 @@ abstract definition is the registry, its specialisation is one attribute.
 (`tasks/main.js` branches on `editing`, `artifact-dialog.js` draws it). (2) Fields: the values of the artifact fields are in `TaskCreate.fields`; `FieldRail` saves
 on change by id, so it needs a draft mode (collect, then send with `#create`). (3) Pipeline, Stage and Action: `TaskCreate` takes them, `ProcessingPanel` reads a
 saved card. Each is an entry that changes from `only="edit"` to both and gets the same draft handling; none needs a second rail.
+
+**Addendum 2026-11-30 (card #224, the lists of an agent node).** The scope model is unchanged. What changed is how it is shown. Every group of the `${` list has an
+icon from the shared set (card, plug for inputs, tag for variables, key for secrets, the kind's own icon for a node), and the detail text of a node group is
+translated. In an agent node, the inputs the agent takes from the artifact are listed under *Inputs* as read-only lines with the way to use them
+(`${input.NAME}` in a prompt) and, when no input takes a node result, a button that opens the agent's editor to add one. The server's two warnings about an input
+no prompt uses stay English in the API; the page maps them to its language (`problemText` in `agents/model.js`).
+
+**Addendum 2026-11-30 (ADR-116, addendum 3).** The nested resolution of section 1 also decides whether a card field *has a value* for the start check of a pipeline: a field
+whose text resolves to nothing counts as empty (`engine/needed_fields.py`), a circle or too deep a chain as a field that does not resolve. The rail gets one more entry between
+*Pipeline* and *Stage*, **Needed fields** (`NavGroupEntry("needed")`, `only="edit"`), which reuses the component and the save path of *Fields*.
+
+**Addendum 2026-12-01 (ADR-121).** A fifth kind of reference, `${loop.NAME}` (`item`, `index`, `count`, and `round`, `max_rounds` for the Repeat of card #239), reads the frame of the innermost loop (`RunContext.loop`) and fails outside a loop with a text that says where it works. It is in the one pass of `RunView.render` like the others: its value is put in and never read again.
+In the path of a URL its `/` is kept and an unsafe path is refused. The grammar (`CANDIDATE`, `_ANY`, `_LEFTOVER`, `parse`), the check before publishing and the prompts of an agent (a prompt takes no `${loop...}`) know the kind.
+
+**Addendum 2026-12-01 (ADR-122).** `${loop.round}` (from 1) and `${loop.max_rounds}` are read from the innermost frame of kind `repeat`, `${loop.item}`, `${loop.index}` and `${loop.count}` from the innermost of kind `each`, so a For Each in a Repeat (and the other way round) reads both. `max_rounds` is the limit that counts (the lower of the node and the operator). Neither takes a field path.

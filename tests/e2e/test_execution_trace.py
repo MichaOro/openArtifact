@@ -88,18 +88,19 @@ def test_a_finished_agent_shows_the_newest_round_first_three_of_them_show_more_a
         "el => [...el.querySelectorAll('.live-rounds__round')].map(li => Number(li.dataset.turn))"
     )
     assert turns == [8, 7, 6, 5, 4, 3, 2, 1], turns
-    # a round opens to its events: the model request with its tokens, the call and what came back (no text of either)
-    rounds.nth(6).locator("summary").click()
+    # a round opens to its events: the model request with its tokens, the call and what came back (and the data of the call, folded)
+    rounds.nth(6).locator("summary.trace__head-row").click()
     opened = rounds.nth(6)
     expect(opened.locator(".trace__event[data-kind=model]")).to_contain_text("Model request")
     expect(opened.locator(".trace__event[data-kind=model]")).to_contain_text("200 tokens")
     expect(opened.locator(".trace__event[data-kind=tool]")).to_contain_text("ping")
-    expect(opened.locator(".trace__event[data-kind=result]")).to_contain_text("Result returned")
-    expect(opened).not_to_contain_text(
-        "pong"
-    )  # the result of the call is not in the Trace of this stage
+    # the result is data of the call, folded until it is opened (card #430: the Trace shows arguments and results)
+    result = opened.locator(".trace__event[data-kind=result]")
+    expect(result.locator("pre")).to_be_hidden()
+    result.locator("summary").click()
+    expect(result.locator("pre")).to_contain_text("pong")
     # the last round answered
-    rounds.nth(0).locator("summary").click()
+    rounds.nth(0).locator("summary.trace__head-row").click()
     expect(rounds.nth(0).locator(".trace__event[data-kind=answer]")).to_contain_text("Final answer")
 
 
@@ -122,7 +123,7 @@ def test_a_failed_round_is_red_and_open_and_the_search_and_the_filter_narrow_the
     trace = page.locator("[data-trace]")
     failed = trace.locator(".live-rounds__round[data-turn='2']")
     expect(failed).to_have_count(1)
-    expect(failed.locator("details")).to_have_attribute(
+    expect(failed.locator("details.trace__details")).to_have_attribute(
         "open", ""
     )  # a round with a failed call is open
     expect(failed.locator(".trace__event[data-kind=result][data-state=failed]")).to_be_visible()
@@ -165,7 +166,7 @@ def test_a_working_agent_has_the_live_pill_and_its_running_round_on_top_and_open
     expect(trace.locator(".live-rounds__round[data-turn='6']")).to_be_visible(timeout=40000)
     top = trace.locator(".live-rounds__round").first
     expect(top).to_contain_text("Round 6")
-    expect(top.locator("details")).to_have_attribute("open", "")
+    expect(top.locator("details.trace__details")).to_have_attribute("open", "")
     expect(top).to_contain_text("Waiting for the model's answer")
     expect(top).to_have_attribute("data-state", "running")
     # the first round stays at the bottom while rounds in between are hidden
@@ -174,7 +175,7 @@ def test_a_working_agent_has_the_live_pill_and_its_running_round_on_top_and_open
     expect(trace.locator("[data-trace-live]")).to_have_count(0, timeout=40000)
     # a round that was open while it worked is closed again once it is done (only what the user opened or closed is kept)
     expect(
-        page.locator("[data-trace] .live-rounds__round[data-turn='5'] details")
+        page.locator("[data-trace] .live-rounds__round[data-turn='5'] details.trace__details")
     ).not_to_have_attribute("open", "")
 
 
@@ -301,7 +302,7 @@ def test_an_opened_round_is_left_aligned_with_its_time_at_the_far_right_of_the_t
     page.get_by_role("tab", name="Trace").click()
     trace = page.locator("[data-trace]")
     rounds = trace.locator(".live-rounds__round")
-    rounds.nth(1).locator("summary").click()
+    rounds.nth(1).locator("summary.trace__head-row").click()
     opened = rounds.nth(1)
     geometry = opened.evaluate(
         """el => [...el.querySelectorAll('.trace__event')].map(ev => {
@@ -324,7 +325,7 @@ def test_an_opened_round_is_left_aligned_with_its_time_at_the_far_right_of_the_t
     for g in geometry:
         assert "0 s" not in g["text"] and "0.0 s" not in g["text"], (
             g
-        )  # a duration under a tenth of a second is left out
+        )  # a duration under a second (it would read 0 s) is left out
         if g["titleLeft"] is not None:
             assert abs(g["titleLeft"] - g["left"]) <= 2, (
                 g
@@ -345,7 +346,9 @@ def test_the_round_header_keeps_its_numbers_on_the_line_of_the_round_in_a_narrow
     page.set_viewport_size({"width": 760, "height": 900})  # the panel is about 360 px wide
     _open_agent(page, agents_url, task, run)
     page.get_by_role("tab", name="Trace").click()
-    head = page.locator("[data-trace] .live-rounds__round").nth(1).locator("summary")
+    head = (
+        page.locator("[data-trace] .live-rounds__round").nth(1).locator("summary.trace__head-row")
+    )
     expect(head).to_be_visible()
     y = head.evaluate(
         """el => ({
@@ -395,7 +398,7 @@ def test_the_trace_shows_what_each_request_consisted_of_and_the_cached_share_whe
     expect(trace.locator(".trace__facts")).to_contain_text("cached 125 (46%)")
     rounds = trace.locator(".live-rounds__round")
     rounds.nth(1).locator(
-        "summary"
+        "summary.trace__head-row"
     ).click()  # round 2: it asked again with the first result in its history
     request = rounds.nth(1).locator(".trace__event[data-kind=model]")
     expect(request).to_contain_text("100 tokens · cached 45")
@@ -405,7 +408,7 @@ def test_the_trace_shows_what_each_request_consisted_of_and_the_cached_share_whe
     for part in ("fixed ~", "tools ~", "history ~", "results ~"):
         assert part in text, text  # every part is there, each marked as an estimate
     # round 1 has no results yet (nothing was asked of a tool), round 2 has one
-    rounds.nth(2).locator("summary").click()
+    rounds.nth(2).locator("summary.trace__head-row").click()
     first = rounds.nth(2).locator("[data-trace-split]").inner_text()
     assert "results ~0" in first and "history ~0" in first, first
     assert "results ~0" not in text, text
@@ -422,7 +425,7 @@ def test_the_trace_shows_no_cached_number_when_the_provider_does_not_report_one(
     trace = page.locator("[data-trace]")
     expect(trace.locator(".trace__facts")).to_contain_text("3 rounds")
     expect(trace).not_to_contain_text("cached")  # not reported is not drawn as "cached 0"
-    trace.locator(".live-rounds__round").nth(0).locator("summary").click()
+    trace.locator(".live-rounds__round").nth(0).locator("summary.trace__head-row").click()
     expect(trace.locator("[data-trace-split]").first).to_contain_text(
         "fixed ~"
     )  # the estimate is there all the same

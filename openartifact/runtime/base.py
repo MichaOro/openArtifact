@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -22,6 +22,8 @@ class Job:
     node_id: str = ""
     #: The key of an agent job's workspace (a card, a run; ADR-116); ``None`` for every other job.
     workspace_key: str | None = None
+    #: A Code node's input files as ``(path, text)`` (ADR-119); empty for every other job.
+    input_files: Sequence[tuple[str, str]] = ()
 
 
 class ExecutionRuntime(Protocol):

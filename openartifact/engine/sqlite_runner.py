@@ -13,6 +13,13 @@ application). It never writes, and what it may read is decided by SQLite itself,
 * on top of that sits a fixed **floor** that no setting can lift: tables whose name says secret, credential, token, provider or
   setting, and columns that hold a password, a key or a hash, can never be read, not even through a view. The author may block
   more (``table`` or ``table.column``), never fewer;
+* the listed views are read through **a layer made for this one connection** (:func:`expose`): the definition of each view is made again
+  in the temporary schema under a name nobody can guess (``internal``) and the view the statement names is a thin view over that.
+  What a view reads inside is allowed only inside those internal views. A ``WITH`` that carries the name of a listed view hides the
+  name, not the internal view: what it reads is reported with the name of the listed view, which is allowed to read nothing inside, so
+  ``WITH v_guard_tool_calls AS (SELECT detail FROM run_node_results) ...`` is refused by the engine. (SQLite reports the reads of a
+  ``WITH`` just like those of a view of the same name; before this layer, the check ``what a view reads inside`` could not tell them
+  apart: ADR-068, addendum of card #431.) The real views of the file (``main.<view>``) are not readable from a statement;
 * one statement only, values travel as parameters (``?1``, ``?2``, ...), a time limit (the engine is interrupted), a row limit and a
   byte limit.
 
@@ -25,9 +32,10 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import secrets
 import sqlite3
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -51,6 +59,8 @@ FLOOR_COLUMN = re.compile(
 DENIED_FUNCTIONS = frozenset({"load_extension", "fts3_tokenizer", "readfile", "writefile", "edit"})
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 APP_SOURCE = "app"
+#: The data source that also reads the view of text from outside (``v_guard_outside_agent_content``): chosen by the author of the action.
+APP_CONTENT_SOURCE = "app_content"
 
 
 class SqliteError(Exception):
@@ -79,9 +89,18 @@ class DataSource:
 
 def application_source(path: Path) -> DataSource:
     """The application's own database, read through the ``v_guard_*`` views (``engine/guard_views.py``)."""
+    from openartifact.engine.guard_views import CONTENT_VIEWS, VIEWS
+
+    return DataSource(APP_SOURCE, "Application data", path, frozenset(VIEWS) - CONTENT_VIEWS)
+
+
+def content_source(path: Path) -> DataSource:
+    """The same database with the views of **text from outside** too (what the agents wrote, their tool arguments and results, ADR-130)."""
     from openartifact.engine.guard_views import VIEWS
 
-    return DataSource(APP_SOURCE, "Application data", path, frozenset(VIEWS))
+    return DataSource(
+        APP_CONTENT_SOURCE, "Application data with the content of agents", path, frozenset(VIEWS)
+    )
 
 
 def blocked_names(text: str) -> frozenset[str]:
@@ -113,48 +132,166 @@ def _is_denied(table: str, column: str | None, source: DataSource, blocked: froz
 TABLE_FUNCTIONS = frozenset({"json_each", "json_tree"})
 
 
+_WORD = re.compile(r"[A-Za-z0-9_$\x80-\U0010ffff]+")
+
+
+def _tokens(sql: str) -> list[tuple[str, str]]:
+    """The tokens of a statement as SQLite reads them, enough to find a defined name: ``("word", text)``, ``("name", unquoted text)``
+    for a quoted name or a string, ``("punct", char)``. Comments and white space are gone. A comment or a quote that is not closed
+    runs to the end, as in SQLite."""
+    out: list[tuple[str, str]] = []
+    i, n = 0, len(sql)
+    while i < n:
+        c = sql[i]
+        if c in " \t\n\f\r":
+            i += 1
+        elif sql.startswith("--", i):
+            end = sql.find("\n", i)
+            i = n if end < 0 else end + 1
+        elif sql.startswith("/*", i):
+            end = sql.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+        elif c in "'\"`" or c == "[":
+            close = "]" if c == "[" else c
+            j, text = i + 1, []
+            while j < n:
+                if sql[j] == close:
+                    if close != "]" and sql.startswith(close, j + 1):
+                        text.append(close)
+                        j += 2
+                        continue
+                    break
+                text.append(sql[j])
+                j += 1
+            out.append(("name", "".join(text)))
+            i = j + 1
+        else:
+            match = _WORD.match(sql, i)
+            if match:
+                out.append(("word", match.group()))
+                i = match.end()
+            else:
+                out.append(("punct", c))
+                i += 1
+    return out
+
+
+def shadowed_names(sql: str, names: Iterable[str]) -> list[str]:
+    """The names in ``names`` (case does not matter) that the statement **defines** itself: a ``WITH`` (a common table expression:
+    ``name [(columns)] AS [NOT] [MATERIALIZED] (``). Such a name hides the view of that name for the whole statement, and what it
+    reads would count as what the view reads inside. Quoted names and strings, comments and white space between the parts are
+    seen through; the name of a view as an alias (``FROM view AS r``) or in a string is not a definition."""
+    wanted = {name.lower() for name in names}
+    tokens = _tokens(sql)
+    found: list[str] = []
+    for index, (kind, text) in enumerate(tokens):
+        if kind == "punct" or text.lower() not in wanted:
+            continue
+        rest = tokens[index + 1 :]
+        if rest and rest[0] == ("punct", "("):
+            defined = True  # a column list, as in ``name(a, b) AS (``
+        elif rest and rest[0][0] == "word" and rest[0][1].lower() == "as" and len(rest) > 1:
+            after = rest[1]
+            defined = after == ("punct", "(") or (
+                after[0] == "word" and after[1].lower() in ("materialized", "not")
+            )
+        else:
+            defined = False
+        if defined and text.lower() not in (f.lower() for f in found):
+            found.append(text)
+    return found
+
+
+#: ``CREATE VIEW name [(columns)] AS select``, as SQLite keeps the text of a view.
+_VIEW_NAME = r"""(?:"[^"]+"|`[^`]+`|\[[^\]]+\]|[^\s("`\[]+)"""
+_VIEW_SQL = re.compile(
+    rf"\s*CREATE\s+VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?{_VIEW_NAME}\s*(\([^)]*\))?\s*AS\s+(.*)",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+@dataclass(frozen=True)
+class Layer:
+    """The listed views as one connection reads them: ``facing`` maps the name of a listed view (lowercase) to its internal view, and
+    ``reads`` holds, per internal view, the ``(table, column)`` pairs it reads inside (:func:`expose`)."""
+
+    facing: Mapping[str, str] = field(default_factory=dict)
+    reads: Mapping[str, frozenset[tuple[str, str]]] = field(default_factory=dict)
+
+    @property
+    def internal(self) -> frozenset[str]:
+        return frozenset(self.facing.values())
+
+
 def _recorder(view: str, seen: set[tuple[str, str]]) -> Callable[..., int]:
     def record(
         action: int, arg1: str | None, arg2: str | None, _db: str | None, inner: str | None
     ) -> int:
-        if action == sqlite3.SQLITE_READ and arg1 and (inner or "").lower() == view.lower():
+        if action == sqlite3.SQLITE_READ and arg1 and (inner or "").lower() == view:
             seen.add((arg1.lower(), (arg2 or "").lower()))
         return sqlite3.SQLITE_OK
 
     return record
 
 
-def view_reads(
-    conn: sqlite3.Connection, readable: frozenset[str]
-) -> dict[str, frozenset[tuple[str, str]]]:
-    """What each listed view reads inside, as ``(table, column)`` pairs: found by preparing ``SELECT * FROM <view>`` once with a
-    recording authorizer, so it follows the definition of the view in this very database. (A statement that defines a name like a
-    listed view of its own, in a ``WITH``, can then read no more than that view reads.)"""
-    found: dict[str, frozenset[tuple[str, str]]] = {}
-    for view in sorted(readable):
-        seen: set[tuple[str, str]] = set()
-        conn.set_authorizer(_recorder(view, seen))
+def expose(conn: sqlite3.Connection, readable: frozenset[str]) -> Layer:
+    """Make the listed views readable on this connection, **before** any statement of the node runs (the connection is still open for
+    that; the file is read-only and stays so, the views are made in the temporary schema).
+
+    Every listed view of the file is made again as an *internal* view under a name chosen now at random, and the listed name becomes a
+    thin view over it. SQLite reports what a view reads inside with the name of the innermost view, and it reports the reads of a
+    ``WITH`` that has the name of a view in just the same way, so the name is all the authorizer has: what an internal view reads is
+    allowed for that internal name alone, which no statement can know. A ``WITH`` named like a listed view gets the name of the thin
+    view, and that name is allowed to read nothing inside. What each internal view reads is found by preparing ``SELECT * FROM <view>``
+    once with a recording authorizer, so it follows the definition in this very database. A listed name that is a table (or not
+    there) is left as it is: a table is read directly, with the floor and the denials."""
+    facing: dict[str, str] = {}
+    reads: dict[str, frozenset[tuple[str, str]]] = {}
+    for name in sorted(readable):
+        row = conn.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'view' AND name = ?1 COLLATE NOCASE",
+            (name,),
+        ).fetchone()
+        if row is None:
+            continue
+        match = _VIEW_SQL.fullmatch(str(row[1] or ""))
+        if match is None:
+            raise SqliteError(
+                f"The view '{name}' cannot be made ready for this node", "unavailable"
+            )
+        internal = f"i{secrets.token_hex(12)}"
+        shown = str(row[0]).replace('"', '""')
+        columns = match.group(1) or ""
         try:
-            conn.execute(f'EXPLAIN SELECT * FROM "{view}"').fetchall()
+            conn.execute(f'CREATE TEMP VIEW "{internal}"{columns} AS {match.group(2)}')
+            conn.execute(f'CREATE TEMP VIEW "{shown}" AS SELECT * FROM temp."{internal}"')
+            seen: set[tuple[str, str]] = set()
+            conn.set_authorizer(_recorder(internal, seen))
+            conn.execute(f'EXPLAIN SELECT * FROM temp."{shown}"').fetchall()
         except sqlite3.Error:
-            seen = set()  # a listed view that is not there reads nothing
-        found[view.lower()] = frozenset(seen)
-    conn.set_authorizer(None)
-    return found
+            # a listed view that cannot be made (a table of it is not there yet) reads nothing, and so is not readable
+            conn.set_authorizer(None)
+            for broken in (internal, shown):
+                conn.execute(f'DROP VIEW IF EXISTS temp."{broken}"')
+            continue
+        finally:
+            conn.set_authorizer(None)
+        facing[str(row[0]).lower()] = internal
+        reads[internal] = frozenset(seen)
+    return Layer(facing, reads)
 
 
 def make_authorizer(
-    source: DataSource,
-    blocked: frozenset[str],
-    refused: list[str],
-    reads: Mapping[str, frozenset[tuple[str, str]]],
+    source: DataSource, blocked: frozenset[str], refused: list[str], layer: Layer | None = None
 ) -> Callable[..., int]:
-    """The authorizer of one statement; what it refuses is noted in ``refused`` (names only) for the message. ``reads`` is what each
-    listed view reads inside (:func:`view_reads`).
+    """The authorizer of one statement; what it refuses is noted in ``refused`` (names only) for the message. ``layer`` is what
+    :func:`expose` made.
 
     A count (``count(*)``, ``EXISTS``) reads a table with no column: that is allowed for a table that is not denied, since it shows
     how many rows there are, never what is in them."""
+    layer = layer or Layer()
     readable = {name.lower() for name in source.readable}
+    internal = layer.internal
 
     def authorize(
         action: int, arg1: str | None, arg2: str | None, db: str | None, inner: str | None
@@ -167,7 +304,7 @@ def make_authorizer(
                 return sqlite3.SQLITE_DENY
             return sqlite3.SQLITE_OK
         if action == sqlite3.SQLITE_READ and arg1:
-            if db not in (None, "main"):
+            if db not in (None, "main", "temp"):
                 refused.append(arg1)
                 return sqlite3.SQLITE_DENY
             if _is_denied(arg1, arg2, source, blocked):
@@ -176,12 +313,27 @@ def make_authorizer(
             table, column = arg1.lower(), (arg2 or "").lower()
             if not column:
                 return sqlite3.SQLITE_OK  # a count: how many rows, not what is in them
+            if table in layer.facing:
+                if db == "temp":
+                    return sqlite3.SQLITE_OK  # a listed view, as the connection made it
+                refused.append(
+                    arg1
+                )  # the file's own view (``main.<view>``): its inside would be reported under its own name
+                return sqlite3.SQLITE_DENY
+            if table in internal:
+                # only the listed view over it may read it (a statement does not know its name)
+                if inner and layer.facing.get((inner or "").lower()) == table:
+                    return sqlite3.SQLITE_OK
+                refused.append(arg1)
+                return sqlite3.SQLITE_DENY
             if table in readable or table in TABLE_FUNCTIONS:
-                return sqlite3.SQLITE_OK  # a listed view itself
-            if inner and (table, column) in reads.get(inner.lower(), frozenset()):
                 return (
                     sqlite3.SQLITE_OK
-                )  # what a listed view reads inside, and no more than its definition says
+                )  # a listed table, or a function that reads the text it is given
+            if inner and (table, column) in layer.reads.get(inner.lower(), frozenset()):
+                return (
+                    sqlite3.SQLITE_OK
+                )  # what an internal view reads inside, and no more than its definition says
             refused.append(arg1)
             return sqlite3.SQLITE_DENY
         refused.append("a change or another kind of statement")
@@ -218,6 +370,17 @@ def query(
     if not sql.strip():
         raise SqliteError("The query is empty", "invalid_input")
     uri = f"file:{quote(str(source.path))}?mode=ro"
+    if (first := next(iter(_tokens(sql)), None)) and first[1].lower() == "explain":
+        # the plan of a statement names the views of the layer (:func:`expose`), and the node has no use for it
+        raise SqliteError(
+            "Not allowed here: EXPLAIN is not available in this node", "permission_denied"
+        )
+    for name in shadowed_names(sql, source.readable):
+        raise SqliteError(
+            f"Not allowed here: '{name}' is named like a view of this data source; a WITH (or any name the statement defines) "
+            "must have another name",
+            "permission_denied",
+        )
     refused: list[str] = []
     deadline = time.monotonic() + timeout
     try:
@@ -229,11 +392,10 @@ def query(
             f"The data source '{source.name}' cannot be opened", "unavailable"
         ) from None
     try:
+        layer = expose(conn, source.readable)
         conn.execute("PRAGMA query_only = ON")
         conn.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10_000)
-        conn.set_authorizer(
-            make_authorizer(source, blocked, refused, view_reads(conn, source.readable))
-        )
+        conn.set_authorizer(make_authorizer(source, blocked, refused, layer))
         try:
             cursor = conn.execute(sql, tuple(values))
             names = _unique([d[0] for d in cursor.description or []])

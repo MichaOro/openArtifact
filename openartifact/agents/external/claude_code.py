@@ -80,8 +80,9 @@ class ClaudeCodeAdapter:
             raise AdapterError("The model key is empty")
         if task.git is None and git_token is not None:
             raise AdapterError("A git token without a repository")
-        if task.git is not None and not git_token:
-            raise AdapterError("A repository run needs a git token")
+        if task.git is not None and task.git.push and not git_token:
+            # a repository that is only read needs no token (a public one); pushing does (ADR-116, addendum 3)
+            raise AdapterError("A repository run that pushes needs a git token")
         argv = [
             COMMAND,
             "-p",
@@ -210,6 +211,7 @@ def _git_order(git: GitTarget) -> dict[str, Any]:
         "commit_message": git.commit_message,
         "push": git.push,
         "username": git.username,
+        "token_host": git.token_host,
         "askpass": ASKPASS,
         "depth": 1,
     }

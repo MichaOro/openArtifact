@@ -11,11 +11,20 @@
  * user chose "only when" and has not yet named a condition (the page keeps Save off until it does). An action with
  * `needsCondition` (delete) cannot be "always". Other schemas (executions' retention, guards) have no such choice:
  * there an empty rule does nothing.
+ *
+ * A schema with `multipleActions` (the card rules) gives a rule one to `maxActions` actions, `rule.actions = [{action, params}]`: the "Then" block is
+ * a list of rows (an action with its settings, the arrows that move it, a bin), and "Then +" adds one; an action that has `once` may be in
+ * one row only (the choice of the others leaves it out). The editor then says `{actions}` (the whole list) in place of `{action, params}`. Without
+ * the option (retention, guards: `multipleActions: false` in the options, default what the schema says) the block is the one choice it was.
  */
 import { RuleBuilder } from "./rule-builder.js";
-import { emptyGroup } from "./rule-model.js";
+import { actionsOf, emptyGroup } from "./rule-model.js";
 import { ColourField, surfaceColour } from "./colour-field.js";
 import { Checkbox } from "./checkbox.js";
+import { Combobox } from "./combobox.js";
+import { RadioGroup } from "./radio-group.js";
+import { moveButtons } from "./move-buttons.js";
+import { icon } from "./icons.js";
 import { t } from "../i18n.js";
 
 function make(tag, className = "", text = null) {
@@ -29,12 +38,14 @@ export class RuleEditor {
   /**
    * @param {HTMLElement} root
    * @param {{fields: object[], actions: {key: string, label: string}[]}} schema
-   * @param {{onChange?: (change: {when?: object, action?: string}) => void}} [options]
+   * @param {{onChange?: (change: object) => void, multipleActions?: boolean}} [options] `multipleActions`: one to `schema.maxActions` actions in a
+   *   rule (default: what the schema says, which is off for retention and guards)
    */
-  constructor(root, schema, { onChange = () => {} } = {}) {
+  constructor(root, schema, { onChange = () => {}, multipleActions = Boolean(schema.multipleActions) } = {}) {
     this.root = root;
     this.schema = schema;
     this.onChange = onChange;
+    this.multiple = multipleActions;
     root.classList.add("rs-rule");
   }
 
@@ -48,8 +59,10 @@ export class RuleEditor {
     const always = this.schema.always;
     let mode = null;
     let action = rule.action;
+    let actions = this.multiple ? actionsOf(rule).map((a) => ({ action: a.action, params: { ...(a.params ?? {}) } })) : [];
     let conditional = !always || Boolean(rule.conditional) || rule.when.items.length > 0;
-    const needsCondition = () => Boolean(this.schema.actions.find((a) => a.key === action)?.needsCondition);
+    const kinds = () => (this.multiple ? actions.map((a) => a.action) : [action]);
+    const needsCondition = () => kinds().some((key) => this.schema.actions.find((a) => a.key === key)?.needsCondition);
     const showMode = () => {
       if (!always) return;
       if (needsCondition()) conditional = true;
@@ -73,6 +86,25 @@ export class RuleEditor {
       when.prepend(mode);
     }
 
+    const then = this.multiple
+      ? this.#thenList(actions, (list, extra = {}) => {
+          actions = list;
+          this.onChange({ actions: list.map((a) => ({ action: a.action, params: { ...a.params } })), ...extra });
+          if (always && needsCondition() && !conditional) this.onChange({ conditional: true });
+          showMode();
+        })
+      : this.#thenOne(rule, (key) => {
+          action = key;
+          if (always && needsCondition() && !conditional) this.onChange({ conditional: true });
+          showMode();
+        });
+
+    showMode();
+    this.root.replaceChildren(make("p", "rs-rule__label", t("components.rule_set.if")), when, then);
+  }
+
+  /** The "Then" of a rule with one action (retention, guards): the label, the choice and the settings of the chosen action. */
+  #thenOne(rule, chosen) {
     const then = make("div", "rs-rule__then");
     const label = make("label", "rs-rule__label", t("components.rule_set.then"));
     const choice = make("select", "field__control rb-select");
@@ -83,25 +115,107 @@ export class RuleEditor {
     choice.value = rule.action;
     const params = make("div", "rs-rule__params");
     choice.addEventListener("change", () => {
-      const chosen = this.schema.actions.find((a) => a.key === choice.value);
+      const picked = this.schema.actions.find((a) => a.key === choice.value);
       // an action with settings starts with its defaults; one without has none
-      const change = { action: choice.value, params: chosen?.defaults ? { ...chosen.defaults } : undefined };
-      this.onChange(chosen?.startsOff ? { ...change, enabled: false } : change);
-      action = choice.value;
-      if (always && needsCondition() && !conditional) this.onChange({ conditional: true });
-      showMode();
-      this.#drawParams(params, choice.value, change.params ?? {});
+      const change = { action: choice.value, params: picked?.defaults ? { ...picked.defaults } : undefined };
+      this.onChange(picked?.startsOff ? { ...change, enabled: false } : change);
+      chosen(choice.value);
+      this.#drawParams(params, choice.value, change.params ?? {}, (current) => this.onChange({ params: current }));
     });
-    this.#drawParams(params, rule.action, rule.params ?? {});
+    this.#drawParams(params, rule.action, rule.params ?? {}, (current) => this.onChange({ params: current }));
     then.append(label, choice, params);
+    return then;
+  }
 
-    showMode();
-    this.root.replaceChildren(make("p", "rs-rule__label", t("components.rule_set.if")), when, then);
+  /** The "Then" of a rule with several actions: a row for each (its choice and settings, the arrows, the bin) and the button that adds one.
+   * `apply(list, extra)` is told the whole list whenever it changed; the rows are drawn again when their number or order changed. */
+  #thenList(start, apply) {
+    const max = this.schema.maxActions ?? 6;
+    let list = start;
+    const then = make("div", "rs-rule__then rs-rule__then--list");
+    const rows = make("div", "rs-rule__actions");
+    const add = make("button", "button button--ghost button--sm rs-rule__add");
+    add.type = "button";
+    add.dataset.addAction = "";
+    add.setAttribute("aria-label", t("components.rule_set.add_action"));
+    add.append(icon("plus"), document.createTextNode(t("components.rule_set.then")));
+    const free = (except = -1) => {
+      const used = new Set(list.filter((_, i) => i !== except).map((a) => a.action));
+      return this.schema.actions.filter((a) => !a.legacy && !(a.once && used.has(a.key)));
+    };
+    const commit = (next, extra) => {
+      list = next;
+      apply(list, extra);
+    };
+    const draw = () => {
+      rows.replaceChildren(...list.map((item, index) => row(item, index)));
+      add.hidden = list.length >= max;
+    };
+    const row = (item, index) => {
+      const wrap = make("div", "rs-rule__action");
+      wrap.dataset.actionRow = String(index);
+      const head = make("div", "rs-rule__action-head");
+      const choice = make("select", "field__control rb-select");
+      choice.setAttribute("aria-label", t("components.rule_set.action_number", { number: index + 1 }));
+      const keys = new Set(free(index).map((a) => a.key));
+      for (const spec of this.schema.actions) if (keys.has(spec.key) || spec.key === item.action) choice.append(new Option(spec.label, spec.key));
+      choice.value = item.action;
+      const spec = this.schema.actions.find((a) => a.key === item.action);
+      const tools = make("div", "rs-rule__action-tools");
+      const buttons = moveButtons({
+        name: spec?.label ?? item.action,
+        index,
+        last: list.length - 1,
+        onMove: (step) => {
+          const next = [...list];
+          [next[index], next[index + step]] = [next[index + step], next[index]];
+          commit(next);
+          draw();
+        },
+      });
+      const bin = make("button", "icon-button icon-button--sm is-danger");
+      bin.type = "button";
+      bin.dataset.removeAction = "";
+      bin.disabled = list.length <= 1;
+      bin.title = bin.ariaLabel = t("components.rule_set.remove_action", { number: index + 1 });
+      bin.append(icon("trash"));
+      bin.addEventListener("click", () => {
+        commit(list.filter((_, i) => i !== index));
+        draw();
+      });
+      tools.append(buttons.up, buttons.down, bin);
+      const params = make("div", "rs-rule__params");
+      choice.addEventListener("change", () => {
+        const picked = this.schema.actions.find((a) => a.key === choice.value);
+        const next = list.map((a, i) => (i === index ? { action: choice.value, params: picked?.defaults ? { ...picked.defaults } : {} } : a));
+        commit(next, picked?.startsOff ? { enabled: false } : {});
+        buttons.up.setAttribute("aria-label", t("common.move_up", { name: picked?.label ?? choice.value }));
+        buttons.down.setAttribute("aria-label", t("common.move_down", { name: picked?.label ?? choice.value }));
+        draw();
+      });
+      this.#drawParams(params, item.action, item.params ?? {}, (current) => {
+        list = list.map((a, i) => (i === index ? { ...a, params: current } : a));
+        apply(list);
+      });
+      head.append(choice, tools);
+      wrap.append(head, params);
+      return wrap;
+    };
+    add.addEventListener("click", () => {
+      const spec = free()[0];
+      if (!spec || list.length >= max) return;
+      commit([...list, { action: spec.key, params: spec.defaults ? { ...spec.defaults } : {} }]);
+      draw();
+    });
+    draw();
+    then.append(make("p", "rs-rule__label", t("components.rule_set.then")), rows, add);
+    return then;
   }
 
   /** The settings of the chosen action (`action.params`), each a control that says `{params}`: a text, a choice, a colour of one's own
-   * (`kind: "colour"`, shown while `showWhen` holds), the format of a piece of text (`kind: "format"`) or several ticked things (`kind: "choices"`). */
-  #drawParams(box, key, values) {
+   * (`kind: "colour"`, shown while `showWhen` holds), the format of a piece of text (`kind: "format"`), a choice of a few shown at once (`kind: "radio"`), a table of labels each with Add / Remove / Keep (`kind: "label-effects"`) or
+   * a text with the texts of other rules as suggestions (`kind: "suggest"`). `onParams` hears the whole settings object after every change. */
+  #drawParams(box, key, values, onParams) {
     const definitions = this.schema.actions.find((a) => a.key === key)?.params ?? [];
     let current = { ...values };
     const wraps = new Map();
@@ -110,21 +224,41 @@ export class RuleEditor {
       current = { ...current };
       if (value === undefined) delete current[name];
       else current[name] = value;
-      this.onChange({ params: current });
+      onParams(current);
       for (const def of definitions) if (def.showWhen) wraps.get(def.key).hidden = !this.#shows(def, current);
     };
     box.replaceChildren(
       ...definitions.map((def) => {
         const id = `rs-param-${Math.random().toString(36).slice(2, 7)}`;
-        const wrap = make("div", def.kind === "format" || def.kind === "choices" ? "rs-rule__param rs-rule__param--format" : "rs-rule__param"); // a section (format, choices) takes the whole row
+        const wrap = make("div", ["format", "label-effects"].includes(def.kind) ? "rs-rule__param rs-rule__param--format" : "rs-rule__param"); // a section (format, choices) takes the whole row
         wraps.set(def.key, wrap);
         wrap.hidden = !this.#shows(def, current);
         if (def.kind === "format") {
           wrap.append(this.#formatPart(def, current[def.key] ?? {}, (part) => say(def.key, Object.keys(part).length ? part : undefined)));
           return wrap;
         }
-        if (def.kind === "choices") {
-          wrap.append(this.#choices(def, current[def.key] ?? [], (list) => say(def.key, list)));
+        if (def.kind === "label-effects") {
+          wrap.append(this.#labelEffects(def, current[def.key] ?? {}, (map) => say(def.key, map)));
+          return wrap;
+        }
+        if (def.kind === "radio") {
+          const group = new RadioGroup({ legend: def.label, options: def.options, value: current[def.key] ?? def.options[0].value, onChange: (value) => say(def.key, value) });
+          group.element.dataset.radio = def.key;
+          wrap.append(group.element);
+          return wrap;
+        }
+        if (def.kind === "suggest") {
+          const label = make("label", "rs-rule__label", def.label);
+          label.htmlFor = id;
+          const host = make("div", "rs-rule__suggest");
+          const combo = new Combobox(host, { label: def.label, options: (def.suggestions?.() ?? []).map((text) => ({ value: text, label: text })), freeText: true });
+          combo.input.id = id;
+          combo.input.maxLength = def.max ?? 24;
+          combo.setText(current[def.key] ?? "");
+          combo.input.dataset.suggest = def.key;
+          combo.input.addEventListener("input", () => say(def.key, combo.input.value));
+          combo.onChange = (option) => option && say(def.key, option.value);
+          wrap.append(label, host);
           return wrap;
         }
         if (def.kind === "colour") {
@@ -177,29 +311,31 @@ export class RuleEditor {
     return { wrap, control };
   }
 
-  /** A setting that picks several of a few things (the labels a lane puts on a card): a section of the form view with one shared Checkbox for each,
-   * as a list of their values (`say` gets the values that are ticked, in the order of the choices). */
-  #choices(def, value, onList) {
+  /** The *Labels* action's table: a row for every label that is defined, with a radio group Add / Remove / Keep (default Keep), as `{label id:
+   * "add" | "remove"}` (a label that is kept is left out of the map). The rows are a section of the form view; nothing defined says so. */
+  #labelEffects(def, value, onMap) {
     const group = make("fieldset", "fv-section");
-    group.dataset.choices = def.key;
+    group.dataset.labelEffects = def.key;
     group.append(make("legend", "fv-section__title", def.label));
     if (!def.options.length) {
       group.append(make("p", "rb-empty", def.empty ?? ""));
       return group;
     }
-    let ticked = new Set(value);
+    let map = { ...value };
     for (const option of def.options) {
-      const box = new Checkbox({
-        label: option.label,
-        checked: ticked.has(option.value),
-        size: "md",
-        onChange: (on) => {
-          ticked = new Set(on ? [...ticked, option.value] : [...ticked].filter((v) => v !== option.value));
-          onList(def.options.map((o) => o.value).filter((v) => ticked.has(v)));
+      const choice = new RadioGroup({
+        legend: option.label,
+        options: def.effects,
+        value: map[option.value] ?? "keep",
+        inline: true,
+        onChange: (effect) => {
+          const { [option.value]: _, ...rest } = map;
+          map = effect === "keep" ? rest : { ...rest, [option.value]: effect };
+          onMap(map);
         },
       });
-      box.input.dataset.choice = option.value;
-      group.append(box.element);
+      choice.element.dataset.labelRow = option.value;
+      group.append(choice.element);
     }
     return group;
   }

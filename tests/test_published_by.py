@@ -34,10 +34,16 @@ def _door_of_first_version(api: TestClient, pipeline: dict[str, Any]) -> str:
 
 def test_a_version_carries_the_door_it_was_published_through(api: TestClient) -> None:
     by_browser, by_api, by_mcp = _pipeline(api), _pipeline(api), _pipeline(api)
-    assert api.post(f"{graph_url(by_browser)}/publish", json={"acknowledge": True}).status_code in (
-        200,
-        201,
-    )
+    # The door is named by what authenticated the call (ADR-126 add. 1): a signed-in browser has the session cookie and no
+    # Authorization header; a call with the token, as the client sends it by default, is the API.
+    signed_in = api.post("/login", data={"token": TOKEN, "next": "/"}, follow_redirects=False)
+    assert signed_in.status_code == 303 and "oa_session" in api.cookies
+    bearer = api.headers.pop("Authorization")
+    try:
+        published = api.post(f"{graph_url(by_browser)}/publish", json={"acknowledge": True})
+    finally:
+        api.headers["Authorization"] = bearer
+    assert published.status_code in (200, 201), published.text
     _on(api, by_api, "/api/v1")
     failed, read = mcp_call(
         api, "set_observe_mode", pipeline=by_mcp["id"], enabled=True, publish=True

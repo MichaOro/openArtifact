@@ -23,6 +23,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact.agents import runtimes
 from openartifact.agents.freeze import load_providers
 from openartifact.agents.render import (
     MappingError,
@@ -54,6 +55,8 @@ from openartifact.agents.schemas import (
     VersionRead,
 )
 from openartifact.artifact_fields.service import field_specs
+from openartifact.changes.sites import Entries, differing
+from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
 from openartifact.engine.context import RunContext, RunView, card_problems
 from openartifact.events import EventBus
@@ -83,6 +86,8 @@ def publish_problems(config: AgentConfig, providers: Mapping[str, ProviderInfo])
     if config.system_prompt_enabled and not config.system_prompt.strip():
         problems.append("The system prompt is switched on but empty")
     problems += prompt_problems(config.system_prompt, declared, "System prompt")
+    if runtimes.is_external(config.runtime):
+        return problems + runtimes.runtime_problems(config.model_dump(), complete=True)
     if config.provider_id and config.provider_id not in providers:
         problems.append("The chosen provider does not exist")
     elif config.model:
@@ -155,6 +160,7 @@ class AgentService:
             node_count=count,
             user_prompt_start=beginning_of(shown.user_prompt),
             system_prompt_enabled=shown.system_prompt_enabled,
+            runtime=shown.runtime,
             provider_id=shown.provider_id if shown.limits_on else None,
             model=shown.model if shown.limits_on else None,
             shown_from="published" if published else "draft",
@@ -323,7 +329,7 @@ class AgentService:
             raise ArtifactError(409, f'An agent named "{taken.name}" exists already')
         return name
 
-    async def create(self, data: AgentCreate) -> AgentDetail:
+    async def create(self, data: AgentCreate, actor: Author | None = None) -> AgentDetail:
         """Create an agent with a draft (nothing is published yet); 409 for a name that exists."""
         async with self._session() as session:
             count = await session.scalar(select(func.count()).select_from(Agent))
@@ -337,42 +343,67 @@ class AgentService:
                 draft=(data.draft or AgentConfig()).dumps(),
             )
             session.add(agent)
+            entries = Entries(actor)
             try:
+                await entries.add(session, "agent", agent.id, "created", {"name": agent.name})
                 await session.commit()
             except IntegrityError as error:  # two requests with the same name at once
                 raise ArtifactError(409, "An agent with this name exists already") from error
             detail = await self._detail(session, agent)
+        entries.announce(self._bus)
         self._changed()
         return detail
 
-    async def update(self, ref: str, data: AgentUpdate) -> AgentDetail:
+    async def update(self, ref: str, data: AgentUpdate, actor: Author | None = None) -> AgentDetail:
         """Rename, describe, or switch an agent on or off. Switching it off takes effect for the
         executions that start from then on; one that is running keeps what it started with."""
         async with self._session() as session:
             agent = await self._find(session, ref)
+            was = (agent.name, agent.description, agent.active)
             if data.name is not None:
                 agent.name = await self._free_name(session, data.name, agent.id)
             if data.description is not None:
                 agent.description = data.description
             if data.active is not None:
                 agent.active = data.active
+            entries = Entries(actor)
+            if agent.name != was[0]:
+                await entries.add(
+                    session, "agent", agent.id, "renamed", {"from": was[0], "to": agent.name}
+                )
+            if agent.description != was[1]:
+                await entries.add(
+                    session, "agent", agent.id, "settings_changed", {"fields": ["description"]}
+                )
+            if agent.active != was[2]:
+                await entries.add(
+                    session, "agent", agent.id, "activated" if agent.active else "deactivated"
+                )
             await session.commit()
             detail = await self._detail(session, agent)
+        entries.announce(self._bus)
         self._changed()
         return detail
 
-    async def save_draft(self, ref: str, config: AgentConfig) -> AgentDetail:
+    async def save_draft(
+        self, ref: str, config: AgentConfig, actor: Author | None = None
+    ) -> AgentDetail:
         """Replace the draft. Nothing that runs reads it; ``problems`` says what publishing would refuse."""
         async with self._session() as session:
             agent = await self._find(session, ref)
+            fields = differing(AgentConfig.loads(agent.draft).model_dump(), config.model_dump())
             agent.draft = config.dumps()
             agent.updated_at = datetime.now(UTC)
+            entries = Entries(actor)
+            if fields:  # a save that changes nothing writes nothing
+                await entries.add(session, "agent", agent.id, "draft_saved", {"fields": fields})
             await session.commit()
             detail = await self._detail(session, agent)
+        entries.announce(self._bus)
         self._changed()
         return detail
 
-    async def discard_draft(self, ref: str) -> AgentDetail:
+    async def discard_draft(self, ref: str, actor: Author | None = None) -> AgentDetail:
         """Make the draft equal to the published version again (409 if nothing is published)."""
         async with self._session() as session:
             agent = await self._find(session, ref)
@@ -383,8 +414,13 @@ class AgentService:
             current = await self._version(session, agent, agent.published_number)
             agent.draft = AgentConfig.loads(current.config).dumps()
             agent.updated_at = datetime.now(UTC)
+            entries = Entries(actor)
+            await entries.add(
+                session, "agent", agent.id, "discarded", {"version": agent.published_number}
+            )
             await session.commit()
             detail = await self._detail(session, agent)
+        entries.announce(self._bus)
         self._changed()
         return detail
 
@@ -395,6 +431,7 @@ class AgentService:
         config: AgentConfig,
         via: str,
         source_number: int | None,
+        entries: Entries,
     ) -> PublishResult:
         before = None
         if agent.published_number is not None:
@@ -418,6 +455,16 @@ class AgentService:
         new = config.model_dump()
         changed = [k for k in (*OVERRIDABLE, "inputs") if before and old.get(k) != new.get(k)]
         uses = await self._uses(session, agent.id)
+        if source_number is None:
+            await entries.add(session, "agent", agent.id, "published", {"version": row.number})
+        else:
+            await entries.add(
+                session,
+                "agent",
+                agent.id,
+                "republished",
+                {"version": row.number, "from_version": source_number},
+            )
         await session.commit()
         return PublishResult(
             agent=await self._detail(session, agent),
@@ -426,7 +473,7 @@ class AgentService:
             overriding=[u for u in uses if set(u.overrides) & set(changed)],
         )
 
-    async def publish(self, ref: str, via: str) -> PublishResult:
+    async def publish(self, ref: str, via: str, actor: Author | None = None) -> PublishResult:
         """Publish the draft as a new version (422 with the reasons if it is not complete).
 
         Executions that start from now on use it; nodes keep the fields they set for themselves
@@ -436,11 +483,15 @@ class AgentService:
             config = AgentConfig.loads(agent.draft)
             if problems := publish_problems(config, await load_providers(session)):
                 raise ArtifactError(422, "\n".join(problems))
-            result = await self._new_version(session, agent, config, via, None)
+            entries = Entries(actor)
+            result = await self._new_version(session, agent, config, via, None, entries)
+        entries.announce(self._bus)
         self._changed()
         return result
 
-    async def republish(self, ref: str, number: int, via: str) -> PublishResult:
+    async def republish(
+        self, ref: str, number: int, via: str, actor: Author | None = None
+    ) -> PublishResult:
         """Publish an earlier version again (a rollback): a new version with that version's content.
 
         The history stays as it is. A draft without changes of its own follows to the republished
@@ -458,11 +509,13 @@ class AgentService:
             current = await self._version(session, agent, agent.published_number or number)
             if AgentConfig.loads(agent.draft).dumps() == AgentConfig.loads(current.config).dumps():
                 agent.draft = config.dumps()
-            result = await self._new_version(session, agent, config, via, number)
+            entries = Entries(actor)
+            result = await self._new_version(session, agent, config, via, number, entries)
+        entries.announce(self._bus)
         self._changed()
         return result
 
-    async def delete(self, ref: str) -> None:
+    async def delete(self, ref: str, actor: Author | None = None) -> None:
         """Delete an agent with its versions; 409 (naming the nodes) while agent nodes refer to it."""
         async with self._session() as session:
             agent = await self._find(session, ref)
@@ -474,8 +527,11 @@ class AgentService:
                     "1 agent node refers" if len(uses) == 1 else f"{len(uses)} agent nodes refer"
                 )
                 raise ArtifactError(409, f"{nodes} to this agent: {where}{more}")
+            entries = Entries(actor)
+            await entries.add(session, "agent", agent.id, "deleted", {"name": agent.name})
             await session.delete(agent)
             await session.commit()
+        entries.announce(self._bus)
         self._changed()
 
     # ── preview ───────────────────────────────────────────────────────
@@ -543,6 +599,22 @@ class AgentService:
         if value["system_prompt_enabled"] and system.strip():
             problems += prompt_problems(system, declared, "System prompt", graph_inputs)
             shown_system = fill(system, states, preview=True, view=card_view)
+        final = {**data, **overrides_of(node_config)}
+        if runtimes.is_external(runtimes.runtime_of(final)):
+            # no model request is made here, and no provider of OpenArtifact is used: the CLI's own settings are checked instead
+            found = runtimes.runtime_problems(final, complete=True)
+            provider, model = None, str(final.get("model") or "") or None
+            return PreviewRead(
+                agent_id=agent.id,
+                version=number,
+                system_prompt=shown_system,
+                user_prompt=fill(user, states, preview=True, view=card_view),
+                inputs=states,
+                settings=settings,
+                provider=runtimes.LABELS[runtimes.runtime_of(final)],
+                model=model,
+                problems=list(dict.fromkeys(problems + found)),
+            )
         provider, model, found = pick_provider(data, node_config, providers)
         return PreviewRead(
             agent_id=agent.id,
@@ -644,5 +716,10 @@ async def node_hints(session: AsyncSession, node: GraphNode) -> list[str]:
         declared,
         _artifact_names(published),
     )
-    hints += pick_provider(data, config, await load_providers(session))[2]
+    final = {**data, **overrides_of(config)}
+    if runtimes.is_external(runtimes.runtime_of(final)):
+        hints += runtimes.runtime_problems(final, complete=True)
+    else:
+        hints += runtimes.runtime_problems(final)
+        hints += pick_provider(data, config, await load_providers(session))[2]
     return list(dict.fromkeys(hints))

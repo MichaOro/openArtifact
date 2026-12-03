@@ -6,6 +6,7 @@
  * SettingControl and listing it in CONTROLS. */
 import { ActionMenu } from "../components/action-menu.js";
 import { CardReference } from "../components/card-ref.js";
+import { CardFieldChoice } from "../components/card-field-choice.js";
 import { Combobox } from "../components/combobox.js";
 import { CredentialDialog } from "../components/credential-dialog.js";
 import { DurationInput } from "../components/duration-input.js";
@@ -62,8 +63,8 @@ class SettingControl {
    *   of a text that takes references (null: none)
    * @param {{unsaved?: boolean, end?: HTMLElement|null}} [options] `unsaved`: nothing is stored yet (an override being made, an
    *   optional setting just added): `value` is only what the field starts with, and committing it saves it even when it is
-   *   the same (Enter on a field is a decision). `end`: what closes the row of the control (the bin of a removable setting),
-   *   in a column of its own so it never lies over the control
+   *   the same (Enter on a field is a decision). `end`: what closes the field (the bin of a removable setting): in the label's row,
+   *   or after the control of a field whose label is on the control's line, so it never lies over the control
    */
   constructor(setting, value, save, suggest = null, { unsaved = false, end = null } = {}) {
     this.setting = setting;
@@ -128,7 +129,7 @@ class SettingControl {
     const box = element("div", "ge-setting");
     // the explanation (the setting's help and the control's own hint) is a tooltip after the label, not text under the field
     const help = [this.setting.help, this.hint()].filter(Boolean).join("\n\n");
-    const labelled = field(this.setting.label, this.input, { row: this.constructor.row, help: help || null, end: this.end, labelFor: this.labelTarget() });
+    const labelled = field(this.setting.label, this.input, { row: this.constructor.row, help: help || null, end: this.end, labelFor: this.labelTarget(), helpDoc: this.setting.help_doc ?? null });
     const id = (this.labelTarget() ?? this.input).id;
     this.status = element("span", "field__status");
     this.status.id = `${id}-status`;
@@ -474,6 +475,18 @@ class CardControl extends TextControl {
   }
 }
 
+/** A text that may point at a field of the run's card (`names: card_field`, ADR-116, addendum 3): above the text a choice between none, a fixed value
+ * and a card field (components/card-field-choice.js). The text input stays the one stored value, so its saving and its reference suggestions are the
+ * text's own and a reference typed by hand keeps working. */
+class CardFieldControl extends TextControl {
+  build() {
+    const box = super.build();
+    this.source = new CardFieldChoice(this.input, { label: this.setting.label });
+    this.source.attach();
+    return box;
+  }
+}
+
 /** Several lines: saved when the field is left (and on Ctrl+Enter), never while typing; a counter shows the length. */
 class LinesControl extends SettingControl {
   static kind = "multiline";
@@ -495,7 +508,9 @@ class LinesControl extends SettingControl {
   build() {
     const box = super.build();
     this.count = element("span", "field__meta");
-    box.querySelector(".field__head").append(this.count); // the count sits on the label's line, to the right
+    const head = box.querySelector(".field__head");
+    if (this.end && head.contains(this.end)) this.end.before(this.count); // the count sits on the label's line, to the right, before the bin
+    else head.append(this.count);
     this.updateCount();
     this.copy = attachCopy(this.input, () => this.input.value, { always: true }); // the whole text in one click: a prompt, a body, code
     return box;
@@ -1245,6 +1260,7 @@ const CONTROLS = {
 
 /** The control for a setting; a type this editor does not know is shown as plain text. */
 export function createControl(setting, value, save, suggest = null, options = {}) {
-  const kind = setting.type === "text" && setting.names === "card" ? CardControl : (CONTROLS[setting.type] ?? TextControl);
+  const named = setting.type === "text" ? { card: CardControl, card_field: CardFieldControl }[setting.names] : undefined;
+  const kind = named ?? CONTROLS[setting.type] ?? TextControl;
   return new kind(setting, value, save, suggest, options);
 }

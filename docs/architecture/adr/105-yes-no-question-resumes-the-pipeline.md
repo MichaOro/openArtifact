@@ -53,3 +53,9 @@ the owner keeps for later. This decision gives the decision a smaller way that n
 **Addendum (2026-11-28): who answers, and the block of a guard (card #187).** The decision of a yes/no question is not made by MCP (the tool is gone) and not by a tool of an
 agent (403 `not_answerable_by_tool`); and a guard's *Ask the user* writes a question with the same block, `kind: "after"`, where an approval goes on after the last completed node and
 a rejection starts nothing. See [ADR-110](110-guard-handover-and-questions-are-not-answered-by-tools.md).
+
+## Update (2026-12-02): an answer at the limit waits (card #366, ADR-129)
+
+The run that goes on after the answer is a start like any other: when a limit is reached it is queued (`202`, `run.status: queued`), the answer comment stays on the card and the run begins by itself
+([ADR-129](129-execution-queue.md)). The mechanism of this ADR (the run ends at the node, a NEW execution goes on from the block) is unchanged. For a pause *between two actions* (card #365, stage 2) the same execution row can be kept: unlike the
+carried block, the execution already holds the whole frozen pipeline and the whole run context.

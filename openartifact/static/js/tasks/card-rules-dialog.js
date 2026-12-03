@@ -2,7 +2,7 @@
  * the list of rules (a switch, a sentence, a chevron, a bin, "Add rule") and, after a click on one, that rule: "If" the
  * conditions (rule builder), "Then" the action with its settings and, beside them, a card drawn as the rule would draw it.
  * Hovering a rule in the list shows the same card in a small window with the number of cards the rule touches now.
- * Saving sends the whole list (`PUT /api/lanes/{status}/rules` or `/api/board/rules`); a board rule that deletes asks first,
+ * Saving sends the whole list (`PUT /api/lanes/{id}/rules` or `/api/board/rules`); a board rule that deletes asks first,
  * with the number of cards it would delete. */
 import { ActionDialog } from "../components/action-dialog.js";
 import { RuleEditor } from "../components/rule-editor.js";
@@ -32,7 +32,7 @@ import { titleOf } from "./state-model.js";
 import { t, tn } from "../i18n.js";
 
 const PREVIEW_MS = 350;
-const urls = (scope) => (scope.kind === "lane" ? { rules: `/api/lanes/${scope.status}/rules`, preview: `/api/lanes/${scope.status}/rules/preview`, schema: "/api/rules/schemas/lane" } : { rules: "/api/board/rules", preview: "/api/board/rules/preview", schema: "/api/rules/schemas/board" });
+const urls = (scope) => (scope.kind === "lane" ? { rules: `/api/lanes/${scope.id}/rules`, preview: `/api/lanes/${scope.id}/rules/preview`, schema: "/api/rules/schemas/lane" } : { rules: "/api/board/rules", preview: "/api/board/rules/preview", schema: "/api/rules/schemas/board" });
 
 export class CardRulesDialog extends ActionDialog {
   /** @param {import("../components/modal.js").Modal} modal @param {{onSaved?: (scope: object) => void}} [hooks] */
@@ -101,8 +101,8 @@ export class CardRulesDialog extends ActionDialog {
   }
 
   /**
-   * @param {{kind: "lane", status: string, title: string, hue: string} | {kind: "board"}} scope
-   * @param {{status: string, title: string}[]} lanes the board's lanes (the choices of the board's field "Lane")
+   * @param {{kind: "lane", id: string, title: string, hue: string} | {kind: "board"}} scope
+   * @param {{id: string, title: string}[]} lanes the board's lanes (the choices of the board's field "Lane")
    * @param {{tab?: "rules"|"states"|"labels"|"sorting"|"header"}} [options] the area shown first (the mark of a sorted lane opens "sorting")
    */
   async open(scope, lanes, { tab = "rules" } = {}) {
@@ -134,8 +134,9 @@ export class CardRulesDialog extends ActionDialog {
     this.#showList(false);
     this.modal.open();
     try {
-      const [server, stored, states, labels, sort, header] = await Promise.all([request(urls(scope).schema), request(urls(scope).rules), listStates(), listLabels(), listSort(), listLaneHeader()]);
-      this.schema = buildSchema(server, { lanes, scope: scope.kind, states, labels });
+      const [server, stored, states, labels, sort, header, others] = await Promise.all([request(urls(scope).schema), request(urls(scope).rules), listStates(), listLabels(), listSort(), listLaneHeader(), this.#otherMarks(scope, lanes)]);
+      this.others = others;
+      this.schema = buildSchema(server, { lanes, own: scope.kind === "lane" ? scope.id : null, scope: scope.kind, states, labels, marks: () => this.#markTexts() });
       this.#statesChanged(states, { fromServer: true });
       this.#labelsChanged(labels, { fromServer: true });
       this.sortEditor.load(sort);
@@ -147,6 +148,21 @@ export class CardRulesDialog extends ActionDialog {
     } catch {
       this.setError(t("cards_rules.could_not_load"));
     }
+  }
+
+  /** The mark texts the rules of the other place give (a lane's dialog: the board's rules; the board's dialog: the rules of every lane): the suggestions
+   * of *Remove a mark*. A failed read leaves them out, the text can still be typed. */
+  async #otherMarks(scope, lanes) {
+    const places = scope.kind === "lane" ? [urls({ kind: "board" }).rules] : lanes.map((l) => urls({ kind: "lane", id: l.id }).rules);
+    const found = await Promise.all(places.map((url) => request(url).catch(() => ({ rules: [] }))));
+    return found.flatMap((answer) => answer.rules);
+  }
+
+  /** The texts of the marks (*Add a mark*) that the rules give, the rules of the other place and this list's rules but the open one, each once. */
+  #markTexts() {
+    const mine = (this.list?.rules ?? []).filter((r, i) => !r.removed && i !== this.index);
+    const texts = [...(this.others ?? []), ...mine].flatMap((r) => model.actionsOf(r)).filter((a) => a.action === "label").map((a) => String(a.params?.text ?? "").trim()).filter(Boolean);
+    return [...new Set(texts)];
   }
 
   /** The rules were changed elsewhere (the `board.sort` event): an open dialog shows them, so both places that edit them stay the same. */
@@ -273,9 +289,9 @@ export class CardRulesDialog extends ActionDialog {
   }
 
   async #countOf(rule) {
-    const key = JSON.stringify({ when: rule.when, action: rule.action, params: rule.params ?? null });
+    const key = JSON.stringify({ when: rule.when, actions: model.actionsOf(rule) });
     if (!this.counts.has(key)) {
-      const found = await request(urls(this.scope).preview, { method: "POST", body: JSON.stringify({ rule: { when: rule.when, action: rule.action, params: rule.params ?? {}, enabled: true } }) });
+      const found = await request(urls(this.scope).preview, { method: "POST", body: JSON.stringify({ rule: { when: rule.when, actions: model.actionsOf(rule).map((a) => ({ action: a.action, params: a.params ?? {} })), enabled: true } }) });
       this.counts.set(key, found);
     }
     return this.counts.get(key);
@@ -357,7 +373,7 @@ export class CardRulesDialog extends ActionDialog {
     const rules = listModel.kept(this.list.rules);
     const complete = rules.every((r) => model.isComplete(r.when, this.schema));
     // a rule that deletes must name what it deletes: the server refuses one that holds for every card
-    const open = rules.some((r) => r.action === "delete" && r.enabled && !r.when.items.length);
+    const open = rules.some((r) => model.actionsOf(r).some((a) => a.action === "delete") && r.enabled && !r.when.items.length);
     // "Only when…" chosen but no condition named yet: it would be saved as "always", which is not what was asked
     const unnamed = this.list.rules.some((r) => !r.removed && r.conditional && !r.when.items.length);
     // a colour of one's own that is no colour: the field says how it is written, Save waits for it
@@ -373,7 +389,7 @@ export class CardRulesDialog extends ActionDialog {
 
   async #save() {
     const rules = listModel.kept(this.list.rules);
-    const deleting = rules.filter((r) => r.enabled && r.action === "delete");
+    const deleting = rules.filter((r) => r.enabled && model.actionsOf(r).some((a) => a.action === "delete"));
     if (deleting.length && !this.confirmed) {
       let total = 0;
       for (const rule of deleting) total += (await this.#countOf(rule)).count;

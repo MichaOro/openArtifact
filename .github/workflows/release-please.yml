@@ -1,0 +1,54 @@
+# Release Please — OpenArtifact
+#
+# Runs on every push to main. From the commit messages (feat, fix, ...; see docs/guides/CI-CD.md) it keeps one
+# release pull request open that raises the version in openartifact/version.py and writes CHANGELOG.md.
+# Merging that pull request creates the tag vX.Y.Z and a GitHub Release; the image build follows in release.yml.
+#
+# A tag created with the default GITHUB_TOKEN does not start other workflows, so release.yml is called from here
+# (workflow_call, with the tag) instead of waiting for the tag push. No personal access token is needed.
+#
+# Prerequisite (repository setting): Settings -> Actions -> General -> Workflow permissions ->
+#   "Allow GitHub Actions to create and approve pull requests".
+
+name: Release Please
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Release PR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # Only when the release pull request was merged: lint, tests, image, GHCR, GitHub Release of the new tag.
+  release:
+    name: Release
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}

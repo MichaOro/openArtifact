@@ -22,13 +22,16 @@ import { Switch } from "../components/switch.js";
 import { Tabs } from "../components/tabs.js";
 import { connectEvents } from "../tasks/events.js";
 import { formatTime } from "../tasks/history-format.js";
-import { agentUses, discardDraft, getVersion, removeAgentReference, getAgent, listProviders, previewAgent, publishAgent, republishVersion, saveDraft, updateAgent } from "./api.js";
+import { agentUses, discardDraft, getVersion, removeAgentReference, getAgent, listCredentials, listProviders, listSecrets, previewAgent, publishAgent, republishVersion, runtimeCatalog, runtimeStatuses, saveDraft, updateAgent } from "./api.js";
 import { ARTIFACT_PARTS, agentChips, fieldLabel, optionsOf, partOf, partText, providerInEffect, sampleHint, sourceOf, usableModels } from "./model.js";
 import { inputsView, limitsView, promptsView } from "./version-view.js";
+import { RuntimeCard } from "./runtime-card.js";
+import { gitCredentials, INTERNAL, INTERNAL_KEYS, isExternal } from "./runtime-model.js";
 import { attachCopy } from "../components/copy-button.js";
 import { suggestReferences } from "../editor/reference-suggest.js";
 import { publishedBy } from "../components/origin.js";
 import { chip, el, previewView, problemList } from "./view.js";
+import { registerScreenReader } from "../assistant/ui-context.js";
 import { t, tn } from "../i18n.js";
 
 const root = document.querySelector("[data-agent-editor]");
@@ -50,9 +53,19 @@ const promptCopies = ["user_prompt", "system_prompt"].map((key) => attachCopy(co
 const answerFormat = new SchemaFields({ label: t("agent_editor.answer_format"), onInput: () => changed(), onSettle: () => changed() });
 $("[data-answer-format]").append(answerFormat.element);
 
-const NUMBERS = ["temperature", "max_tokens", "request_timeout_seconds", "total_timeout_seconds", "retries", "max_iterations", "token_budget", "tool_result_chars"];
+const NUMBERS = ["temperature", "max_tokens", "request_timeout_seconds", "total_timeout_seconds", "retries", "max_iterations", "token_budget", "tool_result_chars", "repeat_hint_after"];
 
 let agent = null;
+// what the assistant reads when it asks what is on the screen (card #289): the agent and its two prompts as they stand in the fields
+registerScreenReader(() =>
+  agent && {
+    subject: { kind: "agent", id: agent.id, name: agent.name },
+    texts: [
+      { kind: "agent_user_prompt", label: t("agent_editor.user_prompt"), text: control("user_prompt").value },
+      ...($("[data-system-field]").hidden ? [] : [{ kind: "agent_system_prompt", label: t("agent_editor.system_prompt"), text: control("system_prompt").value }]),
+    ],
+  },
+);
 let providers = [];
 let dirty = false;
 let versionsExpanded = false; // the folded middle of a long list of versions is shown
@@ -66,7 +79,7 @@ const options = new OptionsPanel(
   [
     { key: "system_prompt", label: t("agent_editor.system_prompt"), help: t("agents.editor_page.add_system_prompt_below_user") },
     { key: "inputs", label: t("common.inputs"), help: t("agents.editor_page.declare_values_agent_needs_from") },
-    { key: "limits", label: t("common.model_and_limits"), help: t("agents.editor_page.override_default_provider_model_limits") },
+    { key: "limits", label: t("common.runtime_and_limits"), help: t("agents.editor_page.override_default_provider_model_limits") },
     { key: "test", label: t("agent_editor.quick_test"), help: t("agents.editor_page.fill_prompts_with_example_values") },
   ],
   (key, on) => {
@@ -135,10 +148,11 @@ const limitsGroup = new SettingsGroup(
   $('[data-settings="limits"]'),
   [
     // by importance: the time limit guards every run, the iterations only matter with tools
-    numberSetting("total_timeout_seconds", t("agents.editor_page.node_time_limit"), { min: 1, max: 1800, hint: t("agents.editor_page.seconds_1_1800_covers_all"), fallback: 900, unit: " s" }),
+    numberSetting("total_timeout_seconds", t("agents.editor_page.node_time_limit"), { min: 1, max: 1800, hint: t("agents.editor_page.seconds_1_1800_covers_all"), fallback: t("agents.editor_page.no_time_limit"), unit: " s" }),
     numberSetting("max_iterations", t("agents.editor_page.max_iterations"), { min: 1, max: 500, hint: t("agents.editor_page.1_50_how_many_requests"), fallback: 100, unit: t("agents.editor_page.only_with_tools") }),
     numberSetting("token_budget", t("agents.editor_page.token_budget"), { min: 1000, max: 10000000, hint: t("agents.editor_page.token_budget_hint"), fallback: t("agents.editor_page.no_budget") }),
     numberSetting("tool_result_chars", t("agents.editor_page.tool_result_limit"), { min: 500, max: 100000, hint: t("agents.editor_page.tool_result_limit_hint"), fallback: 12000, unit: t("agents.editor_page.only_with_tools") }),
+    numberSetting("repeat_hint_after", t("agents.editor_page.repeat_hint_after"), { min: 0, max: 1000, hint: t("agents.editor_page.repeat_hint_after_hint"), fallback: 3, unit: t("agents.editor_page.only_with_tools") }),
     choiceSetting(
       "on_limit",
       t("agents.editor_page.on_limit"),
@@ -153,6 +167,18 @@ const limitsGroup = new SettingsGroup(
   ],
   { onChange: () => changed() },
 );
+
+// The runtime (ADR-116, addendum 2): its select comes first; an external one has its own settings and the cards of the internal one are hidden.
+const runtimeCard = new RuntimeCard($('[data-settings="runtime"]'), { onChange: () => changed() });
+$('[data-settings="runtime"]').addEventListener("runtime-changed", () => showRuntime());
+
+/** What the runtime that applies shows: the internal cards and the answer format, or the external settings. */
+function showRuntime() {
+  const external = isExternal(runtimeCard.runtime);
+  $('[data-settings="model"]').hidden = external;
+  $('[data-settings="limits"]').hidden = external;
+  $("[data-answer-format-field]").hidden = external;
+}
 
 /** The value of a Model & Limits setting as the cards hold it (null: not added). */
 function readValue(key) {
@@ -331,6 +357,15 @@ function readConfig() {
     ...modelGroup.read(), // a setting that is not added is null: not set, the default applies
     ...limitsGroup.read(),
   };
+  // the runtime decides which settings apply (the server refuses the others, it never ignores them): switched off, the defaults
+  // apply, which is the internal runtime; an external runtime sends its own settings and none of the internal ones
+  const own = runtimeCard.read();
+  const runtime = options.get("limits") ? own : { ...Object.fromEntries(Object.keys(own).map((key) => [key, null])), runtime: INTERNAL };
+  if (isExternal(runtime.runtime)) {
+    for (const key of INTERNAL_KEYS) config[key] = null;
+    config.answer_format = [];
+    Object.assign(config, runtime);
+  } else Object.assign(config, { ...runtime, model: config.model });
   return config;
 }
 
@@ -370,9 +405,11 @@ function fillForm(config) {
   showDescriptionColumn();
   answerFormat.list = (config.answer_format ?? []).map((field) => ({ ...field }));
   answerFormat.draw();
-  modelGroup.load(config);
+  modelGroup.load(isExternal(config.runtime) ? {} : config);
   limitsGroup.load(config);
   fillModelSelects(config.provider_id, config.model);
+  runtimeCard.load(config);
+  showRuntime();
   dirty = false;
   renderSamples();
 }
@@ -696,10 +733,18 @@ $("[data-preview]").addEventListener("click", () =>
 // unsaved changes: the page's own links ask in a dialog (Stay / Leave without saving / Save and leave)
 new LeaveGuard(new Modal(document.getElementById("leave-modal")), { isDirty: () => dirty, save: () => save() });
 
+/** The runtimes' lists: the registry, the names of the stored secrets and, for the operator, what is installed (each best effort). */
+async function loadRuntimeLists() {
+  const [catalog, secrets, statuses, credentials] = await Promise.allSettled([runtimeCatalog(), listSecrets(), runtimeStatuses(), listCredentials()]);
+  runtimeCard.setLists({ catalog: catalog.value, secrets: secrets.value?.map((secret) => secret.name), gitTokens: gitCredentials(credentials.value), providers });
+  runtimeCard.setStatuses(statuses.value ?? []);
+}
+
 async function load() {
   try {
     const [detail, list] = await Promise.all([getAgent(ref), listProviders()]);
     providers = list;
+    loadRuntimeLists();
     banner.hide();
     root.hidden = false;
     show(detail);

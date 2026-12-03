@@ -21,6 +21,8 @@ from openartifact.engine.context_builder import (
     CUT_MARK,
     CardInfo,
     PastExecution,
+    _card_value,
+    _handover_block,
     cut_to,
     run_context,
     size,
@@ -536,3 +538,71 @@ def test_a_package_larger_than_a_nodes_usual_output_stays_whole_in_the_run_conte
     assert size(entry["output"]) > NODE_OUTPUT_LIMIT_BYTES  # a node's usual 4 KiB would have cut it
     assert entry["truncated"] is False and entry["output"].endswith("b" * 100)
     assert entry["data"]["size_bytes"] == size(entry["output"])
+
+
+# ── what a package says of values and of gateways that are not there ─────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        ("  padded ", "padded"),
+        (None, ""),
+        (True, "true"),
+        (False, "false"),
+        (["a", 2, "c"], "a, 2, c"),
+        (3.5, "3.5"),
+        ({"k": "v"}, "{'k': 'v'}"),
+    ],
+)
+def test_a_field_value_is_written_as_plain_text_in_a_package(value: Any, text: str) -> None:
+    assert _card_value(value) == text
+
+
+def test_a_handed_over_document_lists_its_fields_and_says_when_it_is_empty() -> None:
+    entry = {
+        "name": "Plan",
+        "data": {"title": " Ship ", "done": False, "tags": ["a", "b"], "none": None},
+    }
+    assert _handover_block(entry) == "### Plan\ntitle: Ship\ndone: false\ntags: a, b\nnone: "
+    assert _handover_block({"name": "Plan", "data": {}}) == "### Plan\n(empty)"
+    assert _handover_block({"name": "Plan", "data": "not a mapping"}) == "### Plan\n(empty)"
+
+
+@pytest.mark.parametrize(
+    ("source", "kwargs", "message"),
+    [
+        ({"source": "comments", "count": 3}, {"comments": None}, "Comments are not available here"),
+        ({"source": "parent"}, {"cards": None}, "The cards are not available here"),
+        ({"source": "executions", "count": 2}, {"cards": None}, "The cards are not available here"),
+    ],
+)
+async def test_a_source_whose_gateway_is_not_there_fails_the_node_with_a_400_and_says_so(
+    source: dict[str, Any], kwargs: dict[str, Any], message: str
+) -> None:
+    result = await run_context(
+        {"sources": [source]},
+        view=_view(),
+        cards=kwargs.get("cards", Cards()),
+        comments=kwargs.get("comments", Comments([])),
+    )
+    assert (result.outcome, result.reason) == ("fail", message)
+    assert result.error_kind == "invalid_input"
+
+
+async def test_every_source_of_a_card_says_the_run_has_no_card_when_it_has_none() -> None:
+    sources_asked: list[dict[str, Any]] = [
+        {"source": "parent"},
+        {"source": "children", "count": 2},
+        {"source": "siblings", "count": 2},
+        {"source": "executions", "count": 2},
+        {"source": "fields"},
+    ]
+    result = await run_context(
+        {"sources": sources_asked}, view=RunView(), cards=Cards(), comments=Comments([])
+    )
+    assert result.outcome == "pass" and result.output == ""
+    omitted: list[dict[str, str]] = _data(result)["omitted"]
+    assert {(o["source"], o["reason"]) for o in omitted} == {
+        (name["source"], "the run has no card") for name in sources_asked
+    }

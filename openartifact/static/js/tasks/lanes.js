@@ -1,6 +1,6 @@
 /* Adding, renaming, restyling and deleting lanes: the "Add lane" dialog, each lane's menu (Rename,
  * Settings, Delete) and the API calls. Renaming by clicking a lane's name is done by the board
- * (InlineName); both end up in the same request. Only titles and styles change, never the status key
+ * (InlineName); both end up in the same request. Only titles and styles change, never the lane's id
  * artifacts carry. */
 import { ActionMenu } from "../components/action-menu.js";
 import { request } from "../http.js";
@@ -35,7 +35,7 @@ export class LaneControls {
       const button = event.target.closest("[data-lane-menu]");
       if (button) this.#openMenu(button);
       const sort = event.target.closest("[data-lane-sort]");
-      if (sort) this.#openSettings(sort.closest("[data-lane]").dataset.status, "sorting"); // the mark of a sorted lane: its sorting, directly (ADR-107)
+      if (sort) this.#openSettings(sort.closest("[data-lane]").dataset.lane, "sorting"); // the mark of a sorted lane: its sorting, directly (ADR-107)
     });
     board.element.addEventListener("keydown", (event) => {
       const button = event.target.closest?.("[data-lane-menu]");
@@ -59,7 +59,7 @@ export class LaneControls {
   }
 
   #openMenu(button) {
-    const { status } = button.closest("[data-lane]").dataset;
+    const status = button.closest("[data-lane]").dataset.lane;
     const title = this.board.laneTitle(status);
     const disabledReason = deleteBlockedReason(this.board.laneCount(status), this.board.statuses.length);
     const lane = this.board.lanes.get(status);
@@ -84,7 +84,7 @@ export class LaneControls {
   }
 
   #openSettings(status, tab = "rules") {
-    this.settings.open({ kind: "lane", status, title: this.board.laneTitle(status), hue: this.board.laneHue(status) }, this.board.laneChoices(), { tab });
+    this.settings.open({ kind: "lane", id: status, title: this.board.laneTitle(status), hue: this.board.laneHue(status) }, this.board.laneChoices(), { tab });
   }
 
   #openAdd() {
@@ -95,7 +95,7 @@ export class LaneControls {
         const lanes = await addLane(title);
         this.onLanes(lanes);
         this.board.announce(t("tasks.lanes.lane_title_added", { title }));
-        const added = lanes.at(-1).status;
+        const added = lanes.at(-1).id;
         // the dialog gives focus back to the button when it has closed; the new lane takes it afterwards
         this.addDialog.modal.dialog.addEventListener("close", () => this.board.lanes.get(added)?.name.element.focus(), { once: true });
       },

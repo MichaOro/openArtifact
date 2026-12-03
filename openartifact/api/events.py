@@ -65,9 +65,20 @@ async def stream_events(bus: EventBusDep) -> StreamingResponse:
       first 300 characters of the answer, the tokens of the request and in all, the number of tool calls it asked for,
       or ``error``); the flow page shows the rounds.
 
+    - ``assistant.turn`` (``{"session_id", "turn", "state", "finish_reason", "tokens", "total_tokens", "tool_calls", "wrap_up",
+      "error"}``) and ``assistant.tool_call`` (``{"session_id", "turn", "state", "tool", "ok", "duration_ms"}``): what a session of
+      the assistant does (card #268, ADR-127), the same shape as ``agent.turn`` and ``agent.tool_call`` but with the session
+      instead of the execution; ``error`` is only ``true``; never an argument, a result or a text. No page listens to them yet.
+    - ``assistant.notice`` (``{"kind", "resets_at", "token"}``): a small fact the assistant window may show (card #290); ``kind`` is ``github_rate_limit``
+      (the reading GitHub tools reached GitHub's limit), ``resets_at`` the UTC time they work again (``null``: not known), ``token`` whether it was the limit
+      of the assigned token. The window reads the active notices with the session (``GET /api/assistant/sessions/{id}``); no page listens to the event yet.
+
     Also on the stream, but no page listens to them: ``guards.changed`` (``{"guard_id"}``, with ``"graph_id"`` and its old name
     ``"pipeline_id"`` for an attachment) and ``guard.fired`` (``{"task_id", "execution_id"}`` and the firing; the pages show the
-    ``activity.created`` entry published with it).
+    ``activity.created`` entry published with it), and ``definition.changed`` (``{"object_type", "object_id", "kind",
+    "actor_kind", "actor_name"}``: an entry was added to the change log of a pipeline, action, guard or agent, see
+    ``GET /api/{pipelines|actions|guards|agents}/{id}/changes``; sent after the commit, never with values; the open pipeline and action
+    editors listen to it for their own graph, card #255).
 
     Clients that (re)connect should reload ``GET /api/tasks`` to resync, because
     events that happened while disconnected are not replayed.

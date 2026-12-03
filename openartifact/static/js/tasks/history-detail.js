@@ -2,11 +2,12 @@
  * never innerHTML): output, reasons and data come from what ran. renderFacts() and renderStep() are
  * the parts to override or to add to; show() / update() are what the tab calls. The flow of the
  * execution is a page of its own (static/js/execution/); this view links to it ("Open flow"). */
-import { executionSeconds, formatDuration, formatTime, originLabel, setChip } from "./history-format.js";
+import { durationText, executionSeconds, formatDuration, formatTime, isOpen, noteText, originLabel, setChip } from "./history-format.js";
 import { contextBlock } from "./context-block.js";
 import { getStep } from "./history-api.js";
 import { RunningClock } from "./history-row.js";
 import { fillStep } from "./history-step.js";
+import { describeGroup, groupByItem } from "./item-groups.js";
 import { t } from "../i18n.js";
 
 export class HistoryDetail {
@@ -33,6 +34,7 @@ export class HistoryDetail {
     this.taskNumber = null; // set by the tab: the flow page's URL names the artifact by its number
     this.execution = null;
     this.loaded = false;
+    this.groupState = new Map(); // which groups of items the user opened or folded (key -> open), kept while the steps are drawn again
     // the whole run time counts up while the execution runs (from its start time, once a second)
     this.clock = new RunningClock(() => this.#tickDuration());
     root.querySelector("[data-detail-back]").addEventListener("click", () => onBack());
@@ -70,7 +72,9 @@ export class HistoryDetail {
     this.loaded = true;
     this.renderSummary(detail);
     const open = new Set([...this.steps.querySelectorAll("details[open]")].map((block) => block.dataset.key));
-    this.steps.replaceChildren(...(detail.steps ?? []).map((step) => this.renderStep(step, open)));
+    const groups = groupByItem(detail.steps ?? []);
+    const newest = groups.filter((g) => g.kind !== null).at(-1);
+    this.steps.replaceChildren(...groups.flatMap((group) => (group.kind === null ? group.steps.map((step) => this.renderStep(step, open)) : [this.#renderGroup(group, open, group === newest)])));
     this.empty.hidden = !this.loaded || this.steps.children.length > 0;
     this.renderContext(detail.context);
   }
@@ -89,7 +93,7 @@ export class HistoryDetail {
 
   renderSummary(execution) {
     this.heading.textContent = t("tasks.history_detail.execution_number", { number: execution.number });
-    const running = execution.status === "running";
+    const running = isOpen(execution);
     this.deleteButton.setAttribute("aria-disabled", String(running));
     this.deleteButton.title = running ? t("tasks.history_detail.stop_first") : "";
     if (this.rerunButton) {
@@ -98,7 +102,7 @@ export class HistoryDetail {
       this.rerunButton.title = running ? t("tasks.history_detail.stop_first") : t("tasks.rerun.button");
     }
     this.flowLink.href = this.flowHref(execution);
-    this.note.textContent = execution.note ?? "";
+    this.note.textContent = noteText(execution.note);
     this.note.hidden = !execution.note;
     this.renderFacts(execution);
   }
@@ -118,7 +122,7 @@ export class HistoryDetail {
     const rows = [
       [t("common.status"), chip],
       [t("executions.started"), this.#time(execution.started_at)],
-      [t("executions.duration"), formatDuration(executionSeconds(execution))],
+      [t("executions.duration"), durationText(execution)],
       [t("common.pipeline"), execution.pipeline_name ?? ""],
       [t("execution.flow_page.started_at"), startedAt],
       [t("executions.started_by"), originLabel(execution.started_by)],
@@ -149,6 +153,36 @@ export class HistoryDetail {
     time.title = iso;
     time.dateTime = iso;
     return time;
+  }
+
+  /**
+   * The steps that ran for one item of a For Each (card #238) or one round of a Repeat (card #239) as a folded group: "Item 3 of 8: src/main.py" or "Round 2 of 5", marked "failed" when a step of it failed. A group
+   * that failed and the newest one are open, the others folded; what the user opened or folded stays so when the steps are drawn again.
+   */
+  #renderGroup(group, open, newest) {
+    const { index, count, preview, failed } = describeGroup(group);
+    const { kind } = group;
+    const key = `group:${group.steps[0].id}`;
+    const item = document.createElement("li");
+    item.className = "history-group";
+    item.dataset.groupKind = kind;
+    if (kind === "item") item.dataset.itemIndex = String(index);
+    else item.dataset.round = String(index);
+    const block = document.createElement("details");
+    block.dataset.key = key;
+    block.open = this.groupState.get(key) ?? (failed || newest);
+    const summary = document.createElement("summary");
+    summary.addEventListener("click", () => this.groupState.set(key, !block.open)); // the user's choice only: opening it here for a failed item is not one
+    summary.className = "history-group__summary";
+    const title = kind === "round" ? (count ? t("tasks.history_detail.round_of", { index, count }) : t("tasks.history_detail.round", { index })) : count ? t("tasks.history_detail.item_of", { index, count }) : t("tasks.history_detail.item", { index });
+    summary.append(Object.assign(document.createElement("span"), { className: "history-group__title", textContent: preview ? `${title}: ${preview}` : title }));
+    if (failed) summary.append(Object.assign(document.createElement("span"), { className: "history-flag", textContent: t("tasks.history_detail.item_failed") }));
+    const list = document.createElement("ol");
+    list.className = "history-steps history-group__steps";
+    list.append(...group.steps.map((step) => this.renderStep(step, open)));
+    block.append(summary, list);
+    item.append(block);
+    return item;
   }
 
   /** One step as a list item. `open` holds the keys of the blocks the user had opened. */

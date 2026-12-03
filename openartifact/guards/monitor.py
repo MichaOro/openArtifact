@@ -48,6 +48,9 @@ logger = logging.getLogger(__name__)
 MAX_FIRINGS_KEPT = 100
 #: Characters of a reason kept with a firing.
 SHORT_REASON = 300
+#: Characters of the text an action that passed answered, kept with a firing (``reason``); a longer text is cut and the firing says so
+#: (``reason_cut``, card #432). The guard's activity entry and the health view show less of it.
+REASON_KEPT = 2000
 
 
 def now() -> datetime:
@@ -76,6 +79,8 @@ class Verdict:
 
     kind: str = "continue"
     note: str = ""
+    #: What the guard's own action answered when it passed (card #432): kept with the firing, never a reason to stop.
+    answer: str = ""
 
     @property
     def stops(self) -> bool:
@@ -215,6 +220,10 @@ def describe_facts(facts: Mapping[str, Any]) -> str:
         parts.append(f"{facts['errors']} errors")
     if facts.get("agent.repeat", 0) >= 3:
         parts.append(f"the same tool call {facts['agent.repeat']} times in a row")
+    if facts.get("agent.repeat_total", 0) >= 3 and facts.get("agent.repeat_total", 0) > facts.get(
+        "agent.repeat", 0
+    ):
+        parts.append(f"the same tool call {facts['agent.repeat_total']} times in the run")
     if facts.get("agent.tool_errors"):
         parts.append(f"{facts['agent.tool_errors']} failed tool calls")
     idle = facts.get("agent.idle")
@@ -260,8 +269,10 @@ class Monitor:
     enabled: Callable[[str], Awaitable[bool]] | None = None
     #: The facts about what the agents of the execution do (``agent.*``, from the telemetry), read when a guard evaluates.
     agent: Callable[[], Mapping[str, Any]] = dict
-    #: The facts of the board (``lane.<lane>``: the artifacts in a lane): looked up only when a condition names one.
+    #: The facts of the board (``lane.<id>``: the artifacts in each lane): looked up only when a condition names one.
     board: Callable[[], Awaitable[Mapping[str, Any]]] | None = None
+    #: The titles of the lanes by id (a condition names a lane by its id, the user reads its title): read when a question is worded.
+    lane_titles: Callable[[], Awaitable[Mapping[str, str]]] | None = None
 
     def __post_init__(self) -> None:
         self._guards: list[_Guard] = []
@@ -584,6 +595,12 @@ class Monitor:
             "summary": describe_facts(facts) if facts else "",
             "detail": (detail or "")[:SHORT_REASON] or None,
         }
+        if (
+            verdict is not None and verdict.answer
+        ):  # the text of an action that passed (card #432); a failure keeps its detail only
+            firing["reason"] = verdict.answer[:REASON_KEPT]
+            if len(verdict.answer) > REASON_KEPT:
+                firing["reason_cut"] = True
         self.firings.append(firing)
         try:
             await self.hooks.fired(firing, self.dump())
@@ -643,7 +660,7 @@ async def _run_action(
     """The guard's own action: On Pass continues, On Error does the fallback."""
     passed, detail = await monitor.hooks.run_body(guard.data, facts)
     if passed:
-        return CONTINUE, f"its action passed{': ' + detail if detail else ''}"
+        return Verdict(answer=detail), f"its action passed{': ' + detail if detail else ''}"
     fallback = str(guard.data.get("fallback") or "pause")
     verdict, _ = await CONSEQUENCES[fallback](monitor, guard, facts, reason)
     return verdict, f"its action failed{': ' + detail if detail else ''}; {fallback}"
@@ -659,7 +676,8 @@ async def _handover(
     place, _, now_facts = where.rpartition(
         ": "
     )  # the label of the scope, then the facts (``describe_facts`` has no colon)
-    why = condition_text.describe(guard.when, facts)
+    titles = await monitor.lane_titles() if monitor.lane_titles is not None else {}
+    why = condition_text.describe(guard.when, facts, titles)
     text = (
         f'Guard "{guard.name}" stopped the run at {place}: {why}. Now: {now_facts}. Go on?'
         if why and place

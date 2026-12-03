@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from openartifact.agents import runtimes
 from openartifact.agents.schemas import OVERRIDABLE, SettingState
 
 
@@ -160,7 +161,28 @@ def freeze(
     config = agent["config"]
     own = overrides_of(node_config)
     settings = merged(config, node_config)
+    runtime = runtimes.runtime_of(settings)
+    if runtimes.is_external(runtime):
+        # a coding-agent CLI in a job of the runner (ADR-116): no provider of OpenArtifact, the runtime's own settings are checked
+        settings["runtime"] = runtime
+        frozen.update(
+            config=config,
+            overrides=own,
+            settings=settings,
+            inputs=config.get("inputs") or [],
+            provider=None,
+            model=settings.get("model"),
+            runtime=runtime,
+        )
+        problems = runtimes.runtime_problems(settings, complete=True)
+        if not frozen["active"]:
+            frozen["error"] = f'Agent "{agent["name"]}" is inactive'
+        elif problems:
+            frozen["error"] = "; ".join(problems)
+        return frozen
     provider, model, problems = pick_provider(config, node_config, providers)
+    # an internal runtime (the agent's, or the node's) with a setting of an external one is refused, never ignored
+    problems = runtimes.runtime_problems(settings) + problems
     settings["provider_id"] = provider.id if provider else settings.get("provider_id")
     settings["model"] = model
     frozen.update(
@@ -170,9 +192,10 @@ def freeze(
         inputs=config.get("inputs") or [],
         provider=provider.frozen() if provider else None,
         model=model,
+        runtime=runtimes.INTERNAL,
     )
     if not frozen["active"]:
         frozen["error"] = f'Agent "{agent["name"]}" is inactive'
     elif problems:
-        frozen["error"] = problems[0]
+        frozen["error"] = "; ".join(problems)
     return frozen

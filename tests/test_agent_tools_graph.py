@@ -12,9 +12,17 @@ import pytest
 from fastapi.testclient import TestClient
 
 from alembic import command
+from openartifact.config import Settings
 from tests.helpers import alembic_config, graph_url, kind_of, node, post
 
-TOOL_KINDS = ("mcp_tool", "github_tool", "openartifact_tool", "http_tool", "code_tool")
+TOOL_KINDS = (
+    "mcp_tool",
+    "github_tool",
+    "tavily_tool",
+    "openartifact_tool",
+    "http_tool",
+    "code_tool",
+)
 
 
 def _edge(
@@ -39,10 +47,11 @@ def _edge(
 def test_tool_kinds_are_described_with_one_port_on_top(client: TestClient) -> None:
     described = {t["kind"]: t for t in client.get("/api/node-types").json()}
     labels = {
-        "mcp_tool": "MCP Client Tool",
+        "mcp_tool": "MCP Client",
         "github_tool": "GitHub MCP",
-        "openartifact_tool": "OpenArtifact MCP Tool",
-        "http_tool": "HTTP Request Tool",
+        "tavily_tool": "Tavily Search",
+        "openartifact_tool": "OpenArtifact MCP",
+        "http_tool": "HTTP Request",
         "code_tool": "Execute Command Tool",
     }
     for kind in TOOL_KINDS:
@@ -173,9 +182,11 @@ def _keys(client: TestClient, kind: str) -> dict[str, dict[str, Any]]:
 
 
 def test_every_tool_has_a_name_and_a_description_for_the_model(client: TestClient) -> None:
-    # the GitHub MCP node and the OpenArtifact MCP Tool pass on a whole set of tools with their own names and descriptions: the
+    # the GitHub MCP node and the OpenArtifact MCP pass on a whole set of tools with their own names and descriptions: the
     # node's name is only a prefix
-    for kind in (k for k in TOOL_KINDS if k not in ("github_tool", "openartifact_tool")):
+    for kind in (
+        k for k in TOOL_KINDS if k not in ("github_tool", "tavily_tool", "openartifact_tool")
+    ):
         settings = _keys(client, kind)
         assert list(settings)[:2] == ["tool_name", "description"], kind
     github = _keys(client, "github_tool")
@@ -190,6 +201,25 @@ def test_every_tool_has_a_name_and_a_description_for_the_model(client: TestClien
     assert (
         github["allow_write"]["default"] is False and github["allow_write"]["level"] == "optional"
     )
+    tavily = _keys(client, "tavily_tool")
+    assert list(tavily) == [
+        "secret",
+        "time_range",
+        "topic",
+        "max_results",
+        "size_limit",
+        "timeout_seconds",
+        "tool_name",
+    ]  # a fixed address and fixed tools: no URL, no list of tools, no switch for writing
+    assert tavily["secret"]["credential_types"] == ["tavily_api_key"]
+    assert tavily["time_range"]["default"] == "any" and tavily["time_range"]["options"] == [
+        "any",
+        "day",
+        "week",
+        "month",
+        "year",
+    ]
+    assert (tavily["max_results"]["minimum"], tavily["max_results"]["maximum"]) == (1, 20)
     board = _keys(client, "openartifact_tool")
     assert list(board) == [
         "allow_write",
@@ -212,16 +242,18 @@ def test_every_tool_has_a_name_and_a_description_for_the_model(client: TestClien
         mcp["timeout_seconds"]["default"],
     ) == (1, 300, 60)
     http = _keys(client, "http_tool")
-    assert {
-        "method",
-        "url",
-        "headers",
-        "body",
-        "parameters",
-        "timeout_seconds",
+    assert set(http) == {
+        "tool_name",
+        "description",
         "success_status",
-        "allow_private",
-    } <= set(http)
+        "max_chars",
+        "timeout_seconds",
+    }  # no address, method, header, body, parameter, secret or private-network switch (ADR-117)
+    assert (http["max_chars"]["minimum"], http["max_chars"]["maximum"]) == (500, 16000)
+    assert http["max_chars"]["default"] == 12000 and http["max_chars"]["level"] == "optional"
+    assert (
+        http["success_status"]["default"] == "200-299" and http["success_status"]["level"] == "core"
+    )
     code = _keys(client, "code_tool")
     assert {"language", "code", "secrets", "parameters", "timeout_seconds"} <= set(code)
 
@@ -236,9 +268,19 @@ def test_every_tool_has_a_name_and_a_description_for_the_model(client: TestClien
         ("mcp_tool", {"secret": "lower"}, "capitals, digits and underscores"),
         ("mcp_tool", {"tool_names": "ok\nbad name"}, "Line 2"),
         ("mcp_tool", {"tools_mode": "some"}, "must be one of"),
-        ("http_tool", {"parameters": "city"}, "Line 1 is not 'name: description'"),
-        ("http_tool", {"parameters": "City: x"}, "Line 1"),
-        ("http_tool", {"parameters": "a: one\na: two"}, "Parameter 'a' is declared twice"),
+        ("http_tool", {"method": "POST"}, "A http_tool has no setting 'method'"),
+        ("http_tool", {"method": "DELETE"}, "A http_tool has no setting 'method'"),
+        ("http_tool", {"body": '{"a": 1}'}, "A http_tool has no setting 'body'"),
+        ("http_tool", {"headers": "X-Key: 1"}, "A http_tool has no setting 'headers'"),
+        ("http_tool", {"url": "https://example.org/x"}, "A http_tool has no setting 'url'"),
+        ("http_tool", {"parameters": "city: x"}, "A http_tool has no setting 'parameters'"),
+        ("http_tool", {"allow_private": True}, "A http_tool has no setting 'allow_private'"),
+        ("http_tool", {"max_chars": 499}, "must be 500 to 16000"),
+        ("http_tool", {"max_chars": 16001}, "must be 500 to 16000"),
+        ("http_tool", {"success_status": "teapot"}, "Use status codes or ranges"),
+        ("tavily_tool", {"time_range": "decade"}, "must be one of"),
+        ("tavily_tool", {"max_results": 21}, "must be 1 to 20"),
+        ("tavily_tool", {"size_limit": 100}, "bytes"),
         (
             "code_tool",
             {"parameters": "q: query\n" + "\n".join(f"p{n}: x" for n in range(30))},
@@ -276,9 +318,46 @@ def test_good_tool_settings_are_saved(client: TestClient) -> None:
         client,
         action,
         "http_tool",
-        config={
-            "parameters": "city: The city to look up\nunits: metric or imperial",
-            "url": "https://wttr.in/{city}",
-        },
+        config={"description": "Opens a page", "max_chars": 2000, "success_status": "200-399"},
     )
-    assert http["config"]["parameters"].startswith("city:")
+    assert http["config"]["max_chars"] == 2000 and http["config"]["success_status"] == "200-399"
+
+
+def test_a_stored_http_tool_of_the_first_kind_is_kept_named_by_the_check_and_can_be_cleared(
+    client: TestClient, migrated_settings: Settings
+) -> None:
+    """A tool stored before (a POST with a body and an address) is not changed or deleted: the check names it as an error with the same
+    text as the run, the settings it still has cannot be written again, and ``null`` clears them (ADR-117)."""
+    action = post(client, "/api/actions", name="Old tool")
+    made = node(client, action, "http_tool", name="Poster")
+    path = migrated_settings.data_dir / migrated_settings.database_filename
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            "UPDATE graph_nodes SET config = json_set(config, '$.method', 'POST', '$.body', 'a=b', "
+            "'$.url', 'https://example.org/x') WHERE id = ?",
+            (made["id"],),
+        )
+    url = f"{graph_url(action)}/nodes/{made['id']}"
+    other = client.patch(url, json={"config": {"description": "Posts a thing"}})
+    assert other.status_code == 200, other.text
+    assert {k: other.json()["config"][k] for k in ("method", "body", "url")} == {
+        "method": "POST",
+        "body": "a=b",
+        "url": "https://example.org/x",
+    }  # the old settings stay as they are, and the answer shows them
+    found = client.get(f"/api/actions/{action['id']}/check").json()["findings"]
+    (finding,) = [f for f in found if f["code"] == "http_tool_former_settings"]
+    assert finding["node_name"] == "Poster" and finding["level"] == "error"
+    assert finding["message"] == (
+        "This HTTP Request tool still has settings it no longer has (URL, Body, Method POST). "
+        "It now only opens web pages the agent names, with no address, header, body or secret of its own: "
+        "use an HTTP node for such a request, or replace this node with a new HTTP Request tool"
+    )
+    refused = client.patch(url, json={"config": {"url": "https://example.org/y"}})
+    assert refused.status_code == 422 and "has no setting 'url'" in refused.json()["detail"]
+    assert client.patch(url, json={"config": {"url": None, "body": None}}).status_code == 200
+    assert client.patch(url, json={"config": {"method": None}}).status_code == 200
+    cleared = client.patch(url, json={"config": {"description": "Reads"}}).json()["config"]
+    assert not {"url", "body", "method"} & set(cleared)
+    again = client.get(f"/api/actions/{action['id']}/check").json()["findings"]
+    assert not [f for f in again if f["code"] == "http_tool_former_settings"]

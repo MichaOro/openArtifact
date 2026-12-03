@@ -54,7 +54,7 @@ The database is SQLite in WAL mode and stays so ([ADR-020](../architecture/adr/0
 
 | Variable | Type | Default | Bounds | Meaning |
 |----------|------|---------|--------|---------|
-| `OPENARTIFACT_MAX_CONCURRENT_RUNS` | integer | `8` | at least 1 | Pipeline runs that may be active at the same time; a further start gets `429`. |
+| `OPENARTIFACT_MAX_CONCURRENT_RUNS` | integer | `8` | at least 1 | Pipeline runs that may be active at the same time; a further start is queued and begins when one ends (`202`, [ADR-129](../architecture/adr/129-execution-queue.md)). Dry runs are never held back. A run that waits for the weighted quota holds no place of it; the quota applies in addition and the strictest limit wins ([ADR-128](../architecture/adr/128-weighted-quota-of-executions.md)). |
 | `OPENARTIFACT_MAX_SSE_SUBSCRIBERS` | integer | `50` | at least 1 | Open live-update streams (browser tabs); a further one gets `503`. |
 | `OPENARTIFACT_GUARD_MIN_INTERVAL_SECONDS` | number | `30` | 0.1 to 86400 | The shortest interval an interval guard may check at; a guard asking for less is refused (`422`) ([Guards](guards.md)). |
 | `OPENARTIFACT_GUARD_MAX_FIRINGS` | integer | `20` | 1 to 10000 | Firings of one guard on one scope in one run; the next one is skipped and the cap is recorded once. |
@@ -62,9 +62,24 @@ The database is SQLite in WAL mode and stays so ([ADR-020](../architecture/adr/0
 | `OPENARTIFACT_HEARTBEAT_MIN_SPACING_SECONDS` | number | `1` | 0 to 3600 | The shortest spacing of two heartbeats of one execution; a closer one gets `429`. |
 | `OPENARTIFACT_CARD_SWEEP_INTERVAL_SECONDS` | number | `900` | 0 to 86400 | How often the card rules archive and delete cards (also whenever rules are saved); `0`: only then. |
 
-The limits of a single execution (how many steps, how much time) are not environment variables: they are set on
-*Settings > Run limits* in the web interface or with `PUT /api/v1/settings/run-limits`, take effect for the executions
+The limits of a single execution (how many steps, how much time, how many items a list may have, how many rounds a Repeat may run and how many files, how large, a Workbench may keep) are not environment variables: they are set on
+*Settings > Personal > Execution* in the web interface (the old address `/settings/run-limits` redirects there) or with `PUT /api/v1/settings/run-limits`, take effect for the executions
 that start afterwards and are kept in the database ([ADR-039](../architecture/adr/039-edit-fields-switch-rules-and-run-limits.md)).
+
+A loop ([For Each](execution-nodes.md#for-each), [ADR-121](../architecture/adr/121-for-each-as-a-branch-with-a-back-edge.md)) is held in by three of these limits and one of its own: `list_max_items` (the items), `max_steps` (every visit of a node in the branch is a step: a loop of 100 items with 5 nodes takes about 600 of the 1000 steps, so raise
+`max_steps` for long loops or lower the list), `time_limit_minutes`, and the setting *Longest time* of the node itself (`max_minutes`, 60 by default, 1 to 1440, checked between two items). A [Repeat](execution-nodes.md#repeat) ([ADR-122](../architecture/adr/122-repeat-rounds-the-progress-rule-and-the-limit.md)) has its own *Most rounds* (5 by default, 1 to 100) and the operator's `loop_max_rounds` below caps it; it is checked between two rounds like the time. The sizes of what a loop collects are settings of the node (`size_limit` at most 32 KiB, `item_limit`), not of the application.
+
+| Setting (`PUT /api/settings/run-limits`) | Default | Bounds | Meaning |
+|---|---|---|---|
+| `max_steps` | 1000 | 10 to 100000 | Steps one execution may take |
+| `time_limit_minutes` | 0 (none) | 0 to 10080 | How long one execution may run |
+| `loop_max_rounds` | 100 | 1 to 1000 | The most rounds a [Repeat](execution-nodes.md#repeat) runs, whatever its own setting *Most rounds* says: the lower of the two counts, and a Repeat that reaches it leaves by *Limit reached* ([ADR-122](../architecture/adr/122-repeat-rounds-the-progress-rule-and-the-limit.md)). Changed on *Settings > Personal > Execution* (*Rounds per Repeat*, saved with the other limits) or through the API. An execution keeps the value it started with; a snapshot of before has the default. |
+| `workbench_max_files` | 50 | 1 to 1000 | The most files one execution may keep in the Workbench of its card ([Workbench node](execution-nodes.md#workbench-node), [ADR-123](../architecture/adr/123-the-workbench-of-a-card.md)); one more fails the node with `limit_reached`. Changed on *Settings > Personal > Execution* (*Workbench files*) or through the API |
+| `workbench_max_file_kib` | 1024 | 1 to 10240 | The most KiB of text one Workbench file may hold (*Workbench file size*) |
+| `workbench_max_total_kib` | 5120 | 1 to 102400 | The most KiB of all Workbench files one execution may keep together (*Workbench total size*). Values above the defaults are the user's responsibility |
+| `list_max_items` | 200 | 1 to 1000 | The most items of a list that Split List and Join List take in; more fails the node with the error kind `limit_reached` ([ADR-120](../architecture/adr/120-lists-are-arrays-in-data.md)). Changed on *Settings > Personal > Execution* (*Items per list*, saved with the other limits) or through the API. An execution keeps the value it started with; a snapshot of before has the default. |
+
+The Workbench of an archived card is deleted by the cleaning pass this many days after the card was archived: the personal setting `storage_workbench_days` (*Settings > Personal > Data storage*, *Workbench after archive*, 1 to 36500 days, off by default, switched on to 14; the preview of a pass lists it as *Workbench files of archived cards older than the set days*; see [database size](operations.md#database-size-and-history-retention)). The files of a running execution are never in it.
 
 ## Execution history
 
@@ -78,10 +93,16 @@ that start afterwards and are kept in the database ([ADR-039](../architecture/ad
 |----------|------|---------|--------|---------|
 | `OPENARTIFACT_CODE_NODES_ENABLED` | boolean | `false` | | Whether Execute Command nodes and the Execute Command Tool of agents run. **Off unless you switch them on**: without `true` a node fails with a message that names this variable, the editor says it is switched off, and existing nodes stay editable. Where they run is `OPENARTIFACT_CODE_RUNTIME`. **Installations that used Code nodes before ADR-075 must set it to `true`** (see [updating](operations.md#update)). |
 | `OPENARTIFACT_CODE_NODES_WITHOUT_TOKEN` | boolean | `false` | | Execute Command nodes need `OPENARTIFACT_API_TOKEN`. In open mode (no token) they are refused unless this is `true`. It exists for local development on `127.0.0.1`; never set it on a reachable instance. |
+| `OPENARTIFACT_CODE_SCRIPTS_ENABLED` | boolean | `true` | | Whether Code nodes (kind `script`: Python without commands, [ADR-118](../architecture/adr/118-code-node-python-without-commands.md)) run. **On by default**, unlike Execute Command: a Code node has no network, no secrets, no workspace and no commands, so it needs no consent; `false` forbids it (the node then fails with a message that names this variable and the editor marks it *Switched off*). It **needs the runner**: with `OPENARTIFACT_CODE_RUNTIME=unsandboxed` or an unreachable runner it fails and never runs in the application. Independent of `OPENARTIFACT_CODE_NODES_ENABLED`. It shares the limits `OPENARTIFACT_CODE_MEMORY_LIMIT_MB`, `..._CPU_LIMIT`, `..._FILE_SIZE_LIMIT_MB`, `..._OPEN_FILES_LIMIT`, `..._OUTPUT_LIMIT_BYTES`; its processes are at most 16 whatever `..._PROCESS_LIMIT` says. Like Execute Command it needs `OPENARTIFACT_API_TOKEN`. |
 | `OPENARTIFACT_CODE_RUNTIME` | `sandbox` / `unsandboxed` | `sandbox` | | `sandbox`: every job runs in a container of its own, started by the runner service ([ADR-113](../architecture/adr/113-execution-runtime-with-a-container-per-job.md)); without a reachable runner the node fails, it never falls back. `unsandboxed`: as a child of the application with its rights over the database, the network and its processes: development and tests only (the start warns). |
 | `OPENARTIFACT_CODE_RUNNER_SOCKET` | path | `/run/openartifact-runner/runner.sock` | | The runner's socket (the volume `runner-socket` in compose). |
 | `OPENARTIFACT_CODE_NETWORK_ALLOWED` | boolean | `false` | | Whether an Execute Command node may ask for network access at all; the runner must offer a network too (`OPENARTIFACT_RUNNER_NETWORK`). Off: no job has a network interface. |
 | `OPENARTIFACT_CODE_CPU_LIMIT` | number | `1.0` | more than 0, at most 64 | CPUs one job may use (a cgroup limit of its container). |
+| `OPENARTIFACT_RUN_FILES_MAX_COUNT` | integer | `50` | 1 to 200 | Files one Code node may return in `result["files"]` ([ADR-119](../architecture/adr/119-files-of-an-execution-and-input-files-for-the-code-node.md)). More fails the node with `result_invalid`. |
+| `OPENARTIFACT_RUN_FILES_MAX_FILE_BYTES` | integer | `1048576` | 1024 to 4 MiB | Bytes of the text of one file a Code node returns. |
+| `OPENARTIFACT_RUN_FILES_MAX_NODE_BYTES` | integer | `5242880` | 1024 to 16 MiB | Bytes of all files of one node (the result of a script is carried on a channel of 16 MiB). |
+| `OPENARTIFACT_RUN_FILES_MAX_EXECUTION_BYTES` | integer | `52428800` | 1024 to 1 GiB | Bytes of all files the nodes of **one execution** keep in the database (`run_files`, compressed on disk, removed when the execution ends). A node whose files would pass it fails with `result_invalid` and the sizes in the reason; nothing of it is stored. Not a limit of all executions together. |
+| `OPENARTIFACT_SCRIPT_INPUT_MAX_BYTES` | integer | `2097152` | 1024 to 2 MiB | Bytes of the input files one Code node may open under `in/`. It cannot be raised above 2 MiB: the request to the runner is bounded to 4 MiB. |
 | `OPENARTIFACT_CODE_OUTPUT_LIMIT_BYTES` | integer | `65536` | at least 1 | Largest stdout and stderr (each, in bytes) kept of an Execute Command node; the rest is cut off. A node may set a lower *Output limit* of its own; this one is the ceiling. |
 | `OPENARTIFACT_CODE_MEMORY_LIMIT_MB` | integer | `512` | 64 to 65536 | Address space (virtual memory) of an Execute Command node's process in MiB (`RLIMIT_AS`). Python and the shell need little; runtimes that reserve much address space (Java, Node.js, Go) need more. |
 | `OPENARTIFACT_CODE_PROCESS_LIMIT` | integer | `64` | 1 to 4096 | Processes and threads an Execute Command node may add (`RLIMIT_NPROC`). The kernel counts per user, not per process tree, so the limit is the user's current count plus this number. Does not apply to a process that runs as root. |
@@ -89,7 +110,7 @@ that start afterwards and are kept in the database ([ADR-039](../architecture/ad
 | `OPENARTIFACT_CODE_OPEN_FILES_LIMIT` | integer | `256` | 16 to 65536 | Open files of an Execute Command node's process (`RLIMIT_NOFILE`). |
 | `OPENARTIFACT_HTTP_RESPONSE_LIMIT_BYTES` | integer | `1048576` | at least 1 | Largest response body (bytes) an HTTP node reads; the rest is cut off. |
 | `OPENARTIFACT_HTTP_ALLOW_PRIVATE_NETWORKS` | boolean | `false` | | Whether HTTP nodes, GitHub nodes and Postgres nodes may call loopback, private, link-local and carrier-grade NAT addresses (a Postgres node also needs its own *Private network* switch). Off by default (protects the host network); self-hosters calling their own services switch it on. Metadata, unspecified and multicast addresses stay blocked. An Execute Command node is not bound by this: it reaches whatever the application reaches. |
-| `OPENARTIFACT_LLM_ALLOW_PRIVATE_NETWORKS` | boolean | `false` | | Whether an MCP Client Tool, an HTTP Request Tool or a Postgres Tool of an agent may be on a loopback, private or link-local address (a service on this host or in the internal network). It is the operator's half of the permission: the tool must also have its own *Private network* switch on. An LLM provider needs no setting (ADR-042). Independent of `OPENARTIFACT_HTTP_ALLOW_PRIVATE_NETWORKS`: it does not open HTTP nodes. Metadata, unspecified and multicast addresses stay blocked. See [Agents and LLM providers](agents.md). |
+| `OPENARTIFACT_LLM_ALLOW_PRIVATE_NETWORKS` | boolean | `false` | | Whether an MCP Client or a Postgres Tool of an agent may be on a loopback, private or link-local address (a service on this host or in the internal network). It is the operator's half of the permission: the tool must also have its own *Private network* switch on. An LLM provider needs no setting (ADR-042). Independent of `OPENARTIFACT_HTTP_ALLOW_PRIVATE_NETWORKS`: it does not open HTTP nodes. Metadata, unspecified and multicast addresses stay blocked. See [Agents and LLM providers](agents.md). |
 
 In the sandbox the `CODE_*` limits are the limits of one job's container (memory, processes, CPUs as cgroup limits, file size
 and open files as ulimits); the runner lowers each to its own ceiling (`OPENARTIFACT_RUNNER_*_MAX*`). The runner's own settings
@@ -100,7 +121,7 @@ runner service only: see [deploy/README.md](../../deploy/README.md#the-runner-ex
 ## External coding agents
 
 A coding-agent CLI (Claude Code, OpenCode) runs in a job of the runner, never on the host ([ADR-116](../architecture/adr/116-external-coding-agents-through-the-runner.md),
-[deploy/README.md](../../deploy/README.md#external-coding-agents-adr-116)). The commands are `openartifact external status | install | ping`.
+[deploy/README.md](../../deploy/README.md#external-coding-agents-adr-116)). The CLI is installed, updated and rolled back in **Settings, Personal, Runtimes** (operator only) or with `openartifact external status | install | ping`; an agent chooses its runtime in the agent editor (see [Agents](agents.md#the-runtime-of-an-agent-adr-116-addendum-2)).
 
 | Variable | Type | Default | Bounds | Meaning |
 |----------|------|---------|--------|---------|

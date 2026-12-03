@@ -35,9 +35,13 @@ import { flushDirty } from "./persist-policy.js";
 import { rememberPipeline, setupBack, setupBackToAgent, setupBackToGuard } from "./navigation.js";
 import { EditorGuards } from "./guards.js";
 import { nodeWindowStructure } from "./node-layout.js";
+import { loopNamesAt } from "./loop-model.js";
 import { addableIn, loadNodeTypes, placeholderOf, typeOf } from "./node-types.js";
 import { forgetOpened } from "./settings-layout.js";
-import { followContracts, followGraphChanges, needsReload, noticeText } from "./error-output-sync.js";
+import { followContracts, followDraftChanges, followGraphChanges, needsReload, noticeText } from "./error-output-sync.js";
+import { decide, isOwnChange } from "./draft-follow-model.js";
+import { writes } from "../http.js";
+import { actorName } from "../changes/changes-model.js";
 import { t, tn } from "../i18n.js";
 
 export class GraphEditor {
@@ -124,6 +128,7 @@ export class GraphEditor {
     this.#setUpBar(root);
     this.#setUpGuards(root);
     followGraphChanges(this.model.id, () => this.load()); // a definition or a use changed elsewhere (ADR-061 addendum)
+    followDraftChanges(this.model.kind, this.model.id, (entry) => this.#draftChanged(entry)); // the draft was changed by another client or the assistant (card #255)
     followContracts((graphId) => this.#contractChanged(graphId)); // an action this pipeline places was published or its draft discarded (ADR-083 add. 2)
     root.querySelector("[data-zoom-in]").addEventListener("click", () => this.canvas.zoomBy(1.2));
     root.querySelector("[data-zoom-out]").addEventListener("click", () => this.canvas.zoomBy(1 / 1.2));
@@ -145,6 +150,16 @@ export class GraphEditor {
   }
 
   // ── loading ────────────────────────────────────────────────────────
+
+  /** A change of this draft that this editor did not make: load it at once when nothing is being edited, else offer "Refresh" (card #255). */
+  #draftChanged(entry) {
+    const busy = Boolean(document.querySelector("dialog[open]")) || Boolean(this.canvas?.gesture);
+    const action = decide({ own: isOwnChange(writes, Date.now()), busy });
+    if (action === "ignore") return;
+    const message = t("editor.draft.changed", { actor: actorName(entry) });
+    if (action === "ask") return this.alert.show(message, { retry: true, retryLabel: t("editor.draft.refresh"), tone: "info" });
+    this.load().then(() => this.alert.show(message, { autoHide: 4000, tone: "info" }));
+  }
 
   async load({ fit = false } = {}) {
     try {
@@ -181,7 +196,7 @@ export class GraphEditor {
       [...found].map(async ([id, kind]) => {
         // the contract of the version that RUNS: the published one while the action has unpublished changes (ADR-083 add. 2)
         const found = await loadContract(kind, id);
-        this.contracts.set(id, { inputs: found.inputs ?? [], outputs: (found.outputs ?? []).map((o) => o.name) });
+        this.contracts.set(id, { inputs: found.inputs ?? [], outputs: (found.outputs ?? []).map((o) => o.name), lists: (found.outputs ?? []).filter((o) => o.type === "list").map((o) => o.name) });
       }),
     );
   }
@@ -194,17 +209,17 @@ export class GraphEditor {
     await Promise.allSettled(
       [...ids].map(async (id) => {
         const detail = await getAgent(id);
-        this.answerFormats.set(id, (detail.published?.answer_format ?? []).map((f) => f.name));
+        this.answerFormats.set(id, (detail.published?.answer_format ?? []).map((f) => ({ name: f.name, type: f.type })));
       }),
     );
   }
 
-  /** The names of the fields an agent node reports as its data: its own format when it sets one (an empty one switches the agent's off),
-   * else the agent's. */
+  /** The fields (`{name, type}`) an agent node reports as its data: its own format when it sets one (an empty one switches the agent's off),
+   * else the agent's. A field of the type `list` is offered as a list by the reference list (card #237). */
   #answersOf(node) {
     if (node.kind !== "agent") return [];
     const own = node.config?.answer_format;
-    if (Array.isArray(own)) return own.map((f) => f.name);
+    if (Array.isArray(own)) return own.map((f) => ({ name: f.name, type: f.type }));
     return this.answerFormats?.get(node.config?.agent_id) ?? [];
   }
 
@@ -216,10 +231,10 @@ export class GraphEditor {
     this.inspector.render(this.selection);
   }
 
-  /** What an action or pipeline node reads as a contract: `{outputs}` when what it runs declares inputs or outputs, else null. */
+  /** What an action or pipeline node reads as a contract: `{outputs, lists}` (`lists`: the outputs of the type list) when what it runs declares inputs or outputs, else null. */
   #contractOf(node) {
     const found = (node.kind === "action" || node.kind === "pipeline") && node.definition_id ? this.contracts?.get(node.definition_id) : null;
-    return found && (found.inputs.length || found.outputs.length) ? { outputs: found.outputs } : null;
+    return found && (found.inputs.length || found.outputs.length) ? { outputs: found.outputs, lists: found.lists ?? [] } : null;
   }
 
   /** Opened from a node of a pipeline: offer the way back; back in a pipeline: select that node again. */
@@ -860,7 +875,7 @@ export class GraphEditor {
   #blockActions() {
     return {
       saveSetting: (node, setting, value) => this.#saveSetting(node, setting, value),
-      suggestions: (node) => ({ nodes: () => [...this.nodes.values()], exceptId: node.id, contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n), node, inputsOf: (n) => this.contracts?.get(n.definition_id)?.inputs ?? [] }),
+      suggestions: (node) => ({ nodes: () => [...this.nodes.values()], exceptId: node.id, loopNames: () => (this.model.isAction ? loopNamesAt(this.nodes.values(), this.edges.values(), node.id) : []), contracts: (n) => this.#contractOf(n), answers: (n) => this.#answersOf(n), node, inputsOf: (n) => this.contracts?.get(n.definition_id)?.inputs ?? [] }),
       link: (node, targetId) => this.#link(node, targetId),
       askNew: (node) => this.#askNew(node),
       linkUrl: (node) => this.#linkUrl(node, node.definition_slug),

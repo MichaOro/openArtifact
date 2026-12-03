@@ -38,13 +38,19 @@ test("a rename changes what is shown and not what is stored", () => {
   assert.equal(converter.stored("${node:Download.output}"), stored);
 });
 
-test("names that two nodes share are told apart by (1) and (2); the bare shared name names neither and stays as typed", () => {
-  const twice = [{ id: A, name: "Same" }, { id: B, name: "Same" }];
-  assert.deepEqual([...labelsFor(twice).values()], ["Same (1)", "Same (2)"]);
+test("names that two nodes share carry the server's #1 and #2 (the marker of actions); the bare shared name names neither and stays as typed", () => {
+  const twice = [{ id: A, kind: "code", name: "Same", placement_number: 1 }, { id: B, kind: "artifact", name: "Same", placement_number: 2 }];
+  assert.deepEqual([...labelsFor(twice).values()], ["Same #1", "Same #2"]);
   const converter = new ReferenceNames(() => twice);
-  assert.equal(converter.display(`\${node:${B}.output}`), "${node:Same (2).output}");
-  assert.equal(converter.stored("${node:Same (2).output}"), `\${node:${B}.output}`);
+  assert.equal(converter.display(`\${node:${B}.output}`), "${node:Same #2.output}");
+  assert.equal(converter.stored("${node:Same #2.output}"), `\${node:${B}.output}`);
   assert.equal(converter.stored("${node:Same.output}"), "${node:Same.output}", "ambiguous: left alone, the check before publishing reports it");
+  assert.equal(converter.stored("${node:Same (2).output}"), "${node:Same (2).output}", "the old (n) form is no longer a name: left as typed for the check to report");
+});
+
+test("a unique name has no marker, and a shared name the server has not numbered yet gets #n in the order of the nodes", () => {
+  assert.deepEqual([...labelsFor([{ id: A, name: "Alone" }, { id: B, name: "Other" }]).values()], ["Alone", "Other"]);
+  assert.deepEqual([...labelsFor([{ id: A, name: "Same" }, { id: B, name: "Same" }]).values()], ["Same #1", "Same #2"]);
 });
 
 test("an id that no node has any more is shown as (deleted node) and is NOT destroyed by a save", () => {

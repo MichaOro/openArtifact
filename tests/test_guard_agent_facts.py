@@ -5,6 +5,7 @@ same README is unhealthy, ten visits to ten different websites are not, and a pi
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -146,6 +147,32 @@ def test_the_same_call_again_and_again_is_a_storm_and_the_same_tool_for_other_th
     )
 
 
+def test_the_same_call_in_the_whole_run_counts_also_with_other_calls_in_between() -> None:
+    tele = Telemetry(Clock())
+    for path in ("chat.js", "a.py", "chat.js", "b.py", "chat.js", "chat.js"):
+        _call(tele, "get_file_contents", json.dumps({"path": path}))
+    _call(tele, "search", '{"q": "chat.js"}')
+    facts = tele.facts("e1")
+    assert facts["agent.repeat_total"] == 4, "chat.js four times, whatever came in between"
+    assert facts["agent.repeat"] == 1, "the streak at the end is one call"
+    assert facts["agent.same_tool"] == 1
+
+
+def test_the_same_arguments_of_another_tool_are_another_call_and_executions_count_apart() -> None:
+    tele = Telemetry(Clock())
+    _call(tele, "get_file", '{"path": "a"}', execution="a")
+    _call(tele, "read_file", '{"path": "a"}', execution="a")
+    _call(tele, "get_file", '{"path": "a"}', execution="b")
+    assert (tele.facts("a")["agent.repeat_total"], tele.facts("b")["agent.repeat_total"]) == (1, 1)
+
+
+def test_the_count_of_the_whole_run_goes_on_beyond_the_calls_kept_for_a_streak() -> None:
+    tele = Telemetry(Clock())
+    for _ in range(MAX_CALLS + 50):
+        _call(tele, "t", '{"a": 1}')
+    assert tele.facts("e1")["agent.repeat_total"] == MAX_CALLS + 50
+
+
 def test_a_streak_ends_with_another_tool_and_counts_from_the_end() -> None:
     tele = Telemetry(Clock())
     for _ in range(4):
@@ -192,7 +219,7 @@ def _c(field: str, op: str, value: Any) -> dict[str, Any]:
     return {"type": "condition", "field": field, "op": op, "value": value}
 
 
-def test_the_new_fields_are_in_the_schema_with_labels_and_a_lane_is_named_like_a_result_field() -> (
+def test_the_new_fields_are_in_the_schema_with_labels_and_a_lane_is_named_by_its_id_or_title() -> (
     None
 ):
     keys = {f.key for f in catalog.GUARD.fields}
@@ -202,6 +229,7 @@ def test_the_new_fields_are_in_the_schema_with_labels_and_a_lane_is_named_like_a
         "agent.tool_errors",
         "agent.repeat",
         "agent.same_tool",
+        "agent.repeat_total",
         "agent.tokens",
         "agent.idle",
         "agent.since_tool_call",
@@ -210,14 +238,28 @@ def test_the_new_fields_are_in_the_schema_with_labels_and_a_lane_is_named_like_a
     assert catalog.GUARD.field_for("lane.in_progress") is not None
     for field, op, value in (
         ("agent.repeat", "at_least", 10),
+        ("agent.repeat_total", "at_least", 5),
         ("agent.idle", "at_least", 300),
         ("lane.backlog", "equals", 0),
+        (
+            "lane.Backlog Lane",
+            "equals",
+            0,
+        ),  # a lane by its title: the service that saves the guard turns it into the id
+        (
+            "lane.0d5e3de1-f064-458f-907e-55c9d993c55b",
+            "equals",
+            0,
+        ),  # an id has hyphens and may start with a digit
     ):
         catalog.GUARD.check(
             GuardCondition.model_validate(_c(field, op, value))
         )  # a valid condition raises nothing
-    with pytest.raises(ValueError, match=r"name a result field|unknown field"):
-        catalog.GUARD.check(GuardCondition.model_validate(_c("lane.Backlog Lane", "equals", 0)))
+    for bad in ("lane.", "lane.  ", "lane.a\nb", "lane." + "x" * 65):
+        with pytest.raises(ValueError, match=r"name a lane as lane\.ID"):
+            catalog.GUARD.check(GuardCondition.model_validate(_c(bad, "equals", 0)))
+    with pytest.raises(ValueError, match=r"name a result field as var\.NAME"):
+        catalog.GUARD.check(GuardCondition.model_validate(_c("var.Not A Name", "below", 1)))
 
 
 def test_combined_conditions_say_unhealthy_for_a_storm_or_quiet_or_an_empty_backlog() -> None:
@@ -331,3 +373,20 @@ def test_a_guard_on_the_quiet_and_storm_facts_is_rules_only(client: Any) -> None
     assert quiet["when"]["mode"] == "any" and fields == {"agent.idle", "agent.repeat"}
     idle = next(i for i in quiet["when"]["items"] if i["field"] == "agent.idle")
     assert idle["value"] == 300, "five minutes"
+
+
+def test_a_guard_fires_on_a_call_made_again_and_again_in_the_whole_run() -> None:
+    monitor, _hooks, _ = _watching(
+        {"agent.repeat": 1, "agent.repeat_total": 8},
+        items=[_c("agent.repeat_total", "at_least", 5)],
+    )
+    asyncio.run(monitor.enter("stage", "S", "Stage"))
+    (firing,) = monitor.firings
+    assert firing["facts"]["agent.repeat_total"] == 8
+    assert "the same tool call 8 times in the run" in firing["summary"]
+    quiet, _, _ = _watching(
+        {"agent.repeat": 1, "agent.repeat_total": 4},
+        items=[_c("agent.repeat_total", "at_least", 5)],
+    )
+    asyncio.run(quiet.enter("stage", "S", "Stage"))
+    assert quiet.firings == []

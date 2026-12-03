@@ -23,6 +23,9 @@ CLIENT = JS / "tasks" / "events.js"
 SERVER_ONLY = {
     "guards.changed": "the guard pages and popups read the guards again over REST after their own change",
     "guard.fired": "the pages see a firing as the activity.created entry published right before it (engine/runner.py)",
+    "assistant.turn": "the run of an assistant session (card #268) only publishes it; the chat window that shows the rounds is a later card",
+    "assistant.notice": "a small fact of the assistant (GitHub's limit, card #290); the window reads the same notices with the session, a later notification system listens to the event",
+    "assistant.tool_call": "the run of an assistant session (card #268) only publishes it; the chat window that shows the tool calls is a later card",
 }
 
 #: Wrappers whose first parameter is passed on to the bus as the event name: (file, function) -> why that is covered. Their callers

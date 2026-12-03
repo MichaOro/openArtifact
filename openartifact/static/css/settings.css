@@ -1,4 +1,4 @@
-/* The settings pages that are forms (Settings > Run limits). Colours come from tokens.css only. Prefix: st-. */
+/* The settings pages that are forms (Settings > Personal). Colours come from tokens.css only. Prefix: st-. */
 
 .st-intro { margin: 0 0 var(--space-4); color: var(--color-text-muted); max-width: 52rem; }
 .st-card { display: grid; gap: var(--space-4); max-width: 40rem; padding: var(--space-4) var(--space-5); border-radius: var(--radius-md); }
@@ -6,12 +6,13 @@
    card (it used to be wider than the card and its fieldset lay over the edge). The Data storage tab has two columns, the limits and
    the database, so its card is wider; on a narrow screen they stack. */
 .st-page { display: grid; gap: var(--space-3); max-width: 46rem; min-width: 0; }
-.st-page:has(#st-panel-storage:not([hidden])) { max-width: 64rem; }
+.st-page:has(#st-panel-storage:not([hidden])), .st-page:has(#st-panel-assistant:not([hidden])) { max-width: 64rem; }
 .st-page .st-card { max-width: none; min-width: 0; }
 .st-page .fv { width: 100%; max-width: 100%; }
 .st-tabs { justify-self: start; max-width: 100%; }
 .st-panel { display: grid; gap: var(--space-4); min-width: 0; }
 .st-panel[hidden] { display: none; }
+.st-limits { display: grid; gap: var(--space-4); max-width: 40rem; }
 .st-split { grid-template-columns: minmax(0, 27rem) minmax(0, 29rem); gap: var(--space-5); align-items: stretch; }
 .st-col { display: grid; align-content: start; gap: var(--space-3); min-width: 0; }
 .st-col--database { display: flex; flex-direction: column; gap: var(--space-4); }
@@ -19,6 +20,8 @@
 .st-split .st-intro { max-width: 24rem; margin: 0; }
 .st-card code { font-family: var(--font-mono); font-size: 0.8125rem; }
 .st-fact { font-size: 0.875rem; color: var(--color-text-secondary); }
+.st-handbook { display: grid; gap: var(--space-3); max-width: 40rem; padding-top: var(--space-4); border-top: 1px solid var(--glass-border); }
+.st-handbook .st-intro, .st-handbook .st-fact { margin: 0; }
 .st-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); }
 .st-status { font-size: 0.875rem; color: var(--color-text-muted); }
 
@@ -51,3 +54,20 @@
   .st-facts dd { margin-bottom: var(--space-1); }
   .st-card { padding: var(--space-3); }
 }
+
+/* The tool picker of the Assistant tab (cards 286, 292): an accordion of providers, each with its accesses (Read, Write), a switch and a count per
+   level, then one box per tool with its one-line description. */
+.tp { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.tp__level { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.tp__head { display: flex; align-items: center; gap: var(--space-2); padding-bottom: var(--space-1); border-bottom: 1px solid var(--glass-border); font-weight: 600; }
+.tp__toggle { flex: 1 1 auto; justify-content: flex-start; min-width: 0; text-align: left; font-weight: inherit; }
+.tp__chevron { flex: none; transition: transform var(--transition-fast); }
+.tp__toggle[aria-expanded="true"] .tp__chevron { transform: rotate(90deg); }
+.tp__switch--partial { opacity: 0.75; } /* some tools below are on: the switch itself counts as off */
+.tp__count { color: var(--color-text-muted); font-size: 0.75rem; font-weight: 400; white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; min-width: 10ch; } /* room for "000 of 000" on every level: the bars stay equally long */
+.tp__body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-left: var(--space-3); }
+.tp__body[hidden] { display: none; }
+.tp__row { display: flex; flex-direction: column; min-width: 0; }
+.tp__desc { padding-left: 1.75rem; color: var(--color-text-muted); font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tp__hint { margin: 0; padding: var(--space-2); border: 1px solid var(--glass-border); border-radius: var(--radius-md); color: var(--color-text-muted); font-size: 0.8125rem; }
+.tp__hint[hidden] { display: none; }

@@ -1,13 +1,13 @@
 schema: 1
 kind: mcp_tool
-label: MCP Client Tool
+label: MCP Client
 behaviour: tool
 scopes:
 - action
 addable: true
 tool: true
 menu:
-  group: Agent tools
+  group: Agent MCP
   order: 1
 effect:
   default: mixed

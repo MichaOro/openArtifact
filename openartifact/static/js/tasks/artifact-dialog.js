@@ -51,7 +51,7 @@ export class ArtifactDialog extends FormDialog {
     this.onGone = onGone;
     this.findByNumber = findByNumber;
     this.mode = "create";
-    this.status = "backlog";
+    this.status = null; // the id of the lane a new card goes to (openCreate)
     /** The task being edited, or null when creating. */
     this.editing = null;
     /** Create-mode draft, parked while an edit is open. */
@@ -185,7 +185,7 @@ export class ArtifactDialog extends FormDialog {
     this.#applyReadOnly();
     this.editing = task;
     this.backButton.hidden = !canGoBack;
-    this.setLane(task.status, laneTitle, hue);
+    this.setLane(task.lane_id, laneTitle, hue);
     this.setParent(parentTitle);
     this.showState();
     this.showLabels();
@@ -401,6 +401,19 @@ export class ArtifactDialog extends FormDialog {
     return this.legend;
   }
 
+  /** What the dialog shows, for the assistant when it asks (card #289, assistant/ui-context.js): the open card with its title and body, else nothing. */
+  screen() {
+    const task = this.editing;
+    if (!this.modal.isOpen || !task || this.mode === "create") return null;
+    return {
+      subject: { kind: "card", number: task.number, id: task.id, name: task.title },
+      texts: [
+        { kind: "card_title", label: "Title", text: task.title },
+        { kind: "card_body", label: "Body", text: bodyText(task) },
+      ],
+    };
+  }
+
   /** The artifact number in the header (only for saved artifacts). */
   #showNumber(number) {
     if (!this.numberLabel) return;
@@ -467,7 +480,7 @@ export class ArtifactDialog extends FormDialog {
 
   /** Lane of the task being edited, or the target lane of a new task. */
   currentStatus() {
-    return this.editing ? this.editing.status : this.status;
+    return this.editing ? this.editing.lane_id : this.status;
   }
 
   /** Show (and remember) the lane. Moving an existing task is the caller's job. */

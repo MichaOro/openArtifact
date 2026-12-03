@@ -17,7 +17,13 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from openartifact.runtime.base import Job
-from openartifact.runtime.protocol import MAX_OUTCOME_BYTES, JobOutcome, JobRequest, refusal
+from openartifact.runtime.protocol import (
+    MAX_OUTCOME_BYTES,
+    InputFile,
+    JobOutcome,
+    JobRequest,
+    refusal,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +53,7 @@ class SandboxRuntime:
                 workspace=policy.workspace,
                 kind=policy.job_kind,
                 workspace_key=job.workspace_key,
+                input_files=[InputFile(path=path, content=text) for path, text in job.input_files],
             )
         except ValidationError:
             return refusal(
@@ -61,7 +68,7 @@ class SandboxRuntime:
                 "The sandbox runner at %s cannot be reached (%s)", self.socket, type(error).__name__
             )
             return refusal(
-                "The sandbox runner is not reachable: Execute Command needs it (see the security guide)",
+                "The sandbox runner is not reachable: Execute Command and the Code node need it (see the security guide)",
                 "unavailable",
             )
         try:

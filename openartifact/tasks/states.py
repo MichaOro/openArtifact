@@ -148,8 +148,8 @@ def state_ids_in(rules: card_rules.CardRules) -> dict[str, int]:
             if condition.field == "state"
             for v in (condition.value if isinstance(condition.value, list) else [condition.value])
         }
-        if rule.action == "set_state":
-            named.add(str(rule.params["state"]))
+        for action in rule.of("set_state"):
+            named.add(str(action.params["state"]))
         for state_id in named:
             counted[state_id] = counted.get(state_id, 0) + 1
     return counted
@@ -159,7 +159,7 @@ async def check_rules(session: AsyncSession, rules: Iterable[card_rules.Rule]) -
     """Refuse (422) a rule that asks for a state that does not exist, or that sets one that does not."""
     known = {r.id for r in await ensure_default(session)}
     for rule in rules:
-        if rule.action == "set_state" and str(rule.params["state"]) not in known:
+        if any(str(a.params["state"]) not in known for a in rule.of("set_state")):
             raise StateError(422, "A rule sets a state that does not exist.")
         for condition in _walk(rule.when):
             if condition.field != "state":

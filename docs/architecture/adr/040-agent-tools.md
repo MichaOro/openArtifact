@@ -1,11 +1,11 @@
-# ADR-040: Tools for agents: tool nodes attached to the Agent node, the MCP Client Tool, a loop with a bound
+# ADR-040: Tools for agents: tool nodes attached to the Agent node, the MCP Client, a loop with a bound
 
 **Status:** Accepted  
 **Date:** 2026-11-23  
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-037](037-agent-harness.md), [ADR-012](012-workflow-definition-editor.md)  
-**Amended by:** [ADR-041](041-github-and-postgres-nodes.md) (the Postgres Tool)  
+**Amended by:** [ADR-041](041-github-and-postgres-nodes.md) (the Postgres Tool), [ADR-117](117-web-research-tools-and-a-read-only-http-tool.md) (the HTTP Request Tool reads only; the Tavily Search tool node)  
 **Implemented in:** migration `0035_tool_nodes`; `graph/node_types.py` (tool kinds, ports with a side), `agents/tool_config.py`, `agents/freeze.py`, `agents/mcp_client.py`, `agents/tools.py`, `agents/local_tools.py`, `agents/runtime.py` (the loop), `agents/client.py` (`tools`, `tool_calls`); the editor (`static/js/editor/`)
 
 ## 1. Title
@@ -28,7 +28,7 @@ matter of choosing the read tools.
   walks it; the agent calls the tool. A tool attaches to one agent; an agent takes any number of tools. Only tool ports
   connect to `tools` and a tool port connects only there. The editor draws these edges dashed and vertical.
 - **Tool kinds** (action definitions only, addable, settings in `config`):
-  - `mcp_tool` *MCP Client Tool*: endpoint URL (Streamable HTTP), the name of the secret sent as a bearer token,
+  - `mcp_tool` *MCP Client*: endpoint URL (Streamable HTTP), the name of the secret sent as a bearer token,
     *Tools to include* (`all`, `selected`, `all_except`) with a list of tool names, a timeout per call. Only remote
     servers: no local process (n8n does the same for this node). GitHub: `https://api.githubcopilot.com/mcp/` with a
     personal access token.
@@ -59,7 +59,7 @@ matter of choosing the read tools.
 
 ## 4. Consequences
 
-- A read-only GitHub agent is an MCP Client Tool with only read tools selected.
+- A read-only GitHub agent is an MCP Client with only read tools selected.
 - Not built: memory, several agents, approval before a tool call, local MCP servers, tools of the n8n kind "call a
   workflow".
 
@@ -174,3 +174,21 @@ A new setting of the agent and of its node, `on_limit` (`wrap_up`, the default, 
 behaviour of this ADR (the final request without tools, the step passes with a note). With `fail` the step fails at the limit with the keyword `iterations_limit`,
 `budget_time`, `budget_tokens` or `stalled` and **no final request is made**, so no further tokens are spent. A request that fails after tools have run is not a limit and keeps
 its behaviour; its failure has the keyword of the request (`unavailable`, `timeout`, `permission_denied` ...).
+
+## Addendum 5: the HTTP Request Tool reads only, and a web search tool node (2026-11-30, ADR-117)
+
+- The HTTP Request Tool of an agent uses `GET` and `HEAD` only and carries **no body, no header and no secret**; writing and signed-in requests belong in the HTTP node. The server refuses
+  a write when it is saved (422, naming the setting), when the tool is built for a run (the node fails before its first request) and in the check of the pipeline. A tool stored before is not changed or deleted, it is refused at the run.
+  *The way this tool works was changed again the same day, see the update below: the address is now the agent's.*
+- The **Tavily Search** tool node (`tavily_tool`) gives an agent a web search and a page reader through Tavily's MCP server. Built like the GitHub MCP node; the key goes as a bearer token (never in an address);
+  only search and extract; the arguments the model may pass are bounded by the node; the answers are cut and marked as content from the internet, not instructions.
+- Open: an `advanced` search depth; crawl and map.
+
+## Update (2026-11-30): the HTTP Request Tool opens the pages the agent names, and two groups of tools ([ADR-117](117-web-research-tools-and-a-read-only-http-tool.md))
+
+The description of the `http_tool` in section 3 above (the author's method, URL, headers, body, parameters and secrets) is **replaced**: the tool is a reading web access. The agent gives the
+address (`url`) and the method (`GET` or `HEAD`); the node has no URL, method, header, body, parameters, secret or *Private network* setting, a private, loopback or metadata address is always refused, and the answer is the readable text of the
+page, cut to the author's *Max characters* (500 to 100000, default 12000) and marked as content from the internet. The author sets the tool name, the description, the success status and the limits. A node stored with the old
+settings is refused when the agent runs and named by the check; nothing is changed or deleted and there is no migration. The tool nodes sit in two groups of the "+" menu: **Agent tools** (single tools: HTTP Request, Execute Command,
+Postgres, SQLite, Keenable Search, Hand Over) and **Agent MCP** (MCP Client, GitHub MCP, OpenArtifact MCP, Tavily Search); the logic of the MCP nodes is unchanged. The rest of this ADR (tool nodes, the loop, the MCP Client, the
+Execute Command Tool) stands.

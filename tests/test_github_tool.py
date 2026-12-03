@@ -110,6 +110,6 @@ async def test_a_node_that_names_nothing_offers_all_as_before(
 ) -> None:
     monkeypatch.setattr(tools, "GITHUB_MCP_URL", endpoint)
     async with open_toolbox([_frozen(tools_mode="selected", tool_names="")], _context()) as box:
-        assert not box, "selected with an empty list offers nothing (as the MCP Client Tool does)"
+        assert not box, "selected with an empty list offers nothing (as the MCP Client does)"
     async with open_toolbox([_frozen()], _context()) as box:
         assert len(box.schemas()) == 3

@@ -40,6 +40,15 @@ def _cut(content: str, keep: int, note: str) -> str:
     )
 
 
+def as_read(content: str, result_chars: int) -> str:
+    """A tool result as the model reads it in the round it came in: cut at ``result_chars`` with the note it got (:data:`CUT_NOTE`)."""
+    return _cut(content, result_chars, CUT_NOTE)
+
+
+#: What starts the line of the system after a tool result (``hints`` of :func:`shape_messages`); :func:`request_split` counts it apart.
+HINT_OPEN = "\n[System note: "
+
+
 def shape_messages(
     messages: list[dict[str, Any]],
     *,
@@ -77,7 +86,7 @@ def shape_messages(
                 CUT_NOTE,
             )
         if hint := hints.get(str(message.get("tool_call_id"))):
-            content = f"{content}\n[{hint}]"
+            content = f"{content}{HINT_OPEN}{hint}]"
         shaped.append({**message, "content": content})
     return shaped
 
@@ -131,6 +140,11 @@ def request_split(
             first_user_seen = True
             chars["fixed"] += size
         elif role == "tool":
+            content = str(message.get("content") or "")
+            note = content.rfind(HINT_OPEN) if content.endswith("]") else -1
+            if note >= 0:  # the line of the system is not a result: the result is the tool's own
+                chars["history"] += len(content) - note
+                size -= len(content) - note
             chars["results"] += size
             if any(marker in str(message.get("content") or "") for marker in _CUT_MARKERS):
                 cut += 1

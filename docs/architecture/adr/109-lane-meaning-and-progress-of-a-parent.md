@@ -24,7 +24,7 @@ The owner's decisions (card #185, 2026-11-28):
 - **Three lane rule actions** (the lane's rules, ADR-071; not offered to the board's rules):
   - `phase` *Lane meaning*: `params.phase` is `backlog`, `in_progress` or `done`.
   - `set_state` *Set the state*: `params.state` is the id of a state of the board (ADR-097). Ids, not names, so a rename changes no rule.
-  - `add_labels` *Put labels on the card*: `params.labels` are 1 to 10 label ids (ADR-098).
+  - `add_labels` *Put labels on the card*: `params.labels` are 1 to 10 label ids (ADR-098). **Replaced by `labels` (addendum 3, ADR-071 addendum 8); the old name is still read.**
   Like every card rule they may have a condition tree or none (the whole lane), and be switched off. A rule that names a state or label that does not exist is refused
   with 422 when it is saved; a state or label that a lane rule names cannot be deleted (409, the use is counted with the rules, as for a *State is* condition).
 - **The phase is derived, never stored.** `CardMarks.phase` and `TaskRead.phase` give the first `phase` rule that holds for the card; `null` when none does. It is **not**
@@ -34,16 +34,16 @@ The owner's decisions (card #185, 2026-11-28):
   condition names the phase of some cards, but never makes the lane a done lane (there would be no place to move a parent to). **Several lanes may mean done**
   (for example *Done* and *Won't do*).
 - **What a lane gives a card that comes in is a stored change.** When a card **enters** the lane (a drag, `PATCH`, the MCP tool `move_artifacts`, creation in the lane,
-  taking it out of the archive into it) the `set_state` and `add_labels` rules that hold are applied, with an entry in the card's history under the actor *Lane rule*
+  taking it out of the archive into it) the `set_state` and `labels` (first: `add_labels`) actions of the rules that hold are applied, with an entry in the card's history under the actor *Lane rule*
   (`system`, `lane rule`). This is done at the one place that changes a lane, in `TaskService` (`tasks/lane_entry.py`: `create`, `update` when `status` changed, `unarchive`),
   never in a caller. The first holding `set_state` rule wins; labels of all holding rules are **added, never taken off**, and a label the card has is not added twice. A rule
   that names a state or label that is gone does nothing. A state the request set itself wins over the lane's: the user asked for both. A card that stays in its lane, and a card
   in a lane whose rules were written later, are not touched (the rules act on entering, not on existing).
   A change by the rules makes the event `task.updated` (not the move-only `task.moved`), so other windows draw the state and labels.
 - **The progress of a parent** is derived with one grouped pass over the children of the cards that are read: `children_total` (all direct children, an archived one included,
-  technical cards not), `children_done` (the children **not archived** whose phase is `done`) and `all_children_done` (`children_total > 0` and all done).
-  **An archived child is never done** (the owner's decision: archiving means "not worked on any more", not "finished"), so a parent with an archived child is never complete;
-  the user then moves or archives the parent by hand. **Each card keeps its own state:** a child that leaves the done lane lowers the count; the parent stays where it is.
+  technical cards not), `children_done` (the children not archived whose phase is `done`, plus the archived children whose `archived_from_status` lane means done) and `all_children_done` (`children_total > 0` and all done).
+  **An archived child counts as it did when it was archived** (addendum 2026-12-01, replacing "never done" of card #185 after the live card #232 read "4 of 7" with all seven done):
+  archived from a lane that means done it stays done; archived from any other lane it is not done; once taken out of the archive it counts by its current lane. **Each card keeps its own state:** a child that leaves the done lane lowers the count; the parent stays where it is.
 - **The check mark** on a parent card in the board (`[data-done-task]`, the shared quiet icon button, next to the bar and "3 of 5") is shown only when
   `all_children_done`, the parent itself is not finished (its lane does not mean done, its phase is not `done`), it is not archived and the board has a done lane
   (`closeCheck` in `tasks/progress-model.js`, a pure function with its tests). One click moves the parent into the done lane through the normal move (`moveTaskTo`: the rules of
@@ -83,3 +83,28 @@ The owner released three things the verification found missing:
   records of the MCP tools carry it too.
 - **The setting *Parent progress*** (a personal setting like *Board view* and *Accordions*, in the same section of the Settings page: `board_progress`): `both` (the bar and the number, the default as it was), `bar` (the
   number stays in the page for a screen reader, visually hidden) or `number`. The check mark stays in every variant and the row keeps its width. A change reaches the other windows through `settings.changed`.
+
+## 6. Addendum 3 (2026-11-30, rewritten the same day): the lane action *Labels*
+
+The lane action that puts labels on a card (`add_labels`, with a list of ids, at most 10, an empty list taking every label off) became **`labels`**, a matrix: `params` are
+`{"labels": {"<label id>": "add" | "remove"}, "others": "keep" | "remove"}`. A label that is not in the map is kept; `others` (default `keep`) says what happens to every label of
+the card that the map does not name, including labels created later. Validation: at least one effect (an `add`, a `remove` or `others: "remove"`), at most **50** entries, ids are
+non-empty texts that appear once, unknown parameters are refused. The old name `add_labels` is still **read** (input, stored rules): its ids become `add`, `others: keep`, and its
+empty list (which meant "remove all labels") becomes `{"labels": {}, "others": "remove"}`; only `labels` is stored and answered. `clear_state` and `clear_labels`, tried the day before,
+were never released (a card always has exactly one state, ADR-097; clearing is `others: "remove"`): they are unknown actions.
+
+When a card enters the lane (`tasks/lane_entry.py`, the one place) the rule's actions run **in the order of the list**: from the card's labels the `remove` ones are taken off, then every
+label the map does not name when `others` is `remove` (before anything is added), then the `add` ones are put on, with **one history entry** `{"added": [...names], "removed": [...names]}`
+of the actor *Lane rule* and only when something changed. A label id that is not defined any more does nothing; a label that any rule names (`add` or `remove`) cannot be deleted (409)
+and a rule that names an unknown label is refused (422). Several rules and actions are applied one after the other, each building on what the one before left (the first holding
+`set_state` wins). See ADR-071 addendum 8 for the rule with several actions and the editor (a row per label with *Add / Remove / Keep*, below it *All other labels: Keep / Remove*).
+
+## Addendum (2026-12-02): several levels
+
+With children of children (ADR-095 add.6, card #291) the progress stays **per card over its direct children**: `children_total`, `children_done`, `all_children_done` and `children_by_lane` are not recursive and nothing is counted twice. The Grouped view shows the progress of a card that is a row in the head of its nested accordion; the check mark stays with the cards drawn in a lane.
+
+## Addendum (2026-12-02, card #369): a card can reach a lane by a rule
+
+The entry rules of a lane (*Set the state*, *Labels*) also run when a card comes in by a **rule that moves it** (ADR-071 addendum 9), in the same chain: the moves of the rules are normal moves, so the state and
+the labels are set before the next rule looks at the card, and that rule can move it on. A done lane (a lane that means `done`) can be the target of such a rule: the progress of a parent is derived as always
+(`children_done` follows the move at once, the event `task.updated` reaches the open pages), and **nothing makes a parent done by itself** is unchanged: a parent moves by a rule only when the user wrote that rule for it.

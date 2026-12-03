@@ -39,6 +39,7 @@ from openartifact.runtime.docker_api import DockerClient, DockerError
 from openartifact.runtime.protocol import (
     ENV_NAME,
     MAX_REQUEST_BYTES,
+    RESULT_MAX_BYTES,
     TAIL_BYTES,
     WORKSPACE_NAME,
     JobKind,
@@ -66,6 +67,12 @@ INSTALL_UID = 199_999
 RESERVED_ENV = frozenset({"PATH", "HOME", "LANG"})
 RESERVED_ENV_PREFIX = "OPENARTIFACT_"
 SIGNAL_MARK = "OPENARTIFACT_SIGNAL:"
+#: The line on which a script job's entry hands the script's result back (ADR-118); the job_entry module has its own copy of the text.
+RESULT_MARK = "OPENARTIFACT_RESULT:"
+#: Room on a script job's stderr (which is the entry's channel only: the script's own streams are both stdout): the result line plus a margin.
+SCRIPT_CHANNEL_BYTES = RESULT_MAX_BYTES + 64 * 1024
+#: The most processes and threads a script job gets whatever the request asks (a Code node has no shell and starts no program).
+SCRIPT_MAX_PROCESSES = 16
 #: Directories no workspace may be or lie in: the system's, the Docker daemon's and its socket's.
 SYSTEM_PATHS = (
     "/proc",
@@ -188,11 +195,18 @@ def _installer_source() -> str:
 
 
 def _clamp(limits: JobLimits, settings: RunnerSettings, kind: JobKind = "code") -> JobLimits:
-    ceiling = settings.timeout_max_seconds if kind == "code" else settings.agent_timeout_max_seconds
+    ceiling = (
+        settings.timeout_max_seconds
+        if kind in ("code", "script")
+        else settings.agent_timeout_max_seconds
+    )
+    processes = min(limits.processes, settings.processes_max)
+    if kind == "script":
+        processes = min(processes, SCRIPT_MAX_PROCESSES)
     return JobLimits(
         timeout_seconds=min(limits.timeout_seconds, ceiling),
         memory_mb=min(limits.memory_mb, settings.memory_max_mb),
-        processes=min(limits.processes, settings.processes_max),
+        processes=processes,
         cpus=min(limits.cpus, settings.cpus_max),
         file_mb=min(limits.file_mb, settings.file_max_mb),
         open_files=min(limits.open_files, settings.open_files_max),
@@ -213,14 +227,21 @@ def container_definition(
     """The whole definition of a job's container. Every option is fixed here; the arguments are already checked and lowered."""
     mib = 1024 * 1024
     binds = []
-    if kind != "code":  # the tools: the CLIs an agent runs; only the install job may change them
+    if kind in (
+        "agent",
+        "install",
+    ):  # the tools: the CLIs an agent runs; only the install job may change them
         binds.append(f"{settings.tools_volume}:/tools:{'rw' if kind == 'install' else 'ro'}")
     if workspace is not None:
         place, access = workspace
         binds.append(f"{place.path}:/workspace:{'rw' if access == 'write' else 'ro'}")
     directory = settings.job_directory_mb
+    # a script job's /job is noexec: nothing the script writes there can be run or mapped as native code (ADR-118)
+    job_mount = "rw,nosuid,nodev,noexec" if kind == "script" else "rw,nosuid,nodev"
     host_config: dict[str, Any] = {
-        "NetworkMode": network or "none",
+        "NetworkMode": "none"
+        if kind == "script"
+        else network or "none",  # a script job has no network, whatever is passed
         "ReadonlyRootfs": True,
         "CapDrop": ["ALL"],
         "SecurityOpt": ["no-new-privileges:true"],
@@ -240,7 +261,7 @@ def container_definition(
             {"Name": "cpu", "Soft": limits.timeout_seconds + 5, "Hard": limits.timeout_seconds + 6},
         ],
         "Tmpfs": {
-            "/job": f"rw,nosuid,nodev,size={directory}m,mode=0700,uid={uid},gid={uid}",
+            "/job": f"{job_mount},size={directory}m,mode=0700,uid={uid},gid={uid}",
             "/tmp": f"rw,nosuid,nodev,noexec,size={directory}m,mode=1777",
         },
         "Binds": binds,
@@ -253,7 +274,7 @@ def container_definition(
         "OomKillDisable": False,
     }
     definition: dict[str, Any] = {
-        "Image": settings.image if kind == "code" else settings.agent_image,
+        "Image": settings.image if kind in ("code", "script") else settings.agent_image,
         "Entrypoint": ["python", "-I", "-m", "openartifact.runtime.job_entry"],
         "Cmd": [],
         "User": f"{uid}:{uid}",
@@ -266,7 +287,7 @@ def container_definition(
         "OpenStdin": True,
         "StdinOnce": True,
         "Tty": False,
-        "NetworkDisabled": network is None,
+        "NetworkDisabled": network is None or kind == "script",
         "Labels": {
             LABEL_SCOPE: settings.scope,
             LABEL_JOB: job_id,
@@ -322,6 +343,24 @@ def _take_signal(stream: StreamOutput) -> tuple[StreamOutput, int | None]:
     return StreamOutput(head=head, tail=tail, cut=stream.cut), number
 
 
+def _take_result(stream: StreamOutput) -> tuple[StreamOutput, str | None]:
+    """The result a script job's entry wrote on its channel (the last line that starts with the mark), and the channel without it.
+
+    The channel is the entry's alone, so nothing here is the script's output; whatever the script wrote to it by a way round is its own
+    result and is checked by the application like any other."""
+    if (
+        stream.cut
+    ):  # more than the result may be: the application is told there is none, never a piece of one
+        return StreamOutput(), None
+    lines = stream.head.split("\n")
+    found = [i for i, line in enumerate(lines) if line.startswith(RESULT_MARK)]
+    if not found:
+        return stream, None
+    text = lines[found[-1]][len(RESULT_MARK) :]
+    rest = "\n".join(line for i, line in enumerate(lines) if i not in found).strip("\n")
+    return StreamOutput(head=rest + "\n" if rest else "", tail=""), text
+
+
 class Runner:
     """Runs jobs as containers; one instance per process."""
 
@@ -344,6 +383,21 @@ class Runner:
         self, request: JobRequest
     ) -> tuple[JobLimits, str | None, tuple[Workspace, Literal["read", "write"]] | None]:
         """The limits, network and workspace a request gets; :class:`_RefusedError` when it may not run."""
+        if (
+            request.kind == "script"
+        ):  # ADR-118: nothing but the code and its run context; a request that asks for more is refused
+            for asked, what in (
+                (request.network, "network access"),
+                (request.workspace is not None, "workspace"),
+                (bool(request.env), "secrets or environment variables"),
+            ):
+                if asked:
+                    raise _RefusedError(
+                        f"A script job gets no {what}: it has no network, no workspace and no secrets",
+                        "permission_denied",
+                    )
+            if request.language != "python":
+                raise _RefusedError("A script job is Python only", "invalid_input")
         for name, value in request.env.items():
             if (
                 ENV_NAME.fullmatch(name) is None
@@ -357,7 +411,7 @@ class Runner:
                 raise _RefusedError(
                     "A value of the job's environment holds a NUL character", "invalid_input"
                 )
-        if request.kind != "code":
+        if request.kind in ("agent", "install"):
             for setting, name in (
                 (self.settings.agent_image, "OPENARTIFACT_RUNNER_AGENT_IMAGE"),
                 (self.settings.tools_volume, "OPENARTIFACT_RUNNER_TOOLS_VOLUME"),
@@ -449,20 +503,32 @@ class Runner:
             return refusal("The job's container could not be created", "unavailable")
         self._live.add(container)
         started = time.monotonic()
-        stdout, stderr = _Stream(limits.output_bytes), _Stream(limits.output_bytes)
+        script = request.kind == "script"
+        # a script job's stderr is the entry's channel (its result and the signal mark); the script's own two streams both arrive on stdout
+        stdout = _Stream(limits.output_bytes)
+        stderr = _Stream(SCRIPT_CHANNEL_BYTES if script else limits.output_bytes)
         timed_out = False
         try:
             async with self.docker.attach(container) as attached:
                 await self.docker.start(container)
                 # an install job runs the installer of this very code, never the text of the request
-                payload = json.dumps(
-                    {
-                        "language": "python" if request.kind == "install" else request.language,
-                        "code": _installer_source() if request.kind == "install" else request.code,
-                        "context_json": request.context_json,
-                        "env": request.env,
-                    }
-                ).encode("utf-8")
+                order = {
+                    "language": "python" if request.kind == "install" else request.language,
+                    "code": _installer_source() if request.kind == "install" else request.code,
+                    "context_json": request.context_json,
+                    "env": request.env,
+                    "kind": request.kind,
+                    # a script job's input files: names and texts, placed by the entry under ``in/``; never a place the request chose
+                    "input_files": [
+                        {"path": item.path, "content": item.content} for item in request.input_files
+                    ],
+                }
+                try:  # UTF-8 as it is: the escaped form of a large text would not fit the entry's bound
+                    payload = json.dumps(order, ensure_ascii=False).encode("utf-8")
+                except (
+                    UnicodeEncodeError
+                ):  # a lone surrogate in the request: the escaped form carries it
+                    payload = json.dumps(order).encode("utf-8")
                 try:
                     async with asyncio.timeout(limits.timeout_seconds):
                         await attached.send_stdin(payload)
@@ -483,6 +549,9 @@ class Runner:
             await asyncio.shield(self._remove(container))
         duration = time.monotonic() - started
         err, number = _take_signal(stderr.output())
+        result_text: str | None = None
+        if script:
+            err, result_text = _take_result(err)
         out_of_memory = bool(state.get("OOMKilled"))
         logger.info(
             "Job %s: %s %s, exit %s%s%s, %.2f s",
@@ -502,6 +571,7 @@ class Runner:
             timed_out=timed_out,
             out_of_memory=out_of_memory,
             duration=duration,
+            result=result_text if not timed_out else None,
         )
 
     async def _remove(self, container: str) -> None:

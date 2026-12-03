@@ -1,4 +1,4 @@
-"""Card rule routes (ADR-071): the rules of a lane (``/api/lanes/{status}/rules``) and of the board (``/api/board/rules``).
+"""Card rule routes (ADR-071): the rules of a lane (``/api/lanes/{lane}/rules``) and of the board (``/api/board/rules``).
 
 The conditions and actions are described by ``GET /api/rules/schemas`` (purposes ``lane`` and ``board``).
 """
@@ -18,12 +18,18 @@ from openartifact.tasks.card_rules import Rule, RuleList
 router = APIRouter(prefix="/api", tags=["card rules"], responses=GATED)
 
 RULES_DESCRIPTION = (
-    "The rules, in the order they are looked at: each ``{{when, action, name, enabled, params}}``. ``when`` is a condition tree "
-    "like the retention rules' (fields from ``GET /api/rules/schemas`` purpose ``{purpose}``); a rule without a condition holds "
-    "for every card of its place. Actions: {actions}. ``label`` takes ``params`` ``text`` and ``tone``, ``colour`` takes ``tone`` "
-    "and ``mode`` (``fill`` or ``border``); tones are green, red, yellow, blue, neutral, or ``custom`` with a ``hex`` (``#RGB`` or "
+    "The rules, in the order they are looked at: each ``{{when, actions, name, enabled}}``, ``actions`` being one to six ``{{action, params}}`` "
+    "(each of ``set_state``, ``phase``, ``colour``, ``format``, ``archive``, ``delete``, ``labels``, ``move`` at most once per rule; ``label`` and "
+    "``unmark`` as often as needed). The first shape, one ``action`` and its ``params`` beside ``when``, is still accepted and answered as "
+    "``actions: [that one]``. ``when`` is a condition tree like the retention rules' (fields from ``GET /api/rules/schemas`` purpose "
+    "``{purpose}``); a rule without a condition holds for every card of its place. Actions: {actions}. ``label`` takes ``params`` ``text`` "
+    "and ``tone``, ``unmark`` takes ``text`` (every mark of the card with that text is not drawn, whatever rule gave it), ``colour`` takes "
+    "``tone`` and ``mode`` (``fill`` or ``border``), ``move`` takes ``lane_id`` (a lane's id or title, stored as the id; the card is moved "
+    "there after every saved change while the condition holds: lane rules first, the first holding rule wins; 422 for a lane that does not exist or a lane's own lane; a rule "
+    "that the loop guard switched off carries ``enabled: false`` and ``disabled_reason: loop``); tones are green, red, yellow, blue, neutral, or ``custom`` with a ``hex`` (``#RGB`` or "
     "``#RRGGBB``). ``format`` takes ``title`` and ``body``, each with a ``tone`` (or ``custom`` and ``hex``) and the effects ``bold``, "
-    "``italic``, ``strikethrough``, ``underline``. At most 20 rules."
+    "``italic``, ``strikethrough``, ``underline``. At most 20 rules. A stored rule that no longer fits is left out of the answer and does "
+    "nothing; the others stay active."
 )
 
 
@@ -79,46 +85,46 @@ def _preview(found: Any) -> CardPreviewRead:
 
 
 @router.get(
-    "/lanes/{status}/rules",
+    "/lanes/{lane}/rules",
     response_model=RulesAnswer,
     summary="The rules of a lane",
     description=RULES_DESCRIPTION.format(
         purpose="lane",
-        actions="``format``, ``archive``, ``label``, ``colour`` (``set_done`` only on the rules that have it)",
+        actions="``format``, ``archive``, ``label``, ``unmark``, ``colour``, ``phase``, ``set_state``, ``labels``, ``move`` (``set_done`` only on the rules that have it)",
     ),
     responses=errors(404, 422),
 )
-async def lane_rules(status: str, service: ServiceDep) -> RulesAnswer:
-    return RulesAnswer(rules=await service.lane_card_rules(status))
+async def lane_rules(lane: str, service: ServiceDep) -> RulesAnswer:
+    return RulesAnswer(rules=await service.lane_card_rules(lane))
 
 
 @router.put(
-    "/lanes/{status}/rules",
+    "/lanes/{lane}/rules",
     response_model=RulesAnswer,
     summary="Replace the rules of a lane",
     description=RULES_DESCRIPTION.format(
         purpose="lane",
-        actions="``format``, ``archive``, ``label``, ``colour`` (``set_done`` only on the rules that have it)",
+        actions="``format``, ``archive``, ``label``, ``unmark``, ``colour``, ``phase``, ``set_state``, ``labels``, ``move`` (``set_done`` only on the rules that have it)",
     )
     + " ``set_done`` without a condition is what the lane style ``finished`` is (the style follows the rules). 422 for an action a "
     "lane does not offer. Publishes ``cards.rules.changed``, ``board.lanes`` and ``board.resync``; archiving is done at once.",
     responses=errors(404, 422, write=True, body=True),
 )
-async def put_lane_rules(status: str, payload: RuleList, service: ServiceDep) -> RulesAnswer:
-    return RulesAnswer(rules=await service.save_lane_rules(status, payload.rules))
+async def put_lane_rules(lane: str, payload: RuleList, service: ServiceDep) -> RulesAnswer:
+    return RulesAnswer(rules=await service.save_lane_rules(lane, payload.rules))
 
 
 @router.post(
-    "/lanes/{status}/rules/preview",
+    "/lanes/{lane}/rules/preview",
     response_model=CardPreviewRead,
     summary="How many cards a rule of a lane would hit",
     description="Reads only: the cards of this lane the rule would hit now (``count``, ten of them in ``cards``).",
     responses=errors(404, 422, write=True, body=True),
 )
 async def preview_lane_rule(
-    status: str, payload: CardPreviewWrite, service: ServiceDep
+    lane: str, payload: CardPreviewWrite, service: ServiceDep
 ) -> CardPreviewRead:
-    return _preview(await service.preview_rule(payload.rule, status))
+    return _preview(await service.preview_rule(payload.rule, lane))
 
 
 @router.get(
@@ -126,7 +132,8 @@ async def preview_lane_rule(
     response_model=RulesAnswer,
     summary="The rules of the board",
     description=RULES_DESCRIPTION.format(
-        purpose="board", actions="``archive``, ``delete``, ``label``, ``colour``, ``format``"
+        purpose="board",
+        actions="``archive``, ``delete``, ``label``, ``unmark``, ``colour``, ``format``, ``move``",
     ),
 )
 async def board_rules(service: ServiceDep) -> RulesAnswer:
@@ -138,7 +145,8 @@ async def board_rules(service: ServiceDep) -> RulesAnswer:
     response_model=RulesAnswer,
     summary="Replace the rules of the board",
     description=RULES_DESCRIPTION.format(
-        purpose="board", actions="``archive``, ``delete``, ``label``, ``colour``, ``format``"
+        purpose="board",
+        actions="``archive``, ``delete``, ``label``, ``unmark``, ``colour``, ``format``, ``move``",
     )
     + " ``delete`` removes only cards that are already archived, needs a condition, is off until switched on, and never touches "
     "a card with children or a running run. 422 for an action the board does not offer (``set_done``). Publishes "

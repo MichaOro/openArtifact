@@ -1,7 +1,7 @@
 """Where a request comes from, as far as the application can tell (ADR-110): a request that an agent's TOOL makes carries a marker the model cannot set.
 
 A question to the user is answered by a person (in the application) or by a request that is not made by an agent's tool: a user's script, an HTTP
-Request *node* of a pipeline. The engine puts :data:`TOOL_ORIGIN_HEADER` on every request that the HTTP Request Tool and the MCP Client Tool of an agent
+Request *node* of a pipeline. The engine puts :data:`TOOL_ORIGIN_HEADER` on every request that the HTTP Request Tool and the MCP Client of an agent
 make, **after** the headers the model's parameters could set, and drops a header of that name the model or the node's configuration put there; the
 server refuses to answer a question when the header is there.
 

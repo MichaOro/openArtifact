@@ -60,7 +60,7 @@ class NodeArtifacts:
             "number": card.number,
             "title": card.title,
             "url": f"{self._base}/?artifact={card.number}",
-            "lane": card.status,
+            "lane": card.lane_name or card.status,  # the name (ADR-090), never the storage key
         }
         if card.warnings:
             found["warnings"] = list(card.warnings)

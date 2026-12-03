@@ -11,12 +11,14 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact.changes.recorder import announce
+from openartifact.changes.sites import record_for
 from openartifact.database import SessionOpener
 from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import observe_state, publishing
 from openartifact.graph.content import graph_of
-from openartifact.graph.observe import of_content
+from openartifact.graph.observe import OBSERVE_KEY, of_content
 from openartifact.graph.repository import GraphRepository, NodeError
 from openartifact.graph.versions import current_version, fingerprint
 from openartifact.models import Graph, GraphKind
@@ -65,10 +67,24 @@ class ObserveService:
         nothing else in the draft is unpublished: the call is the owner's consent to this one change, not to others."""
         async with self._session() as session:
             graph = await self._find(session, ref)
+            repo = GraphRepository(session)
+            was = await self._mode_in_draft(repo, graph)
             try:
-                await GraphRepository(session).set_observe(graph, setting)
+                await repo.set_observe(graph, setting)
             except NodeError as error:
                 raise ArtifactError(422, str(error)) from error
+            written = []
+            if await self._mode_in_draft(repo, graph) != was:
+                written.append(
+                    await record_for(
+                        session,
+                        "pipeline",
+                        graph.id,
+                        "settings_changed",
+                        by,
+                        {"fields": ["observe"]},
+                    )
+                )
             if publish:
                 if not await self._only_the_mode_changed(session, graph):
                     raise ArtifactError(
@@ -78,12 +94,31 @@ class ObserveService:
                         "draft_has_other_changes",
                     )
                 if await publishing.would_change(session, graph):
-                    await publishing.publish(
+                    version = await publishing.publish(
                         session, graph, by
                     )  # the door: user, api or mcp (shown as "Published by")
+                    written.append(
+                        await record_for(
+                            session,
+                            "pipeline",
+                            graph.id,
+                            "published",
+                            by,
+                            {"version": version.number},
+                        )
+                    )
                     self._bus.publish("graph.contract_changed", {"graph_id": graph.id})
             await session.commit()
+            for change in written:
+                announce(self._bus, change)
             return await self._read(session, graph)
+
+    @staticmethod
+    async def _mode_in_draft(repo: GraphRepository, graph: Graph) -> Any:
+        """The observe setting the draft's Trigger holds (``None`` when it has none)."""
+        nodes, _ = await repo.graph(graph.id)
+        trigger = next((n for n in nodes if n.kind == "trigger"), None)
+        return (trigger.config or {}).get(OBSERVE_KEY) if trigger else None
 
     @staticmethod
     async def _only_the_mode_changed(session: AsyncSession, graph: Graph) -> bool:

@@ -4,12 +4,17 @@
  * be changed by the system, and the card cannot be moved or deleted. */
 import { icon } from "../components/icons.js";
 import { listGraphs } from "../editor/api.js";
-import { listStages, startRun, stopRun } from "./api.js";
+import { getNeededFields, listStages, startRun, stopRun } from "./api.js";
+import { attachTip } from "../components/info-tip.js";
+import { reasonText, stopping } from "./needs-model.js";
 import { t } from "../i18n.js";
 import { currentStop, subscribeStop } from "../components/stop-state.js";
 import { StartTargetRail } from "../components/start-target-rail.js";
 
-const STATUS_TEXT = { running: "running", stopped: "stopped", done: "done", failed: "failed" };
+const STATUS_TEXT = { running: "running", waiting: "waiting", stopped: "stopped", done: "done", failed: "failed" };
+
+/** A run that works on the card: it runs, or it waits in the middle of its pipeline for the quota (ADR-128): the card stays locked either way. */
+const isActive = (run) => run?.status === "running" || run?.status === "waiting";
 
 export class ProcessingPanel {
   /**
@@ -19,11 +24,15 @@ export class ProcessingPanel {
    * @param {import("../components/lane-picker.js").LanePicker} options.picker the popover list used by the other rail fields
    * @param {(taskId: string, locked: boolean) => void} options.onLock called when a task is locked or unlocked
    * @param {(message: string) => void} options.onError
+   * @param {(needs: object[]) => void} [options.onNeeds] the card fields the chosen pipeline needs changed (the block of the rail draws them)
    */
-  constructor({ rail, button, picker, onLock, onError }) {
+  constructor({ rail, button, picker, onLock, onError, onNeeds = () => {} }) {
     this.picker = picker;
     this.onLock = onLock;
     this.onError = onError;
+    this.onNeeds = onNeeds;
+    this.needs = []; // the card fields the draft's pipeline needs, with what the open card has for them
+    this.needsKey = ""; // "task:pipeline" the needs were asked for: an answer that comes late for another one is dropped
     this.runs = new Map();
     this.draft = new Map(); // task id -> {pipeline, stage, action} to start with
     this.touched = new Set(); // tasks whose fields show the user's choice instead of where the run is
@@ -39,10 +48,12 @@ export class ProcessingPanel {
       autofill: true, // a card is started where it stands, or at the first stage and action of its pipeline
       empty: null,
       isLocked: () => this.isLocked(this.taskId),
-      onChange: (value, _key, owner) => {
+      onChange: (value, key, owner) => {
+        const before = this.draft.get(owner)?.pipeline;
         this.draft.set(owner, value);
         this.touched.add(owner);
         if (this.taskId === owner) this.render();
+        if (key === "pipeline" && value.pipeline !== before) this.refreshNeeds();
       },
       onError: () => this.onError(t("tasks.processing.pipelines_could_not_be_loaded")),
     });
@@ -52,16 +63,19 @@ export class ProcessingPanel {
     this.lockedFields = rail.querySelectorAll('[data-card-field="lane"], [data-card-field="parent"], [data-card-field="pipeline"], [data-card-field="stage"], [data-card-field="action"]');
 
     this.button.addEventListener("click", () => this.#toggle());
+    // a start that stops for a field the card has no value for stays focusable and says why (aria-disabled + the shared tooltip), unlike the
+    // other reasons below, which grey the button
+    attachTip(this.button, () => (this.button.getAttribute("aria-disabled") === "true" ? reasonText(this.needs) : ""));
     // the emergency stop (ADR-076) is the page's shared state (banner and Executions switch read it too): Start is greyed while it is on
     subscribeStop(() => this.render());
   }
 
   isLocked(taskId) {
-    return this.runs.get(taskId)?.status === "running";
+    return isActive(this.runs.get(taskId));
   }
 
   setRuns(runs) {
-    const was = new Set([...this.runs].filter(([, r]) => r.status === "running").map(([id]) => id));
+    const was = new Set([...this.runs].filter(([, r]) => isActive(r)).map(([id]) => id));
     this.runs = new Map(runs.map((run) => [run.task_id, run]));
     this.touched.clear();
     for (const id of new Set([...was, ...this.runs.keys()])) this.#changed(id, was.has(id));
@@ -92,6 +106,11 @@ export class ProcessingPanel {
   async show(taskId) {
     this.taskId = taskId;
     this.target.owner = taskId;
+    if (this.needsKey && !this.needsKey.startsWith(`${taskId}:`)) {
+      this.needs = []; // the needs of the card that was open must not show on this one
+      this.needsKey = "";
+      this.onNeeds([]);
+    }
     if (!taskId) return;
     await this.target.load();
     await this.#ensureDraft(taskId);
@@ -102,17 +121,39 @@ export class ProcessingPanel {
   async #ensureDraft(taskId) {
     const run = this.runs.get(taskId);
     let draft = this.draft.get(taskId);
-    if (run && run.status !== "running" && !draft) {
+    if (run && !isActive(run) && !draft) {
       const resume = run.status === "stopped" || run.status === "failed";
       draft = { pipeline: run.root_pipeline_id, stage: resume ? run.resume_stage_id : null, action: resume ? run.resume_action_id : null };
     }
     const only = this.target.pipelines.length === 1 ? this.target.pipelines[0].id : null;
     this.draft.set(taskId, await this.target.settled(draft ?? { pipeline: only, stage: null, action: null }));
+    await this.refreshNeeds();
+  }
+
+  /** Ask which card fields the draft's pipeline needs and what the card has for them; draws again when it differs. Called when the card is
+   * shown, the pipeline is chosen and a field of the card was saved. A pipeline that needs none shows no block. */
+  async refreshNeeds() {
+    const taskId = this.taskId;
+    const pipeline = taskId ? this.draft.get(taskId)?.pipeline : null;
+    const key = pipeline ? `${taskId}:${pipeline}` : "";
+    let needs = [];
+    if (key) {
+      try {
+        needs = await getNeededFields(taskId, pipeline);
+      } catch {
+        needs = []; // the server still refuses a start that would fail; the block just is not drawn
+      }
+    }
+    if (this.taskId !== taskId || (this.draft.get(taskId)?.pipeline ?? null) !== (pipeline ?? null)) return; // another card or pipeline meanwhile
+    this.needsKey = key;
+    this.needs = needs;
+    this.onNeeds(needs);
+    this.render();
   }
 
   render() {
     const run = this.runs.get(this.taskId);
-    const locked = run?.status === "running";
+    const locked = isActive(run);
     const draft = this.draft.get(this.taskId) ?? {};
     // while a run exists the fields show where it is (following the flow into called pipelines), until the
     // user picks something to start with
@@ -124,29 +165,38 @@ export class ProcessingPanel {
     });
     const canStart = Boolean(draft.pipeline && draft.stage);
     const stopped = currentStop()?.active === true; // the server still refuses a start (409 stopped), this only says so first
+    // a required card field without a value: the server refuses the start too (422 needed_fields); only for the pipeline the needs are for
+    const lacking = !locked && canStart && !stopped && this.needsKey === `${this.taskId}:${draft.pipeline}` && stopping(this.needs).length > 0;
     this.button.dataset.state = locked ? "running" : "idle";
     this.button.classList.toggle("is-danger", locked); // Stop is a destructive look, from the catalog
     this.button.disabled = !locked && (!canStart || stopped);
+    this.button.setAttribute("aria-disabled", String(lacking));
     this.buttonLabel.textContent = locked ? t("tasks.processing.stop_processing") : t("create_task.start_processing");
-    this.button.title = locked ? t("tasks.processing.stop_processing") : stopped ? t("stop.start_disabled") : canStart ? t("create_task.start_processing") : t("tasks.processing.choose_pipeline_first");
+    this.button.title = locked ? t("tasks.processing.stop_processing") : stopped ? t("stop.start_disabled") : canStart && !lacking ? t("create_task.start_processing") : lacking ? "" : t("tasks.processing.choose_pipeline_first");
     this.buttonIcon.replaceWith(icon(locked ? "stop" : "play"));
     this.buttonIcon = this.button.querySelector(".icon");
   }
 
   async #toggle() {
     const taskId = this.taskId;
-    if (!taskId) return;
+    if (!taskId || this.button.getAttribute("aria-disabled") === "true") return;
     try {
       if (this.isLocked(taskId)) {
         this.upsert(await stopRun(taskId));
       } else {
         const draft = this.draft.get(taskId);
-        this.upsert(await startRun(taskId, { pipeline_id: draft.pipeline, stage_id: draft.stage, action_id: draft.action }));
+        const started = await startRun(taskId, { pipeline_id: draft.pipeline, stage_id: draft.stage, action_id: draft.action });
+        // a start that had to wait (202, ADR-129) has no run yet: the card says where it stands in the queue, and its execution is in the history
+        if (started.status === "queued") return this.onError(t("tasks.processing.queued_at", { position: started.queue_position ?? 1 }));
+        this.upsert(started);
       }
     } catch (error) {
       if (error.code === "stopped") return this.onError(t("stop.start_refused"));
-      if (error.code === "parallel_limit") return this.onError(error.message); // the server's words: the limit, how many run (ADR-100)
-      this.onError(error.status === 409 ? t("tasks.processing.artifact_already_being_processed") : error.message || t("tasks.processing.did_not_work"));
+      if (error.code === "needed_fields") {
+        this.refreshNeeds();
+        return this.onError(t("tasks.needs.refused"));
+      }
+      this.onError(error.code === "queued" ? t("tasks.processing.already_queued") : error.status === 409 ? t("tasks.processing.artifact_already_being_processed") : error.message || t("tasks.processing.did_not_work"));
     }
   }
 

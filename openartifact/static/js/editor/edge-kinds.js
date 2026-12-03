@@ -5,9 +5,14 @@
  * kind of connection (a later specialisation) is one more row here and one more route in geometry.js. No file outside this one writes the port names of the
  * tool attachment: `tests/test_edge_kinds.py` fails when one does. */
 
+import { t } from "../i18n.js";
+
 /** The port a tool leaves from (the top of the tool) and the port it arrives at (the bottom of its agent). */
 export const ATTACHMENT_SOURCE_PORT = "tool";
 export const ATTACHMENT_TARGET_PORT = "tools";
+
+/** The input a loop node (For Each, later Repeat) is led back to at the end of its branch: the connection that arrives here is the kind `loop`. */
+export const LOOP_TARGET_PORT = "next";
 
 export const LINE_STYLES = ["curved", "straight", "elbow"];
 
@@ -21,6 +26,7 @@ export const EDGE_KINDS = {
     levelsPorts: true,
     flowDecoration: "order",
     cssName: (edge) => edge.source_port,
+    label: null,
   },
   /** A tool hangs below its agent: dashed, no arrow, the same styles; it belongs to the agent (copied with it, not levelled with the stage ports). */
   attachment: {
@@ -31,12 +37,27 @@ export const EDGE_KINDS = {
     levelsPorts: false,
     flowDecoration: "tool",
     cssName: () => "attachment",
+    label: null,
+  },
+  /** The end of a loop's branch leads back to the loop node's input "next": the line leaves to the right, runs below the nodes and comes up into the bottom
+   * of the loop node (route "back"), with the arrow and the line styles of a flow edge. It is the one kind for every loop node (For Each, later Repeat); the flow
+   * page shows how often it was gone along, the editor writes `label` on it. */
+  loop: {
+    route: "back",
+    arrow: true,
+    styles: LINE_STYLES,
+    hangs: false,
+    levelsPorts: false,
+    flowDecoration: "count",
+    cssName: () => "loop",
+    label: t("editor.edge_kinds.repeats"),
   },
 };
 
 /** The name of the kind of connection a pair of ports makes. */
 export function kindNameOfPorts(sourcePort, targetPort) {
-  return sourcePort === ATTACHMENT_SOURCE_PORT || targetPort === ATTACHMENT_TARGET_PORT ? "attachment" : "flow";
+  if (sourcePort === ATTACHMENT_SOURCE_PORT || targetPort === ATTACHMENT_TARGET_PORT) return "attachment";
+  return targetPort === LOOP_TARGET_PORT ? "loop" : "flow";
 }
 
 /** The kind (a row of the table) of an edge. */

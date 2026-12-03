@@ -78,7 +78,8 @@ export function overrideRow({ key, label, source, inheritedText, overridden, edi
     });
     head.append(bin);
   }
-  row.append(head, control.input, control.error, control.status);
+  // a text that may point at a card field (components/card-field-choice.js) has its lists in front of the text; the row takes them along
+  row.append(head, ...(control.source ? [control.source.element] : []), control.input, control.error, control.status);
   if (inheritedText !== null) row.append(note(`${source}: ${inheritedText}`));
   return row;
 }

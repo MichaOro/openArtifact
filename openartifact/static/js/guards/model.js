@@ -12,13 +12,15 @@ export const isGraphScope = (type) => type === "pipeline" || type === "definitio
 const keyOf = (fieldKey) => fieldKey.replace(/\.$/, "").replace(/\./g, "_");
 
 /** The server's guard schema (`GET /api/rules/schemas/guard`) as the rule builder takes it, with its labels from the
- * dictionary. */
-export function builderSchema(schema) {
+ * dictionary. `lanes` (`GET /api/lanes`) are what the field "Artifacts in lane" offers: by title, stored as the id. */
+export function builderSchema(schema, lanes = []) {
   return {
     actions: schema.consequences.map((c) => ({ key: c.key, label: t(`guards.consequence.${c.key}`), phrase: "", effect: "" })),
     fields: schema.fields.map((f) => ({
       key: f.key,
       prefix: f.prefix ?? undefined,
+      names: f.names ?? undefined,
+      lanes: f.names === "lanes" ? lanes.map((lane) => ({ id: lane.id, title: lane.title })) : undefined,
       kind: f.kind,
       label: t(`guards.field.${keyOf(f.key)}`),
       minimum: f.minimum,

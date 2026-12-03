@@ -28,6 +28,7 @@ ErrorKind = Literal[
     "budget_time",
     "iterations_limit",
     "stalled",
+    "limit_reached",
     "unknown",
 ]
 
@@ -47,6 +48,7 @@ ERROR_KINDS: Final[dict[str, str]] = {
     "budget_time": "an agent used up the time of its node (only with the agent setting On limit: Fail)",
     "iterations_limit": "an agent reached its limit of rounds (only with the agent setting On limit: Fail)",
     "stalled": "an agent made no progress: the same call with the same result again and again (only with the agent setting On limit: Fail)",
+    "limit_reached": "a limit of a list or a loop was reached: too many items or rounds, a joined or collected text too long",
     "unknown": "a failure that fits no other keyword",
 }
 

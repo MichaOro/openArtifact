@@ -155,3 +155,28 @@ test("an attachment to a guard nobody published is inactive; one without the fie
   assert.equal(G.isInactive({ guard_published: true }), false);
   assert.equal(G.isInactive({}), false);
 });
+
+const RULES = await import("../../openartifact/static/js/components/rule-model.js");
+const LANES = [
+  { id: "0d5e3de1-f064-458f-907e-55c9d993c55b", title: "Optional" },
+  { id: "5795565a-1820-4af8-8c60-39586259ba4d", title: "MVP" },
+];
+const LANE_SERVER_SCHEMA = {
+  consequences: [{ key: "pause", available: true }],
+  fields: [{ key: "lane.", prefix: "lane.", names: "lanes", kind: "count", minimum: 0, options: [], operators: ["equals"], units: [] }],
+};
+
+test("a condition on a lane holds the lane's id and says its title; a lane that is gone is named by its id; no lane chosen is not complete", () => {
+  const schema = G.builderSchema(LANE_SERVER_SCHEMA, LANES);
+  const field = schema.fields[0];
+  assert.equal(field.names, "lanes");
+  assert.deepEqual(field.lanes, LANES);
+  const on = (id) => ({ type: "group", mode: "all", items: [{ type: "condition", field: `lane.${id}`, op: "equals", value: 0 }] });
+  const gone = "ffffffff-0000-4000-8000-000000000000";
+  assert.match(RULES.describe(on(LANES[1].id), schema), / MVP /, "the title is said");
+  assert.doesNotMatch(RULES.describe(on(LANES[1].id), schema), new RegExp(LANES[1].id), "not the id");
+  assert.match(RULES.describe(on(gone), schema), new RegExp(gone), "a lane that is gone is named by its id");
+  assert.equal(RULES.shownName(field, `lane.${LANES[0].id}`), "Optional");
+  assert.equal(RULES.isComplete(on(LANES[0].id), schema), true, "an id has hyphens and may start with a digit: it is not a result field's name");
+  assert.equal(RULES.isComplete(on(""), schema), false, "no lane chosen yet");
+});

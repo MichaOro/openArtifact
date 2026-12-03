@@ -58,6 +58,17 @@ The table below lists only the early decisions (ADR-001 to ADR-036) as they stoo
 | Execution history | ADR-025 | ADR-026 (origin), ADR-027 (flow replay), ADR-028 (global list) |
 | Rules and guards | ADR-052 (retention rules, rule builder) | ADR-060 (one rule system, guards; addendum: the guard library, definitions and attachments) |
 | Security | ADR-008, ADR-016, ADR-017 | ADR-023 (execution nodes), ADR-024 (credential store) |
+| Code node (Python without commands) | ADR-118 (kind `script`, the stricter job kind, the result contract, the module list as depth) | ADR-113, ADR-075 |
+| Files of an execution | ADR-119 (the carrier `run_files`, `${node:ID.file:PATH}`, input files under `in/`, no automatic collection, no excerpt, no encryption; withdraws ADR-118 section 2.7a) | ADR-118, ADR-114 |
+| For Each: a branch with a back edge | ADR-121 (one node, the frame `loop` and the state in the context, `Arrival`, collecting, failure and limits, `item_index`, the count per edge) | ADR-027, ADR-060, ADR-061, ADR-072, ADR-082, ADR-114, ADR-120 |
+| Repeat: rounds, the progress rule and the limit | ADR-122 (one node, the same walk and `Arrival` as For Each, `max_rounds` and `loop_max_rounds`, the marginal gain in the node, `limit` as an exit that fails when unconnected, `round` per step) | ADR-039, ADR-060, ADR-072, ADR-073, ADR-081, ADR-114, ADR-121 |
+| The handbook and its read tools | ADR-124 (Markdown pages in the table `handbook_pages` with an FTS5 index, filled from the repository by the user's update, front matter `since`, `search_docs` and `read_doc`, text framed as data, pages newer than the running version marked) | ADR-079, ADR-123 |
+| The Workbench of a card | ADR-123 (the node `workbench`, the table `workbench_files` of the card and the execution that wrote the file, `name-1.ext` instead of overwriting, text only, limits frozen with the execution, days after archiving, the read-only explorer) | ADR-119, ADR-084, ADR-120 |
+| The definition of the assistant | ADR-125 (one setting `assistant.config`, a fixed system prompt in code, a definition frozen per session, `/api/settings/assistant` on the browser API only) | ADR-039, ADR-111 |
+| The change log of definitions | ADR-126 (the table `definition_changes`, names and never values, 500 per object, entries of a deleted object stay, the author kind `assistant`, the read route and the event `definition.changed`) | ADR-058, ADR-084 |
+| The storage of assistant sessions | ADR-127 (the tables `assistant_sessions` and `assistant_messages`, a definition without secrets, 50 sessions kept, texts cut with a marker, the service in the caller's transaction) | ADR-125, ADR-084 |
+| Lists as the output of a node | ADR-120 (a list is an array in `data`, the path segment `length`, Split List and Join List, the limit `list_max_items`, the error kind `limit_reached`) | ADR-072, ADR-082, ADR-112, ADR-114 |
+| Tools of an agent | ADR-040 (tool nodes, the loop) | ADR-117 (web access: the HTTP Request tool reads pages the agent names, Tavily Search, the groups Agent tools and Agent MCP), ADR-079, ADR-080, ADR-110 |
 | Frontend | ADR-010, ADR-011 (board), ADR-029 (dialogs) | ADR-030 (accessibility scope) |
 | Structure and conventions | ADR-015 (vocabulary), ADR-019 (module boundaries) | ADR-032 (unused model removed) |
 | Legal | ADR-031 (Apache-2.0) | `LICENSE` |

@@ -270,6 +270,9 @@
 .ge-port[data-side="bottom"]::after { top: 16px; left: 50%; transform: translateX(-50%); white-space: nowrap; }
 .ge-port--tool,
 .ge-port--tools { border-style: dashed; }
+/* the input a loop node is led back to (kind "loop", edge-kinds.js): dashed like the line that arrives there, its name beside the line, not under it */
+.ge-port--next { border-style: dashed; }
+.ge-port--next[data-side="bottom"]::after { left: 12px; transform: none; }
 /* a stage has three points per side; only used ones show, all of them while hovering or connecting */
 .ge-node--stage > .ge-port { opacity: 0; pointer-events: none; }
 .ge-node--stage > .ge-port.is-used { opacity: 1; pointer-events: auto; }
@@ -297,8 +300,11 @@
 .ge-resize--se:hover .icon,
 .ge-resize--se:focus-visible .icon,
 .is-resizing .ge-resize--se .icon { color: var(--color-accent); }
-/* the thin dashed line that shows a node settling level with a connected port */
-.ge-guide { stroke: var(--color-accent); stroke-width: 1; stroke-dasharray: 4 4; pointer-events: none; }
+/* the thin dashed line that shows a node settling level with a connected port (.ge-guide) or on an edge or the centre of another node (.ge-align);
+   .ge-gap marks the equal gaps a node settles on: a dashed segment like the other guides, and .ge-gap-tick the short solid tick at each end */
+.ge-guide, .ge-align, .ge-gap, .ge-gap-tick { stroke: var(--color-accent); stroke-width: 1; stroke-dasharray: 4 4; pointer-events: none; }
+.ge-gap, .ge-gap-tick { fill: none; }
+.ge-gap-tick { stroke-dasharray: none; }
 .ge-port.is-valid { background: var(--accent-soft); border-color: var(--color-accent); transform: scale(1.35); }
 .ge-port.is-hover { background: var(--color-accent); }
 
@@ -341,6 +347,10 @@
 .ge-edge-bar__style[aria-pressed="true"] { background: var(--accent-soft); color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--accent-ring); }
 .ge-edge__line--draft { stroke: var(--color-accent); stroke-dasharray: 4 4; }
 .ge-edge--attachment .ge-edge__line { stroke: var(--color-text-muted); stroke-dasharray: 5 5; }
+/* the way back of a loop: the line of a flow edge (same width and arrow), dashed, with its name or its count in a pill (edge-pill.js) */
+.ge-edge--loop .ge-edge__line { stroke-dasharray: 8 4; }
+.ge-edge__pill rect { fill: var(--color-surface); stroke: var(--color-text-secondary); stroke-width: 1.5; }
+.ge-edge__pill text { fill: var(--color-text-primary); font-size: 10px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
 .ge-arrow { fill: var(--color-text-secondary); }
 .ge-arrow--pass { fill: var(--edge-pass); }
 .ge-arrow--error { fill: var(--color-danger); }
@@ -450,8 +460,10 @@
 .ge-advanced[open] > summary { margin-bottom: var(--space-3); }
 .ge-advanced > .ge-setting + .ge-setting,
 .ge-advanced > .ge-optional + .ge-optional { margin-top: var(--space-3); }
-/* the row of a control that can be taken away: the control gives way (min-width 0), the bin has a column of its own at the end, so
-   the two never overlap (ADR-074); a label above the control stays above it, a label on the line (a switch) stays on it */
+/* the bin of a control that can be taken away sits in the label's row at the right (after the count); only a control whose label is on its own
+   line (a switch) has the bin in a column of its own at the end of that line: the control gives way (min-width 0), the two never overlap (ADR-074) */
+.field__head > .ge-optional__remove { margin-left: auto; }
+.field__head > .field__meta ~ .ge-optional__remove { margin-left: 0; }
 .field__line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .field__line > :first-child { flex: 1 1 auto; min-width: 0; }
 .field__line > .field__control { width: auto; }

@@ -3,6 +3,7 @@
  * agents/render.py); these functions only display what it sent and build what is sent to it. */
 
 import { t, tn } from "../i18n.js";
+import { formatDuration } from "../tasks/history-format.js";
 /** The names of the agent's fields as the agent pages and the step details show them. (The node's dialog gets its
  * labels, bounds and kinds from the server's description of the node, GET /api/node-types; only the names live here.) */
 const LABELS = {
@@ -19,7 +20,19 @@ const LABELS = {
   max_iterations: t("agents.editor_page.max_iterations"),
   token_budget: t("agents.editor_page.token_budget"),
   tool_result_chars: t("agents.editor_page.tool_result_limit"),
+  repeat_hint_after: t("agents.editor_page.repeat_hint_after"),
   on_limit: t("agents.editor_page.on_limit"),
+  runtime: t("agents.runtime.runtime"),
+  ext_provider: t("common.provider"),
+  ext_secret: t("agents.runtime.model_secret"),
+  ext_gateway: t("agents.runtime.gateway"),
+  repo: t("agents.runtime.repo"),
+  base: t("agents.runtime.base"),
+  push: t("agents.runtime.push"),
+  git_secret: t("agents.runtime.git_secret"),
+  max_turns: t("agents.runtime.max_turns"),
+  bare: t("agents.runtime.bare"),
+  timeout_seconds: t("agents.runtime.timeout_seconds"),
   inputs: t("common.inputs"),
 };
 
@@ -29,6 +42,7 @@ export const fieldLabel = (key) => LABELS[key] ?? key;
 /** The chips of an agent: `[text, tone]` with tone "ok", "warn", "bad" or "". */
 export function agentChips(agent) {
   const chips = [agent.active ? [t("common.active"), "ok"] : [t("agents.model.inactive"), "bad"]];
+  if (agent.runtime && agent.runtime !== "internal") chips.push([agent.runtime === "claude_code" ? "Claude Code" : agent.runtime === "opencode" ? "OpenCode" : agent.runtime, ""]);
   chips.push(agent.published_number == null ? [t("agents.editor_page.not_published"), "warn"] : [t("agents.editor_page.v_published_number_published", { published_number: agent.published_number }), ""]);
   if (agent.published_number != null && agent.draft_changed) chips.push([t("agents.model.draft_has_changes"), "accent"]);
   return chips;
@@ -102,6 +116,21 @@ export function partOf(input) {
 
 /** The name of a part of the artifact, for people. */
 export const partText = (part) => t(`agents.model.part_${part}`);
+
+/** The server words its problems in English (the API contract); the known ones with a name in them are shown in the language of the page. */
+const KNOWN_PROBLEMS = [
+  [/^Input (\S+) comes from the artifact but no prompt uses it: the agent does not receive it$/, (name, reference) => t("agents.problem.input_artifact_unused", { name, reference })],
+  [/^Input (\S+) is mapped but no prompt uses it: the agent does not receive it$/, (name, reference) => t("agents.problem.input_mapped_unused", { name, reference })],
+];
+
+/** A problem of the server as text for the page: a known one translated, any other as the server wrote it. */
+export function problemText(problem) {
+  for (const [pattern, text] of KNOWN_PROBLEMS) {
+    const found = pattern.exec(problem);
+    if (found) return text(found[1], `\${input.${found[1]}}`);
+  }
+  return problem;
+}
 
 /**
  * The mapping rows of a node. `value`: one per input the node maps (the inputs that take a value). `artifact`: the inputs
@@ -177,9 +206,9 @@ const STATES = {
 /** How an input got its value, for a table cell. */
 export const inputStateText = (state) => STATES[state] ?? state;
 
-/** "3.0 s" from milliseconds. */
+/** "3 s" from milliseconds (the one format of history-format.js). */
 export function seconds(ms) {
-  return ms == null ? "" : `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`;
+  return ms == null ? "" : formatDuration(ms / 1000);
 }
 
 /** The rows of the tool calls of an agent step (ADR-040): turn, tool, arguments, result, time. */
@@ -190,7 +219,7 @@ export function toolCallRows(turns) {
 }
 
 /** The settings of "Model & Limits" (agents/schemas.py LIMIT_KEYS); not set is null (ADR-046). */
-export const LIMIT_DEFAULTS = { provider_id: null, model: null, temperature: null, max_tokens: null, request_timeout_seconds: null, total_timeout_seconds: null, retries: null, max_iterations: null, token_budget: null, tool_result_chars: null, on_limit: null };
+export const LIMIT_DEFAULTS = { provider_id: null, model: null, temperature: null, max_tokens: null, request_timeout_seconds: null, total_timeout_seconds: null, retries: null, max_iterations: null, token_budget: null, tool_result_chars: null, repeat_hint_after: null, on_limit: null };
 
 /**
  * Which optional areas of an agent are switched on (ADR-045), as the backend reads them: a stored switch wins;
@@ -199,12 +228,13 @@ export const LIMIT_DEFAULTS = { provider_id: null, model: null, temperature: nul
  */
 export function optionsOf(config) {
   const inputs = config.inputs_enabled ?? (config.inputs?.length ?? 0) > 0;
-  const limits = config.limits_enabled ?? Object.entries(LIMIT_DEFAULTS).some(([key, value]) => (config[key] ?? null) !== value);
+  // an external runtime has no switch of its own: its settings are always in effect (agents/schemas.py limits_on)
+  const limits = (config.runtime ?? "internal") !== "internal" || (config.limits_enabled ?? Object.entries(LIMIT_DEFAULTS).some(([key, value]) => (config[key] ?? null) !== value));
   return { system_prompt: Boolean(config.system_prompt_enabled), inputs, limits };
 }
 
 /** The limits of an agent a list shows (`[key, value]`, in this order), only those it sets and only while its own limits are in effect. */
-export const PAGE_LIMITS = ["max_iterations", "total_timeout_seconds", "request_timeout_seconds", "retries", "token_budget", "tool_result_chars"];
+export const PAGE_LIMITS = ["max_iterations", "total_timeout_seconds", "request_timeout_seconds", "retries", "token_budget", "tool_result_chars", "repeat_hint_after"];
 export function limitRows(config) {
   if (!optionsOf(config).limits) return [];
   return PAGE_LIMITS.filter((key) => config[key] !== null && config[key] !== undefined).map((key) => [key, config[key]]);

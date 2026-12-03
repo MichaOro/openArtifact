@@ -34,7 +34,7 @@ Timer, If, Switch, Agent, Edit Fields, Postgres, GitHub and Artifact (not the tr
 
 **Counters.** Per scope and run the engine counts `runs` (entries: the rounds of a looping stage), `passes` and `errors`
 (actions in it left by On Pass / On Error), the last action's status and the time since the entry; per guard,
-`guard.runs` (times it fired). They are never reset within a run; a new start is a new run. A called pipeline counts per
+`guard.runs` (times it fired). They are never reset within a run; a new start is a new run. A node in the branch of a [For Each](execution-nodes.md#for-each) is entered once for every item, and `runs` counts every entry (the loop node itself: one for the start and one for every finished item), so a guard on the node can step in after n items (not covered by a test of its own). A [Repeat](execution-nodes.md#repeat) ([ADR-122](../architecture/adr/122-repeat-rounds-the-progress-rule-and-the-limit.md)) is the same: a guard on the Repeat node sees one entry for the start and one for every finished round, so `runs` at least *n* steps in during round *n* (tested: a guard with `runs` at least 3 and the consequence *Abort* ends a Repeat at the third entry); the rule for the marginal gain is in the node and deterministic, and the judgement of an agent whether more rounds are worth it is a guard with *Run an action*. A guard that fires in the middle of a loop and hands the run over ([ADR-110](../architecture/adr/110-guard-handover-and-questions-are-not-answered-by-tools.md)) cannot go on in the loop: the state of a loop is not kept. A called pipeline counts per
 call. The counters are kept with the execution (`guard_state`) and shown in its flow.
 
 ## The Guards page (the library)
@@ -148,8 +148,25 @@ Everything else is the same: a guard action is edited in the action editor like 
 ## Reading data in a guard action
 
 A guard action can read data of the application: the **SQLite** node (a plain query) and the **SQLite Tool** (an agent asks) read the
-views `v_guard_runs`, `v_guard_steps`, `v_guard_tool_calls`, `v_guard_artifacts` and `v_guard_lanes`, read-only (ADR-068; the views and
-examples are in [execution-nodes](execution-nodes.md#sqlite-node-guard-actions-only)). Both exist only in guard actions.
+views `v_guard_runs`, `v_guard_steps`, `v_guard_tool_calls`, `v_guard_artifacts`, `v_guard_lanes`, `v_guard_agent_turns`, `v_guard_agent_calls` and
+`v_guard_decisions`, read-only (ADR-068, ADR-130; the views and examples are in [execution-nodes](execution-nodes.md#sqlite-node-guard-actions-only)). Both exist only in guard actions.
+A query can read only what a view gives, whatever names it uses: a `WITH` that has the name of a view is refused with a message (name your own `WITH` otherwise, for example `calls`), and a table is never
+reachable through an alias, `main.`, `sqlite_master`, `json_each` or a function (card #431).
+
+**Two kinds of view for a running agent.** The agent's rounds are written while it works (the Trace shows them too), so a guard can read them before the step ends.
+- **Health** (data source *Application data*): `v_guard_agent_turns` (per round: times, duration, tries and the status of the last one, error yes or no, finish reason, calls and failed
+  calls, tokens, the first 500 characters of what the model wrote) and `v_guard_agent_calls` (per call: tool, tool node, `args_key` the fingerprint of the arguments, the size of the
+  result, failed, cut, duration). **No argument and no result of any tool**: a health guard does not need the content of the agent's work.
+- **Content** (data source *Application data with the content of agents*, shown in the node as *Outside agent text*): `v_guard_outside_agent_content` adds the full text of the model, the arguments and results of the calls and the
+  output of the agent step. This is **text from outside**: a tool result can try to steer an agent that reads it, and that cannot be ruled out. Choose this source only in an action that must
+  see the content (a guard that checks whether the agent fulfilled its task needs the output), never as a habit. Secrets are masked and the entries are cut as in the step's detail.
+- Neither source reaches a table: the views are the only door (the database holds credentials, sessions and settings).
+
+**A guard's own history.** `v_guard_decisions` lists the earlier decisions of the guards in this execution (number, time, guard, scope, event, consequence, outcome, the facts as text and the
+reason; the last 100). A guard that checks every five minutes can send its earlier answers with its next question. For a guard
+whose own action **passed** the history also holds what the action answered (`reason`: the output of its last node that wrote anything, secrets masked, kept up to 2000 characters, the
+view shows the first 500; `reason_cut` is 1 when it is longer): a guard that always judged "I need more information" can see that. A failing action keeps its reason in `detail` as before.
+The entry of the guard on the card's History shows the start of that answer ("It answered: ...").
 
 ## The guard editor
 
@@ -196,16 +213,17 @@ guard runs no action of its own and offers **Run an action when it fires**.
 | Agent rounds / Tool calls of the agents / Failed tool calls (`agent.turns`, `agent.tool_calls`, `agent.tool_errors`) | What the agents of the execution have done so far |
 | Same tool call in a row (`agent.repeat`) | How often the last tool call was made with the **same arguments** in a row (the end of the streak) |
 | Same tool in a row (`agent.same_tool`) | How often the last **tool** was called in a row, whatever its arguments |
+| Same call in the run (`agent.repeat_total`) | The highest number of **identical calls** (same tool, same arguments) in the whole run, with other calls in between (the same file read eight times) |
 | Tokens of the agents (`agent.tokens`) | The tokens the agent step has used so far |
 | Time since the last agent activity (`agent.idle`) | Seconds since an agent last started or finished a round or a tool call |
 | Time since the last tool call (`agent.since_tool_call`) | Seconds since a tool call last started or finished |
-| Artifacts in lane (`lane.NAME`) | How many artifacts are in the lane `NAME` (its status key, e.g. `backlog`, `in_progress`, `done_2`); looked up only when a condition names a lane |
+| Artifacts in lane (`lane.ID`) | How many artifacts are in a lane (0 for an empty one); the editor offers the lanes **by title** and stores the lane's id, so a rename does not break the guard. Through the API `lane.<id>` or `lane.<title>` is saved as the id; an unknown lane is 422 with the lane names. Looked up only when a condition names a lane |
 
 A fact that is missing makes every condition on it false: an execution without an agent has no `agent.*` facts (they exist once an agent has
 done something), so a condition on one never fires there. The `agent.*` facts come from the **runtime telemetry** of the application, kept in
 memory per execution (`engine/telemetry.py`): the agent loop tells what happens (`agent.turn`, `agent.tool_call` with a fingerprint of the
-arguments, never the arguments), the application hands it to the event bus and to the telemetry. They are the numbers of a running agent: the
-detail of an agent step is only stored when it is done. The event log written during the run (card #100) can take the telemetry's place.
+arguments, never the arguments), the application hands it to the event bus and to the telemetry. They are the numbers of a running agent. The rounds themselves are
+also written to the database while the agent works (`v_guard_agent_turns`, ADR-130); the facts are still the ones from memory and are lost at a restart (they could be rebuilt from the rounds).
 
 ### Consequences
 
@@ -240,15 +258,16 @@ and the fallback pauses the run.
 |---|---|
 | Nothing happened for **5 minutes** | `agent.idle` at least 5 minutes |
 | The agent asks for the **same README 10 times** in a row | `agent.repeat` at least 10 |
+| The agent reads the **same file 6 times** in a run, with other calls in between | `agent.repeat_total` at least 6 (`agent.repeat` stays 1) |
 | The agent opens **ten different websites** with one tool | not unhealthy: `agent.same_tool` is 10, `agent.repeat` is 1 |
 | Too many tool calls fail | `agent.tool_errors` at least 5 (and, if you like, `agent.tool_calls` at least 20) |
-| The pipeline runs but the **backlog is empty** | `lane.backlog` equals 0 |
+| The pipeline runs but the **backlog is empty** | Artifacts in lane *Backlog* equals 0 (`lane.<id of Backlog>`) |
 | Any of these | a group *any* of the conditions; *all* for a combination |
 
 A guard of rules only (pauses the run at 5 minutes of quiet or 10 identical calls) and a guard with a guard action (when quiet, a call repeated 5 times or 5 failed calls, the action judges: a **SQLite** node reads the recent tool calls
 of the execution from `v_guard_tool_calls`, an agent judges them, an Execute Command node turns the verdict into pass or fail; *unhealthy* aborts the run)
 are both written by hand. In the guard's action the facts are variables with the dots written as underscores (`${var.guard_agent_idle}`,
-`${var.guard_agent_repeat}`, `${var.guard_lane_backlog}`) and `${var.guard_execution}` / `${var.guard_task}` name the execution and the artifact, so a SQLite
+`${var.guard_agent_repeat}`, `${var.guard_agent_repeat_total}`, `${var.guard_lane_backlog}`) and `${var.guard_execution}` / `${var.guard_task}` name the execution and the artifact, so a SQLite
 node can ask `WHERE execution_id = ?1` with the value `${var.guard_execution}`. A guard action that passes means *healthy*; one that fails with a
 reason means *unhealthy*, and the guard's fallback (abort or pause) follows; in a pipeline the error output of the node can take the run
 somewhere else.

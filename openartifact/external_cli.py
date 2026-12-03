@@ -19,31 +19,28 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import contextlib
 import sys
 from collections.abc import Sequence
-from pathlib import Path
 from typing import TextIO
 
 from openartifact import database
-from openartifact.agents.external.adapter import AgentTask, CliAdapter
-from openartifact.agents.external.claude_code import ClaudeCodeAdapter
+from openartifact.agents.external.adapter import AgentTask
+from openartifact.agents.external.management import (
+    ADAPTERS,
+    operator_limits,
+    pinned_version,
+    runner_reachable,
+)
 from openartifact.agents.external.opencode import DEFAULT_MODEL as OPENCODE_DEFAULT_MODEL
-from openartifact.agents.external.opencode import OpenCodeAdapter
 from openartifact.agents.external.service import ExternalAgents
 from openartifact.config import Settings
 from openartifact.credentials.refs import NAME_PATTERN
 from openartifact.credentials.store import SecretResolveError, SecretStore
 from openartifact.runtime.base import ExecutionRuntime
 from openartifact.runtime.installer import VERSION_PATTERN
-from openartifact.runtime.policy import OperatorLimits
 from openartifact.runtime.sandbox import SandboxRuntime
 
 PING_PROMPT = "Reply with the single word pong"
-ADAPTERS: dict[str, CliAdapter] = {
-    "claude-code": ClaudeCodeAdapter(),
-    "opencode": OpenCodeAdapter(),
-}
 #: The model a ping uses when none is named; ``None``: the CLI's own default.
 DEFAULT_MODELS: dict[str, str | None] = {"claude-code": None, "opencode": OPENCODE_DEFAULT_MODEL}
 
@@ -90,32 +87,6 @@ def _parser() -> argparse.ArgumentParser:
         f"(default {OPENCODE_DEFAULT_MODEL})",
     )
     return parser
-
-
-def operator_limits(settings: Settings) -> OperatorLimits:
-    """What the operator allows every job; for the agents also the switch of their network."""
-    return OperatorLimits(
-        memory_mb=settings.code_memory_limit_mb,
-        processes=settings.code_process_limit,
-        file_mb=settings.code_file_size_limit_mb,
-        open_files=settings.code_open_files_limit,
-        cpus=settings.code_cpu_limit,
-        output_bytes=settings.code_output_limit_bytes,
-        network_allowed=settings.code_network_allowed,
-        external_network_allowed=settings.external_agents_network_allowed,
-    )
-
-
-async def runner_reachable(socket: Path) -> bool:
-    """Whether something answers at the runner's socket."""
-    try:
-        _, writer = await asyncio.open_unix_connection(str(socket))
-    except OSError:
-        return False
-    writer.close()
-    with contextlib.suppress(Exception):
-        await writer.wait_closed()
-    return True
 
 
 async def stored_secret(settings: Settings, name: str) -> str:
@@ -177,11 +148,7 @@ async def _install(
     out: TextIO,
     err: TextIO,
 ) -> int:
-    chosen = version or (
-        settings.external_opencode_version
-        if cli == "opencode"
-        else settings.external_claude_code_version
-    )
+    chosen = version or pinned_version(settings, cli)
     report = await agents.install(cli, chosen)
     if not report.ok:
         err.write(f"install {cli} {chosen}: {report.error}\n")

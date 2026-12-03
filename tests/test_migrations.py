@@ -218,7 +218,10 @@ def test_migration_creates_tasks_table_and_enforces_status(migrated_settings: Se
             "updated_at",
         }
         conn.execute("PRAGMA foreign_keys=ON")
-        conn.execute("INSERT INTO tasks (id, title, status) VALUES ('a', 'T', 'done')")
+        done = conn.execute("SELECT key FROM lanes WHERE title = 'Done'").fetchone()[
+            0
+        ]  # the lane's id (0096)
+        conn.execute("INSERT INTO tasks (id, title, status) VALUES ('a', 'T', ?)", (done,))
         with pytest.raises(
             sqlite3.IntegrityError, match=r"FOREIGN KEY constraint failed"
         ):  # the status must be a lane (foreign key since 0030)
@@ -333,12 +336,15 @@ def test_artifacts_survive_every_later_migration(at_revision: Callable[[str], Pa
         conn.execute("INSERT INTO tasks (id, title, number, parent_id) VALUES ('c', 'C', 2, 'p')")
     command.upgrade(alembic_config(), "head")
     with sqlite3.connect(db) as conn:
+        lane = dict(
+            conn.execute("SELECT title, key FROM lanes")
+        )  # the keys are the lanes' ids since 0096
         assert conn.execute(
             "SELECT id, title, number, status, parent_id, created_by, pipeline_id "
             "FROM tasks ORDER BY number"
         ).fetchall() == [
-            ("p", "P", 1, "done", None, "user", None),
-            ("c", "C", 2, "backlog", "p", "user", None),
+            ("p", "P", 1, lane["Done"], None, "user", None),
+            ("c", "C", 2, lane["Backlog"], "p", "user", None),
         ]
 
 
@@ -942,3 +948,74 @@ def test_migration_0050_brings_an_action_definition_and_its_uses_in_step(
             for r in conn.execute("SELECT id, config FROM graph_nodes WHERE kind = 'action'")
         }
     assert again == config
+
+
+def test_migration_0097_removes_the_dead_handbook_settings_and_keeps_the_living_ones(
+    at_revision: Callable[[str], Path],
+) -> None:
+    """The source of the handbook is a constant since card #283; the rows an older build left behind go. The sync state
+    (``handbook.last_sync``, ``handbook.etag``) and every foreign key stay, with the guard views installed."""
+    from openartifact.engine import guard_views
+
+    db = at_revision("0096")
+    dead = ("handbook.settings", "handbook.repository", "handbook.ref", "handbook.host")
+    kept = {
+        "handbook.last_sync": '{"status": "updated"}',
+        "handbook.etag": '"abc"',
+        "handbook.settings.other": "x",  # a look-alike is not a dead key
+        "cards.rules": "{}",
+    }
+    insert = "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)"
+    with sqlite3.connect(db) as conn:
+        for key in dead:
+            conn.execute(insert, (key, "dead"))
+        for key, value in kept.items():
+            conn.execute(insert, (key, value))
+    guard_views.install(db)
+
+    command.upgrade(alembic_config(), "0097")
+    with sqlite3.connect(db) as conn:
+        left = dict(conn.execute("SELECT key, value FROM app_settings"))
+        views = conn.execute(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'v_guard_lanes'"
+        ).fetchone()
+    assert left == kept
+    assert views == (1,)
+
+    command.downgrade(alembic_config(), "0096")  # nothing to bring back
+    with sqlite3.connect(db) as conn:
+        assert dict(conn.execute("SELECT key, value FROM app_settings")) == kept
+    command.upgrade(alembic_config(), "0097")
+
+
+def test_migration_0102_makes_the_table_of_agent_rounds_with_the_views_installed_and_undoes_it(
+    at_revision: Callable[[str], Path],
+) -> None:
+    """The guard views stand on tables the migration touches: they are dropped first (the downgrade drops a table they read), the table
+    keeps what it holds until the downgrade, and the views are made again after it (card #430)."""
+    from openartifact.engine import guard_views
+
+    db = at_revision("0100")
+    guard_views.install(db)
+    command.upgrade(alembic_config(), "0102")
+    with sqlite3.connect(db) as conn:
+        columns = {r[1] for r in conn.execute("PRAGMA table_info(run_agent_turns)")}
+        views = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'view'")}
+    assert {"payload", "said", "calls"} <= columns
+    assert views == set(), "the views are dropped by the migration and made again at the start"
+    guard_views.install(db)
+    with sqlite3.connect(db) as conn:
+        made = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'view'")}
+    assert {
+        "v_guard_agent_turns",
+        "v_guard_agent_calls",
+        "v_guard_outside_agent_content",
+        "v_guard_decisions",
+    } <= made
+
+    command.downgrade(alembic_config(), "0100")
+    with sqlite3.connect(db) as conn:
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        views = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'view'")}
+    assert "run_agent_turns" not in tables and views == set()
+    command.upgrade(alembic_config(), "0102")

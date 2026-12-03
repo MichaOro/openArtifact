@@ -22,6 +22,7 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact.agents.tool_config import http_tool_problem
 from openartifact.artifact_fields.service import field_specs
 from openartifact.engine.context import (
     BUILT_IN_CARD,
@@ -32,17 +33,23 @@ from openartifact.engine.context import (
     references_in,
 )
 from openartifact.engine.fields import FieldsError, parse_fields
+from openartifact.engine.run_files import file_users
 from openartifact.graph.content import graph_of
 from openartifact.graph.contract import consumer_findings
-from openartifact.graph.node_types import NODE_TYPES
+from openartifact.graph.loops import LOOP_KINDS, NAME_OF_KIND, bodies
+from openartifact.graph.node_types import NODE_TYPES, Ports
 from openartifact.graph.observe import describe, of_content
 from openartifact.graph.observe_state import published_setting
 from openartifact.graph.publishing import graph_for_run
 from openartifact.graph.secret_scan import assigned, shapes
 from openartifact.models import Graph, NodeKind, Secret
+from openartifact.runtime import file_paths
 
 Level = Literal["error", "warning"]
 
+#: A script that names the key ``files`` (in a ``result`` it hands back): the static sign that a Code node returns files (ADR-119). A hint,
+#: never a proof: the answer is only known when the script has run.
+_NAMES_FILES = re.compile(r"""["']files["']""")
 _SECRET = re.compile(r"\$\{secret:([^}\r\n]{1,80})\}")
 #: Kinds that can set variables in ways the check cannot read (a script, an agent).
 _UNREADABLE_SETTERS = {"code"}
@@ -112,6 +119,22 @@ _NODE_BY_ID = re.compile(
 )
 
 
+def _produces_files(kind: str) -> bool:
+    """Whether the kind can return text files (its manifest says ``produces_files: true``, ADR-119)."""
+    try:
+        return NODE_TYPES[NodeKind(kind)].produces_files
+    except (KeyError, ValueError):
+        return False
+
+
+def _result_files(kind: str) -> tuple[str, ...]:
+    """The names of the files the kind leaves under a fixed name (an agent's ``output.md``, card #434)."""
+    try:
+        return NODE_TYPES[NodeKind(kind)].result_files
+    except (KeyError, ValueError):
+        return ()
+
+
 def _label(node: Mapping[str, Any]) -> str:
     return str(node.get("label") or node.get("name") or "")
 
@@ -139,6 +162,37 @@ def _declared(graph: Mapping[str, Any] | None, kind: str, key: str) -> list[dict
             value = (node.get("config") or {}).get(key)
             return [dict(f) for f in value] if isinstance(value, list) else []
     return []
+
+
+#: The settings of the list nodes (and the For Each of card #238) that name the text they read, by kind (card #237): empty is an error, it cannot work.
+_LIST_SOURCES = {"split_list": "source", "join_list": "list", "for_each": "list"}
+
+
+#: Kinds whose ``data`` is shaped by the user: a Code node returns any object in ``data`` ("result_data" names only the key ``files`` that the
+#: application adds), so the check cannot tell which keys are lists (ADR-120 §2.4, addendum 2). Its ``files`` is not judged either (it is a list).
+_FREE_DATA_KINDS = {NodeKind.SCRIPT}
+
+
+def _list_fields(target: Mapping[str, Any]) -> set[str] | None:
+    """The keys of ``data`` that are lists in the result of ``target``; ``None`` when the check cannot tell (a kind that does not declare
+    what its data holds, an agent without an answer format). An agent says it by the types of its answer format, a kind by ``result_lists``."""
+    config = target.get("config") or {}
+    if target["kind"] == NodeKind.AGENT:
+        fields = config.get("answer_format")
+        if not isinstance(fields, list) or not fields:
+            return None
+        return {
+            str(f["name"]) for f in fields if isinstance(f, Mapping) and f.get("type") == "list"
+        }
+    if target["kind"] in _FREE_DATA_KINDS:
+        return None
+    try:
+        node_type = NODE_TYPES[NodeKind(str(target["kind"]))]
+    except (KeyError, ValueError):
+        return None
+    if not node_type.result_data:
+        return None
+    return set(node_type.result_lists)
 
 
 def _variables_set(nodes: list[Mapping[str, Any]]) -> set[str] | None:
@@ -181,6 +235,13 @@ class _Checker:
             if node["kind"] not in NO_RESULT_KINDS or node["kind"] in PLACEMENT_KINDS:
                 self.by_key[node_key(str(node["name"]))].append(node)
         self.findings: list[Finding] = []
+        #: ``{node id: ids of the nodes whose settings refer to one of its files}`` (ADR-119)
+        self.file_users = file_users([graph])
+        #: The branch of every loop node (card #238), by the id of the loop node.
+        self.bodies = bodies(self.nodes, self.edges)
+        self._forward: list[Mapping[str, Any]] = [
+            e for e in self.edges if e["target_port"] != Ports.NEXT
+        ]
 
     def readable(self, message: str) -> str:
         """The message without an id: a reference written ``${node:<uuid>.field}`` reads ``${node:<name>.field}`` (the node's name; an id no
@@ -231,6 +292,27 @@ class _Checker:
                         f"the field '{key}' looks like {kind} written in plain text: keep it in the credential store and refer to it with ${{secret:NAME}}",
                     )
 
+    def check_unused_files(self, node: Mapping[str, Any]) -> None:
+        """A Code node whose script names ``files`` while no setting of another node refers to one of its files (ADR-119): they would be gone when
+        the execution ends. A warning the owner may publish over; it is a static look at the settings only, the script is not run."""
+        if not _produces_files(str(node["kind"])) or self.file_users.get(str(node["id"])):
+            return
+        if any(_NAMES_FILES.search(text) for text in _strings(node.get("config") or {})):
+            self.add(
+                "warning",
+                "files_unused",
+                node,
+                f"'{_label(node)}' returns files that no other node of this {self.graph['kind']} reads: they are gone when the execution ends. "
+                f"Refer to one as ${{node:{_label(node)}.file:PATH}} in a later node, or leave the files out",
+            )
+
+    def check_agent_tool(self, node: Mapping[str, Any]) -> None:
+        """An HTTP Request Tool that still has settings of its first kind is refused at run time (ADR-117): the check says so before, with the same text."""
+        if str(node["kind"]) == NodeKind.HTTP_TOOL and (
+            problem := http_tool_problem(node.get("config") or {})
+        ):
+            self.add("error", "http_tool_former_settings", node, problem)
+
     # ── what a node's settings refer to ──────────────────────────────
 
     def check_node(self, node: Mapping[str, Any]) -> None:
@@ -244,6 +326,231 @@ class _Checker:
                     self.add("error", "reference_malformed", node, f"{shown}: {problem}")
                 else:
                     self.check_reference(node, shown, ref, before)
+                    self.check_list_reference(node, shown, ref, whole=False)
+                    self.check_branch_order(node, shown, ref)
+        if (
+            node["kind"] == NodeKind.JOIN_LIST
+        ):  # the list of a Join List is read as a list (card #237)
+            joined = str((node.get("config") or {}).get("list") or "").strip()
+            for shown, ref, _ in references_in(joined):
+                if ref is not None and shown == joined:
+                    self.check_list_reference(node, shown, ref, whole=True)
+
+    # ── loops (card #238) ────────────────────────────────────────────
+
+    def check_loops(self) -> None:
+        """The wiring of the loops of the graph: each has a branch, the branch comes back, no loop of a kind inside another of its kind, and
+        no question in a branch (the answer would start a new run, which has no loop)."""
+        for node in self.nodes:
+            kind = str(node["kind"])
+            if kind not in LOOP_KINDS:
+                continue
+            port = LOOP_KINDS[kind][0]
+            name = _label(node)
+            if not any(
+                e["source_id"] == node["id"] and e["source_port"] == port for e in self.edges
+            ):
+                self.add(
+                    "error",
+                    "loop_no_branch",
+                    node,
+                    f"'{name}' has nothing connected to its output '{port}': there is no branch to run "
+                    + ("for each round" if kind == NodeKind.REPEAT else "for each item"),
+                )
+            if not any(
+                e["target_id"] == node["id"] and e["target_port"] == Ports.NEXT for e in self.edges
+            ):
+                self.add(
+                    "warning",
+                    "loop_no_next",
+                    node,
+                    f"nothing leads back to the input 'next' of '{name}', so the branch runs only for the first "
+                    + ("round" if kind == NodeKind.REPEAT else "item"),
+                )
+            if kind == NodeKind.REPEAT and not any(
+                e["source_id"] == node["id"] and e["source_port"] == Ports.LIMIT for e in self.edges
+            ):
+                self.add(
+                    "warning",
+                    "loop_no_limit",
+                    node,
+                    f"nothing is connected to the output '{Ports.LIMIT}' of '{name}': when its limit of rounds is reached (or a round brings "
+                    "no progress) the node fails, so connect it to say what happens then",
+                )
+            for other_id, body in self.bodies.items():
+                inner = self.by_id.get(other_id)
+                if (
+                    inner is not None
+                    and other_id != str(node["id"])
+                    and str(node["id"]) in body
+                    and (str(inner["kind"]) == kind or other_id in self.bodies[str(node["id"])])
+                ):
+                    # a loop inside another of its own kind, or two loops that have each other in their branch (a For Each in a Repeat and a
+                    # Repeat in a For Each is fine: only one of them is in the branch of the other)
+                    self.add(
+                        "error",
+                        "loop_nested",
+                        node,
+                        f"'{name}' is in the branch of '{_label(inner)}': "
+                        + (
+                            f"a {NODE_TYPES[NodeKind(kind)].label} cannot be inside another one"
+                            if str(inner["kind"]) == kind
+                            else "the two loops cannot have each other in their branch"
+                        ),
+                    )
+        for loop_id, body in self.bodies.items():
+            loop = self.by_id[loop_id]
+            for member in body:
+                asking = self.by_id.get(member)
+                if (
+                    asking is not None
+                    and asking["kind"] == NodeKind.ARTIFACT
+                    and (asking.get("config") or {}).get("operation") == "Ask yes or no"
+                ):
+                    self.add(
+                        "error",
+                        "loop_question",
+                        asking,
+                        f"'{_label(asking)}' asks a question in the branch of '{_label(loop)}': a question cannot be asked inside a loop "
+                        "(the answer starts a new run, which does not have the loop)",
+                    )
+
+    def check_loop_reference(self, node: Mapping[str, Any], shown: str, ref: Reference) -> None:
+        """``${loop.NAME}`` works in the branch of the loop node that makes NAME, and in that loop node itself (its ``collect`` reads it)."""
+        kind = NAME_OF_KIND[ref.name]
+        for loop_id, body in self.bodies.items():
+            loop = self.by_id.get(loop_id)
+            if (
+                loop is not None
+                and str(loop["kind"]) == kind
+                and (str(node["id"]) in body or str(node["id"]) == loop_id)
+            ):
+                return
+        what = NODE_TYPES[NodeKind(kind)].label
+        self.add(
+            "error",
+            "loop_outside",
+            node,
+            f"{shown} works only in the branch of a {what} node (what its output '{LOOP_KINDS[kind][0]}' leads to)",
+        )
+
+    def check_branch_order(self, node: Mapping[str, Any], shown: str, ref: Reference) -> None:
+        """A node of a branch that reads the result of a node that comes later in the same branch gets it from the second item on only: the
+        check says so (a warning). Without the connections that lead back, the later node is not in front of this one."""
+        if ref.kind != "node":
+            return
+        target = self.by_id.get(ref.node_id) if ref.node_id else None
+        if target is None and not ref.node_id:
+            found = self.by_key.get(ref.name, [])
+            target = found[0] if len(found) == 1 else None
+        if target is None or str(target["id"]) == str(node["id"]):
+            return
+        for body in self.bodies.values():
+            if (
+                str(node["id"]) in body
+                and str(target["id"]) in body
+                and str(target["id"]) not in _ancestors(str(node["id"]), self._forward)
+            ):
+                self.add(
+                    "warning",
+                    "loop_later_in_branch",
+                    node,
+                    f"{shown}: '{_label(target)}' comes later in the branch, so it has not run yet for the first item and works from the second item on",
+                )
+                return
+
+    def check_list_source(self, node: Mapping[str, Any]) -> None:
+        """Split List and Join List: the text to split and the list to join must be set (card #237). The error is the check's own so that the
+        user reads it before the run says it."""
+        key = _LIST_SOURCES.get(str(node["kind"]))
+        if key is None:
+            return
+        if not str((node.get("config") or {}).get(key) or "").strip():
+            what = (
+                "the text to split"
+                if key == "source"
+                else "the list to go through"
+                if node["kind"] == NodeKind.FOR_EACH
+                else "the list to join"
+            )
+            self.add(
+                "error", "list_source_empty", node, f"{what} is not set: fill the field '{key}'"
+            )
+
+    def check_workbench(self, node: Mapping[str, Any]) -> None:
+        """A Workbench node (card #241): the operation needs its file name, Add needs content too, and a file name written out in full (no
+        reference in it) must be a path the Workbench accepts. Errors, so the user reads them before the run says them."""
+        if node["kind"] != NodeKind.WORKBENCH:
+            return
+        config = node.get("config") or {}
+        operation = str(config.get("operation") or "List")
+        if operation == "List":
+            return
+        name = str(config.get("file_name") or "").strip()
+        if not name:
+            self.add(
+                "error",
+                "workbench_name_empty",
+                node,
+                "the file name is not set: fill the field 'file_name'",
+            )
+        elif "${" not in name:
+            try:
+                file_paths.check_path(name)
+            except file_paths.FilePathError as error:
+                self.add(
+                    "error",
+                    "workbench_name_invalid",
+                    node,
+                    f"the file name is not allowed: {error}",
+                )
+        alias = str(config.get("hand_over_as") or "").strip()
+        if operation == "Read" and alias:
+            try:
+                if "${" in alias:
+                    raise file_paths.FilePathError("write it out, without a ${...} reference")
+                file_paths.check_path(alias)
+            except file_paths.FilePathError as error:
+                self.add(
+                    "error",
+                    "workbench_alias_invalid",
+                    node,
+                    f"'Hand over as' is not allowed: {error}",
+                )
+        if operation == "Add" and not str(config.get("source") or "").strip():
+            self.add(
+                "error",
+                "workbench_source_empty",
+                node,
+                "the content is not set: fill the field 'source'",
+            )
+
+    def check_list_reference(
+        self, node: Mapping[str, Any], shown: str, ref: Reference, whole: bool
+    ) -> None:
+        """A reference that is read as a list points at a field the node leaves as something else: an error (``not_a_list``). It is read as a
+        list when it is ``data.NAME.length`` or, with ``whole`` (the list of a Join List, which is only that reference), ``data.NAME``. Only what
+        the check can tell is judged: an agent with an answer format, a kind that declares ``result_lists``; anything else is let through."""
+        if ref.field != "data" or not ref.path:
+            return
+        if not (len(ref.path) == 2 and ref.path[1] == "length") and not (
+            whole and len(ref.path) == 1
+        ):
+            return
+        target = self.by_id.get(ref.node_id) if ref.node_id else None
+        if target is None and not ref.node_id:
+            found = self.by_key.get(ref.name, [])
+            target = found[0] if len(found) == 1 else None
+        lists = _list_fields(target) if target is not None else None
+        if target is None or lists is None or ref.path[0] in lists:
+            return
+        self.add(
+            "error",
+            "not_a_list",
+            node,
+            f"{shown}: '{ref.path[0]}' of '{_label(target)}' is not a list"
+            + (f" (its lists: {', '.join(sorted(lists))})" if lists else ""),
+        )
 
     def check_reference(
         self, node: Mapping[str, Any], shown: str, ref: Reference, before: set[str]
@@ -265,6 +572,8 @@ class _Checker:
                     node,
                     f"{shown}: this {self.graph['kind']} declares no input '{ref.name}' (its inputs: {listed}); declare it on the Trigger",
                 )
+        elif ref.kind == "loop":
+            self.check_loop_reference(node, shown, ref)
         elif ref.kind == "var":
             if self.variables is not None and ref.name not in self.variables:
                 self.add(
@@ -298,10 +607,66 @@ class _Checker:
                 node,
                 f"{shown}: '{name}' is not in front of this node on every path, so it may not have run yet",
             )
+        if ref.field == "file":
+            if target["kind"] == NodeKind.WORKBENCH:
+                self.check_workbench_file(node, shown, ref, target)
+            elif named := _result_files(str(target["kind"])):
+                if ref.file not in named:
+                    self.add(
+                        "error",
+                        "node_no_files",
+                        node,
+                        f"{shown}: '{name}' returns only the file {', '.join(named)} (an answer longer than the run context keeps), so there is no file '{ref.file}'",
+                    )
+            elif not _produces_files(str(target["kind"])):
+                self.add(
+                    "error",
+                    "node_no_files",
+                    node,
+                    f"{shown}: '{name}' cannot return files (only a Code node does), so there is no file to read",
+                )
+            return
         if target["kind"] in PLACEMENT_KINDS:
             self.check_placement_output(node, shown, ref, target)
         elif target["kind"] in NO_RESULT_KINDS:
             self.add("error", "node_no_result", node, f"{shown}: '{name}' leaves no result to read")
+
+    def check_workbench_file(
+        self, node: Mapping[str, Any], shown: str, ref: Reference, target: Mapping[str, Any]
+    ) -> None:
+        """A reference to a file of a Workbench node (card #249): only a Read hands files over, the file under its own name (when that is written
+        out in full) and under the fixed name of *Hand over as*. A name nobody hands over is an error; when the Read's own name changes from run to
+        run (a reference in it) only the fixed name is certain, and any other name is a warning."""
+        name = _label(target)
+        config = target.get("config") or {}
+        if str(config.get("operation") or "List") != "Read":
+            self.add(
+                "error",
+                "node_no_files",
+                node,
+                f"{shown}: '{name}' hands over a file only with the operation Read, so there is no file to read",
+            )
+            return
+        alias = str(config.get("hand_over_as") or "").strip()
+        own = str(config.get("file_name") or "").strip()
+        if ref.file == alias or (own and "${" not in own and ref.file == own):
+            return
+        if "${" in own:
+            fixed = f"'{alias}' (Hand over as)" if alias else "none (set 'Hand over as')"
+            self.add(
+                "warning",
+                "file_name_varies",
+                node,
+                f"{shown}: the file name of '{name}' changes with the run, so only a fixed name is certain; the fixed names it hands over: {fixed}",
+            )
+            return
+        handed = ", ".join(f"'{n}'" for n in dict.fromkeys(n for n in (own, alias) if n)) or "none"
+        self.add(
+            "error",
+            "file_not_handed",
+            node,
+            f"{shown}: '{name}' does not hand over a file '{ref.file}' (it hands over: {handed})",
+        )
 
     def check_placement_output(
         self, node: Mapping[str, Any], shown: str, ref: Reference, target: Mapping[str, Any]
@@ -441,8 +806,13 @@ async def check(
     checker = _Checker(content, definitions, fields, secrets, elsewhere, secret_values)
     for node in content["nodes"]:
         checker.check_node(node)
+        checker.check_list_source(node)
+        checker.check_workbench(node)
         checker.check_plaintext(node)
+        checker.check_agent_tool(node)
         checker.check_mapping(node)
+        checker.check_unused_files(node)
+    checker.check_loops()
     found = sorted(checker.findings, key=lambda f: (f.level != "error", f.node_name, f.code))
     mocks = sum(1 for n in content["nodes"] if (n.get("mock") or {}).get("enabled"))
     if mocks:  # a mock lives in the draft only (ADR-087): the owner should know it stays behind

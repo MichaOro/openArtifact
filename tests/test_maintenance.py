@@ -302,3 +302,75 @@ def test_the_command_runs_a_maintenance_command_and_ignores_other_arguments(
     with pytest.raises(SystemExit) as done:
         cli.main()
     assert (done.value.code, ran) == (0, [("backup", ["-"])])
+
+
+# ── what a backup and a restore refuse, and the commands that call them ──────────────────────────
+
+
+def test_a_backup_of_a_directory_without_a_database_is_refused(
+    unmigrated_settings: Settings, tmp_path: Path
+) -> None:
+    target = tmp_path / "out.db"
+    with pytest.raises(maintenance.MaintenanceError, match=r"^There is no database at .*test\.db$"):
+        maintenance.backup(unmigrated_settings, str(target))
+    assert not target.exists()
+
+
+def test_a_backup_that_fails_midway_leaves_no_file_behind(
+    migrated_settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(path: Path) -> None:
+        raise maintenance.MaintenanceError(f"{path} does not pass the integrity check")
+
+    monkeypatch.setattr(maintenance, "_check", broken)
+    target = tmp_path / "b.db"
+    with pytest.raises(maintenance.MaintenanceError, match="does not pass the integrity check"):
+        maintenance.backup(migrated_settings, str(target))
+    assert not target.exists()  # a half-made backup would look like a good one
+
+
+def test_a_file_that_is_not_a_database_is_named_as_such(tmp_path: Path) -> None:
+    junk = tmp_path / "junk.db"
+    junk.write_bytes(b"this is not a database" * 100)
+    with pytest.raises(maintenance.MaintenanceError, match=r"junk\.db is not a SQLite database"):
+        maintenance._check(junk)
+
+
+def test_a_restore_from_a_file_that_is_not_there_is_refused(
+    migrated_settings: Settings, tmp_path: Path
+) -> None:
+    with pytest.raises(maintenance.MaintenanceError, match=r"^There is no file at .*missing\.db$"):
+        maintenance.restore(migrated_settings, tmp_path / "missing.db")
+
+
+def test_the_backup_command_says_where_the_backup_is_and_the_restore_command_which_revision(
+    migrated_settings: Settings, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "b.db"
+    assert maintenance.main("backup", [str(target)], migrated_settings) == 0
+    assert f"backup written and checked: {target}" in capsys.readouterr().err
+    assert maintenance.main("restore", [str(target)], migrated_settings) == 0
+    said = capsys.readouterr().err
+    assert said.startswith("restored (revision ") and "the next start migrates it forward" in said
+
+
+def test_the_rekey_command_counts_what_it_rewrote_and_what_was_already_current(
+    migrated_settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _store_with_old_key(migrated_settings)
+    settings = _settings(migrated_settings, secret_key=NEW_KEY, secret_keys_previous=OLD_KEY)
+    assert maintenance.main("rekey", [], settings) == 0
+    assert capsys.readouterr().err == "rewritten with the current key: 1, already current: 0\n"
+    assert maintenance.main("rekey", [], settings) == 0
+    assert capsys.readouterr().err == "rewritten with the current key: 0, already current: 1\n"
+
+
+def test_a_command_that_is_refused_names_itself_and_ends_with_status_1(
+    migrated_settings: Settings, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert maintenance.main("restore", [str(tmp_path / "nope.db")], migrated_settings) == 1
+    assert capsys.readouterr().err.startswith("openartifact restore: There is no file at ")
+    assert (
+        maintenance.main("backup", [], migrated_settings) == 2
+    )  # a command with the wrong arguments is the usage
+    assert "usage: openartifact" in capsys.readouterr().err

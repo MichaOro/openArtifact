@@ -22,6 +22,7 @@ How to run, use, change and test the application.
 |-------|-----|
 | [Concepts](guides/concepts.md) | Artifact, pipeline, stage, action, execution node, run, execution, flow: how they fit together |
 | [Security for operators](guides/security.md) | Checklist, the security model and its limits (token, secret key, Code nodes, HTTP nodes) |
+| [The assistant and prompt injection](security/assistant.md) | What the assistant cannot do and why, how it is tested against injected text, the residual risk |
 | [Configuration reference](guides/configuration.md) | Every `OPENARTIFACT_*` setting, the compose-only variables, `FORWARDED_ALLOW_IPS` |
 | [Sign in and use the API and MCP](guides/integration.md) | Token, browser sign-in, `curl` against `/api/v1`, MCP client setup |
 | [API reference](guides/api-reference.md) | The operations of the browser and integration APIs and the MCP tools, generated from the OpenAPI schema |
@@ -37,6 +38,10 @@ How to run, use, change and test the application.
 | [Extending the application](guides/extending.md) | A new node kind, a new navigation entry |
 | [Testing](guides/testing.md) | Unit and browser tests, coverage, quality checks |
 | [CI/CD and releases](guides/CI-CD.md) | Pipelines, image name and tags, release procedure |
+| [Handbook](handbook/) | Tested, step-by-step chapters for people who do not read the source, such as [the Code node](handbook/code-node.md) and [lists and loops](handbook/lists-and-loops.md) |
+| [Catching a lazy agent](handbook/lazy-agent.md) | Handbook chapter: check that an agent got its input and did real work, repeat it, stop with a clear message |
+| [Agents and prompts](handbook/agents-and-prompts.md) | Handbook chapter: what an agent sees, the card and its number in the prompt, tools, limits, model, dry run, reading a run |
+| [Releases](handbook/releases.md) | Handbook chapter: what each version brought (new, changed, security, performance, update notes); the assistant reads it with `check_updates` |
 
 ## Architecture
 

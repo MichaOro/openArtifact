@@ -629,3 +629,39 @@ def test_a_stall_guard_stops_a_sleeping_code_node_and_aborts_the_run(
     expect(rows.first).to_contain_text("aborted the run")
     expect(rows.first).to_contain_text("without progress")
     expect(rows.first.locator(".history-marker")).to_have_attribute("data-tone", "bad")
+
+
+def test_a_condition_on_a_lane_is_chosen_by_title_and_saved_as_the_id(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """The guard editor lists the board's lanes by title; the guard holds the lane's id, says the title on its card, and keeps the lane after a rename
+    (ADR-090 addendum 3)."""
+    lanes = {lane["title"]: lane["id"] for lane in api.get("/api/lanes").json()}
+    guard = _guard(
+        api,
+        "Empty backlog",
+        when={
+            "type": "group",
+            "mode": "all",
+            "items": [{"type": "condition", "field": "lane.Backlog", "op": "equals", "value": 0}],
+        },
+    )
+    assert guard["when"]["items"][0]["field"] == f"lane.{lanes['Backlog']}", (
+        "a title is saved as the id"
+    )
+    page.goto(f"{base_url}/guards")
+    expect(page.locator(".mg-card__text")).to_have_text("Artifacts in lane Backlog is 0")
+    page.locator(".mg-card [data-edit]").click()
+    window = _window(page)
+    choice = window.locator(".rb-row select.rb-name")
+    expect(choice.locator("option")).to_have_text(
+        ["Choose a lane", "Backlog", "In Progress", "Done"]
+    )
+    choice.select_option(label="Done")
+    window.get_by_role("button", name="Save").click()
+    expect(window).to_be_hidden()
+    [stored] = api.get("/api/guards").json()
+    assert stored["when"]["items"][0]["field"] == f"lane.{lanes['Done']}"
+    api.put(f"/api/lanes/{lanes['Done']}", json={"title": "Shipped"}).raise_for_status()
+    page.reload()
+    expect(page.locator(".mg-card__text")).to_have_text("Artifacts in lane Shipped is 0")

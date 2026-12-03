@@ -7,14 +7,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from openartifact import personal_settings
+from openartifact.agents import runtimes as agent_runtimes
+from openartifact.agents.external.management import BusyError, RuntimeStatus
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import ServiceDep, SessionDep
 from openartifact.engine import history as history_module
-from openartifact.engine import retention
+from openartifact.engine import quota, retention
 from openartifact.engine.history import Changes
 from openartifact.engine.limits import RunLimitsRead, RunLimitsWrite, load_limits, save_limits
 from openartifact.engine.stop_switch import StopState
@@ -27,7 +29,13 @@ DESCRIPTION = (
     "``max_steps`` (10 to 100000, default 1000): steps one execution may take, the actions and the nodes of "
     "their definitions together; a pipeline that loops fails at it. ``time_limit_minutes`` (0 to 10080, "
     "default 0 = none): how long one execution may run; the node that runs then is stopped and the "
-    "execution fails. An execution keeps the limits it started with. ``max_concurrent_runs`` is the "
+    "execution fails. ``list_max_items`` (1 to 1000, default 200): the most items of a list the Split List and Join List nodes take in, "
+    "more fails with the error kind ``limit_reached``. ``loop_max_rounds`` (1 to 1000, default 100): the most rounds a Repeat node "
+    "runs, whatever its own setting says; the smaller of the two counts, and a Repeat that reaches it leaves by its output Limit reached. "
+    "``workbench_max_files`` (1 to 1000, default 50), ``workbench_max_file_kib`` (1 to 10240, default 1024) and ``workbench_max_total_kib`` "
+    "(1 to 102400, default 5120): the most files an execution may keep in the Workbench of its card, the most KiB of one file and of all its files; "
+    "a Workbench node that would pass one fails with the error kind ``limit_reached``. "
+    "An execution keeps the limits it started with. ``max_concurrent_runs`` is the "
     "operator's ``OPENARTIFACT_MAX_CONCURRENT_RUNS`` and read-only."
 )
 
@@ -35,8 +43,11 @@ PERSONAL = (
     "Personal preferences of the user (a single-user system): ``mark_resolved_references`` (default off) marks the text "
     "a ``${card.x}`` reference stands for, in the artifact dialog and on the board's cards; ``show_stop_switch`` (default off) "
     "offers the emergency stop (``/settings/stop``), and cannot be switched off while the emergency stop is on; ``max_parallel_executions`` "
-    "(1 to 999, default ``null`` = no limit) is the most executions at the same time, a start above it is refused with ``409`` ``parallel_limit`` (ADR-100). Which settings exist and "
-    "their defaults are declared in the form manifest ``ui/forms/personal.yaml``. A change takes effect at once. The ``storage_*`` "
+    "(1 to 999, default ``null`` = no limit) is the most executions at the same time, a real start above it is queued with ``202`` (ADR-129, ADR-100); a dry run is never held back. Which settings exist and "
+    "their defaults are declared in the form manifest ``ui/forms/personal.yaml``. A change takes effect at once. ``execution_quota`` "
+    "(default ``null`` = none, up to 999) and ``quota_weight_claude_code`` / ``quota_weight_opencode`` / ``quota_weight_internal`` "
+    "(defaults 1.0, 0.9, 0.2, up to 100, cannot be cleared) are the weighted quota in session points, the quota a number more than 0, a weight a number from 0 (0 takes no place: that kind is never held back and counts for nothing) "
+    "with at most two decimals; they are only stored for now and start nothing, wait for nothing and refuse nothing (ADR-128). The ``storage_*`` "
     "settings are the *Data storage* limits (ADR-084): all default to ``null`` (the operator's default or the limit of today, or off), "
     "and ``null`` clears one."
 )
@@ -46,6 +57,7 @@ PERSONAL = (
 STORAGE_BOUNDS: dict[str, tuple[int, int, str]] = {
     "storage_keep_executions": (0, 100000, "Executions kept per artifact (0 keeps all)"),
     "storage_step_data_days": (1, 36500, "Empty step outputs after (days)"),
+    "storage_workbench_days": (1, 36500, "Delete the Workbench of an archived card after (days)"),
     "storage_run_data_mib": (1, 1000000, "Limit for the data of all executions (MiB)"),
     "storage_step_output_kib": (1, 256, "Longest stored output of a step (KiB)"),
     "storage_run_output_kib": (1, 1024, "Longest stored output of an execution (KiB)"),
@@ -57,6 +69,15 @@ STORAGE_BOUNDS: dict[str, tuple[int, int, str]] = {
 #: The limit of executions at the same time (ADR-100) with its bounds; ``None`` is no limit.
 PARALLEL_BOUNDS: dict[str, tuple[int, int, str]] = {
     "max_parallel_executions": (1, 999, "Limit parallel executions"),
+}
+
+
+#: The weighted quota (ADR-128): the highest number and what it is called in an error; the quota may be empty (``None``), a weight may not.
+QUOTA_BOUNDS: dict[str, tuple[int, str]] = {
+    "execution_quota": (999, "Execution quota"),
+    "quota_weight_claude_code": (100, "Weight of Claude Code"),
+    "quota_weight_opencode": (100, "Weight of OpenCode"),
+    "quota_weight_internal": (100, "Weight of the internal runner"),
 }
 
 
@@ -74,8 +95,13 @@ class PersonalSettingsRead(BaseModel):
     board_groups_open: Literal["closed", "open"] = _default("board_groups_open")
     board_progress: Literal["both", "bar", "number"] = _default("board_progress")
     max_parallel_executions: int | None = _default("max_parallel_executions")
+    execution_quota: float | None = _default("execution_quota")
+    quota_weight_claude_code: float = _default("quota_weight_claude_code")
+    quota_weight_opencode: float = _default("quota_weight_opencode")
+    quota_weight_internal: float = _default("quota_weight_internal")
     storage_keep_executions: int | None = _default("storage_keep_executions")
     storage_step_data_days: int | None = _default("storage_step_data_days")
+    storage_workbench_days: int | None = _default("storage_workbench_days")
     storage_run_data_mib: int | None = _default("storage_run_data_mib")
     storage_step_output_kib: int | None = _default("storage_step_output_kib")
     storage_run_output_kib: int | None = _default("storage_run_output_kib")
@@ -94,8 +120,13 @@ class PersonalSettingsWrite(BaseModel):
     board_groups_open: Literal["closed", "open"] | None = None
     board_progress: Literal["both", "bar", "number"] | None = None
     max_parallel_executions: int | None = None
+    execution_quota: float | None = None
+    quota_weight_claude_code: float | None = None
+    quota_weight_opencode: float | None = None
+    quota_weight_internal: float | None = None
     storage_keep_executions: int | None = None
     storage_step_data_days: int | None = None
+    storage_workbench_days: int | None = None
     storage_run_data_mib: int | None = None
     storage_step_output_kib: int | None = None
     storage_run_output_kib: int | None = None
@@ -111,11 +142,67 @@ class PersonalSettingsWrite(BaseModel):
             raise ValueError("Accordions: choose closed or open")
         if "board_progress" in self.model_fields_set and self.board_progress is None:
             raise ValueError("Parent progress: choose both, bar or number")
+        self._check_quota()
         for name, (low, high, what) in {**STORAGE_BOUNDS, **PARALLEL_BOUNDS}.items():
             value = getattr(self, name)
             if value is not None and not low <= value <= high:
                 raise ValueError(f"{what}: use a number from {low} to {high}, or leave it empty")
         return self
+
+    def _check_quota(self) -> None:
+        """The weighted quota (ADR-128): the quota is empty or a number more than 0 with at most two decimals up to 999; a weight is a number
+        from 0 (card #435: it takes no place) with at most two decimals up to 100 and cannot be cleared (it has a default, ``null`` is no way to reset it)."""
+        for name, (high, what) in QUOTA_BOUNDS.items():
+            if name not in self.model_fields_set:
+                continue
+            value = getattr(self, name)
+            if value is None and name == "execution_quota":
+                continue
+            is_quota = name == "execution_quota"
+            try:
+                if (
+                    value is None
+                    or (quota.check_quota if is_quota else quota.check_weight)(value) > high
+                ):
+                    raise ValueError("out of bounds")
+            except ValueError:
+                allowed = "more than 0" if is_quota else "of at least 0"
+                empty = ", or leave it empty" if is_quota else "; 0 takes no place"
+                raise ValueError(
+                    f"{what}: use a number {allowed} with at most two decimals, up to {high}{empty}"
+                ) from None
+
+
+class RuntimeRead(BaseModel):
+    """One external runtime: what is installed, what is wanted, and whether an install can be ordered now."""
+
+    runtime: Literal["claude_code", "opencode"]
+    label: str
+    cli: str
+    installed: str | None
+    previous: str | None
+    pinned: str
+    state: Literal["not_installed", "up_to_date", "update_available"]
+    can_install: bool
+    reason: str | None
+    #: ``not_sandbox``, ``network_off``, ``runner_unreachable`` or ``tools_unreadable`` while ``reason`` is set.
+    reason_code: (
+        Literal["not_sandbox", "network_off", "runner_unreachable", "tools_unreadable"] | None
+    )
+    can_rollback: bool
+    installing: bool
+
+
+class RuntimeOrderRead(BaseModel):
+    """How an install or a rollback ended; ``error`` is a safe text (never a key or a path of the host)."""
+
+    ok: bool
+    error: str | None
+    runtime: RuntimeRead
+
+
+def _runtime_read(status: RuntimeStatus) -> RuntimeRead:
+    return RuntimeRead(**status.__dict__)
 
 
 class StopWrite(BaseModel):
@@ -193,6 +280,15 @@ class ShrinkRead(BaseModel):
     wal: dict[str, Any]
 
 
+RUNTIMES = (
+    "The external coding-agent CLIs an agent may run in (ADR-116, addendum 2: ``claude_code`` and ``opencode``), installed into the tools "
+    "volume by a job of the runner. Operator only. ``installed`` is the version in use, ``previous`` the one a rollback goes back to, "
+    "``pinned`` the version the operator wants (``OPENARTIFACT_EXTERNAL_CLAUDE_CODE_VERSION`` / ``..._OPENCODE_VERSION``); ``state`` is "
+    "``not_installed``, ``up_to_date`` or ``update_available``. ``can_install`` is false while an install is not possible and ``reason`` says "
+    "why, naming the setting. An install always installs the pinned version: the request names none. One order runs at a time (``409`` "
+    "``busy``). Publishes ``settings.changed`` with ``runtimes``."
+)
+
 STORAGE = (
     "Data storage (ADR-084). Limits are the personal settings ``storage_*``; all are empty by default and then change nothing. "
     "What a user can see or fetch is removed only by those limits and the retention rules; cards, comments and activity never. "
@@ -235,6 +331,11 @@ def build_settings_router(
         return RunLimitsRead(
             max_steps=limits.max_steps,
             time_limit_minutes=limits.time_limit_minutes,
+            list_max_items=limits.list_max_items,
+            loop_max_rounds=limits.loop_max_rounds,
+            workbench_max_files=limits.workbench_max_files,
+            workbench_max_file_kib=limits.workbench_max_file_kib,
+            workbench_max_total_kib=limits.workbench_max_total_kib,
             max_concurrent_runs=request.app.state.settings.max_concurrent_runs,
             updated_at=changed,
         )
@@ -388,12 +489,75 @@ def build_settings_router(
         if "max_parallel_executions" in payload.model_fields_set:
             # the engine decides at the start, before any await: it remembers the number
             request.app.state.engine.set_parallel_limit(result.max_parallel_executions)
+        if payload.model_fields_set & {"execution_quota", *quota.SETTING_WEIGHT.values()}:
+            # likewise: the engine checks what waits against the new numbers at once (ADR-128)
+            request.app.state.engine.set_quota(result.model_dump())
         bus.publish("settings.changed", {"personal": result.model_dump(mode="json")})
         if payload.show_stop_switch is not None:
             # whether the emergency stop is offered changed with the setting: the pages that show it hear it
             state = await service.stop_switch_state()
             bus.publish("settings.changed", {"stop": state.model_dump(mode="json")})
         return result
+
+    # ── External runtimes ────────────────────────────────────────────────
+
+    async def runtime_states(request: Request) -> list[RuntimeRead]:
+        return [_runtime_read(found) for found in await request.app.state.runtimes.status()]
+
+    @router.get(
+        "/runtimes",
+        response_model=list[RuntimeRead],
+        name=f"{tag}get_runtimes",
+        summary="Get the external runtimes and what is installed",
+        description=RUNTIMES,
+        responses=errors(403),
+        dependencies=OPERATOR,
+    )
+    async def get_runtimes(request: Request) -> list[RuntimeRead]:
+        return await runtime_states(request)
+
+    async def order(runtime: str, request: Request, *, install: bool) -> RuntimeOrderRead:
+        if runtime not in agent_runtimes.EXTERNAL_RUNTIMES:
+            raise HTTPException(404, "Unknown runtime")
+        manager = request.app.state.runtimes
+        try:
+            report = await (manager.install(runtime) if install else manager.rollback(runtime))
+        except BusyError as busy:
+            raise HTTPException(409, {"code": "busy", "message": str(busy)}) from None
+        states = await runtime_states(request)
+        request.app.state.event_bus.publish(
+            "settings.changed", {"runtimes": [s.model_dump(mode="json") for s in states]}
+        )
+        return RuntimeOrderRead(
+            ok=report.ok,
+            error=report.error,
+            runtime=next(s for s in states if s.runtime == runtime),
+        )
+
+    @router.post(
+        "/runtimes/{runtime}/install",
+        response_model=RuntimeOrderRead,
+        name=f"{tag}install_runtime",
+        summary="Install the pinned version of an external runtime",
+        description=RUNTIMES
+        + " Takes no body: the version is the operator's setting. A failed install answers ``200`` with ``ok`` false and the reason.",
+        responses=errors(404, 409, 422, write=True),
+        dependencies=OPERATOR,
+    )
+    async def install_runtime(runtime: str, request: Request) -> RuntimeOrderRead:
+        return await order(runtime, request, install=True)
+
+    @router.post(
+        "/runtimes/{runtime}/rollback",
+        response_model=RuntimeOrderRead,
+        name=f"{tag}rollback_runtime",
+        summary="Go back to the previous version of an external runtime",
+        description=RUNTIMES + " Takes no body.",
+        responses=errors(404, 409, 422, write=True),
+        dependencies=OPERATOR,
+    )
+    async def rollback_runtime(runtime: str, request: Request) -> RuntimeOrderRead:
+        return await order(runtime, request, install=False)
 
     # ── Data storage ─────────────────────────────────────────────────────
 

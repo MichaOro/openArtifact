@@ -16,6 +16,7 @@ The indexes and constraints declared here are the ones the migrations create; ``
 """
 
 from openartifact.models.agents import Agent, AgentVersion, LlmModel, LlmProvider
+from openartifact.models.assistant import AssistantMessage, AssistantSession
 from openartifact.models.board import (
     ArtifactField,
     CardLabel,
@@ -28,6 +29,7 @@ from openartifact.models.board import (
     TaskLabel,
     TaskNumberSeq,
 )
+from openartifact.models.changes import DefinitionChange
 from openartifact.models.credentials import (
     Credential,
     CredentialEvent,
@@ -37,6 +39,7 @@ from openartifact.models.credentials import (
     Secret,
 )
 from openartifact.models.enums import (
+    UNFINISHED,
     CreatedBy,
     GraphKind,
     GraphPurpose,
@@ -46,17 +49,32 @@ from openartifact.models.enums import (
     StageStatus,
     StartedBy,
 )
+from openartifact.models.findings import StartupFinding
 from openartifact.models.graphs import Graph, GraphEdge, GraphNode, GraphVersion
 from openartifact.models.guards import GuardAttachment, GuardDefinition, GuardVersion
-from openartifact.models.runs import Execution, PipelineRun, RunNodeResult, RunStage
+from openartifact.models.handbook import HandbookPage
+from openartifact.models.runs import (
+    AgentTurn,
+    Execution,
+    ExecutionQueue,
+    PipelineRun,
+    RunFile,
+    RunNodeResult,
+    RunStage,
+    WorkbenchFile,
+)
 from openartifact.models.security import BrowserSession, SecurityEvent
 from openartifact.models.settings import AppSetting
 
 __all__ = [
+    "UNFINISHED",
     "Agent",
+    "AgentTurn",
     "AgentVersion",
     "AppSetting",
     "ArtifactField",
+    "AssistantMessage",
+    "AssistantSession",
     "BrowserSession",
     "CardLabel",
     "CardState",
@@ -64,7 +82,9 @@ __all__ = [
     "CreatedBy",
     "Credential",
     "CredentialEvent",
+    "DefinitionChange",
     "Execution",
+    "ExecutionQueue",
     "ExternalCredential",
     "Graph",
     "GraphEdge",
@@ -75,6 +95,7 @@ __all__ = [
     "GuardAttachment",
     "GuardDefinition",
     "GuardVersion",
+    "HandbookPage",
     "InternalCredential",
     "InternalToken",
     "Lane",
@@ -83,6 +104,7 @@ __all__ = [
     "NodeKind",
     "PipelineRun",
     "ProviderKind",
+    "RunFile",
     "RunNodeResult",
     "RunStage",
     "RunStatus",
@@ -90,9 +112,11 @@ __all__ = [
     "SecurityEvent",
     "StageStatus",
     "StartedBy",
+    "StartupFinding",
     "Task",
     "TaskActivity",
     "TaskComment",
     "TaskLabel",
     "TaskNumberSeq",
+    "WorkbenchFile",
 ]

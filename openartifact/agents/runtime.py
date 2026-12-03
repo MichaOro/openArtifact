@@ -30,7 +30,7 @@ from openartifact.agents.completion import (  # noqa: F401 (the requests are par
     Sleep,
     run_completion,
 )
-from openartifact.agents.loop import Signal, run_turns, tools_used  # noqa: F401
+from openartifact.agents.loop import Signal, TurnSink, run_turns, tools_used  # noqa: F401
 from openartifact.agents.render import (
     MappingError,
     RenderError,
@@ -43,7 +43,6 @@ from openartifact.agents.schemas import (
     ITERATIONS_DEFAULT,
     REQUEST_TIMEOUT_DEFAULT,
     RETRIES_DEFAULT,
-    TOTAL_TIMEOUT_DEFAULT,
 )
 from openartifact.agents.tools import Toolbox, ToolboxError
 from openartifact.engine.artifact_runner import CommentsGateway
@@ -73,15 +72,20 @@ def _settings(frozen: Mapping[str, Any]) -> dict[str, Any]:
         "max_tokens": settings.get("max_tokens"),
         "request_timeout_seconds": settings.get("request_timeout_seconds")
         or REQUEST_TIMEOUT_DEFAULT,
-        "total_timeout_seconds": settings.get("total_timeout_seconds") or TOTAL_TIMEOUT_DEFAULT,
+        #: Not set (or 0): no time limit of the node. The assistant always stores its own (``assistant/config.py``).
+        "total_timeout_seconds": settings.get("total_timeout_seconds") or None,
         "retries": RETRIES_DEFAULT if settings.get("retries") is None else settings["retries"],
         "max_iterations": settings.get("max_iterations") or ITERATIONS_DEFAULT,
         "token_budget": settings.get("token_budget"),
         "tool_result_chars": settings.get("tool_result_chars"),
+        "repeat_hint_after": settings.get("repeat_hint_after"),
         "on_limit": settings.get("on_limit") or "wrap_up",
         "answer_format": settings.get("answer_format") or [],
     }
 
+
+#: The settings of a frozen agent as the loop reads them (the assistant runs the loop without a node, card #268).
+settings_of = _settings
 
 NO_AGENT = "This execution has no agent for the node"
 #: What the prompt of an agent gets, and only then, when its run started because the user answered the yes/no question it asked in an
@@ -102,10 +106,12 @@ async def run_node(
     open_tools: OpenTools | None = None,
     comments: CommentsGateway | None = None,
     on_event: AgentSignal | None = None,
+    turns: TurnSink | None = None,
 ) -> NodeResult:
     """Run an agent node of a frozen pipeline: ``node["agent"]`` is what the snapshot resolved.
     ``open_tools`` opens the toolbox of the tools frozen with it (none: the agent has no tools); ``on_event`` is told what happens
-    while the node runs (see :data:`AgentSignal`)."""
+    while the node runs (see :data:`AgentSignal`). ``turns`` keeps every round while the node runs (``engine/agent_turns.py``); the step then
+    points to them (``detail["turns_visit"]``) instead of holding them a second time."""
     frozen = node.get("agent")
     if not isinstance(frozen, dict):
         return failed(NO_AGENT, kind="invalid_input")
@@ -194,9 +200,9 @@ async def run_node(
     async with AsyncExitStack() as stack:
         box = Toolbox([])
         if frozen.get("tools") and open_tools is not None:
-            limit = float(settings["total_timeout_seconds"])
+            limit = settings["total_timeout_seconds"]
             try:
-                async with asyncio.timeout(limit):
+                async with asyncio.timeout(float(limit) if limit else None):
                     box = await stack.enter_async_context(open_tools())
             except ToolboxError as error:
                 return refuse(str(error), "unavailable")
@@ -209,7 +215,7 @@ async def run_node(
             # the model reports its final answer through this tool (ADR-085): added to whatever tools the agent has
             sink = AnswerSink()
             answer = AnswerRun(answer_fields, sink, box.add(report_tool(answer_fields, sink)))
-        return await run_turns(
+        result = await run_turns(
             started,
             endpoint_of(provider, api_key),
             model,
@@ -226,4 +232,10 @@ async def run_node(
             if on_event
             else None,
             answer=answer,
+            turns=turns,
         )
+        if turns is not None and turns.stored and result.detail is not None and turns.visit:
+            # the rounds are in the database, once: the step says where (the API puts them back when it is read)
+            result.detail.pop("turns", None)
+            result.detail["turns_visit"] = turns.visit
+        return result

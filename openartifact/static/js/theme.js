@@ -14,7 +14,10 @@
     nodeClipboard: "oa-node-clipboard", // what Ctrl+C copied in a graph editor (editor/clipboard.js)
     lastPipeline: "oa-last-pipeline", // the pipeline (and action) last worked on; read by main.js
     boardGroups: "oa-board-groups", // the open accordions of the grouped board view (tasks/board.js)
-    navSection: "oa-nav-section" // sessionStorage: whether the last page was inside the nav group
+    navSection: "oa-nav-section", // sessionStorage: whether the last page was inside the nav group
+    assistantOpen: "oa.assistant.open", // sessionStorage: whether the assistant panel is open in this tab (assistant/panel-model.js, early.js)
+    assistantDock: "oa.assistant.dock", // sessionStorage: "docked" | "floating" (assistant/dock-model.js, early.js)
+    assistantPos: "oa.assistant.pos" // sessionStorage: the corner of the floating window as JSON {x, y} (assistant/dock-model.js, early.js)
   };
   var THEME_KEY = KEYS.theme;
   var SIDEBAR_KEY = KEYS.sidebar;

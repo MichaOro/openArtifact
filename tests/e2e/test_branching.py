@@ -59,18 +59,30 @@ def test_the_menu_offers_if_and_switch_after_http(
     assert menu_kinds(page) == {
         "AI": ["Agent"],
         "Agent tools": [
-            "MCP Client Tool",
-            "GitHub MCP",
-            "HTTP Request Tool",
+            "HTTP Request",  # ADR-117
             "Execute Command Tool",
             "Postgres Tool",
-            "OpenArtifact MCP Tool",  # ADR-079
+            "Keenable Search",  # SQLite is switched off on this instance (ADR-075)
             "Hand Over Tool",  # ADR-080
         ],
+        "Agent MCP": ["MCP Client", "GitHub MCP", "OpenArtifact MCP", "Tavily Search"],  # ADR-079
         "Apps and data": ["GitHub", "Postgres"],
-        "Core": ["Execute Command", "HTTP request"],
-        "Data": ["Edit Fields", "Artifact", "Build Context"],  # ADR-078
-        "Flow": ["If", "Switch", "Timer"],
+        "Core": ["Execute Command", "HTTP request", "Code"],  # Code: ADR-118
+        "Data": [
+            "Edit Fields",
+            "Artifact",
+            "Build Context",  # ADR-078
+            "Split List",  # card #237, ADR-120
+            "Join List",
+            "Workbench",  # card #241, ADR-123
+        ],
+        "Flow": [
+            "If",
+            "Switch",
+            "Timer",
+            "For Each",
+            "Repeat",
+        ],  # cards #238, #239 (ADR-121, ADR-122)
     }
 
 

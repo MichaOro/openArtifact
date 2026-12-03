@@ -25,12 +25,26 @@ class StartedBy(enum.StrEnum):
 
 
 class RunStatus(enum.StrEnum):
-    """State of a run (``pipeline_runs.status``)."""
+    """State of a run (``pipeline_runs.status``) and of an execution (``executions.status``).
 
+    ``QUEUED`` is only ever the state of an *execution*: a start that has not begun yet because a limit was reached (ADR-129). A run row
+    (``pipeline_runs``) is made when the processing really starts, so it never holds it.
+
+    ``WAITING`` is also only the state of an *execution*: a run in the middle of its pipeline that has to wait before its next action with an agent
+    because the weighted quota has no room for it (ADR-128). It holds no job and no place; the run row stays ``running`` (the card is in
+    processing for every lock) and the run read says ``waiting``.
+    """
+
+    QUEUED = "queued"
+    WAITING = "waiting"
     RUNNING = "running"
     STOPPED = "stopped"
     DONE = "done"
     FAILED = "failed"
+
+
+UNFINISHED = frozenset({RunStatus.QUEUED, RunStatus.WAITING, RunStatus.RUNNING})
+"""The statuses of an execution that has not ended: it waits (``queued``, ``waiting``) or runs. Retention and deleting never touch these."""
 
 
 class StageStatus(enum.StrEnum):
@@ -69,6 +83,7 @@ class NodeKind(enum.StrEnum):
     TIMER = "timer"
     PIPELINE = "pipeline"
     CODE = "code"
+    SCRIPT = "script"
     HTTP = "http"
     IF = "if"
     SWITCH = "switch"
@@ -76,6 +91,7 @@ class NodeKind(enum.StrEnum):
     SET = "set"
     MCP_TOOL = "mcp_tool"
     GITHUB_TOOL = "github_tool"
+    TAVILY_TOOL = "tavily_tool"
     OPENARTIFACT_TOOL = "openartifact_tool"
     HTTP_TOOL = "http_tool"
     CODE_TOOL = "code_tool"
@@ -87,6 +103,12 @@ class NodeKind(enum.StrEnum):
     HANDOVER_TOOL = "handover_tool"
     ARTIFACT = "artifact"
     CONTEXT = "context"
+    KEENABLE_SEARCH = "keenable_search"
+    SPLIT_LIST = "split_list"
+    JOIN_LIST = "join_list"
+    FOR_EACH = "for_each"
+    REPEAT = "repeat"
+    WORKBENCH = "workbench"
 
 
 class ProviderKind(enum.StrEnum):

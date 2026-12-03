@@ -7,38 +7,30 @@
 
 import { chipInk, normaliseHex } from "../components/colour-model.js";
 import { surfaceColour } from "../components/colour-field.js";
+import { actionsOf } from "../components/rule-model.js";
 
 export const TONES = ["green", "red", "yellow", "blue", "neutral"];
 /** The tone of a colour of the owner's own: it comes with its hex. */
 export const CUSTOM = "custom";
 export const EFFECTS = ["bold", "italic", "strikethrough", "underline"];
 
-/** The marks a single rule would give a card (for the preview of that rule); `archive` is drawn as a dashed outline. */
+/** The marks a single rule would give a card (for the preview of that rule), all its actions together; `archive` is drawn as a dashed outline. */
 export function marksOfRule(rule) {
-  const params = rule.params ?? {};
-  const none = { done: false, labels: [], colour: null, format: null };
-  switch (rule.action) {
-    case "set_done":
-      return { ...none, done: true };
-    case "label":
-      return { ...none, labels: [{ text: params.text || "…", tone: params.tone || "neutral" }] };
-    case "colour":
-      return { ...none, colour: { tone: params.tone || "neutral", mode: params.mode || "fill", ...(params.tone === CUSTOM ? { hex: params.hex ?? "" } : {}) } };
-    case "format":
-      return { ...none, format: { title: params.title ?? null, body: params.body ?? null } };
-    case "archive":
-      return { ...none, archived: true };
-    default:
-      return none;
+  const marks = { done: false, labels: [], colour: null, format: null };
+  for (const { action, params = {} } of actionsOf(rule)) {
+    if (action === "set_done") marks.done = true;
+    else if (action === "label") marks.labels.push({ text: params.text || "…", tone: params.tone || "neutral" });
+    else if (action === "colour") marks.colour = { tone: params.tone || "neutral", mode: params.mode || "fill", ...(params.tone === CUSTOM ? { hex: params.hex ?? "" } : {}) };
+    else if (action === "format") marks.format = { title: params.title ?? null, body: params.body ?? null };
+    else if (action === "archive") marks.archived = true;
   }
+  return marks;
 }
 
 /** Whether a rule names a colour of its own that is no colour (the dialog keeps Save off until it is written as #RGB or #RRGGBB). */
 export function hasBadColour(rule) {
   const bad = (choice) => choice?.tone === CUSTOM && normaliseHex(choice.hex) === null;
-  const params = rule.params ?? {};
-  if (rule.action === "colour") return bad(params);
-  return rule.action === "format" && (bad(params.title) || bad(params.body));
+  return actionsOf(rule).some(({ action, params = {} }) => (action === "colour" ? bad(params) : action === "format" && (bad(params.title) || bad(params.body))));
 }
 
 /** The colour of a tone or of a custom choice as a CSS value: the theme's variable for a tone, the hex for a custom one (null: nothing to draw). */

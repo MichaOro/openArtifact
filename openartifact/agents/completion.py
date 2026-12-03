@@ -14,6 +14,7 @@ answer at all writes its final answer from a shortened conversation instead: ``a
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
@@ -27,7 +28,6 @@ from openartifact.agents.schemas import (
     REQUEST_TIMEOUT_DEFAULT,
     RETRIES_DEFAULT,
     RETRIES_MAX,
-    TOTAL_TIMEOUT_DEFAULT,
 )
 from openartifact.agents.tools import Toolbox
 from openartifact.engine.error_kinds import ErrorKind, kind_for_http_status
@@ -94,7 +94,7 @@ async def run_completion(
     temperature: float | None = None,
     max_tokens: int | None = None,
     request_timeout: float = REQUEST_TIMEOUT_DEFAULT,
-    total_timeout: float = TOTAL_TIMEOUT_DEFAULT,
+    total_timeout: float = math.inf,
     retries: int = RETRIES_DEFAULT,
     complete: Complete = client.complete,
     sleep: Sleep = asyncio.sleep,

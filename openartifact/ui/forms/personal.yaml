@@ -62,6 +62,56 @@ sections:
         config:
           unit: executions
           on_value: 3
+  - key: quota
+    title: Weighted quota
+    tab: general
+    column: 1
+    fields:
+      - key: execution_quota
+        widget: optional-number
+        label: Quota
+        help: "Switch on to set the session points that agents may use together. An action with an agent begins only when the weights of the agents that run plus the weight of its own agent are at most the quota; otherwise the start or the run waits, first in first out (queued before its first action, waiting in the middle of a pipeline). Actions without an agent and dry runs are never held back. A weight above the whole quota waits until the quota or the weight is changed. The limit of parallel executions above and the operator's limit of executions at the same time apply in addition: the strictest limit wins. Default: off."
+        default: null
+        min: 0.1
+        max: 999
+        step: 0.1
+        config:
+          unit: session points
+          on_value: 2
+      - key: quota_weight_claude_code
+        widget: number
+        label: Weight of Claude Code
+        help: "Session points one running Claude Code agent takes. At least 0, at most two decimals; 0 takes no place (never held back, counts for nothing). Default: 1.0."
+        default: 1.0
+        min: 0
+        max: 100
+        step: 0.01
+      - key: quota_weight_opencode
+        widget: number
+        label: Weight of OpenCode
+        help: "Session points one running OpenCode agent takes. At least 0, at most two decimals; 0 takes no place (never held back, counts for nothing). Default: 0.9."
+        default: 0.9
+        min: 0
+        max: 100
+        step: 0.01
+      - key: quota_weight_internal
+        widget: number
+        label: Weight of the internal runner
+        help: "Session points one running agent of the internal runner takes. At least 0, at most two decimals; 0 takes no place (never held back, counts for nothing). Default: 0.2."
+        default: 0.2
+        min: 0
+        max: 100
+        step: 0.01
+      - key: quota_conversion
+        widget: quota-conversion
+        label: Equals
+        help: "Worked out from the weights above, never stored: how many agents of one kind one agent of another kind takes the place of."
+        config:
+          display_only: true
+          weights:
+            claude_code: quota_weight_claude_code
+            opencode: quota_weight_opencode
+            internal: quota_weight_internal
   - key: storage
     title: Data storage
     tab: storage
@@ -108,6 +158,16 @@ sections:
         config:
           unit: days
           on_value: 30
+      - key: storage_workbench_days
+        widget: optional-number
+        label: "Workbench after archive"
+        help: "The kept files of a card (its Workbench) are deleted this many days after the card is archived. Default: off."
+        default: null
+        min: 1
+        max: 36500
+        config:
+          unit: days
+          on_value: 14
       - key: storage_run_data_mib
         widget: optional-number
         label: "Limit for the data of all executions"

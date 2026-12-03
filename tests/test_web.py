@@ -90,7 +90,9 @@ def test_navigation_shows_the_pipeline_entries_only_inside_the_pipeline(client: 
     sidebar = html[
         html.index('class="sidebar"') : html.index("</aside>")
     ]  # the rail of the dialog has its own entries
-    assert sidebar.count('class="nav-link"') == 4
+    assert (
+        sidebar.count('<a class="nav-link"') == 4
+    )  # the pages; the assistant entry is a button, not a page (card #273)
     assert 'href="/artifact-types"' not in html
     assert 'href="/pipelines"' in html  # the Pipeline entry itself
     assert 'href="/actions"' not in html and 'href="/agents"' not in html
@@ -111,6 +113,41 @@ def test_navigation_shows_the_pipeline_entries_only_inside_the_pipeline(client: 
         )
         assert inside.count("nav-link--section") == marked_as_section
         assert inside.count('aria-current="page"') == 1
+
+
+def test_the_old_run_limits_address_redirects_to_the_execution_tab_of_personal(
+    client: TestClient,
+) -> None:
+    moved = client.get("/settings/run-limits", follow_redirects=False)
+    assert moved.status_code == 303
+    assert moved.headers["location"] == "/settings/personal#execution"
+
+
+def test_the_settings_menu_has_no_run_limits_entry_and_personal_holds_the_limits(
+    client: TestClient,
+) -> None:
+    page = client.get("/settings/personal").text
+    assert 'href="/settings/run-limits"' not in page
+    assert 'data-tab="execution"' in page  # the fourth tab, between Data storage and Runtimes
+    tabs = [
+        tab
+        for tab in ("general", "storage", "execution", "runtimes")
+        if f'data-tab="{tab}"' in page
+    ]
+    assert tabs == ["general", "storage", "execution", "runtimes"]
+    panel = page[page.index('id="st-panel-execution"') : page.index('id="st-panel-runtimes"')]
+    for name in ("max_steps", "time_limit_minutes"):
+        assert f'name="{name}"' in panel
+    assert "data-concurrent" in panel and "OPENARTIFACT_MAX_CONCURRENT_RUNS" in panel
+    assert "data-submit" in panel
+    for other in ("st-panel-general", "st-panel-storage", "st-panel-runtimes"):
+        assert f'id="{other}"' in page  # the other tabs are still there
+
+
+def test_the_personal_page_script_opens_the_execution_tab_by_its_hash(client: TestClient) -> None:
+    script = client.get("/static/js/settings/personal-page.js").text
+    assert 'const TABS = ["general", "storage", "execution", "runtimes", "assistant"]' in script
+    assert client.get("/static/js/settings/run-limits-page.js").status_code == 404
 
 
 def test_pipeline_pages_render_and_mark_their_navigation_entry(db_client: TestClient) -> None:
@@ -230,13 +267,15 @@ def test_no_hex_colors_outside_tokens() -> None:
 # ── Create-task UI markup ─────────────────────────────────────────────
 
 
-def test_each_lane_has_an_add_button_with_its_status(client: TestClient) -> None:
-    """Every lane gets a + button that carries the lane's API status."""
+def test_each_lane_has_an_add_button_with_its_id(client: TestClient) -> None:
+    """Every lane gets a + button that carries the lane's id (ADR-090, addendum 2), never its key."""
     html = client.get("/").text
     assert html.count("data-create-task") == 4  # three lanes and the template for new ones
-    for status, title in (("backlog", "Backlog"), ("in_progress", "In Progress"), ("done", "Done")):
-        assert f'data-status="{status}" data-lane-title="{title}"' in html
+    for lane in client.get("/api/lanes").json():
+        title = lane["title"]
+        assert f'data-lane-id="{lane["id"]}" data-lane-title="{title}"' in html
         assert f'aria-label="Add artifact to {title}"' in html
+    assert "data-status=" not in html
 
 
 def test_create_task_modal_markup(client: TestClient) -> None:
@@ -343,7 +382,9 @@ def test_task_dialog_has_collapsed_card_navigation_with_delete(client: TestClien
     # "Remove from archive" is in the rail too: only the read-only window of an archived card shows it, in the place of Delete
     assert html.count('data-card-action="unarchive"') == 1
     assert html.count('data-card-action="pin"') == 1  # Pin card / Unpin card (ADR-108)
-    assert html.count("data-card-action=") == 5  # run (footer), pin, archive, delete, unarchive
+    assert (
+        html.count("data-card-action=") == 6
+    )  # run (footer), pin, workbench (card #241), archive, delete, unarchive
     assert "collapsible-nav.js" in client.get("/static/js/tasks/main.js").text
     assert client.get("/static/js/components/collapsible-nav.js").status_code == 200
 
@@ -352,14 +393,14 @@ def test_task_dialog_has_collapsed_card_navigation_with_delete(client: TestClien
 
 
 def test_board_renders_lanes_from_the_database(client: TestClient) -> None:
-    """Lane order, titles and API status come from the ``lanes`` table."""
+    """Lane order, titles and ids come from the ``lanes`` table; the page addresses a lane by its id."""
     html = client.get("/").text
     lanes = client.get("/api/lanes").json()
-    assert [lane["key"] for lane in lanes] == ["backlog", "in-progress", "done"]
-    positions = [html.index(f'data-status="{lane["status"]}"') for lane in lanes]
+    assert [lane["title"] for lane in lanes] == ["Backlog", "In Progress", "Done"]
+    positions = [html.index(f'data-lane="{lane["id"]}"') for lane in lanes]
     assert positions == sorted(positions)
     for lane in lanes:
-        assert f'data-lane="{lane["key"]}" data-status="{lane["status"]}"' in html
+        assert f'data-lane="{lane["id"]}" data-lane-hue=' in html
         assert f">{lane['title']}</span></h2>" in html
 
 
@@ -385,10 +426,7 @@ def test_each_lane_gets_its_own_hue(client: TestClient) -> None:
     html = client.get("/").text
     for index, lane in enumerate(client.get("/api/lanes").json()):
         hue = index % LANE_HUES + 1
-        assert (
-            f'data-lane="{lane["key"]}" data-status="{lane["status"]}" data-lane-hue="{hue}"'
-            in html
-        )
+        assert f'data-lane="{lane["id"]}" data-lane-hue="{hue}"' in html
 
 
 def test_palette_tokens_exist_for_both_themes_and_every_hue() -> None:

@@ -66,8 +66,22 @@ exceptions): a leaked connection or an unawaited coroutine fails the test that c
 - **Environment isolation.** An autouse fixture removes every `OPENARTIFACT_*` variable from the environment
   and `Settings(..., _env_file=None)` never reads a `.env`, so a developer's token or data directory cannot
   change a result. A second autouse fixture restores the shared loggers that `create_app` changes, and a
-  third disposes the shared database engine before and after each test and collects garbage so that a leaked
-  connection warns in the test that leaked it.
+  third (`clean_engine`) disposes the shared database engine before and after each test and collects garbage
+  so that a leaked connection warns in the test that leaked it.
+- **The collection after each test stays, and is cheap.** A full `gc.collect()` walks every object the
+  interpreter tracks (450,000 at the start of a session, a million later) and was 56 % of the time of a
+  1,450-test session. Two things keep it short without giving up the check: the module fixture
+  `_settled_heap` freezes (`gc.freeze()`) what is alive when a module starts and unfreezes, collects and
+  freezes again at the end of the module, so the collection after a test walks only what the module created
+  and a leak is still named after its test (or, if it was referenced beyond the test, after the last test of
+  its module); and `forget_framework_caches()` empties what outlives a test in libraries: the three `lru_cache`
+  objects in which FastAPI keeps the endpoint functions of every application it has seen, and the compiled
+  statements that SQLAlchemy keeps per mapper, keyed by the dialect of the engine (every test has an engine,
+  so every test left its dialect and its type tables in a cache of a model class, until each cache held 500
+  entries). Do not call `gc.freeze()` or `gc.disable()` in a test. `tests/test_leak_check.py` is the
+  safety net: child pytest runs over a connection left open on purpose prove that the check still names the
+  test that leaked it; if you change these fixtures, that file must stay green. The figures are in the
+  [test time report](test-time-report.md#follow-up-collection-after-each-test-card-439).
 - **A migrated database, copied.** The session fixture `_revision_template(revision)` runs
   `alembic upgrade <revision>` once per revision (on the nearest older template that exists) into a file
   that all pytest-xdist workers share, under a file lock. `migrated_settings` copies the `head` template into
@@ -123,6 +137,19 @@ Configured in `pyproject.toml`: branch coverage on, `concurrency = ["greenlet", 
 layer switches greenlets; without this every line after an awaited query counts as missed), `source` is the
 `openartifact` package, `tests/` and `cli.py` are omitted, `fail_under = 95`. CI runs the suite once under
 coverage and uploads `coverage.xml` as an artifact. The browser tests are not part of the coverage figure.
+
+**What coverage does not see.** Code that runs in a child process is not measured: coverage only follows the process it
+started. Two kinds of tests start one. `python -m openartifact.process_lock` (tests of the migration step) is an
+ordinary child process, so its lines count only through the tests that call `process_lock.main` in the test process.
+`runtime/script_host.py`, the host of a Code node's script (ADR-118), runs only as `python -I script_host.py ...` in a
+child process; the tests (`tests/test_script_node.py`, `tests/script_support.py`) execute all of it, but its lines
+(about 213 statements) stay unmeasured. Coverage's `[run] patch = ["subprocess"]` does not fix that for the host:
+it starts coverage in the child through a `.pth` file of the environment (`-I` is fine with it when coverage is
+installed in the virtual environment, not in the user's site), but the host leaves with `os._exit` (the data is never
+saved unless `"_exit"` is patched too), writes the data file outside its working directory (the audit hook refuses
+that, silently) and coverage's own imports (`sqlite3`, `multiprocessing`) make two tests of the audit hook fail because
+the modules are already loaded. Measuring the host would need those three things changed, so it is not enabled; the
+figure of CI before the host existed (24931 statements) and the figure of a run today (31012) are not comparable.
 
 ## Browser tests
 

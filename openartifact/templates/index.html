@@ -4,6 +4,7 @@
 {% from "components/alert.html" import alert %}
 {% from "components/form_modal.html" import form_modal %}
 {% set LANE_FIELDS = [{"name": "title", "label": t('dialog.lane_name'), "kind": "text", "required": True, "maxlength": 40}] %}
+{% set UPLOAD_NAME_FIELDS = [{"name": "name", "label": t('workbench.col_name'), "kind": "text", "required": True, "maxlength": 255}] %}
 {% from "components/confirm_modal.html" import confirm_modal %}
 {% from "components/modal.html" import modal %}
 {% from "components/manifest_modal.html" import manifest_modal %}
@@ -35,11 +36,11 @@
 <div class="archive-view" data-archive-view hidden></div>
 <div class="board" role="group" aria-label="{{ t('index.kanban_board') }}">
     {% for board_lane in lanes %}
-    {{ lane(board_lane.title, board_lane.key, board_lane.status, count=board_lane.artifact_count, hue=board_lane.hue, style=board_lane.style, collapsed=board_lane.collapsed) }}
+    {{ lane(board_lane.title, board_lane.id, count=board_lane.artifact_count, hue=board_lane.hue, style=board_lane.style, collapsed=board_lane.collapsed) }}
     {% endfor %}
 </div>
 
-<template id="lane-template">{{ lane("", "", "") }}</template>
+<template id="lane-template">{{ lane("", "") }}</template>
 
 <template id="task-card-template">
     <li class="task-card" tabindex="0" aria-keyshortcuts="Enter Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Delete" aria-haspopup="dialog">
@@ -74,12 +75,15 @@
 
 {% include "components/create_task_modal.html" %}
 {% include "components/children_overlay_modal.html" %}
+{% include "components/workbench_modal.html" %}
 {{ form_modal("add-lane-modal", t('dialog.add_lane'), LANE_FIELDS, submit=t('dialog.add_lane')) }}
 {% include "components/card_rules_modal.html" %}
 {{ confirm_modal("delete-lane-modal", t('dialog.delete_lane')) }}
 {{ confirm_modal("delete-task-modal", t('dialog.delete_artifact'), note="data-children-note") }}
 {{ confirm_modal("delete-execution-modal", t('dialog.delete_execution'), note="data-history-note") }}
 {{ confirm_modal("delete-comment-modal", t('dialog.delete_comment')) }}
+{{ form_modal("rename-upload-modal", t('workbench.rename_title'), UPLOAD_NAME_FIELDS, submit=t('workbench.upload')) }}
+{{ confirm_modal("delete-upload-modal", t('workbench.remove_title')) }}
 {{ manifest_modal("answer-modal", t('dialog.answer_question'), rail=rail.fields | selectattr("key", "in", ["pipeline", "stage", "action"]) | list) }}
 {{ manifest_modal("approval-modal", t('dialog.answer_approval')) }}
 

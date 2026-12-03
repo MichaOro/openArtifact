@@ -25,7 +25,7 @@ from openartifact.engine.context import ContextError, RunView
 
 PLACEHOLDER = re.compile(r"\$\{input\.([a-z][a-z0-9_]{0,31})\}")
 _INPUT_LIKE = re.compile(r"\$\{input\.[^}\r\n]{0,80}\}?")
-_FOREIGN = re.compile(r"\$\{(?:(?:node|var)\.|\(|secret:)[^}\r\n]{0,80}\}?")
+_FOREIGN = re.compile(r"\$\{(?:(?:node|var|loop)\.|\(|secret:)[^}\r\n]{0,80}\}?")
 _PROMPT_REFERENCE = re.compile(r"\$\{input\.([a-z][a-z0-9_]{0,31})\}|\$\{card\.[^}\r\n]{0,80}\}")
 _NUMBER = re.compile(r"[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?")
 MAPPING_MAX_LINES = 30
@@ -60,7 +60,7 @@ def prompt_problems(
         shown = match[0][:60]
         found.append(
             f"{what}: {shown} is not allowed, a prompt takes ${{input.NAME}} and "
-            "${{card.NAME}} (a field of the card the run belongs to); for anything else declare an input and map it in the node"
+            "${card.NAME} (a field of the card the run belongs to); for anything else declare an input and map it in the node"
         )
     for match in _INPUT_LIKE.finditer(text):
         name = PLACEHOLDER.fullmatch(match[0])

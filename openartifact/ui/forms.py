@@ -48,6 +48,8 @@ CUSTOM_WIDGETS: set[str] = {
     "action-picker",
     "limit",
     "optional-number",
+    "tool-picker",
+    "quota-conversion",
 }
 KEY = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$")
 NAME = re.compile(r"^[a-z][a-z0-9_]*$")
