@@ -1,0 +1,21 @@
+/* The node window with two registers (templates/components/node_window_modal.html, static/js/editor/node-window.js, card #456). The bar of registers is the
+   shared one (.task-tabs, components/tabs.js); this adds what is the window's own: the panels share one place, so the window keeps its size when the
+   register is changed, and the footer holds the node's actions on the left and the status of the first register in the middle. */
+.nw-body { gap: var(--space-3); }
+.nw-tabs { padding: 0; }
+/* The panels share one place; the window keeps the height of the tallest register it has shown (node-window.js sets --nw-height), so it does not
+   jump when the register is changed, up to 55% of the screen: a long register on a phone does not push the footer of a short one out of sight. The width
+   is the dialog's own (--dialog-min-w of the kind's first register). */
+.nw-panels { min-width: 0; min-height: min(var(--nw-height, 0px), 55vh); }
+.nw-panel { min-width: 0; }
+.nw-settings { display: flex; flex-direction: column; gap: var(--space-4); max-width: 34rem; }
+.nw-about { margin: 0; font-size: 0.8125rem; color: var(--color-text-muted); overflow-wrap: anywhere; }
+.nw-footer { flex-wrap: wrap; align-items: center; }
+.nw-footer .icon { width: 1rem; height: 1rem; margin-right: var(--space-1); }
+.nw-footer [hidden] { display: none; }
+.nw-status { margin-right: auto; margin-left: var(--space-2); font-size: 0.8125rem; color: var(--color-text-muted); min-width: 0; overflow-wrap: anywhere; }
+.nw-status[data-level="error"] { color: var(--color-danger); }
+.nw-footer .modal__footer-start { margin-right: 0; }
+@media (max-width: 640px) {
+  .nw-status { flex: 1 1 100%; order: 3; margin: 0; }
+}

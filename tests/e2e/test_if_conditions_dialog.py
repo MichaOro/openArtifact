@@ -1,4 +1,4 @@
-"""The Conditions dialog of an If node (card #451): the setting is a summary and a button, the tree is edited as groups of rows in a dialog."""
+"""The Conditions of an If node (cards #451, #456): the tree is edited as groups of rows in the first register of the node window, opened by a double click."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from playwright.sync_api import Locator, Page, expect
 from tests.e2e.helpers import eventually, pick_node
 from tests.helpers import graph_url
 
-DIALOG = "#conditions-modal"
+DIALOG = "#node-window"
 
 
 def _open_action(page: Page, base_url: str, api: httpx.Client) -> dict[str, Any]:
@@ -35,9 +35,8 @@ def _if_node(page: Page, base_url: str, api: httpx.Client) -> tuple[dict[str, An
 def _dialog(
     page: Page, base_url: str, api: httpx.Client
 ) -> tuple[dict[str, Any], Locator, Locator]:
-    """The Conditions dialog of a new If node, opened from the setting."""
+    """The window of a new If node: a double click opens it directly, on the register Conditions (card #456)."""
     definition, node = _if_node(page, base_url, api)
-    page.get_by_role("button", name="Edit conditions").click()
     dialog = page.locator(DIALOG)
     expect(dialog).to_be_visible()
     return definition, node, dialog
@@ -63,21 +62,18 @@ def _pick(row: Locator, label: str, option: str) -> None:
     row.get_by_label(label, exact=True).select_option(label=option)
 
 
-def test_the_setting_is_a_summary_and_a_button_not_a_text_field(
+def test_the_tree_is_rows_not_a_text_field_and_case_sensitive_is_set_once_in_the_window(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
-    _, _, dialog = _dialog(page, base_url, api)
+    # card #456: the inspector with its summary line and its "Edit conditions" button is gone for the If; the window is the one place
+    _, node, dialog = _dialog(page, base_url, api)
+    expect(page.locator("#node-modal")).not_to_be_visible()
+    expect(dialog.locator("textarea")).to_have_count(0)  # the JSON of the tree is no input
+    expect(page.get_by_role("button", name="Edit conditions")).to_have_count(0)
+    expect(dialog.get_by_label("Case sensitive")).to_have_count(1)  # in the first register, once
     page.keyboard.press("Escape")
     expect(dialog).not_to_be_visible()
-    inspector = page.locator(".ge-inspector")
-    expect(inspector.locator("textarea")).to_have_count(
-        0
-    )  # the JSON of the tree is no input any more
-    expect(inspector.locator(".cd-summary__text")).to_have_text("no condition yet")
-    expect(inspector.locator(".cd-summary__detail")).to_have_text("1 condition")
-    expect(inspector.get_by_label("Case sensitive")).to_have_count(
-        0
-    )  # it is set in the dialog, once
+    expect(node.locator(".ge-node__kind")).to_have_text("no condition yet")
 
 
 def test_the_dialog_has_the_node_in_the_title_two_columns_and_one_empty_condition(
@@ -85,8 +81,10 @@ def test_the_dialog_has_the_node_in_the_title_two_columns_and_one_empty_conditio
 ) -> None:
     _, node, dialog = _dialog(page, base_url, api)
     name = node.locator(".ge-node__name").inner_text()
-    expect(dialog.locator(".modal__title")).to_have_text(f"Conditions \u2013 {name}")
-    expect(dialog.locator("[data-modal-chip]")).to_have_text("If")
+    expect(dialog.locator(".modal__title")).to_have_text(
+        f"If \u2013 {name}"
+    )  # the kind and the name; no chip says the kind a second time
+    expect(dialog.locator("[data-modal-chip]")).to_have_count(0)
     expect(_rows(dialog)).to_have_count(1)
     row = _rows(dialog)
     expect(row.get_by_label("Type", exact=True)).to_have_value("string")
@@ -99,7 +97,7 @@ def test_the_dialog_has_the_node_in_the_title_two_columns_and_one_empty_conditio
     assert side["x"] > first["x"] + first["width"] - 1, (
         "the tree and the options stand side by side"
     )
-    footer = dialog.locator("[data-conditions-footer]")
+    footer = dialog.locator("[data-window-status]")
     expect(footer).to_have_text("1 condition has a warning")  # the new condition has no value yet
     _rows(dialog).get_by_label("Value", exact=True).fill("${var.priority}")
     expect(footer).to_have_text("Saved with the node")
@@ -117,7 +115,7 @@ def test_a_condition_is_edited_and_saved_with_done_and_cancel_leaves_it_as_it_wa
     dialog.get_by_role("button", name="Cancel").click()
     expect(dialog).not_to_be_visible()
     assert _stored_lefts(api, definition) == [""], "Cancel saved nothing"
-    page.get_by_role("button", name="Edit conditions").click()
+    node.dblclick(position={"x": 30, "y": 5})
     expect(_rows(dialog).get_by_label("Value", exact=True)).to_have_value("")
 
     row = _rows(dialog)
@@ -144,10 +142,7 @@ def test_a_condition_is_edited_and_saved_with_done_and_cancel_leaves_it_as_it_wa
         },
     )
     expect(node.locator(".ge-node__kind")).to_have_text("${var.amount} >= 100")
-    expect(page.locator(".cd-summary__text")).to_have_text("${var.amount} >= 100")
-    expect(
-        page.get_by_role("button", name="Edit conditions")
-    ).to_be_focused()  # the focus is back where it came from
+    expect(node).to_be_focused()  # the focus is back where it came from: the node
 
 
 def test_changing_the_type_changes_the_operators_and_keeps_an_operator_the_new_type_has(
@@ -324,10 +319,10 @@ def test_an_empty_value_is_a_warning_on_its_row_and_done_stays_possible(
     problem = row.locator(".rb-problem")
     expect(problem).to_contain_text("Warning: The value is empty")
     expect(row).to_have_attribute("data-problem", "warning")
-    expect(dialog.locator("[data-conditions-footer]")).to_have_text("1 condition has a warning")
+    expect(dialog.locator("[data-window-status]")).to_have_text("1 condition has a warning")
     row.get_by_label("Value", exact=True).fill("${var.priority}")
     expect(problem).to_be_hidden()
-    expect(dialog.locator("[data-conditions-footer]")).to_have_text("Saved with the node")
+    expect(dialog.locator("[data-window-status]")).to_have_text("Saved with the node")
     row.get_by_label("Value", exact=True).fill("")
     expect(problem).to_be_visible()
     dialog.get_by_role(
@@ -358,7 +353,7 @@ def test_a_refusal_of_the_server_stays_in_the_dialog_and_is_shown_on_the_row_it_
     expect(rows.nth(1)).to_have_attribute("data-problem", "error")
     expect(rows.nth(0)).not_to_have_attribute("data-problem", "error")
     expect(dialog.locator("[data-form-error]")).to_contain_text("longer than 500")
-    expect(dialog.locator("[data-conditions-footer]")).to_have_text("1 condition has an error")
+    expect(dialog.locator("[data-window-status]")).to_have_text("1 condition has an error")
     assert _stored_lefts(api, definition) == [""], (
         "nothing was stored: the tree is the one of a new node"
     )
@@ -430,7 +425,7 @@ def test_the_date_row_offers_now_as_a_chip_that_fills_the_value_to_compare_with(
 def test_the_dialog_is_reached_and_left_by_the_keyboard(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
-    _, _, dialog = _dialog(page, base_url, api)
+    _, node, dialog = _dialog(page, base_url, api)
     row = _rows(dialog)
     expect(
         row.get_by_label("Value", exact=True)
@@ -449,9 +444,17 @@ def test_the_dialog_is_reached_and_left_by_the_keyboard(
     page.keyboard.press("ArrowDown")  # a native select: the arrows choose
     expect(row.get_by_label("Type", exact=True)).to_have_value("number")
     page.keyboard.press("Escape")
+    confirm = page.locator(
+        "#confirm-modal"
+    )  # the Type was changed: Escape asks before it drops that (card #456)
+    expect(confirm).to_be_visible()
+    expect(dialog).to_be_visible()  # only the top dialog closes
+    confirm.get_by_role("button", name="Discard").click()
     expect(dialog).not_to_be_visible()
-    expect(page.locator("#node-modal")).to_be_visible()  # only the top dialog closes
-    expect(page.get_by_role("button", name="Edit conditions")).to_be_focused()
+    expect(
+        page.locator("#node-modal")
+    ).not_to_be_visible()  # the If has no inspector under its window
+    expect(node).to_be_focused()
 
 
 def test_the_rows_have_names_for_a_screen_reader(
@@ -470,7 +473,7 @@ def test_the_rows_have_names_for_a_screen_reader(
     expect(row.get_by_label("Value", exact=True)).to_have_attribute(
         "aria-describedby", re.compile(r"-problem-")
     )
-    expect(dialog.locator("[data-conditions-footer]")).to_have_attribute("aria-live", "polite")
+    expect(dialog.locator("[data-window-status]")).to_have_attribute("aria-live", "polite")
 
 
 def test_on_a_narrow_screen_the_dialog_fits_and_a_row_stacks(
