@@ -70,6 +70,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from openartifact.credentials.refs import in_scheme_or_host
+from openartifact.engine.decimal_separator import DEFAULT as DECIMAL_SEPARATOR_DEFAULT
 from openartifact.engine.limits import (
     LIST_MAX_ITEMS_DEFAULT,
     LOOP_MAX_ROUNDS_DEFAULT,
@@ -766,6 +767,8 @@ class RunView:
     turn_entry_chars: int = 256 * 1024
     #: Where the node came in from, for the nodes of a loop (card #238): ``engine/loops.py`` ``Arrival``; the runner sets it for the node that runs now.
     arrival: Arrival | None = None
+    #: The decimal mark of the numbers in conditions (the user's personal setting, frozen with the execution; card #454); the runner sets it.
+    decimal_separator: str = DECIMAL_SEPARATOR_DEFAULT
 
     def render(
         self,
