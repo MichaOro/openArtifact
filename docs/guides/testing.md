@@ -141,8 +141,9 @@ a lower figure; that is not a failure (`test_audit.sh --shard` passes `--fail-un
 
 Configured in `pyproject.toml`: branch coverage on, `concurrency = ["greenlet", "thread"]` (SQLAlchemy's async
 layer switches greenlets; without this every line after an awaited query counts as missed), `source` is the
-`openartifact` package, `tests/` and `cli.py` are omitted, `fail_under = 95`. CI runs the suite once under
-coverage, in blocks (see [Tests in blocks](#tests-in-blocks)), and uploads `coverage.xml` as an artifact. The browser tests are not part of the coverage figure.
+`openartifact` package, `tests/` and `cli.py` are omitted, `fail_under = 95`. CI runs the **full** suite (nightly and before a release; a pull request runs the tier `core`, see [Tiers](#tiers) and
+[Coverage and the nightly run](#coverage-and-the-nightly-run)) once under
+coverage, in blocks (see [Tests in blocks](#tests-in-blocks)), checks the 95 % on the combined result and uploads `coverage.xml` as an artifact. The browser tests are not part of the coverage figure.
 
 **What coverage does not see.** Code that runs in a child process is not measured: coverage only follows the process it
 started. Two kinds of tests start one. `python -m openartifact.process_lock` (tests of the migration step) is an
@@ -185,6 +186,9 @@ The CI does not run the Python tests in one job (that took 3 hours and showed it
   A test file that is not in the file yet (a new one) is not lost: every job gives it to the lightest block, the same one
   everywhere, and `--check` warns that it is not written down; run `tools/shard_tests.py` and commit the file. A block with
   no file at all is an error, because `pytest` without files would run everything.
+- **The tier comes first, the block second.** A pull request and a push run only the tier `core`: its files are spread over the same number
+  of blocks again by time (`tools/tier_tests.py --select core python 2/4`), so a core block is shorter than a block of the whole; the
+  full run (release, nightly) uses the blocks of this file. See [Tiers](#tiers).
 - **Locally the same.** `tools/test_audit.sh --ci --shard 2/4` runs block 2 of 4 of the Python tests and of the browser tests
   (with the rule tests, as the gate does) like the CI; without `--shard` it still runs everything one after the other.
   `tools/shard_tests.py --select python 2/4` lists the files of a block.
@@ -311,18 +315,21 @@ are skipped here (sandbox images, Postgres) and the CI jobs that are no tests (d
 
 ## Tiers
 
-*Draft (card #465, step 1): the ranking and the tool exist and change nothing in the CI yet; no workflow uses them.*
-
 The tests are ranked by importance into two **tiers**, so that a pull request has to pass what keeps the application usable and
-the full run (nightly) proves the rest:
+the full run (nightly, and before a release) proves the rest:
 
 | Tier | Meaning | Runs |
 |---|---|---|
 | `core` | without it the application is not usable or not safe (the default) | in every pull request and push, and in the full run |
 | `extended` | appearance, rare paths, very slow tests, duplicates, documentation checks | only in the full run |
 
-The full run is `core` plus `extended`: every test, as before. The 95 % coverage rule is for the full suite (a pull request
-will check the changed lines only; both are step 2).
+The full run is `core` plus `extended`: every test, as before. **`extended` is never run in a pull request or a push**, and there is no label
+that adds it. The full run is the release (`release.yml`) and the nightly run (`full.yml`, see [Coverage and the nightly run](#coverage-and-the-nightly-run)).
+
+Owner's decisions on the rows (card #465): the quota, the connectors (GitHub, Postgres, Tavily), the telemetry of the agents, the external
+agents (adapters, installation) and the second rank of the board in the browser (search, archive, pins) are `core`; so is `sqlite_shadow`
+(security). Ranked `extended` are the colours of states and labels, the Workbench at its edges, the extras of the assistant, the handbook
+examples, appearance, the phone layout and the arranging of windows (the table of areas in `tests/ci_tiers.json` is the list).
 
 ### How a test is ranked
 
@@ -364,7 +371,7 @@ When unsure, leave it `core`: a test can move to `extended` later, a lost regres
     tools/tier_tests.py --tier core --group python    the test files of a tier, one per line
     tools/tier_tests.py --tier core --marker python   the -m expression for pytest ("not e2e and core")
     tools/tier_tests.py --plan [--blocks python=6]    the blocks of each tier and the estimated seconds of each
-    tools/tier_tests.py --select core python 2/4      the files of block 2 of 4 of a tier
+    tools/tier_tests.py --select core python 2/4      the files of block 2 of 4 of a tier (full: the blocks of tests/ci_shards.json)
     tools/tier_tests.py --verify                 core + extended are exactly all test IDs, and so are the blocks of each tier
 
 Run a tier by hand like this (a file with an exception is in both lists, the marker picks its tests):
@@ -379,7 +386,27 @@ number per group in `tests/ci_shards.json`; `--plan --blocks python=6` shows wha
 (group `rules`) stay in the gate. The tier of a new file is `core`, its block the lightest one.
 
 A new test file: add its name to an area (or a new area) in `tests/ci_tiers.json`; `--check --strict` names every file that no
-area names.
+area names (the job "Plan of the test blocks" runs it).
+
+**In the CI.** A pull request and a push run `--select core` and `-m core` / `-m "e2e and core"`; the release and the nightly run pass
+`tier: full` to `ci.yml` (`--select full` is the blocks of the whole, as before). The jobs and what they check: [CI/CD guide](CI-CD.md#tiers-in-the-ci).
+Locally the same: `tools/test_audit.sh --tier core|extended|full` (default: all tests, unchanged), with `--shard I/N` a block of that tier.
+
+### Coverage and the nightly run
+
+- **The 95 % bar (`fail_under`) is the full run's.** In a pull request it is `--fail-under=0` (no global bar), because the tests of
+  `core` alone do **not** run every line of the application: a line that only an `extended` test runs (a rare path, a display
+  detail) is missed there. A hard bar in the pull request would either be an arbitrary figure or fail for the wrong reason, so none starts.
+- **A pull request reports the coverage of the lines it changed** (`tools/diff_coverage.py`, standard library only): the changed lines
+  of `openartifact/**/*.py` from `git diff -U0` against the base, the run lines from `coverage json`; a line that is no statement is
+  not counted, a file the report does not know is named and not counted. The result is in the summary of the job and as one annotation.
+  It **reports only**; `DIFF_FAIL_UNDER` (a repository variable, default `0` = off) makes it a bar once the figures of some pull requests are known.
+  Try it locally: `coverage json` after a run, then `tools/diff_coverage.py --base origin/main`.
+- **The nightly full run** (`.github/workflows/full.yml`) tests `main` and every other branch with a commit since its last completed full run, at
+  most five other branches a night, the newest first; the same commit as at the last completed run is skipped, also when it was red ("still red
+  since DD.MM."); bot branches and agent helper branches never run; one report a night, no issue. How it works, the permissions and **what only the
+  first real run shows** are in the [CI/CD guide](CI-CD.md#nightly-full-run). **The file works only after it is merged into `main`** (a
+  scheduled run uses the file of the default branch).
 
 ## Browser tests
 
@@ -431,7 +458,7 @@ cover the same ground except for the static checks (`python tools/check_links.py
 quote the glob; they take a few seconds and need no npm packages).
 
 `tools/test_audit.sh` runs all of it in one go and reports start, end, duration and result per section (about
-35 minutes; `--fast` skips coverage and runs the Python tests in parallel; `--ci` runs them as the GitHub workflow does: one after the other on two cores, the browser tests with traces of failed tests, to find what only the slow runner shows; `--shard I/N` runs block I of N of the Python and browser tests as the CI does, see [Tests in blocks](#tests-in-blocks); `--changed [BASE]` runs only the tests of the changed files, see [Quick run](#quick-run)). See [tools/README](../../tools/README.md).
+35 minutes; `--fast` skips coverage and runs the Python tests in parallel; `--ci` runs them as the GitHub workflow does: one after the other on two cores, the browser tests with traces of failed tests, to find what only the slow runner shows; `--shard I/N` runs block I of N of the Python and browser tests as the CI does, see [Tests in blocks](#tests-in-blocks); `--tier core|extended|full` runs only the tests of a tier ([Tiers](#tiers)); `--changed [BASE]` runs only the tests of the changed files, see [Quick run](#quick-run)). See [tools/README](../../tools/README.md).
 
 ## Writing tests
 
