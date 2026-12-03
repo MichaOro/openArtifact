@@ -130,6 +130,7 @@ class SettingSpec(_Strict):
             "changes",
             "fields",
             "mapping",
+            "conditions",
         ]
         | None
     ) = None
@@ -349,6 +350,9 @@ class NodeManifest(_Strict):
     #: Settings an earlier version of the kind had and the kind no longer has (ADR-117). A node stored with a value keeps it, visible to the check and
     #: the run (which refuse it), and it cannot be written again; sending ``null`` clears it. They are not settings: the editor does not draw them.
     former_settings: list[str] = Field(default_factory=list)
+    #: The setting that replaces the former ones (card #450): writing it clears every former setting of the node, so that "set the conditions again"
+    #: is something the user can do.
+    former_replaced_by: str | None = None
     #: The flow panel shows how long a step of this kind took (it is a step that takes time worth showing).
     timed: bool = False
     #: Keys of ``data`` the kind always leaves (dotted paths), offered after ``${(Name).data.``.
@@ -375,6 +379,8 @@ class NodeManifest(_Strict):
             raise ValueError(
                 f"schema {self.schema_version} is not known (this application reads schema {SCHEMA_VERSION})"
             )
+        if self.former_replaced_by is not None and not self.former_settings:
+            raise ValueError("former_replaced_by needs former_settings")
         return self
 
 

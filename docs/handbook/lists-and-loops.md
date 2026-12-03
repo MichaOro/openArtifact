@@ -28,7 +28,7 @@ Before you start:
 | Trigger | `out` | Next |
 | most nodes | `in`, `pass`, `fail` | Input, On Pass, On Fail (shown only with **If the node fails**: Error output) |
 | Output | `pass`, `fail` | On Pass, On Fail (the switch **On Fail** of the Output adds the second one) |
-| If | `yes`, `no`, `else` | Yes, No, Else |
+| If | `pass`, `not_pass`, `fail` | Pass, Not pass, On Fail (shown only with **If the node fails**: Error output) |
 | For Each | `in`, `next`, `each`, `done`, `fail` | Start, Next item, Each item, Done, On Fail |
 | Repeat | `in`, `next`, `round`, `limit`, `fail` | Start, Next round, Run round, Limit reached, On Fail |
 
@@ -588,8 +588,8 @@ The loop ends when an **If** in the branch sends the walk somewhere else. Build 
 Trigger.out -> Again.in
 Again.round -> Countdown.in
 Countdown.pass -> Done?.in
-Done?.yes -> Output.pass
-Done?.no -> Note.in
+Done?.pass -> Output.pass
+Done?.not_pass -> Note.in
 Note.pass -> Again.next
 Again.limit -> Output.fail
 ```
@@ -601,17 +601,17 @@ last = context["nodes"].get("Countdown", {}).get("data", {}).get("left", 3)
 result = {"data": {"left": last - 1}}
 ```
 
-In **Done?** the first condition is:
+**Done?** has one condition of the type **Number**: whatever does not pass leaves by **Not pass**, and a value that is no number would be an error of the node, not a "no". The left value is:
 
-```text setting=repeat-until.Done?.left_1
+```text setting=repeat-until.Done?.left
 ${(Countdown).data.left}
 ```
 
-```text setting=repeat-until.Done?.right_1
+```text setting=repeat-until.Done?.right
 0
 ```
 
-- **Done?** (If): **Operator** `equals`
+- **Done?** (If): **Type** `Number`, **Operator** `=`
 - **Again** (Repeat): **Most rounds** `5`
 - The Output has the switch **On Fail** on, so **Limit reached** can lead to it.
 
@@ -619,7 +619,7 @@ ${(Countdown).data.left}
 Round ${loop.round}: ${(Countdown).data.left} left
 ```
 
-The loop runs three rounds. In rounds 1 and 2 the answer of the If is No and the Note writes; in round 3 it is Yes and the walk leaves through the Output:
+The loop runs three rounds. In rounds 1 and 2 the If leaves by Not pass and the Note writes; in round 3 it leaves by Pass and the walk goes on to the Output:
 
 ```text expected=repeat-until comments
 Round 1: 2 left

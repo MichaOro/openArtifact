@@ -79,3 +79,33 @@ own choice, without turning the editor into a scripting language.
 - **Limits** (protection, reported clearly): depth 10, 200 conditions, 500 characters per text. The editor warns from depth 4.
 - **Result for the trace.** Every condition is evaluated (no short circuit) and reported with its path, shortened texts
   (200 characters), result and error; `operators_by_type()` lists the operators per type for the editor and the handbook.
+
+## Addendum 2 (2026-12-03): the If node on the condition tree, Pass / Not pass, no Else, no old format (card #450)
+
+The If node uses the module of the first addendum and replaces the five rows of the decision above. The **Switch is unchanged** (its own operator list; it
+may move to the module later). Decisions:
+
+- **The setting.** `conditions` is a setting of its own type (`conditions`, stored in the node's `config`): the tree as the JSON object it is, with
+  the default of one group `all` holding one empty `string` condition. A write is checked by `parse_tree` (the error names the path) and by the rules of
+  every text of a condition (no `${secret:...}`, no token in plain text). `case_sensitive` stays a setting of the node. The description of the
+  setting carries the operators of each type and the limits of the module, so an editor draws from it.
+- **Ports.** `pass` (*Pass*), `not_pass` (*Not pass*), and `fail` (*On Fail*, there only with *If the node fails* = *Error output*, like the Code node).
+  No `yes`, `no` or `else`, no alias. *Not pass* is an ordinary result; `fail` is an error of the node. *If the node fails* offers *Stop the run* (the
+  default) and *Error output*; there is no *Continue* and no *Retry on fail*.
+- **Evaluation** (`evaluate_if`). The `left` and `right` of every condition are resolved with `RunView.render` first (`${node...}`, `${var...}`,
+  `${card...}`, `${now}`; the right side of an operator that ignores it is not resolved), then `evaluate_tree` runs with `RunView.decimal_separator` (frozen
+  with the run, card #454) and `case_sensitive`. The result is the port `pass` or `not_pass`, the output text the same word, and the data `condition`
+  plus `conditions`, the evaluation of each one (`TreeResult.to_data()`). A value that cannot be converted, a reference that cannot be resolved and a tree
+  that is not valid are an **error of the node**: outcome `fail`, error kind `invalid_input`, the reason with the path of the condition, port `fail`,
+  which the engine routes by *If the node fails*.
+- **No old format.** An If with one of the old keys (`combine`, `left_N`, `operator_N`, `right_N`) is refused by the check before publishing
+  (*old If format is no longer supported: set the conditions again*) and by the run (the same words, outcome `fail`). The keys are *former settings* of
+  the kind: kept as stored, never written again, and cleared when the `conditions` are saved. There is no migration of the stored data and no change of
+  frozen versions (the live database had no If node). The connections at `yes`, `no` and `else` do not carry over.
+- **The check before publishing** also looks into the tree: an invalid tree is an error with its path (the limits of the module among them), a secret in a
+  text an error, an empty left value a **warning**, and the references of every `left` and `right` are checked like those of any other text. A deep
+  nesting is no finding (only the interface asks from depth 4, card #451).
+- **The interface.** The caption of the card is the first condition and `(+N)` for the others. Until the dialog of card #451, the setting is a plain
+  field with the JSON of the tree, a summary and the server's refusal.
+- **The assistant** adds and changes If nodes through `add_node` / `update_node`; their descriptions give the format of the tree, the operators of each
+  type (read from the module) and the ports.

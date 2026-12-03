@@ -29,6 +29,7 @@ from tests.handbook_examples import (
 )
 from tests.helpers import (
     build_pipeline,
+    condition,
     connect,
     graph_url,
     kind_of,
@@ -36,6 +37,7 @@ from tests.helpers import (
     make_task,
     node,
     post,
+    tree,
     wait_for_run,
 )
 from tests.script_support import HostRuntime, use_runtime
@@ -89,7 +91,7 @@ SPECS: dict[str, dict[str, tuple[str, dict[str, Any]]]] = {
     "repeat-until": {
         "Again": ("repeat", {"max_rounds": 5}),
         "Countdown": ("script", {}),
-        "Done?": ("if", {"operator_1": "equals"}),
+        "Done?": ("if", {"value_type": "number", "operator": "="}),
         "Note": NOTE,
     },
     "repeat-gain": {
@@ -166,10 +168,13 @@ def _manifest(kind: str) -> dict[str, Any]:
 
 
 def _setting_of(kind: str, key: str) -> dict[str, Any]:
-    """The manifest's entry of a setting (the shared ones merged in); ``operator_1`` of an If is the repeated row ``operator_{n}``."""
+    """The manifest's entry of a setting (the shared ones merged in); the type and the operator of an If are fields of a condition of its tree
+    (card #450), not settings of the kind: the dialog of the conditions calls them *Type* and *Operator*."""
     shared = yaml.safe_load((MANIFESTS / "_shared.yaml").read_text(encoding="utf-8"))["settings"]
-    if kind == "if" and key == "operator_1":
+    if kind == "if" and key == "operator":
         return {"label": "Operator"}
+    if kind == "if" and key == "value_type":
+        return {"label": "Type", "option_labels": {"number": "Number", "string": "String"}}
     for item in _manifest(kind)["settings"]:
         if item.get("key") == key:
             return item  # type: ignore[no-any-return]
@@ -387,6 +392,15 @@ def _config(
             for other, entry in made.items():
                 value = value.replace(f"${{node:{other}.", f"${{node:{entry['id']}.")
             config[key] = value
+    if kind == "if":  # the page gives the texts of the one condition; the tree is made of them
+        config["conditions"] = tree(
+            condition(
+                config.pop("left", ""),
+                config.pop("operator", "equals"),
+                config.pop("right", ""),
+                config.pop("value_type", "string"),
+            )
+        )
     return config
 
 

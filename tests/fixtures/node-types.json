@@ -1363,32 +1363,194 @@
   ],
   "outputs": [
    {
-    "name": "yes",
-    "label": "Yes"
+    "name": "pass",
+    "label": "Pass"
    },
    {
-    "name": "no",
-    "label": "No"
+    "name": "not_pass",
+    "label": "Not pass"
    },
    {
-    "name": "else",
-    "label": "Else"
+    "name": "fail",
+    "label": "On Fail",
+    "visible_when": {
+     "setting": "on_failure",
+     "equals": "error_output"
+    }
    }
   ],
   "settings": [
    {
-    "key": "combine",
+    "key": "conditions",
     "label": "Conditions",
-    "type": "select",
+    "type": "conditions",
     "minimum": null,
     "maximum": null,
-    "default": "all",
+    "default": {
+     "type": "group",
+     "mode": "all",
+     "items": [
+      {
+       "type": "condition",
+       "value_type": "string",
+       "operator": "equals",
+       "left": "",
+       "right": ""
+      }
+     ]
+    },
     "stored_in": "config",
-    "options": [
-     "all",
-     "any"
-    ],
-    "help": "all: every used condition must hold (and). any: one is enough (or).",
+    "limits": {
+     "max_depth": 10,
+     "max_conditions": 200,
+     "max_value_length": 500
+    },
+    "value_types": {
+     "string": [
+      {
+       "name": "equals",
+       "label": "equals",
+       "unary": false
+      },
+      {
+       "name": "not equals",
+       "label": "not equals",
+       "unary": false
+      },
+      {
+       "name": "contains",
+       "label": "contains",
+       "unary": false
+      },
+      {
+       "name": "not contains",
+       "label": "not contains",
+       "unary": false
+      },
+      {
+       "name": "starts with",
+       "label": "starts with",
+       "unary": false
+      },
+      {
+       "name": "ends with",
+       "label": "ends with",
+       "unary": false
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
+     ],
+     "number": [
+      {
+       "name": "=",
+       "label": "=",
+       "unary": false
+      },
+      {
+       "name": "!=",
+       "label": "≠",
+       "unary": false
+      },
+      {
+       "name": ">",
+       "label": ">",
+       "unary": false
+      },
+      {
+       "name": "<",
+       "label": "<",
+       "unary": false
+      },
+      {
+       "name": ">=",
+       "label": "≥",
+       "unary": false
+      },
+      {
+       "name": "<=",
+       "label": "≤",
+       "unary": false
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
+     ],
+     "boolean": [
+      {
+       "name": "is true",
+       "label": "is true",
+       "unary": true
+      },
+      {
+       "name": "is false",
+       "label": "is false",
+       "unary": true
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
+     ],
+     "datetime": [
+      {
+       "name": "is equal to",
+       "label": "is equal to",
+       "unary": false
+      },
+      {
+       "name": "is before",
+       "label": "is before",
+       "unary": false
+      },
+      {
+       "name": "is after",
+       "label": "is after",
+       "unary": false
+      },
+      {
+       "name": "is before or equal",
+       "label": "is before or equal",
+       "unary": false
+      },
+      {
+       "name": "is after or equal",
+       "label": "is after or equal",
+       "unary": false
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
+     ]
+    },
+    "help": "Groups of conditions, all of them or one of them (nested as you like). Each condition has a type (string, number, boolean, date & time), an operator of that type and two values that may hold ${node.NAME.output}, ${var.name} or ${now}. The type is the conversion: \"5\" is a number under number. Numbers are read with the decimal separator of your personal settings (point or comma; the other one is an error). Date & time is compared as written, without converting the time zone; a whole number is an epoch in seconds. A value that cannot be converted is an error of the node, see If the node fails. Nothing that does not pass is an error: it leaves by Not pass.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -1407,301 +1569,24 @@
     "inherits": null
    },
    {
-    "key": "left_1",
-    "label": "Value",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "placeholder": "${var.priority}",
-    "help": "Text, may hold ${node.NAME.output} or ${var.name}. Empty: the row is unused.",
-    "group": "Condition 1",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "operator_1",
-    "label": "Operator",
+    "key": "on_failure",
+    "label": "If the node fails",
     "type": "select",
     "minimum": null,
     "maximum": null,
-    "default": "equals",
+    "default": "fail",
     "stored_in": "config",
     "options": [
-     "equals",
-     "not equals",
-     "contains",
-     "not contains",
-     "starts with",
-     "ends with",
-     "is empty",
-     "is not empty",
-     "greater than",
-     "less than",
-     "greater or equal",
-     "less or equal",
-     "is true",
-     "is false"
+     "fail",
+     "error_output"
     ],
-    "group": "Condition 1",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "right_1",
-    "label": "Compare with",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "help": "Ignored by is empty, is not empty, is true and is false.",
-    "group": "Condition 1",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "left_2",
-    "label": "Value",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "group": "Condition 2",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "operator_2",
-    "label": "Operator",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "equals",
-    "stored_in": "config",
-    "options": [
-     "equals",
-     "not equals",
-     "contains",
-     "not contains",
-     "starts with",
-     "ends with",
-     "is empty",
-     "is not empty",
-     "greater than",
-     "less than",
-     "greater or equal",
-     "less or equal",
-     "is true",
-     "is false"
-    ],
-    "group": "Condition 2",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "right_2",
-    "label": "Compare with",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "group": "Condition 2",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "left_3",
-    "label": "Value",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "group": "Condition 3",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "operator_3",
-    "label": "Operator",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "equals",
-    "stored_in": "config",
-    "options": [
-     "equals",
-     "not equals",
-     "contains",
-     "not contains",
-     "starts with",
-     "ends with",
-     "is empty",
-     "is not empty",
-     "greater than",
-     "less than",
-     "greater or equal",
-     "less or equal",
-     "is true",
-     "is false"
-    ],
-    "group": "Condition 3",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "right_3",
-    "label": "Compare with",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "group": "Condition 3",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "left_4",
-    "label": "Value",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "group": "Condition 4",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "operator_4",
-    "label": "Operator",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "equals",
-    "stored_in": "config",
-    "options": [
-     "equals",
-     "not equals",
-     "contains",
-     "not contains",
-     "starts with",
-     "ends with",
-     "is empty",
-     "is not empty",
-     "greater than",
-     "less than",
-     "greater or equal",
-     "less or equal",
-     "is true",
-     "is false"
-    ],
-    "group": "Condition 4",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "right_4",
-    "label": "Compare with",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "group": "Condition 4",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "left_5",
-    "label": "Value",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "group": "Condition 5",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "operator_5",
-    "label": "Operator",
-    "type": "select",
-    "minimum": null,
-    "maximum": null,
-    "default": "equals",
-    "stored_in": "config",
-    "options": [
-     "equals",
-     "not equals",
-     "contains",
-     "not contains",
-     "starts with",
-     "ends with",
-     "is empty",
-     "is not empty",
-     "greater than",
-     "less than",
-     "greater or equal",
-     "less or equal",
-     "is true",
-     "is false"
-    ],
-    "group": "Condition 5",
-    "section": "definition",
-    "level": "core",
-    "inherits": null
-   },
-   {
-    "key": "right_5",
-    "label": "Compare with",
-    "type": "text",
-    "minimum": null,
-    "maximum": null,
-    "default": "",
-    "stored_in": "config",
-    "max_length": 500,
-    "group": "Condition 5",
-    "references": "context",
-    "section": "definition",
-    "level": "core",
+    "option_labels": {
+     "fail": "Stop the run",
+     "error_output": "Error output"
+    },
+    "help": "Stop the run ends the action as failed; Error output goes on through On Fail, which shows only then. A condition that is not met is not a failure: it leaves by Not pass. A failure is a value that cannot be converted or a reference that cannot be read.",
+    "section": "behaviour",
+    "level": "optional",
     "inherits": null
    }
   ],

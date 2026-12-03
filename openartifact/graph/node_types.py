@@ -18,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from openartifact.engine import conditions
 from openartifact.graph import artifact_changes, context_sources, field_schema, help_docs
 from openartifact.graph.manifest import (
     NODES_DIR,
@@ -43,7 +44,6 @@ if TYPE_CHECKING:
     from openartifact.graph.rules import Endpoint
 
 __all__ = [
-    "IF_ROWS",
     "NODE_TYPES",
     "OPERATORS",
     "RETRY_DEFAULT_TRIES",
@@ -75,8 +75,7 @@ ACTION_DEFINITION = GraphKind.ACTION
 #: A timer pauses for one second to one day (its manifest says the same; a test keeps them equal).
 TIMER_MIN_SECONDS = 1
 TIMER_MAX_SECONDS = 86400
-#: Rows of an If node and cases of a Switch node (``engine/branching.py``); the manifests repeat their blocks this often.
-IF_ROWS = 5
+#: Cases of a Switch node (``engine/branching.py``); the manifest repeats its block this often.
 SWITCH_CASES = 6
 OPERATORS = (
     "equals",
@@ -120,8 +119,9 @@ class Ports:
     PASS = "pass"
     ERROR = "error"
     FAIL = "fail"
-    YES = "yes"
-    NO = "no"
+    #: The second way out of an If node (card #450): the condition does not hold. A normal result, not an error (``fail`` is the error).
+    NOT_PASS = "not_pass"
+    #: The way out of a Switch node when no case holds.
     ELSE = "else"
     #: The ports of a For Each (card #238): the branch it repeats for every item, its way out, and the input the branch comes back to.
     EACH = "each"
@@ -284,6 +284,16 @@ class Setting:
             data.update(field_schema.describe(self.field_extra))
         if self.type == "mapping":
             data["max_mapping"] = MAX_MAPPING
+        if self.type == "conditions":
+            data["value_types"] = {
+                name: [{"name": o.name, "label": o.label, "unary": o.unary} for o in operators]
+                for name, operators in conditions.operators_by_type().items()
+            }
+            data["limits"] = {
+                "max_depth": conditions.MAX_DEPTH,
+                "max_conditions": conditions.MAX_CONDITIONS,
+                "max_value_length": conditions.MAX_VALUE_LENGTH,
+            }
         if self.type in _DEFAULT_MAX_LENGTH:
             data["max_length"] = self.max_length or _DEFAULT_MAX_LENGTH[self.type]
         if self.placeholder is not None:
@@ -322,6 +332,28 @@ class Setting:
                 stored[name] = text
         return stored
 
+    def _conditions(self, value: Any) -> dict[str, Any]:
+        """A ``conditions`` setting: the tree of an If node (``engine/conditions.py``), stored as the JSON object it is written as. The texts
+        read the run context only: no secret (a branch could reveal it), no token written in plain text."""
+        if not isinstance(value, dict):
+            raise SettingError(f"'{self.key}' must be an object (a group of conditions)")
+        try:
+            conditions.parse_tree(value)
+        except conditions.ConditionTreeError as error:
+            raise SettingError(f"'{self.label}': {error}") from error
+        for path, text in conditions.texts_of(value):
+            if "\x00" in text:
+                raise SettingError(
+                    f"'{self.label}': {path}: a text must not contain NUL characters"
+                )
+            refuse_token(self.label, text)
+            if self.check is not None:
+                try:
+                    self.check(text)
+                except SettingError as error:
+                    raise SettingError(f"'{self.label}': {path}: {error}") from error
+        return value
+
     def _retry(self, value: Any) -> dict[str, Any]:
         problem = retry_error(value)
         if problem:
@@ -356,6 +388,8 @@ class Setting:
             return value
         if self.type == "retry":
             return self._retry(value)
+        if self.type == "conditions":
+            return self._conditions(value)
         if self.type == "sources":
             try:
                 return context_sources.normalise(value)
@@ -501,6 +535,7 @@ class NodeType:
         result_files: tuple[str, ...] = (),
         config_texts: bool = False,
         former_settings: tuple[str, ...] = (),
+        former_replaced_by: str | None = None,
         timed: bool = False,
         result_data: tuple[str, ...] = (),
         result_lists: tuple[str, ...] = (),
@@ -528,6 +563,8 @@ class NodeType:
         self.config_texts = config_texts
         #: Settings of an earlier version the kind no longer has (ADR-117): kept when stored, refused when written, cleared by ``null``.
         self.former_settings = former_settings
+        #: The setting whose writing clears the former ones (the If node's ``conditions``, card #450).
+        self.former_replaced_by = former_replaced_by
         self.timed = timed  # the flow panel shows how long a step took
         self.result_data = result_data  # keys of `data` it always leaves
         self.result_lists = result_lists  # those of them that are lists (card #237)
@@ -610,7 +647,22 @@ class NodeType:
                 merged.pop(key, None)
             else:
                 merged[key] = known[key].validate(value)
+        if self.former_replaced_by and changes.get(self.former_replaced_by) is not None:
+            for gone in self.former_settings:
+                merged.pop(gone, None)
         return merged
+
+    def reference_texts(self, config: dict[str, Any]) -> list[str]:
+        """The texts of ``config`` that take ``${...}`` references: the ``reference_keys`` settings; of a ``conditions`` setting the ``left`` and
+        ``right`` of every condition of the tree."""
+        found: list[str] = []
+        for key in self.reference_keys:
+            value = config.get(key)
+            if isinstance(value, dict):
+                found.extend(text for _, text in conditions.texts_of(value))
+            else:
+                found.append(str(value or ""))
+        return found
 
     def connect_error(
         self, source: Endpoint, source_port: str, target: Endpoint, target_port: str
@@ -832,6 +884,7 @@ def load(directory: Any = NODES_DIR) -> list[NodeType]:
             result_files=tuple(manifest.result_files),
             config_texts=manifest.config_texts,
             former_settings=tuple(manifest.former_settings),
+            former_replaced_by=manifest.former_replaced_by,
             timed=manifest.timed,
             result_data=tuple(manifest.result_data),
             result_lists=tuple(manifest.result_lists),

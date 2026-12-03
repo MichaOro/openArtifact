@@ -1,5 +1,5 @@
 """The personal setting *Decimal separator* (card #454) frozen with a run: the snapshot keeps the character the run started with, and a node reads
-it from its ``RunView`` (the comparison of the If node takes it from there, card #450). The evaluation itself is not changed here."""
+it from its ``RunView`` (the number conditions of the If node take it from there, card #450)."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from tests.helpers import (
     build_pipeline,
     connect,
     graph_url,
+    if_config,
     kind_of,
     link,
     make_task,
@@ -102,11 +103,11 @@ def test_the_if_node_of_a_running_run_reads_the_frozen_separator_not_the_changed
         action,
         "if",
         name="Decide",
-        config={"left_1": "a", "operator_1": "equals", "right_1": "a"},
+        config=if_config("1,5", ">", "1,25", "number"),
     )
     connect(client, action, trigger, "out", wait, "in")
     connect(client, action, wait, "out", decide, "in")
-    connect(client, action, decide, "yes", output, "pass")
+    connect(client, action, decide, "pass", output, "pass")
     link(client, pipeline, pipeline["stages"][0][1], action)
     task = make_task(client)
     post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])

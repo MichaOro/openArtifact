@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from openartifact.comments.schemas import Author, CommentRead
 from openartifact.engine.artifact_runner import ADD, GET, run_artifact, transcript
 from openartifact.engine.context import NODE_OUTPUT_LIMIT_BYTES, NodeIndex, RunContext, RunView
-from tests.helpers import build_pipeline, make_task, wait_for_run
+from tests.helpers import build_pipeline, condition, make_task, tree, wait_for_run
 from tests.test_execution_nodes import _definition, _start, _use
 
 
@@ -201,20 +201,18 @@ def test_a_later_node_reads_the_output_and_the_data_of_an_artifact_node_in_a_rea
         "if",
         name="Count",
         config={
-            "left_1": f"${{({reader['name']}).data.count}}",
-            "operator_1": "equals",
-            "right_1": "2",
-            "left_2": f"${{({reader['name']}).output}}",
-            "operator_2": "contains",
-            "right_2": "second",
+            "conditions": tree(
+                condition(f"${{({reader['name']}).data.count}}", "equals", "2"),
+                condition(f"${{({reader['name']}).output}}", "contains", "second"),
+            )
         },
     )
     _connect(client, definition, reader, "pass", check, "in")
-    _connect(client, definition, check, "yes", definition["output"], "pass")
+    _connect(client, definition, check, "pass", definition["output"], "pass")
     _use(client, pipeline, definition)
     _start(client, pipeline, task)
     run = wait_for_run(client, task, "done")
     step = next(r for r in run["node_results"] if r["kind"] == "if")
-    assert step["port"] == "yes", (
+    assert step["port"] == "pass", (
         step
     )  # both references were read: two comments, one of them "second"

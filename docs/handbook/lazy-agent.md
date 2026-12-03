@@ -49,25 +49,25 @@ In the settings of the **Summarise** node of the action, the field **Inputs** gi
 card = ${card.text}
 ```
 
-Now the pipeline can look at the answer. Put an **If** after the agent and name it **Input arrived**. Its first condition is
+Now the pipeline can look at the answer. Put an **If** after the agent and name it **Input arrived**. It has one condition of the type **String**. The left value is
 
 ```text setting=arrived.left
 ${(Summarise).output}
 ```
 
-with the operator `starts with` and the value
+the operator is `starts with` and the right value is
 
 ```text setting=arrived.right
 CARD MISSING:
 ```
 
-Connect **Yes** to an **Artifact** node (operation **Add comment**) and that to the **On Fail** input of the Output node. Switch **On Fail** on in the Output node first. The comment says:
+Connect **Pass** to an **Artifact** node (operation **Add comment**) and that to the **On Fail** input of the Output node. Switch **On Fail** on in the Output node first. The comment says:
 
 ```text setting=missing.text
 The agent did not get the card. Its answer: ${(Summarise).output}
 ```
 
-A repetition does not help here (the same prompt would give the same answer), so the pipeline stops at once and says why. Connect **No** to the next check.
+A repetition does not help here (the same prompt would give the same answer), so the pipeline stops at once and says why. Connect **Not pass** to the next check. An If has only these two ways out: whatever does not pass leaves by **Not pass**, and a value that its type cannot read (a text under **Number**) is an error of the node, not a "no" (see section 7).
 
 If you forget the pieces, the editor tells you when you save the node. A required input that is not mapped:
 
@@ -95,19 +95,19 @@ The step of an Agent node keeps what it did in its `data`:
 | `finish_reason` | Why the last answer ended (`stop` is the normal end). |
 | `usage` | The tokens used. |
 
-The most robust check is `iterations`. It is always there, it counts every turn of the agent, and a lazy run has the lowest value. Build the check as an **If** named **Worked**:
+The most robust check is `iterations`. It is always there, it counts every turn of the agent, and a lazy run has the lowest value. Build the check as an **If** named **Worked** with one condition of the type **Number**. The left value is:
 
 ```text setting=worked.left
 ${(Summarise).data.iterations}
 ```
 
-with the operator `greater or equal` and the value
+the operator is `>=` and the right value is
 
 ```text setting=worked.right
 3
 ```
 
-The number is your choice (section 5). `3` here means: at least two rounds of tool calls and a final answer. The comparison is **numeric** (`10` is greater than `9`; it is no text comparison). Type `${` in the field and pick the node and the field from the list, or write the form above by hand: `(Summarise)` is the name of the node.
+The number is your choice (section 5). `3` here means: at least two rounds of tool calls and a final answer. The type **Number** reads both values as numbers (`10` is greater than `9`; it is no text comparison). Type `${` in the field and pick the node and the field from the list, or write the form above by hand: `(Summarise)` is the name of the node.
 
 The same check on the tool calls reads like this:
 
@@ -117,7 +117,7 @@ ${(Summarise).data.tools.0.calls}
 
 `tools` is a list and `0` is the first entry of it (the count starts at 0), so this is how often the **first** tool node was called. It works only when a tool was used (see the first error in section 7) and counts only that one tool node. `iterations` is the simpler check. Use `tools.0.calls` when you want to count calls of a specific tool.
 
-Connect **Yes** of **Worked** to the Output node (**On Pass**). Connect **No** back to the Repeat node, as the next section says.
+Connect **Pass** of **Worked** to the Output node (**On Pass**). Connect **Not pass** back to the Repeat node, as the next section says.
 
 ### The Repeat node: another try, a few times
 
@@ -125,10 +125,10 @@ A **Repeat** node starts the branch again and again until the branch leaves it b
 
 1. Trigger to the input **Start** of the Repeat node, named **Rounds**.
 2. The output **Run round** to the agent.
-3. **No** of **Worked** to the input **Next round** (at the bottom of the Repeat node). That ends a round and starts the next one.
+3. **Not pass** of **Worked** to the input **Next round** (at the bottom of the Repeat node). That ends a round and starts the next one.
 4. The output **Limit reached** to an **Artifact** node (**Add comment**) and that to **On Fail** of the Output node.
 
-Set **Most rounds** to `3`. The Repeat node does not judge anything: the If is what leaves the loop, on **Yes**.
+Set **Most rounds** to `3`. The Repeat node does not judge anything: the If is what leaves the loop, on **Pass**.
 
 The comment at **Limit reached** is the clear message instead of a silent "no gaps":
 
@@ -148,10 +148,10 @@ The first round. The step of **Summarise** shows (the model gave one answer, no 
 {"finish_reason": "stop", "iterations": 1}
 ```
 
-**Input arrived** says no (the answer `No findings` does not start with `CARD MISSING:`). **Worked** reads the value and compares it:
+**Input arrived** says Not pass (the answer `No findings` does not start with `CARD MISSING:`). **Worked** reads the value and compares it:
 
 ```json expected=round1-worked
-{"condition": false, "rows": [{"left": "1", "operator": "greater or equal", "right": "3", "result": false}]}
+{"condition": false, "conditions": [{"path": "items[0]", "type": "number", "operator": ">=", "left": "1", "right": "3", "result": false, "error": null}]}
 ```
 
 The condition is false, so the walk goes back to the Repeat node, which starts round 2. The step of the Repeat node carries the round number (`round` 2 in the history). In the second round the agent works:
@@ -163,7 +163,7 @@ The condition is false, so the walk goes back to the Repeat node, which starts r
 (The entry in `tools` also has the `node` id of the tool node.) The check:
 
 ```json expected=round2-worked
-{"condition": true, "rows": [{"left": "3", "operator": "greater or equal", "right": "3", "result": true}]}
+{"condition": true, "conditions": [{"path": "items[0]", "type": "number", "operator": ">=", "left": "3", "right": "3", "result": true, "error": null}]}
 ```
 
 The Output node ends the run on **On Pass**. The card has no comment: nothing was wrong.
@@ -218,10 +218,10 @@ A model that has to say **what it checked** cannot say "nothing found" with an e
 ${(Summarise).data.checked.length}
 ```
 
-with the operator `greater or equal` and the value `1`. An agent that reports `checked` as an empty list is repeated like a lazy one:
+with the type **Number**, the operator `>=` and the value `1`. An agent that reports `checked` as an empty list is repeated like a lazy one:
 
 ```json expected=evidence-empty
-{"condition": false, "rows": [{"left": "0", "operator": "greater or equal", "right": "1", "result": false}]}
+{"condition": false, "conditions": [{"path": "items[0]", "type": "number", "operator": ">=", "left": "0", "right": "1", "result": false, "error": null}]}
 ```
 
 The list is the agent's own report. It makes a lie harder, not impossible: it tells you what the agent says it did, next to the numbers of what it did.
@@ -233,10 +233,10 @@ The list is the agent's own report. It makes a lie harder, not impossible: it te
 Check by `tools.0.calls`, and the first round had no tool call:
 
 ```text expected=err-no-tools
-Condition 1: ${(Summarise).data.tools.0.calls}: the data of node "Summarise" has no 'tools'
+Condition items[0]: ${(Summarise).data.tools.0.calls}: the data of node "Summarise" has no 'tools'
 ```
 
-The If fails and leaves by its **Else** output, so a run with this wiring ends here. The field `tools` exists only when the agent used a tool, so the laziest run is the one that cannot be read. **Fix:** check `${(Summarise).data.iterations}` instead, or connect the **Else** output of the If to **Next round** of the Repeat node too, so that "cannot read" counts as "did not work".
+The If fails (an error of the node, not a "no"), and with **If the node fails** on **Stop the run**, the default, the run ends here. The field `tools` exists only when the agent used a tool, so the laziest run is the one that cannot be read. **Fix:** check `${(Summarise).data.iterations}` instead, or set **If the node fails** of the If to **Error output** and connect its **On Fail** to **Next round** of the Repeat node too, so that "cannot read" counts as "did not work".
 
 ### The Repeat node has no connection at "Limit reached"
 

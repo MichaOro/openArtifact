@@ -9,7 +9,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from tests.agent_support import FakeLlm, completion, make_agent, make_provider
-from tests.helpers import build_pipeline, connect, graph_url, kind_of, link, node, post
+from tests.helpers import build_pipeline, connect, graph_url, if_config, kind_of, link, node, post
 from tests.test_agent_tools_run import api, llm, tool_answer
 from tests.test_answer_format_run import FORMAT
 from tests.test_handover_tool import run
@@ -37,15 +37,15 @@ def branching_flow(client: TestClient, kind: str, *, on_limit: str | None = None
         action,
         "if",
         name="Why",
-        config={"left_1": "${(Ask).error_kind}", "operator_1": "equals", "right_1": kind},
+        config=if_config("${(Ask).error_kind}", "equals", kind),
     )
     matched = node(client, action, "set", name="Matched", config={"fields": "route = matched"})
     other = node(client, action, "set", name="Other", config={"fields": "route = other"})
     connect(client, action, trigger, "out", ask, "in")
     connect(client, action, ask, "pass", output, "pass")
     connect(client, action, ask, "fail", why, "in")  # switches On Fail on, as the editor does
-    connect(client, action, why, "yes", matched, "in")
-    connect(client, action, why, "no", other, "in")
+    connect(client, action, why, "pass", matched, "in")
+    connect(client, action, why, "not_pass", other, "in")
     connect(client, action, matched, "pass", output, "pass")
     connect(client, action, other, "pass", output, "pass")
     pipeline = build_pipeline(client, stages=1)
@@ -65,7 +65,7 @@ def test_an_if_on_the_error_kind_takes_the_way_of_an_answer_that_does_not_fit(
     found = run(api, pipeline)
     entry = found["context"]["nodes"]["Ask"]
     assert (entry["outcome"], entry["error_kind"]) == ("fail", "result_invalid")
-    assert found["context"]["nodes"]["Why"]["port"] == "yes", "the If read the keyword as text"
+    assert found["context"]["nodes"]["Why"]["port"] == "pass", "the If read the keyword as text"
     assert found["context"]["vars"] == {"route": "matched"}
     assert found["step"]["error_kind"] == "result_invalid", "the step names it as well"
     assert found["read"]["error_kind"] == "result_invalid", "and so does the step read alone"
@@ -84,7 +84,7 @@ def test_the_same_if_takes_the_other_way_for_another_kind_of_failure(
     ]
     found = run(api, pipeline)
     assert found["context"]["nodes"]["Ask"]["error_kind"] == "result_invalid"
-    assert found["context"]["nodes"]["Why"]["port"] == "no"
+    assert found["context"]["nodes"]["Why"]["port"] == "not_pass"
     assert found["context"]["vars"] == {"route": "other"}
 
 
