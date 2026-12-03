@@ -284,6 +284,7 @@
         "tests/test_task_target.py": {"tests": 8, "seconds": 2.4, "basis": "estimate", "block": 4},
         "tests/test_tasks.py": {"tests": 70, "seconds": 68.0, "basis": "measured", "block": 3},
         "tests/test_tavily_tool.py": {"tests": 18, "seconds": 5.4, "basis": "estimate", "block": 1},
+        "tests/test_tier_tests.py": {"tests": 34, "seconds": 8.8, "basis": "measured", "block": 4},
         "tests/test_trigger_input_in_agent_prompt.py": {"tests": 5, "seconds": 5.5, "basis": "estimate", "block": 3},
         "tests/test_ui_layout.py": {"tests": 25, "seconds": 15.3, "basis": "measured", "block": 1},
         "tests/test_uncontrolled_endings.py": {"tests": 9, "seconds": 12.6, "basis": "estimate", "block": 2},

@@ -29,6 +29,12 @@ Development tooling, standard library only.
   test file once under coverage, line level reduced to functions, imports not counted. Takes hours; resumable (`--work DIR`).
   `--assemble` writes the file from an earlier run, `--stats` shows its age and size.
 - `test_audit.sh [--fast | --ci] [--shard I/N | --changed [BASE] [--no-types]] [DIR]` — runs every check and test section in turn (ruff, mypy, links, i18n, quarantine,
+
+- `tier_tests.py` — the ranking of the tests by importance (`tests/ci_tiers.json`): `core` (every pull request, the default) and
+  `extended` (the full run only). `--check` proves every test file has one tier (card #465, a draft: nothing in the CI uses the tiers yet); the
+  distribution, `--tier T` (the files), `--plan` (the blocks of a tier) and `--verify` (core + extended are exactly all test IDs).
+  See [Tiers](../docs/guides/testing.md#tiers).
+- `test_audit.sh [--fast | --ci] [--shard I/N] [DIR]` — runs every check and test section in turn (ruff, mypy, links, i18n, quarantine,
   JavaScript, Python under coverage, browser tests) and writes a report with start, end, duration and exit code per
   section, plus one log per section, to DIR (default: a new temporary directory; nothing goes into the repository).
   `--fast` runs the Python tests in parallel without coverage. `--ci` runs Python and browser tests one after the other on two cores (`taskset`), the browser tests with `--tracing retain-on-failure` (traces in DIR/traces), as the workflow does. `--shard I/N` runs block I of N of the Python and browser tests (and the rule tests of the gate) as the CI does. `--changed [BASE]` is the quick run as a report: the choice of `test_changed.py` at the top of `audit.md`, the chosen tests only, what was not checked at the end. Exit code 1 if any section failed.
