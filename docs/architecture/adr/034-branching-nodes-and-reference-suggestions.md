@@ -114,3 +114,25 @@ may move to the module later). Decisions:
   input any more.
 - **The assistant** adds and changes If nodes through `add_node` / `update_node`; their descriptions give the format of the tree, the operators of each
   type (read from the module) and the ports.
+
+## Addendum 3 (2026-12-03): the types Array and Object (card #453)
+
+The comparison module gets two more types, `array` and `object`; the tree, the node, the check before publishing and the dialog need no new code path
+(they take the types and operators from `operators_by_type()`). **Regex stays out** (it needs a dependency; a later card). Decisions:
+
+- **The value is JSON text.** The texts of the context are text, so the left value of an Array or Object condition is parsed with `json.loads`
+  (`parse_float=Decimal`, so numbers are as exact as under Number; `NaN` and `Infinity` are refused). No expression is evaluated.
+- **Error, never a quiet false.** Text that is not JSON, JSON of the other type (including `null`), an **empty text** (also under *is empty*: an empty
+  text is no empty array, `[]` is), nesting deeper than 20 levels (`MAX_JSON_DEPTH`; a `RecursionError` of the parser is the same error) and a text longer
+  than 1,000,000 characters (`MAX_JSON_LENGTH`) are a `ValueConversionError` that names the side and what was found. So the node fails the way a
+  non-number under Number does.
+- **Array.** `contains` / `not contains`: the right text is read as JSON first, and as the plain text itself when it is not JSON (a syntax error only;
+  too deep or too long is still an error). An element must **equal** the value (`_same`): numbers by value, `true` is not `1`, lists by order, objects by
+  keys. `length equals | greater than | less than`: a whole number `[+-]digits`. `is empty` / `is not empty`: no element / some element.
+- **Object.** `has key` / `does not have key`: a path of keys joined by `.`; in a list a segment is an index (`0|[1-9][0-9]*`, no sign). A key with the
+  value `null` exists; a path through a scalar does not exist (false, not an error). A key that contains a dot cannot be addressed (documented). An empty
+  path or segment is an error. `is empty` / `is not empty`: no key / some key.
+- **Not touched by the run's settings.** `case_sensitive` and the decimal separator do not apply to these types.
+- **Interface.** The dialog shows the types and operators from the server; only the labels (`editor.conditions.type.*`, `.operator.*`) and a hint per
+  type (`editor.conditions.hint.array` / `.object`) are added. The assistant's tool descriptions list the types, the operators from the module and these rules.
+

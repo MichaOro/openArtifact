@@ -1548,9 +1548,68 @@
        "label": "is not empty",
        "unary": true
       }
+     ],
+     "array": [
+      {
+       "name": "contains",
+       "label": "contains",
+       "unary": false
+      },
+      {
+       "name": "not contains",
+       "label": "not contains",
+       "unary": false
+      },
+      {
+       "name": "length equals",
+       "label": "length equals",
+       "unary": false
+      },
+      {
+       "name": "length greater than",
+       "label": "length greater than",
+       "unary": false
+      },
+      {
+       "name": "length less than",
+       "label": "length less than",
+       "unary": false
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
+     ],
+     "object": [
+      {
+       "name": "has key",
+       "label": "has key",
+       "unary": false
+      },
+      {
+       "name": "does not have key",
+       "label": "does not have key",
+       "unary": false
+      },
+      {
+       "name": "is empty",
+       "label": "is empty",
+       "unary": true
+      },
+      {
+       "name": "is not empty",
+       "label": "is not empty",
+       "unary": true
+      }
      ]
     },
-    "help": "Groups of conditions, all of them or one of them (nested as you like). Each condition has a type (string, number, boolean, date & time), an operator of that type and two values that may hold ${node.NAME.output}, ${var.name} or ${now}. The type is the conversion: \"5\" is a number under number. Numbers are read with the decimal separator of your personal settings (point or comma; the other one is an error). Date & time is compared as written, without converting the time zone; a whole number is an epoch in seconds. A value that cannot be converted is an error of the node, see If the node fails. Nothing that does not pass is an error: it leaves by Not pass.",
+    "help": "Groups of conditions, all of them or one of them (nested as you like). Each condition has a type (string, number, boolean, date & time, array, object), an operator of that type and two values that may hold ${node.NAME.output}, ${var.name} or ${now}. The type is the conversion: \"5\" is a number under number. Numbers are read with the decimal separator of your personal settings (point or comma; the other one is an error). Date & time is compared as written, without converting the time zone; a whole number is an epoch in seconds. A value that cannot be converted is an error of the node, see If the node fails. Nothing that does not pass is an error: it leaves by Not pass.",
     "section": "definition",
     "level": "core",
     "inherits": null

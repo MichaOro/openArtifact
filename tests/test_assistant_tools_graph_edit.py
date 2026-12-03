@@ -294,8 +294,10 @@ def test_the_tools_describe_the_if_node_with_its_ports_and_the_format_of_its_tre
         text = tools[name].description
         assert (
             '"type": "group"' in text
-            and '"value_type": "string"|"number"|"boolean"|"datetime"' in text
+            and '"value_type": "string"|"number"|"boolean"|"datetime"|"array"|"object"' in text
         )
+        assert "has key" in text and "length greater than" in text  # from the module
+        assert "JSON text" in text and "not a quiet false" in text
         assert "pass and not_pass" in text and "on_failure" in text and "there is no else" in text
         assert "is before or equal" in text and ">=" in text  # the operators come from the module
         assert "${now}" in text

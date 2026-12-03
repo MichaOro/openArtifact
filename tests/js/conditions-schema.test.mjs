@@ -16,7 +16,7 @@ const group = (mode, ...items) => ({ type: "group", mode, items });
 test("the types are the server's, in its order, with the names a person reads", () => {
   const spec = S.expressionSpec(setting);
   assert.deepEqual(spec.types.map((t) => t.key), Object.keys(setting.value_types));
-  assert.deepEqual(spec.types.map((t) => t.label), ["String", "Number", "Boolean", "Date & Time"]);
+  assert.deepEqual(spec.types.map((t) => t.label), ["String", "Number", "Boolean", "Date & Time", "Array", "Object"]);
 });
 
 test("the operators of a type are the server's list; a unary operator is marked from the server's flag", () => {
@@ -37,8 +37,8 @@ test("the limits of the setting are the limits of the builder", () => {
 });
 
 test("a type or an operator the language file does not know is shown as the server names it", () => {
-  const spec = S.expressionSpec({ ...setting, value_types: { array: [{ name: "contains item", label: "contains item", unary: false }] } });
-  assert.equal(spec.types[0].label, "array");
+  const spec = S.expressionSpec({ ...setting, value_types: { table: [{ name: "contains item", label: "contains item", unary: false }] } });
+  assert.equal(spec.types[0].label, "table");
   assert.equal(spec.types[0].operators[0].label, "contains item");
 });
 
@@ -50,6 +50,39 @@ test("the number and the date rows say how their texts are read; the date offers
   assert.equal(byKey.datetime.insert, "${now}");
   assert.equal(byKey.string.hint ?? "", "");
   assert.equal(byKey.string.insert ?? "", "");
+});
+
+test("array and object are in the server's list, so the dialog shows them without a list of its own", () => {
+  const spec = S.expressionSpec(setting);
+  const byKey = Object.fromEntries(spec.types.map((t) => [t.key, t]));
+  assert.deepEqual(byKey.array.operators.map((o) => o.key), ["contains", "not contains", "length equals", "length greater than", "length less than", "is empty", "is not empty"]);
+  assert.deepEqual(byKey.object.operators.map((o) => o.key), ["has key", "does not have key", "is empty", "is not empty"]);
+  assert.deepEqual(byKey.array.operators.map((o) => o.label), ["contains", "not contains", "length equals", "length greater than", "length less than", "is empty", "is not empty"]);
+  assert.equal(byKey.object.operators.find((o) => o.key === "has key").unary, false, "has key takes the path as the value to compare with");
+  assert.equal(byKey.object.operators.find((o) => o.key === "is empty").unary, true);
+});
+
+test("the array and the object row say that the value is JSON text and how the value to compare with is read", () => {
+  const spec = S.expressionSpec(setting);
+  const byKey = Object.fromEntries(spec.types.map((t) => [t.key, t]));
+  assert.match(byKey.array.hint, /JSON/);
+  assert.match(byKey.array.hint, /text/i);
+  assert.match(byKey.object.hint, /JSON/);
+  assert.match(byKey.object.hint, /a\.b/);
+  assert.equal(byKey.array.insert ?? "", "", "only a date offers ${now}");
+});
+
+test("changing a condition to array or object offers the operators of that type", () => {
+  const spec = S.expressionSpec(setting);
+  const toArray = M.withType(spec, condition("${node.Fetch.data.items}", "equals", "x"), "array");
+  assert.deepEqual([toArray.value_type, toArray.operator], ["array", "contains"], "equals is no array operator: the first one is taken");
+  assert.equal(M.withType(spec, condition("${var.a}", "is not empty", "", "string"), "object").operator, "is not empty");
+  const toObject = M.withType(spec, condition("${var.a}", "contains", "x"), "object");
+  assert.deepEqual([toObject.value_type, toObject.operator], ["object", "has key"]);
+  assert.equal(M.isUnary(spec, M.newCondition(spec, "array")), false, "the first array operator, contains, has a value to compare with");
+  assert.equal(M.isUnary(spec, M.withOperator(M.newCondition(spec, "array"), "is empty")), true);
+  assert.equal(S.summaryOf(group("all", condition("${var.list}", "length greater than", "2", "array"))).text, "${var.list} length greater than 2");
+  assert.equal(S.summaryOf(group("all", condition("${var.doc}", "is not empty", "", "object"), condition("${var.doc}", "has key", "a.b", "object"))).text, "${var.doc} is not empty (+1)");
 });
 
 test("an empty value is a warning on its row, the same words in every row", () => {

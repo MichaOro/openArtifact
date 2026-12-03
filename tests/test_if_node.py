@@ -143,6 +143,121 @@ def test_a_right_side_the_operator_ignores_is_not_resolved() -> None:
     assert (result.outcome, result.port) == ("pass", "not_pass")
 
 
+# ── the evaluation: arrays and objects (JSON text, card #453) ────────
+
+
+def _fetched() -> RunView:
+    """A node whose data holds a list and an object, and variables that hold JSON text."""
+    data = {
+        "items": [{"id": 7, "tags": ["a", "b"]}, {"id": 8, "tags": []}],
+        "tags": ["red", "green"],
+        "meta": {"page": 1, "next": None, "owner": {"name": "ada"}},
+        "empty": [],
+        "count": 3,
+    }
+    return _view(
+        {"raw": '{"a": [1, 2.50, true]}', "bad": "{oops", "blank": "", "path": "owner.name"},
+        nodes={"Fetch": NodeResult("pass", output="done", data=data)},
+    )
+
+
+def test_the_data_of_a_node_is_read_as_json_by_array_and_object() -> None:
+    tree = group(
+        cond("${node.Fetch.data.tags}", "contains", "red", "array"),
+        cond("${node.Fetch.data.tags}", "not contains", "blue", "array"),
+        cond("${node.Fetch.data.tags}", "length equals", "2", "array"),
+        cond("${node.Fetch.data.items}", "length greater than", "1", "array"),
+        cond("${node.Fetch.data.items}", "length less than", "3", "array"),
+        cond("${node.Fetch.data.items}", "contains", '{"id": 8, "tags": []}', "array"),
+        cond("${node.Fetch.data.empty}", "is empty", "", "array"),
+        cond("${node.Fetch.data.items}", "is not empty", "", "array"),
+        cond("${node.Fetch.data.meta}", "has key", "owner.name", "object"),
+        cond("${node.Fetch.data.meta}", "has key", "next", "object"),  # null is a value
+        cond("${node.Fetch.data.meta}", "does not have key", "owner.mail", "object"),
+        cond("${node.Fetch.data.meta}", "is not empty", "", "object"),
+        cond("${var.raw}", "has key", "a.2", "object"),  # an index into an array in it
+        cond("${var.raw}", "has key", "a.3", "object"),
+        cond("${var.raw}", "has key", "${var.path}", "object"),
+    )
+    result = _run(tree, _fetched())
+    assert (result.outcome, result.port) == ("pass", "not_pass")
+    assert result.data is not None
+    verdicts = [c["result"] for c in result.data["conditions"]]
+    # only index 3 of an array of three and the path owner.name of the raw text are not there
+    assert verdicts == [True] * 13 + [False, False]
+
+
+def test_a_json_condition_that_holds_passes_and_the_trace_shows_the_text() -> None:
+    tree = group(
+        cond("${var.raw}", "has key", "a.2", "object"),
+        cond("${node.Fetch.data.tags}", "contains", "green", "array"),
+        mode="any",
+    )
+    result = _run(tree, _fetched())
+    assert (result.outcome, result.port) == ("pass", "pass")
+    assert result.data is not None
+    assert result.data["conditions"][1]["left"] == '["red","green"]'
+    assert result.data["conditions"][1]["type"] == "array"
+
+
+@pytest.mark.parametrize(
+    ("value_type", "operator", "left", "right", "reason"),
+    [
+        ("array", "is empty", "${var.bad}", "", "left value '{oops' is not valid JSON"),
+        ("array", "is empty", "${var.blank}", "", "left value is empty"),
+        (
+            "array",
+            "length equals",
+            "${node.Fetch.data.meta}",
+            "1",
+            "left value is an object, not an array",
+        ),
+        (
+            "object",
+            "has key",
+            "${node.Fetch.data.tags}",
+            "a",
+            "left value is an array, not an object",
+        ),
+        (
+            "object",
+            "is empty",
+            "${node.Fetch.data.count}",
+            "",
+            "left value is a number, not an object",
+        ),
+        (
+            "array",
+            "length greater than",
+            "${node.Fetch.data.tags}",
+            "two",
+            "right value 'two' is not a whole number",
+        ),
+        ("object", "has key", "${node.Fetch.data.meta}", "owner..name", "is not a key path"),
+        ("object", "has key", "${var.raw}", "${var.blank}", "is not a key path"),
+    ],
+)
+def test_a_json_text_that_does_not_fit_is_an_error_of_the_node_with_its_path(
+    value_type: str, operator: str, left: str, right: str, reason: str
+) -> None:
+    tree = group(cond("a", "equals", "a"), cond(left, operator, right, value_type))
+    result = _run(tree, _fetched())
+    assert (result.outcome, result.port, result.error_kind) == ("fail", "fail", "invalid_input")
+    assert result.reason is not None and "items[1]" in result.reason and reason in result.reason
+    assert result.data is not None and result.data["condition"] is None
+    assert [c["result"] for c in result.data["conditions"]] == [True, None]
+
+
+def test_the_right_side_of_is_empty_on_an_array_is_not_resolved() -> None:
+    result = _run(group(cond("[]", "is empty", "${var.missing}", "array")))
+    assert (result.outcome, result.port) == ("pass", "pass")
+
+
+def test_a_key_path_may_be_a_reference() -> None:
+    tree = group(cond("${node.Fetch.data.meta}", "has key", "${var.path}", "object"))
+    assert _run(tree, _fetched()).port == "pass"
+
+
 # ── the evaluation: things that go wrong are an error of the node ────
 
 
@@ -233,7 +348,20 @@ def test_the_kind_describes_its_settings_and_ports(client: TestClient) -> None:
     assert settings["conditions"]["type"] == "conditions"
     assert settings["conditions"]["default"] == DEFAULT_TREE
     assert settings["conditions"]["stored_in"] == "config"
-    assert set(settings["conditions"]["value_types"]) == {"string", "number", "boolean", "datetime"}
+    assert list(settings["conditions"]["value_types"]) == [
+        "string",
+        "number",
+        "boolean",
+        "datetime",
+        "array",
+        "object",
+    ]
+    assert [o["name"] for o in settings["conditions"]["value_types"]["object"]] == [
+        "has key",
+        "does not have key",
+        "is empty",
+        "is not empty",
+    ]
     assert settings["on_failure"]["options"] == ["fail", "error_output"]  # no Continue
     assert settings["on_failure"]["option_labels"] == {
         "fail": "Stop the run",
@@ -461,6 +589,24 @@ def test_a_good_tree_has_no_findings(client: TestClient) -> None:
         ),
     )
     assert _findings(client, action) == []
+
+
+def test_array_and_object_conditions_are_saved_and_have_no_findings(client: TestClient) -> None:
+    action, _ = _action_with_if(
+        client,
+        group(
+            cond("${card.title}", "length greater than", "0", "array"),
+            cond("${card.title}", "has key", "a.b", "object"),
+        ),
+    )
+    assert _findings(client, action) == []
+
+
+def test_an_operator_of_another_type_is_refused_for_the_new_types(client: TestClient) -> None:
+    action, decide = _action_with_if(client, group(cond("a")))
+    _store_raw(client, decide, {"conditions": group(cond("x", "contains", "y", "object"))})
+    found = [f for f in _findings(client, action) if f["code"] == "condition_tree_invalid"]
+    assert len(found) == 1 and "does not belong to type 'object'" in found[0]["message"]
 
 
 def test_an_empty_value_is_a_warning_not_an_error(client: TestClient) -> None:

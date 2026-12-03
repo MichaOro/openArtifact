@@ -952,8 +952,8 @@ refusal of the server stays in the dialog on the row it names, and an empty valu
 **any** (one is enough, an *or*), and holds conditions and further groups, nested as you like. A new node starts with one group *all* and one
 empty condition. Each condition has
 
-- a **type** (String, Number, Boolean, Date & Time), which *is* the conversion of its texts: `"5"` is a number under Number, `"true"` is a boolean
-  under Boolean. A text that does not fit its type is an error of the node, never a quiet "no";
+- a **type** (String, Number, Boolean, Date & Time, Array, Object), which *is* the conversion of its texts: `"5"` is a number under Number, `"true"` is a boolean
+  under Boolean, `[1, 2]` is a list under Array. A text that does not fit its type is an error of the node, never a quiet "no";
 - an **operator** of that type;
 - a **left** value and, for the operators that take one, a **right** value. Both are texts and may hold `${node.NAME.output}`, `${var.name}`,
   `${card.name}` and `${now}` (the time the node is evaluated at, UTC, ISO 8601, to the second). `${secret:NAME}` is refused (a branch could
@@ -968,8 +968,11 @@ Both sides are trimmed of white space first (so the newline at the end of an Exe
 | Number | =, !=, >, <, >=, <=, is empty, is not empty | `[+-]digits[.digits][e[+-]digits]` with the decimal separator below |
 | Boolean | is true, is false, is empty, is not empty | only `true` or `false`, in any case |
 | Date & Time | is equal to, is before, is after, is before or equal, is after or equal, is empty, is not empty | ISO 8601 or an epoch in seconds, see below |
+| Array | contains, not contains, length equals, length greater than, length less than, is empty, is not empty | JSON text of an array, see below |
+| Object | has key, does not have key, is empty, is not empty | JSON text of an object, see below |
 
 *is empty* and *is not empty* look at the left value only; so do *is true* and *is false*. The other operators compare the left with the right value.
+(For Array and Object, *is empty* means "has no element" and "has no key", see below.)
 
 **Numbers** are read with the decimal separator of the personal setting *Decimal separator* (Settings > Personal > Execution; a point by default, or a
 comma). A run freezes it when it starts, so a pipeline with number conditions depends on this setting: changing it changes how `1,5` is read. The
@@ -980,6 +983,32 @@ not converted, so `2026-03-01T10:00:00+02:00` and `2026-03-01T10:00:00Z` are equ
 `hh:mm`, `hh:mm:ss` or with a fraction of up to nine digits, after a `T` or a space. A whole number is an **epoch in seconds**, read as a UTC wall clock
 (milliseconds are an error with a hint). The compact date `20260301` is a whole number, so it is read as an epoch, not as a date: write `2026-03-01`.
 `${now}` has the form the type reads, so *`${now}` is after `2026-01-01`* works.
+
+**Arrays and objects** read the left value as **JSON text**, for example `${node.Fetch.data.items}` (the data of a node that holds a list is
+handed over as JSON text) or `${var.payload}`. Nothing is evaluated: there is no expression, no function and no regular expression, only the operators
+above. The text is read with a JSON parser; whole numbers are exact, other numbers are decimals (`2.50` is `2.5`), and `NaN` and `Infinity` are not JSON.
+
+- **What is an error, not a quiet "no".** A text that is not JSON (`{oops`), JSON of the other type (an object under Array, a list under Object, a
+  number, a string, `null`), an **empty text** (`""`: write `[]` or `{}` for an empty list or object; this holds for *is empty* too, an empty text
+  is no empty array), nesting deeper than **20** levels (lists and objects together) and a text longer than 1,000,000 characters. The error names the
+  side and says what was found (`left value is an object, not an array`). It fails the node like any value that does not fit its type.
+- **contains / not contains (Array).** The *value to compare with* is read as JSON first: `2` is the number, `"a"` the text a, `true`, `null`, `[1, 2]`
+  and `{"a": 1}` are values. When it is **not JSON**, it is the plain text: `red` is the text red. The array contains it when an **element equals**
+  it: numbers by value (`1.0` equals `1`), `true` is not `1`, lists in the same order, objects with the same keys and values. Never a part of a text
+  (`["red"]` does not contain `re`), and a text is not a number (`["1"]` does not contain `1`; write `"1"`). An empty value to compare with is the
+  empty text (`[""]` contains it). *Case sensitive* does not apply.
+- **length equals / greater than / less than (Array).** The value to compare with is a whole number (`[+-]digits`); `1.5`, `1,5`, `two` and an
+  empty value are an error. The decimal separator of the personal settings does not matter here.
+- **has key / does not have key (Object).** The value to compare with is a **path** of keys joined by `.`: `owner.name`. A segment is a key of an
+  object or, inside a list, an **index** (`items.0`, `items.1.id`: digits, counted from 0, no sign, no leading zero). A key that is there with the
+  value `null` is there; a path through a text, a number or `null` is simply not there (`has key` is false). Case counts. A key that itself
+  contains a dot (`"a.b"`) **cannot be addressed**. An empty path or an empty segment (`a..b`, `.a`) is an error.
+- **is empty / is not empty.** An array is empty when it has no element, an object when it has no key (`[null]` is not empty).
+
+```json
+{"type": "condition", "value_type": "array", "operator": "length greater than", "left": "${node.Fetch.data.items}", "right": "0"}
+{"type": "condition", "value_type": "object", "operator": "has key", "left": "${node.Fetch.data.meta}", "right": "owner.name"}
+```
 
 | Outputs | Meaning |
 |---------|---------|
