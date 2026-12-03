@@ -63,6 +63,27 @@ def _restore_logging() -> Generator[None, None, None]:
         logger.propagate = propagate
 
 
+def forget_framework_caches() -> None:
+    """Empty the caches in which FastAPI keeps every function it has classified.
+
+    FastAPI (0.165) remembers the endpoint and dependency functions of each application in three
+    ``lru_cache`` objects of 4096 entries (keyed by the function itself), so the closures of up to
+    thirty applications of earlier tests stay alive and the collector walks them in every later
+    test (about 1,250 objects per application, measured in card #439). The caches are pure: they are
+    filled again on the next use.
+    """
+    from fastapi.dependencies import models
+
+    for name in (
+        "_is_gen_callable_cached",
+        "_is_async_gen_callable_cached",
+        "_is_coroutine_callable_cached",
+    ):
+        cache = getattr(models, name, None)
+        if cache is not None:
+            cache.cache_clear()
+
+
 @pytest.fixture(autouse=True)
 def clean_engine() -> Generator[None, None, None]:
     """No test starts or leaves a shared database engine behind."""
@@ -74,7 +95,28 @@ def clean_engine() -> Generator[None, None, None]:
     reset()
     yield
     reset()
+    forget_framework_caches()
     gc.collect()  # a leaked connection warns here, not in a random later test
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _settled_heap() -> Generator[None, None, None]:
+    """Keep the collection after every test cheap without giving it up (card #439).
+
+    The full ``gc.collect()`` of ``clean_engine`` walks every object the interpreter tracks, about 450,000
+    at the start of a session and a million later (the imported application, its libraries and pytest's own
+    data), and that was most of the time of a session. What a test leaves behind is found by a collection of
+    the objects created since the last ``gc.freeze()``, so this fixture freezes the objects that are alive
+    when a module starts and after each module, and walks the frozen objects once per module instead of once
+    per test: ``unfreeze`` + ``collect`` + ``freeze`` at the end of a module, so garbage that was frozen
+    while still referenced is collected and warns there, in the last test of that module.
+    """
+    gc.collect()
+    gc.freeze()
+    yield
+    gc.unfreeze()
+    gc.collect()
+    gc.freeze()
 
 
 @pytest.fixture
