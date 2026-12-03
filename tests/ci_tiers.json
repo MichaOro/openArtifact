@@ -265,7 +265,7 @@
       "reason": "the tools that guard the CI itself",
       "patterns": [
         "tests/test_check_commit_messages.py", "tests/test_shard_tests.py", "tests/test_tier_tests.py",
-        "tests/test_quick_run.py", "tests/test_ci_trigger.py", "tests/test_nightly_plan.py", "tests/test_diff_coverage.py"
+        "tests/test_quick_run.py", "tests/test_workflows_tiers.py", "tests/test_ci_trigger.py", "tests/test_nightly_plan.py", "tests/test_diff_coverage.py"
       ]
     },
     {
