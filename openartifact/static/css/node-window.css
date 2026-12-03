@@ -1,4 +1,4 @@
-/* The node window with two registers (templates/components/node_window_modal.html, static/js/editor/node-window.js, card #456). The bar of registers is the
+/* The node window with two registers (templates/components/node_window_modal.html, static/js/editor/node-window.js, card 456). The bar of registers is the
    shared one (.task-tabs, components/tabs.js); this adds what is the window's own: the panels share one place, so the window keeps its size when the
    register is changed, and the footer holds the node's actions on the left and the status of the first register in the middle. */
 .nw-body { gap: var(--space-3); }

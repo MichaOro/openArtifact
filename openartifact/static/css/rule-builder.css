@@ -37,7 +37,7 @@
 .rb-add .icon { width: 1rem; height: 1rem; }
 .rb-empty { margin: 0; font-size: 0.8125rem; color: var(--color-text-muted); }
 
-/* Expression rows (components/rule-builder.js, schema `expression`; the conditions of an If node, card #451): text, type, operator, text to compare with and the bin
+/* Expression rows (components/rule-builder.js, schema `expression`; the conditions of an If node, card 451): text, type, operator, text to compare with and the bin
    on one line; under them the hint of the type and a problem line. A row with a problem has its border in the tone of the problem and says it in words as well
    (colour is never the only sign). Where the builder is in a narrow container (the Conditions dialog) the row stacks: the text and the bin first, then one control a line. */
 .rb--expression .rb-items { container-type: inline-size; } /* each group measures its own width: a row in a deep group stacks before it is cut */
