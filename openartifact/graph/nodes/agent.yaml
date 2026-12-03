@@ -300,6 +300,18 @@ settings:
   section: behaviour
   level: optional
   inherits: agent
+- key: repeat_hint_after
+  label: Repeated call note after
+  type: integer
+  minimum: 0
+  maximum: 1000
+  help: From which identical call in the run (same tool, same arguments, whatever came in between) the model reads a note of the system after the result. Not set - 3;
+    0 - no note. The note blocks nothing and the result stays as the tool gave it.
+  stored_in: config
+  group: Execution limits
+  section: behaviour
+  level: optional
+  inherits: agent
 - key: on_limit
   label: On limit
   type: select

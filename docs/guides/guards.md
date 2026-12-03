@@ -213,6 +213,7 @@ guard runs no action of its own and offers **Run an action when it fires**.
 | Agent rounds / Tool calls of the agents / Failed tool calls (`agent.turns`, `agent.tool_calls`, `agent.tool_errors`) | What the agents of the execution have done so far |
 | Same tool call in a row (`agent.repeat`) | How often the last tool call was made with the **same arguments** in a row (the end of the streak) |
 | Same tool in a row (`agent.same_tool`) | How often the last **tool** was called in a row, whatever its arguments |
+| Same call in the run (`agent.repeat_total`) | The highest number of **identical calls** (same tool, same arguments) in the whole run, with other calls in between (the same file read eight times) |
 | Tokens of the agents (`agent.tokens`) | The tokens the agent step has used so far |
 | Time since the last agent activity (`agent.idle`) | Seconds since an agent last started or finished a round or a tool call |
 | Time since the last tool call (`agent.since_tool_call`) | Seconds since a tool call last started or finished |
@@ -257,6 +258,7 @@ and the fallback pauses the run.
 |---|---|
 | Nothing happened for **5 minutes** | `agent.idle` at least 5 minutes |
 | The agent asks for the **same README 10 times** in a row | `agent.repeat` at least 10 |
+| The agent reads the **same file 6 times** in a run, with other calls in between | `agent.repeat_total` at least 6 (`agent.repeat` stays 1) |
 | The agent opens **ten different websites** with one tool | not unhealthy: `agent.same_tool` is 10, `agent.repeat` is 1 |
 | Too many tool calls fail | `agent.tool_errors` at least 5 (and, if you like, `agent.tool_calls` at least 20) |
 | The pipeline runs but the **backlog is empty** | Artifacts in lane *Backlog* equals 0 (`lane.<id of Backlog>`) |
@@ -265,7 +267,7 @@ and the fallback pauses the run.
 A guard of rules only (pauses the run at 5 minutes of quiet or 10 identical calls) and a guard with a guard action (when quiet, a call repeated 5 times or 5 failed calls, the action judges: a **SQLite** node reads the recent tool calls
 of the execution from `v_guard_tool_calls`, an agent judges them, an Execute Command node turns the verdict into pass or fail; *unhealthy* aborts the run)
 are both written by hand. In the guard's action the facts are variables with the dots written as underscores (`${var.guard_agent_idle}`,
-`${var.guard_agent_repeat}`, `${var.guard_lane_backlog}`) and `${var.guard_execution}` / `${var.guard_task}` name the execution and the artifact, so a SQLite
+`${var.guard_agent_repeat}`, `${var.guard_agent_repeat_total}`, `${var.guard_lane_backlog}`) and `${var.guard_execution}` / `${var.guard_task}` name the execution and the artifact, so a SQLite
 node can ask `WHERE execution_id = ?1` with the value `${var.guard_execution}`. A guard action that passes means *healthy*; one that fails with a
 reason means *unhealthy*, and the guard's fallback (abort or pause) follows; in a pipeline the error output of the node can take the run
 somewhere else.

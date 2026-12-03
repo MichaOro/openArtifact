@@ -220,6 +220,10 @@ def describe_facts(facts: Mapping[str, Any]) -> str:
         parts.append(f"{facts['errors']} errors")
     if facts.get("agent.repeat", 0) >= 3:
         parts.append(f"the same tool call {facts['agent.repeat']} times in a row")
+    if facts.get("agent.repeat_total", 0) >= 3 and facts.get("agent.repeat_total", 0) > facts.get(
+        "agent.repeat", 0
+    ):
+        parts.append(f"the same tool call {facts['agent.repeat_total']} times in the run")
     if facts.get("agent.tool_errors"):
         parts.append(f"{facts['agent.tool_errors']} failed tool calls")
     idle = facts.get("agent.idle")

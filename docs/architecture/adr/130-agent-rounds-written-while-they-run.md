@@ -56,3 +56,16 @@ Trace shows their content; a guard reads them through views, in two kinds: *heal
 - An author who chooses `app_content` takes text from outside into the action; a model that reads it can be steered by it. The docs say so at the choice.
 - A weakness of the existing views, found here and closed by card #431 (ADR-068 addendum): a `WITH` that shadowed `v_guard_tool_calls` read `run_node_results.detail` as a whole (prompts, results).
   The node now reads the views through a layer of internal views, so a `WITH` of that name reads nothing inside, and the statement is refused with a clear message.
+
+## Addendum 1: the note of a repeated call and `agent.repeat_total` (2026-12-02, card #436)
+
+The Sentinel agent of card #264 read one file eight times and made the same search many times, with other calls in between; `agent.repeat` counts only the calls in a row and did not see it.
+
+- **The setting `repeat_hint_after`** of the agent (a JSON key of the agent's configuration, no migration; not set: 3, 0: off; 0 to 1000; a node may override it) in the group *Execution limits*.
+  From the n-th identical call in the run (tool and arguments by the fingerprint of the guards, whatever came in between) the model reads one more line after the result:
+  `[System note: You have made exactly this call n times in this run; the result has not changed.]`. It blocks nothing; blocking and answers from a cache stay out, so does the detection of similar searches.
+- **The note is not part of the result.** It is added where the model's view of the conversation is made (`shape_messages`), not in the tool's result: the result of the step, `result_chars` (the health views) and
+  the guards' columns stay what the tool gave. The call in the step and in `agent_turns` carries the note as `hint` and the count as `repeats`; the Trace shows one muted line in the language of the user.
+  `request_split` counts the line with the history, not with the results, and a run without a repeated call is not changed. The earlier note (3 in a row, not kept) is replaced by this one.
+- **`agent.repeat_total`:** the highest number of identical calls in the run, from `engine/telemetry.py` (a count per call, bounded to 5000 different calls per execution), a field of the guard builder and the variable
+  `guard_agent_repeat_total` of a guard action. Like the other `agent.*` facts it lives in memory.

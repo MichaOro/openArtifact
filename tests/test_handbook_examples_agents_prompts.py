@@ -555,6 +555,7 @@ def test_the_defaults_of_the_limits_are_in_the_step(api: TestClient, llm: FakeLl
             "max_iterations": 100,
             "token_budget": None,
             "tool_result_chars": None,
+            "repeat_hint_after": None,  # card #436: the new limit is in the step; not set means 3
             "on_limit": "wrap_up",
         }
     )

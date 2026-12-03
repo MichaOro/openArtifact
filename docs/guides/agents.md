@@ -87,9 +87,9 @@ of the draft; *Quick test* is not saved and is off whenever the page opens.
 - **Model and limits** (ADR-046). Every setting is optional and is added with *Add setting* in its card: *Model
   configuration* (provider, model, temperature 0 to 2, max tokens 1 to 8192) and *Execution limits* (request timeout 1 to
   300 s, node time limit 1 to 1800 s, retries 0 to 4, max iterations 1 to 500, counting only with tools, token budget,
-  tool result limit, *On limit*; see section 4). The bin removes a setting: it is then **not set**, and at the node its override, else
+  tool result limit, *Repeated call note after* (0 to 1000, 0 is off), *On limit*; see section 4). The bin removes a setting: it is then **not set**, and at the node its override, else
   the default applies (default provider and its default model; request timeout 60 s, no node time limit, 3 retries, 100 iterations, no token budget,
-  12000 characters of a tool result for the model). An agent without provider and model can be
+  12000 characters of a tool result for the model, the note of a repeated call from the 3rd identical call). An agent without provider and model can be
   published; whether one can be resolved is checked at the node.
 - **Answer format** ([ADR-085](../architecture/adr/085-answer-format-of-an-agent.md)). In the *Prompts* tab, below the prompts, you can define the shape of the **final answer** as a
   list of fields (name, type, *Required*, description; flat, at most 30: the same editor as the Hand Over Tool). Without fields the answer is free text, as ever. With
@@ -324,9 +324,14 @@ server's tools with their own names, descriptions and parameters.
   is cut at the *tool result limit* (12000 characters; a note says how much was cut), and the results of the rounds before the
   last two are shortened to 1500 characters, so the prompt does not grow by everything every tool ever returned. **The step
   keeps the result** as the tool returned it, up to 16 KiB: the view is what the model read, the step is what the tool
-  answered. A call that is made again and again (the same tool with the same arguments, 3 times in a row) gets a note on its
-  result for the model (`this is the same call ... use what you have, or try something else`); the note is not kept in the
-  step. Whether such repetition is healthy is the guard's to judge.
+  answered. A call that is made again and again gets a note: from the n-th identical call **in the run** (the same tool with the
+  same arguments, whatever other calls came in between; the setting *Repeated call note after* `repeat_hint_after`, default 3,
+  0 is off, a node may override it) the model reads, as a line of its own at the end of the tool message,
+  `[System note: You have made exactly this call 3 times in this run; the result has not changed.]`. The note blocks nothing
+  and is **not part of the result**: the step keeps the result and `result_chars` as the tool returned them, the call carries
+  the note as `hint` and `repeats` (the Trace shows it), and the size of the request counts the line with the *history*, not
+  with the *results*. A run without a repeated call is not changed by it. Whether such repetition is healthy is the guard's
+  to judge (`agent.repeat_total`).
 - **A tool that does not answer** is stopped after 5 minutes (or the time that is left): it becomes an error text for the
   model (`Error: the tool X did not answer within N s`) and the run goes on.
 - **After a timeout the next attempt gets more time** (1.5 times the one before, at most 300 s): a model that did not answer

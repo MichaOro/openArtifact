@@ -97,6 +97,7 @@ export function roundsFromDetail(detail) {
       result: call.result ?? null,
       cut: Boolean(call.cut || call.result_cut),
       resultChars: call.result_chars ?? null,
+      repeats: call.repeats ?? null, // the note of the system the model read after the result (the n-th identical call in the run)
     }));
     const pending = (turn.asked ?? []).slice(calls.length).map((call) => ({ tool: call.tool, node: "", state: "running", ms: null, error: null, arguments: null, result: null, cut: false, resultChars: null }));
     return {

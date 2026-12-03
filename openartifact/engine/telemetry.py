@@ -20,6 +20,8 @@ from typing import Any, Protocol
 
 #: Calls kept per execution to see a streak (older ones cannot be part of one that matters).
 MAX_CALLS = 200
+#: Different calls counted per execution for ``agent.repeat_total`` (a call not seen before is not counted beyond this; the ones counted go on).
+MAX_KINDS = 5000
 #: Executions kept in memory (the oldest are dropped first).
 MAX_EXECUTIONS = 100
 
@@ -46,6 +48,9 @@ class RunTelemetry:
     last_tool_call_at: datetime | None = None
     #: The finished calls in order: ``(tool, fingerprint, ok)``.
     calls: list[tuple[str, str, bool]] = field(default_factory=list)
+    #: How often each call (tool and fingerprint of the arguments) was finished in the whole run, and the highest of these counts.
+    made: dict[tuple[str, str], int] = field(default_factory=dict)
+    repeat_total: int = 0
 
     def record(self, event: str, data: dict[str, Any], at: datetime) -> None:
         """One event of an agent (``turn`` or ``tool_call``)."""
@@ -65,9 +70,11 @@ class RunTelemetry:
                 ok = bool(data.get("ok", True))
                 if not ok:
                     self.tool_errors += 1
-                self.calls.append(
-                    (str(data.get("tool") or ""), str(data.get("args_key") or ""), ok)
-                )
+                tool, key = str(data.get("tool") or ""), str(data.get("args_key") or "")
+                self.calls.append((tool, key, ok))
+                if (tool, key) in self.made or len(self.made) < MAX_KINDS:
+                    self.made[tool, key] = self.made.get((tool, key), 0) + 1
+                    self.repeat_total = max(self.repeat_total, self.made[tool, key])
                 del self.calls[:-MAX_CALLS]
 
     def streaks(self) -> tuple[int, int]:
@@ -99,6 +106,7 @@ class RunTelemetry:
             "agent.tokens": self.tokens,
             "agent.repeat": same_call,
             "agent.same_tool": same_tool,
+            "agent.repeat_total": self.repeat_total,
             "agent.idle": max(0, int((at - self.last_event_at).total_seconds())),
         }
         if self.last_tool_call_at is not None:
