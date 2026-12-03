@@ -26,6 +26,7 @@ def system_data(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="module")
 def system_url(system_data: Path) -> Iterator[str]:
+    # the two misspelled names are on purpose: each unknown OPENARTIFACT_* name is a startup finding, and the tests count them
     yield from _serve(system_data, log_levle="info", prot="2911")
 
 
