@@ -83,13 +83,16 @@ def test_the_inputs_of_an_agent_node_offer_the_results_of_the_nodes_before_it(
     dialog = _open_ask(signed_in, agents_url, action)
     field = dialog.get_by_label("Value for ${input.comments}", exact=True)
     expect(field).to_be_visible()
-    assert _heads(signed_in, field, "${") == [
-        "card.",
-        "now",  # the time of the evaluation (card #448): an agent takes it through its inputs mapping
-        "input.",
-        "(Get comments).",
-        "(Fetch).",
-    ]
+    assert (
+        _heads(signed_in, field, "${")
+        == [
+            "card.",
+            "now",  # the time of the evaluation (card #448): an agent takes it through its inputs mapping
+            "input.",
+            "(Get comments).",
+            "(Fetch).",
+        ]
+    )
     comments = _heads(signed_in, field, "${(Get comments).")
     assert {
         "(Get comments).output",
