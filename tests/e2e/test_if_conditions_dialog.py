@@ -182,6 +182,64 @@ def test_changing_the_type_changes_the_operators_and_keeps_an_operator_the_new_t
     assert operators.locator("option").all_inner_texts()[:2] == ["is equal to", "is before"]
 
 
+def test_array_and_object_are_offered_with_their_operators_and_saved_with_done(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    definition, _, dialog = _dialog(page, base_url, api)
+    row = _rows(dialog)
+    types = row.get_by_label("Type", exact=True)
+    assert types.locator("option").all_inner_texts() == [
+        "String",
+        "Number",
+        "Boolean",
+        "Date & Time",
+        "Array",
+        "Object",
+    ]  # the server's list, no list of the dialog's own
+    operators = row.get_by_label("Operator", exact=True)
+    _pick(row, "Type", "Array")
+    assert operators.locator("option").all_inner_texts() == [
+        "contains",
+        "not contains",
+        "length equals",
+        "length greater than",
+        "length less than",
+        "is empty",
+        "is not empty",
+    ]
+    expect(operators).to_have_value("contains")  # string "equals" is no array operator
+    expect(row.locator(".rb-hint")).to_contain_text("JSON text")
+    row.get_by_label("Value", exact=True).fill("${node.Fetch.data.items}")
+    _pick(row, "Operator", "length greater than")
+    row.get_by_label("Compare with", exact=True).fill("2")
+    _pick(row, "Operator", "is empty")
+    expect(row.get_by_label("Compare with", exact=True)).to_have_count(0)  # needs no value
+    _pick(row, "Operator", "length greater than")
+    _pick(row, "Type", "Object")
+    assert operators.locator("option").all_inner_texts() == [
+        "has key",
+        "does not have key",
+        "is empty",
+        "is not empty",
+    ]
+    expect(row.locator(".rb-hint")).to_contain_text("a.b")
+    row.get_by_label("Compare with", exact=True).fill("owner.name")
+    dialog.get_by_role("button", name="Done").click()
+    expect(dialog).to_be_hidden()
+    eventually(
+        lambda: _config(api, definition).get("conditions", {}).get("items"),
+        [
+            {
+                "type": "condition",
+                "value_type": "object",
+                "operator": "has key",
+                "left": "${node.Fetch.data.items}",
+                "right": "owner.name",
+            }
+        ],
+    )
+
+
 def test_an_operator_without_a_value_hides_the_value_to_compare_with(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
