@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Iterator
 from typing import Any
@@ -96,19 +95,15 @@ def test_the_menu_offers_if_and_switch_after_http(
     }
 
 
-def _tree(*conditions: dict[str, Any], mode: str = "all") -> str:
-    """The JSON of a tree as the provisional field of the setting takes it (card #450; the dialog of card #451 will replace the field)."""
-    return json.dumps({"type": "group", "mode": mode, "items": list(conditions)})
-
-
-def _condition(left: str, operator: str = "equals", right: str = "") -> dict[str, Any]:
-    return {
-        "type": "condition",
-        "value_type": "string",
-        "operator": operator,
-        "left": left,
-        "right": right,
-    }
+def _edit_row(dialog: Locator, index: int, left: str, operator: str, right: str = "") -> None:
+    """Write one row of the Conditions dialog: the value, the operator of its (string) type and the value to compare with."""
+    row = dialog.locator(".rb-row--expression").nth(index)
+    row.get_by_label("Value", exact=True).fill(left)
+    row.get_by_label("Operator", exact=True).select_option(label=operator)
+    if row.get_by_label(
+        "Compare with", exact=True
+    ).count():  # an operator such as "is empty" has none
+        row.get_by_label("Compare with", exact=True).fill(right)
 
 
 def test_an_if_node_is_configured_and_its_outputs_connect(
@@ -118,28 +113,32 @@ def test_an_if_node_is_configured_and_its_outputs_connect(
     branch = _add(page, "if")
     expect(branch.locator(".ge-node__kind")).to_have_text("no condition yet")
     inspector = _select(page, "if")
-    field = inspector.get_by_label("Conditions")
     expect(inspector.locator("details.ge-group")).to_have_count(
         0
-    )  # no rows: one setting holds the tree
-    field.fill(_tree(_condition("${var.priority}", "not equals", "high")))
-    field.blur()
+    )  # no rows: one setting holds the tree, and the dialog edits it
+    expect(inspector.locator("textarea")).to_have_count(0)
+    dialog = page.locator("#conditions-modal")
+    opener = inspector.get_by_role("button", name="Edit conditions")
+    opener.click()
+    _edit_row(dialog, 0, "${var.priority}", "not equals", "high")
+    dialog.get_by_role("button", name="Done").click()
+    expect(dialog).not_to_be_visible()
     expect(branch.locator(".ge-node__kind")).to_have_text("${var.priority} not equals high")
-    field.fill(
-        _tree(
-            _condition("${var.priority}", "not equals", "high"),
-            _condition("${var.score}", "is empty"),
-        )
-    )
-    field.blur()
+    opener.click()
+    dialog.get_by_role("button", name="Add condition").click()
+    _edit_row(dialog, 1, "${var.score}", "is empty")
+    dialog.get_by_role("button", name="Done").click()
     expect(branch.locator(".ge-node__kind")).to_have_text("${var.priority} not equals high (+1)")
-    field.fill("{ not json")
-    expect(inspector.locator(".ge-inspector__note")).to_contain_text("Not a valid tree yet")
-    field.fill(_tree(_condition("x", "equals", "${secret:API_KEY}")))
-    field.blur()
-    expect(inspector.get_by_role("alert")).to_contain_text("secret")
-    field.fill(_tree(_condition("a", "starts with", "b"), _condition("c")))
-    field.blur()
+    opener.click()
+    _edit_row(dialog, 1, "x", "equals", "${secret:API_KEY}")
+    dialog.get_by_role("button", name="Done").click()
+    expect(dialog.get_by_role("alert")).to_contain_text(
+        "secret"
+    )  # a branch could reveal it: refused, and the dialog stays
+    expect(dialog).to_be_visible()
+    _edit_row(dialog, 0, "a", "starts with", "b")
+    _edit_row(dialog, 1, "c", "equals")
+    dialog.get_by_role("button", name="Done").click()
     expect(branch.locator(".ge-node__kind")).to_have_text("a starts with b (+1)")
     page.keyboard.press("Escape")
 
