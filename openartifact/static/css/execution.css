@@ -260,11 +260,11 @@
   @keyframes ef-shield-pulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--edge-pass) 35%, transparent); } }
 }
 
-/* What the Trace shows of the content of a round (card #430): the text of the model, the arguments and the results of the calls, the two prompts.
+/* What the Trace shows of the content of a round (card 430): the text of the model, the arguments and the results of the calls, the two prompts.
    All of it is text from outside, shown as data in a <pre>, folded until the user opens it, never rendered. */
 .trace__said { white-space: pre-wrap; }
 .trace__prompts { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-1) var(--space-2); }
 .trace__datablock { margin-top: var(--space-1); }
 .trace__datahead { cursor: pointer; font-size: 0.75rem; color: var(--color-text-muted); }
 .trace__cutmark { font-weight: 600; }
-.trace__pre { margin: var(--space-1) 0 0; padding: var(--space-2); max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.75rem; background: var(--color-surface-muted, rgba(127, 127, 127, 0.08)); border-radius: var(--radius-sm); }
+.trace__pre { margin: var(--space-1) 0 0; padding: var(--space-2); max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.75rem; background: color-mix(in srgb, var(--color-text-primary) 8%, transparent); border-radius: var(--radius-sm); }
