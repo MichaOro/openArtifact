@@ -51,7 +51,8 @@ const handbook = new HandbookPanel(document.querySelector("[data-handbook-panel]
 handbook.load();
 /** One form per tab of the page: the manifest names the tab of each section; the values are shared. */
 let forms = [];
-/** The keys that may be emptied (a manifest default of null): an emptied weight is not sent, it would only be refused. */
+/** The keys that may be emptied (a manifest default of null): an emptied weight is not sent, it would only be refused. The manifest API
+ * leaves a null default out (exclude_none), so "no default" is `undefined` here as well as `null`. */
 let clearable = new Set();
 let context = {};
 let saved = {};
@@ -75,7 +76,7 @@ function show(settings) {
 function build(manifest, settings) {
   saved = { ...settings };
   forms = [];
-  clearable = new Set(manifest.sections.flatMap((section) => section.fields).filter((field) => field.default === null).map((field) => field.key));
+  clearable = new Set(manifest.sections.flatMap((section) => section.fields).filter((field) => field.default == null).map((field) => field.key));
   for (const name of ["general", "storage"]) {
     const sections = manifest.sections.filter((section) => (section.tab ?? "general") === name);
     const host = root.querySelector(`[data-form="${name}"]`);

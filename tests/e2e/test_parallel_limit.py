@@ -1,4 +1,4 @@
-"""The limit of parallel executions (ADR-100): the switch in the personal settings and the refusal of a start above it."""
+"""The limit of parallel executions (ADR-100): the switch in the personal settings; a start above it waits in the queue (ADR-129)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from tests.helpers import slow_pipeline
 PERSONAL = "/api/settings/personal"
 
 
-def test_the_limit_is_a_switch_with_a_number_and_a_start_above_it_is_refused_with_the_reason(
+def test_the_limit_is_a_switch_with_a_number_and_a_start_above_it_does_not_run_and_says_why(
     page: Page, base_url: str, board: Board, api: httpx.Client
 ) -> None:
     page.goto(f"{base_url}/settings/personal")
@@ -33,14 +33,23 @@ def test_the_limit_is_a_switch_with_a_number_and_a_start_above_it_is_refused_wit
     dialog = board.open_card("Second")
     run = dialog.root.locator('[data-card-action="run"]')
     run.click()
-    refused = page.get_by_text("The limit of 1 parallel executions is reached")
-    expect(refused.first).to_be_visible()
+    # ADR-129 replaced the refusal: the start waits in the queue and the dialog says so (card #366)
+    waiting = page.get_by_text("Queued: position 1. It starts by itself when a place is free.")
+    expect(waiting.first).to_be_visible()
     expect(run).to_contain_text("Start processing")  # nothing started
     running = api.get("/api/executions", params={"status": "running"}).json()["items"]
     assert [e["task_id"] for e in running] == [first["id"]]  # only the first one runs
+    queued = api.get("/api/executions", params={"status": "queued"}).json()["items"]
+    assert [e["task_id"] for e in queued] == [second["id"]]  # the second one waits
 
     assert api.put(PERSONAL, json={"max_parallel_executions": None}).status_code == 200
-    run.click()  # the limit is off: the same start goes through
-    expect(run).to_contain_text("Stop processing")
+    # the limit is off: the waiting start goes through by itself
+    eventually(
+        lambda: sorted(
+            e["task_id"]
+            for e in api.get("/api/executions", params={"status": "running"}).json()["items"]
+        ),
+        sorted([first["id"], second["id"]]),
+    )
     api.post(f"/api/tasks/{first['id']}/run/stop")
     api.post(f"/api/tasks/{second['id']}/run/stop")
