@@ -66,8 +66,22 @@ exceptions): a leaked connection or an unawaited coroutine fails the test that c
 - **Environment isolation.** An autouse fixture removes every `OPENARTIFACT_*` variable from the environment
   and `Settings(..., _env_file=None)` never reads a `.env`, so a developer's token or data directory cannot
   change a result. A second autouse fixture restores the shared loggers that `create_app` changes, and a
-  third disposes the shared database engine before and after each test and collects garbage so that a leaked
-  connection warns in the test that leaked it.
+  third (`clean_engine`) disposes the shared database engine before and after each test and collects garbage
+  so that a leaked connection warns in the test that leaked it.
+- **The collection after each test stays, and is cheap.** A full `gc.collect()` walks every object the
+  interpreter tracks (450,000 at the start of a session, a million later) and was 56 % of the time of a
+  1,450-test session. Two things keep it short without giving up the check: the module fixture
+  `_settled_heap` freezes (`gc.freeze()`) what is alive when a module starts and unfreezes, collects and
+  freezes again at the end of the module, so the collection after a test walks only what the module created
+  and a leak is still named after its test (or, if it was referenced beyond the test, after the last test of
+  its module); and `forget_framework_caches()` empties what outlives a test in libraries: the three `lru_cache`
+  objects in which FastAPI keeps the endpoint functions of every application it has seen, and the compiled
+  statements that SQLAlchemy keeps per mapper, keyed by the dialect of the engine (every test has an engine,
+  so every test left its dialect and its type tables in a cache of a model class, until each cache held 500
+  entries). Do not call `gc.freeze()` or `gc.disable()` in a test. `tests/test_leak_check.py` is the
+  safety net: child pytest runs over a connection left open on purpose prove that the check still names the
+  test that leaked it; if you change these fixtures, that file must stay green. The figures are in the
+  [test time report](test-time-report.md#follow-up-collection-after-each-test-card-439).
 - **A migrated database, copied.** The session fixture `_revision_template(revision)` runs
   `alembic upgrade <revision>` once per revision (on the nearest older template that exists) into a file
   that all pytest-xdist workers share, under a file lock. `migrated_settings` copies the `head` template into
