@@ -119,10 +119,16 @@ single change to the code it would catch:
 coverage run -m pytest -q && coverage report     # fails below fail_under (95) in pyproject.toml
 ```
 
+In the CI every block writes its own data file (`coverage run --data-file=coverage-data/python-I`; the rule tests write
+`coverage-data/rules`). The job "pytest (Python 3.12)" fetches them, runs `coverage combine`, `coverage report` (here
+`fail_under = 95` is checked, on the **result**, not on a block alone) and `coverage xml` (artifact `coverage-report`).
+`[tool.coverage.paths]` in `pyproject.toml` maps the checkout paths of the different jobs onto one. A block alone has
+a lower figure; that is not a failure (`test_audit.sh --shard` passes `--fail-under=0` for it).
+
 Configured in `pyproject.toml`: branch coverage on, `concurrency = ["greenlet", "thread"]` (SQLAlchemy's async
 layer switches greenlets; without this every line after an awaited query counts as missed), `source` is the
 `openartifact` package, `tests/` and `cli.py` are omitted, `fail_under = 95`. CI runs the suite once under
-coverage and uploads `coverage.xml` as an artifact. The browser tests are not part of the coverage figure.
+coverage, in blocks (see [Tests in blocks](#tests-in-blocks)), and uploads `coverage.xml` as an artifact. The browser tests are not part of the coverage figure.
 
 **What coverage does not see.** Code that runs in a child process is not measured: coverage only follows the process it
 started. Two kinds of tests start one. `python -m openartifact.process_lock` (tests of the migration step) is an
@@ -136,6 +142,51 @@ saved unless `"_exit"` is patched too), writes the data file outside its working
 that, silently) and coverage's own imports (`sqlite3`, `multiprocessing`) make two tests of the audit hook fail because
 the modules are already loaded. Measuring the host would need those three things changed, so it is not enabled; the
 figure of CI before the host existed (24931 statements) and the figure of a run today (31012) are not comparable.
+
+## Tests in blocks
+
+The CI does not run the Python tests in one job (that took 3 hours and showed its red tests at the end) but in
+**blocks that run beside each other**. The distribution is one file, `tests/ci_shards.json`, written by
+`tools/shard_tests.py`:
+
+| Group | What | Blocks | Where it runs |
+|---|---|--:|---|
+| `rules` | 12 fast files about rules (node texts, manifests, translations, handbook front matter, layout of the code), 138 tests, about 35 s | 1 | job "Rule tests (fast)", part of the gate |
+| `python` | every other `tests/test_*.py` and `tests/sandbox`, about 6,750 tests | 4 | jobs "Python tests, block I/N" |
+| `e2e` | everything below `tests/e2e/`, 1,233 tests | 4 | jobs "Browser tests, block I/N" |
+
+- **By duration, not by number, and by file.** The tool puts the longest file first onto the lightest block (greedy), so the
+  four Python blocks come out at the same estimated time (about 1,100 s each without coverage, 1,500 to 1,900 tests).
+  A file is never split, so the fixtures of a file stay together. The number of blocks is one number per group in the file
+  (`"blocks"`); `tools/shard_tests.py --blocks python=5` writes it anew with another number.
+- **Where the seconds come from.** Each entry says `measured` (a timed run: the tables of the
+  [test time report](test-time-report.md), more runs of single files, the JUnit files of a CI run) or `estimate` (the tests
+  of the file times a rate by its kind, `RATES` in the tool: logic 0.3 s, a test with the application 1.1 s, a migration step
+  2.7 s on top, a browser test 2.5 s). Of the 275 Python files 35 are measured (1,055 of 4,418 s), of the 154 browser files 15.
+  The CI uploads one JUnit file per block (artifact `coverage-data-python-I`, `junit-e2e-I`); `tools/shard_tests.py --junit
+  junit/*.xml` takes the times from them, so the next distribution rests on real times.
+- **Every test in exactly one block.** `tools/shard_tests.py --check` (job "Plan of the test blocks", first thing of every
+  run) fails when a file is in two blocks or groups or a block does not exist; the job "pytest (Python 3.12)" runs
+  `--verify`, which collects the test IDs (`pytest --collect-only -q`) of every block and compares them with all IDs.
+  A test file that is not in the file yet (a new one) is not lost: every job gives it to the lightest block, the same one
+  everywhere, and `--check` warns that it is not written down; run `tools/shard_tests.py` and commit the file. A block with
+  no file at all is an error, because `pytest` without files would run everything.
+- **Locally the same.** `tools/test_audit.sh --ci --shard 2/4` runs block 2 of 4 of the Python tests and of the browser tests
+  (with the rule tests, as the gate does) like the CI; without `--shard` it still runs everything one after the other.
+  `tools/shard_tests.py --select python 2/4` lists the files of a block.
+
+### Aborting and showing what is red
+
+- A block stops after **10 red tests** (`--maxfail=10`): a block that is obviously broken does not run for an hour.
+- The blocks of a group do **not** stop each other (`fail-fast: false`): one run shows every red test, not the first.
+- The **gate** ("Gate (fast checks)": Ruff, mypy, JavaScript, links, quarantine, translations, the rule tests and the plan
+  of the blocks, all beside each other) must be green before the Python blocks, the browser blocks and the Docker job start;
+  when it is red they are skipped, and the jobs "pytest (Python 3.12)" and "Browser tests (Playwright)" are red too (they are
+  never "skipped", which a required check would count as passed).
+- A red test is an **annotation** the moment its line is printed, and each job lists its `FAILED`/`ERROR` lines in the
+  summary of the run (`-rfE`).
+- The browser blocks start beside the Python blocks (both need only the gate); the traces of red browser tests are kept per
+  block (artifact `playwright-traces-I`).
 
 ## Browser tests
 
@@ -157,8 +208,9 @@ minus every `OPENARTIFACT_*` variable. The `api` fixture empties the server befo
 artifacts, pipelines and action definitions deleted), so tests start from a clean board. The browser is
 configured for a 1280 x 800 viewport and the light theme.
 
-CI runs them in the `e2e` job (`pytest -m e2e --tracing retain-on-failure`) and uploads the traces of
-failures; open one with `playwright show-trace`.
+CI runs them in four blocks (jobs "Browser tests, block I/N", `pytest -m e2e <files of the block> --tracing retain-on-failure`;
+the job "Browser tests (Playwright)" is green when all blocks are) and uploads the traces of failures per block;
+open one with `playwright show-trace`.
 
 Run the browser tests before a push or a pull request, not after every small change.
 
@@ -178,15 +230,15 @@ ruff format --check .    # formatting (ruff format . fixes it)
 mypy .                   # strict type checking
 ```
 
-CI runs a `static` job (JavaScript syntax, relative links in the Markdown files, the quarantine file), then
-`lint` (Ruff lint and format check), `type-check` (mypy), `test` (pytest under coverage) and `e2e`
-(Playwright) in that order; see the [CI/CD guide](CI-CD.md). Locally, the three commands above and `pytest`
+CI runs a `static` job (JavaScript syntax, relative links in the Markdown files, the quarantine file, translations),
+`lint` (Ruff lint and format check), `type-check` (mypy) and the rule tests beside each other as the gate, then the
+blocks of `test` (pytest under coverage) and `e2e` (Playwright) beside each other; see the [CI/CD guide](CI-CD.md). Locally, the three commands above and `pytest`
 cover the same ground except for the static checks (`python tools/check_links.py`,
 `python tools/check_quarantine.py`, and the JavaScript unit tests: `node --test 'tests/js/*.test.mjs'`,
 quote the glob; they take a few seconds and need no npm packages).
 
 `tools/test_audit.sh` runs all of it in one go and reports start, end, duration and result per section (about
-35 minutes; `--fast` skips coverage and runs the Python tests in parallel; `--ci` runs them as the GitHub workflow does: one after the other on two cores, the browser tests with traces of failed tests, to find what only the slow runner shows). See [tools/README](../../tools/README.md).
+35 minutes; `--fast` skips coverage and runs the Python tests in parallel; `--ci` runs them as the GitHub workflow does: one after the other on two cores, the browser tests with traces of failed tests, to find what only the slow runner shows; `--shard I/N` runs block I of N of the Python and browser tests as the CI does, see [Tests in blocks](#tests-in-blocks)). See [tools/README](../../tools/README.md).
 
 ## Writing tests
 

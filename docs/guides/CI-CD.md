@@ -5,7 +5,7 @@ This guide documents the automated CI/CD pipeline, Docker build process, and rel
 ## Overview
 
 ```
-Developer → PR → CI (static → lint → typecheck → test → browser tests) → main → docker smoke test
+Developer → PR → CI (gate: static, lint, typecheck, rule tests, plan → Python blocks and browser blocks beside each other → coverage put together; docker after the gate) → main → docker smoke test
 Merge to main → release-please keeps a release PR open (version + CHANGELOG.md from the commit messages)
 Maintainer → merges the release PR → tag vX.Y.Z → Release (image on GHCR, GitHub Release)
 ```
@@ -18,7 +18,7 @@ All checks run automatically. No manual intervention is required for development
 
 | Event | Branch | Action |
 |-------|--------|--------|
-| PR to main | `main` | CI (static checks, lint, type check, tests, browser tests) and the PR image build |
+| PR to main | `main` | CI (the gate, then the Python and browser tests in blocks) and the PR image build |
 | Push to main | `main` | CI + Docker build + container smoke test |
 | Push to main | `main` | Release Please: opens or updates the release PR; after its merge calls the Release workflow |
 | Version tag (`v0.1.0`, the `v` is required) | — | Release workflow (a tag pushed by hand) |
@@ -36,18 +36,30 @@ Every job that needs the Python dependencies installs them from `uv.lock` (`astr
 release pinned in `ci.yml`, then `uv sync --frozen --all-extras`) and runs the tools with `uv run --no-sync`,
 so CI, a local `uv sync` and the image use the same versions.
 
-1. **static** — needs no Python dependencies: JavaScript syntax check of every file under `static/js`, the
-   relative links of all Markdown files (`python tools/check_links.py`) and the quarantine file
-   (`python tools/check_quarantine.py`; `quarantine.json` is empty at the moment, so any entry added to it
-   starts the 14-day clock).
-2. **lint** (job `lint`) — `uv lock --check` (fails when `pyproject.toml` changed without `uv lock`), then
-   `ruff check .` and `ruff format --check .`
-3. **type-check** — `mypy .` (strict mode)
-4. **test** — `coverage run -m pytest`, run **once** under coverage, then `coverage report` (fails below
-   `fail_under = 95`) and `coverage xml` (uploaded as an artifact). Browser tests excluded. See the
-   [testing guide](testing.md).
-5. **e2e** — `pytest -m e2e` (Playwright, headless Chromium, traces of failures are uploaded)
-6. **docker** — builds the image and runs `tools/smoke_container.sh` against it (push to main only; the job
+1. **The gate** ("Gate (fast checks)", a few minutes at most, the slowest of the five parallel jobs) — five jobs beside each other, and the gate job that is green only when all of
+   them are. The heavy jobs below `need` it, so they do not start when it is red.
+   - **static** — needs no Python dependencies: JavaScript syntax check of every file under `static/js`, the
+     JavaScript unit tests, the relative links of all Markdown files (`python tools/check_links.py`), the quarantine file
+     (`python tools/check_quarantine.py`; `quarantine.json` is empty at the moment, so any entry added to it
+     starts the 14-day clock), the translations (`python tools/check_i18n.py`) and the commit messages of a pull request.
+   - **lint** — `uv lock --check` (fails when `pyproject.toml` changed without `uv lock`), then
+     `ruff check .` and `ruff format --check .`
+   - **type-check** — `mypy .` (strict mode); no longer waits for `lint`
+   - **rules** ("Rule tests (fast)") — the 12 test files of the group `rules` in `tests/ci_shards.json` (node texts, manifests,
+     translations, ...), under coverage; they run in no other block
+   - **plan** ("Plan of the test blocks") — `tools/shard_tests.py --check` (every test file in exactly one block) and the
+     number of blocks for the matrices of the next jobs
+2. **test** — the Python tests in **blocks** (job `python-block`, "Python tests, block I/N", four by default, a matrix
+   of the numbers in `tests/ci_shards.json`), each with `coverage run --data-file=coverage-data/python-I`,
+   `--maxfail=10`, a Postgres service, `fail-fast: false`. The job **"pytest (Python 3.12)"** (the name the ruleset of `main`
+   requires, kept) runs after all blocks and the rule tests: `tools/shard_tests.py --verify` (the test IDs of the blocks are
+   exactly all test IDs), then `coverage combine` of the data files of this run (fetched with `gh run download`, which is why
+   this job has `actions: read`), `coverage report` (**`fail_under = 95` on the combined result**) and `coverage xml`
+   (artifact `coverage-report`). See the [testing guide](testing.md#tests-in-blocks).
+3. **e2e** — the browser tests in blocks (job `e2e-block`, "Browser tests, block I/N", four by default; `pytest -m e2e` on
+   the files of the block, Playwright, headless Chromium, traces of failures uploaded per block). They start beside the Python
+   blocks, not after them. The job "Browser tests (Playwright)" is green when the gate and all blocks are.
+4. **docker** — needs only the gate. Builds the image and runs `tools/smoke_container.sh` against it (push to main only; the job
    has read-only permissions). The smoke test starts the image **as deployed**: read-only root file system,
    tmpfs `/tmp`, `--cap-drop ALL`, `no-new-privileges`, an API token and a secret key, as the compose file does.
    It first imports every module of the application in a throw-away container, then starts the container
@@ -55,11 +67,27 @@ so CI, a local `uv sync` and the image use the same versions.
    for `/health` to answer, and checks that `/api/tasks` answers `401` without a token, `200` with the bearer
    token and `401` with a wrong one. The container is removed when the script exits.
 
+**Abort rules and what shows red.** A block stops after 10 red tests (`--maxfail=10`); the blocks do not stop each other
+(`fail-fast: false`), so one run shows all red tests; a red gate stops everything heavy. Each test job writes its
+`FAILED`/`ERROR` lines into the summary of the run, and a red test is an annotation as soon as its line is printed.
+The jobs that stand for a whole group ("pytest (Python 3.12)", "Browser tests (Playwright)", the gate) use `if: always()`
+and fail unless every job they need succeeded, so a skipped job is never read as a pass.
+
+**Names of the checks.** The required checks of `main` (`Ruff (lint + format)`, `JavaScript syntax + Markdown links`,
+`mypy (strict)`, `pytest (Python 3.12)`, `Docker build, smoke test, sandbox boundaries`) keep their names. New: "Rule tests (fast)",
+"Plan of the test blocks", "Gate (fast checks)", "Python tests, block I/N" and "Browser tests, block I/N"; the ruleset may
+require "Gate (fast checks)" as well. `release.yml` calls this workflow (`uses: ./.github/workflows/ci.yml`) and gives its
+`ci` job `actions: read` for the job that fetches the coverage data (a called workflow cannot have more than its caller gives, so `release-please.yml` grants it to its `release` job too).
+
+**Changing the number of blocks** is one number in `tests/ci_shards.json` (`tools/shard_tests.py --blocks python=5`); the
+matrices read it. After a CI run, `tools/shard_tests.py --junit junit/*.xml` (the JUnit artifacts of the blocks) replaces the
+estimates with the real times.
+
 ### Workflow Files
 
 | File | Purpose |
 |------|---------|
-| `.github/workflows/ci.yml` | Main CI pipeline (jobs `static`, `lint`, `type-check`, `test`, `e2e`, `docker`) |
+| `.github/workflows/ci.yml` | Main CI pipeline (jobs `static`, `lint`, `type-check`, `rules`, `plan`, `gate`, `python-block`, `test`, `e2e-block`, `e2e`, `docker`) |
 | `.github/workflows/release.yml` | Version-tagged release (tag push, or called by `release-please.yml` with the tag); refuses a tag that differs from `version.py` |
 | `.github/workflows/release-please.yml` | On push to main: the release PR; after its merge calls `release.yml` |
 | `.github/workflows/pr-build.yml` | PR preview build (no push, no `packages` permission) |
