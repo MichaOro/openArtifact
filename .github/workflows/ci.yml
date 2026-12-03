@@ -5,14 +5,21 @@
 #   - Pushes to main
 #
 # Stages:
-#   1. Python linting + formatting (Ruff)
-#   2. Strict type checking (mypy)
-#   3. Test execution + coverage
-#   4. Browser tests (Playwright, headless Chromium)
-#   5. Docker image build (application and agent image) + smoke test, run as deployed (read-only, no capabilities, token),
+#   1. The gate ("Gate (fast checks)", under two minutes): Ruff, mypy, the static checks (JavaScript, links, quarantine,
+#      translations), the fast rule tests and the plan of the test blocks. All run beside each other; the heavy jobs below
+#      need the gate, so they do not start when it is red.
+#   2. Test execution + coverage: the Python test files in blocks (tests/ci_shards.json, by measured duration, tools/shard_tests.py),
+#      one coverage file per block, then one job puts them together and checks fail_under on the result ("pytest (Python 3.12)")
+#   3. Browser tests (Playwright, headless Chromium) in blocks of the same kind, beside the Python tests
+#   4. Docker image build (application and agent image) + smoke test, run as deployed (read-only, no capabilities, token),
 #      sandbox boundaries of jobs and of external agents' jobs (ADR-113, ADR-116)
 #
-# Beside the Python stages: a JavaScript syntax check and a Markdown link check (job "static").
+# Abort rules: a block stops after 10 red tests (--maxfail=10); the blocks of a group do not stop each other
+# (fail-fast: false), so one run shows every red test; a red gate stops everything heavy. A red test is an annotation at once
+# and is listed in the summary of its job.
+#
+# The names of the checks the ruleset of main requires are kept: "Ruff (lint + format)", "JavaScript syntax + Markdown links",
+# "mypy (strict)", "pytest (Python 3.12)" (now the job that puts the blocks together), "Docker build, smoke test, sandbox boundaries".
 #
 # Python dependencies come from uv.lock (uv sync --frozen); job "lint" fails when the lock is stale.
 # Dependency audit runs in audit.yml.
@@ -142,6 +149,9 @@ jobs:
       - name: Quarantine
         run: python tools/check_quarantine.py
 
+      - name: Translations (every key in every language)
+        run: python tools/check_i18n.py
+
       # Only the commits of this pull request that came after the baseline, never older ones (the history before card #287 was written in
       # plain sentences); the subjects are what release-please reads.
       # The history comes without file contents (a few seconds), so the other steps are not slowed down.
@@ -157,10 +167,10 @@ jobs:
 
   # ── Stage 2: Type Checking ──────────────────────────────────────
 
+  # Runs beside the other fast checks (no `needs: lint`): the gate waits for all of them, so the first red one shows early.
   type-check:
     name: mypy (strict)
     runs-on: ubuntu-latest
-    needs: [lint]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -183,15 +193,131 @@ jobs:
         run: |
           uv run --no-sync mypy .
 
+  # ── Fast rule tests of the gate ─────────────────────────────────
+
+  # The tests about rules that cost little (texts of the nodes, manifests, translations, layout of the code): the files of the
+  # group "rules" in tests/ci_shards.json. They run here, under coverage, and in no block of the Python tests (a file is in
+  # exactly one place); their coverage data goes to the job "pytest (Python 3.12)" with the data of the blocks.
+  rules:
+    name: Rule tests (fast)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.12"
+
+      - name: Install dev dependencies (uv.lock)
+        run: |
+          uv sync --frozen --all-extras
+
+      - name: Run the rule tests with coverage
+        shell: bash
+        run: |
+          mapfile -t files < <(python3 tools/shard_tests.py --select rules 1/1)
+          echo "${#files[@]} test files"
+          [ "${#files[@]}" -gt 0 ] || { echo "::error::No test file in this block (pytest without files would run everything)"; exit 1; }
+          mkdir -p coverage-data junit
+          # a red test is an annotation at once (the lines of -v), the list of all of them is the summary of the job
+          uv run --no-sync coverage run --data-file=coverage-data/rules -m pytest "${files[@]}" \
+            -v --tb=short -rfE --maxfail=10 -p no:cacheprovider --junitxml=junit/rules.xml 2>&1 \
+            | tee pytest.log \
+            | awk '{ print; fflush() } / (FAILED|ERROR) +\[ *[0-9]+%\]$/ { sub(/ +\[.*$/, ""); print "::error title=Red test::" $0; fflush() }'
+
+      - name: Summary of the red tests
+        if: always()
+        shell: bash
+        env:
+          TITLE: Rule tests
+        run: |
+          {
+            echo "### $TITLE"
+            if [ ! -f pytest.log ]; then
+              echo "No test output: the job failed before the tests ran."
+            elif grep -qE '^(FAILED|ERROR) ' pytest.log; then
+              echo '```'
+              grep -E '^(FAILED|ERROR) |^!!! ' pytest.log | cut -c1-240
+              echo '```'
+            else
+              echo "No red test. $(tail -1 pytest.log)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep coverage data and times
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-data-rules
+          path: |
+            coverage-data/
+            junit/
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # ── Plan of the blocks ──────────────────────────────────────────
+
+  # Reads tests/ci_shards.json: fails when a test file would run twice or not at all, and tells the matrices how many blocks
+  # there are (one number per group in that file). Needs nothing but Python.
+  plan:
+    name: Plan of the test blocks
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.plan.outputs.python }}
+      python_count: ${{ steps.plan.outputs.python_count }}
+      e2e: ${{ steps.plan.outputs.e2e }}
+      e2e_count: ${{ steps.plan.outputs.e2e_count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Every test file is in exactly one block
+        run: |
+          python3 tools/shard_tests.py --check
+
+      - name: Blocks of the matrices
+        id: plan
+        run: |
+          python3 tools/shard_tests.py --matrix | tee -a "$GITHUB_OUTPUT"
+
+  # ── The gate: the fast checks before the heavy jobs ─────────────
+
+  # Green only when every fast check is green. The heavy jobs (the test blocks, the browser tests, Docker) need it, so
+  # they do not start when it is red. `if: always()` makes a failed or skipped fast check turn this job red, not skipped
+  # (a skipped job counts as passed for a required check).
+  gate:
+    name: Gate (fast checks)
+    runs-on: ubuntu-latest
+    needs: [lint, static, type-check, rules, plan]
+    if: always()
+    steps:
+      - name: Every fast check passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "lint static type-check rules plan: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = "success" ] || { echo "::error::A fast check did not pass, the heavy jobs do not start"; exit 1; }
+          done
+
   # ── Stage 3: Test Suite ─────────────────────────────────────────
 
-  test:
-    name: pytest (Python ${{ matrix.python-version }})
+  # The Python tests in blocks (tests/ci_shards.json, shared by duration, one number of blocks per group). A block that is
+  # clearly broken stops after 10 red tests; the blocks do not stop each other (fail-fast: false), so one run shows all red tests.
+  python-block:
+    name: Python tests, block ${{ matrix.block }}/${{ needs.plan.outputs.python_count }}
     runs-on: ubuntu-latest
-    needs: [type-check]
+    needs: [gate, plan]
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.12"]
+        block: ${{ fromJSON(needs.plan.outputs.python) }}
     # A real Postgres server for the tests of the Postgres node and tool (tests/postgres_support.py): without
     # one those tests are skipped, which would hide the checks that the database itself enforces read-only.
     services:
@@ -213,25 +339,129 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
 
       - name: Install dev dependencies (uv.lock)
         run: |
           uv sync --frozen --all-extras
 
-      - name: Run test suite with coverage
+      - name: Run the tests of this block with coverage
+        shell: bash
         env:
           OA_TEST_POSTGRES_URL: postgresql://oa:pw@127.0.0.1:5432/postgres
+          BLOCK: ${{ matrix.block }}
+          COUNT: ${{ needs.plan.outputs.python_count }}
         run: |
-          uv run --no-sync coverage run -m pytest -v --tb=short
+          mapfile -t files < <(python3 tools/shard_tests.py --select python "$BLOCK/$COUNT")
+          echo "block $BLOCK of $COUNT: ${#files[@]} test files"
+          [ "${#files[@]}" -gt 0 ] || { echo "::error::No test file in this block (pytest without files would run everything)"; exit 1; }
+          mkdir -p coverage-data junit
+          # a red test is an annotation at once (the lines of -v), the list of all of them is the summary of the job
+          uv run --no-sync coverage run --data-file="coverage-data/python-$BLOCK" -m pytest "${files[@]}" \
+            -v --tb=short -rfE --maxfail=10 -p no:cacheprovider --junitxml="junit/python-$BLOCK.xml" 2>&1 \
+            | tee pytest.log \
+            | awk '{ print; fflush() } / (FAILED|ERROR) +\[ *[0-9]+%\]$/ { sub(/ +\[.*$/, ""); print "::error title=Red test::" $0; fflush() }'
+
+      - name: Summary of the red tests
+        if: always()
+        shell: bash
+        env:
+          TITLE: Python tests, block ${{ matrix.block }}/${{ needs.plan.outputs.python_count }}
+        run: |
+          {
+            echo "### $TITLE"
+            if [ ! -f pytest.log ]; then
+              echo "No test output: the job failed before the tests ran."
+            elif grep -qE '^(FAILED|ERROR) ' pytest.log; then
+              echo '```'
+              grep -E '^(FAILED|ERROR) |^!!! ' pytest.log | cut -c1-240
+              echo '```'
+            else
+              echo "No red test. $(tail -1 pytest.log)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The data of a red block is kept too (the times for the next distribution, the coverage of what ran).
+      - name: Keep coverage data and times
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-data-python-${{ matrix.block }}
+          path: |
+            coverage-data/
+            junit/
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # The name is the one the ruleset of main requires ("pytest (Python 3.12)"): the end of the blocks. It is green only when the gate,
+  # the rule tests and every block are green; then it brings the coverage data of all together and checks fail_under on the result.
+  test:
+    name: pytest (Python 3.12)
+    runs-on: ubuntu-latest
+    needs: [gate, rules, python-block]
+    if: always()
+    permissions:
+      contents: read
+      actions: read # gh run download: the coverage data of this run
+    steps:
+      - name: Every block passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "gate rules python-block: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = "success" ] || { echo "::error::The gate, the rule tests or a block of the Python tests did not pass"; exit 1; }
+          done
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.12"
+
+      - name: Install dev dependencies (uv.lock)
+        run: |
+          uv sync --frozen --all-extras
+
+      # The blocks together are exactly the tests of one run: the IDs of pytest --collect-only per block against all of them.
+      - name: No test lost or run twice
+        run: |
+          uv run --no-sync python tools/shard_tests.py --verify
+
+      # The artifacts of this run, with the gh CLI of the runner (the repository pins every action by commit, and none that
+      # downloads artifacts is pinned yet); this is why the job may read the actions of its run.
+      - name: Download coverage data of the rule tests and of the blocks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'coverage-data-*' --dir collected
+          find collected -type f | sort
+
+      - name: Combine coverage and check fail_under on the result
+        shell: bash
+        run: |
+          mapfile -t data < <(find collected -type f -path '*/coverage-data/*' | sort)
+          echo "${#data[@]} coverage data files"
+          uv run --no-sync coverage combine "${data[@]}"
           uv run --no-sync coverage report
           uv run --no-sync coverage xml
+          {
+            echo "### Coverage (all blocks together)"
+            uv run --no-sync coverage report --format=markdown
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -240,13 +470,19 @@ jobs:
           name: coverage-report
           path: coverage.xml
           retention-days: 30
+          if-no-files-found: ignore
 
   # ── Stage 4: Browser Tests ──────────────────────────────────────
 
-  e2e:
-    name: Browser tests (Playwright)
+  # The browser tests in blocks, by the same file (group "e2e"), beside the Python tests: they need the gate, not the Python blocks.
+  e2e-block:
+    name: Browser tests, block ${{ matrix.block }}/${{ needs.plan.outputs.e2e_count }}
     runs-on: ubuntu-latest
-    needs: [test]
+    needs: [gate, plan]
+    strategy:
+      fail-fast: false
+      matrix:
+        block: ${{ fromJSON(needs.plan.outputs.e2e) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -266,25 +502,80 @@ jobs:
           uv sync --frozen --all-extras
           uv run --no-sync playwright install --with-deps chromium
 
-      - name: Run browser tests
+      - name: Run the browser tests of this block
+        shell: bash
+        env:
+          BLOCK: ${{ matrix.block }}
+          COUNT: ${{ needs.plan.outputs.e2e_count }}
         run: |
-          uv run --no-sync python -m pytest -m e2e -v --tb=short --tracing retain-on-failure
+          mapfile -t files < <(python3 tools/shard_tests.py --select e2e "$BLOCK/$COUNT")
+          echo "block $BLOCK of $COUNT: ${#files[@]} test files"
+          [ "${#files[@]}" -gt 0 ] || { echo "::error::No test file in this block (pytest without files would run everything)"; exit 1; }
+          mkdir -p junit
+          uv run --no-sync python -m pytest -m e2e "${files[@]}" \
+            -v --tb=short -rfE --maxfail=10 -p no:cacheprovider --tracing retain-on-failure --junitxml="junit/e2e-$BLOCK.xml" 2>&1 \
+            | tee pytest.log \
+            | awk '{ print; fflush() } / (FAILED|ERROR) +\[ *[0-9]+%\]$/ { sub(/ +\[.*$/, ""); print "::error title=Red test::" $0; fflush() }'
+
+      - name: Summary of the red tests
+        if: always()
+        shell: bash
+        env:
+          TITLE: Browser tests, block ${{ matrix.block }}/${{ needs.plan.outputs.e2e_count }}
+        run: |
+          {
+            echo "### $TITLE"
+            if [ ! -f pytest.log ]; then
+              echo "No test output: the job failed before the tests ran."
+            elif grep -qE '^(FAILED|ERROR) ' pytest.log; then
+              echo '```'
+              grep -E '^(FAILED|ERROR) |^!!! ' pytest.log | cut -c1-240
+              echo '```'
+            else
+              echo "No red test. $(tail -1 pytest.log)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep traces of failed tests
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.block }}
           path: test-results/
           if-no-files-found: ignore
+
+      - name: Keep the times
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: junit-e2e-${{ matrix.block }}
+          path: junit/
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # The name of the job before the blocks: green only when the gate and every block are green.
+  e2e:
+    name: Browser tests (Playwright)
+    runs-on: ubuntu-latest
+    needs: [gate, e2e-block]
+    if: always()
+    steps:
+      - name: Every block passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "gate e2e-block: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = "success" ] || { echo "::error::The gate or a block of the browser tests did not pass"; exit 1; }
+          done
 
   # ── Stage 5: Docker Build + Smoke Test ──────────────────────────
 
   docker:
     name: Docker build, smoke test, sandbox boundaries
     runs-on: ubuntu-latest
-    # not after the browser tests: the boundaries of the sandbox (ADR-113) are a gate of their own
-    needs: [lint]
+    # not after the tests: the boundaries of the sandbox (ADR-113) are a gate of their own; only the fast checks come first
+    needs: [gate]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
