@@ -1609,7 +1609,7 @@
       }
      ]
     },
-    "help": "Groups of conditions, all of them or one of them (nested as you like). Each condition has a type (string, number, boolean, date & time, array, object), an operator of that type and two values that may hold ${node.NAME.output}, ${var.name} or ${now}. The type is the conversion: \"5\" is a number under number. Numbers are read with the decimal separator of your personal settings (point or comma; the other one is an error). Date & time is compared as written, without converting the time zone; a whole number is an epoch in seconds. A value that cannot be converted is an error of the node, see If the node fails. Nothing that does not pass is an error: it leaves by Not pass.",
+    "help": "Nested groups of conditions (all or any); each has a type, an operator of that type and two values that may hold references. The type converts the text.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -1643,7 +1643,7 @@
      "fail": "Stop the run",
      "error_output": "Error output"
     },
-    "help": "Stop the run ends the action as failed; Error output goes on through On Fail, which shows only then. A condition that is not met is not a failure: it leaves by Not pass. A failure is a value that cannot be converted or a reference that cannot be read.",
+    "help": "Stop the run ends the action as failed; Error output goes on through On Fail. A condition that is not met is not a failure: it leaves by Not pass.",
     "section": "behaviour",
     "level": "optional",
     "inherits": null
@@ -2485,13 +2485,13 @@
    },
    {
     "key": "repeat_hint_after",
-    "label": "Repeated call note after",
+    "label": "Repeat note after",
     "type": "integer",
     "minimum": 0,
     "maximum": 1000,
     "default": null,
     "stored_in": "config",
-    "help": "From which identical call in the run (same tool, same arguments, whatever came in between) the model reads a note of the system after the result. Not set - 3; 0 - no note. The note blocks nothing and the result stays as the tool gave it.",
+    "help": "From which identical call in a run the model reads a system note after the result (not set: 3, 0: no note); it blocks nothing.",
     "group": "Execution limits",
     "section": "behaviour",
     "level": "optional",
