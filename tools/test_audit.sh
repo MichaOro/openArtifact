@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Full test-suite audit: every section with start, end, duration, exit code and result line.
-#   tools/test_audit.sh [--fast | --ci] [--shard I/N] [OUTPUT_DIR]
+#   tools/test_audit.sh [--fast | --ci] [--shard I/N | --changed [BASE] [--no-types]] [OUTPUT_DIR]
 # The report is OUTPUT_DIR/audit.md, the full output of each section OUTPUT_DIR/NN-<section>.log.
 # OUTPUT_DIR defaults to a new directory under $TMPDIR (or /tmp); nothing is written into the repository.
 # Default: the Python tests run one after the other under coverage (about half an hour, measures the 95 % bar).
@@ -15,6 +15,11 @@
 #   before the blocks. N is the number of blocks the file says (tools/shard_tests.py --matrix). The coverage report is of that block
 #   alone, so it does not check fail_under (the CI puts the blocks together and checks it on the result). Not with --fast.
 #   OA_AUDIT_CORES=2,3 picks other cores than 0,1 for --ci.
+# --changed [BASE]: the quick run (card #440): only the tests that belong to the files changed against BASE (default: the merge base
+#   with origin/main; committed, staged, unstaged and new files count), chosen by tools/test_changed.py, which says at the start of
+#   the report what it chose and why and at the end what it did not check. The static checks run completely (--no-types leaves out
+#   mypy), the JavaScript tests too. Without coverage; combines with --ci (two cores, traces) and --fast (parallel). It is not a
+#   replacement for the full run: before a pull request and after a change of a central file use --ci --shard I/N or the CI.
 # Needs the development dependencies (ruff, mypy, pytest, pytest-xdist, coverage, playwright) and node.
 # The exit code is 1 when any section failed.
 set -u
@@ -23,16 +28,32 @@ cd "$(dirname "$0")/.."
 FAST=0
 CI=0
 SHARD=""
+CHANGED=0
+BASE=""
+NO_TYPES=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --fast) FAST=1; shift ;;
     --ci) CI=1; shift ;;
+    --no-types) NO_TYPES=1; shift ;;
+    --changed)
+      CHANGED=1; shift
+      # an optional base: the next word when it is a revision and not a directory (the output directory comes last)
+      if [ $# -gt 0 ] && [ ! -d "$1" ] && git rev-parse --verify -q "$1^{commit}" > /dev/null 2>&1; then
+        BASE=$1; shift
+      fi ;;
     --shard)
       [ $# -ge 2 ] || { echo "--shard needs I/N (for example 2/4)" >&2; exit 2; }
       SHARD=$2; shift 2 ;;
     *) break ;;
   esac
 done
+if [ "$CHANGED" = 1 ] && [ -n "$SHARD" ]; then
+  echo "--changed is not for --shard (the blocks run all tests)" >&2; exit 2
+fi
+if [ "$NO_TYPES" = 1 ] && [ "$CHANGED" = 0 ]; then
+  echo "--no-types belongs to --changed" >&2; exit 2
+fi
 if [ -n "$SHARD" ]; then
   [ "$FAST" = 0 ] || { echo "--shard is not for --fast (it runs in parallel without coverage)" >&2; exit 2; }
   # a wrong number or a block that does not exist stops here, not after the static checks
@@ -43,6 +64,11 @@ TWO=""
 if [ "$CI" = 1 ]; then
   # two cores, like the runner (skipped where taskset is missing); OA_AUDIT_CORES=2,3 when 0,1 are taken
   command -v taskset > /dev/null 2>&1 && TWO="taskset -c ${OA_AUDIT_CORES:-0,1} "
+fi
+CHANGED_ARGS=(${BASE:+--base "$BASE"} $([ "$NO_TYPES" = 1 ] && echo --no-types))
+if [ "$CHANGED" = 1 ]; then
+  # a wrong base stops here, before anything runs
+  python3 tools/test_changed.py --explain "${CHANGED_ARGS[@]}" > /dev/null || exit 2
 fi
 OUT=${1:-$(mktemp -d "${TMPDIR:-/tmp}/openartifact-audit-XXXXXX")}
 mkdir -p "$OUT"
@@ -55,8 +81,14 @@ FAILED=0
   echo
   echo "- Started: $(date '+%Y-%m-%d %H:%M:%S %Z')"
   echo "- Commit: $(git rev-parse --short HEAD) on $(git rev-parse --abbrev-ref HEAD), $(git status --short | wc -l) changed files in the working tree"
-  echo "- Host: $(nproc) cores, mode: $([ $FAST = 1 ] && echo fast || { [ $CI = 1 ] && echo "ci (serial, ${TWO:+two cores, }traces)" || echo full; })${SHARD:+, block $SHARD}"
+  echo "- Host: $(nproc) cores, mode: $([ $FAST = 1 ] && echo fast || { [ $CI = 1 ] && echo "ci (serial, ${TWO:+two cores, }traces)" || echo full; })${SHARD:+, block $SHARD}$([ $CHANGED = 1 ] && echo ', quick run (changed files)')"
   echo
+  if [ "$CHANGED" = 1 ]; then
+    echo '```'
+    python3 tools/test_changed.py --explain "${CHANGED_ARGS[@]}"
+    echo '```'
+    echo
+  fi
   echo "| # | Section | Start | End | Duration | Exit | Result |"
   echo "|---|---|---|---|---|---|---|"
 } > "$REPORT"
@@ -78,17 +110,25 @@ section() { # name, command
 
 section "ruff lint"        "ruff check ."
 section "ruff format"      "ruff format --check ."
-section "mypy"             "mypy ."
+[ "$NO_TYPES" = 1 ] || section "mypy"             "mypy ."
 section "check links"      "python3 tools/check_links.py"
 section "check i18n"       "python3 tools/check_i18n.py"
 section "check quarantine" "python3 tools/check_quarantine.py"
 section "JS unit tests"    "node --test 'tests/js/*.test.mjs'"
+if [ "$CHANGED" = 1 ]; then
+  PY_CHANGED=$(python3 tools/test_changed.py --select python "${CHANGED_ARGS[@]}" | tr '\n' ' ')
+  E2E_CHANGED=$(python3 tools/test_changed.py --select e2e "${CHANGED_ARGS[@]}" | tr '\n' ' ')
+fi
 PYFLAGS=$([ $CI = 1 ] && echo '-v --tb=short' || echo -q)
 E2E_FILES=""
 if [ -n "$SHARD" ]; then
   E2E_FILES=$(python3 tools/shard_tests.py --select e2e "$SHARD" | tr '\n' ' ')
 fi
-if [ $FAST = 1 ]; then
+if [ "$CHANGED" = 1 ]; then
+  # the files the choice names; pytest without files would run everything, so an empty choice runs nothing
+  NJ=$([ $FAST = 1 ] && echo '-n 4' || echo '')
+  [ -z "${PY_CHANGED// /}" ] || section "Python tests (changed)" "${TWO}python3 -m pytest -p no:cacheprovider $PYFLAGS $NJ $PY_CHANGED"
+elif [ $FAST = 1 ]; then
   section "Python tests"   "python3 -m pytest -n 4 -p no:cacheprovider -q"
 elif [ -n "$SHARD" ]; then
   # the files of the block as the CI jobs select them; the rule tests (group rules) are the gate's and run first
@@ -107,7 +147,15 @@ else
   section "Python tests with coverage" "${TWO}coverage run -m pytest -p no:cacheprovider $PYFLAGS"
   section "coverage report" "coverage report --skip-empty --sort=cover | head -40"
 fi
-if [ $CI = 1 ]; then
+if [ "$CHANGED" = 1 ]; then
+  if [ -n "${E2E_CHANGED// /}" ]; then
+    if [ $CI = 1 ]; then
+      section "E2E browser tests (changed)" "${TWO}python3 -m pytest -m e2e $E2E_CHANGED -p no:cacheprovider -v --tb=short --tracing retain-on-failure --output '$OUT/traces'"
+    else
+      section "E2E browser tests (changed)" "python3 -m pytest -m e2e $E2E_CHANGED -n 3 -p no:cacheprovider -q"
+    fi
+  fi
+elif [ $CI = 1 ]; then
   section "E2E browser tests" "${TWO}python3 -m pytest -m e2e $E2E_FILES -p no:cacheprovider -v --tb=short --tracing retain-on-failure --output '$OUT/traces'"
 else
   section "E2E browser tests" "python3 -m pytest -m e2e $E2E_FILES -n 3 -p no:cacheprovider -q"
@@ -118,5 +166,8 @@ T1=$(date +%s)
   echo
   echo "- Finished: $(date '+%Y-%m-%d %H:%M:%S %Z'), total $(( (T1 - T0) / 60 )) min $(( (T1 - T0) % 60 )) s, $([ $FAILED = 0 ] && echo 'all sections passed' || echo 'AT LEAST ONE SECTION FAILED')"
 } >> "$REPORT"
+if [ "$CHANGED" = 1 ]; then
+  { echo; echo '```'; python3 tools/test_changed.py --footer "${CHANGED_ARGS[@]}"; echo '```'; } >> "$REPORT"
+fi
 cat "$REPORT"
 exit $FAILED
