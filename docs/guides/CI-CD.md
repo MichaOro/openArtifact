@@ -26,7 +26,7 @@ changed files for quick feedback; it is no part of the CI and no replacement for
 |-------|--------|--------|
 | PR to main (or `integration/**`) | `main` | CI, tier `core` (the gate, then the core tests in Python and browser blocks), and the PR image build |
 | Push to any branch | every branch | CI, tier `core`; skipped when the branch has an open pull request (its pull request run is the one that counts) |
-| Every night, 01:17 UTC | `main` and the branches with a new commit | `full.yml`: CI with tier `full` per branch, one report |
+| Every night, 22:17 UTC (23:17 in Germany in winter) | `main` and the branches with a new commit | `full.yml`: CI with tier `full` per branch, one report |
 | Run by hand (`workflow_dispatch` of `full.yml`) | a branch or commit of your choice | the same full run for that one ref, whatever the history says |
 | Release (tag, or called by `release-please.yml`) | the tagged commit on `main` | CI with tier `full`, then the image |
 | Push to main | `main` | Release Please: opens or updates the release PR; after its merge calls the Release workflow |
@@ -150,7 +150,7 @@ pull requests: a line that an extended test runs shows as missed in a pull reque
 
 ### Nightly full run
 
-`.github/workflows/full.yml`, `on: schedule` (**01:17 UTC**, one cron expression; 02:17 or 03:17 in Germany) and `workflow_dispatch` (input `ref`: one branch or commit,
+`.github/workflows/full.yml`, `on: schedule` (**22:17 UTC**, one cron expression; 23:17 in Germany in winter, 00:17 in summer, because schedules know only UTC) and `workflow_dispatch` (input `ref`: one branch or commit,
 whatever the history says). **GitHub starts a scheduled run only from the file on the default branch, `main`: the workflow does nothing until
 it is merged into `main`**; GitHub also disables scheduled workflows of a repository with no activity for 60 days.
 

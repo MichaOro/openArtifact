@@ -23,8 +23,8 @@ name: Full run (nightly)
 
 on:
   schedule:
-    # one run a night, 01:17 UTC (not on the hour, when GitHub's schedule is busiest)
-    - cron: "17 1 * * *"
+    # one run a night, 22:17 UTC = 23:17 in Germany in winter (00:17 in summer; GitHub schedules know UTC only), not on the hour, when GitHub's schedule is busiest
+    - cron: "17 22 * * *"
   workflow_dispatch:
     inputs:
       ref:
