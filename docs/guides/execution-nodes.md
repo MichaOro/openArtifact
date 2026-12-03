@@ -944,11 +944,13 @@ groups; the **Switch** compares one value with up to six cases and keeps its own
 
 ### If
 
-An If has one setting for what it decides, **Conditions**: a tree of groups. The settings window shows it as a line (the first condition and how many
-more there are, as on the card) and the button **Edit conditions**, which opens the **Conditions** dialog: the groups and their rows on the left, the options
-(*Case sensitive*), the limits and the meaning of the outputs on the right. A row is the value, the type, the operator of that type and the value to compare
-with (hidden for an operator that needs none); *Done* saves, *Cancel* and Escape leave everything as it was. The last condition cannot be removed, a
-refusal of the server stays in the dialog on the row it names, and an empty value is a warning on its row. A group is **all** (every item must hold, an *and*) or
+An If has one setting for what it decides, **Conditions**: a tree of groups. A double click on the node (or Enter, or *Edit* in its menu) opens its window
+directly, with two registers (card #456): **Conditions**, which is the first one shown: the groups and their rows on the left, the options
+(*Case sensitive*), the limits and the meaning of the outputs on the right; and **Settings**, with *If the node fails* (*Stop the run* or *Error output*), a line
+about the node and the guards that watch it. *Add guard* and *Delete* are in the footer. *Done* saves both registers, *Cancel* drops the changes (Escape asks first when
+something was changed). A row is the value, the type, the operator of that type and the value to compare
+with (hidden for an operator that needs none). The last condition cannot be removed, a
+refusal of the server stays in the window on the row it names, and an empty value is a warning on its row. A group is **all** (every item must hold, an *and*) or
 **any** (one is enough, an *or*), and holds conditions and further groups, nested as you like. A new node starts with one group *all* and one
 empty condition. Each condition has
 

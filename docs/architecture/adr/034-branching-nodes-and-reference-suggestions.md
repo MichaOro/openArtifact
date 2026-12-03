@@ -106,7 +106,7 @@ may move to the module later). Decisions:
   text an error, an empty left value a **warning**, and the references of every `left` and `right` are checked like those of any other text. A deep
   nesting is no finding (only the interface asks from depth 4, card #451).
 - **The interface.** The caption of the card is the first condition and `(+N)` for the others. The setting is a line (the same words) and the button
-  *Edit conditions*, which opens the **Conditions** dialog (card #451): the shared rule builder with expression rows (value, *Type* and *Operator* as two
+  *Edit conditions*, which opens the **Conditions** dialog (card #451; since card #456 the If has no inspector and the dialog is the first register of the node window, [ADR-053](053-canonical-node-configuration.md) addendum of 2026-12-03): the shared rule builder with expression rows (value, *Type* and *Operator* as two
   native selects, the value to compare with, none for an operator without one), groups *All* / *Any* nested as you like, the node's *Case sensitive* beside
   the tree, active only while a String condition exists. The dialog asks "Are you sure?" before it adds a group from depth 4 (a hint, no ban); the server's
   limits (depth 10, 200 conditions) are only shown. The types and operators are the server's (`value_types` of the setting). An empty value is a warning on
