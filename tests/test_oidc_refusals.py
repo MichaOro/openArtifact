@@ -96,6 +96,8 @@ def _forged(sso: Oidc, body: str) -> str:
         oidc._b64(json.dumps(["a", "list"]).encode()),  # JSON but no object
         oidc._b64(json.dumps({"s": "x", "i": time.time() - oidc.STATE_MAX_AGE - 5}).encode()),
     ],
+    # the third body holds the time of this run: its id must not (a block of the CI is chosen by test id)
+    ids=["not-json", "json-but-no-object", "too-old"],
 )
 def test_a_cookie_that_is_signed_but_unreadable_or_too_old_is_refused(body: str) -> None:
     sso = _oidc()
