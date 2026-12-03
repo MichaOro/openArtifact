@@ -241,6 +241,7 @@
         "tests/test_providers_api.py": {"tests": 45, "seconds": 47.5, "basis": "estimate", "block": 3},
         "tests/test_published_by.py": {"tests": 1, "seconds": 1.1, "basis": "estimate", "block": 3},
         "tests/test_questions.py": {"tests": 16, "seconds": 20.7, "basis": "estimate", "block": 3},
+        "tests/test_quick_run.py": {"tests": 48, "seconds": 14.4, "basis": "estimate", "block": 1},
         "tests/test_quota.py": {"tests": 24, "seconds": 7.2, "basis": "estimate", "block": 1},
         "tests/test_quota_ledger.py": {"tests": 10, "seconds": 3.0, "basis": "estimate", "block": 4},
         "tests/test_quota_settings.py": {"tests": 49, "seconds": 46.1, "basis": "estimate", "block": 1},
