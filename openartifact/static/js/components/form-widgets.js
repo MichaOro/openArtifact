@@ -11,6 +11,7 @@
  *   ctx.id       a unique id for the control
  * and returns {el, control?}: `control` is the element the label belongs to (an input, a select); without it the
  * widget is a group the label names (role="group", aria-labelledby). */
+import { attachCopy } from "./copy-button.js";
 import { icon } from "./icons.js";
 import { MarkdownBar } from "./markdown-bar.js";
 import { renderMarkdown } from "./markdown.js";
@@ -292,7 +293,7 @@ registerWidget("markdown-view", (ctx) => {
   const box = make("div", "fv-markdown");
   box.dataset.markdownView = ctx.field.key;
   box.append(renderMarkdown(String(ctx.value ?? "")));
-  return { el: box, control: null };
+  return { el: attachCopy(box, () => String(ctx.value ?? "")).host, control: null }; // the text as written: copy, and the reader while it scrolls
 });
 
 /** A long text written as Markdown: the textarea with the Markdown bar of the comment box, one component for every editor of a long text. */

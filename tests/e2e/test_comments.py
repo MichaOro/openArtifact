@@ -19,6 +19,22 @@ def _comment(api: httpx.Client, task: dict[str, Any], body: str, **extra: Any) -
     return made
 
 
+REPORT_END = "END-OF-THE-REPORT"
+REPORT = (
+    "# Report\n\n"
+    + "\n\n".join(
+        f"Paragraph {n}: **bold** and `code` as written, with some more words to fill the line."
+        for n in range(1, 330)
+    )
+    + f"\n\n{REPORT_END}"
+)  # about 33 000 characters of Markdown
+
+
+RUN_TEXT = (
+    " ".join(f"word{n}" for n in range(1, 260)) + " END-OF-THE-RUN-TEXT"
+)  # one line of about 2 000 characters: the most a node setting holds
+
+
 def _open(board: Board) -> Dialog:
     return board.open().open_card("Item").open_comments()
 
@@ -229,4 +245,83 @@ def test_a_comment_written_by_a_run_links_to_its_execution(board: Board) -> None
         "href",
         # the link names where it came from, so the execution page's Back button returns to this card (ADR-089)
         f"/artifacts/{task['number']}/executions/{execution['id']}?from=card:{task['number']}",
+    )
+
+
+def _allow_clipboard(board: Board, base_url: str) -> None:
+    board.page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=base_url)
+
+
+def test_a_long_comment_is_shown_cut_and_copies_and_expands_with_the_text_as_written(
+    board: Board, base_url: str
+) -> None:
+    """Card #446: copy and the reader window for a long comment, the text as written (not the rendered Markdown)."""
+    task = board.create("Item")
+    _comment(board.api, task, REPORT)
+    _allow_clipboard(board, base_url)
+    dialog = _open(board)
+    item = dialog.comment_items.first
+    body = item.locator("[data-comment-body]")
+    copy = item.get_by_role("button", name="Copy")
+    expand = item.get_by_role("button", name="Expand")
+    expect(copy).to_be_visible()
+    expect(expand).to_be_visible()
+    # cut: the comment is a few lines high, not a wall of 33 000 characters
+    height = body.evaluate("(el) => el.getBoundingClientRect().height")
+    line = body.evaluate("(el) => parseFloat(getComputedStyle(el).lineHeight)")
+    assert height <= 13 * line, (height, line)
+    copy.click()
+    assert (
+        board.page.evaluate("navigator.clipboard.readText()") == REPORT
+    )  # all of it, with its Markdown signs
+    expand.click()
+    reader = board.page.locator("#reader-modal")
+    expect(reader).to_be_visible()
+    expect(reader.locator("[data-reader-body]")).to_contain_text(REPORT_END)  # the whole text
+    expect(reader.get_by_role("button", name="Expand")).to_have_count(0)
+    board.page.evaluate("navigator.clipboard.writeText('')")
+    reader.get_by_role("button", name="Copy").click()
+    assert board.page.evaluate("navigator.clipboard.readText()") == REPORT
+    board.page.keyboard.press("Escape")
+    expect(reader).to_be_hidden()
+    expect(dialog.comment_items).to_have_count(1)  # Escape closed the reader only
+
+
+def test_a_short_comment_has_no_expand_control(board: Board) -> None:
+    task = board.create("Item")
+    _comment(board.api, task, "line one\nline two\nline three")
+    item = _open(board).comment_items.first
+    expect(item.locator("[data-comment-body]")).to_have_text("line one\nline two\nline three")
+    expect(item.get_by_role("button", name="Copy")).to_be_visible()  # more than one line: copy
+    expect(item.get_by_role("button", name="Expand")).to_be_hidden()  # but it is whole in its room
+
+
+def test_a_long_comment_of_a_run_is_copied_and_expanded_like_any_other(
+    board: Board, base_url: str
+) -> None:
+    task = board.create("Item")
+    pipeline = build_pipeline(board.api, stages=1)
+    definition = build_definition(board.api, "Say", output=None, fail_enabled=True)
+    trigger, output = (
+        kind_of(board.api, definition, "trigger"),
+        kind_of(board.api, definition, "output"),
+    )
+    writer = node(
+        board.api, definition, "artifact", name="Reviewer",
+        config={"operation": "Add comment", "text": RUN_TEXT},
+    )  # fmt: skip
+    connect(board.api, definition, trigger, "out", writer, "in")
+    connect(board.api, definition, writer, "pass", output, "pass")
+    connect(board.api, definition, writer, "fail", output, "fail")
+    link(board.api, pipeline, pipeline["stages"][0][1], definition)
+    start(board.api, task, pipeline)
+    wait_executions(board.api, task, ["done"])
+    _allow_clipboard(board, base_url)
+    item = _open(board).comment_items.first
+    expect(item.locator(".avatar")).to_have_attribute("data-kind", "run")
+    item.get_by_role("button", name="Copy").click()
+    assert board.page.evaluate("navigator.clipboard.readText()") == RUN_TEXT
+    item.get_by_role("button", name="Expand").click()
+    expect(board.page.locator("#reader-modal [data-reader-body]")).to_contain_text(
+        "END-OF-THE-RUN-TEXT"
     )

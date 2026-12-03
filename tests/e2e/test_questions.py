@@ -240,3 +240,33 @@ def test_the_toggle_of_the_rail_sits_at_the_bottom_of_the_rail_in_the_answer_win
     card = _foot_geometry(board.page.locator("#create-task-modal .card-nav"))
     assert card["toRailBottom"] < 24, card  # the artifact dialog has the same relation
     assert abs(answer["toRailBottom"] - card["toRailBottom"]) < 12, (answer, card)
+
+
+def test_a_long_question_is_copied_and_expanded_in_the_comments_tab_and_in_the_answer_window(
+    board: Board, api: httpx.Client, base_url: str
+) -> None:
+    """Card #446: a question is a comment, so it has the copy and expand controls, in the tab and in the answer window."""
+    long = (
+        " ".join(f"word{n}" for n in range(1, 260)) + " END-OF-THE-QUESTION"
+    )  # one line of about 2 000 characters: the most a node setting holds
+    task = board.create("Item")
+    board.open()
+    start(api, task, _ask_flow(api, long))
+    board.page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=base_url)
+    dialog = board.open_card("Item").open_comments()
+    row = dialog.comments.locator('.comment[data-comment-kind="question"]')
+    row.get_by_role("button", name="Expand").click()
+    reader = board.page.locator("#reader-modal")
+    expect(reader.locator("[data-reader-body]")).to_contain_text("END-OF-THE-QUESTION")
+    board.page.keyboard.press("Escape")
+    expect(reader).to_be_hidden()
+    row.get_by_role("button", name="Copy").click()
+    assert board.page.evaluate("navigator.clipboard.readText()") == long
+    row.locator("[data-comment-reply]").click()
+    window = _window(board.page)
+    expect(window).to_be_visible()
+    view = window.locator(".copy-host:has([data-markdown-view])")
+    view.get_by_role("button", name="Copy").click()
+    assert board.page.evaluate("navigator.clipboard.readText()") == long
+    view.get_by_role("button", name="Expand").click()
+    expect(reader.locator("[data-reader-body]")).to_contain_text("END-OF-THE-QUESTION")

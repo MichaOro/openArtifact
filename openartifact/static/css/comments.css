@@ -19,7 +19,7 @@
 .comment[data-comment-kind="answer"] { border-left: 3px solid var(--glass-border-hover); }
 .comment__reply:not([hidden]) { margin-left: auto; }
 .comment__reply:not([hidden]) + .comment__more { margin-left: 0; }
-.comment__body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment__body { white-space: pre-wrap; overflow-wrap: anywhere; max-height: calc(var(--comment-lines, 12) * 1.5em); overflow-y: auto; } /* cut at a number of lines; the reader (copy bar) shows the rest */
 .comment__edit { display: flex; flex-direction: column; gap: var(--space-2); }
 .comment__edit-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .comments__form { display: flex; flex-direction: column; gap: var(--space-2); flex: none; }
