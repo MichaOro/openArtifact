@@ -464,6 +464,56 @@ open one with `playwright show-trace`.
 
 Run the browser tests before a push or a pull request, not after every small change.
 
+### Browser tests: when
+
+A browser test costs 2.5 s (a sample without traces) to 3.9 s (the audit with traces); an API test with `client` costs 0.3 to 1 s,
+a JS model test about 5 ms. The browser suite is 1,249 tests, the slowest part of the run
+([inventory](browser-test-inventory.md): 24 % of it can only be a browser test, the rest is wiring next to a rule that has its own
+tests). A browser test therefore belongs **only where the browser counts**. The numbers below are **guidelines, not enforced**
+by a tool; a reviewer may ask for the reason when a new test goes beyond them.
+
+**What only the browser shows:** a drag or a swipe with the pointer, the painted layout and measured sizes, the focus and the
+caret, a key handled by a page, a window and a viewport (phone width, resize), colours and contrast, the clipboard, whether a
+policy such as the CSP is enforced, a timer or an animation, a redirect and a cookie, two pages that follow each other live, the
+browser's own storage and the first paint.
+
+**Choosing the layer** (ask in this order, stop at the first yes):
+
+1. Is the statement about what the server stores, refuses, computes or sends (a status, a count, a rule, an order, a text of the
+   server)? An **API test** (`tests/test_<area>.py`, `client`).
+2. Is it a rule on data that the page's script evaluates (a filter, a sort, a plan, a format, a text that is built, a limit
+   check)? A **JS model test** (`tests/js/<model>.test.mjs`; it runs in 5 ms and in every CI job), plus an API test for the half the server owns.
+3. Does it need a real page: the control calls the model, the DOM shows the result, a pointer, a key, the focus, the layout? A
+   **browser test**, and only the part that needs the page (4).
+4. Inside a browser test: set the state up through the `api` fixture, not through the page; read what was saved through the API
+   (`eventually`), not by reloading the page; keep the cases of a rule (the variants, the borders) in the JS or API test and let the
+   browser test show **one** case of it.
+
+**Budget for a new feature** (guideline):
+
+- **One main-path test** for each new page or dialog (open it, do the thing, see the result), and no more for the same path.
+- **Plus one test for each mechanism that needs the page**: one for the keyboard and the focus of the control, one for the
+  drag, one for the layout or appearance rule, where the feature has them. Several variants of a mechanism go to a JS or API test.
+- A feature with more than **four** new browser tests says why in the pull request.
+- A test that **repeats a statement** an API or JS test of the same pull request already proves is not added; when the browser test
+  is the better home, the other one is removed in the same change and the reason is in the commit.
+
+**Time guideline:** a new browser test runs in **5 s or less** on an idle machine (setup, call and teardown together; the median
+of the suite is 2.3 s). A test over **10 s** names the reason in its docstring (a timer node it has to wait for, a run it
+has to finish); wait for a condition, never a fixed time. This is not enforced by the run; look at the slowest tests with
+`pytest -m e2e --durations=10`.
+
+**The docstring says what only the browser shows.** Every new browser test starts its docstring with one sentence that names it:
+
+```python
+def test_the_ghost_changes_its_size_at_the_border_of_a_collapsed_lane(page, base_url, api):
+    """Browser: the ghost follows the pointer and changes its painted size at the lane border (pointer events, measured size)."""
+```
+
+A test whose docstring would have to say "nothing, the page only triggers a rule" is an API or a JS test. The old tests have no such
+sentence yet (103 of 1,166 have any docstring); they are not changed for this. A test below `tests/e2e/` that never uses a page
+is an API test in the wrong place.
+
 ### The suite is slow
 
 The browser suite is the slow part: roughly 12 minutes on a loaded machine (a few minutes less on an idle
