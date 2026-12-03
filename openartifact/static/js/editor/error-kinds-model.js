@@ -3,7 +3,8 @@
  * free text still allowed (the list is a hint, the server never refuses another text). */
 
 /** The key of the setting whose text a setting is compared with: the cases of a Switch node (`case_N` against `value`); null for every other
- * setting. The conditions of an If node are one setting with a tree (card #450); its dialog (card #451) offers the kinds for them again. */
+ * setting. The conditions of an If node are one setting with a tree (card #450): its dialog offers the kinds for the text of a condition by `mentionsErrorKind`
+ * of the text on the left of that condition (editor/conditions-dialog.js), not by a key. */
 export function comparedWith(key) {
   if (/^case_\d+$/.test(key)) return "value";
   return null;

@@ -3,6 +3,7 @@
 import { AlertBar } from "../components/alert-bar.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
 import { setCredentialConfirm } from "../components/credential-dialog.js";
+import { setConditionsConfirm } from "./setting-controls.js";
 import { FormDialog } from "../components/form-dialog.js";
 import { InlineName } from "../components/inline-name.js";
 import { Modal } from "../components/modal.js";
@@ -68,6 +69,7 @@ export class GraphEditor {
     this.zoomLabel = root.querySelector("[data-zoom-label]");
     this.confirm = new ConfirmDialog(new Modal(document.getElementById("confirm-modal")));
     setCredentialConfirm((options) => this.confirm.open({ ...options, tone: "primary" })); // the credential window asks before it resets its layout
+    setConditionsConfirm((options) => this.confirm.open({ tone: "primary", ...options })); // the Conditions window asks before it nests a group deep
     this.nameDialog = new FormDialog(new Modal(document.getElementById("new-modal")));
     this.blocks = new InspectorBlocks(this.#blockActions(), this.model);
     this.settingsModal = new Modal(document.getElementById("node-modal"));
