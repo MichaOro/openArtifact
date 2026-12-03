@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from collections.abc import Callable, Generator
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -322,13 +322,17 @@ def test_a_title_that_fits_several_lanes_is_an_error_not_a_guess() -> None:
     """Titles are unique ignoring case (a unique index), so the data must be broken to have two: the resolver still refuses to guess."""
     from types import SimpleNamespace
 
+    from openartifact.models import Lane
     from openartifact.tasks.lanes import pick_lane
 
-    rows = [
-        SimpleNamespace(key="a", uuid="11111111-1111-1111-1111-111111111111", title="Done"),
-        SimpleNamespace(key="b", uuid="22222222-2222-2222-2222-222222222222", title="done"),
-    ]
-    assert pick_lane(rows, "DONE") is None, "two titles fit, neither is taken"  # type: ignore[arg-type]
-    assert pick_lane(rows, "Done") is rows[0], "the exact title is one lane"  # type: ignore[arg-type]
-    assert pick_lane(rows, rows[1].uuid) is rows[1], "the id is always one lane"  # type: ignore[arg-type]
-    assert pick_lane(rows, "a") is None, "a key is not a lane"  # type: ignore[arg-type]
+    rows = cast(
+        list[Lane],
+        [
+            SimpleNamespace(key="a", uuid="11111111-1111-1111-1111-111111111111", title="Done"),
+            SimpleNamespace(key="b", uuid="22222222-2222-2222-2222-222222222222", title="done"),
+        ],
+    )
+    assert pick_lane(rows, "DONE") is None, "two titles fit, neither is taken"
+    assert pick_lane(rows, "Done") is rows[0], "the exact title is one lane"
+    assert pick_lane(rows, rows[1].uuid) is rows[1], "the id is always one lane"
+    assert pick_lane(rows, "a") is None, "a key is not a lane"

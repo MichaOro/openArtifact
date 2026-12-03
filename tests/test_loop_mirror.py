@@ -4,6 +4,7 @@ cases of ``tests/js/fixtures/loop-bodies.json``; ``tests/js/loop-model.test.mjs`
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -16,12 +17,12 @@ FIXTURE = json.loads(
 )
 
 
-def _graph(spec: dict[str, Any]) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+def _graph(spec: dict[str, Any]) -> tuple[list[dict[str, str]], list[Mapping[str, Any]]]:
     nodes = []
     for text in spec["nodes"]:
         node_id, kind = text.split(":")
         nodes.append({"id": node_id, "kind": kind, "name": node_id})
-    edges = [
+    edges: list[Mapping[str, Any]] = [
         {"source_id": s, "source_port": sp, "target_id": t, "target_port": tp}
         for s, sp, t, tp in spec["edges"]
     ]

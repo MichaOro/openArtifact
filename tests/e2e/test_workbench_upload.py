@@ -5,7 +5,7 @@ wrote has no removal)."""
 from __future__ import annotations
 
 import httpx
-from playwright.sync_api import Page, expect
+from playwright.sync_api import FilePayload, Locator, Page, expect
 
 from tests.e2e.helpers import Board
 
@@ -19,14 +19,14 @@ DROP = """([name, text]) => {
 }"""
 
 
-def _window(board: Board, title: str) -> object:
+def _window(board: Board, title: str) -> Locator:
     board.open().open_card(title).root.locator('[data-card-action="workbench"]').click()
     window = board.page.locator("#workbench-modal")
     expect(window).to_be_visible()
     return window
 
 
-def _picked(window: object, name: str, text: str) -> dict[str, object]:
+def _picked(window: Locator, name: str, text: str) -> FilePayload:
     return {"name": name, "mimeType": "text/plain", "buffer": text.encode("utf-8")}
 
 
@@ -109,9 +109,9 @@ def test_a_pdf_and_a_binary_file_are_refused_with_the_reason_and_a_good_one_goes
     window = _window(board, "Refusals")
     window.locator("[data-wb-input]").set_input_files(
         [
-            {"name": "report.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.7\n1 0 obj"},
-            {"name": "blob.txt", "mimeType": "text/plain", "buffer": b"abc\x00def"},
-            {"name": "ok.txt", "mimeType": "text/plain", "buffer": b"fine"},
+            FilePayload(name="report.pdf", mimeType="application/pdf", buffer=b"%PDF-1.7\n1 0 obj"),
+            FilePayload(name="blob.txt", mimeType="text/plain", buffer=b"abc\x00def"),
+            FilePayload(name="ok.txt", mimeType="text/plain", buffer=b"fine"),
         ]
     )
     error = window.locator("[data-wb-upload-error]")
@@ -138,8 +138,8 @@ def test_a_file_the_user_uploaded_is_removed_after_a_confirmation(
     page = board.page
     window.locator("[data-wb-input]").set_input_files(
         [
-            {"name": "keep.txt", "mimeType": "text/plain", "buffer": b"k"},
-            {"name": "drop.txt", "mimeType": "text/plain", "buffer": b"d"},
+            FilePayload(name="keep.txt", mimeType="text/plain", buffer=b"k"),
+            FilePayload(name="drop.txt", mimeType="text/plain", buffer=b"d"),
         ]
     )
     expect(window.locator(".workbench__group [data-file]")).to_have_text(["drop.txt", "keep.txt"])

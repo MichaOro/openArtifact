@@ -14,8 +14,8 @@ import time
 import httpx
 from playwright.sync_api import Page, expect
 
-from tests.agent_support import FakeLlm, completion
-from tests.e2e.test_agents import TOKEN, agents_url, api, llm, signed_in
+from tests.agent_support import TOKEN, FakeLlm, completion
+from tests.e2e.test_agents import agents_url, api, llm, signed_in
 from tests.e2e.test_assistant_chat import (
     INPUT,
     LOG,

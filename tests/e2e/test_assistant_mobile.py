@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import FloatRect, Page, ViewportSize, expect
 
 from tests.agent_support import FakeLlm, completion
 from tests.e2e.test_agents import _provider, agents_url, api, llm, signed_in
@@ -40,7 +40,7 @@ UNSET: dict[str, Any] = {
     "token_budget": None,
     "total_timeout_seconds": 900,
 }
-PHONE = {"width": 390, "height": 844}
+PHONE = ViewportSize(width=390, height=844)
 SCREENS = Path(
     os.environ.get("OPENARTIFACT_SCREENS", "")
 )  # screenshots go outside the repository, only when asked
@@ -98,7 +98,7 @@ def _say(page: Page, text: str) -> None:
     field.press("Enter")
 
 
-def _box(page: Page, selector: str) -> dict[str, float]:
+def _box(page: Page, selector: str) -> FloatRect:
     box = page.locator(selector).bounding_box()
     assert box is not None, selector
     return box
@@ -201,7 +201,7 @@ def test_a_long_answer_does_not_overflow_and_the_conversation_survives_a_resize(
     # a tap on Send is not needed: Enter sent it; the text field is empty and 16 px
     expect(page.locator(INPUT)).to_have_value("")
     # across the 640 px line: the desktop overlay (28rem next to the navigation), the same conversation, still open
-    page.set_viewport_size({"width": 1000, "height": 800})
+    page.set_viewport_size(ViewportSize(width=1000, height=800))
     _settled(page)
     box = _box(page, PANEL)
     assert box["width"] == 448 and box["x"] > 0

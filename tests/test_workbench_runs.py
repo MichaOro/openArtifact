@@ -28,7 +28,7 @@ def _files(client: TestClient) -> list[tuple[str, str]]:
             ).scalars()
             return [(r.path, unpack(r.content, r.size, r.sha256)) for r in rows]
 
-    return client.portal.call(read)  # type: ignore[union-attr, no-any-return]
+    return client.portal.call(read)  # type: ignore[union-attr]
 
 
 def _writes(

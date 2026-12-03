@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from playwright.sync_api import ViewportSize
+
 from tests.e2e.helpers import Board, Dialog
 
 #: What the rail's "Fields" entry adds: the artifact fields every card has (the owner's boards define some).
@@ -35,7 +37,7 @@ MEASURE = """
 #: A window the whole rail fits in. The rail is as high as its entries need: with the Workbench entry (card #241, ADR-123) and two fields it needs
 #: 777 px, more than the 768 px (800 minus the dialog's margin) of the suite's usual window, and a rail higher than the window scrolls by design (the
 #: limit in artifact-dialog.js, modal.css). These two tests are about a rail that fits, so they ask for a window it fits in.
-TALL_WINDOW = {"width": 1280, "height": 1000}
+TALL_WINDOW = ViewportSize(width=1280, height=1000)
 
 
 def _define(board: Board, fields: list[dict[str, str]]) -> None:

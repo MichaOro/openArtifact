@@ -9,6 +9,7 @@ import sqlite3
 from collections.abc import Generator
 from contextlib import closing
 from pathlib import Path
+from typing import cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -22,6 +23,7 @@ from openartifact.assistant.frame import DATA_BEGIN, HANDBOOK
 from openartifact.assistant.prompt import SYSTEM_PROMPT
 from openartifact.assistant.tools_updates import (
     PAGE_ID,
+    Version,
     parse_releases,
     version_tuple,
 )
@@ -377,7 +379,7 @@ def test_the_real_releases_page_passes_the_contract_and_the_parser() -> None:
     assert notes == []
     assert entries, "the page has no entry"
     versions = [version_tuple(e["version"]) for e in entries]
-    assert None not in versions and versions == sorted(versions, reverse=True)
+    assert None not in versions and versions == sorted(cast(list[Version], versions), reverse=True)
     assert len(set(versions)) == len(versions)
     running_entry = [e for e in entries if e["version"] == version.__version__]
     assert running_entry, f"no entry for the running version {version.__version__}"

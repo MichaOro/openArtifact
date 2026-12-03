@@ -10,7 +10,8 @@ from __future__ import annotations
 import httpx
 from playwright.sync_api import Page, expect
 
-from tests.e2e.test_agents import TOKEN, _provider, agents_url, api, llm, signed_in
+from tests.agent_support import TOKEN
+from tests.e2e.test_agents import _provider, agents_url, api, llm, signed_in
 
 __all__ = ["agents_url", "api", "llm", "signed_in"]
 

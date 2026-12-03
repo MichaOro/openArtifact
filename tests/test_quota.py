@@ -10,6 +10,7 @@ import shutil
 import subprocess
 from decimal import Decimal
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -107,9 +108,9 @@ def test_a_weight_is_at_least_zero_with_at_most_two_decimals() -> None:
     for bad in (-1, -0.01, 0.001, 1.234):
         with pytest.raises(ValueError, match="at least 0 with at most two decimals"):
             quota.check_weight(bad)
-    for bad in (True, None, "x", float("nan"), float("inf")):
+    for not_a_number in (True, None, "x", float("nan"), float("inf")):
         with pytest.raises(ValueError, match="a number"):
-            quota.check_weight(bad)
+            quota.check_weight(not_a_number)
 
 
 def test_the_quota_itself_is_more_than_zero_with_at_most_two_decimals() -> None:
@@ -142,7 +143,8 @@ def test_the_conversion_table_follows_a_change_of_a_weight_and_never_contradicts
     # the two directions of a pair are reciprocal up to the rounding of the display
     for a in table:
         for b in table:
-            assert abs(table[a][b] * table[b][a] - 1) < Decimal("0.05")
+            there, back = cast(Decimal, table[a][b]), cast(Decimal, table[b][a])
+            assert abs(there * back - 1) < Decimal("0.05")
 
 
 # ── a weight of 0 takes no place (card #435) ──────────────────────────
@@ -160,14 +162,14 @@ def test_the_conversion_table_has_no_number_where_a_weight_is_zero() -> None:
 
 
 def test_when_all_weights_are_zero_there_is_no_conversion_at_all() -> None:
-    zero = {CLAUDE_CODE: 0, OPENCODE: 0, INTERNAL: 0}
+    zero: dict[str, quota.Number] = {CLAUDE_CODE: 0, OPENCODE: 0, INTERNAL: 0}
     table = quota.conversion_table(zero)
     assert all(table[a][b] is None for a in quota.KINDS for b in quota.KINDS)
     assert all(quota.takes_no_place(kind, zero) for kind in quota.KINDS)
 
 
 def test_a_kind_of_weight_zero_always_fits_even_when_the_quota_is_full_or_exceeded() -> None:
-    weights = {**W, INTERNAL: 0}
+    weights: dict[str, quota.Number] = {**W, INTERNAL: 0}
     assert quota.fits([CLAUDE_CODE], INTERNAL, 1, weights)  # full to the brim
     assert quota.fits(
         [CLAUDE_CODE, CLAUDE_CODE], INTERNAL, 1, weights
@@ -177,7 +179,7 @@ def test_a_kind_of_weight_zero_always_fits_even_when_the_quota_is_full_or_exceed
 
 
 def test_a_kind_of_weight_zero_does_not_count_in_the_mix() -> None:
-    weights = {**W, INTERNAL: 0}
+    weights: dict[str, quota.Number] = {**W, INTERNAL: 0}
     assert quota.used([INTERNAL] * 50 + [CLAUDE_CODE], weights) == Decimal("1")
     assert quota.fits([INTERNAL] * 50 + [OPENCODE], CLAUDE_CODE, 2, weights) is True
 
@@ -207,7 +209,7 @@ def test_the_browser_and_the_server_work_out_the_same_conversion() -> None:
     if node is None:
         pytest.skip("node is not installed")
     module = Path(__file__).parent.parent / "openartifact/static/js/components/quota-model.js"
-    cases = [
+    cases: list[dict[str, quota.Number]] = [
         {CLAUDE_CODE: 1, OPENCODE: 0.9, INTERNAL: 0.2},
         {CLAUDE_CODE: 1, OPENCODE: 0.8, INTERNAL: 0.25},
         {CLAUDE_CODE: 1, OPENCODE: 0.8, INTERNAL: 0.5},

@@ -232,9 +232,9 @@ def test_a_data_directory_that_does_not_exist_yet_is_judged_by_the_directory_it_
         refused is not None and f"{parent / 'data'}" in refused and "cannot be created" in refused
     )
     assert (
-        problem(Settings(data_dir=tmp_path / "new" / "data", port=_free_port(), _env_file=None))
+        problem(Settings(data_dir=tmp_path / "new" / "data", port=_free_port(), _env_file=None))  # type: ignore[call-arg]
         is None
-    )  # type: ignore[call-arg]
+    )
 
 
 def test_a_data_directory_that_is_a_file_is_said(tmp_path: Path) -> None:

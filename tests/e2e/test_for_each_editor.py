@@ -4,7 +4,7 @@ page and the items in the history."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import httpx
 from playwright.sync_api import Page, expect
@@ -92,7 +92,7 @@ def test_for_each_is_in_the_flow_cluster_of_the_add_menu_with_its_ports_in_words
     card = page.locator(".ge-node--for_each")
     expect(card).to_have_count(1)
     ports = {p.get_attribute("data-port"): p for p in card.locator(".ge-port").all()}
-    visible = sorted(name for name, p in ports.items() if p.is_visible())
+    visible = sorted(cast(str, name) for name, p in ports.items() if p.is_visible())
     assert visible == ["done", "each", "in", "next"], (
         visible
     )  # "fail" is there only with the error output

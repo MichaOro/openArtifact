@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -162,7 +162,10 @@ def test_tasks_survive_application_restart(migrated_settings: Settings) -> None:
 
 def _lane(client: TestClient, title: str) -> str:
     """The id of the lane with this title (ignoring case): what a card holds in ``status`` (migration 0096)."""
-    return next(x["id"] for x in client.get("/api/lanes").json() if x["title"].casefold() == title)
+    return cast(
+        str,
+        next(x["id"] for x in client.get("/api/lanes").json() if x["title"].casefold() == title),
+    )
 
 
 def _create(client: TestClient, **payload: object) -> dict[str, Any]:

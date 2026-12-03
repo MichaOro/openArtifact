@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -95,7 +95,7 @@ def _limits(runtime: StandIn, server: str = "") -> Limits:
 
 def _git(runtime: StandIn) -> dict[str, Any]:
     [job] = runtime.jobs
-    return json.loads(job.context_json or "{}")["git"]
+    return cast(dict[str, Any], json.loads(job.context_json or "{}")["git"])
 
 
 async def _run(url: str, server: str = "", push: bool = False) -> tuple[Any, StandIn]:
@@ -130,7 +130,7 @@ async def test_a_card_field_that_names_a_foreign_host_clones_without_the_token()
     result, runtime = await _run("https://evil.example.org/acme/site")
     assert result.outcome == "pass", result.reason
     assert "AGENT_GIT_TOKEN" not in runtime.jobs[0].env
-    assert TOKEN not in runtime.jobs[0].context_json
+    assert TOKEN not in cast(str, runtime.jobs[0].context_json)
     assert (result.detail or {})["git_token"] == "withheld"
 
 
