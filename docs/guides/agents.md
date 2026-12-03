@@ -172,7 +172,7 @@ does not clone, push or spend tokens; it says what it would have done. *Quick te
 Add an **Agent** node to an action definition and choose the agent.
 
 - **Inputs.** One field per declared input. The value is text and may hold `${(Node name).output}`,
-  `${(Node name).data.key}`, `${var.name}` and `${card.name}` ([execution nodes](execution-nodes.md)); secrets cannot be
+  `${(Node name).data.key}`, `${var.name}`, `${card.name}` and `${now}` (the time the node runs; [execution nodes](execution-nodes.md)); secrets cannot be
   used. Stored as one `name = value` per line in the node's `inputs` setting. This is the only way a result of another node
   (an HTTP or Artifact node, say) reaches the agent: a prompt cannot name nodes, so map the result here and write `${input.NAME}`
   in the prompt. An input the agent takes from the artifact is fixed and not offered here; an agent with only such inputs says

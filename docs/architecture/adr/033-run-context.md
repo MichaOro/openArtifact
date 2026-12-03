@@ -66,3 +66,14 @@ them without a scripting language.
 ## Addendum (2026-11-26): the result contract
 
 Every node entry in the context has the same core, `success` (derived from `outcome`), `attempts` and `duration_ms` among it, and the references `${(Node).success}`, `.attempts` and `.duration_ms` read them: [ADR-072](072-result-contract.md). A context stored before it answers (`success` from `outcome`, `attempts` 1).
+
+## Addendum (2026-12-03): `${now}`, the time of the evaluation (card #448)
+
+A reference of its own kind, `${now}`, gives the time at which the text that holds it is evaluated: UTC, ISO 8601 to the second, with `Z` (`2026-12-03T09:15:00Z`; the fraction of a second is cut, not rounded). It is the first reference with no name and no path.
+
+- **Not frozen.** Nothing of it is stored in the run context: `engine/context.py` `resolve` asks `engine/clock.py` every time, so two nodes of one run, or one node in two rounds of a loop, see two times. A value that has to stay is stored by a node (an Edit Fields node `started = ${now}`) and read as `${var.started}`.
+- **One clock, replaceable.** `engine/clock.py` `utcnow()` is the only place the engine reads the time for a reference; a test replaces it (`monkeypatch.setattr(clock, "utcnow", ...)`), so no test depends on the real time.
+- **Where it works.** In every setting that reads references (If, Set, HTTP, Agent *Inputs*, ...), by the same rules as the other references: not in the scheme or host of a URL, percent-encoded in a URL path or query, and never in the source of a Code node (references are settings, never code; a script reads the time with `datetime`).
+- **Not in a prompt of an agent**, as no node result or variable is (ADR-064): the prompt is refused when published (`agents/render.py`), the time goes in through the *Inputs* mapping (`when = ${now}`).
+- **The check before publishing** knows it (`graph/preflight.py`): no finding for `${now}`, a `reference_malformed` error for `${now.x}`. The editor offers `now` after `${` as a complete entry with the clock icon (`static/js/editor/reference-completion.js`).
+- **For the If node.** A condition of type Date & Time compares `${now}` as written, without a change of zone (card #445).
