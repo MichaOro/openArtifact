@@ -85,6 +85,7 @@ def test_the_inputs_of_an_agent_node_offer_the_results_of_the_nodes_before_it(
     expect(field).to_be_visible()
     assert _heads(signed_in, field, "${") == [
         "card.",
+        "now",  # the time of the evaluation (card #448): an agent takes it through its inputs mapping
         "input.",
         "(Get comments).",
         "(Fetch).",

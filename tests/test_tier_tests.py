@@ -407,14 +407,12 @@ def test_a_marker_on_the_test_is_kept_and_a_test_cannot_have_both_or_make_securi
     kept = _Item("tests/test_health.py::test_a", "extended")
     root_conftest.pytest_collection_modifyitems([kept])  # type: ignore[list-item]
     assert kept.marks == ["extended"]
+    both = _Item("tests/test_health.py::test_a", "core", "extended")
     with pytest.raises(pytest.UsageError, match="marked core and extended"):
-        root_conftest.pytest_collection_modifyitems(
-            [_Item("tests/test_health.py::test_a", "core", "extended")]
-        )  # type: ignore[list-item]
+        root_conftest.pytest_collection_modifyitems([both])  # type: ignore[list-item]
+    secure = _Item("tests/test_security.py::test_a", "extended")
     with pytest.raises(pytest.UsageError, match="a security test is always core"):
-        root_conftest.pytest_collection_modifyitems(
-            [_Item("tests/test_security.py::test_a", "extended")]
-        )  # type: ignore[list-item]
+        root_conftest.pytest_collection_modifyitems([secure])  # type: ignore[list-item]
 
 
 def test_the_registered_markers_do_not_warn_under_strict_markers(

@@ -264,7 +264,8 @@
       "name": "tooling", "tier": "core",
       "reason": "the tools that guard the CI itself",
       "patterns": [
-        "tests/test_check_commit_messages.py", "tests/test_shard_tests.py", "tests/test_tier_tests.py"
+        "tests/test_check_commit_messages.py", "tests/test_shard_tests.py", "tests/test_tier_tests.py",
+        "tests/test_quick_run.py"
       ]
     },
     {
@@ -297,7 +298,8 @@
         "tests/e2e/test_node_settings.py", "tests/e2e/test_node_cards.py", "tests/e2e/test_mock_tab.py",
         "tests/e2e/test_execute_command.py", "tests/e2e/test_for_each_editor.py",
         "tests/e2e/test_if_conditions_dialog.py", "tests/e2e/test_branching.py",
-        "tests/e2e/test_context_node.py", "tests/e2e/test_agent_node_mapping.py"
+        "tests/e2e/test_context_node.py", "tests/e2e/test_agent_node_mapping.py",
+        "tests/e2e/test_node_window.py"
       ]
     },
     {
