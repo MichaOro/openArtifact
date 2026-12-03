@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 from collections.abc import Awaitable, Callable, Generator
 from typing import Any
 
@@ -223,6 +224,35 @@ def test_a_second_start_while_one_runs_is_busy(api: TestClient, llm: FakeLlm) ->
         start(api, "another")
     assert finished(api, session_id).status == "done"
     assert finished(api, start(api, "after")).status == "done"  # free again
+
+
+def after_shutdown(settings: Settings, session_id: str) -> tuple[str, str | None]:
+    """The stored status and error of a session, read from the file once the application is down."""
+    with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
+        row = db.execute(
+            "SELECT status, error FROM assistant_sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+    return (row[0], row[1])
+
+
+def test_the_end_of_the_application_ends_a_running_session_before_the_database_closes(
+    migrated_settings: Settings, llm: FakeLlm
+) -> None:
+    llm.script = [(200, completion("slow"), None, 3)]
+    with TestClient(
+        _create_app(migrated_settings.model_copy(update=SECURE)), headers=HEADERS
+    ) as client:
+        provider = make_provider(client, llm)
+        assert (
+            client.put(URL, json={"provider_id": provider["id"], "model": "small"}).status_code
+            == 200
+        )
+        session_id = start(client)
+        task = client.app.state.assistant_run.task  # type: ignore[attr-defined]
+        wait_until(lambda: len(llm.completions()), lambda n: n >= 1, 15)
+    # the shutdown waited for the run: it did not live on to open a connection after the engine was disposed
+    assert task.done()
+    assert after_shutdown(migrated_settings, session_id) == ("failed", "Interrupted by restart")
 
 
 def test_a_session_left_running_is_closed_at_the_start(api: TestClient) -> None:

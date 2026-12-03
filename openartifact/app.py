@@ -226,6 +226,7 @@ def _create_app(settings: Settings) -> FastAPI:
 
         # ── Shutdown ─────────────────────────────────────────
         handbook_store.bind(None)
+        await assistant_session.shutdown(app)  # its transcript is stored while the database is open
         await app.state.engine.shutdown()
         app.state.event_bus.close()
 
