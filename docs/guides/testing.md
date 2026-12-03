@@ -408,6 +408,36 @@ Locally the same: `tools/test_audit.sh --tier core|extended|full` (default: all 
   first real run shows** are in the [CI/CD guide](CI-CD.md#nightly-full-run). **The file works only after it is merged into `main`** (a
   scheduled run uses the file of the default branch).
 
+## Time limits and slow tests
+
+`tests/time_limits.py` (a plugin that `tests/conftest.py` names) measures the **phase `call`** of every test: not its
+set-up or tear-down, so the time of a fixture is not counted. Crossing a limit is a **warning, never a failure**:
+
+- from **5 s** the test is named as `SLOW`, from **30 s** as `VERY SLOW`, in a section "slow tests" at the end of the run;
+  in GitHub Actions each line is a `::warning::` annotation;
+- the limits are the duration of a test without load, and a CI runner is slower (the
+  [time report](test-time-report.md) measured a loaded machine at a multiple of an idle one), so a hard limit at
+  these values would fail tests that are fine. The one hard limit stays `timeout` of pytest-timeout
+  (120 s, `pyproject.toml`);
+- the values are `slow_warn_seconds` and `slow_very_seconds` in `pyproject.toml`, overridden by the environment variables
+  `OPENARTIFACT_TEST_WARN_AFTER` and `OPENARTIFACT_TEST_VERY_SLOW_AFTER` (seconds);
+- at the end of every run the **50 slowest tests** (`slowest_report_count`; 0 turns it off) are listed with file, test and
+  duration, and in GitHub Actions the list is also appended to the job summary.
+
+A test that is slow for a good reason carries `@pytest.mark.slow(reason="waits for the real timer node")` and is not
+named. The reason is required: `slow` without one (or with an empty one) is an error of the collection. Make a slow test
+cheaper first (a template database, no fixed sleep, [Waiting](#waiting)); the marker is for the one that cannot be.
+
+### Finding redundant tests
+
+`python tools/test_redundancy.py` reads the test files (AST, nothing runs, nothing is written) and lists on the standard
+output the parametrized groups with the most cases, suspected duplicates (the same body, the same long assertion in two
+files, a repeated case in a `parametrize` list) and tests without an assertion of their own. It is a list for the owner
+to read: a suspect is no proof, and no test is deleted or merged because of it alone.
+
+A test id must not change from one collection to the next (the CI chooses its blocks by id): a `parametrize` whose
+value holds a time, a random number or an address gets `ids=[...]`.
+
 ## Browser tests
 
 The browser tests start the application on a free port with a temporary database, so no running instance is
