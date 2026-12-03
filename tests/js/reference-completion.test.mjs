@@ -139,9 +139,9 @@ test("a name with blanks and a colon stays open while its parenthesis is typed, 
 test("suggestions lead in steps: groups and nodes first, then what is behind the one chosen", () => {
   const all = candidatesFor(NODES, { kinds, secrets: ["API_KEY"], allowSecrets: true, cardFields: [{ name: "repo", label: "repo" }, { name: "date", label: "Date" }] });
   const first = suggestionsFor(all, "").map(shown);
-  assert.deepEqual(first, ["card.", "var.", "secret:", "(Fetch user).", "(Ping).", "(Decide).", "(Other)."]);
+  assert.deepEqual(first, ["card.", "now", "var.", "secret:", "(Fetch user).", "(Ping).", "(Decide).", "(Other)."]);
   assert.deepEqual(suggestionsFor(all, "").filter((c) => c.label).map((c) => c.insert), ["node:Fetch user.", "node:Ping.", "node:Decide.", "node:Other."], "a group is inserted by the name of the node");
-  assert.ok(suggestionsFor(all, "").every((c) => c.complete === false), "choosing one goes on to the next step");
+  assert.ok(suggestionsFor(all, "").filter((c) => c.insert !== "now").every((c) => c.complete === false), "choosing one goes on to the next step");
   assert.deepEqual(suggestionsFor(all, "card.").map((c) => c.insert), ["card.title", "card.body", "card.text", "card.number", "card.repo", "card.date"]);
   assert.deepEqual(suggestionsFor(all, "card.d").map((c) => c.insert), ["card.date"]);
   assert.deepEqual(suggestionsFor(all, "(Fetch user).").map(shown), ["(Fetch user).output", "(Fetch user).exit_code", "(Fetch user).outcome", "(Fetch user).success", "(Fetch user).reason", "(Fetch user).error_kind", "(Fetch user).attempts", "(Fetch user).duration_ms", "(Fetch user).data."]);
@@ -166,7 +166,7 @@ test("every kind the manifests say leaves a result is offered, with no list of k
   const withResult = candidatesFor(nodes, { kinds }).filter((c) => c.insert.endsWith(".output")).map((c) => c.kind);
   assert.deepEqual(withResult.sort(), ["agent", "artifact", "code", "github", "http", "if", "postgres", "set", "switch", "timer"]);
   // a trigger, an output and a tool leave nothing; a kind nobody described is not offered either
-  const ofNodes = (list) => list.filter((c) => c.head !== "card."); // the card of the run is always offered
+  const ofNodes = (list) => list.filter((c) => c.head !== "card." && !c.leaf); // the card of the run and the time (`now`) are always offered
   const none = candidatesFor([{ id: "t", kind: "trigger", name: "T" }, { id: "o", kind: "output", name: "O" }, { id: "m", kind: "mcp_tool", name: "M" }, { id: "x", kind: "unheard_of", name: "X" }], { kinds });
   assert.deepEqual(ofNodes(none), []);
   assert.deepEqual(ofNodes(candidatesFor(nodes)), [], "without a description of the kinds nothing is assumed");
@@ -324,4 +324,24 @@ test("an agent offers the file it leaves under a fixed name as a complete entry,
   assert.equal(agentFile.complete, true, "the name is whole: the reference can be closed");
   assert.equal(agentFile.label, "(Report).file:output.md");
   assert.match(agentFile.detail, /longer than 4 KiB/, "the entry says when the file exists");
+});
+
+test("${now} is offered once as a complete entry with the clock icon, after the card and before the variables (card #448)", () => {
+  const all = candidatesFor(NODES, { kinds, secrets: ["API_KEY"], allowSecrets: true });
+  const entry = all.filter((c) => c.insert === "now");
+  assert.equal(entry.length, 1);
+  assert.equal(entry[0].complete, true, "nothing follows it: no path, the entry closes the reference");
+  assert.ok(entry[0].detail && !entry[0].detail.startsWith("editor."), "the detail is a text of the page, not a key");
+  const first = suggestionsFor(all, "");
+  assert.deepEqual(first.map((c) => c.insert).slice(0, 3), ["card.", "now", "var."]);
+  const listed = first.find((c) => c.insert === "now");
+  assert.deepEqual([listed.complete, listed.icon], [true, "clock"]);
+  assert.deepEqual(suggestionsFor(all, "no").map((c) => c.insert).slice(0, 1), ["now"], "typing a part of it finds it");
+  assert.deepEqual(suggestionsFor(all, "now").map((c) => c.insert), ["now"]);
+  assert.equal(applyCompletion("at ${no", 7, openReference("at ${no", 7), listed).text, "at ${now}", "the choice closes the brace");
+});
+
+test("a prompt of an agent does not offer ${now}: it takes the card and the inputs only, the time goes in through an input (card #448)", () => {
+  const all = candidatesFor([], { scope: "prompt", agentInputs: [{ name: "title" }] });
+  assert.equal(all.some((c) => c.insert === "now"), false);
 });
