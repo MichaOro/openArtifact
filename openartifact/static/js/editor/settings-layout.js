@@ -12,6 +12,7 @@ import { ActionMenu } from "../components/action-menu.js";
 import { icon } from "../components/icons.js";
 import { overrideRow } from "../components/override-row.js";
 import { createControl, settingValue } from "./setting-controls.js";
+import { dialogSettings } from "./conditions-schema.js";
 import { controllerValue, groupsOf, optionLabel, planSettings, shaped } from "./settings-plan.js";
 import { suggestErrorKinds } from "./error-kind-suggest.js";
 import { typeOf } from "./node-types.js";
@@ -56,7 +57,9 @@ export function buildSettings({ node, editor, suggest, skip = [], extras = [], i
   // a node that runs a definition without inputs has nothing to map (ADR-083): the setting is not drawn
   const hasInputs = (suggest?.inputsOf?.(node) ?? []).length > 0;
   const unmapped = type.settings.filter((s) => s.type === "mapping" && !hasInputs).map((s) => s.key);
-  const plan = planSettings(type.settings, node, { skip: [...skip, ...unmapped], sections: type.layout?.sections, added: opened.get(node.id) ?? new Set() });
+  // what a setting's dialog holds (the Conditions dialog has the case switch) is not drawn as a setting of its own
+  const held = type.settings.flatMap((s) => dialogSettings(s.type));
+  const plan = planSettings(type.settings, node, { skip: [...skip, ...unmapped, ...held], sections: type.layout?.sections, added: opened.get(node.id) ?? new Set() });
   const order = new Map(type.settings.map((s, i) => [s.key, i]));
   const redraw = () => (inheritance ? inheritance.refresh() : editor.refresh());
   const open = () => {
@@ -157,10 +160,22 @@ export function buildSettings({ node, editor, suggest, skip = [], extras = [], i
     });
   };
 
+  /** The settings a control's dialog holds with it (`dialogSettings`), as the control gets them: the setting, its value now and how it is saved. */
+  const dialogOf = (setting) => {
+    const keys = dialogSettings(setting.type);
+    if (!keys.length) return {};
+    const companions = {};
+    for (const key of keys) {
+      const own = type.settings.find((s) => s.key === key);
+      if (own) companions[key] = { setting: own, value: () => settingValue(node, own), save: save(own) };
+    }
+    return { node, companions };
+  };
+
   const rowOf = (setting, listed) => {
     if (setting.inherits && inheritance) return overrideOf(setting);
     if (setting.level === "optional") return listed === "added" ? addedRow(setting) : shownRow(setting);
-    const control = createControl(shape(setting), valueFor(setting), save(setting), suggest);
+    const control = createControl(shape(setting), valueFor(setting), save(setting), suggest, dialogOf(setting));
     suggestErrorKinds(control.input, node, setting);
     return control.element;
   };

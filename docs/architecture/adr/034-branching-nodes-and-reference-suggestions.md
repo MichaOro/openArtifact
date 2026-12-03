@@ -105,7 +105,12 @@ may move to the module later). Decisions:
 - **The check before publishing** also looks into the tree: an invalid tree is an error with its path (the limits of the module among them), a secret in a
   text an error, an empty left value a **warning**, and the references of every `left` and `right` are checked like those of any other text. A deep
   nesting is no finding (only the interface asks from depth 4, card #451).
-- **The interface.** The caption of the card is the first condition and `(+N)` for the others. Until the dialog of card #451, the setting is a plain
-  field with the JSON of the tree, a summary and the server's refusal.
+- **The interface.** The caption of the card is the first condition and `(+N)` for the others. The setting is a line (the same words) and the button
+  *Edit conditions*, which opens the **Conditions** dialog (card #451): the shared rule builder with expression rows (value, *Type* and *Operator* as two
+  native selects, the value to compare with, none for an operator without one), groups *All* / *Any* nested as you like, the node's *Case sensitive* beside
+  the tree, active only while a String condition exists. The dialog asks "Are you sure?" before it adds a group from depth 4 (a hint, no ban); the server's
+  limits (depth 10, 200 conditions) are only shown. The types and operators are the server's (`value_types` of the setting). An empty value is a warning on
+  its row as it is typed, a refusal of the server is shown on the row its path names. *Done* saves, *Cancel* and Escape do not. The JSON of the tree is no
+  input any more.
 - **The assistant** adds and changes If nodes through `add_node` / `update_node`; their descriptions give the format of the tree, the operators of each
   type (read from the module) and the ports.

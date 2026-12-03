@@ -1,10 +1,10 @@
 /* The condition tree of an If node as the editor reads it (editor/conditions-model.js, card #450): the pure helpers of the card's caption and of the
- * provisional field of the setting. What is valid is the server's to say (tests/test_if_node.py); the editor only reads. */
+ * summary of the setting (card #451). What is valid is the server's to say (tests/test_if_node.py); the editor only reads. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
-const { DEFAULT_TREE, conditionsOf, countConditions, depthOf, firstCondition, readTree, treeText } = await import("../../openartifact/static/js/editor/conditions-model.js");
+const { DEFAULT_TREE, conditionsOf, countConditions, depthOf, firstCondition } = await import("../../openartifact/static/js/editor/conditions-model.js");
 
 const condition = (left, operator = "equals", right = "", value_type = "string") => ({ type: "condition", value_type, operator, left, right });
 const group = (mode, ...items) => ({ type: "group", mode, items });
@@ -41,19 +41,7 @@ test("the depth is the number of nested groups; a lone group is 1", () => {
   assert.equal(depthOf(null), 0);
 });
 
-test("the text of a tree is indented JSON that reads back as the same tree; no tree is the default", () => {
-  const tree = group("any", condition("${var.n}", ">", "3", "number"));
-  assert.deepEqual(JSON.parse(treeText(tree)), tree);
-  assert.match(treeText(tree), /\n {2}"mode": "any"/);
-  assert.deepEqual(JSON.parse(treeText(null)), DEFAULT_TREE);
-});
-
-test("a text is read as a tree, or the reason it is not one yet (the server judges the rest)", () => {
-  const tree = group("all", condition("a"));
-  assert.deepEqual(readTree(JSON.stringify(tree)), { tree });
-  assert.ok("error" in readTree("{ not json"));
-  assert.deepEqual(readTree("[1]"), { error: "not an object" });
-  assert.deepEqual(readTree("null"), { error: "not an object" });
-  assert.deepEqual(readTree('{"type": "condition"}'), { error: "the top level must be a group" });
-  assert.ok("tree" in readTree('{"type": "group", "mode": "nonsense", "items": []}'), "the mode and the items are the server's to judge");
+test("the tree is no longer an input as text: the module only reads it (the dialog edits it, components/expression-model.js)", async () => {
+  const module = await import("../../openartifact/static/js/editor/conditions-model.js");
+  assert.deepEqual(Object.keys(module).sort(), ["DEFAULT_TREE", "conditionsOf", "countConditions", "depthOf", "firstCondition"]);
 });

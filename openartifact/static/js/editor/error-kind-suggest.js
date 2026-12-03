@@ -46,9 +46,19 @@ function listElement() {
  * @param {{key: string}} setting
  */
 export function suggestErrorKinds(input, node, setting) {
+  suggestErrorKindsWhen(input, () => offersErrorKinds(node.config, setting.key));
+}
+
+/**
+ * The same for a field whose own place decides: `offers()` is asked at every focus. The Conditions dialog of an If node uses it for the text a condition is
+ * compared with, which offers the kinds while the text on the left of that condition is an error kind.
+ * @param {HTMLInputElement} input
+ * @param {() => boolean} offers
+ */
+export function suggestErrorKindsWhen(input, offers) {
   if (!(input instanceof HTMLInputElement)) return;
   input.addEventListener("focus", () => {
-    if (offersErrorKinds(node.config, setting.key)) {
+    if (offers()) {
       listElement();
       input.setAttribute("list", LIST_ID);
     } else input.removeAttribute("list");

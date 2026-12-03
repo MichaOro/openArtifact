@@ -23,6 +23,7 @@ EXCEPTIONS = {
     "fields-modal": "wide",
     "node-modal": "wide",
     "guard-modal": "wide",
+    "conditions-modal": "wide",  # the conditions of an If node: nested groups of rows and a column of options (card #451)
     "retention-modal": "wide",
     "card-rules-modal": "wide",
     "version-modal": "wide",

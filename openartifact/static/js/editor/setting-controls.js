@@ -23,7 +23,11 @@ import { field } from "./field.js";
 import { bindPersist, registerDirty, trackSave } from "./persist-policy.js";
 import { addSource, listProblem as sourcesProblem, moveSource, parseNames, removeSource, setOption, specOf, unused } from "./sources-model.js";
 import { addChange, available, listProblem, moveChange, removeChange, setPart, specOf as changeSpecOf } from "./changes-model.js";
-import { countConditions, depthOf, readTree, treeText } from "./conditions-model.js";
+import { DEFAULT_TREE } from "./conditions-model.js";
+import { ConditionsDialog } from "./conditions-dialog.js";
+import { summaryOf } from "./conditions-schema.js";
+import { displayName } from "./geometry.js";
+import { typeOf } from "./node-types.js";
 import { listGraphs } from "./api.js";
 import { listStages } from "../tasks/api.js";
 import { suggestReferences } from "./reference-suggest.js";
@@ -1242,49 +1246,85 @@ class MappingControl extends SettingControl {
   }
 }
 
+/** The one window that edits the conditions of an If node, made when first needed (its markup is on the editor page) and asking its questions through the page's one confirm dialog. */
+let conditionsWindow = null;
+let conditionsConfirm = null;
+export function setConditionsConfirm(fn) {
+  conditionsConfirm = fn;
+}
+
 /**
- * The conditions of an If node (card #450): a summary and the JSON of the tree, checked while it is typed and saved when the field is left.
- * PROVISIONAL: this plain field stands in until the dialog of card #451 (groups, a type and an operator per condition) takes the setting over;
- * it is deliberately the smallest thing that can save and show the server's check, so that card replaces it and does not build on it.
- * The server judges the tree; here only what can be said without its rules (JSON, an object, a group on top) is checked before a request.
+ * The conditions of an If node (card #451): what the setting holds in a line (the first condition and how many there are, the words of the node's card) and a
+ * button that opens the Conditions dialog (editor/conditions-dialog.js), where the tree is edited as groups of rows. Nothing is typed here, so there is nothing
+ * to save from this control itself: the dialog saves with *Done* and tells the control, which shows the new line. The node's case switch is part of that dialog
+ * (settings-layout.js leaves it out of the inspector and hands it over as `companions`), so no setting is made in two places.
  */
-class ConditionsControl extends LinesControl {
-  static suggests = false; // the references are written by hand until the dialog offers them
-  static inputClass = "field__control--code";
-  static rows = 14;
+class ConditionsControl extends SettingControl {
+  static kind = "toggle"; // the control is a button: nothing is typed, nothing is saved from it
+
+  constructor(setting, value, save, suggest = null, options = {}) {
+    super(setting, value, save, suggest, options);
+    this.options = options;
+  }
 
   createInput(value) {
-    const area = super.createInput(null);
-    area.wrap = "off";
-    area.value = treeText(value);
-    area.addEventListener("input", () => this.show());
-    return area;
+    this.tree = value && typeof value === "object" ? value : DEFAULT_TREE;
+    const button = element("button", "button button--ghost button--sm cd-open");
+    button.type = "button";
+    button.textContent = t("editor.conditions.edit");
+    button.setAttribute("aria-label", t("editor.conditions.edit")); // the field's label ("Conditions") would name the button otherwise
+    button.addEventListener("click", () => this.open());
+    return button;
+  }
+
+  read() {
+    return this.tree;
+  }
+
+  isDirty() {
+    return false;
   }
 
   build() {
     const box = super.build();
-    this.summary = element("p", "ge-inspector__note");
+    this.summary = element("div", "cd-summary");
     this.summary.setAttribute("aria-live", "polite");
-    box.querySelector(".field")?.after(this.summary);
+    this.text = element("p", "cd-summary__text");
+    this.detail = element("p", "cd-summary__detail");
+    this.summary.append(this.text, this.detail);
+    this.summary.id = `${this.input.id || "ge-conditions"}-summary`;
+    this.input.before(this.summary);
+    this.input.setAttribute("aria-describedby", [this.input.getAttribute("aria-describedby"), this.summary.id].filter(Boolean).join(" "));
     this.show();
     return box;
   }
 
-  /** The summary of what is in the field, or why it is not a tree yet. */
+  /** The line of the setting: the first condition with a count, and the number of conditions with what the top group asks. */
   show() {
-    const read = readTree(this.input.value);
-    if ("error" in read) {
-      this.summary.textContent = t("editor.conditions.not_valid", { reason: read.error });
-      return;
-    }
-    const count = countConditions(read.tree);
-    this.summary.textContent = tn("editor.conditions.summary", count, { depth: depthOf(read.tree) });
+    const { text, detail } = summaryOf(this.tree);
+    this.text.textContent = text;
+    this.detail.textContent = detail;
   }
 
-  parse(raw) {
-    const read = readTree(raw);
-    if ("error" in read) throw new Error(t("editor.conditions.not_valid", { reason: read.error }));
-    return read.tree;
+  open() {
+    const node = this.options.node;
+    const sw = this.options.companions?.case_sensitive ?? null;
+    conditionsWindow ??= new ConditionsDialog(new Modal(document.getElementById("conditions-modal")), { confirm: (options) => conditionsConfirm?.(options) });
+    conditionsWindow.open({
+      name: node ? displayName(node) : this.setting.label,
+      kind: node ? typeOf(node).label : "",
+      setting: this.setting,
+      tree: this.tree,
+      caseSwitch: sw && { label: sw.setting.label, value: Boolean(sw.value()), save: sw.save },
+      source: this.source,
+      save: (tree) => this.save(tree),
+      onSaved: (tree) => {
+        this.tree = tree;
+        this.saved = tree;
+        this.show();
+      },
+      onClosed: () => document.querySelector(`[data-focus-key="${this.input.dataset.focusKey}"]`)?.focus(), // the setting may have been drawn again meanwhile: the new button gets the focus
+    });
   }
 }
 
