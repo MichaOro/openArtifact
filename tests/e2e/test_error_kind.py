@@ -1,4 +1,4 @@
-"""The error kind of a node result in the browser (ADR-112): the flag on a failed step, the mock tab, the list of words in an If, the agent setting *On limit*.
+"""The error kind of a node result in the browser (ADR-112): the flag on a failed step, the mock tab, the list of words in a Switch, the agent setting *On limit*.
 
 What a keyword means and how every node maps its failures is the server's and is tested in tests/test_error_kinds.py; here are the narrow
 things a person sees."""
@@ -24,7 +24,7 @@ from tests.e2e.test_agents import (
     signed_in,
 )
 from tests.e2e.test_dry_run_tab import DIALOG
-from tests.helpers import graph_url, kind_of, node, post
+from tests.helpers import graph_url, if_config, kind_of, node, post
 
 __all__ = ["agents_url", "api", "llm", "signed_in"]  # the fixtures of the agent tests, used by name
 
@@ -54,15 +54,15 @@ def _branching(
         action,
         "if",
         name="Why",
-        config={"left_1": "${(Ask).error_kind}", "operator_1": "equals", "right_1": kind},
+        config=if_config("${(Ask).error_kind}", "equals", kind),
     )
     matched = node(api, action, "set", name="Matched", config={"fields": "route = matched"})
     other = node(api, action, "set", name="Other", config={"fields": "route = other"})
     connect(api, action, trigger, "out", ask, "in")
     connect(api, action, ask, "pass", output, "pass")
     connect(api, action, ask, "fail", why, "in")
-    connect(api, action, why, "yes", matched, "in")
-    connect(api, action, why, "no", other, "in")
+    connect(api, action, why, "pass", matched, "in")
+    connect(api, action, why, "not_pass", other, "in")
     connect(api, action, matched, "pass", output, "pass")
     connect(api, action, other, "pass", output, "pass")
     places = {
@@ -110,14 +110,25 @@ def test_a_failed_agent_step_shows_its_keyword_and_the_if_on_it_takes_the_way(
     )  # a step that passed has none
 
 
-def test_the_if_offers_the_words_for_the_value_of_a_comparison_on_the_error_kind_only(
+def test_the_switch_offers_the_words_for_a_case_on_the_error_kind_only(
     signed_in: Page, agents_url: str, api: httpx.Client, llm: FakeLlm
 ) -> None:
+    """The conditions of an If are one setting with a tree since card #450 (the words come back with its dialog, card #451); the cases of a Switch are
+    fields of their own and offer them as before."""
     _provider(api, llm)
     _, action = _branching(api, _agent(api), "result_missing")
+    node(
+        api,
+        action,
+        "switch",
+        name="Route",
+        config={"value": "${(Ask).error_kind}", "case_1": "timeout"},
+        x=940,
+        y=260,
+    )
     page = signed_in
     page.goto(f"{agents_url}/actions/{action['slug']}")
-    page.locator(".ge-node--if").dblclick(position={"x": 30, "y": 5})
+    page.locator(".ge-node--switch").dblclick(position={"x": 30, "y": 5})
     dialog = page.locator(DIALOG)
     expect(dialog).to_be_visible()
     value = dialog.get_by_label("Compare with").first
@@ -130,14 +141,16 @@ def test_the_if_offers_the_words_for_the_value_of_a_comparison_on_the_error_kind
     value.fill("something_else")  # free text stays possible
     expect(value).to_have_value("something_else")
     # another comparison is no error kind: no list is joined to its value
-    left = dialog.get_by_label("Value").first
+    left = dialog.get_by_label("Value", exact=True).first
     left.fill("${(Ask).output}")
     left.blur()
-    why = next(n for n in api.get(graph_url(action)).json()["nodes"] if n["name"] == "Why")
+    route = next(n for n in api.get(graph_url(action)).json()["nodes"] if n["name"] == "Route")
 
     def stored() -> Any:
-        found = next(n for n in api.get(graph_url(action)).json()["nodes"] if n["id"] == why["id"])
-        return found["config"]["left_1"]
+        found = next(
+            n for n in api.get(graph_url(action)).json()["nodes"] if n["id"] == route["id"]
+        )
+        return found["config"]["value"]
 
     eventually(stored, "${(Ask).output}")
     value.blur()

@@ -50,7 +50,7 @@ test("the new node takes its first suitable input, and its main output, never th
   assert.equal(plan.choosePort(fromOutput, "code").name, "in");
   const fromInput = { node: code, port: "in", direction: "input", slot: 0 };
   assert.equal(plan.choosePort(fromInput, "code").name, "pass", "On Pass, though On Fail exists");
-  assert.equal(plan.choosePort(fromInput, "if").name, "yes");
+  assert.equal(plan.choosePort(fromInput, "if").name, "pass");
   assert.equal(plan.choosePort(fromInput, "timer").name, "out");
 });
 

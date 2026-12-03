@@ -3,11 +3,9 @@ import { test } from "node:test";
 
 const { comparedWith, kindOptions, mentionsErrorKind, offersErrorKinds } = await import("../../openartifact/static/js/editor/error-kinds-model.js");
 
-test("the value of a comparison is matched with the text it is compared with: right_N with left_N, a case with the value of the Switch", () => {
-  assert.equal(comparedWith("right_1"), "left_1");
-  assert.equal(comparedWith("right_5"), "left_5");
+test("the case of a Switch is matched with its value; the rows of the old If (right_N) are gone with them (card #450)", () => {
   assert.equal(comparedWith("case_3"), "value");
-  for (const key of ["left_1", "value", "operator_1", "case_operator_2", "url", "right_", "case_x"]) assert.equal(comparedWith(key), null, key);
+  for (const key of ["right_1", "left_1", "value", "operator_1", "case_operator_2", "url", "right_", "case_x", "conditions"]) assert.equal(comparedWith(key), null, key);
 });
 
 test("a text mentions the error kind in every spelling of a reference, and nothing else does", () => {
@@ -16,13 +14,12 @@ test("a text mentions the error kind in every spelling of a reference, and nothi
 });
 
 test("the kinds are offered for the value of a comparison against the error kind only", () => {
-  const config = { left_1: "${(Ask).error_kind}", left_2: "${(Ask).output}", value: "${(Ask).error_kind}" };
-  assert.equal(offersErrorKinds(config, "right_1"), true);
-  assert.equal(offersErrorKinds(config, "right_2"), false, "another comparison");
+  const config = { value: "${(Ask).error_kind}" };
   assert.equal(offersErrorKinds(config, "case_1"), true, "a case of a Switch on the error kind");
-  assert.equal(offersErrorKinds(config, "left_1"), false, "the text compared is not the value");
-  assert.equal(offersErrorKinds({}, "right_1"), false);
-  assert.equal(offersErrorKinds(undefined, "right_1"), false);
+  assert.equal(offersErrorKinds({ value: "${(Ask).output}" }, "case_1"), false, "another comparison");
+  assert.equal(offersErrorKinds(config, "value"), false, "the text compared is not the value");
+  assert.equal(offersErrorKinds({}, "case_1"), false);
+  assert.equal(offersErrorKinds(undefined, "case_1"), false);
 });
 
 test("the options are the keywords the server named with the label the language gives", () => {

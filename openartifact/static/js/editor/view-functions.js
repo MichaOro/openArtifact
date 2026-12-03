@@ -3,6 +3,7 @@
  * `ui.group_used_fn`); the names a manifest may use are `CLIENT_FUNCTIONS` in graph/manifest.py, and a test keeps both lists equal. */
 import { overridesOf } from "../agents/model.js";
 import { short } from "./caption.js";
+import { DEFAULT_TREE, countConditions, firstCondition } from "./conditions-model.js";
 import { DEFAULT_SOURCES, summarize } from "./sources-model.js";
 import { t } from "../i18n.js";
 
@@ -23,16 +24,15 @@ const usedCases = (node) => [1, 2, 3, 4, 5, 6].filter((n) => switchCaseUsed(node
 
 export const FUNCTIONS = {
   caption: {
-    /** The first condition and how many more there are. */
+    /** The first condition and how many more there are: `priority equals high (+2)`; "no condition yet" while the first has no value. */
     if_summary(node) {
-      const config = node.config ?? {};
-      const used = [1, 2, 3, 4, 5].filter((n) => (config[`left_${n}`] ?? "").trim() !== "");
-      if (!used.length) return t("editor.view_functions.no_condition_yet");
-      const n = used[0];
-      const operator = config[`operator_${n}`] ?? "equals";
-      const unary = UNARY.includes(operator);
-      const first = short(`${config[`left_${n}`]} ${operator}${unary ? "" : ` ${config[`right_${n}`] ?? ""}`}`.trim());
-      return used.length > 1 ? `${first} +${used.length - 1} more` : first;
+      const tree = node.config?.conditions ?? DEFAULT_TREE;
+      const first = firstCondition(tree);
+      if (!first || String(first.left ?? "").trim() === "") return t("editor.view_functions.no_condition_yet");
+      const unary = UNARY.includes(first.operator);
+      const text = short(`${String(first.left).trim()} ${first.operator}${unary ? "" : ` ${String(first.right ?? "").trim()}`}`.trim());
+      const more = countConditions(tree) - 1;
+      return more > 0 ? `${text} (+${more})` : text;
     },
     /** The value and the number of cases. */
     switch_summary(node) {

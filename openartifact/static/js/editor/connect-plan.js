@@ -8,7 +8,7 @@ import { isAttachmentTarget } from "./edge-kinds.js";
 export const STRAIGHT_SNAP = 16; // world units: closer than this to the level of the dragged port the line is made straight
 
 /** The ports a new node offers first, in this order, when several would fit (never the error output unless it is the only one). */
-const PREFERRED = { source: ["in", "start"], target: ["pass", "out", "yes", "case_1", "end"] };
+const PREFERRED = { source: ["in", "start"], target: ["pass", "out", "case_1", "end"] };
 
 /** A stand-in for a node that does not exist yet: enough for the rules and for the geometry of its ports. */
 export function sampleOf(kind, fields = {}) {

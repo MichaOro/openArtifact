@@ -105,13 +105,17 @@ test("displayConfig changes the texts of a config and nothing else", () => {
   assert.equal(shown.operator_1, "is empty");
   assert.equal(shown.n, 3);
   assert.equal(shown.flag, true);
-  assert.deepEqual(shown.nested, config.nested); // only the texts of the first level are the caption's input
+  // the texts inside an object or a list are shown by names too (card #450: the conditions of an If node are a tree, and its caption reads them)
+  assert.deepEqual(shown.nested, { a: "${node:Fetch user.x}" });
+  assert.equal(config.nested.a, `\${node:${A}.x}`, "the config itself is not changed");
+  assert.deepEqual(displayConfig({ list: [`\${node:${A}.x}`, 4, null] }, nodes).list, ["${node:Fetch user.x}", 4, null]);
   assert.equal(displayConfig(undefined, nodes), undefined);
 });
 
 test("the line under an If node names the node, not its id (the caption is made from the shown config)", async () => {
   const { FUNCTIONS } = await import("../../openartifact/static/js/editor/view-functions.js");
-  const node = { id: "if", name: "If", config: { left_1: `\${node:${A}.output}`, operator_1: "is not empty" } };
+  const tree = { type: "group", mode: "all", items: [{ type: "condition", value_type: "string", operator: "is not empty", left: `\${node:${A}.output}`, right: "" }] };
+  const node = { id: "if", name: "If", config: { conditions: tree } };
   const line = FUNCTIONS.caption.if_summary({ ...node, config: displayConfig(node.config, nodes) }, {});
   assert.equal(line, "${node:Fetch user.output} is not empty");
   assert.doesNotMatch(line, UUID);
