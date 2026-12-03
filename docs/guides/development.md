@@ -27,7 +27,7 @@ development only. Conventions, the full check list and the commit style: [CONTRI
 | `uv run ruff check .` | Lint code |
 | `uv run ruff format --check .` | Check formatting |
 | `uv run mypy .` | Type checking (strict) |
-| `uv run coverage run -m pytest && uv run coverage report` | Tests with coverage; fails below 95 % (what CI runs) |
+| `uv run coverage run -m pytest && uv run coverage report` | Tests with coverage; fails below 95 % (what the CI runs in the full run: nightly and release; a pull request runs the tier `core`, `tools/test_audit.sh --tier core`) |
 | `uv run alembic upgrade head` | Run database migrations |
 | `uv run alembic revision --autogenerate -m "msg"` | Create a migration; `alembic check` reports drift between models and migrations |
 | `uv lock` | Update `uv.lock` after changing dependencies in `pyproject.toml`; CI, the image and `uv sync` install from it, and `uv lock --check` fails on a stale lock |

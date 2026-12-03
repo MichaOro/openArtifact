@@ -5,6 +5,7 @@
 # a tag created with the default GITHUB_TOKEN does not start a workflow by itself.
 #
 # Steps:
+#   Before everything: the full run of ci.yml (tier full: all tests, the 95 % coverage bar)
 #   0. Fail unless the tag (without "v") equals __version__ in openartifact/version.py
 #   1. Build and publish the Docker image to GHCR (the repository name is lower-cased)
 #   2. Image tags: <version>, <version>.<run number>, sha-<commit> and latest
@@ -41,6 +42,10 @@ jobs:
       contents: read
       actions: read
     uses: ./.github/workflows/ci.yml
+    # a release is made from nothing less than the full run: the tests of the tier core and of the tier extended, and the bar of
+    # fail_under (95 %) on the result (card #465); a pull request and a push run the core only
+    with:
+      tier: full
 
   audit:
     uses: ./.github/workflows/audit.yml

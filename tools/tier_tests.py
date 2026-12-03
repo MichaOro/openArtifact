@@ -19,7 +19,8 @@ without ``-m`` everything runs as before.
     tools/tier_tests.py --plan [--tier T] [--blocks python=6]
                                                  the blocks of the tier: the files of each tier spread over the blocks of
                                                  tests/ci_shards.json by time, and the estimated seconds of each block
-    tools/tier_tests.py --select T GROUP I/N     the files of block I of N of a tier (what a CI job would run)
+    tools/tier_tests.py --select T GROUP I/N     the files of block I of N of a tier (what a CI job would run); T = full is
+                                                 core + extended in the blocks of tests/ci_shards.json
     tools/tier_tests.py --verify                 pytest --collect-only: core + extended are exactly all test IDs, none twice,
                                                  and the blocks of a tier together are exactly its IDs
 
@@ -601,8 +602,15 @@ def main() -> int:
             return verify()
         if args.select:
             tier, group, spec = args.select
+            if tier == "full" and group in (*GROUPS, "rules"):
+                # the full run is core plus extended in the blocks of tests/ci_shards.json (the same as
+                # tools/shard_tests.py --select), so its verification stays that of the whole suite
+                print("\n".join(shards.select(group, spec)))
+                return 0
             if tier not in TIERS or group not in GROUPS:
-                sys.exit(f"TIER is one of {TIERS}, GROUP one of {GROUPS}")
+                sys.exit(
+                    f"TIER is one of {(*TIERS, 'full')}, GROUP one of {GROUPS} (full also: rules)"
+                )
             print("\n".join(select(tier, group, spec)))
             return 0
         if args.plan:

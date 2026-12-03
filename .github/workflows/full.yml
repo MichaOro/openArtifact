@@ -1,0 +1,140 @@
+# Nightly full run — OpenArtifact (card #465)
+#
+# A pull request and a push run the gate and the tests of the tier "core" (ci.yml); this workflow runs ALL tests (the tiers "core"
+# and "extended") with the 95 % coverage bar, by night, on `main` and on every other branch that has a commit since its last
+# completed full run. It runs the jobs of ci.yml (workflow_call, tier "full", the commit of the branch), so nothing is kept twice.
+#
+# Steps:
+#   plan    tools/nightly_plan.py chooses the branches: main plus each other branch with a new commit since its last completed full
+#           run (history: the jobs of the earlier runs of this workflow, read with `gh api`, read only), not the branches of bots
+#           (dependabot/**, release-please--*) nor the helper branches of agents (worktree-agent-*), at most NIGHTLY_MAX_BRANCHES
+#           (default 5) other branches, the newest first. The same commit as at the last completed full run is skipped, also when
+#           that run was red (the report says since when); a cancelled or unfinished run does not count and runs again.
+#   run     one call of ci.yml per chosen branch (matrix), tier full, the artifacts of each branch with its own suffix.
+#   report  one summary per night (a line per branch: commit, result, duration, red tests, coverage) and the artifact
+#           "nightly-report". No issue is opened and nothing is written: the workflow only reads (permissions below).
+#
+# ONLY THE FILE ON THE DEFAULT BRANCH (main) STARTS A SCHEDULED RUN: this workflow does nothing until it is merged into main. A
+# scheduled run tests the branches named above, not the branch the file is on. GitHub also disables scheduled workflows of a
+# repository without activity for 60 days. The time is UTC (02:17 UTC is 03:17 in winter and 04:17 in summer in Germany).
+# By hand (Actions, "Full run (nightly)", Run workflow): the input "ref" (a branch or commit) runs only that one, whatever the history says.
+
+name: Full run (nightly)
+
+on:
+  schedule:
+    # one run a night, 01:17 UTC (not on the hour, when GitHub's schedule is busiest)
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "A branch or commit to test (empty: the nightly choice of branches)"
+        type: string
+        required: false
+        default: ""
+
+# Read only, in every job: the checkout, and the runs and artifacts of the workflow (gh api, gh run download).
+permissions:
+  contents: read
+  actions: read
+
+# Two nights never overlap; a run that is still going is not cancelled by the next one (it waits).
+concurrency:
+  group: full-nightly
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan of the nightly full run
+    runs-on: ubuntu-latest
+    outputs:
+      count: ${{ steps.plan.outputs.count }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      # the whole history: the branches of the repository are read from the refs of the checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Choose the branches
+        id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_REF: ${{ inputs.ref }}
+          MAX_BRANCHES: ${{ vars.NIGHTLY_MAX_BRANCHES || '5' }}
+        run: |
+          args=(--github-output "$GITHUB_OUTPUT")
+          if [ -n "$INPUT_REF" ]; then
+            args+=(--only "$INPUT_REF")
+          else
+            args+=(--repo "$GITHUB_REPOSITORY" --max-branches "$MAX_BRANCHES")
+          fi
+          python3 tools/nightly_plan.py plan "${args[@]}" > plan.json 2> plan.txt || { cat plan.txt; exit 1; }
+          cat plan.txt
+          {
+            echo "### Plan of the nightly full run"
+            echo '```'
+            cat plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The name of this job is read by tools/nightly_plan.py: the jobs of ci.yml are called "Full run <branch> @ <commit> / <job>", and
+  # that is how the next night finds out which commit each branch was tested at and with what result. Change both together.
+  run:
+    name: Full run ${{ matrix.name }} @ ${{ matrix.short }}
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    strategy:
+      fail-fast: false
+      # the 20 concurrent jobs of a free plan are shared by the branches: two at a time keep the queue short enough
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    permissions:
+      contents: read
+      actions: read # ci.yml reads the coverage data of its own run (gh run download)
+    uses: ./.github/workflows/ci.yml
+    with:
+      tier: full
+      ref: ${{ matrix.ref }}
+      suffix: ${{ matrix.suffix }}
+
+  # One summary a night, also when a branch is red (always) and when nothing ran.
+  report:
+    name: Report of the nightly full run
+    needs: [plan, run]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Download the results of the branches
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p artifacts
+          # junit files and the total coverage of every branch of this run; none when nothing ran
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir artifacts \
+            --pattern 'coverage-data-*' --pattern 'junit-e2e-*' --pattern 'coverage-report-*' || echo "no artifacts"
+
+      - name: Write the report
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN: ${{ needs.plan.outputs.plan }}
+        run: |
+          printf '%s' "$PLAN" > plan.json
+          python3 tools/nightly_plan.py report --plan plan.json --repo "$GITHUB_REPOSITORY" --run-id "$GITHUB_RUN_ID" \
+            --artifacts artifacts --date "$(date -u +%F)" > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: nightly-report
+          path: |
+            report.md
+            plan.json
+          retention-days: 90

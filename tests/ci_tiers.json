@@ -106,8 +106,8 @@
       ]
     },
     {
-      "name": "quota", "tier": "extended",
-      "reason": "the weighted quota decides whether a start runs, is queued or is refused",
+      "name": "quota", "tier": "core",
+      "reason": "the weighted quota decides whether a start runs, is queued or is refused; the quota is switched on in the live system (owner, #465)",
       "patterns": [
         "tests/test_quota.py", "tests/test_quota_ledger.py", "tests/test_quota_settings.py",
         "tests/test_weighted_quota.py"
@@ -147,8 +147,8 @@
       ]
     },
     {
-      "name": "nodes-connectors", "tier": "extended",
-      "reason": "connectors to outside services (GitHub, Postgres, Tavily), tested against fakes; a rare path for most pipelines",
+      "name": "nodes-connectors", "tier": "core",
+      "reason": "connectors to outside services (GitHub, Postgres, Tavily), tested against fakes: functions of the nodes (owner, #465)",
       "patterns": [
         "tests/test_github_node.py", "tests/test_github_node_writes.py", "tests/test_github_postgres_graph.py",
         "tests/test_github_tool.py", "tests/test_postgres_node.py", "tests/test_postgres_runner.py",
@@ -175,8 +175,8 @@
       ]
     },
     {
-      "name": "agents-telemetry", "tier": "extended",
-      "reason": "figures and rounds an agent reports about itself (split of a request, total time, usage, rounds, guard facts)",
+      "name": "agents-telemetry", "tier": "core",
+      "reason": "figures and rounds an agent reports about itself (split of a request, total time, usage, rounds, guard facts): the facts of the guards are a contract (owner, #465)",
       "patterns": [
         "tests/test_agent_request_split.py", "tests/test_agent_total_time.py", "tests/test_agent_usage.py",
         "tests/test_agent_turns.py", "tests/test_agent_turns_api.py", "tests/test_agent_tool_state.py",
@@ -184,8 +184,8 @@
       ]
     },
     {
-      "name": "external-agents", "tier": "extended",
-      "reason": "coding agents (Claude Code, OpenCode) in a container: adapters, install, jobs; a long and rare path",
+      "name": "external-agents", "tier": "core",
+      "reason": "coding agents (Claude Code, OpenCode) in a container: adapters, install, jobs; the owner uses them (owner, #465); jobs with Docker run only where the image exists",
       "patterns": [
         "tests/test_external_adapter.py", "tests/test_external_cli.py", "tests/test_external_job_script.py",
         "tests/test_external_node.py", "tests/test_external_opencode.py", "tests/test_external_service.py",
@@ -265,7 +265,7 @@
       "reason": "the tools that guard the CI itself",
       "patterns": [
         "tests/test_check_commit_messages.py", "tests/test_shard_tests.py", "tests/test_tier_tests.py",
-        "tests/test_quick_run.py"
+        "tests/test_quick_run.py", "tests/test_audit_tier.py", "tests/test_workflows_tiers.py", "tests/test_ci_trigger.py", "tests/test_nightly_plan.py", "tests/test_diff_coverage.py"
       ]
     },
     {
@@ -329,8 +329,8 @@
       ]
     },
     {
-      "name": "e2e-secondary-board", "tier": "extended",
-      "reason": "board functions of the second rank in the browser (search, archive, pins, grouped views, lane order, lists of references); the Python tests of the same functions run in the pull request",
+      "name": "e2e-secondary-board", "tier": "core",
+      "reason": "board functions in the browser (search, archive, pins, grouped views, lane order, lists of references): the owner ranks them core (owner, #465)",
       "patterns": [
         "tests/e2e/test_board_search.py", "tests/e2e/test_archive_view.py", "tests/e2e/test_pinned_cards.py",
         "tests/e2e/test_grouped_view.py", "tests/e2e/test_grouped_archived.py",

@@ -1,15 +1,22 @@
 # CI/CD Pipeline — OpenArtifact
 #
 # Triggers:
-#   - PRs targeting main
-#   - Pushes to main
+#   - pull requests into main (and into integration/**) and pushes to every branch: the tier "core" (card #465)
+#   - workflow_call with `tier: full` (the release, the nightly run of full.yml): "core" plus "extended"
+#   A push to a branch that has an open pull request steps aside (job "trigger"); the concurrency group cancels a run that
+#   a newer push of the same branch or pull request makes stale (not the runs of main, not a full run).
+#
+# Tiers (tests/ci_tiers.json, tools/tier_tests.py, docs/guides/testing.md): a pull request and a push run the gate and the tests of
+# the tier "core" only; the tests ranked below it run in the full run (nightly, release). The tier is TIER below. The 95 % bar of
+# fail_under is the full run's; a pull request reports the coverage of its changed lines instead (tools/diff_coverage.py).
 #
 # Stages:
 #   1. The gate ("Gate (fast checks)", under two minutes): Ruff, mypy, the static checks (JavaScript, links, quarantine,
 #      translations), the fast rule tests and the plan of the test blocks. All run beside each other; the heavy jobs below
 #      need the gate, so they do not start when it is red.
-#   2. Test execution + coverage: the Python test files in blocks (tests/ci_shards.json, by measured duration, tools/shard_tests.py),
-#      one coverage file per block, then one job puts them together and checks fail_under on the result ("pytest (Python 3.12)")
+#   2. Test execution + coverage: the Python test files of the tier in blocks (tools/tier_tests.py, by the measured duration of
+#      tests/ci_shards.json), one coverage file per block, then one job puts them together; in the full run it checks fail_under on
+#      the result, in a pull request it reports the coverage of the changed lines ("pytest (Python 3.12)")
 #   3. Browser tests (Playwright, headless Chromium) in blocks of the same kind, beside the Python tests
 #   4. Docker image build (application and agent image) + smoke test, run as deployed (read-only, no capabilities, token),
 #      sandbox boundaries of jobs and of external agents' jobs (ADR-113, ADR-116)
@@ -27,10 +34,23 @@
 name: CI
 
 on:
-  # the release runs every job of this workflow first (release.yml)
+  # the release (release.yml) and the nightly run (full.yml) run every job of this workflow with the full tier
   workflow_call:
+    inputs:
+      tier:
+        description: "The tests to run: core (the default: what a pull request and a push run) or full (all of them: the release, the nightly run)"
+        type: string
+        default: core
+      ref:
+        description: "The commit to test (empty: the one that started the run)"
+        type: string
+        default: ""
+      suffix:
+        description: "The end of the names of the artifacts, so that several calls in one run (the branches of the nightly run) do not meet"
+        type: string
+        default: ""
   push:
-    branches: [main]
+    branches: ["**"]
     paths:
       - "openartifact/**"
       - "tests/**"
@@ -70,20 +90,57 @@ on:
 permissions:
   contents: read
 
+# One run per branch and kind of event: a newer push cancels the run it makes stale. Not the runs of main (each commit of main keeps
+# its result) and not a full run (it has a group of its own, per run and commit, and is never cancelled by another).
+concurrency:
+  group: ci-${{ inputs.tier == 'full' && format('full-{0}-{1}', github.run_id, inputs.ref) || format('{0}-{1}', github.event_name, github.head_ref || github.ref) }}
+  cancel-in-progress: ${{ inputs.tier != 'full' && github.ref != 'refs/heads/main' }}
+
 # The uv release every job installs with (uv.lock is written by it). The same release is pinned in two more places
 # that cannot read this value: audit.yml (setup-uv `version`) and the Dockerfile (the ghcr.io/astral-sh/uv image).
 # Change all three together; Dependabot (docker) bumps only the Dockerfile.
 env:
   UV_VERSION: "0.13.9"
+  # core (a pull request, a push) or full (the release, the nightly run), see the header
+  TIER: ${{ inputs.tier || 'core' }}
+  # The least share of the changed lines that tests must run in a pull request. 0 (the default) is off: the run only reports it,
+  # because the tests of the tier core alone do not run every line (docs/guides/testing.md, Coverage). Set the repository variable
+  # DIFF_FAIL_UNDER (Settings, Secrets and variables, Actions, Variables) to turn it on without a commit.
+  DIFF_FAIL_UNDER: ${{ vars.DIFF_FAIL_UNDER || '0' }}
 
 jobs:
+  # ── Stage 0: does this run have to run? ─────────────────────────
+
+  # A push to a branch that has an open pull request is skipped: the pull request run is the one the ruleset requires, so the
+  # same commit is not tested twice. Only a push, and only when the question is answered with yes: any failure (no network,
+  # no right to read pull requests) means "run" (tools/ci_trigger.py). A call from another workflow never steps aside.
+  trigger:
+    name: Does this run have to run?
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.pr.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: An open pull request of this branch (push only)
+        id: pr
+        env:
+          EVENT: ${{ inputs.tier && 'called' || github.event_name }}
+          BRANCH: ${{ github.ref_name }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/ci_trigger.py
+
   # ── Stage 1: Python Quality Checks ──────────────────────────────
 
   lint:
     name: Ruff (lint + format)
     runs-on: ubuntu-latest
+    needs: [trigger]
+    if: needs.trigger.outputs.skip != 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -118,8 +175,12 @@ jobs:
   static:
     name: JavaScript syntax + Markdown links
     runs-on: ubuntu-latest
+    needs: [trigger]
+    if: needs.trigger.outputs.skip != 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -171,8 +232,12 @@ jobs:
   type-check:
     name: mypy (strict)
     runs-on: ubuntu-latest
+    needs: [trigger]
+    if: needs.trigger.outputs.skip != 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -201,8 +266,12 @@ jobs:
   rules:
     name: Rule tests (fast)
     runs-on: ubuntu-latest
+    needs: [trigger]
+    if: needs.trigger.outputs.skip != 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -225,9 +294,10 @@ jobs:
           mapfile -t files < <(python3 tools/shard_tests.py --select rules 1/1)
           echo "${#files[@]} test files"
           [ "${#files[@]}" -gt 0 ] || { echo "::error::No test file in this block (pytest without files would run everything)"; exit 1; }
+          marker="$(python3 tools/tier_tests.py --tier "$TIER" --marker python)"
           mkdir -p coverage-data junit
           # a red test is an annotation at once (the lines of -v), the list of all of them is the summary of the job
-          uv run --no-sync coverage run --data-file=coverage-data/rules -m pytest "${files[@]}" \
+          uv run --no-sync coverage run --data-file=coverage-data/rules -m pytest "${files[@]}" -m "$marker" \
             -v --tb=short -rfE --maxfail=10 -p no:cacheprovider --junitxml=junit/rules.xml 2>&1 \
             | tee pytest.log \
             | awk '{ print; fflush() } / (FAILED|ERROR) +\[ *[0-9]+%\]$/ { sub(/ +\[.*$/, ""); print "::error title=Red test::" $0; fflush() }'
@@ -255,7 +325,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: coverage-data-rules
+          name: coverage-data-rules${{ inputs.suffix }}
           path: |
             coverage-data/
             junit/
@@ -264,11 +334,13 @@ jobs:
 
   # ── Plan of the blocks ──────────────────────────────────────────
 
-  # Reads tests/ci_shards.json: fails when a test file would run twice or not at all, and tells the matrices how many blocks
-  # there are (one number per group in that file). Needs nothing but Python.
+  # Reads tests/ci_shards.json and tests/ci_tiers.json: fails when a test file would run twice or not at all or has no tier, and
+  # tells the matrices how many blocks there are (one number per group in the first file). Needs nothing but Python.
   plan:
     name: Plan of the test blocks
     runs-on: ubuntu-latest
+    needs: [trigger]
+    if: needs.trigger.outputs.skip != 'true'
     outputs:
       python: ${{ steps.plan.outputs.python }}
       python_count: ${{ steps.plan.outputs.python_count }}
@@ -276,10 +348,16 @@ jobs:
       e2e_count: ${{ steps.plan.outputs.e2e_count }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Every test file is in exactly one block
         run: |
           python3 tools/shard_tests.py --check
+
+      - name: Every test file has a tier
+        run: |
+          python3 tools/tier_tests.py --check --strict
 
       - name: Blocks of the matrices
         id: plan
@@ -294,14 +372,14 @@ jobs:
   gate:
     name: Gate (fast checks)
     runs-on: ubuntu-latest
-    needs: [lint, static, type-check, rules, plan]
-    if: always()
+    needs: [trigger, lint, static, type-check, rules, plan]
+    if: always() && needs.trigger.outputs.skip != 'true'
     steps:
       - name: Every fast check passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "lint static type-check rules plan: $RESULTS"
+          echo "trigger lint static type-check rules plan: $RESULTS"
           for result in $RESULTS; do
             [ "$result" = "success" ] || { echo "::error::A fast check did not pass, the heavy jobs do not start"; exit 1; }
           done
@@ -335,6 +413,8 @@ jobs:
           --health-retries 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -358,12 +438,15 @@ jobs:
           BLOCK: ${{ matrix.block }}
           COUNT: ${{ needs.plan.outputs.python_count }}
         run: |
-          mapfile -t files < <(python3 tools/shard_tests.py --select python "$BLOCK/$COUNT")
-          echo "block $BLOCK of $COUNT: ${#files[@]} test files"
+          # the tier first, then the block: the files of the tier spread over the blocks by time (full: the blocks of the whole)
+          mapfile -t files < <(python3 tools/tier_tests.py --select "$TIER" python "$BLOCK/$COUNT")
+          echo "tier $TIER, block $BLOCK of $COUNT: ${#files[@]} test files"
           [ "${#files[@]}" -gt 0 ] || { echo "::error::No test file in this block (pytest without files would run everything)"; exit 1; }
+          # a file with an exception is in both tiers; the marker picks its tests
+          marker="$(python3 tools/tier_tests.py --tier "$TIER" --marker python)"
           mkdir -p coverage-data junit
           # a red test is an annotation at once (the lines of -v), the list of all of them is the summary of the job
-          uv run --no-sync coverage run --data-file="coverage-data/python-$BLOCK" -m pytest "${files[@]}" \
+          uv run --no-sync coverage run --data-file="coverage-data/python-$BLOCK" -m pytest "${files[@]}" -m "$marker" \
             -v --tb=short -rfE --maxfail=10 -p no:cacheprovider --junitxml="junit/python-$BLOCK.xml" 2>&1 \
             | tee pytest.log \
             | awk '{ print; fflush() } / (FAILED|ERROR) +\[ *[0-9]+%\]$/ { sub(/ +\[.*$/, ""); print "::error title=Red test::" $0; fflush() }'
@@ -392,7 +475,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: coverage-data-python-${{ matrix.block }}
+          name: coverage-data-python-${{ matrix.block }}${{ inputs.suffix }}
           path: |
             coverage-data/
             junit/
@@ -404,8 +487,8 @@ jobs:
   test:
     name: pytest (Python 3.12)
     runs-on: ubuntu-latest
-    needs: [gate, rules, python-block]
-    if: always()
+    needs: [trigger, gate, rules, python-block]
+    if: always() && needs.trigger.outputs.skip != 'true'
     permissions:
       contents: read
       actions: read # gh run download: the coverage data of this run
@@ -414,12 +497,14 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "gate rules python-block: $RESULTS"
+          echo "trigger gate rules python-block: $RESULTS"
           for result in $RESULTS; do
             [ "$result" = "success" ] || { echo "::error::The gate, the rule tests or a block of the Python tests did not pass"; exit 1; }
           done
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -437,38 +522,74 @@ jobs:
           uv sync --frozen --all-extras
 
       # The blocks together are exactly the tests of one run: the IDs of pytest --collect-only per block against all of them.
+      # Core: the tiers together are all tests and the blocks of each tier are the tier; full: the blocks of the whole.
       - name: No test lost or run twice
         run: |
-          uv run --no-sync python tools/shard_tests.py --verify
+          if [ "$TIER" = full ]; then
+            uv run --no-sync python tools/shard_tests.py --verify
+          else
+            uv run --no-sync python tools/tier_tests.py --verify
+          fi
 
       # The artifacts of this run, with the gh CLI of the runner (the repository pins every action by commit, and none that
       # downloads artifacts is pinned yet); this is why the job may read the actions of its run.
       - name: Download coverage data of the rule tests and of the blocks
         env:
           GH_TOKEN: ${{ github.token }}
+          SUFFIX: ${{ inputs.suffix }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'coverage-data-*' --dir collected
+          # in the nightly run the artifacts of every branch are in this run: only those of this call, by the end of their names
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "coverage-data-*$SUFFIX" --dir collected
           find collected -type f | sort
 
-      - name: Combine coverage and check fail_under on the result
+      # Full: the bar of fail_under (95 %) on the result. Core: no global bar (the tests of the tier do not run every line); the
+      # coverage of the changed lines is the next step.
+      - name: Combine coverage and check fail_under on the result (full run)
         shell: bash
         run: |
           mapfile -t data < <(find collected -type f -path '*/coverage-data/*' | sort)
           echo "${#data[@]} coverage data files"
+          bar=()
+          [ "$TIER" = full ] || bar=(--fail-under=0)
           uv run --no-sync coverage combine "${data[@]}"
-          uv run --no-sync coverage report
-          uv run --no-sync coverage xml
+          uv run --no-sync coverage report "${bar[@]}"
+          uv run --no-sync coverage xml "${bar[@]}"
+          uv run --no-sync coverage json "${bar[@]}" -o coverage.json
+          uv run --no-sync coverage report --format=total --precision=1 "${bar[@]}" > total.txt
           {
-            echo "### Coverage (all blocks together)"
-            uv run --no-sync coverage report --format=markdown
+            echo "### Coverage (all blocks together, tier $TIER$([ "$TIER" = full ] || echo ', no global bar'))"
+            uv run --no-sync coverage report --format=markdown "${bar[@]}"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Report only while DIFF_FAIL_UNDER is 0 (the default): a pull request runs the tier core, which does not run every line, so
+      # a hard bar would fail for lines that only an extended test runs (tools/diff_coverage.py, docs/guides/testing.md).
+      - name: Coverage of the changed lines
+        if: env.TIER != 'full'
+        continue-on-error: ${{ env.DIFF_FAIL_UNDER == '0' }}
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          base="$BASE_SHA"
+          case "$base" in
+            ''|0000000000000000000000000000000000000000) base="" ;;
+          esac
+          # the checkout is shallow: the base and its tree are fetched; a push of a new branch (or a base that is gone) compares with the default branch
+          if [ -z "$base" ] || ! git fetch --no-tags --depth=1 origin "$base"; then
+            git fetch --no-tags --depth=1 origin "$DEFAULT_BRANCH"
+            base=FETCH_HEAD
+          fi
+          python3 tools/diff_coverage.py --base "$base" --coverage coverage.json --fail-under "$DIFF_FAIL_UNDER"
 
       - name: Upload coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
-          name: coverage-report
-          path: coverage.xml
+          name: coverage-report${{ inputs.suffix }}
+          path: |
+            coverage.xml
+            total.txt
           retention-days: 30
           if-no-files-found: ignore
 
@@ -485,6 +606,8 @@ jobs:
         block: ${{ fromJSON(needs.plan.outputs.e2e) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -508,11 +631,13 @@ jobs:
           BLOCK: ${{ matrix.block }}
           COUNT: ${{ needs.plan.outputs.e2e_count }}
         run: |
-          mapfile -t files < <(python3 tools/shard_tests.py --select e2e "$BLOCK/$COUNT")
-          echo "block $BLOCK of $COUNT: ${#files[@]} test files"
+          mapfile -t files < <(python3 tools/tier_tests.py --select "$TIER" e2e "$BLOCK/$COUNT")
+          echo "tier $TIER, block $BLOCK of $COUNT: ${#files[@]} test files"
           [ "${#files[@]}" -gt 0 ] || { echo "::error::No test file in this block (pytest without files would run everything)"; exit 1; }
+          # e2e (full) or e2e and core; a file with an exception is in both tiers, the marker picks its tests
+          marker="$(python3 tools/tier_tests.py --tier "$TIER" --marker e2e)"
           mkdir -p junit
-          uv run --no-sync python -m pytest -m e2e "${files[@]}" \
+          uv run --no-sync python -m pytest -m "$marker" "${files[@]}" \
             -v --tb=short -rfE --maxfail=10 -p no:cacheprovider --tracing retain-on-failure --junitxml="junit/e2e-$BLOCK.xml" 2>&1 \
             | tee pytest.log \
             | awk '{ print; fflush() } / (FAILED|ERROR) +\[ *[0-9]+%\]$/ { sub(/ +\[.*$/, ""); print "::error title=Red test::" $0; fflush() }'
@@ -540,7 +665,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: playwright-traces-${{ matrix.block }}
+          name: playwright-traces-${{ matrix.block }}${{ inputs.suffix }}
           path: test-results/
           if-no-files-found: ignore
 
@@ -548,7 +673,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: junit-e2e-${{ matrix.block }}
+          name: junit-e2e-${{ matrix.block }}${{ inputs.suffix }}
           path: junit/
           retention-days: 30
           if-no-files-found: ignore
@@ -557,14 +682,14 @@ jobs:
   e2e:
     name: Browser tests (Playwright)
     runs-on: ubuntu-latest
-    needs: [gate, e2e-block]
-    if: always()
+    needs: [trigger, gate, e2e-block]
+    if: always() && needs.trigger.outputs.skip != 'true'
     steps:
       - name: Every block passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "gate e2e-block: $RESULTS"
+          echo "trigger gate e2e-block: $RESULTS"
           for result in $RESULTS; do
             [ "$result" = "success" ] || { echo "::error::The gate or a block of the browser tests did not pass"; exit 1; }
           done
@@ -578,6 +703,8 @@ jobs:
     needs: [gate]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
@@ -633,7 +760,9 @@ jobs:
           OA_TEST_AGENT_IMAGE: openartifact-agent:test
           OA_REQUIRE_SANDBOX: "1"
         run: |
-          uv run --no-sync python -m pytest tests/sandbox -v --tb=short -p no:cacheprovider
+          # a file of the sandbox tests that is ranked extended runs in the full run only
+          uv run --no-sync python -m pytest tests/sandbox -m "$(python3 tools/tier_tests.py --tier "$TIER" --marker python)" \
+            -v --tb=short -p no:cacheprovider
 
       # The compose file as shipped: the application and the runner service with the Docker socket, a job through the API, and the
       # agent-image service, the tools volume and the agents network (openartifact external status).
