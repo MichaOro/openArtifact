@@ -220,9 +220,15 @@ def _create_app(settings: Settings) -> FastAPI:
             yield
         cleaning.cancel()
         queue_watch.cancel()
-        await asyncio.gather(queue_watch, return_exceptions=True)
         if sweeping is not None:
             sweeping.cancel()
+        # wait for what was cancelled: a loop that is still in a database call when the engine is disposed leaves its connection open
+        await asyncio.gather(
+            cleaning,
+            queue_watch,
+            *([sweeping] if sweeping is not None else []),
+            return_exceptions=True,
+        )
 
         # ── Shutdown ─────────────────────────────────────────
         handbook_store.bind(None)
