@@ -59,9 +59,12 @@ def _if_conditions() -> str:
     )
     return (
         'An If node takes `conditions`, a tree: {"type": "group", "mode": "all" or "any", "items": [groups or conditions]} where a condition '
-        'is {"type": "condition", "value_type": "string"|"number"|"boolean"|"datetime", "operator": ..., "left": text, "right": text}. '
+        'is {"type": "condition", "value_type": "string"|"number"|"boolean"|"datetime"|"array"|"object", "operator": ..., "left": text, "right": text}. '
         f"Operators by value_type: {operators}. is empty, is not empty, is true and is false take no right text. The value_type is the "
-        "conversion: a text that does not fit it is an error of the node, not a false. left and right are texts that may hold ${var.name}, "
+        "conversion: a text that does not fit it is an error of the node, not a quiet false. array and object read the left text as JSON text "
+        "(for example ${node.NAME.data.items}; an empty text, text that is not JSON and JSON of the other type are errors, nesting is read to 20 levels): "
+        'contains takes a JSON value on the right (2, "a", null) or, when that is not JSON, the plain text; the length operators take a whole '
+        "number; has key takes a path such as a.b or items.0 (a key that holds a dot cannot be addressed). left and right are texts that may hold ${var.name}, "
         "${node.NAME.output} or ${now} (UTC, ISO 8601); never a secret. Groups may be nested; a group has at least one item. "
         "The If has the outputs pass and not_pass (a condition that does not hold is not_pass, not an error) and, only with "
         'config {"on_failure": "error_output"}, the output fail for an error; there is no else.'

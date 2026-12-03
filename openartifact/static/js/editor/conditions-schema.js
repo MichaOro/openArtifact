@@ -46,6 +46,7 @@ export function expressionSpec(setting) {
       operators: operators.map((o) => ({ key: o.name, label: operatorLabel(o), unary: o.unary })),
       ...(key === "number" ? { hint: t("editor.conditions.hint.number") } : {}),
       ...(key === "datetime" ? { hint: t("editor.conditions.hint.datetime"), insert: "${now}" } : {}),
+      ...(key === "array" || key === "object" ? { hint: t(`editor.conditions.hint.${key}`) } : {}),
     })),
     placeholder: "${var.name}",
     maxDepth: setting.limits.max_depth,
