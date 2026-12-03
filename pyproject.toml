@@ -121,6 +121,8 @@ timeout = 120
 addopts = "-m 'not e2e'"
 markers = [
   "e2e: browser tests against a running application (pytest -m e2e)",
+  "core: tests every pull request must pass (the default; set from tests/ci_tiers.json, select with -m core)",
+  "extended: tests of the full run only (presentation, rare paths, slow ones; select with -m extended)",
   "live: manual tests that reach a real service over the internet (opt in with the env var the test names)",
 ]
 filterwarnings = [

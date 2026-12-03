@@ -1,0 +1,463 @@
+{
+  "comment": "The ranking of the tests by importance (card #465), read by tools/tier_tests.py and tests/conftest.py. Tiers: core (in every pull request, the default) and extended (only in the full run, which is core plus extended). 'security' patterns are always core. 'areas' are tried in order, the first that matches a file wins; a file no area names is core. 'tests' are exceptions per test (file::test, a class or a function covers its parametrized tests) and beat the area; a marker @pytest.mark.core / @pytest.mark.extended on the test beats both. See docs/guides/testing.md, section Tiers.",
+  "default": "core",
+  "security": [
+    "tests/test_access.py", "tests/test_security.py", "tests/test_security_events.py",
+    "tests/test_security_log_limits.py", "tests/test_secret_exposure.py",
+    "tests/test_secret_fields_inventory.py", "tests/test_secret_scan.py", "tests/test_secrets.py",
+    "tests/test_external_masking.py", "tests/test_external_token_host.py", "tests/test_logging_masking.py",
+    "tests/test_plaintext_secret_check.py", "tests/test_host_guard.py", "tests/test_oidc_refusals.py",
+    "tests/test_sso.py", "tests/test_credentials.py", "tests/test_credential_connection_tests.py",
+    "tests/test_code_hardening.py", "tests/test_assistant_injection.py", "tests/test_assistant_audit.py",
+    "tests/test_operator_routes.py", "tests/test_maintenance.py", "tests/test_sqlite_shadow.py",
+    "tests/sandbox/test_boundaries.py", "tests/sandbox/test_script_jobs.py", "tests/e2e/test_access.py",
+    "tests/e2e/test_sso.py", "tests/e2e/test_credentials.py", "tests/e2e/test_csp.py",
+    "tests/e2e/test_plaintext_secret_warning.py"
+  ],
+  "areas": [
+    {
+      "name": "rules-gate", "tier": "core",
+      "reason": "the fast rule tests of the gate (texts, manifests, translations, layout of the code); they run before anything heavy anyway",
+      "patterns": [
+        "tests/test_e2e_fixture_imports.py", "tests/test_edge_kinds.py", "tests/test_handbook.py",
+        "tests/test_help_docs.py", "tests/test_i18n.py", "tests/test_icon_registry.py",
+        "tests/test_import_structure.py", "tests/test_manifest_models.py",
+        "tests/test_node_kind_completeness.py", "tests/test_node_manifests.py", "tests/test_node_texts.py",
+        "tests/test_tool_node_modularity.py"
+      ]
+    },
+    {
+      "name": "app-start-and-contracts", "tier": "core",
+      "reason": "start of the application, configuration, event stream, public OpenAPI contract",
+      "patterns": [
+        "tests/test_app.py", "tests/test_config.py", "tests/test_health.py", "tests/test_info.py",
+        "tests/test_lifespan.py", "tests/test_web.py", "tests/test_database_config.py",
+        "tests/test_database_session.py", "tests/test_exception_handlers.py", "tests/test_events.py",
+        "tests/test_event_contract.py", "tests/test_process_lock.py", "tests/test_start_check.py",
+        "tests/test_startup_findings.py", "tests/test_auto_vacuum.py", "tests/test_leak_check.py",
+        "tests/test_logging_config.py", "tests/test_openapi.py"
+      ]
+    },
+    {
+      "name": "data-and-migrations", "tier": "core",
+      "reason": "migrations and data loss (a step of a migration, a lost write, what a retention rule deletes)",
+      "patterns": [
+        "tests/test_migrations.py", "tests/test_credentials_migration.py", "tests/test_provider_migration.py",
+        "tests/test_workbench_upload_migration.py", "tests/test_node_update_concurrency.py",
+        "tests/test_retention_rules.py"
+      ]
+    },
+    {
+      "name": "board-cards-lanes", "tier": "core",
+      "reason": "create, save and move cards and lanes, rules, comments and questions, the integration API (v1) and the board tools",
+      "patterns": [
+        "tests/test_tasks.py", "tests/test_card_actions.py", "tests/test_card_body.py",
+        "tests/test_card_body_api.py", "tests/test_card_labels.py", "tests/test_card_rule_params.py",
+        "tests/test_card_rules.py", "tests/test_card_source.py", "tests/test_card_state_limits.py",
+        "tests/test_card_states.py", "tests/test_cards_gateway.py", "tests/test_comment_editing.py",
+        "tests/test_comment_service_rules.py", "tests/test_comments.py", "tests/test_activity.py",
+        "tests/test_questions.py", "tests/test_approval.py", "tests/test_artifact_fields.py",
+        "tests/test_artifact_change_list.py", "tests/test_artifact_changes.py", "tests/test_body_segments.py",
+        "tests/test_pinned_cards.py", "tests/test_sort_rules.py", "tests/test_rule_moves.py",
+        "tests/test_rules.py", "tests/test_integration.py", "tests/test_board_tools.py",
+        "tests/test_task_target.py", "tests/test_nested_references.py",
+        "tests/test_nested_card_references_nodes.py", "tests/test_show_on_card.py",
+        "tests/test_lane_collapsed.py", "tests/test_lane_header.py", "tests/test_lane_key_storage.py",
+        "tests/test_lane_labels.py", "tests/test_lane_meaning.py", "tests/test_lane_names.py",
+        "tests/test_lane_order.py", "tests/test_lanes.py"
+      ]
+    },
+    {
+      "name": "board-colours", "tier": "extended",
+      "reason": "custom colours of a state, label or card format: stored value and its look",
+      "patterns": [
+        "tests/test_card_format.py", "tests/test_custom_colour_states_labels.py"
+      ]
+    },
+    {
+      "name": "pipelines-graphs", "tier": "core",
+      "reason": "create, save and publish pipelines and actions, port rules, versions, the check before publishing, menu offers",
+      "patterns": [
+        "tests/test_graphs.py", "tests/test_graph_contract.py", "tests/test_graph_management.py",
+        "tests/test_graph_versions.py", "tests/test_chain.py", "tests/test_preflight.py",
+        "tests/test_neighbours.py", "tests/test_neighbour_words.py", "tests/test_placements.py",
+        "tests/test_id_references.py", "tests/test_definition_changes.py",
+        "tests/test_definition_changes_sites.py", "tests/test_needed_fields.py",
+        "tests/test_action_contract.py", "tests/test_action_purpose.py", "tests/test_error_output_sync.py",
+        "tests/test_field_schema.py", "tests/test_field_coerce.py", "tests/test_published_by.py",
+        "tests/test_forms.py", "tests/test_setting_metadata.py", "tests/test_setting_validators.py",
+        "tests/test_window_rule.py", "tests/test_navigation_modularity.py", "tests/test_menu_kinds_addable.py"
+      ]
+    },
+    {
+      "name": "execution-and-results", "tier": "core",
+      "reason": "start and run, results and the run context, stop, queue, retry and failure, history",
+      "patterns": [
+        "tests/test_engine.py", "tests/test_engine_clock.py", "tests/test_execution_flow.py",
+        "tests/test_execution_queue.py", "tests/test_execution_version.py", "tests/test_executors.py",
+        "tests/test_result_contract.py", "tests/test_run_context.py", "tests/test_run_files.py",
+        "tests/test_resume_block.py", "tests/test_stop_switch.py", "tests/test_rerun_execution.py",
+        "tests/test_history.py", "tests/test_history_global.py", "tests/test_uncontrolled_endings.py",
+        "tests/test_parallel_limit.py", "tests/test_run_limits.py", "tests/test_retry.py",
+        "tests/test_on_failure.py", "tests/test_observe_api.py", "tests/test_observe_mode.py",
+        "tests/test_errors_visible_on_card.py", "tests/test_error_kind_flow.py", "tests/test_error_kinds.py",
+        "tests/test_now_variable.py", "tests/test_decimal_separator.py", "tests/test_mcp.py",
+        "tests/test_trigger_input_in_agent_prompt.py"
+      ]
+    },
+    {
+      "name": "quota", "tier": "extended",
+      "reason": "the weighted quota decides whether a start runs, is queued or is refused",
+      "patterns": [
+        "tests/test_quota.py", "tests/test_quota_ledger.py", "tests/test_quota_settings.py",
+        "tests/test_weighted_quota.py"
+      ]
+    },
+    {
+      "name": "dry-run-and-mock", "tier": "core",
+      "reason": "the dry run and mock data: what is written must be skipped",
+      "patterns": [
+        "tests/test_dry_run.py", "tests/test_dry_run_standalone.py", "tests/test_effects.py",
+        "tests/test_mock_cleaning.py", "tests/test_mock_data.py", "tests/test_error_kind_mock.py"
+      ]
+    },
+    {
+      "name": "dry-run-words", "tier": "extended",
+      "reason": "the wording a dry run uses for a skipped node: text only, no contract",
+      "patterns": [
+        "tests/test_dry_run_words.py"
+      ]
+    },
+    {
+      "name": "nodes-flow-and-data", "tier": "core",
+      "reason": "the functions of the nodes (If, loops, lists, Code, HTTP, SQLite, MCP, Workbench) in runs through the engine",
+      "patterns": [
+        "tests/test_execution_nodes.py", "tests/test_branching.py", "tests/test_if_node.py",
+        "tests/test_conditions.py", "tests/test_edit_fields.py", "tests/test_loops.py",
+        "tests/test_loop_mirror.py", "tests/test_for_each.py", "tests/test_repeat.py",
+        "tests/test_list_nodes.py", "tests/test_lists.py", "tests/test_lists_and_files.py",
+        "tests/test_script_node.py", "tests/test_script_input_files.py", "tests/test_code_registry.py",
+        "tests/test_code_runner.py", "tests/test_context_node.py", "tests/test_artifact_node.py",
+        "tests/test_artifact_node_writes.py", "tests/test_node_gateway.py", "tests/test_handover_tool.py",
+        "tests/test_workbench.py", "tests/test_workbench_runs.py", "tests/test_data_storage.py",
+        "tests/test_file_references.py", "tests/test_http_runner.py", "tests/test_name_resolution.py",
+        "tests/test_sqlite_node.py", "tests/test_mcp_tool.py", "tests/test_mcp_client_errors.py",
+        "tests/test_openartifact_tool.py", "tests/test_local_tools.py", "tests/test_local_tool_words.py",
+        "tests/test_http_request_tool.py", "tests/test_agent_tools_graph.py", "tests/test_agent_tools_run.py"
+      ]
+    },
+    {
+      "name": "nodes-connectors", "tier": "extended",
+      "reason": "connectors to outside services (GitHub, Postgres, Tavily), tested against fakes; a rare path for most pipelines",
+      "patterns": [
+        "tests/test_github_node.py", "tests/test_github_node_writes.py", "tests/test_github_postgres_graph.py",
+        "tests/test_github_tool.py", "tests/test_postgres_node.py", "tests/test_postgres_runner.py",
+        "tests/test_tavily_tool.py", "tests/test_assistant_tools_github.py"
+      ]
+    },
+    {
+      "name": "workbench-edges", "tier": "extended",
+      "reason": "the Workbench at its edges: upload checks, hand over as, MCP reading, cleaning after archiving",
+      "patterns": [
+        "tests/test_workbench_admin.py", "tests/test_workbench_alias.py", "tests/test_workbench_mcp.py",
+        "tests/test_workbench_upload.py"
+      ]
+    },
+    {
+      "name": "agents-core", "tier": "core",
+      "reason": "the agent node: loop, limits, tools, answer format, providers, drafts and publishing",
+      "patterns": [
+        "tests/test_agent_engine.py", "tests/test_agent_loop.py", "tests/test_agent_node.py",
+        "tests/test_agent_on_limit.py", "tests/test_agent_options.py", "tests/test_agent_output_file.py",
+        "tests/test_agent_render.py", "tests/test_agent_runtime.py", "tests/test_agent_runtimes.py",
+        "tests/test_agents_api.py", "tests/test_agents_misc.py", "tests/test_answer_format.py",
+        "tests/test_answer_format_run.py", "tests/test_providers_api.py"
+      ]
+    },
+    {
+      "name": "agents-telemetry", "tier": "extended",
+      "reason": "figures and rounds an agent reports about itself (split of a request, total time, usage, rounds, guard facts)",
+      "patterns": [
+        "tests/test_agent_request_split.py", "tests/test_agent_total_time.py", "tests/test_agent_usage.py",
+        "tests/test_agent_turns.py", "tests/test_agent_turns_api.py", "tests/test_agent_tool_state.py",
+        "tests/test_guard_agent_facts.py", "tests/test_guard_agent_views.py"
+      ]
+    },
+    {
+      "name": "external-agents", "tier": "extended",
+      "reason": "coding agents (Claude Code, OpenCode) in a container: adapters, install, jobs; a long and rare path",
+      "patterns": [
+        "tests/test_external_adapter.py", "tests/test_external_cli.py", "tests/test_external_job_script.py",
+        "tests/test_external_node.py", "tests/test_external_opencode.py", "tests/test_external_service.py",
+        "tests/test_installer.py", "tests/test_installer_opencode.py", "tests/test_runtime_agent.py",
+        "tests/test_runtimes_api.py", "tests/sandbox/test_agent_jobs.py", "tests/sandbox/test_opencode_jobs.py"
+      ]
+    },
+    {
+      "name": "runtime-sandbox", "tier": "core",
+      "reason": "the container runtime of Execute Command and Code nodes",
+      "patterns": [
+        "tests/test_runtime.py", "tests/test_runtime_docker_api.py", "tests/test_runtime_flow.py",
+        "tests/sandbox/test_engine_sandbox.py"
+      ]
+    },
+    {
+      "name": "sandbox-files-long", "tier": "extended",
+      "reason": "a long run against real containers; the same paths are covered by the files tests above",
+      "patterns": [
+        "tests/sandbox/test_files_end_to_end.py"
+      ]
+    },
+    {
+      "name": "assistant-core", "tier": "core",
+      "reason": "the basic function of the assistant: session, routes, storage, start with confirmation, card and graph tools",
+      "patterns": [
+        "tests/test_assistant_session.py", "tests/test_assistant_routes.py", "tests/test_assistant_store.py",
+        "tests/test_assistant_definition.py", "tests/test_assistant_tools_start.py",
+        "tests/test_assistant_card_tools.py", "tests/test_assistant_tools_graphs.py",
+        "tests/test_assistant_tools_graph_edit.py"
+      ]
+    },
+    {
+      "name": "assistant-extras", "tier": "extended",
+      "reason": "limits of long texts, listings and toggles of the tools, further read and draft tools",
+      "patterns": [
+        "tests/test_assistant_long_messages.py", "tests/test_assistant_long_texts.py",
+        "tests/test_assistant_tool_areas.py", "tests/test_assistant_tool_providers.py",
+        "tests/test_assistant_tool_toggles.py", "tests/test_assistant_tools_definitions.py",
+        "tests/test_assistant_tools_defs_edit.py", "tests/test_assistant_tools_updates.py",
+        "tests/test_assistant_ui_context.py"
+      ]
+    },
+    {
+      "name": "guards", "tier": "core",
+      "reason": "guards watch executions and can stop them: a protective function",
+      "patterns": [
+        "tests/test_guards.py", "tests/test_guard_monitor.py", "tests/test_guard_versions.py",
+        "tests/test_guard_handover.py", "tests/test_guard_lanes.py"
+      ]
+    },
+    {
+      "name": "handbook-api", "tier": "core",
+      "reason": "routes and storage of the handbook (an API contract)",
+      "patterns": [
+        "tests/test_handbook_routes.py", "tests/test_handbook_store.py"
+      ]
+    },
+    {
+      "name": "handbook-docs", "tier": "extended",
+      "reason": "the handbook chapters' examples and the sync from the repository: documentation, no contract of the application",
+      "patterns": [
+        "tests/test_handbook_examples_agents_prompts.py", "tests/test_handbook_examples_code_node.py",
+        "tests/test_handbook_examples_lazy_agent.py", "tests/test_handbook_examples_lists_loops.py",
+        "tests/test_handbook_sync.py", "tests/test_handbook_sync_live.py"
+      ]
+    },
+    {
+      "name": "window-layout-python", "tier": "extended",
+      "reason": "the layer that stores how the owner arranged a window: convenience",
+      "patterns": [
+        "tests/test_ui_layout.py"
+      ]
+    },
+    {
+      "name": "tooling", "tier": "core",
+      "reason": "the tools that guard the CI itself",
+      "patterns": [
+        "tests/test_check_commit_messages.py", "tests/test_shard_tests.py", "tests/test_tier_tests.py"
+      ]
+    },
+    {
+      "name": "settings-and-management", "tier": "core",
+      "reason": "personal settings and findings of the system window",
+      "patterns": [
+        "tests/test_personal_settings.py", "tests/test_cleaning_finding.py"
+      ]
+    },
+    {
+      "name": "e2e-board-cards", "tier": "core",
+      "reason": "function in the browser, the main path: board, card dialog, comments and questions, moving cards, lanes",
+      "patterns": [
+        "tests/e2e/test_board.py", "tests/e2e/test_card_body.py", "tests/e2e/test_card_state.py",
+        "tests/e2e/test_card_title.py", "tests/e2e/test_card_labels.py", "tests/e2e/test_card_source.py",
+        "tests/e2e/test_card_field_choice.py", "tests/e2e/test_comments.py", "tests/e2e/test_questions.py",
+        "tests/e2e/test_approval.py", "tests/e2e/test_dnd.py", "tests/e2e/test_drag_shape.py",
+        "tests/e2e/test_lanes.py", "tests/e2e/test_lane_collapse.py", "tests/e2e/test_lane_meaning.py",
+        "tests/e2e/test_lane_settings.py", "tests/e2e/test_activity.py", "tests/e2e/test_history.py",
+        "tests/e2e/test_changes_tab.py", "tests/e2e/test_artifact_fields.py", "tests/e2e/test_references.py",
+        "tests/e2e/test_sync.py"
+      ]
+    },
+    {
+      "name": "e2e-editor-nodes", "tier": "core",
+      "reason": "function in the browser, the main path: pipeline editor, nodes and their menus, the settings dialogs",
+      "patterns": [
+        "tests/e2e/test_editor.py", "tests/e2e/test_graph_interaction.py",
+        "tests/e2e/test_graph_versions_panel.py", "tests/e2e/test_connect_menu.py", "tests/e2e/test_dialog.py",
+        "tests/e2e/test_node_settings.py", "tests/e2e/test_node_cards.py", "tests/e2e/test_mock_tab.py",
+        "tests/e2e/test_execute_command.py", "tests/e2e/test_for_each_editor.py",
+        "tests/e2e/test_if_conditions_dialog.py", "tests/e2e/test_branching.py",
+        "tests/e2e/test_context_node.py", "tests/e2e/test_agent_node_mapping.py"
+      ]
+    },
+    {
+      "name": "e2e-execution", "tier": "core",
+      "reason": "function in the browser, the main path: start, watch, stop and read an execution, the dry run",
+      "patterns": [
+        "tests/e2e/test_dry_run_tab.py", "tests/e2e/test_dry_run_live_flow.py",
+        "tests/e2e/test_execution_flow.py", "tests/e2e/test_execution_nodes.py", "tests/e2e/test_executions.py",
+        "tests/e2e/test_execution_trace.py", "tests/e2e/test_stop_switch.py",
+        "tests/e2e/test_execution_back.py", "tests/e2e/test_processing.py"
+      ]
+    },
+    {
+      "name": "e2e-agents-assistant", "tier": "core",
+      "reason": "function in the browser, the main path: agents and their tools, the assistant chat and panel",
+      "patterns": [
+        "tests/e2e/test_agents.py", "tests/e2e/test_agents_page.py", "tests/e2e/test_agent_tools.py",
+        "tests/e2e/test_answer_format.py", "tests/e2e/test_assistant_chat.py",
+        "tests/e2e/test_assistant_panel.py"
+      ]
+    },
+    {
+      "name": "e2e-guards", "tier": "core",
+      "reason": "function in the browser, the main path: guards",
+      "patterns": [
+        "tests/e2e/test_guards.py", "tests/e2e/test_guards_page.py"
+      ]
+    },
+    {
+      "name": "e2e-secondary-board", "tier": "extended",
+      "reason": "board functions of the second rank in the browser (search, archive, pins, grouped views, lane order, lists of references); the Python tests of the same functions run in the pull request",
+      "patterns": [
+        "tests/e2e/test_board_search.py", "tests/e2e/test_archive_view.py", "tests/e2e/test_pinned_cards.py",
+        "tests/e2e/test_grouped_view.py", "tests/e2e/test_grouped_archived.py",
+        "tests/e2e/test_grouped_nested.py", "tests/e2e/test_grouped_overlay.py",
+        "tests/e2e/test_lane_collapse_reorder.py", "tests/e2e/test_lane_reorder.py",
+        "tests/e2e/test_lane_sorting.py", "tests/e2e/test_markdown.py", "tests/e2e/test_page_size.py",
+        "tests/e2e/test_parent_picker_search.py", "tests/e2e/test_reference_lists.py",
+        "tests/e2e/test_rule_move_ui.py", "tests/e2e/test_needed_fields.py", "tests/e2e/test_card_rules_ui.py",
+        "tests/e2e/test_artifact_node_ui.py"
+      ]
+    },
+    {
+      "name": "e2e-secondary-editor-execution", "tier": "extended",
+      "reason": "settings of single nodes, special runs (queue, rerun, observe, limits) and system windows in the browser; the Python tests of the same functions run in the pull request",
+      "patterns": [
+        "tests/e2e/test_editor_draft_events.py", "tests/e2e/test_reverse_connect.py",
+        "tests/e2e/test_tool_edges.py", "tests/e2e/test_node_reference_names.py",
+        "tests/e2e/test_field_rows_and_names.py", "tests/e2e/test_repeat_editor.py",
+        "tests/e2e/test_data_nodes_and_limits.py", "tests/e2e/test_persist_policy.py",
+        "tests/e2e/test_on_failure.py", "tests/e2e/test_retry_setting.py", "tests/e2e/test_skip_marker.py",
+        "tests/e2e/test_handover_tool.py", "tests/e2e/test_action_contract.py",
+        "tests/e2e/test_action_purpose.py", "tests/e2e/test_workbench.py", "tests/e2e/test_workbench_upload.py",
+        "tests/e2e/test_lists_ui.py", "tests/e2e/test_github_postgres.py", "tests/e2e/test_error_kind.py",
+        "tests/e2e/test_error_output_sync.py", "tests/e2e/test_dry_run_agent_input.py",
+        "tests/e2e/test_dry_run_stop.py", "tests/e2e/test_execution_queue.py",
+        "tests/e2e/test_observe_history.py", "tests/e2e/test_observe_ui.py", "tests/e2e/test_parallel_limit.py",
+        "tests/e2e/test_rerun.py", "tests/e2e/test_retry_run.py", "tests/e2e/test_run_context.py",
+        "tests/e2e/test_uncontrolled_overlay.py", "tests/e2e/test_weighted_quota.py",
+        "tests/e2e/test_quota_settings.py", "tests/e2e/test_startup_findings_overlay.py",
+        "tests/e2e/test_system_window.py", "tests/e2e/test_data_storage.py"
+      ]
+    },
+    {
+      "name": "e2e-secondary-agents-settings", "tier": "extended",
+      "reason": "rounds and trace of agents, assistant history and settings, guard forms, management pages and personal settings in the browser",
+      "patterns": [
+        "tests/e2e/test_agent_rounds.py", "tests/e2e/test_agent_tool_state.py",
+        "tests/e2e/test_agent_trace_content.py", "tests/e2e/test_assistant_dock.py",
+        "tests/e2e/test_assistant_history.py", "tests/e2e/test_assistant_settings.py",
+        "tests/e2e/test_assistant_ui_context.py", "tests/e2e/test_runtimes.py", "tests/e2e/test_guard_forms.py",
+        "tests/e2e/test_guard_handover.py", "tests/e2e/test_guard_inner_note.py",
+        "tests/e2e/test_guard_scopes.py", "tests/e2e/test_guard_versions.py",
+        "tests/e2e/test_management_pager.py", "tests/e2e/test_management_pages.py",
+        "tests/e2e/test_personal_settings.py", "tests/e2e/test_i18n.py", "tests/e2e/test_handbook_sync.py"
+      ]
+    },
+    {
+      "name": "e2e-appearance", "tier": "extended",
+      "reason": "appearance: colours, sizes, glyphs, geometry, hover and copy helpers, themes",
+      "patterns": [
+        "tests/e2e/test_layout.py", "tests/e2e/test_agent_editor_layout.py",
+        "tests/e2e/test_card_dialog_height.py", "tests/e2e/test_card_icons.py", "tests/e2e/test_card_format.py",
+        "tests/e2e/test_custom_colour_chips.py", "tests/e2e/test_dialog_fill.py",
+        "tests/e2e/test_dialog_sizes.py", "tests/e2e/test_expand_text.py", "tests/e2e/test_help_overlay.py",
+        "tests/e2e/test_icon_list_glyphs.py", "tests/e2e/test_lane_header.py",
+        "tests/e2e/test_lane_header_overflow.py", "tests/e2e/test_menu_icons.py",
+        "tests/e2e/test_stage_geometry.py", "tests/e2e/test_ui_catalog.py", "tests/e2e/test_uniform_cards.py",
+        "tests/e2e/test_copy_button.py", "tests/e2e/test_connect_menu_limits.py",
+        "tests/e2e/test_publication_popup.py", "tests/e2e/test_agent_usage.py"
+      ]
+    },
+    {
+      "name": "e2e-narrow-screens", "tier": "extended",
+      "reason": "the assistant on a phone: layout at 390 px and touch",
+      "patterns": [
+        "tests/e2e/test_assistant_mobile.py", "tests/e2e/test_assistant_settings_phone.py"
+      ]
+    },
+    {
+      "name": "e2e-window-arranging", "tier": "extended",
+      "reason": "arranging the windows (areas, handle, export): convenience, not needed to run",
+      "patterns": [
+        "tests/e2e/test_window_areas.py", "tests/e2e/test_window_layout.py"
+      ]
+    }
+  ],
+  "tests": {
+    "tests/e2e/test_activity.py::test_many_comments_scroll_in_the_list_and_the_composer_stays_in_place": "extended",
+    "tests/e2e/test_activity.py::test_the_pulse_is_the_accent_in_the_light_theme_and_the_sand_tone_in_the_dark_one": "extended",
+    "tests/e2e/test_agents.py::test_the_agent_dialog_is_wide_and_draws_its_two_areas_side_by_side": "extended",
+    "tests/e2e/test_agents.py::test_the_sidebar_stays_in_place_while_a_long_page_scrolls": "extended",
+    "tests/e2e/test_artifact_fields.py::test_a_long_text_in_a_field_does_not_widen_the_rail_or_push_its_button_away": "extended",
+    "tests/e2e/test_artifact_fields.py::test_beyond_the_window_the_dialog_stops_growing_and_the_rail_scrolls": "extended",
+    "tests/e2e/test_artifact_fields.py::test_the_icon_of_fields_is_on_the_axis_of_the_other_entries_and_the_entry_is_as_wide": "extended",
+    "tests/e2e/test_branching.py::test_the_suggestions_fit_a_phone": "extended",
+    "tests/e2e/test_card_title.py::test_an_action_card_keeps_its_height_whatever_its_name_and_the_kind_label_has_air": "extended",
+    "tests/e2e/test_card_title.py::test_an_edge_ends_at_the_port_of_the_wider_card": "extended",
+    "tests/e2e/test_dialog.py::test_a_long_artifact_is_height_limited_wider_and_scrolls": "extended",
+    "tests/e2e/test_dialog.py::test_a_short_artifact_keeps_the_base_width": "extended",
+    "tests/e2e/test_dialog.py::test_creating_keeps_the_small_fixed_size": "extended",
+    "tests/e2e/test_dialog.py::test_lane_chips_carry_the_lane_colours": "extended",
+    "tests/e2e/test_dialog.py::test_parent_picker_keeps_every_option_readable_when_the_list_scrolls": "extended",
+    "tests/e2e/test_dialog.py::test_rail_is_a_fixed_icon_bar_on_narrow_windows": "extended",
+    "tests/e2e/test_dialog.py::test_the_copy_button_on_the_body_does_not_make_the_details_overflow": "extended",
+    "tests/e2e/test_dialog.py::test_the_dialog_is_full_width_on_a_phone": "extended",
+    "tests/e2e/test_dialog.py::test_the_size_is_identical_in_view_and_edit_and_after_saving": "extended",
+    "tests/e2e/test_dialog.py::test_the_width_is_capped_at_800_on_a_large_screen": "extended",
+    "tests/e2e/test_drag_shape.py::test_the_change_of_shape_has_a_short_transition_and_none_for_reduced_motion": "extended",
+    "tests/e2e/test_drag_shape.py::test_the_ghost_changes_its_size_at_the_border_of_a_collapsed_lane_and_back": "extended",
+    "tests/e2e/test_drag_shape.py::test_the_ghost_of_an_icon_becomes_a_card_over_an_expanded_lane_and_back": "extended",
+    "tests/e2e/test_dry_run_tab.py::test_on_a_narrow_screen_the_tab_is_stacked_and_does_not_scroll_sideways": "extended",
+    "tests/e2e/test_editor.py::test_the_style_choices_of_a_connection_are_pictograms_named_by_their_tooltip": "extended",
+    "tests/e2e/test_editor.py::test_the_styles_open_as_a_submenu_centred_below_the_bar_and_the_bar_keeps_its_size": "extended",
+    "tests/e2e/test_execution_flow.py::test_on_a_phone_the_panel_is_below_the_canvas": "extended",
+    "tests/e2e/test_execution_trace.py::test_an_opened_round_is_left_aligned_with_its_time_at_the_far_right_of_the_title_line_and_no_zero_seconds": "extended",
+    "tests/e2e/test_execution_trace.py::test_the_round_header_keeps_its_numbers_on_the_line_of_the_round_in_a_narrow_panel": "extended",
+    "tests/e2e/test_executions.py::test_a_phone_shows_cards_and_the_filters_behind_the_filter_icon": "extended",
+    "tests/e2e/test_executions.py::test_the_page_follows_the_theme": "extended",
+    "tests/e2e/test_executions.py::test_the_title_and_the_buttons_of_an_open_rule_fit_a_narrow_screen": "extended",
+    "tests/e2e/test_history.py::test_phone_width_fits_without_horizontal_scroll": "extended",
+    "tests/e2e/test_history.py::test_the_dialog_keeps_its_size_on_both_tabs_and_in_edit_mode": "extended",
+    "tests/e2e/test_if_conditions_dialog.py::test_on_a_narrow_screen_the_dialog_fits_and_a_row_stacks": "extended",
+    "tests/e2e/test_lane_collapse.py::test_a_collapsed_lane_is_as_wide_as_the_collapsed_navigation": "extended",
+    "tests/e2e/test_lane_collapse.py::test_the_icons_have_one_size_for_three_digits_whatever_the_numbers_are": "extended",
+    "tests/e2e/test_lane_meaning.py::test_with_the_check_mark_the_bar_yields_and_the_row_keeps_its_width": "extended",
+    "tests/e2e/test_lane_settings.py::test_a_rule_opens_in_a_window_sized_by_its_sections_not_by_the_cap": "extended",
+    "tests/e2e/test_lane_settings.py::test_every_delete_control_uses_the_one_destructive_style": "extended",
+    "tests/e2e/test_lane_settings.py::test_scroll_areas_have_a_transparent_track": "extended",
+    "tests/e2e/test_lane_settings.py::test_the_dark_theme_keeps_the_done_look_readable": "extended",
+    "tests/e2e/test_lane_settings.py::test_the_settings_dialog_keeps_its_size_and_fits_a_phone": "extended",
+    "tests/e2e/test_lanes.py::test_a_long_title_is_cut_with_an_ellipsis_and_keeps_the_header_in_the_lane": "extended",
+    "tests/e2e/test_lanes.py::test_five_lanes_at_phone_width_scroll_without_overflowing_the_page": "extended",
+    "tests/e2e/test_lanes.py::test_three_lanes_share_the_width_and_more_lanes_scroll_sideways": "extended",
+    "tests/e2e/test_layout.py::test_a_card_is_drawn_as_a_card": "core",
+    "tests/e2e/test_layout.py::test_sidebar_collapses_and_expands": "core",
+    "tests/e2e/test_layout.py::test_theme_toggle_switches_and_persists": "core",
+    "tests/e2e/test_node_cards.py::test_the_cards_of_the_same_behaviour_have_the_same_size_and_a_colour_each": "extended",
+    "tests/e2e/test_node_cards.py::test_the_text_of_every_card_is_readable_on_its_colour": "extended",
+    "tests/e2e/test_node_settings.py::test_the_columns_stack_when_the_dialog_is_narrow": "extended",
+    "tests/e2e/test_node_settings.py::test_the_explanation_of_a_field_is_a_tooltip_after_its_label": "extended"
+  }
+}
