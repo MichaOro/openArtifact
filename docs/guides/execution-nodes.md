@@ -914,7 +914,7 @@ API, MCP and the interface). Safe by construction (ADR-068):
 | `v_guard_agent_calls` | tool call of a round | `execution_id`, `node_id`, `visit`, `turn`, `call`, `tool`, `tool_node`, `args_key` (fingerprint of the arguments), `result_chars`, `is_error`, `cut`, `duration_ms`: **no argument, no result** |
 | `v_guard_decisions` | earlier decision of a guard in the execution (the last 100) | `execution_id`, `number`, `at`, `guard_id`, `guard`, `scope_type`, `scope_name`, `event`, `consequence`, `outcome`, `summary`, `detail`, `reason` (the first 500 characters of what the action answered when it passed), `reason_cut` |
 
-The data source *Application data with the content of agents* (`app_content`, chosen in the node) has the same views and **`v_guard_outside_agent_content`**: one row per
+The data source *Application data with the content of agents* (`app_content`, shown in the node as *Outside agent text*) has the same views and **`v_guard_outside_agent_content`**: one row per
 `said` (the full text of a round), `call` (`tool`, `arguments`, `result`) and `output` (what the agent step returned), with `execution_id`, `node_id`, `visit`, `turn`, `call`, `kind`, `text`.
 It is **text from outside**: it can try to steer an agent that reads it. Use it only where the action must see the content (ADR-130).
 

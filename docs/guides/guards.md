@@ -157,7 +157,7 @@ reachable through an alias, `main.`, `sqlite_master`, `json_each` or a function 
 - **Health** (data source *Application data*): `v_guard_agent_turns` (per round: times, duration, tries and the status of the last one, error yes or no, finish reason, calls and failed
   calls, tokens, the first 500 characters of what the model wrote) and `v_guard_agent_calls` (per call: tool, tool node, `args_key` the fingerprint of the arguments, the size of the
   result, failed, cut, duration). **No argument and no result of any tool**: a health guard does not need the content of the agent's work.
-- **Content** (data source *Application data with the content of agents*): `v_guard_outside_agent_content` adds the full text of the model, the arguments and results of the calls and the
+- **Content** (data source *Application data with the content of agents*, shown in the node as *Outside agent text*): `v_guard_outside_agent_content` adds the full text of the model, the arguments and results of the calls and the
   output of the agent step. This is **text from outside**: a tool result can try to steer an agent that reads it, and that cannot be ruled out. Choose this source only in an action that must
   see the content (a guard that checks whether the agent fulfilled its task needs the output), never as a habit. Secrets are masked and the entries are cut as in the step's detail.
 - Neither source reaches a table: the views are the only door (the database holds credentials, sessions and settings).
