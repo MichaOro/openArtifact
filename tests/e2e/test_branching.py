@@ -394,5 +394,5 @@ def test_the_suggestions_fit_a_phone(page: Page, secured_url: str, secured: http
     assert box["x"] >= 0 and box["x"] + box["width"] <= 390 and box["y"] + box["height"] <= 800
     assert page.evaluate("document.documentElement.scrollWidth") <= 390  # no horizontal scroll
     assert (
-        3 <= listbox.get_by_role("option").count() <= 5
-    )  # var., two nodes, perhaps secret: and card.
+        3 <= listbox.get_by_role("option").count() <= 6
+    )  # var., two nodes, now (card 448), perhaps secret: and card.

@@ -50,3 +50,7 @@ spacing, help tooltips, columns, errors and the arrangement are the same everywh
   every field can be arranged by the owner, which a generated block cannot.
 - A secret value is a `text` field with `config: {secret: true}` (type password, never prefilled); `config: {readonly: true}`
   shows a value that cannot change (the name of an existing credential).
+
+## Addendum (2026-12-03): the node window with two registers (card 456)
+
+`node-window` (`templates/components/node_window_modal.html`) replaces the inspector kind by kind and is, like `node-modal`, a window of the **node kinds' manifests** (`graph/nodes/*.yaml`, [ADR-053](053-canonical-node-configuration.md) addendum): its *Settings* register is drawn from the kind's settings, and the first register edits one of those settings (the `conditions` setting of the If) with its own widget. It is listed in `MANIFEST_WINDOWS` of `tests/test_window_rule.py` as `"nodes"`; it is not a new exception.

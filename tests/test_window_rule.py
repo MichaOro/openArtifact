@@ -21,6 +21,7 @@ MANIFEST_WINDOWS = {
     "graph-modal": "action",  # the window of the pipeline list and of the action list (form: pipeline or action)
     "guard-modal": "guard",
     "node-modal": "nodes",
+    "node-window": "nodes",  # the node window with two registers that replaces the inspector kind by kind: its Settings register is drawn from the kind's manifest (ADR-053, addendum of card 456)
 }
 
 #: Handmade windows that are allowed, each with why. A window moves out of this list when it becomes a manifest (the owner schedules
