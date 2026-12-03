@@ -25,3 +25,12 @@ test("resetting or switching off a clearable limit yields a null to save; emptyi
   assert.equal(isSendable("run_limit", 5, keys), true);
   assert.equal(isSendable("quota_weight_internal", 0.5, keys), true);
 });
+
+test("a select with a default (the decimal separator, card #454) is not clearable: only a field without a default is", () => {
+  const select = { sections: [{ fields: [{ key: "decimal_separator", default: "." }, { key: "execution_quota", default: null }] }] };
+  const keys = clearableKeys(select);
+  assert.equal(keys.has("decimal_separator"), false);
+  assert.equal(isSendable("decimal_separator", null, keys), false, "emptied: not sent");
+  assert.equal(isSendable("decimal_separator", ",", keys), true);
+  assert.equal(isSendable("decimal_separator", ".", keys), true, "the default itself is sent (it stores the default)");
+});

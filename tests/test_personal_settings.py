@@ -36,6 +36,7 @@ OFF = {
     "board_groups_open": "closed",
     "board_progress": "both",
     "max_parallel_executions": None,
+    "decimal_separator": ".",
     **QUOTA,
     **STORAGE,
 }  # every setting at its default
@@ -57,10 +58,11 @@ def test_the_models_and_the_manifest_declare_the_same_settings() -> None:
             "board_groups_open": "closed",
             "board_progress": "both",
             "max_parallel_executions": None,
+            "decimal_separator": ".",
             **QUOTA,
             **STORAGE,
         }
-    )  # ADR-076 added the second, ADR-095 the board view, ADR-100 the limit, ADR-084 the seven of Data storage, ADR-109 add. 2 the parent progress, ADR-128 the weighted quota
+    )  # card #454 added the decimal separator; ADR-076 added the second, ADR-095 the board view, ADR-100 the limit, ADR-084 the seven of Data storage, ADR-109 add. 2 the parent progress, ADR-128 the weighted quota
     field = FORMS["personal"].sections[0].fields[0]
     assert (field.key, field.widget) == ("mark_resolved_references", "switch")
 
@@ -237,3 +239,34 @@ def test_the_accordion_setting_is_greyed_unless_the_board_view_is_grouped() -> N
     assert field.enabled_when is not None
     assert (field.enabled_when.field, field.enabled_when.equals) == ("board_view", "grouped")
     assert field.disabled_help  # the reason is declared; the window shows it under the field
+
+
+def test_the_decimal_separator_is_a_point_until_set_and_takes_only_a_point_or_a_comma(
+    client: TestClient, published: list[tuple[str, dict[str, Any]]]
+) -> None:
+    """The setting *Decimal separator* (card #454): a field with a default, so it is never null (unlike a limit that may be cleared; card #365)."""
+    assert client.get(URL).json()["decimal_separator"] == "."
+    assert client.put(URL, json={"decimal_separator": ","}).json()["decimal_separator"] == ","
+    assert client.get(URL).json()["decimal_separator"] == ","  # stored
+    assert (
+        client.put(URL, json={"board_view": "grouped"}).json()["decimal_separator"] == ","
+    )  # left out: kept
+    assert (
+        "settings.changed",
+        {"personal": {**OFF, "board_view": "grouped", "decimal_separator": ","}},
+    ) in published
+    for refused in (";", "", None, 1, True, ",,"):
+        assert client.put(URL, json={"decimal_separator": refused}).status_code == 422, refused
+    assert client.get(URL).json()["decimal_separator"] == ","  # a refused value changed nothing
+    client.put(URL, json={"board_view": "classic"})
+    assert client.put(URL, json={"decimal_separator": "."}).json() == OFF  # back to the default
+
+
+def test_the_decimal_separator_is_a_select_with_a_point_default_and_a_help_that_names_the_conditions() -> (
+    None
+):
+    fields = {f.key: f for section in FORMS["personal"].sections for f in section.fields}
+    field = fields["decimal_separator"]
+    assert (field.widget, field.default) == ("select", ".")
+    assert [o.value for o in field.options] == [".", ","]
+    assert field.help is not None and "conditions" in field.help and "error" in field.help
