@@ -2402,6 +2402,7 @@
  "tasks.history_step.item_flag": "Item {index}",
  "editor.reference_completion.loop_round": "the round, counting from 1",
  "editor.reference_completion.loop_max_rounds": "the most rounds that run",
+ "editor.reference_completion.now": "the time of this moment, UTC, to the second (2026-12-03T09:15:00Z)",
  "execution.flow_view.loop_round": "Round {round} of {max}",
  "execution.flow_view.loop_rounds_done": "{round} of {max} rounds",
  "tasks.history_detail.round_of": "Round {index} of {count}",

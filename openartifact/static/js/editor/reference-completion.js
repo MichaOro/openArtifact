@@ -124,6 +124,8 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
     }
   }
   if (scope === "prompt") return out; // a prompt of an agent takes the artifact and the inputs only (agents/render.py): no node result, variable or secret
+  // `${now}` is the time of the evaluation (card #448): a node reads it wherever it reads references (the prompt of an agent does not, it takes it through an input)
+  out.push({ insert: "now", detail: t("editor.reference_completion.now"), complete: true, head: "", leaf: true });
   for (const name of loopNames) if (LOOP_DETAILS[name]) out.push({ insert: `loop.${name}`, detail: LOOP_DETAILS[name](), complete: true, head: "loop." });
   const labels = labelsFor(nodes); // what a reference shows of a node: its name as the card shows it (reference-names.js turns it into the id when the field is saved)
   for (const node of nodes) {
@@ -219,7 +221,9 @@ export function suggestionsFor(all, query) {
   const opened = all.filter(typed).sort((a, b) => b.head.length - a.head.length)[0]?.head;
   if (opened) return filterCandidates(all.filter((c) => c.head === opened), query);
   const heads = new Map();
+  const leaves = all.filter((c) => c.leaf); // an entry with nothing behind it (`now`): listed as itself, not as a group
   for (const c of all) {
+    if (c.leaf) continue;
     const group = heads.get(c.head) ?? { head: c.head, headLabel: c.headLabel, count: 0, kind: c.kind, kindLabel: c.kindLabel, groupIcon: c.groupIcon, owners: new Set() };
     group.count += 1;
     if (c.owner) group.owners.add(c.owner);
@@ -227,7 +231,8 @@ export function suggestionsFor(all, query) {
   }
   const labels = { "card.": () => t("editor.reference.card_of_run"), "var.": (n) => tn("editor.reference.variables", n), "secret:": (n) => tn("editor.reference.secrets", n), "loop.": () => t("editor.reference.loop_of_branch"), "input.": (n, owners) => (owners.size === 2 ? tn("editor.reference.agent_and_graph_inputs", n) : owners.has("agent") ? tn("editor.reference.agent_inputs", n) : tn("editor.reference.inputs", n)) };
   const groups = [...heads.values()].map((g) => ({ insert: g.head, label: g.headLabel, detail: labels[g.head]?.(g.count, g.owners) ?? t("editor.reference.node_group", { kind: g.kindLabel ?? g.kind }), complete: false, head: "", icon: GROUP_ICONS[g.head] ?? g.groupIcon ?? "action" }));
-  const order = (g) => ["card.", "input.", "loop.", "var.", "secret:"].indexOf(g.insert);
+  groups.push(...leaves.map((c) => ({ insert: c.insert, detail: c.detail, complete: true, head: "", icon: "clock" })));
+  const order = (g) => ["card.", "now", "input.", "loop.", "var.", "secret:"].indexOf(g.insert);
   const fixed = groups.filter((g) => order(g) >= 0).sort((a, b) => order(a) - order(b));
   return filterCandidates([...fixed, ...groups.filter((g) => order(g) < 0)], query);
 }

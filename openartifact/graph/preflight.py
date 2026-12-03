@@ -574,6 +574,8 @@ class _Checker:
                 )
         elif ref.kind == "loop":
             self.check_loop_reference(node, shown, ref)
+        elif ref.kind == "now":
+            return  # ${now} is the time of the evaluation: it works in every node (card #448)
         elif ref.kind == "var":
             if self.variables is not None and ref.name not in self.variables:
                 self.add(

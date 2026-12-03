@@ -126,6 +126,7 @@ The forms do not work everywhere. The test of this page saves every form in ever
 | `${(NAME).output}` | refused | refused | yes |
 | `${var.NAME}` | refused | refused | yes |
 | `${loop.item}` | refused | refused | yes |
+| `${now}` | refused | refused | yes |
 | `${secret:NAME}` | refused | refused | refused |
 
 What the table means:
@@ -135,6 +136,7 @@ What the table means:
 - **A secret is never an input**, because the value would be sent to the provider.
 - **The draft of an agent may hold a refused form.** Saving the draft is not checked; **Publish** is (so is saving a prompt override in a node). Publish is where you learn it.
 - `${loop.item}` in a mapping line is accepted when saved and has a value only in the branch of a For Each.
+- **`${now}` is the time at which the node runs** (UTC, to the second, `2026-12-03T09:15:00Z`), read when the mapping is filled in. Like a result, it reaches the agent through the mapping (`when = ${now}`, then `${input.when}` in the prompt); a prompt cannot name it. The test of this page runs such an agent with a fixed clock and the prompt `It is ${input.when}.` is sent as `It is 2026-12-03T09:15:00Z.`.
 
 The messages. The first is the one of a prompt in the agent; the same refusal of a prompt override in the node starts with `Prompt:` instead of `User prompt:`.:
 

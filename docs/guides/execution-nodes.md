@@ -148,6 +148,7 @@ server restart and is shown in the History tab ([Execution history](execution-hi
 | `${input.name}` | an input of the action that is running (ADR-083): declared on its Trigger, given by the node that runs it |
 | `${var.name}` | a variable |
 | `${card.name}` | a parameter of the artifact (see [below](#card-parameters-card-the-artifact-fields)) |
+| `${now}` | the time at which the node is **evaluated** (card #448, ADR-033 addendum): UTC, ISO 8601 to the second, with `Z`, e.g. `2026-12-03T09:15:00Z`. It is read every time a reference is filled in, so two nodes of one run, or one node in two rounds of a loop, see two times. It has no path (`${now.year}` is a malformed reference), is not allowed in the scheme or host of a URL, and, like every reference, is not filled in the source of a Code node. In an Agent node it goes in through the *Inputs* mapping (`when = ${now}`), not in a prompt |
 
 A node is best written by its **id**, `${node:<uuid>.output}`: the reference list of the editor inserts it and shows the node's name (`(Fetch).output`),
 and a line under the field says which nodes the ids are now (`Reads: …`). The same action definition placed more than once in a pipeline is shown as

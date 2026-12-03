@@ -14,6 +14,10 @@ Inside the branch of a For Each (card #238, ADR-121) ``${loop.item}`` (``${loop.
 ``${loop.round}`` (counted from 1) and ``${loop.max_rounds}`` are the round it runs now and the most rounds it may run. They are read from the
 **frames** of ``RunContext.loop``; outside a loop they fail with a message that says so.
 
+``${now}`` (card #448) is the time at which the text is evaluated: UTC, ISO 8601 to the second with ``Z`` (``2026-12-03T09:15:00Z``). It is read from
+``engine/clock.py`` every time a reference is resolved and is never stored in the context, so two nodes of one run (or one node in two rounds) see
+two times. It takes no path, and like every reference it is replaced only in settings, never in the source of a Code node.
+
 ``success``, ``attempts`` and ``duration_ms`` are part of the result contract every node keeps (ADR-072, ``engine/results.py``): ``success`` is
 ``true`` or ``false`` (it reads as that text in a condition: ``is true``), ``attempts`` a whole number, ``duration_ms`` milliseconds.
 A context stored before the contract has none of them: ``success`` is then derived from ``outcome`` and ``attempts`` is 1. ``error_kind`` (ADR-112) is a keyword
@@ -70,6 +74,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 from openartifact.credentials.refs import in_scheme_or_host
+from openartifact.engine import clock
 from openartifact.engine.decimal_separator import DEFAULT as DECIMAL_SEPARATOR_DEFAULT
 from openartifact.engine.limits import (
     LIST_MAX_ITEMS_DEFAULT,
@@ -166,10 +171,12 @@ _LOOP_REFERENCE = re.compile(
     rf"loop\.(?P<name>{'|'.join(LOOP_NAMES)})(?P<path>(?:\.[A-Za-z0-9_-]{{1,64}}){{0,8}})"
 )
 #: What looks like a context reference; :func:`parse` then decides strictly whether it is one.
-CANDIDATE = re.compile(r"\$\{((?:(?:node|var|card|input|loop)\.|node:|\()[^}\r\n]{0,400})\}")
+CANDIDATE = re.compile(
+    r"\$\{((?:(?:node|var|card|input|loop|now)\.|now(?=\})|node:|\()[^}\r\n]{0,400})\}"
+)
 #: One pass over a text for both kinds of references (so that no replaced value is scanned again).
 _ANY = re.compile(
-    r"\$\{(?:secret:([^}\r\n]{0,80})|((?:(?:node|var|card|input|loop)\.|node:|\()[^}\r\n]{0,400}))\}"
+    r"\$\{(?:secret:([^}\r\n]{0,80})|((?:(?:node|var|card|input|loop|now)\.|now(?=\})|node:|\()[^}\r\n]{0,400}))\}"
 )
 _NESTED_CARD = "${card."
 _CARD_ONLY = re.compile(r"\$\{card\.([a-z][a-z0-9_]{0,31})\}")
@@ -511,8 +518,8 @@ class NodeIndex:
 
 @dataclass(frozen=True)
 class Reference:
-    """A parsed ``${node...}``, ``${var...}``, ``${card...}``, ``${input...}`` or ``${loop...}``: ``kind`` is ``node``, ``var``, ``card``,
-    ``input`` or ``loop`` (for a loop ``name`` is ``item``, ``index``, ``count``, ``round`` or ``max_rounds``)."""
+    """A parsed ``${node...}``, ``${var...}``, ``${card...}``, ``${input...}``, ``${loop...}`` or ``${now}``: ``kind`` is ``node``, ``var``, ``card``,
+    ``input``, ``loop`` or ``now`` (for a loop ``name`` is ``item``, ``index``, ``count``, ``round`` or ``max_rounds``)."""
 
     kind: str
     name: str  # the node key or the variable name ("" for a node named by its id)
@@ -524,7 +531,9 @@ class Reference:
 
 #: What still reads like a reference after rendering: one that was not resolved (a ``${secret:...}`` that a field held, a card field
 #: that does not exist, a malformed spelling such as ``${card/repository}``). Plain ``${HOME}`` is not one.
-_LEFTOVER = re.compile(r"\$\{(?:secret:|(?:node|var|card|input|loop)[./:]|\()[^}\r\n]{0,200}\}")
+_LEFTOVER = re.compile(
+    r"\$\{(?:secret:|(?:node|var|card|input|loop|now)[./:]|now(?=\})|\()[^}\r\n]{0,200}\}"
+)
 
 
 def texts_of(value: Any) -> Iterator[str]:
@@ -579,6 +588,8 @@ def parse(body: str) -> Reference:
         except file_paths.FilePathError as error:
             raise ContextError(f"malformed reference ${{{body[:80]}}}: {error}") from error
         return Reference("node", "", "file", (), by_file["id"], file_path)
+    if body == "now":
+        return Reference("now", "now")
     if match := _LOOP_REFERENCE.fullmatch(body):
         loop_path = tuple(match["path"].split(".")[1:]) if match["path"] else ()
         if loop_path and match["name"] != "item":  # only an item can have fields
@@ -686,6 +697,8 @@ def resolve(ref: Reference, context: RunContext, index: NodeIndex) -> Any:
         return context.inputs[ref.name]
     if ref.kind == "loop":
         return _resolve_loop(ref, context)
+    if ref.kind == "now":
+        return clock.now_text()  # read at every evaluation, never kept in the context (card #448)
     if ref.kind == "card":
         if ref.name == "text" and "title" in context.card:
             return card_text(context.card)
@@ -992,7 +1005,7 @@ def check_url_placement(url: str) -> None:
     """
     if CANDIDATE.search(url) and in_scheme_or_host(url, CANDIDATE):
         raise ContextError(
-            "a ${node...}, ${var...} or ${card...} reference is allowed in the path, the query, the headers "
+            "a ${node...}, ${var...}, ${card...} or ${now} reference is allowed in the path, the query, the headers "
             "and the body, not in the scheme or the host of the address"
         )
 
