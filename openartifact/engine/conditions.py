@@ -1,7 +1,7 @@
 """The comparison module: typed conditions in a tree of groups (card #449, amends ADR-034).
 
 A *condition tree* is a group ``{"type": "group", "mode": "all" | "any", "items": [...]}`` whose items are
-groups or conditions ``{"type": "condition", "value_type": "string" | "number" | "boolean" | "datetime",
+groups or conditions ``{"type": "condition", "value_type": "string" | "number" | "boolean" | "datetime" | "array" | "object",
 "operator": ..., "left": ..., "right": ...}``. The module works on texts that are already resolved: it renders
 no references and does no network, file or database access. Everything is a pure function of its arguments.
 
@@ -21,12 +21,33 @@ cannot be converted is an error (:class:`ValueConversionError`, per condition in
   converted**: the wall clock counts. A whole number is an epoch in **seconds**, read as a UTC wall clock;
   milliseconds are an error with a hint.
 
+* **array**: contains, not contains, length equals, length greater than, length less than, is empty, is not empty.
+* **object**: has key, does not have key, is empty, is not empty.
+
+**JSON texts (array, object).** The left text is JSON (the text of ``${node:Fetch.data.items}``), read with :func:`json.loads`:
+whole numbers are ``int``, other numbers :class:`~decimal.Decimal` (exact, as for ``number``); ``NaN`` and ``Infinity`` are not
+JSON. A text that is not JSON, JSON of the other type (an object under ``array``, ``null``, a number, a string) and an **empty
+text** are an error with a hint, never a quiet ``false``; that holds for *is empty* too (an empty text is not an empty array:
+write ``[]``). Nesting deeper than :data:`MAX_JSON_DEPTH` (arrays and objects together) and a text longer than
+:data:`MAX_JSON_LENGTH` characters are an error. The decimal separator and ``case_sensitive`` do not apply.
+
+* *contains* / *not contains*: the right text is read as JSON first (``2`` is the number, ``"a"`` the text a, ``null``,
+  ``true``, ``[1, 2]`` and ``{"a": 1}`` are values); when it is **not** JSON it is the text itself (``red`` is the text red).
+  The array contains it when an element **equals** it: numbers by value (``1.0`` is ``1``), ``true`` is not ``1``, arrays in
+  order, objects by keys; never a part of a text. An empty right text is the empty text.
+* *length ...*: the right text is a whole number (``[+-]digits``, no decimal sign).
+* *has key*: the right text is a path of keys joined by ``.`` (``a.b``); a segment is a key of an object or, in an array, an
+  index (``items.0``: digits, no sign, no leading zero except ``0``). A key that is there with the value ``null`` is there; a
+  path through a text, a number or ``null`` is simply not there. A key that itself holds a ``.`` cannot be addressed. An
+  empty path or an empty segment (``a..b``) is an error.
+
 Limits (a protection, reported clearly): depth :data:`MAX_DEPTH`, :data:`MAX_CONDITIONS` conditions,
-:data:`MAX_VALUE_LENGTH` characters per text.
+:data:`MAX_VALUE_LENGTH` characters per text of the tree.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -36,6 +57,8 @@ from typing import Any, Literal
 MAX_DEPTH = 10
 MAX_CONDITIONS = 200
 MAX_VALUE_LENGTH = 500
+MAX_JSON_LENGTH = 1_000_000
+MAX_JSON_DEPTH = 20
 SHOWN_CHARS = 200
 
 _EPOCH_MILLISECONDS = 10**11
@@ -45,6 +68,8 @@ _DATETIME = re.compile(
     r"(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}:\d{2})?)?"
 )
 _EPOCH = re.compile(r"-?\d+")
+_WHOLE_NUMBER = re.compile(r"[+-]?[0-9]+")
+_INDEX = re.compile(r"0|[1-9][0-9]*")
 _GROUP_KEYS = {"type", "mode", "items"}
 _CONDITION_KEYS = {"type", "value_type", "operator", "left", "right"}
 
@@ -60,6 +85,10 @@ class ConditionTreeError(ValueError):
 
 class ValueConversionError(ValueError):
     """A text cannot be converted to the type of its condition (the message is the reason)."""
+
+
+class _NotJsonError(ValueConversionError):
+    """The text is not JSON at all (a syntax error), as against JSON that is too big or too deep: ``contains`` falls back to text on this one only."""
 
 
 @dataclass(frozen=True)
@@ -102,6 +131,19 @@ _OPERATORS: dict[str, tuple[Operator, ...]] = {
         Operator("is after", "is after"),
         Operator("is before or equal", "is before or equal"),
         Operator("is after or equal", "is after or equal"),
+        *_EMPTY,
+    ),
+    "array": (
+        Operator("contains", "contains"),
+        Operator("not contains", "not contains"),
+        Operator("length equals", "length equals"),
+        Operator("length greater than", "length greater than"),
+        Operator("length less than", "length less than"),
+        *_EMPTY,
+    ),
+    "object": (
+        Operator("has key", "has key"),
+        Operator("does not have key", "does not have key"),
         *_EMPTY,
     ),
 }
@@ -344,6 +386,149 @@ def _boolean(text: str) -> bool:
     return lowered == "true"
 
 
+_JSON_TYPES = {
+    str: "a string",
+    bool: "a boolean",
+    int: "a number",
+    Decimal: "a number",
+    list: "an array",
+    dict: "an object",
+}
+
+
+def _json_depth(value: Any) -> int:
+    """The nesting of arrays and objects (``[]`` is 1, a scalar 0), without recursion."""
+    deepest = 0
+    stack: list[tuple[Any, int]] = [(value, 0)]
+    while stack:
+        item, level = stack.pop()
+        if isinstance(item, dict):
+            children: Any = item.values()
+        elif isinstance(item, list):
+            children = item
+        else:
+            continue
+        deepest = max(deepest, level + 1)
+        stack.extend((child, level + 1) for child in children)
+    return deepest
+
+
+def _json(text: str, side: str) -> Any:
+    """The JSON value of a text (the text is trimmed already); errors name the side and say how to write it right."""
+    if not text:
+        raise ValueConversionError(
+            f"{side} value is empty (an empty text is not JSON: write [] or {{}} for an empty array or object)"
+        )
+    if len(text) > MAX_JSON_LENGTH:
+        raise ValueConversionError(
+            f"{side} value is longer than {MAX_JSON_LENGTH} characters ({len(text)}) and is not read as JSON"
+        )
+
+    def refuse_constant(name: str) -> Any:
+        raise ValueError(f"{name} is not JSON")
+
+    too_deep = f"{side} value is nested too deep (more than {MAX_JSON_DEPTH} levels)"
+    try:
+        value = json.loads(text, parse_float=Decimal, parse_constant=refuse_constant)
+    except RecursionError:
+        raise ValueConversionError(too_deep) from None
+    except json.JSONDecodeError as problem:
+        raise _NotJsonError(
+            f"{side} value '{_shown(text)}' is not valid JSON ({problem.msg} at position {problem.pos})"
+        ) from None
+    except ValueError as problem:  # NaN, Infinity, a number with too many digits
+        raise _NotJsonError(
+            f"{side} value '{_shown(text)}' is not valid JSON ({problem})"
+        ) from None
+    if _json_depth(value) > MAX_JSON_DEPTH:
+        raise ValueConversionError(too_deep)
+    return value
+
+
+def _json_kind(value: Any) -> str:
+    return "null" if value is None else _JSON_TYPES[type(value)]
+
+
+def _json_of_type(text: str, side: str, wanted: type) -> Any:
+    value = _json(text, side)
+    if not isinstance(value, wanted):
+        article = "an array" if wanted is list else "an object"
+        raise ValueConversionError(f"{side} value is {_json_kind(value)}, not {article}")
+    return value
+
+
+def _same(a: Any, b: Any) -> bool:
+    """JSON equality: numbers by value, ``true`` is not ``1``, arrays in order, objects by their keys."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return isinstance(a, bool) and isinstance(b, bool) and a == b
+    if isinstance(a, (int, Decimal)) and isinstance(b, (int, Decimal)):
+        return a == b
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b, strict=True))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
+    return type(a) is type(b) and a == b
+
+
+def _contains(items: list[Any], right: str) -> bool:
+    """Whether an element equals the right text: read as JSON, and as the text itself when it is not JSON."""
+    try:
+        wanted = _json(right, "right") if right else ""
+    except _NotJsonError:
+        wanted = right
+    return any(_same(item, wanted) for item in items)
+
+
+def _length(text: str) -> int:
+    if not _WHOLE_NUMBER.fullmatch(text):
+        raise ValueConversionError(
+            f"right value '{_shown(text)}' is not a whole number (the length to compare with)"
+        )
+    return int(text)
+
+
+def _has_key(document: dict[str, Any], path: str) -> bool:
+    if path == "" or any(part == "" for part in path.split(".")):
+        raise ValueConversionError(
+            f"right value '{_shown(path)}' is not a key path: write keys joined by '.', like a.b or items.0"
+        )
+    current: Any = document
+    for part in path.split("."):
+        if isinstance(current, dict):
+            if part not in current:
+                return False
+            current = current[part]
+        elif isinstance(current, list):
+            if not _INDEX.fullmatch(part) or int(part) >= len(current):
+                return False
+            current = current[int(part)]
+        else:
+            return False
+    return True
+
+
+def _evaluate_json(condition: Condition) -> bool:
+    left, right, operator = condition.left.strip(), condition.right.strip(), condition.operator
+    if condition.value_type == "array":
+        items = _json_of_type(left, "left", list)
+        return {
+            "contains": lambda: _contains(items, right),
+            "not contains": lambda: not _contains(items, right),
+            "length equals": lambda: len(items) == _length(right),
+            "length greater than": lambda: len(items) > _length(right),
+            "length less than": lambda: len(items) < _length(right),
+            "is empty": lambda: not items,
+            "is not empty": lambda: bool(items),
+        }[operator]()
+    document = _json_of_type(left, "left", dict)
+    return {
+        "has key": lambda: _has_key(document, right),
+        "does not have key": lambda: not _has_key(document, right),
+        "is empty": lambda: not document,
+        "is not empty": lambda: bool(document),
+    }[operator]()
+
+
 # --- evaluating ------------------------------------------------------------------------------------------------
 
 
@@ -361,6 +546,8 @@ def evaluate_condition(
 ) -> bool:
     """Whether the condition holds; :class:`ValueConversionError` when a text does not fit the type."""
     _check_separator(decimal_separator)
+    if condition.value_type in ("array", "object"):
+        return _evaluate_json(condition)
     left, right = condition.left.strip(), condition.right.strip()
     operator = condition.operator
     if operator == "is empty":

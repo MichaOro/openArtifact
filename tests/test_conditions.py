@@ -9,6 +9,8 @@ import pytest
 from openartifact.engine.conditions import (
     MAX_CONDITIONS,
     MAX_DEPTH,
+    MAX_JSON_DEPTH,
+    MAX_JSON_LENGTH,
     MAX_VALUE_LENGTH,
     SHOWN_CHARS,
     Condition,
@@ -65,7 +67,7 @@ def refuses(
 
 def test_operator_list_per_type() -> None:
     table = operators_by_type()
-    assert list(table) == ["string", "number", "boolean", "datetime"]
+    assert list(table) == ["string", "number", "boolean", "datetime", "array", "object"]
     assert [o.name for o in table["string"]] == [
         "equals", "not equals", "contains", "not contains", "starts with", "ends with", "is empty", "is not empty",
     ]  # fmt: skip
@@ -84,13 +86,19 @@ def test_operator_list_per_type() -> None:
     assert [o.name for o in table["datetime"]] == [
         "is equal to", "is before", "is after", "is before or equal", "is after or equal", "is empty", "is not empty",
     ]  # fmt: skip
+    assert [o.name for o in table["array"]] == [
+        "contains", "not contains", "length equals", "length greater than", "length less than", "is empty", "is not empty",
+    ]  # fmt: skip
+    assert [o.name for o in table["object"]] == [
+        "has key", "does not have key", "is empty", "is not empty",
+    ]  # fmt: skip
 
 
 def test_unary_operators_are_marked() -> None:
     unary = {(t, o.name) for t, ops in operators_by_type().items() for o in ops if o.unary}
     emptiness = {
         (t, n)
-        for t in ("string", "number", "boolean", "datetime")
+        for t in ("string", "number", "boolean", "datetime", "array", "object")
         for n in ("is empty", "is not empty")
     }
     assert unary == emptiness | {("boolean", "is true"), ("boolean", "is false")}
@@ -418,9 +426,10 @@ def test_error_lists_the_allowed_operators() -> None:
 
 def test_unknown_value_type_and_missing_fields() -> None:
     with pytest.raises(
-        ConditionTreeError, match=r"^items\[0\]: 'value_type' must be one of string, number"
+        ConditionTreeError,
+        match=r"^items\[0\]: 'value_type' must be one of string, number, boolean, datetime, array, object, got 'table'",
     ):
-        parse_tree(group("all", cond("array", "equals", "a")))
+        parse_tree(group("all", cond("table", "equals", "a")))
     with pytest.raises(ConditionTreeError, match=r"^items\[0\]: 'operator' is missing"):
         parse_tree(group("all", {"type": "condition", "value_type": "string"}))
     with pytest.raises(ConditionTreeError, match=r"^items\[1\]: 'left' must be text, got int"):
@@ -606,3 +615,252 @@ def test_to_data_for_the_trace() -> None:
             },
         ],
     }
+
+
+# --- arrays and objects: JSON text -----------------------------------------------------------------------------
+
+
+def refuses_text(value_type: str, operator: str, left: str, right: str, reason: str) -> None:
+    """Like ``refuses`` but on the resolved texts, which may be longer than a text of the tree is allowed to be."""
+    with pytest.raises(ValueConversionError, match=reason):
+        evaluate_condition(Condition(value_type, operator, left, right))
+
+
+def brackets(levels: int, inner: str = "1") -> str:
+    return "[" * levels + inner + "]" * levels
+
+
+@pytest.mark.parametrize(
+    ("operator", "left", "right", "expected"),
+    [
+        # the right side is read as JSON first ...
+        ("contains", "[1, 2, 3]", "2", True),
+        ("contains", "[1, 2, 3]", "4", False),
+        ("contains", "[1, 2.5]", "2.5", True),
+        ("contains", "[1.0]", "1", True),  # numbers are compared as numbers
+        ("contains", '["a", "b"]', '"a"', True),
+        ("contains", '["1", "2"]', "1", False),  # 1 is the JSON number, not the text "1"
+        ("contains", '["1", "2"]', '"1"', True),
+        ("contains", "[true, null]", "true", True),
+        ("contains", "[1]", "true", False),  # true is not 1
+        ("contains", "[true]", "1", False),
+        ("contains", "[null]", "null", True),
+        ("contains", "[1, null]", "null", True),
+        ("contains", "[[1, 2], [3]]", "[1, 2]", True),
+        ("contains", "[[1, 2], [3]]", "[2, 1]", False),
+        ("contains", '[{"a": 1, "b": 2}]', '{"b": 2, "a": 1}', True),
+        ("contains", '[{"a": 1}]', '{"a": 2}', False),
+        # ... and when it is not JSON, as the text it is
+        ("contains", '["red", "green"]', "red", True),
+        ("contains", '["red", "green"]', "blue", False),
+        ("contains", '["red green"]', "red green", True),
+        ("contains", '["red"]', "re", False),  # an element, not a part of one
+        ("contains", "[]", "x", False),
+        ("contains", '[""]', "", True),  # an empty right side is the empty text
+        ("contains", "[1]", "", False),
+        ("not contains", "[1, 2, 3]", "4", True),
+        ("not contains", "[1, 2, 3]", "3", False),
+        ("not contains", '["a"]', "b", True),
+        ("length equals", "[1, 2, 3]", "3", True),
+        ("length equals", "[]", "0", True),
+        ("length equals", "[1, 2]", "3", False),
+        ("length equals", "[1, 2]", " +2 ", True),
+        ("length greater than", "[1, 2, 3]", "2", True),
+        ("length greater than", "[1, 2, 3]", "3", False),
+        ("length greater than", "[]", "-1", True),
+        ("length less than", "[1, 2, 3]", "4", True),
+        ("length less than", "[1, 2, 3]", "3", False),
+        ("length less than", "[]", "1", True),
+        ("is empty", "[]", "", True),
+        ("is empty", " [ ] ", "", True),
+        ("is empty", "[null]", "", False),
+        ("is empty", "[[]]", "", False),
+        ("is not empty", "[0]", "", True),
+        ("is not empty", "[]", "", False),
+    ],
+)
+def test_array_operators(operator: str, left: str, right: str, expected: bool) -> None:
+    assert holds("array", operator, left, right) is expected
+
+
+def test_array_elements_that_are_numbers_are_read_exactly() -> None:
+    assert holds("array", "contains", "[0.1, 0.2]", "0.1")
+    assert holds("array", "contains", "[12345678901234567890123]", "12345678901234567890123")
+    assert not holds("array", "contains", "[12345678901234567890123]", "12345678901234567890124")
+    assert holds("array", "contains", "[1e2]", "100")
+
+
+def test_the_case_switch_does_not_touch_array_texts() -> None:
+    assert not holds("array", "contains", '["Red"]', "red", case_sensitive=False)
+
+
+@pytest.mark.parametrize(
+    ("operator", "left", "right", "expected"),
+    [
+        ("has key", '{"a": 1}', "a", True),
+        ("has key", '{"a": 1}', "b", False),
+        ("has key", '{"a": null}', "a", True),  # a key with null is there
+        ("has key", '{"a": {"b": {"c": 0}}}', "a.b.c", True),
+        ("has key", '{"a": {"b": {"c": 0}}}', "a.b", True),
+        ("has key", '{"a": {"b": 1}}', "a.x", False),
+        ("has key", '{"a": 1}', "a.b", False),  # a number has no keys
+        ("has key", '{"a": null}', "a.b", False),
+        ("has key", '{"a": "text"}', "a.0", False),  # nor has a text
+        ("has key", '{"items": [{"id": 7}, {"id": 8}]}', "items.0", True),
+        ("has key", '{"items": [{"id": 7}, {"id": 8}]}', "items.1.id", True),
+        ("has key", '{"items": [{"id": 7}, {"id": 8}]}', "items.2", False),
+        ("has key", '{"items": [{"id": 7}]}', "items.0.name", False),
+        ("has key", '{"items": [1]}', "items.-1", False),  # no negative index
+        ("has key", '{"items": [1]}', "items.x", False),
+        ("has key", '{"items": [1]}', "items.00", False),  # an index is written plainly
+        ("has key", '{"0": "zero"}', "0", True),  # a key that looks like an index
+        ("has key", '{"a": {"0": 1}}', "a.0", True),
+        ("has key", '{"a.b": 1}', "a.b", False),  # a key with a dot cannot be addressed
+        ("has key", '{"a.b": 1}', "a", False),
+        ("has key", '{"a": 1}', " a ", True),  # the path is trimmed
+        ("has key", '{"A": 1}', "a", False),  # case counts
+        ("has key", '{"é": 1}', "é", True),
+        ("does not have key", '{"a": 1}', "b", True),
+        ("does not have key", '{"a": 1}', "a", False),
+        ("does not have key", '{"a": {"b": 1}}', "a.b", False),
+        ("does not have key", '{"a": {"b": 1}}', "a.c", True),
+        ("is empty", "{}", "", True),
+        ("is empty", " { } ", "", True),
+        ("is empty", '{"a": 1}', "", False),
+        ("is not empty", '{"a": 1}', "", True),
+        ("is not empty", "{}", "", False),
+    ],
+)
+def test_object_operators(operator: str, left: str, right: str, expected: bool) -> None:
+    assert holds("object", operator, left, right) is expected
+
+
+@pytest.mark.parametrize("operator", ["has key", "does not have key"])
+@pytest.mark.parametrize("path", ["", "  ", ".", "a.", ".a", "a..b"])
+def test_a_key_path_with_an_empty_part_is_an_error(operator: str, path: str) -> None:
+    refuses_text("object", operator, '{"a": 1}', path, "right value .* key path")
+
+
+@pytest.mark.parametrize(
+    ("value_type", "operator", "left", "reason"),
+    [
+        (
+            "array",
+            "is empty",
+            "",
+            r"left value is empty .*not JSON",
+        ),  # "" is no JSON, not an empty array
+        ("array", "is not empty", "   ", r"left value is empty .*not JSON"),
+        ("array", "length equals", "", r"left value is empty .*not JSON"),
+        ("object", "is empty", "", r"left value is empty .*not JSON"),
+        ("object", "has key", "", r"left value is empty .*not JSON"),
+    ],
+)
+def test_an_empty_text_is_not_json_so_it_is_an_error_even_for_is_empty(
+    value_type: str, operator: str, left: str, reason: str
+) -> None:
+    refuses_text(value_type, operator, left, "1", reason)
+
+
+@pytest.mark.parametrize("value_type", ["array", "object"])
+@pytest.mark.parametrize(
+    "left",
+    ["not json", "[1, 2", "{'a': 1}", "[1,]", "NaN", "[Infinity]", "{a: 1}", "[1] [2]", "[1]x"],
+)
+def test_text_that_is_not_json_is_an_error_naming_the_side(value_type: str, left: str) -> None:
+    refuses_text(value_type, "is empty", left, "", r"left value '.*' is not valid JSON \(.+\)")
+
+
+def test_a_syntax_error_names_the_position_and_a_constant_that_is_no_json_names_itself() -> None:
+    refuses_text(
+        "array", "is empty", "[1, 2", "", r"'\[1, 2' is not valid JSON \(.+ at position 5\)"
+    )
+    refuses_text("array", "is empty", "[NaN]", "", r"\(NaN is not JSON\)")
+
+
+@pytest.mark.parametrize(
+    ("value_type", "operator", "left", "reason"),
+    [
+        ("array", "is empty", "null", "is null, not an array"),
+        ("array", "is empty", '{"a": 1}', "is an object, not an array"),
+        ("array", "is empty", '"text"', "is a string, not an array"),
+        ("array", "is empty", "12", "is a number, not an array"),
+        ("array", "is empty", "true", "is a boolean, not an array"),
+        ("object", "is empty", "null", "is null, not an object"),
+        ("object", "has key", "[1]", "is an array, not an object"),
+        ("object", "is empty", '"text"', "is a string, not an object"),
+        ("object", "is empty", "1.5", "is a number, not an object"),
+    ],
+)
+def test_json_of_the_other_type_is_an_error(
+    value_type: str, operator: str, left: str, reason: str
+) -> None:
+    refuses_text(value_type, operator, left, "a", f"left value {reason}")
+
+
+@pytest.mark.parametrize("right", ["", "x", "1.5", "1,5", "two", "1e2", "[1]"])
+@pytest.mark.parametrize("operator", ["length equals", "length greater than", "length less than"])
+def test_a_length_must_be_a_whole_number(operator: str, right: str) -> None:
+    refuses_text("array", operator, "[1]", right, "right value .* is not a whole number")
+
+
+def test_the_decimal_separator_does_not_matter_for_array_texts() -> None:
+    assert holds("array", "contains", "[1.5]", "1.5", decimal=",")
+    assert holds("array", "length equals", "[1, 2]", "2", decimal=",")
+
+
+def test_nesting_to_the_limit_is_read_and_beyond_it_is_an_error() -> None:
+    assert MAX_JSON_DEPTH == 20
+    assert holds("array", "is not empty", brackets(20))
+    refuses_text("array", "is empty", brackets(21), "", "nested too deep .*more than 20")
+    deep_object = '{"a":' * 21 + "1" + "}" * 21
+    refuses_text("object", "is empty", deep_object, "", "nested too deep .*more than 20")
+    refuses_text(
+        "array", "is empty", brackets(5000), "", "nested too deep"
+    )  # no crash of the parser
+    refuses_text("array", "contains", "[1]", brackets(21), "right value .*nested too deep")
+
+
+def test_the_depth_counts_objects_and_arrays_together() -> None:
+    assert holds("object", "has key", '{"a":' * 10 + "[" * 10 + "1" + "]" * 10 + "}" * 10, "a")
+    refuses_text(
+        "object", "has key", '{"a":' * 11 + "[" * 10 + "1" + "]" * 10 + "}" * 11, "a", "too deep"
+    )
+
+
+def test_a_json_text_beyond_the_size_limit_is_an_error_not_read() -> None:
+    big = "[" + ",".join(["1"] * (MAX_JSON_LENGTH // 2)) + "]"
+    assert len(big) > MAX_JSON_LENGTH
+    refuses_text("array", "is empty", big, "", r"left value is longer than \d+ characters")
+    refuses_text("array", "contains", "[1]", big, "right value is longer")
+
+
+def test_an_error_shows_a_cut_text_of_the_value() -> None:
+    refuses_text("array", "is empty", "x" * 400, "", "…")
+
+
+def test_the_trace_of_a_json_condition_has_the_text_and_the_error() -> None:
+    tree = parse_tree(
+        group(
+            "all",
+            cond("array", "length equals", "[1, 2]", "2"),
+            cond("object", "has key", "[1]", "a"),
+        )
+    )
+    result = evaluate_tree(tree)
+    assert result.passed is None
+    first, second = result.conditions
+    assert (first.result, first.error) == (True, None)
+    assert second.result is None and second.error is not None
+    assert "is an array, not an object" in second.error
+    assert result.error is not None and result.error.startswith("items[1]: ")
+
+
+def test_the_tree_accepts_the_new_types_and_refuses_an_operator_of_another_type() -> None:
+    parse_tree(
+        group("all", cond("array", "contains", "[1]", "1"), cond("object", "has key", "{}", "a"))
+    )
+    with pytest.raises(ConditionTreeError, match="does not belong to type 'array'"):
+        parse_tree(group("all", cond("array", "equals", "[]", "[]")))
+    with pytest.raises(ConditionTreeError, match="does not belong to type 'object'"):
+        parse_tree(group("all", cond("object", "contains", "{}", "a")))
