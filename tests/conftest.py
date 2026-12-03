@@ -30,6 +30,7 @@ import openartifact.database as db_mod
 from alembic import command
 from openartifact.app import _create_app
 from openartifact.config import Settings
+from openartifact.database import Base
 from tests.helpers import alembic_config
 from tests.postgres_support import pg, postgres_admin_url
 
@@ -82,6 +83,14 @@ def forget_framework_caches() -> None:
         cache = getattr(models, name, None)
         if cache is not None:
             cache.cache_clear()
+
+    # SQLAlchemy's ORM keeps the statements it compiled for a mapper's inserts and updates in an LRU cache of
+    # the mapper (500 entries), keyed by the dialect of the engine; every test has an engine and so a dialect
+    # of its own, and each dialect pins its type memos: a few hundred objects per test until the caches are full
+    for mapper in Base.registry.mappers:
+        cache = getattr(mapper, "_compiled_cache", None)
+        if cache is not None:
+            cache.clear()
 
 
 @pytest.fixture(autouse=True)

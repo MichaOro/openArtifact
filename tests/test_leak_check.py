@@ -18,7 +18,9 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from openartifact.database import Base
 from tests.conftest import forget_framework_caches
+from tests.helpers import make_task
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -173,7 +175,7 @@ def test_a_connection_that_dies_in_a_later_module_is_still_an_error(tmp_path: Pa
 
 
 def test_the_framework_caches_are_emptied(client: TestClient) -> None:
-    """``forget_framework_caches`` empties what FastAPI keeps of finished applications (and is not a no-op)."""
+    """``forget_framework_caches`` empties what FastAPI and SQLAlchemy keep of finished applications (and is not a no-op)."""
     from fastapi.dependencies import models
 
     caches = [
@@ -184,6 +186,10 @@ def test_the_framework_caches_are_emptied(client: TestClient) -> None:
             "_is_coroutine_callable_cached",
         )
     ]
+    make_task(client)  # the ORM compiles an insert for the mapper of the task
+    held = sum(len(mapper._compiled_cache) for mapper in Base.registry.mappers)
+    assert held > 0, "a flush fills the compiled caches of the mappers"
     assert all(cache.cache_info().currsize > 0 for cache in caches), "an application fills them"
     forget_framework_caches()
     assert [cache.cache_info().currsize for cache in caches] == [0, 0, 0]
+    assert sum(len(mapper._compiled_cache) for mapper in Base.registry.mappers) == 0
