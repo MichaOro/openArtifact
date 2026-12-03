@@ -291,6 +291,16 @@ async def stop_session(app: FastAPI, session_id: str) -> bool:
     return True
 
 
+async def shutdown(app: FastAPI) -> None:
+    """At the end of the application: the running session is cancelled and awaited, so its transcript is stored as ``failed``
+    (``Interrupted by restart``) while the database is still open, and no task of it opens a connection after the engine is disposed."""
+    run = _current(app)
+    if run is None or run.task is None:
+        return
+    run.task.cancel()
+    await asyncio.gather(run.task, return_exceptions=True)
+
+
 async def wait_session(app: FastAPI, session_id: str) -> None:
     """Wait until the session that runs now has ended (a no-op when it does not run)."""
     run = _current(app)
