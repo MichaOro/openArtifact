@@ -70,9 +70,9 @@
   .rb-row--expression > .rb-type, .rb-row--expression > .rb-operator, .rb-row--expression > .rb-right { grid-column: 1 / -1; grid-row: auto; }
 }
 
-/* The Conditions dialog of an If node (editor/conditions-dialog.js): the tree on the left, the options, the limits and what the outputs mean on the right; one column where it is narrow.
+/* The Conditions register of an If node (editor/conditions-panel.js, in the node window): the tree on the left, the options, the limits and what the outputs mean on the right; one column where it is narrow.
    A container query measures the dialog's body, so the two columns need the room the node dialog asks for as well (--dialog-min-w, the token every dialog is sized by). */
-#conditions-modal .modal__panel { --dialog-min-w: min(64rem, var(--dialog-room)); }
+#node-window .modal__panel { --dialog-min-w: min(64rem, var(--dialog-room)); }
 .cd-wrap { container-type: inline-size; }
 .cd-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; }
 @container (min-width: 52rem) {
@@ -83,8 +83,6 @@
 .cd-side p { margin: 0; font-size: 0.8125rem; color: var(--color-text-muted); }
 .cd-side .ck + p { margin-left: calc(1.25rem + var(--space-2)); }
 .cd-note { display: block; }
-.cd-footer-text { margin-right: auto; font-size: 0.8125rem; color: var(--color-text-muted); }
-.cd-footer-text[data-level="error"] { color: var(--color-danger); }
 
 /* The setting in the inspector: the first condition and how many there are, and the button that opens the dialog */
 .cd-summary { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }

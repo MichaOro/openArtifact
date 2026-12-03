@@ -3,7 +3,6 @@
 import { AlertBar } from "../components/alert-bar.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
 import { setCredentialConfirm } from "../components/credential-dialog.js";
-import { setConditionsConfirm } from "./setting-controls.js";
 import { FormDialog } from "../components/form-dialog.js";
 import { InlineName } from "../components/inline-name.js";
 import { Modal } from "../components/modal.js";
@@ -32,6 +31,9 @@ import { mockActive, mockable } from "./mock-model.js";
 import { drawPencil, drawPin } from "./mock-chrome.js";
 import { InspectorBlocks, joinFooter } from "./inspector.js";
 import { InspectorPanel } from "./inspector-panel.js";
+import { NodeWindow } from "./node-window.js";
+import { nodeWindowOf } from "./node-window-model.js";
+import "./conditions-panel.js"; // fills the node window for the If node (each kind that has the window is imported here)
 import { flushDirty } from "./persist-policy.js";
 import { rememberPipeline, setupBack, setupBackToAgent, setupBackToGuard } from "./navigation.js";
 import { EditorGuards } from "./guards.js";
@@ -69,9 +71,19 @@ export class GraphEditor {
     this.zoomLabel = root.querySelector("[data-zoom-label]");
     this.confirm = new ConfirmDialog(new Modal(document.getElementById("confirm-modal")));
     setCredentialConfirm((options) => this.confirm.open({ ...options, tone: "primary" })); // the credential window asks before it resets its layout
-    setConditionsConfirm((options) => this.confirm.open({ tone: "primary", ...options })); // the Conditions window asks before it nests a group deep
     this.nameDialog = new FormDialog(new Modal(document.getElementById("new-modal")));
-    this.blocks = new InspectorBlocks(this.#blockActions(), this.model);
+    const actions = this.#blockActions();
+    this.blocks = new InspectorBlocks(actions, this.model);
+    // the node window with two registers (card #456): the kinds that have filled it open it in place of the inspector
+    this.nodeWindow = new NodeWindow(new Modal(document.getElementById("node-window")), {
+      editor: actions,
+      confirm: (options) => this.confirm.open({ tone: "primary", ...options }), // the Conditions ask before they nest a group deep; Discard changes is its own question
+      guards: () => this.guards ?? null,
+      canGuard: (node) => ["action", "node"].includes(this.guards?.scopeTypeOf(node)),
+      addGuard: (node, anchor) => this.guards.add(this.guards.scopeTypeOf(node), node.id, anchor),
+      remove: (node) => this.requestDelete({ type: "node", id: node.id }),
+      onClosed: (node) => this.canvas.focusNode(node.id),
+    });
     this.settingsModal = new Modal(document.getElementById("node-modal"));
     this.inspector = new InspectorPanel(document.querySelector("#node-modal [data-inspector]"), this.blocks, this.model);
     // the layout handle of a node's settings window (ADR-063): arranging its sides and settings, saved for the kind
@@ -288,8 +300,10 @@ export class GraphEditor {
     this.#remember(picked?.kind === "action" ? picked.id : null);
     this.canvas.select(selection, { multi: keepMulti });
     if (selection?.type === "edge") this.canvas.viewport.focus({ preventScroll: true }); // so Delete reaches it
-    if (!picked) this.settingsModal.close();
-    else if (focusInspector) this.#openNode(picked);
+    if (!picked) {
+      this.settingsModal.close();
+      this.nodeWindow.dismiss(); // the node is gone (deleted from its window): nothing to ask
+    } else if (focusInspector) this.#openNode(picked);
     else this.#renderInspector();
   }
 
@@ -303,8 +317,19 @@ export class GraphEditor {
       window.location.assign(this.#linkUrl(node, node.definition_slug));
       return;
     }
+    const spec = nodeWindowOf(node);
+    if (spec) {
+      this.#openNodeWindow(node, spec);
+      return;
+    }
     this.nodeTab = "settings"; // a window opened by a double click starts at the settings (the pin and the pencil open the Mock tab)
     this.#openSettings(node);
+  }
+
+  /** A kind that has the window with two registers (card #456) opens it directly: no inspector in between. */
+  #openNodeWindow(node, spec) {
+    if (this.selection?.id !== node.id) this.select({ type: "node", id: node.id });
+    this.nodeWindow.open({ node: this.nodes.get(node.id) ?? node, type: typeOf(node), spec });
   }
 
   /** The settings of a node in an overlay: the node's title (renamed in place) and what its kind offers. */

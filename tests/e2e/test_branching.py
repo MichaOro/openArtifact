@@ -112,24 +112,29 @@ def test_an_if_node_is_configured_and_its_outputs_connect(
     definition = _open_action(page, base_url, api)
     branch = _add(page, "if")
     expect(branch.locator(".ge-node__kind")).to_have_text("no condition yet")
-    inspector = _select(page, "if")
-    expect(inspector.locator("details.ge-group")).to_have_count(
+    # card #456: the double click of _add opened the window of the If directly, there is no inspector in between
+    dialog = page.locator("#node-window")
+    expect(dialog).to_be_visible()
+    expect(page.locator("#node-modal")).not_to_be_visible()
+    expect(dialog.locator("details.ge-group")).to_have_count(
         0
-    )  # no rows: one setting holds the tree, and the dialog edits it
-    expect(inspector.locator("textarea")).to_have_count(0)
-    dialog = page.locator("#conditions-modal")
-    opener = inspector.get_by_role("button", name="Edit conditions")
-    opener.click()
+    )  # no rows of settings: one setting holds the tree, and the first register edits it
+    expect(dialog.locator("textarea")).to_have_count(0)
+
+    def opener() -> None:
+        branch.dblclick(position={"x": 30, "y": 5})
+        expect(dialog).to_be_visible()
+
     _edit_row(dialog, 0, "${var.priority}", "not equals", "high")
     dialog.get_by_role("button", name="Done").click()
     expect(dialog).not_to_be_visible()
     expect(branch.locator(".ge-node__kind")).to_have_text("${var.priority} not equals high")
-    opener.click()
+    opener()
     dialog.get_by_role("button", name="Add condition").click()
     _edit_row(dialog, 1, "${var.score}", "is empty")
     dialog.get_by_role("button", name="Done").click()
     expect(branch.locator(".ge-node__kind")).to_have_text("${var.priority} not equals high (+1)")
-    opener.click()
+    opener()
     _edit_row(dialog, 1, "x", "equals", "${secret:API_KEY}")
     dialog.get_by_role("button", name="Done").click()
     expect(dialog.get_by_role("alert")).to_contain_text(
@@ -140,7 +145,9 @@ def test_an_if_node_is_configured_and_its_outputs_connect(
     _edit_row(dialog, 1, "c", "equals")
     dialog.get_by_role("button", name="Done").click()
     expect(branch.locator(".ge-node__kind")).to_have_text("a starts with b (+1)")
-    page.keyboard.press("Escape")
+    expect(
+        dialog
+    ).not_to_be_visible()  # Done closed the window: there is no inspector under it to close as well
 
     page.locator(".ge-node--output .ge-node__name").dblclick()
     page.locator(".ge-switch").click()  # On Fail of the output

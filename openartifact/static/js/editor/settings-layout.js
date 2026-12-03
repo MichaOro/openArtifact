@@ -12,7 +12,7 @@ import { ActionMenu } from "../components/action-menu.js";
 import { icon } from "../components/icons.js";
 import { overrideRow } from "../components/override-row.js";
 import { createControl, settingValue } from "./setting-controls.js";
-import { dialogSettings } from "./conditions-schema.js";
+import { allShown } from "./node-window-model.js";
 import { controllerValue, groupsOf, optionLabel, planSettings, shaped } from "./settings-plan.js";
 import { suggestErrorKinds } from "./error-kind-suggest.js";
 import { typeOf } from "./node-types.js";
@@ -47,19 +47,19 @@ const TITLES = { definition: t("editor.node_types.definition"), behaviour: t("ed
  * @param {{nodes: () => object[], exceptId?: string}|null} options.suggest for the ${...} suggestions
  * @param {string[]} [options.skip] keys the kind draws itself
  * @param {HTMLElement[]} [options.extras] what the kind puts at the top of the definition (the agent's choice, inputs)
+ * @param {boolean} [options.showAll] every setting is shown with its value or default and none is offered through "Add setting" (the second register of
+ *   the node window when the kind has few settings, card #456)
  * @param {object|null} [options.inheritance] the parent's side: `source` ("Agent"), `state(key)` -> `{value, inherited,
  *   overridden}` or null, `show(setting, value)` -> text, `setting(setting)` -> the setting a control is made from,
  *   `refresh()` to draw again after a change
  */
-export function buildSettings({ node, editor, suggest, skip = [], extras = [], inheritance = null }) {
+export function buildSettings({ node, editor, suggest, skip = [], extras = [], inheritance = null, showAll = false }) {
   const type = typeOf(node);
   const titles = { ...TITLES, ...(type.layout?.titles ?? {}) };
   // a node that runs a definition without inputs has nothing to map (ADR-083): the setting is not drawn
   const hasInputs = (suggest?.inputsOf?.(node) ?? []).length > 0;
   const unmapped = type.settings.filter((s) => s.type === "mapping" && !hasInputs).map((s) => s.key);
-  // what a setting's dialog holds (the Conditions dialog has the case switch) is not drawn as a setting of its own
-  const held = type.settings.flatMap((s) => dialogSettings(s.type));
-  const plan = planSettings(type.settings, node, { skip: [...skip, ...unmapped, ...held], sections: type.layout?.sections, added: opened.get(node.id) ?? new Set() });
+  const plan = planSettings(showAll ? allShown(type.settings) : type.settings, node, { skip: [...skip, ...unmapped], sections: type.layout?.sections, added: opened.get(node.id) ?? new Set() });
   const order = new Map(type.settings.map((s, i) => [s.key, i]));
   const redraw = () => (inheritance ? inheritance.refresh() : editor.refresh());
   const open = () => {
@@ -160,22 +160,10 @@ export function buildSettings({ node, editor, suggest, skip = [], extras = [], i
     });
   };
 
-  /** The settings a control's dialog holds with it (`dialogSettings`), as the control gets them: the setting, its value now and how it is saved. */
-  const dialogOf = (setting) => {
-    const keys = dialogSettings(setting.type);
-    if (!keys.length) return {};
-    const companions = {};
-    for (const key of keys) {
-      const own = type.settings.find((s) => s.key === key);
-      if (own) companions[key] = { setting: own, value: () => settingValue(node, own), save: save(own) };
-    }
-    return { node, companions };
-  };
-
   const rowOf = (setting, listed) => {
     if (setting.inherits && inheritance) return overrideOf(setting);
     if (setting.level === "optional") return listed === "added" ? addedRow(setting) : shownRow(setting);
-    const control = createControl(shape(setting), valueFor(setting), save(setting), suggest, dialogOf(setting));
+    const control = createControl(shape(setting), valueFor(setting), save(setting), suggest);
     suggestErrorKinds(control.input, node, setting);
     return control.element;
   };
