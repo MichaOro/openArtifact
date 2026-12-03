@@ -318,6 +318,7 @@ function mount() {
         if (generation !== state.generation) return;
         state.id = created.id;
         writeSession(window.sessionStorage, created.id);
+        window.dispatchEvent(new Event("oa:assistant-session")); // a screen request that came before this answer waits for it (ui-context.js)
         changed();
       } else {
         const body = confirm ? { message: text, confirm_start: true } : { message: text };
