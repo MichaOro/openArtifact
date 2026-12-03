@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { canEdit, canSend, countText, inOrder, isEdited, kindOf, runLink, withComment } from "../../openartifact/static/js/tasks/comment-format.js";
+import { COMMENT_LINES, commentText, canEdit, canSend, countText, inOrder, isEdited, kindOf, runLink, withComment } from "../../openartifact/static/js/tasks/comment-format.js";
+import { shouldOffer } from "../../openartifact/static/js/components/copy-model.js";
 
 const comment = (id, at, extra = {}) => ({ id, created_at: at, updated_at: at, author_kind: "user", author: "You", body: id, execution_id: null, ...extra });
 
@@ -50,4 +51,14 @@ test("the count is said in words and white space alone cannot be sent", () => {
   assert.equal(countText(5), "5 comments");
   assert.equal(canSend(" \n\t "), false);
   assert.equal(canSend(" a "), true);
+});
+
+test("a comment is copied as it was written and shows at most twelve lines before the reader takes the rest", () => {
+  assert.equal(COMMENT_LINES, 12);
+  const written = "# Title\n\n**bold** and `code`\n";
+  assert.equal(commentText({ body: written }), written); // not the rendered text, not trimmed
+  assert.equal(commentText({ body: null }), "");
+  assert.equal(shouldOffer(commentText({ body: "short" })), false);
+  assert.equal(shouldOffer(commentText({ body: "one\ntwo" })), true);
+  assert.equal(shouldOffer(commentText({ body: "x".repeat(33000) })), true);
 });

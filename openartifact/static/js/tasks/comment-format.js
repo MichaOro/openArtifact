@@ -11,6 +11,15 @@ export const KINDS = {
   system: { label: t("common.system"), icon: "settings" },
 };
 
+/** How many lines of a comment show before the rest is left to the reader window (card #446); the copy bar's expand control opens it. Twelve: a
+ * comment is read in the flow of a conversation, so more than the six of a prompt panel (`ClampedText`) and less than a screen. */
+export const COMMENT_LINES = 12;
+
+/** The text of a comment as it was written (the Markdown, not the rendering): what the copy button copies and the reader window shows. */
+export function commentText(comment) {
+  return typeof comment?.body === "string" ? comment.body : "";
+}
+
 /** The kind of a comment; an unknown one is shown by its own name with the neutral icon. */
 export function kindOf(comment) {
   return KINDS[comment.author_kind] ?? { label: String(comment.author_kind ?? ""), icon: "message" };
