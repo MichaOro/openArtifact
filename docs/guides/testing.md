@@ -202,6 +202,78 @@ The CI does not run the Python tests in one job (that took 3 hours and showed it
 - The browser blocks start beside the Python blocks (both need only the gate); the traces of red browser tests are kept per
   block (artifact `playwright-traces-I`).
 
+## Tiers
+
+*Draft (card #465, step 1): the ranking and the tool exist and change nothing in the CI yet; no workflow uses them.*
+
+The tests are ranked by importance into two **tiers**, so that a pull request has to pass what keeps the application usable and
+the full run (nightly) proves the rest:
+
+| Tier | Meaning | Runs |
+|---|---|---|
+| `core` | without it the application is not usable or not safe (the default) | in every pull request and push, and in the full run |
+| `extended` | appearance, rare paths, very slow tests, duplicates, documentation checks | only in the full run |
+
+The full run is `core` plus `extended`: every test, as before. The 95 % coverage rule is for the full suite (a pull request
+will check the changed lines only; both are step 2).
+
+### How a test is ranked
+
+The ranking is one file, `tests/ci_tiers.json`, not a marker on each of the thousands of tests. In the order of precedence:
+
+1. **`security`**: file patterns that are always `core`. Nobody can rank them `extended` (the check and the marker hook refuse it).
+2. **A marker on the test**: `@pytest.mark.core` or `@pytest.mark.extended` on a function, a class or as `pytestmark`. It is the
+   exception for a new test that does not follow its file.
+3. **An exception in the file**: `"tests": {"tests/e2e/test_dialog.py::test_the_width_is_capped": "extended"}`. A class or a
+   function name covers the parametrized and nested tests. Use it for a test that exists already and sits in the wrong area.
+4. **The area of the file**: `areas` is a list, each with a name, a tier, a `reason` and file patterns (`*` also crosses `/`); the
+   **first area that matches** wins.
+5. **The default `core`**: a file no area names is `core`, so a new test never drops out of the pull request by accident.
+
+`tests/conftest.py` puts the marker of the result on every test (nothing is deselected: a plain `pytest` runs everything as before),
+so `-m core` and `-m extended` select by it. Keep the reason of an area short and true: the owner reads the table of areas, not
+the tests.
+
+### When must something be `core`
+
+Rank a test `core` when its failure would make the application unusable, unsafe or untrustworthy: the start of the application,
+sign-in and **everything about security** (access, secrets and masking, the sandbox, the SQL guard, host checks), creating,
+saving, publishing and starting cards and pipelines, running and the results, loss of data and migrations, the functions of the
+nodes and menus, the basic function of the assistant, and the public API contracts (`/api/v1`, MCP, OpenAPI).
+
+Rank a test `extended` when its failure is annoying but not a reason to stop a merge: colours, spacing and animations, sizes and
+the layout of windows on a phone, rare paths, tests that take very long, the same function tested a second time in the browser
+that the API tests of the pull request already prove, and the examples of the handbook (unless a test is a contract). In the
+browser, a test of a **function** (a menu opens, a card moves, a run starts) is `core`; a test of **how it looks** is `extended`.
+When unsure, leave it `core`: a test can move to `extended` later, a lost regression cannot be undone.
+
+### The tool
+
+`tools/tier_tests.py` (standard library only, except `--verify`):
+
+    tools/tier_tests.py                          the distribution: files, tests and seconds per tier and per area
+    tools/tier_tests.py --check [--strict]       every file has one tier; a file no area names is core (--strict: an error);
+                                                 a pattern without a file and a stale exception are warnings
+    tools/tier_tests.py --tier core --group python    the test files of a tier, one per line
+    tools/tier_tests.py --tier core --marker python   the -m expression for pytest ("not e2e and core")
+    tools/tier_tests.py --plan [--blocks python=6]    the blocks of each tier and the estimated seconds of each
+    tools/tier_tests.py --select core python 2/4      the files of block 2 of 4 of a tier
+    tools/tier_tests.py --verify                 core + extended are exactly all test IDs, and so are the blocks of each tier
+
+Run a tier by hand like this (a file with an exception is in both lists, the marker picks its tests):
+
+    pytest $(tools/tier_tests.py --tier core --group python) -m "$(tools/tier_tests.py --tier core --marker python)"
+    pytest $(tools/tier_tests.py --tier core --group e2e) -m "$(tools/tier_tests.py --tier core --marker e2e)"
+
+**Together with the blocks.** The tiers come first, the blocks second: the files of a tier are spread over the blocks by time
+(`--select TIER GROUP I/N`, the same greedy distribution as `tools/shard_tests.py`, with the seconds of `tests/ci_shards.json`
+scaled to the tests of the tier), so the blocks of `core` are as even as the blocks of the whole. The number of blocks stays one
+number per group in `tests/ci_shards.json`; `--plan --blocks python=6` shows what another number would give. The rule tests
+(group `rules`) stay in the gate. The tier of a new file is `core`, its block the lightest one.
+
+A new test file: add its name to an area (or a new area) in `tests/ci_tiers.json`; `--check --strict` names every file that no
+area names.
+
 ## Browser tests
 
 The browser tests start the application on a free port with a temporary database, so no running instance is
@@ -267,4 +339,6 @@ quote the glob; they take a few seconds and need no npm packages).
 - Code that runs processes or opens sockets is tested against real processes and a local server (see
   `test_code_runner.py`, `test_http_runner.py`); the SSRF rules are tested with real addresses and a local server;
   only name resolution is replaced (a stub for `_resolve`), so no DNS is needed.
+- A new test file is added to an area of `tests/ci_tiers.json` (it is `core` until then); a test that is only about
+  appearance or a rare path is `extended` ([Tiers](#tiers)); a security test is always `core`.
 - Tests never touch the developer's data directory or a real deployment, and need no access to the internet.

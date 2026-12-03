@@ -19,6 +19,10 @@ Development tooling, standard library only.
 - `shard_tests.py` — the distribution of the test files over the blocks of the CI (`tests/ci_shards.json`): writes it by measured
   duration, `--check` proves every test file is in exactly one block, `--select GROUP I/N` lists the files of a block, `--verify`
   compares the test IDs of the blocks with all of them. See the [testing guide](../docs/guides/testing.md#tests-in-blocks).
+- `tier_tests.py` — the ranking of the tests by importance (`tests/ci_tiers.json`): `core` (every pull request, the default) and
+  `extended` (the full run only). `--check` proves every test file has one tier (card #465, a draft: nothing in the CI uses the tiers yet); the
+  distribution, `--tier T` (the files), `--plan` (the blocks of a tier) and `--verify` (core + extended are exactly all test IDs).
+  See [Tiers](../docs/guides/testing.md#tiers).
 - `test_audit.sh [--fast | --ci] [--shard I/N] [DIR]` — runs every check and test section in turn (ruff, mypy, links, i18n, quarantine,
   JavaScript, Python under coverage, browser tests) and writes a report with start, end, duration and exit code per
   section, plus one log per section, to DIR (default: a new temporary directory; nothing goes into the repository).
