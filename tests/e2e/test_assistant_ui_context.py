@@ -101,8 +101,10 @@ def test_a_page_without_the_conversation_gives_no_screen_context(
     if page.locator(PANEL).is_hidden():
         page.locator(ENTRY).click()
     _say(page, "Help me here")
+    # a function, not an expression: the string of an expression is evaluated again on every poll, and the
+    # page's policy (no unsafe-eval) refuses that; a function is evaluated once and then only called
     page.wait_for_function(
-        "sessionStorage.getItem('oa.assistant.session')"
+        "() => sessionStorage.getItem('oa.assistant.session')"
     )  # the tab holds its conversation
     page.evaluate("sessionStorage.setItem('oa.assistant.session', 'someone-else')")
     log = page.locator(LOG)
