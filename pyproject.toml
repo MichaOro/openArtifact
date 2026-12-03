@@ -139,6 +139,15 @@ omit = [
     "*/cli.py",
 ]
 
+[tool.coverage.paths]
+# `coverage combine` of the data files of the CI blocks (card #441): each block ran in its own checkout, the files are
+# recorded under the path of that checkout. The first entry is where the report reads the source; the other patterns are
+# merged into it.
+source = [
+    "openartifact/",
+    "*/openartifact/",
+]
+
 [tool.coverage.report]
 show_missing = true
 fail_under = 95

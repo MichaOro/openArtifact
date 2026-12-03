@@ -35,6 +35,11 @@ jobs:
   # Lint, types, tests, browser tests, the image, the sandbox boundaries and the compose smoke test of the tagged commit:
   # nothing is published from a commit that did not pass them (SA-06).
   ci:
+    # a called workflow cannot have more permissions than its caller gives: the job "pytest (Python 3.12)" of ci.yml reads the
+    # artifacts of the run (the coverage data of the blocks) and needs actions: read
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/ci.yml
 
   audit:
