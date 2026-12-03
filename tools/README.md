@@ -19,10 +19,19 @@ Development tooling, standard library only.
 - `shard_tests.py` — the distribution of the test files over the blocks of the CI (`tests/ci_shards.json`): writes it by measured
   duration, `--check` proves every test file is in exactly one block, `--select GROUP I/N` lists the files of a block, `--verify`
   compares the test IDs of the blocks with all of them. See the [testing guide](../docs/guides/testing.md#tests-in-blocks).
-- `test_audit.sh [--fast | --ci] [--shard I/N] [DIR]` — runs every check and test section in turn (ruff, mypy, links, i18n, quarantine,
+- `test_changed.py [--base REF] [--explain | --full] [--no-types] [--narrow] [--no-browser] [--cores 2,3]` — the quick run (card #440): from the files changed against
+  a base (committed, staged, unstaged, new) it chooses the Python, browser and JavaScript tests that belong to them (the functions touched,
+  looked up in `tests/coverage_map.json`; imports, names, pages of web files), says at the start what it chose and why, runs them with ruff,
+  mypy, translations, links and quarantine, and says at the end what it did not check. A central file or a file without connection widens
+  the choice up to all tests (`--narrow` is the opt-in that does not do this for functions that most tests run). `--evaluate REV...` measures the choice on past commits. See the
+  [quick run](../docs/guides/testing.md#quick-run); it replaces no full run.
+- `test_map.py --build [--cores 2,3]` — writes `tests/coverage_map.json` (which test file runs which function of the source): each Python
+  test file once under coverage, line level reduced to functions, imports not counted. Takes hours; resumable (`--work DIR`).
+  `--assemble` writes the file from an earlier run, `--stats` shows its age and size.
+- `test_audit.sh [--fast | --ci] [--shard I/N | --changed [BASE] [--no-types]] [DIR]` — runs every check and test section in turn (ruff, mypy, links, i18n, quarantine,
   JavaScript, Python under coverage, browser tests) and writes a report with start, end, duration and exit code per
   section, plus one log per section, to DIR (default: a new temporary directory; nothing goes into the repository).
-  `--fast` runs the Python tests in parallel without coverage. `--ci` runs Python and browser tests one after the other on two cores (`taskset`), the browser tests with `--tracing retain-on-failure` (traces in DIR/traces), as the workflow does. `--shard I/N` runs block I of N of the Python and browser tests (and the rule tests of the gate) as the CI does. Exit code 1 if any section failed.
+  `--fast` runs the Python tests in parallel without coverage. `--ci` runs Python and browser tests one after the other on two cores (`taskset`), the browser tests with `--tracing retain-on-failure` (traces in DIR/traces), as the workflow does. `--shard I/N` runs block I of N of the Python and browser tests (and the rule tests of the gate) as the CI does. `--changed [BASE]` is the quick run as a report: the choice of `test_changed.py` at the top of `audit.md`, the chosen tests only, what was not checked at the end. Exit code 1 if any section failed.
 
 An entry's `usage` is a regular expression that matches calls, not the definition. The script reads
 the tracked `.py`, `.js`, `.html`, `.css`, `.toml`, `.yml` and `.sh` files (`git ls-files`; a file walk

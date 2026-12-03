@@ -202,6 +202,113 @@ The CI does not run the Python tests in one job (that took 3 hours and showed it
 - The browser blocks start beside the Python blocks (both need only the gate); the traces of red browser tests are kept per
   block (artifact `playwright-traces-I`).
 
+## Quick run
+
+`tools/test_changed.py` (or `tools/test_audit.sh --changed [BASE]`, the same with a report) runs **only the tests that belong to
+the files you changed**, plus the static checks. It is for working and for agents: after a change you want an answer in
+minutes, not the hours of the full suite. It is **not** a replacement for the full run (below).
+
+```bash
+tools/test_changed.py --explain            # only what it would run and why, nothing runs
+tools/test_changed.py                      # choose, explain, run (ruff, mypy, translations, links, JavaScript, the chosen tests)
+tools/test_changed.py --no-types           # without mypy
+tools/test_changed.py --narrow             # not safe: what half of all test files run chooses only the tests that name it
+tools/test_changed.py --no-browser         # the chosen browser tests are named, not run
+tools/test_changed.py --evaluate REV...    # hit rate of the choice on past commits
+tools/test_changed.py --base origin/main   # compare with another base (default: the merge base of HEAD and origin/main)
+tools/test_changed.py --cores 2,3 --jobs 2 # on two cores, two pytest workers
+tools/test_changed.py --full               # all tests: the full run, no choice
+tools/test_audit.sh --changed [BASE] [--no-types] [--ci | --fast] [DIR]   # the same as a report with a section per step
+```
+
+What changed means: the working tree against the base, so committed, staged and unstaged changes and new files all count.
+
+### How the tests are chosen
+
+| Changed file | Tests chosen |
+|---|---|
+| a test file (`tests/test_*.py`, `tests/e2e/test_*.py`) | itself, always |
+| a support module of the tests (`tests/*_support.py`, `tests/e2e/helpers.py`) | the test files that import it, also through other support modules |
+| `openartifact/**/*.py` | the test files whose run executed the **functions** the diff touches (the coverage map), plus the files that name a touched function (as a word, 8 characters or more) and `test_<module>*.py`; a change outside every function (a constant, a class body, an import) or in a function the map does not know takes the test files that ran anything in that file; a function that is new in the diff has no test yet and does not widen the choice |
+| a template, script or style file | the browser tests that contain a word of the changed lines (class names, ids, strings) or name the route of a page that loads the file (found in `web/routes.py` and the `extends`/`include` of the templates); the Python tests that ran the page's route function |
+| `openartifact/i18n/locales/*.json` | the rule tests (translations) and the tests that carry a changed text |
+| Markdown | the links check; under `docs/handbook` also the rule tests of the handbook |
+| `tools/*` | the tests that name the tool |
+
+Always, whatever changed: `ruff check`, `ruff format --check`, `mypy` (not with `--no-types`), `tools/check_i18n.py`,
+`tools/check_links.py`, `tools/check_quarantine.py` and all JavaScript unit tests (20 s).
+
+**The map.** `tests/coverage_map.json` says, per source file and function, which Python test files ran it. It is written by
+`tools/test_map.py --build`: every test file runs once under coverage, and a line counts only inside a function body (what
+runs when a module is imported says nothing: every test imports the application). The function level is what makes the choice
+small: a change in `tasks/service.py` is not a change of every test that starts the application. The map is a statement
+about the commit named in it; a test file whose text is newer than the map is treated as unknown, never as unrelated.
+Write it anew from time to time (it takes hours on two cores; run it in the background, for example with the nightly run),
+and always after a larger refactoring: `tools/test_map.py --build --cores 2,3` and commit the file. `--stats` shows its age.
+
+### How well it chooses
+
+Measured on 38 past commits of this repository (21 with Python source and a changed test file, every fourth of the last 400; 17 with
+a changed template, script or style and a changed browser test), choosing from the **source files only** and asking whether the test
+files that the commit itself touched were in the choice (`tools/test_changed.py --evaluate REV...`, map of commit `1bcd4a11`):
+
+| | default | `--narrow` |
+|---|--:|--:|
+| touched Python test files in the choice | 79 of 82 | 76 of 82 |
+| touched browser test files in the choice | 38 of 41 | 38 of 41 |
+| share of the Python test **time** chosen, median (full suite = 100 %) | 30 % | 17 % |
+| share of the Python test time chosen, mean | 51 % | 34 % |
+| commits at 25 % of the time or less | 18 of 38 | 24 of 38 |
+| commits that chose all tests (a central file, e.g. `app.py` or a migration) | 7 of 38 | 7 of 38 |
+
+The misses that were looked at (a changed display name, new test lines of the same commit) are tests whose old text names nothing of what the commit added. Of
+the 2,956 functions of the map 1,722 are run by fewer than 10 test files and 83 by 280 or more: those are the startup of the application, which
+every test with the `client` fixture runs, so a change there chooses all of them (a central function by its data, not by a list).
+The default keeps that, because a function run by a test can be noticed by it; `--narrow` is the opt-in for working fast: a function that half of all
+test files run chooses only the rule tests and the tests that carry the module's path in their text, and says so in the explanation.
+
+One real run: a change of one function (`agents/search_tools.py: mark_untrusted`, 4 test files) chose 5 Python test files (115 tests) and no browser test; the
+whole run, with ruff, mypy, JavaScript, links and the tests, took 84 s on two cores, against about 74 minutes of Python and 52 minutes of browser
+tests for the full suite (`tests/ci_shards.json`).
+
+### The safety net
+
+The choice must never leave out a test the change can affect, so what it cannot place widens it:
+
+- A source file **without a connection** (not in the map, no test imports or names it, no test file carries its name) chooses the
+  files of its package; when that finds none either, **every Python test**.
+- A **central file** chooses **all tests**: `tests/conftest.py`, `tests/helpers.py`, `pyproject.toml`, `uv.lock`,
+  `openartifact/database.py`, `openartifact/app.py`, `openartifact/config.py`, `openartifact/engine/context.py`, the migrations
+  (`alembic/versions`), the node manifests (`openartifact/graph/nodes`). `CENTRAL` in the tool is the list; a test in
+  `tests/test_quick_run.py` fails when a name on it no longer exists, so a rename cannot void it.
+- The workflows, `Dockerfile` and `deploy/` choose the rule tests and the tests that name them (only the CI itself can check them).
+- A file of a kind the tool does not know under `openartifact/`, and a Python file that does not parse, choose all tests.
+- A script, style or template that no browser test names (or that the board page loads) chooses a **smoke set** of three broad
+  browser tests (`BROWSER_SMOKE`), and says that this is all it did.
+
+The start says **what it chose and why** (number of files and tests, an estimate of the time from `tests/ci_shards.json`, a line per
+changed file); the end says **what it did not check**. When a central file is in the change, the quick run says so and is the full run:
+use the blocks (`tools/test_audit.sh --ci --shard I/N`) or the CI instead.
+
+### When to use it, and when not
+
+Use it while you work and as the check of an agent before it reports: after a change of a few files in an area. **Do not** use it as the
+last check before a pull request, after a change of a central file (it will tell you), when
+the run says a file had no connection, or for a merge: the full run (the blocks of the CI, see [Tests in blocks](#tests-in-blocks))
+decides. What it does not check, ever: the coverage bar, code that runs in a child process (the host of a Code node's script, the server
+of the browser tests), browser tests for a change on the server side (only pages and web files choose browser tests), tests that
+are skipped here (sandbox images, Postgres) and the CI jobs that are no tests (docker, smoke).
+
+### For the brief of an agent
+
+> Check your change with `tools/test_changed.py --cores 2,3` before you report it as finished (it takes the files you changed, also the
+> unsaved and new ones, chooses the tests that belong to them and prints which and why; `--explain` shows only that). Read its first
+> lines: if it says a central file or a file without a connection widened the choice, or that it chose most of the suite, that is the
+> answer, not noise; then run what it names or the blocks, or tell your caller that the quick run could not narrow the change. While you
+> iterate you may use `--narrow` (faster, not safe: a function that half of all tests run chooses only the tests that name it); the
+> last run before you report is without it. The quick run replaces no full run: say in your report that only the quick run was made, with
+> the number of tests it ran. Never lower or change a test to make the choice pass.
+
 ## Browser tests
 
 The browser tests start the application on a free port with a temporary database, so no running instance is
@@ -252,7 +359,7 @@ cover the same ground except for the static checks (`python tools/check_links.py
 quote the glob; they take a few seconds and need no npm packages).
 
 `tools/test_audit.sh` runs all of it in one go and reports start, end, duration and result per section (about
-35 minutes; `--fast` skips coverage and runs the Python tests in parallel; `--ci` runs them as the GitHub workflow does: one after the other on two cores, the browser tests with traces of failed tests, to find what only the slow runner shows; `--shard I/N` runs block I of N of the Python and browser tests as the CI does, see [Tests in blocks](#tests-in-blocks)). See [tools/README](../../tools/README.md).
+35 minutes; `--fast` skips coverage and runs the Python tests in parallel; `--ci` runs them as the GitHub workflow does: one after the other on two cores, the browser tests with traces of failed tests, to find what only the slow runner shows; `--shard I/N` runs block I of N of the Python and browser tests as the CI does, see [Tests in blocks](#tests-in-blocks); `--changed [BASE]` runs only the tests of the changed files, see [Quick run](#quick-run)). See [tools/README](../../tools/README.md).
 
 ## Writing tests
 

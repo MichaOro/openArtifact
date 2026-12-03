@@ -12,6 +12,9 @@ Maintainer → merges the release PR → tag vX.Y.Z → Release (image on GHCR, 
 
 All checks run automatically. No manual intervention is required for development builds.
 
+The CI always runs everything (in blocks). Locally, `tools/test_changed.py` runs only the tests of the changed files for quick feedback; it is no part of
+the CI and no replacement for it (see the [quick run](testing.md#quick-run)).
+
 ## CI Pipeline
 
 ### Triggers
