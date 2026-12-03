@@ -944,7 +944,11 @@ groups; the **Switch** compares one value with up to six cases and keeps its own
 
 ### If
 
-An If has one setting for what it decides, **Conditions**: a tree of groups. A group is **all** (every item must hold, an *and*) or
+An If has one setting for what it decides, **Conditions**: a tree of groups. The settings window shows it as a line (the first condition and how many
+more there are, as on the card) and the button **Edit conditions**, which opens the **Conditions** dialog: the groups and their rows on the left, the options
+(*Case sensitive*), the limits and the meaning of the outputs on the right. A row is the value, the type, the operator of that type and the value to compare
+with (hidden for an operator that needs none); *Done* saves, *Cancel* and Escape leave everything as it was. The last condition cannot be removed, a
+refusal of the server stays in the dialog on the row it names, and an empty value is a warning on its row. A group is **all** (every item must hold, an *and*) or
 **any** (one is enough, an *or*), and holds conditions and further groups, nested as you like. A new node starts with one group *all* and one
 empty condition. Each condition has
 
@@ -956,7 +960,7 @@ empty condition. Each condition has
   reveal a secret); only the run context is a source.
 
 Both sides are trimmed of white space first (so the newline at the end of an Execute Command node's output does not matter).
-*Case sensitive* (on by default) is a setting of the node and applies to strings only.
+*Case sensitive* (on by default) is a setting of the node, made in the Conditions dialog, and applies to strings only (it is off while no condition is a string).
 
 | Type | Operators | Reads |
 |------|-----------|-------|
@@ -991,7 +995,7 @@ Fail**, and the failure stays as data (`data.error`).
 
 The tree is checked when you save it (the limits are depth 10 and 200 conditions, a protection that is reported clearly) and again by the check before
 publishing: an invalid tree is an error with its path, an **empty left value** is a warning, and the references in every left and right value are
-checked like those of any other node. A deep nesting is no error: only the interface asks "Are you sure?", from depth 4, once the dialog for the conditions exists (until then the setting is a plain field with the JSON of the tree).
+checked like those of any other node. A deep nesting is no error: only the interface asks "Are you sure?", from depth 4.
 
 The step records the way taken and what was compared (values cut at 200 characters; a condition is named by its path in the tree):
 
