@@ -425,8 +425,78 @@ extrapolation beyond 1,450 tests.
 - The suite with coverage on all tests, and the CI runner (2 vCPU, other hardware, docker Postgres service): only the
   audit log of 2026-12-02/03 exists, without per-test times.
 - Per-file times of the browser tests from the audit log (not in the log); only a 104-test sample was run (15 of 153 files).
-- The cause of the growth of about 390 tracked objects per test.
+- The cause of the growth of about 390 tracked objects per test (found afterwards, see the [follow-up](#follow-up-collection-after-each-test-card-439)).
 - Whether the sampled files are typical of the 225 files that were not run; the two samples differ (0.82 and 0.51 s per
   test), which is the spread to expect.
 - The 2 failing tests of `test_node_texts.py` and the failures of the audit logs: not investigated (outside the card).
 - Run-to-run noise beyond the two repetitions of the coverage subset (differences of 1 % and 1.4 %).
+
+## Follow-up: collection after each test (card #439)
+
+Measured after the change of `tests/conftest.py` (`_settled_heap` freezes the heap once per module,
+`forget_framework_caches()` empties FastAPI's and SQLAlchemy's per-application caches; `clean_engine` still collects after every
+test). Same method as above: the 56 files of samples A and B in one pytest process (1,452 test ids), `taskset -c 0,1` (nothing
+else ran on these cores), a measurement plugin kept outside the repository (outcome and time per phase of every test, time in
+`gc.collect`), two runs per variant. The "before" runs are an export of the commit before the change.
+
+| Variant (1,452 tests, one session) | Wall time, run 1 / run 2 | Mean | gc.collect total | Teardown total | Setup / call total |
+|---|--:|--:|--:|--:|--:|
+| Before (full `gc.collect()` after every test) | 1,184.8 s / 1,147.8 s | 1,166.3 s | 668.1 s / 649.4 s | 677.7 s / 658.4 s | 229.3, 225.4 s / 258.4, 249.3 s |
+| Freeze per module + FastAPI caches emptied (first commit) | 569.6 s / 582.1 s | 575.9 s | 55.7 s / 59.2 s | 64.5 s / 68.5 s | 231.4, 234.0 s / 264.9, 271.1 s |
+| Final (also the ORM mappers' compiled caches emptied) | 552.1 s / 554.9 s | 553.5 s | 39.8 s / 36.9 s | 49.0 s / 46.9 s | 231.7, 231.8 s / 262.7, 267.7 s |
+| Only the freeze (no cache emptied; run on the commit of the second row), one run | 586.9 s | | 65.5 s | 74.2 s | 232.0 s / 267.5 s |
+| Only FastAPI's caches emptied (no freeze, no mapper caches), one run | 1,144.5 s | | 633.8 s | 643.4 s | 227.9 s / 253.6 s |
+
+Spread: before 3.2 % between the two runs, final 0.5 %. The session needs 52.5 % less time (1,166 s to 554 s); the
+collector part falls from 658.8 s (mean of two) to 38.4 s. Setup is unchanged (227.4 s before, 231.8 s final); the call phase is 253.9 s
+before and 265.2 s in the final runs (+4 %, more than the spread of the before runs, 3.6 %; not explained).
+
+Mean time of one `gc.collect()` per 50-test block, before and final (run 1; the objects column is what the collector
+tracks, so after the freeze it counts only what the module created):
+
+| Tests done | Before ms | Before objects | Final ms | Final objects |
+|--:|--:|--:|--:|--:|
+| 50 | 230.9 | 455,000 | 53.5 | 0 |
+| 300 | 311.4 | 621,000 | 24.3 | 0 |
+| 800 | 529.0 | 1,001,000 | 40.2 | 78,000 |
+| 1,000 | 634.2 | 979,000 | 38.0 | 0 |
+| 1,450 | 647.4 | 1,023,000 | 42.9 | 0 |
+
+The tracked objects of the "before" runs grow by only 4 % from test 800 to test 1,400 (1,001,000, 979,000 at 1,000,
+984,000 at 1,200, 1,045,000 at 1,400), so the straight line of section 1 (0.245 ms per test already run) overstates the cost of
+a longer session.
+
+**Same tests, same results.** All 1,452 node ids of the five variants have the same outcome in setup, call and teardown as the
+first "before" run (1,443 passed, 7 skipped, 2 failed: the two label-length tests of `test_node_texts.py`, as before); 0 differences
+in every pair.
+
+Cause of the growth (the 390 objects per test). Counting the tracked objects by type after a full collection, per file, and
+following the references of the retained objects to a module: 
+
+| What is kept | Held by | Objects |
+|---|---|--:|
+| The compiled insert and update statements of each model class (`Mapper._compiled_cache`, LRU of 500 entries), keyed by the dialect of the engine; every test has an engine and so a dialect, which pins its type memos (`String`, `Text`, `Integer`, `BindParameter`, ...) | SQLAlchemy 2.1.9, module-level mappers | `test_repeat.py` + `test_tasks.py` (139 tests): `String` 6,628 before, 233 after emptying; objects added during the two files: 37,149 `dict` and 25,649 `tuple` before, 3,847 and 5,004 after |
+| The endpoint and dependency functions of every application (three `lru_cache` of 4,096 entries, keyed by the function) | FastAPI 0.165.0 | 420 `_CallIdentity` and about 1,250 objects per application (loop of 20 applications: 1,251 per application, 4 after `cache_clear`); `_CallIdentity` 11,596 in the two files before |
+| Not examined | | the largest step of one file is `test_name_resolution.py` with 176,847 objects (lists, dicts, tuples, cells); the 55 file boundaries of the session add 659,296 in total, from all causes |
+
+Both caches fill until they are full and are bounded; they are a property of the libraries (a process has one engine and one
+application), not an error of the application. Emptying the FastAPI caches alone lowers the tracked objects by about 35,000 (455,000
+to 420,000 at 50 tests, 1,023,000 to 988,000 at 1,450) and saves no time without the freeze.
+
+Coverage, subset of 7 files (211 tests), two runs each, alternating, not the session above (it has too few tests to say anything
+about the growth):
+
+| Variant | Without coverage | With coverage | Ratio | gc.collect total without / with |
+|---|--:|--:|--:|--:|
+| Before | 123.3 s, 122.7 s | 267.6 s, 287.3 s | 2.17, 2.34 | 47.8, 47.2 s / 46.7, 52.6 s |
+| Freeze + FastAPI caches | 82.5 s, 79.4 s | 237.4 s, 239.0 s | 2.88, 3.01 | 6.7, 6.9 s / 7.7, 8.6 s |
+| Final | 80.8 s, 80.7 s | 229.3 s, 224.5 s | 2.84, 2.78 | 5.7, 5.8 s / 5.7, 5.6 s |
+
+With coverage the time of the test bodies and setups doubles (setup + call 68.6 s without, 201.7 to 215.2 s with) and the collector part stays
+the same, so the gain in seconds is the same with and without coverage (about 42 s of 123 s without, 38 to 63 s of 268 to 287 s with),
+while the ratio between the two grows from 2.2 to 2.8.
+
+Sharing the application between tests (building `_create_app` once) was not changed: see the card. `_create_app(settings)`
+closes over the settings of the test (its own `tmp_path` database), 127 test files build their own application 203 times with
+changed settings, and the services, the event bus and the lifespan hold per-application state.
+
