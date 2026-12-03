@@ -229,7 +229,7 @@ jobs:
         env:
           OA_TEST_POSTGRES_URL: postgresql://oa:pw@127.0.0.1:5432/postgres
         run: |
-          uv run --no-sync coverage run -m pytest -v --tb=short
+          uv run --no-sync coverage run -m pytest -v --tb=short --maxfail=1
           uv run --no-sync coverage report
           uv run --no-sync coverage xml
 
