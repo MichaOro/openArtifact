@@ -59,3 +59,23 @@ own choice, without turning the editor into a scripting language.
 - The node-types description grows by `group` and `references`; the old keys keep their meaning.
 - Repeating rows are limited to five; more conditions mean a second If node. Regular expressions, loops and resuming a
   run are not part of this decision.
+
+## Addendum (2026-12-03): a standalone comparison module (card #449)
+
+`engine/conditions.py` is a new, self-contained module for the rebuilt If node (card #445, built in card #450); it is
+**not used by the If or Switch node yet**, and `engine/branching.py` is unchanged. Decisions:
+
+- **Tree.** A group `{type: group, mode: all|any, items}` holds groups and conditions `{type: condition, value_type:
+  string|number|boolean|datetime, operator, left, right}`. `parse_tree` checks a raw value and names the path of the first
+  problem (`items[2].items[0]: ...`). An empty group is an error.
+- **The type is the conversion.** The texts are already resolved (the module renders no references and does no I/O).
+  A text that does not fit the type is a `ValueConversionError` and, in the result, the `error` of that condition; the
+  tree then has no result (`passed` is `None`), never a quiet `false`.
+- **Numbers** are `Decimal`. The decimal separator (`.` or `,`) is a parameter of the call; the other character in a number
+  is an error (no thousands separator). **Dates** are compared as written (wall clock): a `Z` or `+hh:mm` is checked but not
+  converted; a plain date is 00:00:00; a whole number is an epoch in **seconds** read as UTC, milliseconds are an error.
+  **Booleans** are `true` / `false` in any case. **Strings** are trimmed; `case_sensitive` is a parameter and applies to
+  strings only.
+- **Limits** (protection, reported clearly): depth 10, 200 conditions, 500 characters per text. The editor warns from depth 4.
+- **Result for the trace.** Every condition is evaluated (no short circuit) and reported with its path, shortened texts
+  (200 characters), result and error; `operators_by_type()` lists the operators per type for the editor and the handbook.
