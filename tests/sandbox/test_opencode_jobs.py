@@ -138,6 +138,10 @@ async def test_opencode_answers_through_the_runner_and_the_key_is_only_in_the_cl
         assert KEY not in text
 
 
+# OpenCode 1.19.6 retries a refused connection with a growing pause (5 retries, 2 s doubling) and prints its one error event only
+# after the last one: about 150 s measured (CI and the development machine alike). The job limit must lie beyond that, or the end
+# is the time limit ("timeout") and not the reason; the limit of pytest-timeout (120 s elsewhere) with it.
+@pytest.mark.timeout(330)
 async def test_a_model_server_that_cannot_be_reached_is_an_error_event_and_an_error_result(
     agent_runner: Runner, tools: Environment
 ) -> None:
@@ -146,7 +150,7 @@ async def test_a_model_server_that_cannot_be_reached_is_an_error_event_and_an_er
         PROMPT,
         model="anthropic/claude-sonnet-5-5",
         base_url=f"http://{tools.mock}:9/v1",  # nothing listens there
-        timeout_seconds=120,
+        timeout_seconds=300,
     )
     spec = adapter.build(task, model_key=KEY)
     policy = policy_for("external_agent", spec.config, OPEN)
@@ -158,6 +162,8 @@ async def test_a_model_server_that_cannot_be_reached_is_an_error_event_and_an_er
         result,
         raw.stdout.head[-500:],
     )
+    # the reason, not a silent wait
+    assert result.error is not None and "Cannot connect" in result.error, result.error
     assert result.cli_version == VERSION and KEY not in repr(result)
 
 
