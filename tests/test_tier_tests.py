@@ -78,6 +78,30 @@ def test_the_committed_ranking_keeps_security_core_and_every_area_gives_its_reas
             assert rank.file_tier(path) == ("core", "security"), path
 
 
+def test_the_owner_decisions_of_card_465_core_areas_are_core() -> None:
+    """The owner's rows: quota, connectors, agent telemetry, external agents and the board's second rank are core."""
+    rank = tool.ranking()
+    tiers = {a["name"]: a["tier"] for a in rank.areas}
+    for name in (
+        "quota",
+        "nodes-connectors",
+        "agents-telemetry",
+        "external-agents",
+        "e2e-secondary-board",
+    ):
+        assert tiers[name] == "core", f"{name} must be core by the owner's decision"
+    assert rank.file_tier("tests/test_sqlite_shadow.py") == ("core", "security")
+    # the rows the owner left as in the draft stay extended
+    for name in (
+        "board-colours",
+        "workbench-edges",
+        "assistant-extras",
+        "handbook-docs",
+        "e2e-appearance",
+    ):
+        assert tiers[name] == "extended", name
+
+
 def test_core_and_extended_together_are_every_test_file_and_none_is_twice_in_an_area() -> None:
     both = set(tool.files_of("core")) | set(tool.files_of("extended"))
     assert both == set(tool.shards.discover())
@@ -366,6 +390,29 @@ def test_the_listing_and_the_marker_of_the_command_line(
     core_e2e = run("--tier", "core", "--group", "e2e").split()
     assert core_e2e and all(p.startswith("tests/e2e/") for p in core_e2e)
     assert "extended" in run()  # the distribution names both tiers
+
+
+def test_the_full_run_takes_the_blocks_of_the_whole_and_the_gate_keeps_its_rule_tests(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """tier full is core plus extended in the blocks of tests/ci_shards.json, so its --verify stays the one of the whole."""
+
+    def run(*args: str) -> list[str]:
+        monkeypatch.setattr(sys, "argv", ["tier_tests.py", *args])
+        assert tool.main() == 0
+        return capsys.readouterr().out.split()
+
+    for group in ("python", "e2e"):
+        n = int(tool.shards.load()["groups"][group]["blocks"])
+        for i in range(1, n + 1):
+            assert run("--select", "full", group, f"{i}/{n}") == tool.shards.select(
+                group, f"{i}/{n}"
+            )
+    assert run("--select", "full", "rules", "1/1") == tool.shards.select("rules", "1/1")
+    # a tier other than full has no rules group: they stay in the gate for every tier
+    monkeypatch.setattr(sys, "argv", ["tier_tests.py", "--select", "core", "rules", "1/1"])
+    with pytest.raises(SystemExit, match="GROUP"):
+        tool.main()
 
 
 # ── verify and the marker hook ───────────────────────────────────────────────
