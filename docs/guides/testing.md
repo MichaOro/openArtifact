@@ -5,8 +5,8 @@ versions of `uv.lock` that CI uses; `pip install -e ".[dev]"` works too but is n
 
 | Kind | Location | Run | Size (at the time of writing) |
 |------|----------|-----|------|
-| Unit and API tests | `tests/test_*.py` | `pytest` | about 1,240 tests |
-| Browser tests (Playwright) | `tests/e2e/` | `pytest -m e2e` | about 240 tests |
+| Unit and API tests | `tests/test_*.py` | `pytest` | about 7,100 tests (7,086 collected on 2026-12-03) |
+| Browser tests (Playwright) | `tests/e2e/` | `pytest -m e2e` | about 1,250 tests in 155 files (1,249 collected on 2026-12-03) |
 
 ## Layout
 
@@ -467,7 +467,7 @@ Run the browser tests before a push or a pull request, not after every small cha
 ### Browser tests: when
 
 A browser test costs 2.5 s (a sample without traces) to 3.9 s (the audit with traces); an API test with `client` costs 0.3 to 1 s,
-a JS model test about 5 ms. The browser suite is 1,249 tests, the slowest part of the run
+a JS model test about 5 ms. The browser suite is about 1,250 tests, the slowest part of the run
 ([inventory](browser-test-inventory.md): 24 % of it can only be a browser test, the rest is wiring next to a rule that has its own
 tests). A browser test therefore belongs **only where the browser counts**. The numbers below are **guidelines, not enforced**
 by a tool; a reviewer may ask for the reason when a new test goes beyond them.
@@ -516,8 +516,8 @@ is an API test in the wrong place.
 
 ### The suite is slow
 
-The browser suite is the slow part: roughly 12 minutes on a loaded machine (a few minutes less on an idle
-one), because each test drives a real browser against a real server and several wait for a timer node or a
+The browser suite is the slow part: about 1 hour 20 minutes on two cores (1 h 22 min in the full run of 2026-12-03; 1:17:32 in the audit log, serial, with traces; see the
+[test time report](test-time-report.md#4-browser-tests)), and less on more cores, because each test drives a real browser against a real server and several wait for a timer node or a
 process to finish. Work on one area with `-k` or one file, and run the whole suite once before you push. If
 a test fails only in the full run, suspect leftover state from the one before it (the `api` fixture should
 have cleaned it) or a wait that is a fixed delay instead of a condition.

@@ -87,6 +87,3 @@ def test_the_handbook_is_not_loaded_then_updated_then_up_to_date_and_a_failure_k
     expect(facts).to_contain_text("0.2.0")
     expect(facts).not_to_contain_text("0.3.0")
     expect(facts.locator("dd").last).to_have_text("3")
-    page.screenshot(
-        path="/tmp/claude-30992/-home-orologas-repos-openArtifact/07b65536-73f3-497e-8f6d-4b8145fd6121/scratchpad/screens/handbook-failed.png"
-    )
