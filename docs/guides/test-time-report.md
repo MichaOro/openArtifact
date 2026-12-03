@@ -158,7 +158,7 @@ Browser tests (`tests/e2e/conftest.py`), sample of 104 tests:
 | `_serve` call sites in `tests/e2e` | 12 (two in `conftest.py`, ten in test files) |
 | Bound for server starts in a full browser run | 12 x 6.3 s = 76 s of 4,652 s (1.6 %) |
 | `playwright` fixture, `browser`, context, page | 0.36 s once, 0.08 s once, 6 ms and 38 ms per test |
-| `api` fixture (empties the server before each test: about 25 HTTP calls) | 0.275 s per test in the timed run |
+| `api` fixture (empties the server before each test: about 25 HTTP calls) | 0.275 s per test in the timed run (measured again with a larger sample in [section 4](#the-reset-of-the-api-fixture-card-469): 0.157 s, and 0.067 s after the change) |
 | `signed_in` (files with a login) | 0.5 s per use |
 | Phases of the 104 tests | setup 46.0 s (17.6 %), call 199.5 s (76.1 %), teardown 16.6 s (6.3 %) |
 | Median test | 2.32 s; call median 1.87 s; setup median 0.20 s; teardown median 0.14 s |
@@ -312,6 +312,99 @@ The 10 slowest browser tests of the sample:
 | 8 | `test_copy_button.py::test_the_button_ticks_for_a_moment_and_says_copied` | 3.63 | 0.20 | 3.29 | 0.14 |
 | 9 | `test_drag_shape.py::test_the_ghost_changes_its_size_at_the_border_of_a_collapsed_lane_and_back` | 3.57 | 0.22 | 3.21 | 0.14 |
 | 10 | `test_lane_collapse_reorder.py::test_the_icons_and_the_cards_are_one_order_in_both_directions` | 3.41 | 0.23 | 3.04 | 0.14 |
+
+### The reset of the `api` fixture (card #469)
+
+What the fixture did before each test: a new `httpx.Client`, then 25 HTTP calls on the shared server (the card rules, the cards, the artifact
+fields, the personal settings with the sort rules and the lane headers, the lanes, the card states and labels, the pipelines and actions, the
+guards, the agents), each of them a read of the part and a write or delete only where the part was not clean. Method of the numbers below: a
+plugin outside the repository wraps `httpx.Client.send` while the fixture runs and records every call with its step and its duration; the
+same 41 files (355 tests, of them 338 with the shared `api`) in the same order, `taskset -c 0,1`, two runs per state. The tests whose file has
+its own `api` fixture (`test_agents`, `test_card_source`, `test_dry_run_stop`, `test_executions`, `test_execution_queue`, `test_persist_policy`
+and the files that import it) are not in these numbers: they have their own, shorter reset on another server.
+
+| Per test, mean of the shared `api` (338 tests, 39 files) | Before | After |
+|---|--:|--:|
+| Time of the fixture, run 1 / run 2 | 157.4 / 156.4 ms | 66.4 / 66.7 ms |
+| Median, run 1 / run 2 | 147.7 / 146.8 ms | 42.8 / 44.2 ms |
+| 90th percentile, run 1 / run 2 | 184.6 / 184.0 ms | 135.3 / 132.8 ms |
+| HTTP calls | 25.2 | 8.7 |
+| Sum over the 338 tests, run 1 / run 2 | 53.2 / 52.9 s | 22.5 / 22.5 s |
+| Wall time of the 355 tests, run 1 / run 2 | 909.6 / 902.5 s | 877.8 / 876.3 s |
+| Paired per test (run 2): saving | | mean 89.7 ms, standard deviation 29.8 ms, one test slower of 338 |
+
+The spread between the two runs of a state is 1 ms (0.6 %) in the mean and up to 2.5 ms in the 90th percentile; the earlier figure of 0.275 s
+(104 tests, 15 files) came from a sample with the files that have their own `api` and from a run with a busier machine, and is not
+comparable with these. The wall time of the whole run also holds the browser's own noise, so its difference (about 30 s, 3 %) is the rougher number; the sum of the
+fixture is the exact one: 30.5 s less over 338 tests.
+
+| Step (mean per test) | Calls before | ms before | Calls after | ms after |
+|---|--:|--:|--:|--:|
+| Card rules (board and three lanes) | 4.12 | 36.2 | 0.89 | 8.1 |
+| Lanes (titles, style, folded, order) | 7.32 | 24.4 | 1.67 | 6.4 |
+| Personal settings, sort rules, lane headers | 3.00 | 21.5 | 0.29 | 3.1 |
+| Pipelines and actions (read and delete) | 2.81 | 10.1 | 2.04 | 10.2 |
+| Card list | 1.00 | 9.8 | 0.45 | 6.8 |
+| Unarchive and stop of a card | 0.97 | 5.6 | 0.97 | 5.7 |
+| Delete of a card | 0.91 | 4.9 | 0.91 | 5.0 |
+| Artifact fields | 1.00 | 5.6 | 0.01 | 0.1 |
+| Agents | 1.02 | 3.9 | 0.64 | 2.7 |
+| Guards | 1.06 | 3.8 | 0.67 | 2.7 |
+| Card states | 1.00 | 3.5 | 0.10 | 0.4 |
+| Card labels | 1.00 | 3.1 | 0.10 | 0.3 |
+| HTTP, sum | 25.2 | 132.5 | 8.7 | 51.5 |
+| Not HTTP (the client, and after the change the two reads of the database) | | 24.5 | | 15.0 |
+
+What was changed (`tests/e2e/reset.py`, `tests/e2e/conftest.py`):
+
+- **A step runs only when its tables changed.** The fixture reads the server's own database (read only, `sqlite3`, one snapshot, 29
+  tables, 1.4 ms on an empty database) before the steps and after them. A step is skipped when all of its tables are byte for byte what
+  the last complete reset left; a step whose tables differ runs exactly as before; the first reset of a server and the one after a reset that
+  failed half way know nothing and run every step. Most tests change the cards and nothing else (the cards step runs in 45 % of the tests, the
+  rules step in 22 %, the personal settings in 10 %, the card states and labels in 10 %, artifact fields in 1 %; the agents and guards steps
+  in about 65 %, because their table list shares `definition_changes` with the pipelines on purpose, a margin that costs about 4 ms). The cost of the
+  step with data in it (deleting pipelines and cards) is unchanged.
+- **`httpx.Client(verify=False)`:** the client of the fixture talks plain http to `127.0.0.1`; creating the TLS context reads the certificate
+  bundle and took 18.3 ms of the 157 (0.33 ms with `verify=False`, measured in a loop of 50).
+- **No second read when no step ran:** the fingerprint of the clean state is then the one that is already known.
+
+That every test sees the same start was shown three ways. (1) `tests/e2e/test_api_reset.py` (18 tests, 13 s, no browser) makes each of 12
+parts dirty on its own (rules, cards with an archived one, artifact fields, the settings, the lanes, a deleted default lane, states, labels,
+pipelines, actions, guards, agents), runs the reset and compares the board with the start: three lanes with their titles, style, folded state
+and order, no rules, one card state `Open` under `Status`, no label, field, card, pipeline, action, guard or agent, the personal settings, the sort
+rules and the lane headers as they were; it asserts that the step of the part ran, that nothing runs after a test that changed nothing, that
+a test that made one card runs the cards step only, and that secrets and providers are not touched (as before). Wrong table lists were tried: the
+test fails for each. (2) A shadow run over the sample (not committed): after the new reset of every one of 298 tests, the complete old reset was
+run and the board (the API view of the 15 parts) and the tables compared (the code of that run was the one of the change without the last two
+small items, which do not touch the steps): 0 differences in the board, and the complete reset changed no table
+(298 of 298). (3) The outcomes of every test of the sample, nodeid by nodeid, in two runs before and two after: the same 355 tests, all
+passed in one run of each state, and in the other run of each state one test of two unrelated flaky ones failed (see below).
+
+Differences that remain, to be seen: the `security_events` table (the audit of mutating calls) gets one row less per skipped write, because
+the reset no longer writes the settings of a clean board; no browser test reads it (the shared server has no test of it). The card numbers
+and the ids of the default lanes are as before.
+
+Estimate for a full run (not measured as a whole): about 980 of the 1,249 browser tests use the shared `api` (1,031 are in files that do);
+90 ms x 980 is about 88 s of 4,652 s (1.9 %); the card's estimate of 340 s was 3.9 times too high for the reasons above. The reset
+that remains costs about 66 ms x 980 = 65 s.
+
+Not done, with the reason:
+
+- **A migrated template database for `_serve`** (copy instead of `alembic upgrade head`, 3.3 to 3.8 s per server, 12 servers: about 40 s,
+  0.9 %): rejected for now. The seed rows of a migration have random ids (lane and card state ids differ between two migrations), so every server
+  would start with the same ids and the process-wide `LANE_IDS` of the helpers would become valid on all servers, which changes what a test with
+  a second server can see; the gain is below the noise of a run. Not measured inside the suite.
+- **Deleting by one request or by direct SQL on the server's file:** the API has no bulk route (and none is to be made for tests), and a write
+  behind the server's back skips its cascades, its caches and its audit; not tried.
+- **A cheaper listing of the empty parts (one `GET` for several):** the API has no combined read; each skipped `GET` is already 3 ms.
+- **Reusing one client for the whole session:** a test can set headers or cookies on the client it gets; not tried.
+- **Finer keys inside `app_settings`** (it holds the rules, the personal settings, the sort rules, the lane headers, the state title and the layout of
+  the windows): the page itself writes to it, so the rules step runs in 22 % of the tests; a finer split would save at most 4 ms per test.
+
+Two flakes seen on the way (not caused by the change, not touched): `test_editor.py::test_a_selected_connection_keeps_its_bar_so_keyboard_and_touch_can_reach_it`
+failed once in a run before the change, and `test_workbench.py::test_the_node_offers_four_operations_and_shows_only_the_settings_of_the_chosen_one`
+once in a run after it; the second one was run alone ten times before the change (4 failed) and eight times after it (2 failed): the test waits
+until the file name is stored (`eventually(... "file_name" ...)`) and then reads the content, which is stored by a later key press.
 
 ## 5. Cost of coverage
 

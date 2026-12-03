@@ -326,6 +326,7 @@
         "tests/e2e/test_agents.py": {"tests": 21, "seconds": 53.1, "basis": "estimate", "block": 2},
         "tests/e2e/test_agents_page.py": {"tests": 5, "seconds": 12.6, "basis": "estimate", "block": 3},
         "tests/e2e/test_answer_format.py": {"tests": 3, "seconds": 7.6, "basis": "estimate", "block": 4},
+        "tests/e2e/test_api_reset.py": {"tests": 18, "seconds": 13.1, "basis": "measured", "block": 1},
         "tests/e2e/test_approval.py": {"tests": 3, "seconds": 9.8, "basis": "measured", "block": 4},
         "tests/e2e/test_archive_view.py": {"tests": 12, "seconds": 30.4, "basis": "estimate", "block": 2},
         "tests/e2e/test_artifact_fields.py": {"tests": 16, "seconds": 40.5, "basis": "estimate", "block": 2},
