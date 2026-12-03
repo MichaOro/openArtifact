@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from datetime import UTC, datetime, timedelta, timezone
-from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -36,6 +35,7 @@ from openartifact.engine.fields import run_set
 from openartifact.engine.http_runner import run_http
 from openartifact.graph.node_types import node_type
 from openartifact.models import NodeKind
+from tests.helpers import if_config
 from tests.test_http_runner import _Handler, server
 from tests.test_preflight import _action, _findings
 from tests.test_script_node import _node as _code_node
@@ -127,16 +127,12 @@ def test_the_host_of_an_address_cannot_be_a_time() -> None:
 
 
 def test_an_if_compares_the_time_of_its_own_evaluation(ticking: Ticking) -> None:
-    config: dict[str, Any] = {
-        "left_1": "${now}",
-        "operator_1": "equals",
-        "right_1": "2026-12-03T09:15:00Z",
-    }
+    config = if_config("${now}", "is equal to", "2026-12-03T09:15:00Z", "datetime")
     first = evaluate_if(config, _view())
-    assert (first.outcome, first.port) == ("pass", "yes")
-    assert first.data is not None and first.data["rows"][0]["left"] == "2026-12-03T09:15:00Z"
+    assert (first.outcome, first.port) == ("pass", "pass")
+    assert first.data is not None and first.data["conditions"][0]["left"] == "2026-12-03T09:15:00Z"
     ticking.advance(seconds=1)
-    assert evaluate_if(config, _view()).port == "no"
+    assert evaluate_if(config, _view()).port == "not_pass"
 
 
 def test_a_set_node_stores_the_time_it_ran_at(ticking: Ticking) -> None:

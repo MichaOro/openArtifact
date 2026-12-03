@@ -23,6 +23,7 @@ from tests.helpers import (
     build_pipeline,
     connect,
     graph_url,
+    if_config,
     kind_of,
     link,
     make_task,
@@ -71,7 +72,7 @@ def _review_definition(api: TestClient) -> dict[str, Any]:
         definition,
         "if",
         name="Decide",
-        config={"left_1": "${node.Ask.output}", "operator_1": "equals", "right_1": "true"},
+        config=if_config("${node.Ask.output}", "equals", "true"),
     )
     yes = node(
         api,
@@ -93,8 +94,8 @@ def _review_definition(api: TestClient) -> dict[str, Any]:
     connect(api, definition, trigger, "out", fetch, "in")
     connect(api, definition, fetch, "pass", ask, "in")
     connect(api, definition, ask, "pass", decide, "in")
-    connect(api, definition, decide, "yes", yes, "in")
-    connect(api, definition, decide, "no", no, "in")
+    connect(api, definition, decide, "pass", yes, "in")
+    connect(api, definition, decide, "not_pass", no, "in")
     connect(api, definition, yes, "pass", output, "pass")
     connect(api, definition, no, "pass", output, "pass")
     return definition
@@ -229,7 +230,7 @@ def test_approving_starts_a_new_run_after_the_node_with_the_earlier_results_not_
     assert (ask["outcome"], ask["output"]) == ("pass", "true")
     assert ask["data"]["approved"] is True and ask["data"]["text"] == "ship it"
     assert ask["data"]["restored"] == ["Fetch"], "the trace says which results were put back"
-    assert (decide["outcome"], decide["port"]) == ("pass", "yes")
+    assert (decide["outcome"], decide["port"]) == ("pass", "pass")
     comments = [c["body"] for c in _comments(api, task) if c["kind"] == "comment"]
     assert comments[0] == "seed note"
     went_yes = next(c for c in comments if c.startswith("B ran."))
@@ -264,7 +265,7 @@ def test_rejecting_takes_the_other_branch_and_the_answer_text_may_be_empty(api: 
         False,
         "",
     )
-    assert (steps[1]["node_name"], steps[1]["port"]) == ("Decide", "no")
+    assert (steps[1]["node_name"], steps[1]["port"]) == ("Decide", "not_pass")
     comments = [c["body"] for c in _comments(api, task) if c["kind"] == "comment"]
     assert "C ran" in comments and not any(c.startswith("B ran.") for c in comments)
 
@@ -433,7 +434,7 @@ def _snapshot() -> dict[str, Any]:
         "nodes": [
             n("f", "Fetch", "artifact"),
             n("a", "Ask", "artifact"),
-            n("d", "Decide", "if", {"left_1": "${node.Ask.output}"}),
+            n("d", "Decide", "if", if_config("${node.Ask.output}")),
             n(
                 "u",
                 "Use",

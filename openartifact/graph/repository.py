@@ -420,7 +420,7 @@ class GraphRepository:
         if not kind.reference_keys:
             return []
         config = kind.effective_config(node.config)
-        text = "\n".join(str(config.get(k) or "") for k in kind.reference_keys)
+        text = "\n".join(kind.reference_texts(config))
         if "${" not in text:
             return []
         graph = await self._session.get(Graph, node.graph_id)

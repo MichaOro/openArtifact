@@ -17,22 +17,31 @@ test("If and Switch come after HTTP in the menu of an action", () => {
   assert.deepEqual(kinds.slice(kinds.indexOf("http")), ["http", "if", "switch", "agent", "set", "github", "postgres", "sqlite", "http_tool", "code_tool", "postgres_tool", "sqlite_tool", "keenable_search", "handover_tool", "mcp_tool", "github_tool", "openartifact_tool", "tavily_tool", "artifact", "context", "split_list", "join_list", "for_each", "repeat", "workbench", "note"]);
 });
 
-test("the If card shows its first condition and how many more there are", () => {
+const condition = (left, operator = "equals", right = "", value_type = "string") => ({ type: "condition", value_type, operator, left, right });
+const group = (mode, ...items) => ({ type: "group", mode, items });
+
+test("the If card shows its first condition and how many more there are, as (+N)", () => {
   const view = typeOf("if");
-  assert.equal(view.caption(node("if")), "no condition yet");
-  assert.equal(view.caption(node("if", { left_1: "${var.p}", operator_1: "equals", right_1: "high" })), "${var.p} equals high");
-  assert.equal(view.caption(node("if", { left_2: "${var.n}", operator_2: "is empty", right_2: "ignored" })), "${var.n} is empty");
-  const three = node("if", { left_1: "a", operator_1: "contains", right_1: "b", left_3: "c", left_5: "d" });
-  assert.equal(view.caption(three), "a contains b +2 more");
-  const long = view.caption(node("if", { left_1: "x".repeat(80), operator_1: "is true" }));
+  assert.equal(view.caption(node("if")), "no condition yet", "a new node: the default tree has one empty condition");
+  assert.equal(view.caption(node("if", { conditions: group("all", condition("${var.priority}", "equals", "high")) })), "${var.priority} equals high");
+  const three = node("if", { conditions: group("all", condition("priority", "equals", "high"), group("any", condition("a", "contains", "b"), condition("5", ">", "3", "number"))) });
+  assert.equal(view.caption(three), "priority equals high (+2)");
+  assert.equal(view.caption(node("if", { conditions: group("all", condition("${var.n}", "is empty", "ignored")) })), "${var.n} is empty", "no right side for a unary operator");
+  assert.equal(view.caption(node("if", { conditions: group("all", condition("", "equals", "x"), condition("a")) })), "no condition yet", "the first one has no value yet");
+  assert.equal(view.caption(node("if", { conditions: group("all", group("any", condition("deep", "is true", "", "boolean"))) })), "deep is true", "the first condition is found in a nested group");
+  const long = view.caption(node("if", { conditions: group("all", condition("x".repeat(80), "is true", "", "boolean")) }));
   assert.ok(long.length <= 41 && long.endsWith("…"));
 });
 
-test("the If node has Yes, No and Else outputs, all written next to the ports", () => {
+test("the If node has Pass and Not pass, and On Fail only with the error output; no Yes, No or Else", () => {
   const view = typeOf("if");
-  assert.deepEqual(view.outputs.map((p) => view.portLabel(p.name, node("if"))), ["Yes", "No", "Else"]);
-  assert.equal(view.labelled({ name: "else" }), true);
-  assert.equal(view.isVisible(node("if"), "else"), true);
+  assert.deepEqual(view.outputs.map((p) => view.portLabel(p.name, node("if"))), ["Pass", "Not pass", "On Fail"]);
+  assert.equal(view.labelled({ name: "pass" }), true);
+  assert.equal(view.isVisible(node("if"), "pass"), true);
+  assert.equal(view.isVisible(node("if"), "not_pass"), true);
+  assert.equal(view.isVisible(node("if"), "fail"), false, "the error output is not there by default");
+  assert.equal(view.isVisible(node("if", { on_failure: "error_output" }), "fail"), true);
+  assert.deepEqual(view.outputs.map((p) => p.name).filter((n) => ["yes", "no", "else"].includes(n)), []);
 });
 
 test("the Switch shows case values as port labels and hides the ports of empty cases", () => {

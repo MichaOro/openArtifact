@@ -262,8 +262,7 @@
 .ge-port--error,
 .ge-port--else,
 .ge-port--fail { border-color: var(--color-danger); }
-.ge-port--no { border-color: var(--color-text-secondary); }
-.ge-port--yes { border-color: var(--edge-pass); }
+.ge-port--not_pass { border-color: var(--color-text-secondary); }
 .ge-port[data-side="right"]::after { right: 14px; white-space: nowrap; }
 .ge-port[data-side="left"]::after { left: 14px; white-space: nowrap; }
 /* the Tools port of an agent (bottom) and the port of a tool (top): ADR-040 */
@@ -312,7 +311,6 @@
 .ge-edge__hit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: pointer; }
 .ge-edge__line { fill: none; stroke: var(--color-text-secondary); stroke-width: 2; pointer-events: none; }
 .ge-edge--pass .ge-edge__line { stroke: var(--edge-pass); }
-.ge-edge--yes .ge-edge__line { stroke: var(--edge-pass); }
 .ge-edge--error .ge-edge__line,
 .ge-edge--else .ge-edge__line,
 .ge-edge--fail .ge-edge__line { stroke: var(--color-danger); stroke-dasharray: 6 4; }

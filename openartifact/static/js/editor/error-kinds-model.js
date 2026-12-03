@@ -1,12 +1,10 @@
-/* Which text settings of a condition offer the error kinds (ADR-112), without a DOM. The kinds are the keywords a failed node names its failure by
+/* Which text settings of a comparison offer the error kinds (ADR-112), without a DOM. The kinds are the keywords a failed node names its failure by
  * (`${(Node).error_kind}`): when the text a condition compares ends in that reference, the value it is compared with is offered from the list,
  * free text still allowed (the list is a hint, the server never refuses another text). */
 
-/** The key of the setting whose text a setting is compared with: the value of a comparison of an If node (`right_N` against `left_N`) and the
- * cases of a Switch node (`case_N` against `value`); null for every other setting. */
+/** The key of the setting whose text a setting is compared with: the cases of a Switch node (`case_N` against `value`); null for every other
+ * setting. The conditions of an If node are one setting with a tree (card #450); its dialog (card #451) offers the kinds for them again. */
 export function comparedWith(key) {
-  const right = /^right_(\d+)$/.exec(key);
-  if (right) return `left_${right[1]}`;
   if (/^case_\d+$/.test(key)) return "value";
   return null;
 }

@@ -21,7 +21,7 @@ from openartifact.engine import context
 from openartifact.tasks.schemas import BODY_MAX_LENGTH
 from tests.agent_support import HEADERS as AGENT_HEADERS
 from tests.agent_support import SECURE, FakeLlm, fake_llm, make_agent, make_provider
-from tests.helpers import alembic_config
+from tests.helpers import alembic_config, if_config
 from tests.helpers import build_pipeline as _pipeline
 from tests.helpers import connect as _connect
 from tests.helpers import graph_url as _url
@@ -728,13 +728,13 @@ def test_custom_fields_work_in_conditions_edit_fields_and_the_code_context(
         action,
         "if",
         name="Check",
-        config={"left_1": "${card.priority}", "operator_1": "greater than", "right_1": "2"},
+        config=if_config("${card.priority}", ">", "2", "number"),
     )
     for edge in graph["edges"]:
         if edge["source_id"] == code_node["id"] and edge["target_id"] == ask["id"]:
             api.delete(f"{_url(action)}/edges/{edge['id']}")
     _connect(api, action, code_node, "pass", branch, "in")
-    _connect(api, action, branch, "yes", ask, "in")
+    _connect(api, action, branch, "pass", ask, "in")
     _run(api, pipeline, _task(api, **VALUES))
     assert _asked(llm).startswith("true-1.5|3web|")
 

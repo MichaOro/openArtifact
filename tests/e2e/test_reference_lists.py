@@ -170,8 +170,6 @@ ALL = [*CONTEXT, "secret:"]
     [
         ("http", {}, "url", ALL),
         ("set", {"fields": "x = y"}, "fields", CONTEXT),
-        ("if", {"left_1": "x", "right_1": "x"}, "left_1", CONTEXT),
-        ("if", {"left_1": "x", "right_1": "x"}, "right_1", CONTEXT),
         ("switch", {"value": "x", "case_1": "x"}, "value", CONTEXT),
         ("switch", {"value": "x", "case_1": "x"}, "case_1", CONTEXT),
         ("github", {"repository": "o/r"}, "repository", CONTEXT),

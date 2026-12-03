@@ -10,6 +10,7 @@ from tests.helpers import (
     build_pipeline,
     connect,
     graph_url,
+    if_config,
     kind_of,
     link,
     make_task,
@@ -190,14 +191,14 @@ def test_repeat_gives_every_round_its_file_reads_it_in_the_branch_and_ends_throu
         action,
         "if",
         name="Round 3",
-        config={"left_1": "${loop.round}", "operator_1": "equals", "right_1": "3"},
+        config=if_config("${loop.round}", "equals", "3"),
     )
     connect(client, action, trigger, "out", repeat, "in")
     connect(client, action, repeat, "round", script, "in")
     connect(client, action, script, "pass", inside, "in")
     connect(client, action, inside, "pass", branch, "in")
-    connect(client, action, branch, "yes", output, "pass")
-    connect(client, action, branch, "no", repeat, "next")
+    connect(client, action, branch, "pass", output, "pass")
+    connect(client, action, branch, "not_pass", repeat, "next")
     pipeline = build_pipeline(client, stages=1)
     link(client, pipeline, pipeline["stages"][0][1], action)
 

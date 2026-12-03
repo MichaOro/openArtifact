@@ -13,7 +13,13 @@ import { formatDuration, secondsBetween, setChip } from "./history-format.js";
 import { listFields } from "./list-model.js";
 import { t, tn } from "../i18n.js";
 
-const PORTS = { pass: t("tasks.history_step.pass"), fail: t("tasks.history_step.fail"), out: t("tasks.history_step.next"), yes: t("tasks.field_rail.yes"), no: "No", else: t("tasks.history_step.else") };
+const PORTS = { pass: t("tasks.history_step.pass"), fail: t("tasks.history_step.fail"), out: t("tasks.history_step.next"), not_pass: t("tasks.history_step.not_pass"), else: t("tasks.history_step.else") };
+
+/** The name of the port a step left by: the If node's *Pass* is its own word (it is no *On Pass* of a step that worked), the rest is as the map has it. */
+export function portName(step) {
+  if (step.kind === "if" && step.port === "pass") return t("tasks.history_step.if_pass");
+  return PORTS[step.port] ?? step.port.replace(/^case_(\d)$/, "Case $1");
+}
 
 /** How long a step took ("4 s"), null while it has not finished. */
 export function stepDuration(step) {
@@ -23,7 +29,7 @@ export function stepDuration(step) {
 
 /** "On Pass", "Exit code: 0", "0.4 s" ... as one line. */
 function stepFacts(step) {
-  const facts = [step.port ? `Port: ${PORTS[step.port] ?? step.port.replace(/^case_(\d)$/, "Case $1")}` : null, step.exit_code != null ? `Exit code: ${step.exit_code}` : null, stepDuration(step)];
+  const facts = [step.port ? `Port: ${portName(step)}` : null, step.exit_code != null ? `Exit code: ${step.exit_code}` : null, stepDuration(step)];
   if (step.kind === "agent") facts.push(...agentFacts(step.data), ...handoverFacts(step.data), ...answerFacts(step.data)); // model, tokens and attempts at a glance, the documents handed over
   if (step.kind === "context") facts.push(...contextFacts(step.data)); // how full the package is
   if (step.kind === "repeat") facts.push(...repeatFacts(step.data)); // the measures of the rounds so far and why the loop stopped

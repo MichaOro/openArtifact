@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterator
 from typing import Any
@@ -13,7 +14,16 @@ from playwright.sync_api import Locator, Page, expect
 from tests.e2e.conftest import SECURED_TOKEN
 from tests.e2e.helpers import drag as _drag
 from tests.e2e.helpers import eventually, execution_of, flow_url, menu_kinds, pick_node, run_started
-from tests.helpers import build_definition, build_pipeline, connect, graph_url, kind_of, link, node
+from tests.helpers import (
+    build_definition,
+    build_pipeline,
+    connect,
+    graph_url,
+    if_config,
+    kind_of,
+    link,
+    node,
+)
 
 _PASSED = re.compile(r"\bef-state-pass\b")
 SETTER = "import json\nprint(json.dumps({'ok': True, 'vars': {'priority': 'high'}}))"
@@ -86,6 +96,21 @@ def test_the_menu_offers_if_and_switch_after_http(
     }
 
 
+def _tree(*conditions: dict[str, Any], mode: str = "all") -> str:
+    """The JSON of a tree as the provisional field of the setting takes it (card #450; the dialog of card #451 will replace the field)."""
+    return json.dumps({"type": "group", "mode": mode, "items": list(conditions)})
+
+
+def _condition(left: str, operator: str = "equals", right: str = "") -> dict[str, Any]:
+    return {
+        "type": "condition",
+        "value_type": "string",
+        "operator": operator,
+        "left": left,
+        "right": right,
+    }
+
+
 def test_an_if_node_is_configured_and_its_outputs_connect(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
@@ -93,25 +118,29 @@ def test_an_if_node_is_configured_and_its_outputs_connect(
     branch = _add(page, "if")
     expect(branch.locator(".ge-node__kind")).to_have_text("no condition yet")
     inspector = _select(page, "if")
-    inspector.get_by_label("Value").first.fill("${var.priority}")
-    inspector.get_by_label("Value").first.press("Enter")
-    inspector.get_by_label("Compare with").first.fill("high")
-    inspector.get_by_label("Compare with").first.press("Enter")
-    inspector.get_by_label("Operator").first.select_option("not equals")
+    field = inspector.get_by_label("Conditions")
+    expect(inspector.locator("details.ge-group")).to_have_count(
+        0
+    )  # no rows: one setting holds the tree
+    field.fill(_tree(_condition("${var.priority}", "not equals", "high")))
+    field.blur()
     expect(branch.locator(".ge-node__kind")).to_have_text("${var.priority} not equals high")
-    # a second row is folded until it is opened
-    expect(inspector.locator("details.ge-group")).to_have_count(5)
-    expect(inspector.locator("details.ge-group[open]")).to_have_count(1)
-    inspector.locator("summary", has_text="Condition 2").click()
-    inspector.get_by_label("Value").nth(1).fill("${var.score}")
-    inspector.get_by_label("Value").nth(1).press("Enter")
-    expect(branch.locator(".ge-node__kind")).to_contain_text("+1 more")
-    refused = inspector.get_by_label("Compare with").first
-    refused.fill("${secret:API_KEY}")
-    refused.press("Enter")
+    field.fill(
+        _tree(
+            _condition("${var.priority}", "not equals", "high"),
+            _condition("${var.score}", "is empty"),
+        )
+    )
+    field.blur()
+    expect(branch.locator(".ge-node__kind")).to_have_text("${var.priority} not equals high (+1)")
+    field.fill("{ not json")
+    expect(inspector.locator(".ge-inspector__note")).to_contain_text("Not a valid tree yet")
+    field.fill(_tree(_condition("x", "equals", "${secret:API_KEY}")))
+    field.blur()
     expect(inspector.get_by_role("alert")).to_contain_text("secret")
-    refused.fill("high")
-    refused.press("Enter")
+    field.fill(_tree(_condition("a", "starts with", "b"), _condition("c")))
+    field.blur()
+    expect(branch.locator(".ge-node__kind")).to_have_text("a starts with b (+1)")
     page.keyboard.press("Escape")
 
     page.locator(".ge-node--output .ge-node__name").dblclick()
@@ -119,16 +148,34 @@ def test_an_if_node_is_configured_and_its_outputs_connect(
     page.keyboard.press("Escape")
     page.click("[data-zoom-fit]")
     output = page.locator(".ge-node--output")
-    for port, label in (("yes", "Yes"), ("no", "No"), ("else", "Else")):
+    for port, label in (("pass", "Pass"), ("not_pass", "Not pass")):
         expect(branch.locator(f".ge-port--{port}")).to_have_attribute("data-label", label)
-    _drag(page, branch.locator(".ge-port--yes"), output.locator(".ge-port--pass"))
-    _drag(page, branch.locator(".ge-port--else"), output.locator(".ge-port--fail"))
-    eventually(
-        lambda: _edges(api, definition), [("else", "fail"), ("out", "pass"), ("yes", "pass")]
+    expect(
+        branch.locator(".ge-port--fail")
+    ).to_be_hidden()  # the error output is there only when it is switched on
+    expect(branch.locator(".ge-port--yes, .ge-port--no, .ge-port--else")).to_have_count(0)
+    _drag(page, branch.locator(".ge-port--pass"), output.locator(".ge-port--pass"))
+    eventually(lambda: _edges(api, definition), [("out", "pass"), ("pass", "pass")])
+    expect(page.locator(".ge-edge--pass")).to_have_count(
+        1
+    )  # the line of the Pass port (the trigger's line is an out line)
+    branch_id = next(
+        n["id"] for n in api.get(graph_url(definition)).json()["nodes"] if n["kind"] == "if"
     )
-    expect(page.locator(".ge-edge--yes")).to_have_count(1)
-    expect(page.locator(".ge-edge--else")).to_have_count(1)
-    expect(page.locator(".ge-edge--else .ge-edge__line")).to_have_css(
+    api.patch(
+        f"{graph_url(definition)}/nodes/{branch_id}",
+        json={"config": {"on_failure": "error_output"}},
+    ).raise_for_status()
+    page.reload()
+    page.click("[data-zoom-fit]")
+    branch, output = page.locator(".ge-node--if"), page.locator(".ge-node--output")
+    expect(branch.locator(".ge-port--fail")).to_have_attribute("data-label", "On Fail")
+    _drag(page, branch.locator(".ge-port--fail"), output.locator(".ge-port--fail"))
+    eventually(
+        lambda: _edges(api, definition), [("fail", "fail"), ("out", "pass"), ("pass", "pass")]
+    )
+    expect(page.locator(".ge-edge--fail")).to_have_count(1)
+    expect(page.locator(".ge-edge--fail .ge-edge__line")).to_have_css(
         "stroke-dasharray", "6px, 4px"
     )
 
@@ -187,14 +234,14 @@ def test_the_flow_page_shows_the_branch_that_was_taken(
         definition,
         "if",
         name="Decide",
-        config={"left_1": "${var.priority}", "operator_1": "equals", "right_1": "high"},
+        config=if_config("${var.priority}", "equals", "high"),
     )
     urgent = node(api, definition, "code", name="Escalate", config={"code": "echo escalated"})
     connect(api, definition, trigger, "out", setter, "in")
     connect(api, definition, setter, "pass", decide, "in")
-    connect(api, definition, decide, "yes", urgent, "in")
-    connect(api, definition, decide, "no", output, "pass")
-    connect(api, definition, decide, "else", output, "fail")
+    connect(api, definition, decide, "pass", urgent, "in")
+    connect(api, definition, decide, "not_pass", output, "pass")
+    connect(api, definition, decide, "fail", output, "fail")
     connect(api, definition, urgent, "pass", output, "pass")
     link(api, pipeline, pipeline["stages"][0][1], definition)
     task: dict[str, Any] = api.post("/api/tasks", json={"title": "Item"}).json()
@@ -204,11 +251,13 @@ def test_the_flow_page_shows_the_branch_that_was_taken(
     decide_node = page.locator(".ge-node[aria-label^='If: Decide']")
     expect(decide_node).to_have_class(_PASSED)
     expect(page.locator(".ge-node[aria-label^='Execute Command: Escalate']")).to_have_class(_PASSED)
-    expect(page.locator(".ge-edge--yes.is-walked")).to_have_count(1)
-    expect(page.locator(".ge-edge--no.is-walked, .ge-edge--else.is-walked")).to_have_count(0)
-    expect(decide_node.locator(".ge-port--yes")).to_have_attribute("data-label", "Yes")
+    expect(page.locator(".ge-edge--pass.is-walked")).to_have_count(
+        3
+    )  # the lines of Classify, Decide (Pass) and Escalate; the trigger's is an out line
+    expect(page.locator(".ge-edge--not_pass.is-walked, .ge-edge--fail.is-walked")).to_have_count(0)
+    expect(decide_node.locator(".ge-port--pass")).to_have_attribute("data-label", "Pass")
     page.locator(".ef-path__item", has_text="Decide").locator(".ef-path__main").click()
-    expect(page.locator("[data-panel-detail]")).to_contain_text("Port: Yes")
+    expect(page.locator("[data-panel-detail]")).to_contain_text("Port: Pass")
 
 
 # ── suggestions while typing a reference ─────────────────────────────
@@ -225,9 +274,11 @@ def secured(secured_url: str) -> Iterator[httpx.Client]:
         yield client
 
 
-def _editor(page: Page, secured_url: str, api: httpx.Client) -> None:
+def _editor(
+    page: Page, secured_url: str, api: httpx.Client, definition: dict[str, Any] | None = None
+) -> None:
     """Sign in and open the 'Suggest' action (a Code node that sets 'priority', an HTTP node, an If node)."""
-    definition = _suggest_definition(api)
+    definition = definition or _suggest_definition(api)
     page.goto(f"{secured_url}/actions/{definition['slug']}")
     page.fill("#token", SECURED_TOKEN)
     page.click("button[type=submit]")
@@ -303,8 +354,11 @@ def test_typing_a_reference_suggests_and_the_keyboard_accepts(
 def test_conditions_never_suggest_secrets_and_the_code_text_never_suggests(
     page: Page, secured_url: str, secured: httpx.Client
 ) -> None:
-    _editor(page, secured_url, secured)
-    page.locator(".ge-node[aria-label^='If:']").dblclick(position={"x": 30, "y": 5})
+    # the conditions of an If are one setting with a tree since card #450 (no suggestions in its plain field until card #451); the Switch has the fields
+    definition = _suggest_definition(secured)
+    node(secured, definition, "switch", name="Route", x=0, y=820)
+    _editor(page, secured_url, secured, definition)
+    page.locator(".ge-node[aria-label^='Switch:']").dblclick(position={"x": 30, "y": 5})
     left = page.locator(".ge-inspector").get_by_label("Value").first
     left.click()
     left.press_sequentially("${")

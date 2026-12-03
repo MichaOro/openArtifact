@@ -257,6 +257,28 @@ def _parse_condition(raw: dict[str, Any], path: str, counter: list[int]) -> Cond
     return Condition(value_type, operator, _text(raw, "left", path), _text(raw, "right", path))
 
 
+def texts_of(raw: Any) -> list[tuple[str, str]]:
+    """``(path, text)`` of every ``left`` and ``right`` of a raw tree, however malformed it is (the parts that are no tree are skipped).
+
+    For the checks that look at the texts of a node without judging the tree: the references in them, a secret in one.
+    """
+    found: list[tuple[str, str]] = []
+
+    def walk(item: Any, path: str) -> None:
+        if not isinstance(item, dict):
+            return
+        if item.get("type") == "condition":
+            for key in ("left", "right"):
+                if isinstance(item.get(key), str):
+                    found.append((path, item[key]))
+        elif isinstance(item.get("items"), list):
+            for index, child in enumerate(item["items"]):
+                walk(child, _child(path, index))
+
+    walk(raw, "")
+    return found
+
+
 # --- converting the texts --------------------------------------------------------------------------------------
 
 

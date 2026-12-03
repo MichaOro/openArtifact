@@ -10,7 +10,15 @@ import httpx
 from playwright.sync_api import Page, expect
 
 from tests.e2e.helpers import execution_of, flow_url, run_started
-from tests.helpers import build_definition, build_pipeline, connect, kind_of, link, node
+from tests.helpers import (
+    build_definition,
+    build_pipeline,
+    connect,
+    if_config,
+    kind_of,
+    link,
+    node,
+)
 
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}")
 
@@ -31,13 +39,13 @@ def _pipeline_with_a_condition_by_id(api: httpx.Client) -> tuple[dict[str, Any],
         definition,
         "if",
         name="Is it there",
-        config={"left_1": f"${{node:{fetch['id']}.output}}", "operator_1": "is not empty"},
+        config=if_config(f"${{node:{fetch['id']}.output}}", "is not empty"),
     )
     connect(api, definition, trigger, "out", fetch, "in")
     connect(api, definition, fetch, "pass", decide, "in")
-    connect(api, definition, decide, "yes", output, "pass")
-    connect(api, definition, decide, "no", output, "pass")
-    connect(api, definition, decide, "else", output, "fail")
+    connect(api, definition, decide, "pass", output, "pass")
+    connect(api, definition, decide, "not_pass", output, "pass")
+    connect(api, definition, decide, "fail", output, "fail")
     link(api, pipeline, pipeline["stages"][0][1], definition)
     return pipeline, definition
 

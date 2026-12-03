@@ -55,7 +55,7 @@ execution) and, in the run context, one entry with the same **core**, whatever i
 | Field | Type | Meaning |
 |-------|------|---------|
 | `success` | `true` / `false` | the node succeeded; the engine sets it from `outcome`, a kind does not have to |
-| `outcome` | `pass` / `fail` | the port it leaves by (a node that chooses its branch, If and Switch, passes when it could decide) |
+| `outcome` | `pass` / `fail` | the port it leaves by (a node that chooses its branch, If and Switch, passes when it could decide; an If that cannot decide fails) |
 | `reason` | text or `null` | why it failed (or a note on a pass); a sentence for people, cut at 1000 characters |
 | `output` | text | what the node produced as text; at most 4 KiB in the context, the step has all |
 | `data` | object or `null` | the extras of the kind (the table below) |
@@ -109,7 +109,7 @@ What each kind puts in `output` and `data` (the rest of the core is the same for
 | Edit Fields (Set) | none | `fields` (the names set) |
 | Split List | "8 items" | `items` (the list), `count` |
 | Join List | the joined text; the context keeps all of it, up to the node's size limit | `count`, `size_bytes`, `cut` |
-| If | the port chosen | `condition` (`true`, `false`, `null` when undecidable), `rows` |
+| If | `pass` or `not_pass` | `condition` (`true`, `false`, `null` when undecidable), `conditions` (one entry per condition) |
 | Switch | the port chosen | `value`, `matched`, `cases` |
 | Agent | the final answer; with an [answer format](agents.md#2-write-and-publish-an-agent) the checked document as JSON | `model`, `usage`, `finish_reason`, `iterations`, ... and, with an answer format, its fields (`passed`, ...), `repaired`, `answer_calls` ([Agents](agents.md)) |
 
@@ -939,61 +939,89 @@ SELECT max(finished_at) AS last_step FROM v_guard_steps WHERE execution_id = ?1
 ## If and Switch nodes
 
 Two nodes that choose the way on by a value of the [run context](#the-run-context-and-references). They do no work
-of their own and cannot fail open (there is no *If the node fails* setting). There is no scripting, no regular
-expression and no loop: a fixed list of comparisons.
+of their own. There is no scripting, no regular expression and no loop. The **If** compares typed values in a tree of
+groups; the **Switch** compares one value with up to six cases and keeps its own, simpler list of operators.
 
 ### If
 
-The decimal mark of the numbers in conditions is the personal setting *Decimal separator* (Settings > Personal > Execution; a point by default, or a
-comma). A run freezes it when it starts, so a pipeline with conditions depends on this setting: changing it changes how `1,5` is read, and the
-other character in a number is an error, never a thousands separator. The comparison reads the frozen character from the run (`RunView.decimal_separator`) from
-card #450 on; the rules below are those of today.
+An If has one setting for what it decides, **Conditions**: a tree of groups. A group is **all** (every item must hold, an *and*) or
+**any** (one is enough, an *or*), and holds conditions and further groups, nested as you like. A new node starts with one group *all* and one
+empty condition. Each condition has
 
-Up to five conditions (rows **Condition 1** to **5**; a row whose *Value* is empty is unused) joined by *all*
-(and) or *any* (or). Each row has a *Value* (text, may hold `${node.NAME.output}` or `${var.name}`), an *Operator*
-and *Compare with* (text, may hold references; ignored by the operators without a right side).
+- a **type** (String, Number, Boolean, Date & Time), which *is* the conversion of its texts: `"5"` is a number under Number, `"true"` is a boolean
+  under Boolean. A text that does not fit its type is an error of the node, never a quiet "no";
+- an **operator** of that type;
+- a **left** value and, for the operators that take one, a **right** value. Both are texts and may hold `${node.NAME.output}`, `${var.name}`,
+  `${card.name}` and `${now}` (the time the node is evaluated at, UTC, ISO 8601, to the second). `${secret:NAME}` is refused (a branch could
+  reveal a secret); only the run context is a source.
+
+Both sides are trimmed of white space first (so the newline at the end of an Execute Command node's output does not matter).
+*Case sensitive* (on by default) is a setting of the node and applies to strings only.
+
+| Type | Operators | Reads |
+|------|-----------|-------|
+| String | equals, not equals, contains, not contains, starts with, ends with, is empty, is not empty | the text as it is. *is empty*: empty after trimming |
+| Number | =, !=, >, <, >=, <=, is empty, is not empty | `[+-]digits[.digits][e[+-]digits]` with the decimal separator below |
+| Boolean | is true, is false, is empty, is not empty | only `true` or `false`, in any case |
+| Date & Time | is equal to, is before, is after, is before or equal, is after or equal, is empty, is not empty | ISO 8601 or an epoch in seconds, see below |
+
+*is empty* and *is not empty* look at the left value only; so do *is true* and *is false*. The other operators compare the left with the right value.
+
+**Numbers** are read with the decimal separator of the personal setting *Decimal separator* (Settings > Personal > Execution; a point by default, or a
+comma). A run freezes it when it starts, so a pipeline with number conditions depends on this setting: changing it changes how `1,5` is read. The
+other character in a number is an error, never a thousands separator.
+
+**Date & Time** is compared **as written**, the wall clock without any conversion of the time zone: a `Z` or `+02:00` at the end is checked and read, but
+not converted, so `2026-03-01T10:00:00+02:00` and `2026-03-01T10:00:00Z` are equal. A date alone (`2026-03-01`) is 00:00:00; the time may be written
+`hh:mm`, `hh:mm:ss` or with a fraction of up to nine digits, after a `T` or a space. A whole number is an **epoch in seconds**, read as a UTC wall clock
+(milliseconds are an error with a hint). The compact date `20260301` is a whole number, so it is read as an epoch, not as a date: write `2026-03-01`.
+`${now}` has the form the type reads, so *`${now}` is after `2026-01-01`* works.
 
 | Outputs | Meaning |
 |---------|---------|
-| **Yes** | The conditions hold (all, or any) |
-| **No** | They do not |
-| **Else** | They could not be evaluated: an unresolvable reference, a side that is not a number or a boolean where one is needed, or no condition set. The step is a failure with the reason; if nothing is connected at Else, the action fails |
+| **Pass** | The conditions hold |
+| **Not pass** | They do not. This is an ordinary result, not an error |
+| **On Fail** | Only with *If the node fails* = *Error output*: the node could not decide (see below) |
 
-| Operator | Holds when | Right side |
-|----------|------------|------------|
-| equals / not equals | equal; as numbers when both sides are numbers (`1.0` equals `1`), otherwise as text | yes |
-| contains / not contains | the left text contains the right text | yes |
-| starts with / ends with | the left text starts or ends with the right text | yes |
-| greater than / less than / greater or equal / less or equal | numeric comparison; both sides must be numbers, otherwise **Else** | yes |
-| is true / is false | the left side is `true` or `false` (lowercase, JSON); anything else goes to **Else** | no |
-| is empty / is not empty | empty text, only white space, `null`, `[]` or `{}` | no |
+There is **no Else**: whatever does not hold is *Not pass*. *If the node fails* offers **Stop the run** (the default) and **Error output**; there is no
+*Continue* and no *Retry on fail*, because the node is deterministic and a failed condition has nothing to pass on. A node fails when a value cannot
+be converted to its type (`"many"` under Number), a reference cannot be resolved, or the tree is not valid. The reason names the condition by its path
+(`items[1].items[0]: left value 'many' is not a number`). With *Stop the run* the action ends as failed; with *Error output* the run goes on through **On
+Fail**, and the failure stays as data (`data.error`).
 
-Comparison rules: both sides are trimmed of white space first (so the newline at the end of an Execute Command node's output does
-not matter); text is compared **case-sensitively** unless *Case sensitive* is switched off; a number is an optional
-sign, digits, an optional decimal point and an optional exponent (`-3`, `+2.5`, `1e3`), no thousands separators; all
-conditions are evaluated, and an error in any of them sends the node to **Else** (the reason names the first one).
-`${secret:NAME}` is refused in conditions when you save (a branch could reveal a secret); only the run context is a
-source.
+The tree is checked when you save it (the limits are depth 10 and 200 conditions, a protection that is reported clearly) and again by the check before
+publishing: an invalid tree is an error with its path, an **empty left value** is a warning, and the references in every left and right value are
+checked like those of any other node. A deep nesting is no error: only the interface asks "Are you sure?", from depth 4, once the dialog for the conditions exists (until then the setting is a plain field with the JSON of the tree).
 
-The step records the way taken and what was compared (values cut at 200 characters):
+The step records the way taken and what was compared (values cut at 200 characters; a condition is named by its path in the tree):
 
 ```json
 {"condition": true,
- "rows": [{"left": "high", "operator": "equals", "right": "high", "result": true},
-          {"left": "7", "operator": "greater than", "right": "5", "result": true}]}
+ "conditions": [{"path": "items[0]", "type": "string", "operator": "equals", "left": "high", "right": "high", "result": true, "error": null},
+                {"path": "items[1]", "type": "number", "operator": ">", "left": "7", "right": "5", "result": true, "error": null}]}
 ```
 
-outcome `pass` for Yes and No, outcome `fail` with port `else` (and `"condition": null`) when it could not be decided.
+The output text is `pass` or `not_pass`. All conditions are evaluated (no short circuit), so the trace is complete; when one fails, `condition` is
+`null` and that entry has `result: null` and its `error`.
+
+**The old format is gone.** An If made before the tree (five rows `left_1` ... `right_5`, `combine`, the outputs Yes, No and Else) is not read: the
+check before publishing refuses it with *old If format is no longer supported: set the conditions again* and a run of it fails with the same
+words. Saving the conditions clears what the old format left in the node; the connections at Yes, No and Else do not carry over, connect Pass and Not pass.
 
 ### Switch
 
 Compares one *Value* with up to six *cases* and leaves by the first case that holds: outputs **Case 1** ... **Case 6**
-and **Else**. Each case is a rule of its own: an *Operator* (the same list as the If node; `equals` when nothing is
+and **Else**. Each case is a rule of its own: an *Operator* (a list of its own: equals, not equals, contains, not contains, starts with, ends with,
+is empty, is not empty, greater than, less than, greater or equal, less or equal, is true, is false; `equals` when nothing is
 chosen) and the value to *Compare with*, which may hold references (`${node...}`, `${var...}`, `${card...}`, not
 secrets). *Case sensitive* (on by default) applies to every case. A case is in use when it has a value, or an operator
 that needs none (`is empty`, `is not empty`, `is true`, `is false`); an unused case has no output at all (connections to
 it are refused, and making it unused removes its connection). In the editor an output is labelled with its rule: the
-value for `equals`, otherwise the operator before it (`> 10`, `contains urgent`, `is empty`).
+value for `equals`, otherwise the operator before it (`> 10`, `contains urgent`, `is empty`). The Switch does not use the types of the If yet.
+
+Its numbers are written with a point and compared by these rules (both sides trimmed): `equals` and `not equals` compare numbers when both
+sides are numbers (`1.0` equals `1`), otherwise text; the four ordering operators need numbers on both sides; `is true` and `is false` need `true` or
+`false` (lowercase); `is empty` also holds for `null`, `[]` and `{}`.
 
 **Else** is taken when no case holds (outcome `pass`), or when the value or a case cannot be resolved or compared
 (outcome `fail`, with the reason, for example `Case 2: both sides must be numbers for greater than`). Step data:
@@ -1021,9 +1049,9 @@ as `${var.name}` in the nodes after it.
 
 An Execute Command node *Classify* reads the text of the ticket from `context.json`, prints
 `{"ok": true, "vars": {"priority": "high", "score": 7}}` and declares `priority` and `score` under *Sets variables*.
-An **If** node *Is urgent* with `${var.priority}` equals `high` and `${var.score}` greater than `5` (all) leads by
-**Yes** to an HTTP node that pages on-call, by **No** to an Execute Command node that queues the ticket, and by **Else** (the
-variable was not set, the score is no number) to the Output's **On Fail**. A **Switch** on `${var.tier}` with the
+An **If** node *Is urgent* with the conditions *all of*: String `${var.priority}` equals `high` and Number `${var.score}` > `5` leads by
+**Pass** to an HTTP node that pages on-call, by **Not pass** to an Execute Command node that queues the ticket, and, with *If the node fails* set to
+*Error output*, by **On Fail** (the variable was not set, the score is no number) to the Output's **On Fail**. A **Switch** on `${var.tier}` with the
 cases `silver`, `gold`, `platinum` sends each tier to its own handling and everything else by **Else**.
 
 ### Suggestions while typing

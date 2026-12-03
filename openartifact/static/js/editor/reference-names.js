@@ -69,10 +69,17 @@ export function displayText(text, nodes) {
   return new ReferenceNames(() => list).display(text);
 }
 
-/** A node's config with every text shown by names (ids replaced), for the short texts that read the config. */
+/** A node's config with every text shown by names (ids replaced), for the short texts that read the config. A text inside an object or a list
+ * (the condition tree of an If node, card #450) is converted too; the shape stays as it is. */
 export function displayConfig(config, nodes) {
   if (!config) return config;
   const shown = {};
-  for (const [key, value] of Object.entries(config)) shown[key] = typeof value === "string" ? displayText(value, nodes) : value;
+  const convert = (value) => {
+    if (typeof value === "string") return displayText(value, nodes);
+    if (Array.isArray(value)) return value.map(convert);
+    if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, convert(v)]));
+    return value;
+  };
+  for (const [key, value] of Object.entries(config)) shown[key] = convert(value);
   return shown;
 }

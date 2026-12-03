@@ -12,6 +12,7 @@ from tests.helpers import (
     build_pipeline,
     connect,
     graph_url,
+    if_config,
     kind_of,
     link,
     node,
@@ -136,12 +137,12 @@ def test_an_if_node_branches_on_a_field_of_the_answer(api: TestClient, llm: Fake
         action,
         "if",
         name="Decide",
-        config={"left_1": "${(Ask).data.passed}", "operator_1": "equals", "right_1": "true"},
+        config=if_config("${(Ask).data.passed}", "equals", "true"),
     )
     went = node(api, action, "set", name="Went", config={"fields": "route = yes"})
     connect(api, action, trigger, "out", ask, "in")
     connect(api, action, ask, "pass", decide, "in")
-    connect(api, action, decide, "yes", went, "in")
+    connect(api, action, decide, "pass", went, "in")
     connect(api, action, went, "pass", output, "pass")
     pipeline = build_pipeline(api, stages=1)
     link(api, pipeline, pipeline["stages"][0][1], action)
@@ -149,8 +150,8 @@ def test_an_if_node_branches_on_a_field_of_the_answer(api: TestClient, llm: Fake
     found = run(api, pipeline)
     assert found["context"]["vars"] == {
         "route": "yes"
-    }  # ${(Ask).data.passed} is true: the yes path
-    assert found["context"]["nodes"]["Decide"]["port"] == "yes"
+    }  # ${(Ask).data.passed} is true: the Pass path
+    assert found["context"]["nodes"]["Decide"]["port"] == "pass"
 
 
 def test_a_second_refusal_leaves_by_on_fail_with_the_reasons(api: TestClient, llm: FakeLlm) -> None:

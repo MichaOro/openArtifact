@@ -45,7 +45,7 @@ Raw = Mapping[str, Any]
 MAX_PATH_VISITS = 200
 MAX_REASON = 300
 
-_BRANCH = {Ports.YES, Ports.NO, Ports.ELSE}
+_BRANCH = {Ports.NOT_PASS, Ports.ELSE}
 
 
 def port_label(kind: str, port: str) -> str:

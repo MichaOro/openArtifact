@@ -21,6 +21,7 @@ from tests.helpers import (
     build_pipeline,
     connect,
     graph_url,
+    if_config,
     kind_of,
     link,
     make_task,
@@ -415,19 +416,15 @@ def test_a_list_of_250_items_fails_the_split_with_limit_reached_which_an_if_can_
         action,
         "if",
         name="Why",
-        config={
-            "left_1": "${(Split).error_kind}",
-            "operator_1": "equals",
-            "right_1": "limit_reached",
-        },
+        config=if_config("${(Split).error_kind}", "equals", "limit_reached"),
     )
     matched = node(api, action, "set", name="Matched", config={"fields": "route = limit"})
     other = node(api, action, "set", name="Other", config={"fields": "route = other"})
     connect(api, action, trigger, "out", split, "in")
     connect(api, action, split, "pass", output, "pass")
     connect(api, action, split, "fail", why, "in")
-    connect(api, action, why, "yes", matched, "in")
-    connect(api, action, why, "no", other, "in")
+    connect(api, action, why, "pass", matched, "in")
+    connect(api, action, why, "not_pass", other, "in")
     connect(api, action, matched, "pass", output, "pass")
     connect(api, action, other, "pass", output, "pass")
     pipeline = build_pipeline(api, stages=1)

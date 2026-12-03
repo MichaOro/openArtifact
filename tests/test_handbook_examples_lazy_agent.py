@@ -23,6 +23,7 @@ from tests.helpers import (
     build_pipeline,
     connect,
     graph_url,
+    if_config,
     link,
     node,
     post,
@@ -76,8 +77,8 @@ def github(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
 
 
 class Scenario:
-    """Trigger -> Repeat ``Rounds`` -(round)-> Agent ``Summarise`` (tool ``GitHub``) -> If ``Input arrived`` (yes: comment, Output On Fail)
-    -(no)-> If ``Worked`` (yes: Output On Pass; no: back to ``Rounds``); ``Rounds`` -(limit)-> comment -> Output On Fail."""
+    """Trigger -> Repeat ``Rounds`` -(round)-> Agent ``Summarise`` (tool ``GitHub``) -> If ``Input arrived`` (pass: comment, Output On Fail)
+    -(not pass)-> If ``Worked`` (pass: Output On Pass; not pass: back to ``Rounds``); ``Rounds`` -(limit)-> comment -> Output On Fail."""
 
     def __init__(
         self,
@@ -89,7 +90,7 @@ class Scenario:
         left: str | None = None,
         right: str | None = None,
         limit: bool = True,
-        else_to_next: bool = False,
+        fail_to_next: bool = False,
         tool_names: str = "get_issue",
         inputs: str | None = None,
     ) -> None:
@@ -130,22 +131,21 @@ class Scenario:
             action,
             "if",
             name="Input arrived",
-            config={
-                "left_1": setting("arrived", "left"),
-                "operator_1": "starts with",
-                "right_1": setting("arrived", "right"),
-            },
+            config=if_config(
+                setting("arrived", "left"), "starts with", setting("arrived", "right")
+            ),
         )
         self.worked = node(
             client,
             action,
             "if",
             name="Worked",
-            config={
-                "left_1": left or setting("worked", "left"),
-                "operator_1": "greater or equal",
-                "right_1": right or setting("worked", "right"),
-            },
+            config=if_config(
+                left or setting("worked", "left"),
+                ">=",
+                right or setting("worked", "right"),
+                "number",
+            ),
         )
         self.missing = node(
             client,
@@ -165,13 +165,13 @@ class Scenario:
         connect(client, action, trigger, "out", self.rounds, "in")
         connect(client, action, self.rounds, "round", self.agent, "in")
         connect(client, action, self.agent, "pass", self.arrived, "in")
-        connect(client, action, self.arrived, "yes", self.missing, "in")
+        connect(client, action, self.arrived, "pass", self.missing, "in")
         connect(client, action, self.missing, "pass", output, "fail")
-        connect(client, action, self.arrived, "no", self.worked, "in")
-        connect(client, action, self.worked, "yes", output, "pass")
-        connect(client, action, self.worked, "no", self.rounds, "next")
-        if else_to_next:
-            connect(client, action, self.worked, "else", self.rounds, "next")
+        connect(client, action, self.arrived, "not_pass", self.worked, "in")
+        connect(client, action, self.worked, "pass", output, "pass")
+        connect(client, action, self.worked, "not_pass", self.rounds, "next")
+        if fail_to_next:  # switches the error output of the If on, as the editor does
+            connect(client, action, self.worked, "fail", self.rounds, "next")
         if limit:
             connect(client, action, self.rounds, "limit", self.gave_up, "in")
             connect(client, action, self.gave_up, "pass", output, "fail")
@@ -233,11 +233,11 @@ def test_a_lazy_round_is_caught_by_the_if_and_repeated_and_a_round_with_work_pas
     assert second["data"]["attempts"] == 3
 
     checks = scenario.steps(run, scenario.worked)
-    assert [(s["port"], s["round"]) for s in checks] == [("no", 1), ("yes", 2)]
+    assert [(s["port"], s["round"]) for s in checks] == [("not_pass", 1), ("pass", 2)]
     assert checks[0]["data"] == expected_json("round1-worked")
     assert checks[1]["data"] == expected_json("round2-worked")
     arrived = scenario.steps(run, scenario.arrived)
-    assert [s["port"] for s in arrived] == ["no", "no"]
+    assert [s["port"] for s in arrived] == ["not_pass", "not_pass"]
 
     assert [(s["port"], s["round"]) for s in scenario.steps(run, scenario.rounds)] == [
         ("round", 1),
@@ -255,7 +255,7 @@ def test_a_run_with_enough_work_goes_through_without_a_repeat(
     task, run = scenario.run("done")
     assert len(scenario.steps(run, scenario.agent)) == 1
     (check,) = scenario.steps(run, scenario.worked)
-    assert (check["port"], check["data"]["condition"]) == ("yes", True)
+    assert (check["port"], check["data"]["condition"]) == ("pass", True)
     assert [s["port"] for s in scenario.steps(run, scenario.rounds)] == ["round"]
     assert scenario.comments(task) == []
 
@@ -285,7 +285,7 @@ def test_the_limit_of_the_repeat_node_ends_with_the_comment_of_the_page(
     task, run = scenario.run("failed")
     assert len(scenario.steps(run, scenario.agent)) == 3
     assert [s["data"]["iterations"] for s in scenario.steps(run, scenario.agent)] == [1, 1, 1]
-    assert [s["port"] for s in scenario.steps(run, scenario.worked)] == ["no"] * 3
+    assert [s["port"] for s in scenario.steps(run, scenario.worked)] == ["not_pass"] * 3
     last = scenario.steps(run, scenario.rounds)[-1]
     assert (last["outcome"], last["port"]) == ("pass", "limit")
     assert last["reason"] == expected("limit-reason")
@@ -299,7 +299,7 @@ def test_an_agent_that_says_the_card_is_missing_stops_the_run_at_once(
     llm.script = [lazy("CARD MISSING: there was no text between the markers")]
     task, run = scenario.run("failed")
     assert len(scenario.steps(run, scenario.agent)) == 1, "a repeat would give the same answer"
-    assert [s["port"] for s in scenario.steps(run, scenario.arrived)] == ["yes"]
+    assert [s["port"] for s in scenario.steps(run, scenario.arrived)] == ["pass"]
     assert scenario.steps(run, scenario.worked) == []
     assert scenario.comments(task) == [
         "The agent did not get the card. Its answer: CARD MISSING: there was no text between the markers"
@@ -328,9 +328,9 @@ def test_the_calls_of_the_first_tool_are_read_with_the_list_syntax_and_compared_
     llm.script = works(1, 2)
     _, run = scenario.run("done")
     (check,) = scenario.steps(run, scenario.worked)
-    assert check["data"]["rows"] == [
-        {"left": "2", "operator": "greater or equal", "right": "2", "result": True}
-    ]
+    assert [
+        (c["left"], c["operator"], c["right"], c["result"]) for c in check["data"]["conditions"]
+    ] == [("2", ">=", "2", True)]
     (agent,) = scenario.steps(run, scenario.agent)
     assert agent["data"]["tools"][0]["calls"] == 2 and agent["data"]["iterations"] == 3
 
@@ -345,29 +345,29 @@ def test_one_tool_call_is_two_iterations_as_the_page_says(
     assert agent["data"]["iterations"] == 2 and agent["data"]["tools"][0]["calls"] == 1
 
 
-def test_the_calls_check_cannot_read_a_run_without_a_tool_call_and_the_else_output_ends_the_run(
+def test_the_calls_check_cannot_read_a_run_without_a_tool_call_and_the_error_ends_the_run(
     api: TestClient, llm: FakeLlm, github: str
 ) -> None:
     scenario = Scenario(api, llm, left=setting("worked-calls", "left"), right="2")
     llm.script = [lazy(), *works(1, 2)]
     _, run = scenario.run("failed")
     (check,) = scenario.steps(run, scenario.worked)
-    assert (check["outcome"], check["port"]) == ("fail", "else")
+    assert (check["outcome"], check["port"]) == ("fail", "fail")
     assert check["reason"] == expected("err-no-tools")
     assert len(scenario.steps(run, scenario.agent)) == 1
 
 
-def test_with_else_led_to_the_next_round_a_run_that_cannot_be_read_counts_as_lazy(
+def test_with_the_error_output_led_to_the_next_round_a_run_that_cannot_be_read_counts_as_lazy(
     api: TestClient, llm: FakeLlm, github: str
 ) -> None:
     scenario = Scenario(
-        api, llm, left=setting("worked-calls", "left"), right="2", else_to_next=True
+        api, llm, left=setting("worked-calls", "left"), right="2", fail_to_next=True
     )
     llm.script = [lazy(), *works(1, 2)]
     _, run = scenario.run("done")
     assert [(s["port"], s["round"]) for s in scenario.steps(run, scenario.worked)] == [
-        ("else", 1),
-        ("yes", 2),
+        ("fail", 1),
+        ("pass", 2),
     ]
     assert len(scenario.steps(run, scenario.agent)) == 2
 
@@ -402,9 +402,9 @@ def test_a_report_with_an_empty_list_of_what_was_checked_is_repeated(
     ]
     _, run = scenario.run("done")
     checks = scenario.steps(run, scenario.worked)
-    assert [s["port"] for s in checks] == ["no", "yes"]
+    assert [s["port"] for s in checks] == ["not_pass", "pass"]
     assert checks[0]["data"] == expected_json("evidence-empty")
-    assert checks[1]["data"]["rows"][0]["left"] == "1"
+    assert checks[1]["data"]["conditions"][0]["left"] == "1"
 
 
 # ── what the page says about the limits, the notes and the warnings of the editor ──

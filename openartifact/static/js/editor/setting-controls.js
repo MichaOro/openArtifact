@@ -23,6 +23,7 @@ import { field } from "./field.js";
 import { bindPersist, registerDirty, trackSave } from "./persist-policy.js";
 import { addSource, listProblem as sourcesProblem, moveSource, parseNames, removeSource, setOption, specOf, unused } from "./sources-model.js";
 import { addChange, available, listProblem, moveChange, removeChange, setPart, specOf as changeSpecOf } from "./changes-model.js";
+import { countConditions, depthOf, readTree, treeText } from "./conditions-model.js";
 import { listGraphs } from "./api.js";
 import { listStages } from "../tasks/api.js";
 import { suggestReferences } from "./reference-suggest.js";
@@ -1241,7 +1242,54 @@ class MappingControl extends SettingControl {
   }
 }
 
+/**
+ * The conditions of an If node (card #450): a summary and the JSON of the tree, checked while it is typed and saved when the field is left.
+ * PROVISIONAL: this plain field stands in until the dialog of card #451 (groups, a type and an operator per condition) takes the setting over;
+ * it is deliberately the smallest thing that can save and show the server's check, so that card replaces it and does not build on it.
+ * The server judges the tree; here only what can be said without its rules (JSON, an object, a group on top) is checked before a request.
+ */
+class ConditionsControl extends LinesControl {
+  static suggests = false; // the references are written by hand until the dialog offers them
+  static inputClass = "field__control--code";
+  static rows = 14;
+
+  createInput(value) {
+    const area = super.createInput(null);
+    area.wrap = "off";
+    area.value = treeText(value);
+    area.addEventListener("input", () => this.show());
+    return area;
+  }
+
+  build() {
+    const box = super.build();
+    this.summary = element("p", "ge-inspector__note");
+    this.summary.setAttribute("aria-live", "polite");
+    box.querySelector(".field")?.after(this.summary);
+    this.show();
+    return box;
+  }
+
+  /** The summary of what is in the field, or why it is not a tree yet. */
+  show() {
+    const read = readTree(this.input.value);
+    if ("error" in read) {
+      this.summary.textContent = t("editor.conditions.not_valid", { reason: read.error });
+      return;
+    }
+    const count = countConditions(read.tree);
+    this.summary.textContent = tn("editor.conditions.summary", count, { depth: depthOf(read.tree) });
+  }
+
+  parse(raw) {
+    const read = readTree(raw);
+    if ("error" in read) throw new Error(t("editor.conditions.not_valid", { reason: read.error }));
+    return read.tree;
+  }
+}
+
 const CONTROLS = {
+  conditions: ConditionsControl,
   mapping: MappingControl,
   credential: CredentialControl,
   integer: IntegerControl,

@@ -31,11 +31,11 @@ from tests.agent_support import (
 from tests.helpers import build_pipeline as _pipeline
 from tests.helpers import connect as _connect
 from tests.helpers import graph_url as _url
+from tests.helpers import if_config, wait_until
 from tests.helpers import make_task as _make_task
 from tests.helpers import node as _node
 from tests.helpers import post as _post
 from tests.helpers import wait_for_run as _wait
-from tests.helpers import wait_until
 
 
 @pytest.fixture
@@ -206,12 +206,12 @@ def test_a_later_node_reads_the_answer_and_its_data(api: TestClient, llm: FakeLl
         action,
         "if",
         name="Check",
-        config={"left_1": "${node.Ask.data.model}", "operator_1": "equals", "right_1": "small"},
+        config=if_config("${node.Ask.data.model}", "equals", "small"),
     )
     _connect(api, action, pipeline["ask"], "pass", check, "in")
-    _connect(api, action, check, "yes", output, "pass")
+    _connect(api, action, check, "pass", output, "pass")
     run = _run(api, pipeline)
-    assert next(r for r in run["node_results"] if r["kind"] == "if")["port"] == "yes"
+    assert next(r for r in run["node_results"] if r["kind"] == "if")["port"] == "pass"
 
 
 def test_overrides_of_the_node_win_and_are_recorded(api: TestClient, llm: FakeLlm) -> None:
