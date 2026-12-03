@@ -943,6 +943,11 @@ expression and no loop: a fixed list of comparisons.
 
 ### If
 
+The decimal mark of the numbers in conditions is the personal setting *Decimal separator* (Settings > Personal > Execution; a point by default, or a
+comma). A run freezes it when it starts, so a pipeline with conditions depends on this setting: changing it changes how `1,5` is read, and the
+other character in a number is an error, never a thousands separator. The comparison reads the frozen character from the run (`RunView.decimal_separator`) from
+card #450 on; the rules below are those of today.
+
 Up to five conditions (rows **Condition 1** to **5**; a row whose *Value* is empty is unused) joined by *all*
 (and) or *any* (or). Each row has a *Value* (text, may hold `${node.NAME.output}` or `${var.name}`), an *Operator*
 and *Compare with* (text, may hold references; ignored by the operators without a right side).

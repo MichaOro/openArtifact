@@ -43,7 +43,8 @@ PERSONAL = (
     "Personal preferences of the user (a single-user system): ``mark_resolved_references`` (default off) marks the text "
     "a ``${card.x}`` reference stands for, in the artifact dialog and on the board's cards; ``show_stop_switch`` (default off) "
     "offers the emergency stop (``/settings/stop``), and cannot be switched off while the emergency stop is on; ``max_parallel_executions`` "
-    "(1 to 999, default ``null`` = no limit) is the most executions at the same time, a real start above it is queued with ``202`` (ADR-129, ADR-100); a dry run is never held back. Which settings exist and "
+    "(1 to 999, default ``null`` = no limit) is the most executions at the same time, a real start above it is queued with ``202`` (ADR-129, ADR-100); a dry run is never held back. "
+    '``decimal_separator`` (``"."`` default or ``","``, cannot be cleared) is the decimal mark of the numbers in conditions; a run freezes it at its start (card #454). Which settings exist and '
     "their defaults are declared in the form manifest ``ui/forms/personal.yaml``. A change takes effect at once. ``execution_quota`` "
     "(default ``null`` = none, up to 999) and ``quota_weight_claude_code`` / ``quota_weight_opencode`` / ``quota_weight_internal`` "
     "(defaults 1.0, 0.9, 0.2, up to 100, cannot be cleared) are the weighted quota in session points, the quota a number more than 0, a weight a number from 0 (0 takes no place: that kind is never held back and counts for nothing) "
@@ -95,6 +96,7 @@ class PersonalSettingsRead(BaseModel):
     board_groups_open: Literal["closed", "open"] = _default("board_groups_open")
     board_progress: Literal["both", "bar", "number"] = _default("board_progress")
     max_parallel_executions: int | None = _default("max_parallel_executions")
+    decimal_separator: Literal[".", ","] = _default("decimal_separator")
     execution_quota: float | None = _default("execution_quota")
     quota_weight_claude_code: float = _default("quota_weight_claude_code")
     quota_weight_opencode: float = _default("quota_weight_opencode")
@@ -120,6 +122,7 @@ class PersonalSettingsWrite(BaseModel):
     board_groups_open: Literal["closed", "open"] | None = None
     board_progress: Literal["both", "bar", "number"] | None = None
     max_parallel_executions: int | None = None
+    decimal_separator: Literal[".", ","] | None = None
     execution_quota: float | None = None
     quota_weight_claude_code: float | None = None
     quota_weight_opencode: float | None = None
@@ -142,6 +145,8 @@ class PersonalSettingsWrite(BaseModel):
             raise ValueError("Accordions: choose closed or open")
         if "board_progress" in self.model_fields_set and self.board_progress is None:
             raise ValueError("Parent progress: choose both, bar or number")
+        if "decimal_separator" in self.model_fields_set and self.decimal_separator is None:
+            raise ValueError("Decimal separator: choose a point or a comma")
         self._check_quota()
         for name, (low, high, what) in {**STORAGE_BOUNDS, **PARALLEL_BOUNDS}.items():
             value = getattr(self, name)

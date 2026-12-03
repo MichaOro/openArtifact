@@ -34,7 +34,15 @@ from openartifact.activity import recorder as activity
 from openartifact.artifact_fields.service import card_of
 from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
-from openartifact.engine import code_registry, dry_run, needed_fields, quota, run_files, stop_switch
+from openartifact.engine import (
+    code_registry,
+    decimal_separator,
+    dry_run,
+    needed_fields,
+    quota,
+    run_files,
+    stop_switch,
+)
 from openartifact.engine import queue as run_queue
 from openartifact.engine import resume as resume_block
 from openartifact.engine.chain import edge_from, locate, pipeline_chain
@@ -50,6 +58,7 @@ from openartifact.engine.context import (
     depends_on_skipped,
     file_references,
 )
+from openartifact.engine.decimal_separator import DEFAULT as DECIMAL_SEPARATOR_DEFAULT
 from openartifact.engine.error_kinds import kind_for_application_status
 from openartifact.engine.executors import EXECUTORS, Limits
 from openartifact.engine.history import Changes, ExecutionHistory, utcnow
@@ -250,6 +259,8 @@ class _Walk:
     limits: RunLimits = field(default_factory=RunLimits)
     #: What the execution stores of its steps, frozen at its start (the user's *Data storage* limits, ADR-084).
     storage: StorageLimits = field(default_factory=StorageLimits)
+    #: The decimal mark of the numbers in conditions, frozen at its start (the user's *Decimal separator*, card #454).
+    decimal_separator: str = DECIMAL_SEPARATOR_DEFAULT
     #: The guards of the execution (ADR-060) and the path of pipeline nodes that leads to where the walk is.
     monitor: Monitor | None = None
     path: str = ""
@@ -1316,6 +1327,9 @@ class RunEngine:
                     0
                 ].to_data()  # frozen for this run
                 snapshot["storage"] = (await load_policy(session)).limits().to_data()
+                snapshot[decimal_separator.SNAPSHOT_KEY] = decimal_separator.of_value(
+                    (await personal_settings.load(session))["decimal_separator"]
+                )  # frozen for this run (card #454)
                 chain = pipeline_chain(snapshot["nodes"], snapshot["edges"])
                 index, entry, first_action = pick_start(chain, stage_id, action_id)
             except (TargetError, NestingError) as error:
@@ -2140,6 +2154,7 @@ class RunEngine:
                     task_id
                 )  # the place of the first action was taken before the job was made
                 walk.storage = StorageLimits.of_snapshot(walk.snapshot)
+                walk.decimal_separator = decimal_separator.of_snapshot(walk.snapshot)
                 walk.dry_run = bool(run.dry_run)
                 walk.observed = bool(run.observed)
                 walk.entry_inputs = walk.snapshot.get("entry_inputs")
@@ -2666,6 +2681,7 @@ class RunEngine:
             list_max_items=walk.limits.list_max_items,  # the limit the execution froze (card #237)
             loop_max_rounds=walk.limits.loop_max_rounds,  # likewise (card #239)
             workbench=walk.limits.workbench(),  # likewise (card #241)
+            decimal_separator=walk.decimal_separator,  # likewise (card #454)
             turn_entry_chars=min(
                 walk.storage.step_output_chars, RESULT_OUTPUT_LIMIT_CHARS
             ),  # the user's limit of a stored text (card #430)

@@ -62,6 +62,14 @@ sections:
         config:
           unit: executions
           on_value: 3
+      - key: decimal_separator
+        widget: select
+        label: Decimal separator
+        help: "Which character is the decimal mark of a number in a condition (the If node): a point (1.5) or a comma (1,5). The other character in a number is an error, never a thousands separator. It does not apply to JSON, the Code node or other nodes. A run keeps the setting it started with. Pipelines with conditions depend on this setting: changing it changes how 1,5 is read. Default: point."
+        default: "."
+        options:
+          - {value: ".", label: "Point (1.5)"}
+          - {value: ",", label: "Comma (1,5)"}
   - key: quota
     title: Weighted quota
     tab: general
