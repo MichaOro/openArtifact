@@ -12,6 +12,7 @@ import { AssistantPanel } from "./assistant-panel.js";
 import { HandbookPanel } from "./handbook-panel.js";
 import { RunLimitsPanel } from "./run-limits-panel.js";
 import { RuntimesPanel } from "./runtimes-panel.js";
+import { clearableKeys, isSendable } from "./personal-model.js";
 import { StoragePanel } from "./storage-panel.js";
 
 const URL = "/api/settings/personal";
@@ -76,7 +77,7 @@ function show(settings) {
 function build(manifest, settings) {
   saved = { ...settings };
   forms = [];
-  clearable = new Set(manifest.sections.flatMap((section) => section.fields).filter((field) => field.default == null).map((field) => field.key));
+  clearable = clearableKeys(manifest);
   for (const name of ["general", "storage"]) {
     const sections = manifest.sections.filter((section) => (section.tab ?? "general") === name);
     const host = root.querySelector(`[data-form="${name}"]`);
@@ -103,7 +104,7 @@ async function load() {
 function schedule(key, value) {
   clearTimeout(timers.get(key));
   if (typeof value === "boolean") return persist(key, value);
-  if (value === null && !clearable.has(key)) return; // a field with a default is not cleared by emptying it: the last number stays
+  if (!isSendable(key, value, clearable)) return; // a field with a default is not cleared by emptying it: the last number stays
   // a limit that is switched on or off or reset gains or loses its number: saved at once, and the widget has drawn itself already
   if ((value === null) !== (saved[key] === null || saved[key] === undefined)) return persist(key, value, true);
   status.textContent = "";
