@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import sqlite3
 from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ import yaml
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import Column, MetaData, String, Table
 
 from openartifact.app import _create_app, create_app
 from openartifact.config import Settings
@@ -26,11 +28,13 @@ from openartifact.graph import kind_slots
 from openartifact.navmodel import NavLinkEntry
 from openartifact_core import (
     COMMANDS_SLOT,
+    MIGRATIONS_SLOT,
     ROUTERS_SLOT,
     SETTINGS_SLOT,
     TASKS_SLOT,
     TEMPLATES_SLOT,
     BackgroundTask,
+    Chain,
     Distribution,
     DistributionContext,
     EnvSettings,
@@ -437,6 +441,102 @@ def test_an_entry_point_that_does_not_load_is_a_refusal_with_a_finding_and_in_th
     assert [r["name"] for r in shown["refused"]] == ["broken", "wrong"]
 
 
+# ── migrations: the one exception, the run stops with one sentence (decision E1 b) ─────────────────────────────────────────
+
+
+def _notes_chain(root: Path, table: str, *, failing_second: bool = False) -> Distribution:
+    from tests.test_core_migrate import ENV_PY
+
+    (root / "versions").mkdir(parents=True)
+    (root / "env.py").write_text(ENV_PY)
+    (root / "versions" / "n0001.py").write_text(
+        f'revision = "n0001"\ndown_revision = None\nbranch_labels = None\ndepends_on = None\n'
+        f"import sqlalchemy as sa\nfrom alembic import op\n\n\ndef upgrade() -> None:\n"
+        f'    op.create_table("{table}", sa.Column("id", sa.String(36), primary_key=True))\n'
+    )
+    if failing_second:
+        (root / "versions" / "n0002.py").write_text(
+            'revision = "n0002"\ndown_revision = "n0001"\nbranch_labels = None\ndepends_on = None\n\n\n'
+            'def upgrade() -> None:\n    raise RuntimeError("tok-s3cr3t-in-the-message")\n'
+        )
+    metadata = MetaData()
+    Table(table, metadata, Column("id", String(36), primary_key=True))
+    chain = Chain(
+        "notes",
+        root,
+        "alembic_version_notes",
+        metadata,
+        only_model_tables=True,
+        needs=("openartifact",),
+    )
+    return foreign("notes", lambda ctx: ctx.contribute(MIGRATIONS_SLOT, "notes", chain, order=200))
+
+
+def _tables(path: Path) -> dict[str, list[tuple[str, ...]]]:
+    if not path.is_file():
+        return {}
+    with sqlite3.connect(path) as conn:
+        names = [
+            r[0]
+            for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'alembic_version%'"
+            )
+        ]
+        return {n: conn.execute(f"SELECT version_num FROM {n}").fetchall() for n in names}
+
+
+def test_a_foreign_chain_that_breaks_the_rules_stops_the_migration_with_one_sentence_and_nothing_is_upgraded(
+    unmigrated_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """Probe E8b of the review: a table outside the prefix. No chain runs, the host's included, and the command says so."""
+    from openartifact import migrate
+
+    bad = _notes_chain(tmp_path / "notes", "items")
+    monkeypatch.setattr("openartifact.distribution.discover", lambda group: [bad])
+    assert migrate.main([]) == 2
+    err = capsys.readouterr().err
+    assert err == (
+        "OpenArtifact cannot migrate: the chain 'notes' of 'notes' has tables that do not start with 'notes_': items; "
+        "nothing was upgraded\n"
+    )
+    database = unmigrated_settings.data_dir / unmigrated_settings.database_filename
+    assert _tables(database) == {}
+
+
+def test_a_foreign_chain_that_fails_while_it_runs_stops_with_one_sentence_naming_what_was_upgraded(
+    unmigrated_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """No rollback: the chains before it stay upgraded, the failing chain stays where its last good revision left it."""
+    from openartifact import migrate
+    from openartifact.migrations import SCRIPT_LOCATION
+    from openartifact_core.migrate import chain_head
+
+    bad = _notes_chain(tmp_path / "notes", "notes_items", failing_second=True)
+    monkeypatch.setattr("openartifact.distribution.discover", lambda group: [bad])
+    assert migrate.main([]) == 2
+    err = capsys.readouterr().err
+    # the lines before it are Alembic's own log of the revisions it ran, as in every run; the run ends with one sentence
+    assert err.splitlines()[-1] == (
+        "OpenArtifact cannot migrate: the migration chain 'notes' of 'notes' failed (RuntimeError); "
+        "upgraded before it: openartifact"
+    )
+    assert "Traceback" not in err
+    assert "tok-s3cr3t" not in err
+    database = unmigrated_settings.data_dir / unmigrated_settings.database_filename
+    host = Chain("openartifact", SCRIPT_LOCATION, "alembic_version", None)
+    (head, _) = chain_head(host) or ("", frozenset())
+    assert _tables(database) == {
+        "alembic_version": [(head,)],
+        "alembic_version_notes": [("n0001",)],
+    }
+
+
 def test_a_command_of_the_host_that_is_no_command_stops_the_command_line_with_one_sentence(
     migrated_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
@@ -464,3 +564,56 @@ def test_a_command_of_the_host_that_is_no_command_stops_the_command_line_with_on
         "OpenArtifact cannot start: the command 'second' of openartifact is no Command"
     )
     assert err.count("\n") == 1
+
+
+# ── the guard: every slot of the core has a case of a foreign failure ─────────────────────────────────────────────────────────
+
+_ALL = "tests/test_refusal_all_slots.py::test_a_foreign_distribution_with_a_bad_contribution_is_refused_whole"
+_FINDINGS = "tests/test_refusals_as_findings.py::test_a_foreign_distribution_that_cannot_be_built_is_refused_whole"
+
+#: Each slot the core declares, and discovery, with the test that shows what a foreign failure in it ends in: the distribution is
+#: refused as a whole with a startup finding, or (migrations only) the run stops with one sentence and the exit code 2.
+FOREIGN_FAILURE: dict[str, str] = {
+    "shell.region.navigation": f"{_ALL}[shell-region-navigation]",
+    "shell.region.header": f"{_ALL}[shell-region-header]",
+    "shell.region.panels": f"{_ALL}[shell-region-panels]",
+    "shell.region.windows": f"{_ALL}[shell-region-windows]",
+    "shell.styles": f"{_ALL}[shell-style-wrong-value]",
+    "shell.scripts": f"{_ALL}[shell-script-wrong-value]",
+    "assets.locales": f"{_ALL}[translations]",
+    "assets.templates": f"{_ALL}[asset-directory]",
+    "assets.static": f"{_ALL}[static-directory]",
+    "http.routers": f"{_ALL}[router-factory]",
+    "http.middleware": f"{_FINDINGS}[middleware-factory]",
+    "http.error_handlers": f"{_FINDINGS}[error-handler-factory]",
+    "http.routes": "tests/test_host_stack_slots.py::test_a_stack_contribution_that_cannot_be_built_refuses_the_foreign_distribution",
+    "lifecycle.steps": "tests/test_lifecycle_slot.py::test_a_contribution_that_is_no_step_refuses_its_distribution_as_a_whole",
+    "lifecycle.tasks": f"{_ALL}[background-task]",
+    "db.migrations": "tests/test_refusal_all_slots.py::test_a_foreign_chain_that_breaks_the_rules_stops_the_migration_with_one_sentence_and_nothing_is_upgraded",
+    "settings.env": f"{_ALL}[settings-wrong-prefix]",
+    "app.services": f"{_FINDINGS}[service]",
+    "cli.commands": f"{_ALL}[command-no-command]",
+    "mcp.tools": "tests/test_mcp_slots.py::test_a_tool_that_cannot_be_made_refuses_its_distribution_and_the_rest_works",
+    "mcp.instructions": f"{_ALL}[mcp-instructions-no-text]",
+    "mcp.gate": "tests/test_mcp_slots.py::test_a_gate_that_is_no_function_or_fails_is_refused_as_a_whole",
+    "events.types": "tests/test_event_catalogue_slot.py::test_a_name_of_another_space_or_a_claim_on_the_browser_refuses_the_distribution",
+    "discovery": "tests/test_refusal_all_slots.py::test_an_entry_point_that_does_not_load_is_a_refusal_with_a_finding_and_in_the_registry",
+}
+
+
+def test_every_slot_of_the_core_and_discovery_has_a_foreign_failure_case() -> None:
+    """A slot the core declares later fails here until a case of a foreign failure in it is written and named above."""
+    from openartifact_core import new_registry
+
+    slots = {slot.name for slot in new_registry().slots()}
+    assert slots | {"discovery"} == set(FOREIGN_FAILURE), (
+        "every slot of the core needs a test of a foreign failure in FOREIGN_FAILURE"
+    )
+    root = Path(__file__).parent.parent
+    for slot, test_id in FOREIGN_FAILURE.items():
+        path, _, name = test_id.partition("::")
+        function, _, case = name.partition("[")
+        source = (root / path).read_text(encoding="utf-8")
+        assert f"def {function}(" in source, f"{slot}: {test_id} does not exist"
+        if case:
+            assert f'"{case.rstrip("]")}"' in source, f"{slot}: the case {case} does not exist"

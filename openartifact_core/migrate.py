@@ -41,7 +41,17 @@ SLOTS = {
 
 
 class MigrationError(Exception):
-    """The chains cannot be run: two chains share a version table or a directory, or a chain needs one that is not there, or they need each other."""
+    """The chains cannot be run: a value that is no chain, a table outside the prefix of its distribution, two chains that share a
+    version table or a directory, a chain that needs one that is not there, chains that need each other, or a chain of a distribution
+    other than the host's that failed while it ran. The sentence names the distribution.
+
+    This is no refusal of a distribution (it is no :class:`~openartifact_core.contract.FailClosedError`): a half migrated schema is
+    worse than no start, so the run stops and the start with it (ADR-131, addendum 8). :attr:`upgraded` names the chains that were
+    upgraded before the run stopped, in order; empty when nothing was."""
+
+    def __init__(self, message: str, *, upgraded: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.upgraded = upgraded
 
 
 @dataclass(frozen=True)
@@ -100,7 +110,8 @@ def chains_of(registry: Registry) -> list[tuple[str, Chain]]:
             value = getattr(chain, field)
             if value in seen:
                 raise MigrationError(
-                    f"the chains {seen[value]!r} and {name!r} share the {field.replace('_', ' ')} {value}"
+                    f"the chains {seen[value]!r} and {name!r} share the {field.replace('_', ' ')} {value} "
+                    f"(the chains of {found[seen[value]][0]!r} and {found[name][0]!r})"
                 )
             seen[value] = name
     ordered: list[tuple[str, Chain]] = []
@@ -111,14 +122,19 @@ def chains_of(registry: Registry) -> list[tuple[str, Chain]]:
         if name in done:
             return
         if name in visiting:
+            owners = sorted({found[n][0] for n in visiting})
             raise MigrationError(
-                "migration chains need each other: " + " -> ".join([*visiting, name])
+                "migration chains need each other: "
+                + " -> ".join([*visiting, name])
+                + f" (the chains of {', '.join(repr(o) for o in owners)})"
             )
         visiting.append(name)
         distribution, chain = found[name]
         for need in chain.needs:
             if need not in found:
-                raise MigrationError(f"the chain {name!r} needs {need!r}, which is not contributed")
+                raise MigrationError(
+                    f"the chain {name!r} needs {need!r}, which is not contributed (the chain of {distribution!r})"
+                )
             visit(need)
         visiting.pop()
         done.add(name)
@@ -174,11 +190,30 @@ def config_of(
 def upgrade_all(
     registry: Registry, revision: str = "head", *, config_file: Path | None = None
 ) -> list[str]:
-    """Upgrade every chain of the slot to ``revision`` in order; the names of the chains that were run."""
+    """Upgrade every chain of the slot to ``revision`` in order; the names of the chains that were run.
+
+    The rules of the chains are checked before anything runs (:func:`chains_of`), so a :class:`MigrationError` from them means that no
+    chain was upgraded. A chain of a distribution other than the host's that fails while it runs raises :class:`MigrationError` with
+    the kind of the error and the chains upgraded before it (they stay upgraded; the failing chain stays at its last revision that
+    went through; the chains after it do not run). A failure of the host's own chain passes on as it is."""
+    host = _host_of(registry)
     ran: list[str] = []
     for distribution, chain in chains_of(registry):
         logger.debug("migrating the chain %s/%s", distribution, chain.name)
-        command.upgrade(config_of(chain, config_file, foreign_tables_of(registry, chain)), revision)
+        try:
+            command.upgrade(
+                config_of(chain, config_file, foreign_tables_of(registry, chain)), revision
+            )
+        except Exception as error:
+            if distribution == host:
+                raise
+            logger.debug(
+                "the migration chain %s/%s failed", distribution, chain.name, exc_info=True
+            )
+            raise MigrationError(
+                f"the migration chain {chain.name!r} of {distribution!r} failed ({type(error).__name__})",
+                upgraded=tuple(ran),
+            ) from error
         ran.append(chain.name)
     return ran
 
