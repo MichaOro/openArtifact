@@ -10,6 +10,7 @@ from jinja2 import FileSystemLoader
 from starlette.templating import Jinja2Templates
 
 from openartifact import i18n
+from openartifact.distribution import NAME
 from openartifact.web.static import RevalidatingStaticFiles
 from openartifact_core import (
     LOCALES_SLOT,
@@ -18,7 +19,7 @@ from openartifact_core import (
     FailClosedError,
     Registry,
     directories,
-    log_shadowed,
+    file_conflicts,
     merge_locales,
 )
 
@@ -31,10 +32,11 @@ class AssetsError(FailClosedError):
 
 def install_assets(core: Registry, templates: Jinja2Templates) -> list[Path]:
     """Install the assets of the distributions of ``core``: the merged translations into :mod:`openartifact.i18n`, the template
-    directories (in order, the first wins) into ``templates``. Returns the static directories in order, for :func:`static_files`.
+    directories (in order) into ``templates``. Returns the static directories in order, for :func:`static_files`.
 
-    Fail closed: a directory that is missing, a locale that cannot be read and a key that an earlier distribution defines already
-    raise an :class:`AssetsError` that names the distribution (nothing is installed then).
+    Fail closed: a directory that is missing, a locale that cannot be read, a key that an earlier distribution defines already and
+    a template or static file whose path another distribution owns (this distribution, the host, owns all of its own; see
+    :mod:`openartifact_core.assets`) raise an :class:`AssetsError` that names the distribution (nothing is installed then).
 
     Called once when the application is built. The translations and the templates are those of the process, like the
     ``templates`` object itself; an application built later installs its own."""
@@ -60,9 +62,22 @@ def install_assets(core: Registry, templates: Jinja2Templates) -> list[Path]:
             f"the translations of {name} refused: {reason}",
             summary=f"its translations are refused: {reason.split(':')[0]}",
         )
+    # the earliest in the load order is refused first: a later distribution is measured only against the ones that stay
+    load_order = [d.name for d in core.loaded]
+    conflicts = [
+        (load_order.index(later), kind, relative, owner, later)
+        for kind, slot in (("template", TEMPLATES_SLOT), ("static file", STATIC_SLOT))
+        for relative, owner, later in file_conflicts(core, slot, host=NAME)
+    ]
+    if conflicts:
+        _, kind, relative, owner, later = min(conflicts)
+        shown = repr(relative[:200])
+        raise AssetsError(
+            later,
+            f"the {kind}s of {later} refused: the {kind} {shown} is one of {owner} already",
+            summary=f"its {kind}s are refused: the {kind} {shown} is one of {owner} already",
+        )
     i18n.install(merged.messages)
-    log_shadowed("template", template_dirs)
-    log_shadowed("static file", static_dirs)
     templates.env.loader = FileSystemLoader([str(d) for _, d in template_dirs])
     if templates.env.cache is not None:
         templates.env.cache.clear()

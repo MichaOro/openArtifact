@@ -16,6 +16,7 @@ from openartifact_core.assets import (
     MergedLocales,
     contribute_assets,
     directories,
+    file_conflicts,
     log_shadowed,
     merge_locales,
 )
@@ -206,6 +207,7 @@ __all__ = [
     "downgrade_chain",
     "event_catalogue_of",
     "event_stream",
+    "file_conflicts",
     "format_tree",
     "help_text",
     "include_routers",

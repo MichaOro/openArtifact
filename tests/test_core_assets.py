@@ -15,7 +15,7 @@ from starlette.templating import Jinja2Templates
 
 from openartifact import i18n
 from openartifact.distribution import DISTRIBUTION, build_core
-from openartifact.web.assets import install_assets, static_files
+from openartifact.web.assets import AssetsError, install_assets, static_files
 from openartifact_core import (
     LOCALES_SLOT,
     STATIC_SLOT,
@@ -159,25 +159,26 @@ def test_shadowed_files_name_the_winner_and_the_loser(tmp_path: Path) -> None:
     assert found == [("sub/y.html", "a", "b"), ("x.html", "a", "b")]
 
 
-def test_templates_come_from_every_distribution_and_the_first_wins(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+def test_templates_come_from_every_distribution_and_a_path_of_another_refuses_the_later(
+    tmp_path: Path,
 ) -> None:
     write(tmp_path / "e" / "t", "extra_only.html", "extra {{ 1 + 1 }}")
-    write(tmp_path / "e" / "t", "index.html", "extra index")
     registry = build_core([extra("notes", tmp_path / "e", templates="t")])
     templates = Jinja2Templates(directory=str(PACKAGE / "templates"))
-    with caplog.at_level(logging.WARNING, logger="openartifact_core.assets"):
-        install_assets(registry, templates)
+    install_assets(registry, templates)
     assert templates.get_template("extra_only.html").render() == "extra 2"
     source = templates.env.loader.get_source(templates.env, "index.html")[0]  # type: ignore[union-attr]
-    # distribution 0 comes first
     assert source == (PACKAGE / "templates" / "index.html").read_text()
-    assert "template 'index.html' of 'notes' is never used" in caplog.text
+    write(tmp_path / "e" / "t", "index.html", "extra index")
+    with pytest.raises(
+        AssetsError, match=r"the template 'index\.html' is one of openartifact"
+    ) as refused:
+        install_assets(build_core([extra("notes", tmp_path / "e", templates="t")]), templates)
+    assert refused.value.distribution == "notes"
 
 
 def test_static_files_are_served_over_the_directories_in_order(tmp_path: Path) -> None:
     write(tmp_path / "e" / "s" / "notes", "n.js", "export const n = 1;\n")
-    write(tmp_path / "e" / "s" / "css", "base.css", "/* shadowed */")
     registry = build_core([extra("notes", tmp_path / "e", static="s")])
     app = FastAPI()
     mount = static_files(
@@ -189,7 +190,7 @@ def test_static_files_are_served_over_the_directories_in_order(tmp_path: Path) -
     own = client.get("/static/notes/n.js")
     assert own.status_code == 200 and own.text == "export const n = 1;\n"
     assert own.headers["cache-control"] == "no-cache"
-    first = client.get("/static/css/base.css")  # in both: distribution 0 wins
+    first = client.get("/static/css/base.css")  # a file of distribution 0 through the same mount
     assert first.content == (PACKAGE / "static" / "css" / "base.css").read_bytes()
     assert client.get("/static/js/main.js").status_code == 200
     assert client.get("/static/nope.js").status_code == 404
