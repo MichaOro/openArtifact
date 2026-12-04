@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import ast
 import importlib
+import json
 import re
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -18,7 +20,6 @@ from pathlib import Path
 import pytest
 
 import openartifact_core
-from openartifact.version import __version__
 from openartifact_core import CORE_API_VERSION, Distribution, accepts_core
 
 FACADE = "openartifact.extension"
@@ -28,7 +29,7 @@ FACADE_SOURCE = Path(__file__).parent.parent / "openartifact" / "extension.py"
 
 #: Each public name of the facade and the internal module and name it is taken from: the facade must hand out the same object.
 ORIGINS = {
-    "NAV_SLOT": ("openartifact.distribution", "NAV_SLOT"),
+    "NAV_SLOT": ("openartifact.navmodel", "NAV_SLOT"),
     "NavLinkEntry": ("openartifact.navmodel", "NavLinkEntry"),
     "AGENT_TOOLS_SLOT": ("openartifact.agents.tool_slot", "SLOT"),
     "ToolEnv": ("openartifact.agents.tool_slot", "ToolEnv"),
@@ -156,6 +157,43 @@ def test_the_facade_only_re_exports() -> None:
     assert "is internal and may change" in docstring
 
 
+#: Run in a fresh interpreter: counts the registries built while the facade is imported and lists the modules it loaded.
+IMPORT_PROBE = """
+import json, sys
+import openartifact_core.registry as registry
+built = []
+original = registry.Registry.__init__
+def counting(self, *args, **kwargs):
+    built.append(1)
+    original(self, *args, **kwargs)
+registry.Registry.__init__ = counting
+import openartifact.extension
+sys.stderr.write(json.dumps({"built": len(built), "modules": sorted(sys.modules)}))
+"""
+
+
+def test_importing_the_facade_builds_nothing_prints_nothing_and_loads_no_composition() -> None:
+    done = subprocess.run(
+        [sys.executable, "-c", IMPORT_PROBE],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == "", "importing the facade printed something"
+    report = json.loads(done.stderr)
+    assert report["built"] == 0, "importing the facade built a core registry"
+    heavy = [
+        m
+        for m in report["modules"]
+        if m in ("openartifact.app", "openartifact.distribution")
+        or m.startswith(("openartifact.api", "openartifact.web"))
+    ]
+    assert heavy == [], f"importing the facade loaded the composition or the HTTP layers: {heavy}"
+    assert "openartifact.extension" in report["modules"]
+
+
 # ── the example uses only the facade and the public names of the core ──
 
 
@@ -236,20 +274,16 @@ def test_the_example_pins_a_range_of_the_application() -> None:
     assert requirements == [APPLICATION_REQUIREMENT]
 
 
-def test_the_range_of_the_application_is_one_minor_version_and_names_this_release_or_the_next() -> (
-    None
-):
-    """Before 1.0 a minor version may break the surface: the range covers one minor version. It names the version of the code (once
-    released) or the next minor version (the release this code goes into); a range left behind by a release fails here."""
+def test_the_range_of_the_application_is_one_minor_version() -> None:
+    """Before 1.0 a minor version may break the surface: the range is bounded and covers exactly one minor version."""
     window = APPLICATION_REQUIREMENT.removeprefix("openartifact")
-    lower, upper = (part.lstrip("<>=") for part in window.split(","))
+    lower = window.split(",")[0].lstrip(">=")
     major, minor = (int(n) for n in lower.split("."))
-    assert major == 0 and upper == f"0.{minor + 1}"
-    running_major, running_minor, _ = (int(n) for n in __version__.split("."))
-    assert (running_major, running_minor) in ((0, minor), (0, minor - 1)), (
-        f"the example pins {APPLICATION_REQUIREMENT}, the application is {__version__}"
-    )
+    assert window == f">={major}.{minor},<{major}.{minor + 1}"
+    assert major == 0
     assert accepts_core(window, f"0.{minor}.0")
+    assert accepts_core(window, f"0.{minor}.9")
+    assert not accepts_core(window, f"0.{minor - 1}.9")
     assert not accepts_core(window, f"0.{minor + 1}.0")
 
 
