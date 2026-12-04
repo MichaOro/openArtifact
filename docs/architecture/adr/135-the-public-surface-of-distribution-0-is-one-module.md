@@ -50,7 +50,8 @@ not been released yet.
   importing it builds nothing, that the example and the Python code blocks of the guide import nothing else, that the example states its
   ranges, and that the example's range of the application names the running minor version or the one after it, so it cannot go stale
   unnoticed. It reads import statements: an import by name at run time (`importlib`) or a slot id written as a string is not seen.
-- The example's range names the next minor version (0.3), the first that ships the module; next to a development checkout that still
-  says 0.2.0 the requirement does not resolve, so the example's README installs it with `--no-deps` there.
+- The example's range names one minor version of the application (0.3), the first that ships the module; it resolves next to a checkout
+  of 0.3, so the example installs with `uv pip install ./examples/notes-distribution`. A later minor version needs the range raised, which
+  `tests/test_extension_facade.py` reminds of.
 - The browser side of the contract is not covered by this decision: `UI_API_VERSION`, the `ctx` facades of the client slots and what a
   foreign module that misbehaves does to a page. The guide names what is tested of it today.

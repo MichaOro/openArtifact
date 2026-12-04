@@ -2,10 +2,12 @@
 credentials, executions, graph editor, agents list, board and artifact dialog pages and a module on every page, a page of the handbook,
 a check of the startup findings, and its texts, templates and static files in two languages (``README.md`` lists every slot).
 
-It is not part of the OpenArtifact wheel or image. Install it into the environment the application runs in; its requirement names the
-next minor version of the application, so next to a development checkout that still says 0.2.0 install it without its dependencies::
+It is not part of the OpenArtifact wheel or image. Install it into the environment the application runs in and restart the application::
 
-    uv pip install --no-deps ./examples/notes-distribution
+    uv pip install ./examples/notes-distribution
+
+Its requirement names one minor version of the application (``openartifact>=0.3,<0.4``), so a later minor version needs the range
+raised, which ``tests/test_extension_facade.py`` reminds of.
 """
 
 from __future__ import annotations

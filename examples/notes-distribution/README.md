@@ -45,17 +45,18 @@ It is **not** part of the OpenArtifact wheel, the Docker image or the default in
 
 ## Install
 
-Into the environment the application runs in, then restart it. The requirement `openartifact>=0.3,<0.4` names the next minor version of
-the application, so next to a development checkout that still says 0.2.0 it does not resolve; install the example there without its
-dependencies:
+Into the environment the application runs in, then restart it:
 
 ```bash
-uv pip install --no-deps ./examples/notes-distribution
+uv pip install ./examples/notes-distribution
 openartifact registry        # the tree shows the entries "from notes"
 ```
 
 The sidebar then reads Board, Pipeline, Notes, Executions, Settings (German: "Notizen"), `/notes` answers and Settings > Personal has a Notes tab.
 Remove it with `uv pip uninstall openartifact-notes-example`.
+
+The requirement `openartifact>=0.3,<0.4` names one minor version of the application (`0.3`), so a later minor version needs the range
+raised; `tests/test_extension_facade.py` reminds of it.
 
 ## The layout file
 
