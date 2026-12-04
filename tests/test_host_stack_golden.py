@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.exceptions import ArtifactError, ConfigurationError, OpenArtifactError
+from tests.golden_support import health_without_version
 
 GOLDEN = Path(__file__).parent / "fixtures" / "host_stack_golden.json"
 #: Headers that differ from one answer to the next.
@@ -111,12 +112,21 @@ def answer(response: Any) -> dict[str, Any]:
     return {"status": response.status_code, "headers": headers, "body": body}
 
 
+def health_answer(response: Any) -> dict[str, Any]:
+    """The answer of ``/health`` with the application's version replaced by a placeholder, so a release changes no golden."""
+    out = answer(response)
+    out["body"], out["headers"]["content-length"] = health_without_version(
+        out["body"], out["headers"]["content-length"]
+    )
+    return out
+
+
 def samples(settings: Settings) -> dict[str, Any]:
     """The answers of a running application (database, MCP server and loops started by the lifespan)."""
     bearer = {"authorization": f"Bearer {settings.api_token}"} if settings.api_token else {}
     out: dict[str, Any] = {}
     with TestClient(_app(settings), raise_server_exceptions=False, headers=bearer) as client:
-        out["health"] = answer(client.get("/health"))
+        out["health"] = health_answer(client.get("/health"))
         out["page"] = answer(client.get("/"))
         out["api"] = answer(client.get("/api/tasks"))
         out["missing"] = answer(client.get("/no-such-path"))

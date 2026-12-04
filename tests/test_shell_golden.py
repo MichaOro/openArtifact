@@ -12,6 +12,7 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from openartifact.web import routes
+from tests.golden_support import page_without_version
 
 GOLDEN = Path(__file__).parent / "fixtures" / "shell_golden.json"
 ASIDE = re.compile(r"<aside\b.*?</aside>", re.DOTALL)
@@ -36,8 +37,9 @@ def shell_of(client: TestClient, path: str) -> dict[str, object]:
     response = client.get(path, follow_redirects=False)
     entry: dict[str, object] = {"status": response.status_code}
     if response.status_code == 200 and "text/html" in response.headers.get("content-type", ""):
-        entry["styles"] = STYLES.findall(response.text)
-        entry["asides"] = ASIDE.findall(response.text)
+        html = page_without_version(response.text)  # a release changes no golden
+        entry["styles"] = STYLES.findall(html)
+        entry["asides"] = ASIDE.findall(html)
     return entry
 
 

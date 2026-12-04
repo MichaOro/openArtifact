@@ -15,6 +15,7 @@ from fastapi.routing import APIRoute
 from starlette.routing import BaseRoute, Mount, Route
 
 from openartifact.app import _create_app
+from tests.golden_support import openapi_without_version
 from tests.helpers import bare_settings
 
 GOLDEN = Path(__file__).parent / "fixtures" / "routes_golden.json"
@@ -88,7 +89,8 @@ def route_table(app: FastAPI) -> list[dict[str, Any]]:
 def observed() -> dict[str, Any]:
     app = _create_app(bare_settings())
     schema = app.openapi()
-    text = json.dumps(schema, sort_keys=True)
+    # the application's version is replaced by a placeholder, so a release changes no golden
+    text = json.dumps(openapi_without_version(schema), sort_keys=True)
     return {
         "routes": route_table(app),
         "openapi_paths": sorted(schema["paths"]),

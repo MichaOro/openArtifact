@@ -12,6 +12,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from openartifact import i18n
+from tests.golden_support import page_without_version
 from tests.test_shell_golden import page_paths
 
 GOLDEN = Path(__file__).parent / "fixtures" / "assets_golden.json"
@@ -29,7 +30,8 @@ SAMPLE = (
     "js",
     "../templates/base.html",
 )
-# the parts of a page that change from one run to the next: the ids of the rows the database made
+# the parts of a page that change from one run to the next: the ids of the rows the database made (the application's version is
+# replaced by a placeholder, so a release changes no golden)
 VOLATILE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
@@ -53,7 +55,7 @@ def pages(client: TestClient) -> dict[str, object]:
     out: dict[str, object] = {}
     for path in page_paths():
         response = client.get(path, follow_redirects=False)
-        body = VOLATILE.sub("", response.text)
+        body = VOLATILE.sub("", page_without_version(response.text))
         out[path] = {
             "status": response.status_code,
             "content-type": response.headers.get("content-type", ""),
@@ -64,7 +66,7 @@ def pages(client: TestClient) -> dict[str, object]:
         response = client.get(path, follow_redirects=False, headers={"Accept-Language": "de"})
         out[f"{path} [de]"] = {
             "status": response.status_code,
-            "sha256": digest(VOLATILE.sub("", response.text).encode()),
+            "sha256": digest(VOLATILE.sub("", page_without_version(response.text)).encode()),
         }
     return out
 

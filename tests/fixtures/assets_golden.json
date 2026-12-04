@@ -2,46 +2,46 @@
  "pages": {
   "/": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "2b6dfa915bf4198360d16934f2a305149e08ae951552d13ef80d41c43a715f59",
+   "sha256": "4803b9c0e95ea6f1f4a63ee082fa18c0105c73a0f4f6a109c19610c6a6d4bb28",
    "status": 200
   },
   "/ [de]": {
-   "sha256": "c9a14614bcc327e644bf114d89d40402585ed1b8b581aec6b4d9e50e04db8e3a",
+   "sha256": "da7695f435899c3c7411736db8d5c863f9efb7dc2b26feffef5114fdab7cc3af",
    "status": 200
   },
   "/actions": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "9e0e7267efdd7a4eea8868b45b7f571c484738763038df5d17e7ad9657fd1480",
+   "sha256": "d8f58e92937dc96de9bf6c9728edaeaac0577411efefc016561df4d5dd666e82",
    "status": 200
   },
   "/actions/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "e2411cd18c7df6bf1238923940238bf5f9fe43c044e37a909a85033fee494320",
+   "sha256": "1eb62669c20c71373e669d18dedad58b7ae463f7f220a93a831b9794b2b3be1f",
    "status": 200
   },
   "/agents": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "680ed5885f9f1a7ee02f59d43706e3433c133eb2d305e3e353a94b922f63c9c7",
+   "sha256": "91b8908862209455e3b976ac0a00cb925594a61b347e09b4793ac5285fbc0572",
    "status": 200
   },
   "/agents/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "dadcc099627556b34655d4867bd012f722e4fbd2c4757ce08647981f3add8eb7",
+   "sha256": "da7a32dba538a4189a08216df77f5b32b7e6b612cc7fec561fd3905d3c774391",
    "status": 200
   },
   "/artifacts/x/executions/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "e10397243998a27fc93303f50594aa68d4c941441e06ee4c7538fcddf3372cce",
+   "sha256": "0285c172298c02da997b56983523732b51aec3091b8ecc5b1ac3b0f0bbe7b1c1",
    "status": 200
   },
   "/executions": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "cf6588333669f0e2e4969aca45314bf36acf9b3363685509f0fa28393f805a48",
+   "sha256": "929f8f5c54ed0962de06ae137b31aa771ce47ed971ae1405b9dc52e0950103b1",
    "status": 200
   },
   "/guards": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "7099fdaec159a79f8f216d10a2292c1ffe981d229c2c482d523b1f28073bcd68",
+   "sha256": "0dbe83dc6b0019b462d38f62de49d322833967b0dc4196c929ee5bc473ba319c",
    "status": 200
   },
   "/login": {
@@ -51,35 +51,35 @@
   },
   "/pipelines": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "306fbf1ab2e2567ae0e0a079a51e9ee81bcba8b52fa657b33fba82cd7f6938f4",
+   "sha256": "b2ebf780fbf1551c98f2efe2654b2ef9e01889e74aa4b1a6c2088c6cde8ef514",
    "status": 200
   },
   "/pipelines [de]": {
-   "sha256": "b2609be243c07f48efc7e847d290e857ca08ce51e9625f34f6172d4a49b77b43",
+   "sha256": "3165b91888499c5adb8395e0138b1828df3217bcc3c5d11eef644360ee28b480",
    "status": 200
   },
   "/pipelines/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "8bff021b246b51f683af0aad483a8e454700acb017344725ade1ae5cb4626cae",
+   "sha256": "7d1824177abc0c06e6003838d1b420196110ab41d2eeb43f2de37b3effefecb1",
    "status": 200
   },
   "/settings/credentials": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "5645f73201e638f724b72a8ac9dd02e830c691bac261f78377f50d092a8d78f3",
+   "sha256": "560a47b265fc1f907a698afa069e578a9d895c2b626aef02f9e3bab1d7712239",
    "status": 200
   },
   "/settings/personal": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "718553d1c27ba445d55a0052b259149afb293cbf10d14c70ebe287640949b2b4",
+   "sha256": "91ced8b48d653d8cae7a324576c5e6da73143dd39e8b81ee1c63b64d2999c044",
    "status": 200
   },
   "/settings/personal [de]": {
-   "sha256": "629a25e6972a971d6efdff69f4f062cb19c4d009722d2aca303f31de0980a270",
+   "sha256": "a16f132fcb042cc8cd17ec9b5e6890387dd1745cbe4a98dcc729534aac2189b8",
    "status": 200
   },
   "/settings/providers": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "e44a1f952e01e335ddd99648591ee3a476f55d0e43289c2408deedd47e2f51c6",
+   "sha256": "da7a218222178835579448fe48212c42cdd2eddd64a5eaf484af63945b46b6c8",
    "status": 200
   }
  },
