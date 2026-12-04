@@ -107,20 +107,28 @@ def database_state(
 
 def other_chains_problem(database: Path, registry: Registry | None = None) -> str | None:
     """The message for the first migration chain of another distribution that is not at its head, ``None`` when every one is (or
-    there is none, or no file yet). Distribution 0's chain is judged by :func:`problem` as always; this only adds the others."""
-    from openartifact.distribution import build_core
+    there is none, or no file yet). Distribution 0's chain is judged by :func:`problem` as always; this only adds the others.
+    Distribution 0 is the host, whatever another distribution claims in its settings. Scripts of a chain that cannot be read are a
+    message that names the chain and the kind of the error, never its text."""
+    from openartifact.distribution import NAME, build_core
     from openartifact_core.migrate import MigrationError, chain_head, chains_of
 
     if not database.is_file():
         return None
+    cannot = "The migration chains of the installed distributions cannot be run"
     try:
-        chains = chains_of(registry or build_core(discovery=True))
+        chains = chains_of(registry or build_core(discovery=True), host=NAME)
     except MigrationError as error:
-        return f"The migration chains of the installed distributions cannot be run: {error}"
-    for _, chain in chains:
+        return f"{cannot}: {error}"
+    for distribution, chain in chains:
         if chain.version_table == "alembic_version":
             continue
-        found = chain_head(chain)
+        try:
+            found = chain_head(chain)
+        except (
+            Exception
+        ) as error:  # the scripts of another distribution: anything may fail while they are read
+            return f"{cannot}: the scripts of the migration chain {chain.name!r} of {distribution!r} cannot be read ({type(error).__name__})"
         if found is None:
             continue
         head, known = found

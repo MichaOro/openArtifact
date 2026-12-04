@@ -337,14 +337,15 @@ def test_the_host_failing_does_not_start_with_one_sentence_and_exit_code_2(
     assert err.count("\n") == 1
 
 
-# ── the paths that were outside the rule (review 2.0, N1): shell parts, settings, commands, discovery, migrations ──────────────
+# ── shell parts, settings, commands, discovery, migrations: a foreign failure in them is refused too (migrations: one sentence) ───
 
 
 @pytest.mark.parametrize("family", sorted(SHELL_AND_SETTINGS))
 def test_no_page_answers_500_for_a_foreign_shell_part_or_setting_and_the_application_starts(
     start: Callable[..., TestClient], tmp_path: Path, family: str
 ) -> None:
-    """Probes E1, E2, E3 and E8 of the review: the application starts without the distribution, every page draws."""
+    """A foreign shell part, setting, command, MCP instruction or static directory that cannot be used: the application starts
+    without the distribution and every page draws."""
     client = start(foreign("notes", SHELL_AND_SETTINGS[family](tmp_path)))
     for page in ("/", "/pipelines", "/settings/providers"):
         assert client.get(page).status_code == 200, page
@@ -410,7 +411,7 @@ def test_an_entry_point_that_does_not_load_is_a_refusal_with_a_finding_and_in_th
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Probe E5 of the review: discovery records what it cannot load, by the entry point's name and the kind of the error."""
+    """Discovery records what it cannot load, by the entry point's name and the kind of the error."""
     from openartifact import cli
     from openartifact.distribution import ENTRY_POINT_GROUP
 
@@ -520,7 +521,7 @@ def test_a_foreign_part_whose_template_cannot_be_read_is_refused_and_the_page_dr
     assert "tok-s3cr3t" not in found["message"]
 
 
-# ── migrations: the one exception, the run stops with one sentence (decision E1 b) ─────────────────────────────────────────
+# ── migrations: the one exception, the run stops with one sentence ────────────────────────────────────────────────────────────────
 
 
 @pytest.fixture
@@ -545,7 +546,14 @@ def _alembic_logging() -> Generator[None, None, None]:
         logger.disabled = disabled
 
 
-def _notes_chain(root: Path, table: str, *, failing_second: bool = False) -> Distribution:
+def _notes_chain(
+    root: Path,
+    table: str,
+    *,
+    failing_second: bool = False,
+    also: Callable[[DistributionContext], None] = lambda ctx: None,
+) -> Distribution:
+    """The distribution ``notes`` with a chain of migrations in ``root`` that creates ``table``; ``also`` contributes more."""
     from tests.test_core_migrate import ENV_PY
 
     (root / "versions").mkdir(parents=True)
@@ -570,7 +578,12 @@ def _notes_chain(root: Path, table: str, *, failing_second: bool = False) -> Dis
         only_model_tables=True,
         needs=("openartifact",),
     )
-    return foreign("notes", lambda ctx: ctx.contribute(MIGRATIONS_SLOT, "notes", chain, order=200))
+
+    def extra(ctx: DistributionContext) -> None:
+        ctx.contribute(MIGRATIONS_SLOT, "notes", chain, order=200)
+        also(ctx)
+
+    return foreign("notes", extra)
 
 
 def _tables(path: Path) -> dict[str, list[tuple[str, ...]]]:
@@ -593,7 +606,7 @@ def test_a_foreign_chain_that_breaks_the_rules_stops_the_migration_with_one_sent
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
-    """Probe E8b of the review: a table outside the prefix. No chain runs, the host's included, and the command says so."""
+    """A table outside the prefix: no chain runs, the host's included, and the command says so."""
     from openartifact import migrate
 
     bad = _notes_chain(tmp_path / "notes", "items")
@@ -638,6 +651,213 @@ def test_a_foreign_chain_that_fails_while_it_runs_stops_with_one_sentence_naming
         "alembic_version": [(head,)],
         "alembic_version_notes": [("n0001",)],
     }
+
+
+def _host_head() -> str:
+    from openartifact.migrations import SCRIPT_LOCATION
+    from openartifact_core.migrate import chain_head
+
+    found = chain_head(Chain("openartifact", SCRIPT_LOCATION, "alembic_version", None))
+    assert found is not None
+    return found[0]
+
+
+def _claims_the_host(tmp: Path) -> Callable[[DistributionContext], None]:
+    """Settings that claim to be the host's, before the host's own in the slot (the case ``settings-host-claimed``)."""
+    return SHELL_AND_SETTINGS["settings-host-claimed"](tmp)
+
+
+def test_a_foreign_claim_to_be_the_host_does_not_stop_the_migration_and_the_host_chain_runs(
+    _alembic_logging: None,
+    unmigrated_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """The application refuses a distribution that claims to be the host and starts without it. The migration before the start
+    names the host itself, so the claim does not decide which chain keeps its table names: the host's chain runs to its head."""
+    from openartifact import migrate
+
+    claimer = foreign("notes", _claims_the_host(tmp_path))
+    monkeypatch.setattr("openartifact.distribution.discover", lambda group: [claimer])
+    assert migrate.main([]) == 0, capsys.readouterr().err
+    database = unmigrated_settings.data_dir / unmigrated_settings.database_filename
+    assert _tables(database) == {"alembic_version": [(_host_head(),)]}
+
+
+def test_a_foreign_claim_to_be_the_host_does_not_stop_the_start_check(
+    migrated_settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from openartifact import start_check
+
+    claimer = foreign("notes", _claims_the_host(tmp_path))
+    monkeypatch.setattr("openartifact.distribution.discover", lambda group: [claimer])
+    database = migrated_settings.data_dir / migrated_settings.database_filename
+    assert start_check.other_chains_problem(database) is None
+
+
+def test_the_chain_of_a_distribution_that_claims_to_be_the_host_is_judged_like_any_foreign_chain(
+    _alembic_logging: None,
+    unmigrated_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    from openartifact import migrate
+
+    bad = _notes_chain(tmp_path / "notes", "items", also=_claims_the_host(tmp_path))
+    monkeypatch.setattr("openartifact.distribution.discover", lambda group: [bad])
+    assert migrate.main([]) == 2
+    assert capsys.readouterr().err == (
+        "OpenArtifact cannot migrate: the chain 'notes' of 'notes' has tables that do not start with 'notes_': items; "
+        "nothing was upgraded\n"
+    )
+    database = unmigrated_settings.data_dir / unmigrated_settings.database_filename
+    assert _tables(database) == {}
+
+
+def test_the_core_takes_the_host_from_the_claims_only_when_the_caller_names_none(
+    tmp_path: Path,
+) -> None:
+    """The core alone knows no host but the first claim in the slot; the application names its own, and then a foreign claim changes
+    nothing. Without a foreign claim both give the same chains."""
+    from openartifact.distribution import NAME, build_core
+    from openartifact_core.migrate import MigrationError, chains_of
+
+    plain = build_core()
+    assert chains_of(plain) == chains_of(plain, host=NAME)
+    claimed = build_core([foreign("notes", _claims_the_host(tmp_path))])
+    with pytest.raises(
+        MigrationError,
+        match=r"^the chain 'openartifact' of 'openartifact' has tables that do not start with 'openartifact_': ",
+    ):
+        chains_of(claimed)
+    assert [chain.name for _, chain in chains_of(claimed, host=NAME)] == ["openartifact"]
+
+
+def _chain_of_notes(chain: Chain) -> Distribution:
+    return foreign("notes", lambda ctx: ctx.contribute(MIGRATIONS_SLOT, "notes", chain, order=200))
+
+
+def _good_chain(root: Path) -> Chain:
+    metadata = MetaData()
+    Table("notes_items", metadata, Column("id", String(36), primary_key=True))
+    return Chain(
+        "notes",
+        root,
+        "alembic_version_notes",
+        metadata,
+        only_model_tables=True,
+        needs=("openartifact",),
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "sentence"),
+    [
+        pytest.param(
+            "name",
+            ["notes"],
+            "the field 'name' of the migration chain notes/notes is no str (list)",
+            id="name",
+        ),
+        pytest.param(
+            "script_location",
+            None,
+            "the field 'script_location' of the migration chain notes/notes is no path (NoneType)",
+            id="script_location",
+        ),
+        pytest.param(
+            "version_table",
+            7,
+            "the field 'version_table' of the migration chain notes/notes is no str (int)",
+            id="version_table",
+        ),
+        pytest.param(
+            "metadata",
+            None,
+            "the field 'metadata' of the migration chain notes/notes is no MetaData (NoneType)",
+            id="metadata",
+        ),
+        pytest.param(
+            "needs",
+            "openartifact",
+            "the field 'needs' of the migration chain notes/notes is no tuple of names (str)",
+            id="needs",
+        ),
+    ],
+)
+def test_a_foreign_chain_with_a_field_of_the_wrong_kind_stops_the_migration_with_one_sentence(
+    _alembic_logging: None,
+    unmigrated_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    field: str,
+    value: Any,
+    sentence: str,
+) -> None:
+    from openartifact import migrate
+
+    bad = _chain_of_notes(dataclasses.replace(_good_chain(tmp_path / "notes"), **{field: value}))
+    monkeypatch.setattr("openartifact.distribution.discover", lambda group: [bad])
+    assert migrate.main([]) == 2
+    assert (
+        capsys.readouterr().err
+        == f"OpenArtifact cannot migrate: {sentence}; nothing was upgraded\n"
+    )
+    database = unmigrated_settings.data_dir / unmigrated_settings.database_filename
+    assert _tables(database) == {}
+
+
+def test_a_foreign_chain_with_a_field_of_the_wrong_kind_is_the_sentence_of_the_start_check(
+    migrated_settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from openartifact import start_check
+
+    bad = _chain_of_notes(dataclasses.replace(_good_chain(tmp_path / "notes"), metadata=None))
+    monkeypatch.setattr("openartifact.distribution.discover", lambda group: [bad])
+    database = migrated_settings.data_dir / migrated_settings.database_filename
+    assert start_check.other_chains_problem(database) == (
+        "The migration chains of the installed distributions cannot be run: "
+        "the field 'metadata' of the migration chain notes/notes is no MetaData (NoneType)"
+    )
+
+
+def test_a_foreign_chain_without_its_script_directory_stops_the_migration_with_one_sentence(
+    _alembic_logging: None,
+    unmigrated_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    from openartifact import migrate
+
+    bad = _chain_of_notes(_good_chain(tmp_path / "missing"))
+    monkeypatch.setattr("openartifact.distribution.discover", lambda group: [bad])
+    assert migrate.main([]) == 2
+    err = capsys.readouterr().err
+    # the lines before it are Alembic's own log of the host's revisions; the run ends with one sentence
+    assert err.splitlines()[-1] == (
+        "OpenArtifact cannot migrate: the migration chain 'notes' of 'notes' failed (CommandError); "
+        "upgraded before it: openartifact"
+    )
+    assert "Traceback" not in err
+    assert str(tmp_path) not in err
+
+
+def test_a_foreign_chain_without_its_script_directory_is_the_sentence_of_the_start_check(
+    migrated_settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from openartifact import start_check
+
+    bad = _chain_of_notes(_good_chain(tmp_path / "missing"))
+    monkeypatch.setattr("openartifact.distribution.discover", lambda group: [bad])
+    database = migrated_settings.data_dir / migrated_settings.database_filename
+    assert start_check.other_chains_problem(database) == (
+        "The migration chains of the installed distributions cannot be run: "
+        "the scripts of the migration chain 'notes' of 'notes' cannot be read (CommandError)"
+    )
 
 
 def test_a_command_of_the_host_that_is_no_command_stops_the_command_line_with_one_sentence(

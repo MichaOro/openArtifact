@@ -31,6 +31,10 @@ else
         exit 3
     fi
     echo "ERROR: Database migration failed. Aborting startup." >&2
+    # 2: the migration stopped with one sentence (a chain that breaks the rules or fails); the start ends with it
+    if [ "$status" -eq 2 ]; then
+        exit 2
+    fi
     exit 1
 fi
 
