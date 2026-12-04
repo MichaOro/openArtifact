@@ -16,7 +16,7 @@ from openartifact_core.assets import (
     MergedLocales,
     contribute_assets,
     directories,
-    log_shadowed,
+    file_conflicts,
     merge_locales,
 )
 from openartifact_core.cli import (
@@ -206,6 +206,7 @@ __all__ = [
     "downgrade_chain",
     "event_catalogue_of",
     "event_stream",
+    "file_conflicts",
     "format_tree",
     "help_text",
     "include_routers",
@@ -215,7 +216,6 @@ __all__ = [
     "install_middleware",
     "listen",
     "load",
-    "log_shadowed",
     "merge_locales",
     "new_registry",
     "page_modules",

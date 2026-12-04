@@ -15,7 +15,7 @@ from starlette.templating import Jinja2Templates
 
 from openartifact import i18n
 from openartifact.distribution import DISTRIBUTION, build_core
-from openartifact.web.assets import install_assets, static_files
+from openartifact.web.assets import AssetsError, install_assets, static_files
 from openartifact_core import (
     LOCALES_SLOT,
     STATIC_SLOT,
@@ -28,7 +28,7 @@ from openartifact_core import (
     merge_locales,
     new_registry,
 )
-from openartifact_core.assets import read_locales, shadowed_files
+from openartifact_core.assets import owners_first, read_locales, shadowed_files
 
 PACKAGE = Path(__file__).parent.parent / "openartifact"
 
@@ -103,13 +103,17 @@ def test_a_key_two_distributions_define_refuses_the_later_one_with_a_log(
     assert "translations of 'b' refused" in caplog.text and "shared.key" in caplog.text
 
 
-def test_the_order_of_the_slot_decides_who_is_refused_not_the_name(tmp_path: Path) -> None:
+def test_the_owners_decide_who_is_refused_not_the_order_of_the_slot(tmp_path: Path) -> None:
     write(tmp_path / "z", "en.json", {"shared.key": "z"})
     write(tmp_path / "a", "en.json", {"shared.key": "a"})
     registry = new_registry()
     load(registry, [extra("a", tmp_path, locales="a"), extra("z", tmp_path, order=10, locales="z")])
-    merged = merge_locales(directories(registry, LOCALES_SLOT))
-    assert merged.messages["en"]["shared.key"] == "z" and set(merged.refused) == {"a"}
+    assert [n for n, _ in directories(registry, LOCALES_SLOT)] == [
+        "z",
+        "a",
+    ]  # z has the smaller number
+    merged = merge_locales(owners_first(registry, directories(registry, LOCALES_SLOT), host="host"))
+    assert merged.messages["en"]["shared.key"] == "a" and set(merged.refused) == {"z"}
 
 
 def test_an_unreadable_locale_refuses_only_that_distributions_texts(tmp_path: Path) -> None:
@@ -159,25 +163,26 @@ def test_shadowed_files_name_the_winner_and_the_loser(tmp_path: Path) -> None:
     assert found == [("sub/y.html", "a", "b"), ("x.html", "a", "b")]
 
 
-def test_templates_come_from_every_distribution_and_the_first_wins(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+def test_templates_come_from_every_distribution_and_a_path_of_another_refuses_the_later(
+    tmp_path: Path,
 ) -> None:
     write(tmp_path / "e" / "t", "extra_only.html", "extra {{ 1 + 1 }}")
-    write(tmp_path / "e" / "t", "index.html", "extra index")
     registry = build_core([extra("notes", tmp_path / "e", templates="t")])
     templates = Jinja2Templates(directory=str(PACKAGE / "templates"))
-    with caplog.at_level(logging.WARNING, logger="openartifact_core.assets"):
-        install_assets(registry, templates)
+    install_assets(registry, templates)
     assert templates.get_template("extra_only.html").render() == "extra 2"
     source = templates.env.loader.get_source(templates.env, "index.html")[0]  # type: ignore[union-attr]
-    # distribution 0 comes first
     assert source == (PACKAGE / "templates" / "index.html").read_text()
-    assert "template 'index.html' of 'notes' is never used" in caplog.text
+    write(tmp_path / "e" / "t", "index.html", "extra index")
+    with pytest.raises(
+        AssetsError, match=r"the template 'index\.html' is one of openartifact"
+    ) as refused:
+        install_assets(build_core([extra("notes", tmp_path / "e", templates="t")]), templates)
+    assert refused.value.distribution == "notes"
 
 
 def test_static_files_are_served_over_the_directories_in_order(tmp_path: Path) -> None:
     write(tmp_path / "e" / "s" / "notes", "n.js", "export const n = 1;\n")
-    write(tmp_path / "e" / "s" / "css", "base.css", "/* shadowed */")
     registry = build_core([extra("notes", tmp_path / "e", static="s")])
     app = FastAPI()
     mount = static_files(
@@ -189,7 +194,7 @@ def test_static_files_are_served_over_the_directories_in_order(tmp_path: Path) -
     own = client.get("/static/notes/n.js")
     assert own.status_code == 200 and own.text == "export const n = 1;\n"
     assert own.headers["cache-control"] == "no-cache"
-    first = client.get("/static/css/base.css")  # in both: distribution 0 wins
+    first = client.get("/static/css/base.css")  # a file of distribution 0 through the same mount
     assert first.content == (PACKAGE / "static" / "css" / "base.css").read_bytes()
     assert client.get("/static/js/main.js").status_code == 200
     assert client.get("/static/nope.js").status_code == 404
