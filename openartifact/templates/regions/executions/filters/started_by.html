@@ -1,0 +1,8 @@
+{%- from "components/icons.html" import icon %}                    <fieldset class="ex-group">
+                    <legend class="ex-group__legend">{{ t('executions.started_by') }}</legend>
+                    <div class="ex-group__items">
+                        {% for value, label in [("user", t('common.user')), ("api", t('common.api')), ("mcp", t('common.mcp')), ("system", t('common.system'))] %}
+                        <label class="ex-toggle history-chip"><input type="checkbox" class="ex-toggle__input" name="started_by" value="{{ value }}"><span class="ex-toggle__tick" aria-hidden="true">{{ icon("check") }}</span><span>{{ label }}</span></label>
+                        {% endfor %}
+                    </div>
+                </fieldset>

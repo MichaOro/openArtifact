@@ -142,6 +142,7 @@ GET /api/settings/runtimes -> RuntimeRead[]
 GET /api/settings/stop -> StopState
 GET /api/settings/storage -> StorageStatusRead
 GET /api/startup-findings -> StartupFindingRead[]
+GET /api/system/registry -> RegistryRead
 GET /api/tasks -> TaskRead[]
 GET /api/tasks/{ref}/activity -> ActivityPage
 GET /api/tasks/{ref}/comments -> CommentRead[]

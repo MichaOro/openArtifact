@@ -1,0 +1,2 @@
+{% if dialog_piece == "tab" %}        <button type="button" class="task-tab" role="tab" id="artifact-tab-comments" data-tab="comments"
+                aria-controls="artifact-panel-comments" aria-selected="false" tabindex="-1">{{ t('common.comments') }}<span class="task-tab__badge" data-comments-count hidden></span></button>{% else %}    {% include "components/comments_panel.html" %}{% endif %}

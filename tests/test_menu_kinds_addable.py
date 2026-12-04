@@ -15,9 +15,7 @@ from openartifact.engine.guard_views import install as install_guard_views
 from openartifact.graph.node_types import NODE_TYPES
 from tests.helpers import alembic_config, graph_url, post
 
-_MENU = [
-    (t.kind.value, scope.value) for t in NODE_TYPES.values() if t.addable for scope in t.scopes
-]
+_MENU = [(str(t.kind), scope.value) for t in NODE_TYPES.values() if t.addable for scope in t.scopes]
 _GUARD_ONLY = {
     "sqlite",
     "sqlite_tool",

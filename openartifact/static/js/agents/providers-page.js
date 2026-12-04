@@ -12,6 +12,9 @@ import { isPlainHttp } from "./model.js";
 import { addModel, checkProvider, createProvider, deleteModel, deleteProvider, listProviders, listSecrets, putSecret, refreshModels, testProvider, updateModel, updateProvider } from "./api.js";
 import { chip, el } from "./view.js";
 import { t } from "../i18n.js";
+import { request } from "../http.js";
+import { runSlot } from "../registry.js";
+import { BUILTIN_ROW_ACTIONS, BUILTIN_SECTIONS, ROW_ACTIONS_SLOT, SECTIONS_SLOT } from "./providers-slots.js";
 
 const listEl = document.querySelector("[data-provider-list]");
 const emptyEl = document.querySelector("[data-provider-empty]");
@@ -234,6 +237,32 @@ function modelsBlock(provider) {
   return block;
 }
 
+/** The actions of a provider's row, as the factories of the client slot `openartifact.providers.row-actions` (ADR-131, addendum 23):
+ * each returns a function `provider => button`. The keys are those of the server's region (providers-slots.js). */
+const rowActionFactories = {
+  test: () => (provider) =>
+    tool(t("agents.providers_page.test"), "play", () => act(async () => {
+      const result = await checkProvider(provider.id);
+      if (!result.ok) throw new Error(t("agents.providers_page.test_failed", { message: result.steps.find((s) => !s.ok)?.message ?? "" }));
+    }, t("agents.providers_page.connection_name_works", { name: provider.name })), t("agents.providers_page.test_connection_name", { name: provider.name })),
+  "refresh-models": () => (provider) =>
+    tool(t("agents.providers_page.refresh_models"), "refresh", () => act(() => refreshModels(provider.id), t("agents.providers_page.model_list_up_date")), t("agents.providers_page.fetch_model_list_name_again", { name: provider.name })),
+  edit: () => (provider) => tool(t("common.edit"), "pencil", () => dialog.open(provider), t("agents.providers_page.edit_provider_name", { name: provider.name })),
+  delete: () => (provider) =>
+    tool(t("common.delete"), "trash", () =>
+      confirm.open({
+        message: t("agents.providers_page.delete_provider_subject_with_its"),
+        subject: provider.name,
+        onConfirm: async () => {
+          await deleteProvider(provider.id);
+          await load();
+        },
+      }), t("agents.providers_page.delete_provider_name", { name: provider.name }), true),
+};
+if (Object.keys(rowActionFactories).join() !== BUILTIN_ROW_ACTIONS.join()) throw new Error("providers-page.js: the row actions are not the built-in ones of providers-slots.js");
+/** What each action of the row is, in the order of the slot (filled before the first list is drawn, below). */
+let rowActions = [];
+
 function card(provider) {
   const item = el("li", "ag-provider glass");
   item.dataset.providerId = provider.id;
@@ -244,23 +273,14 @@ function card(provider) {
   if (provider.check_ok === true) chips.append(chip(t("agents.providers_page.connection_tested"), "ok"));
   if (provider.check_ok === false) chips.append(chip(t("agents.providers_page.last_test_failed"), "bad"));
   const tools = el("div", "ag-provider__tools");
-  tools.append(
-    tool(t("agents.providers_page.test"), "play", () => act(async () => {
-      const result = await checkProvider(provider.id);
-      if (!result.ok) throw new Error(t("agents.providers_page.test_failed", { message: result.steps.find((s) => !s.ok)?.message ?? "" }));
-    }, t("agents.providers_page.connection_name_works", { name: provider.name })), t("agents.providers_page.test_connection_name", { name: provider.name })),
-    tool(t("agents.providers_page.refresh_models"), "refresh", () => act(() => refreshModels(provider.id), t("agents.providers_page.model_list_up_date")), t("agents.providers_page.fetch_model_list_name_again", { name: provider.name })),
-    tool(t("common.edit"), "pencil", () => dialog.open(provider), t("agents.providers_page.edit_provider_name", { name: provider.name })),
-    tool(t("common.delete"), "trash", () =>
-      confirm.open({
-        message: t("agents.providers_page.delete_provider_subject_with_its"),
-        subject: provider.name,
-        onConfirm: async () => {
-          await deleteProvider(provider.id);
-          await load();
-        },
-      }), t("agents.providers_page.delete_provider_name", { name: provider.name }), true),
-  );
+  for (const action of rowActions) {
+    try {
+      const button = action(provider);
+      if (button) tools.append(button);
+    } catch (problem) {
+      console.error("page-modules: an action of a provider's row failed and is skipped", problem); // a module of another distribution never breaks the list
+    }
+  }
   head.append(el("h3", "ag-provider__name", provider.name), chips, tools);
   const facts = el("dl", "ag-provider__facts");
   const fact = (term, value) => facts.append(el("dt", "", term), el("dd", "", value));
@@ -286,6 +306,11 @@ async function load() {
     banner.show(t("agents.providers_page.providers_could_not_be_loaded"), { retry: true });
   }
 }
+
+const facade = { t, request, banner, reload: () => load() };
+const parts = await runSlot(ROW_ACTIONS_SLOT, { builtins: rowActionFactories, ctx: { ...facade, icon, tool, act } });
+rowActions = parts.filter((part) => typeof part.value === "function").map((part) => part.value);
+await runSlot(SECTIONS_SLOT, { builtins: Object.fromEntries(BUILTIN_SECTIONS.map((key) => [key, () => undefined])), ctx: facade });
 
 document.querySelector("[data-new-provider]").addEventListener("click", () => dialog.open());
 banner.onRetry(load);

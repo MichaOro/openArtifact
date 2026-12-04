@@ -19,7 +19,7 @@ MIXED_KINDS = {NodeKind.AGENT, NodeKind.MCP_TOOL, NodeKind.GITHUB_TOOL, NodeKind
 
 
 def test_every_kind_declares_what_it_does_outside_its_run() -> None:
-    undeclared = sorted(k.value for k, t in NODE_TYPES.items() if t.effect is None)
+    undeclared = sorted(str(k) for k, t in NODE_TYPES.items() if t.effect is None)
     assert not undeclared, (
         f"declare `effect:` in the manifest of {', '.join(undeclared)} (a kind that says nothing counts as writing)"
     )
@@ -31,7 +31,7 @@ def test_a_declaration_names_settings_the_kind_has() -> None:
         keys = {s.key for s in node_type.settings}
         for named in (spec.get("setting"), spec.get("flag")):
             assert named is None or named in keys, (
-                f"{kind.value}: the effect names {named!r}, which is no setting"
+                f"{kind!s}: the effect names {named!r}, which is no setting"
             )
         if spec.get("setting"):
             options = next(s for s in node_type.settings if s.key == spec["setting"]).options or ()
@@ -41,7 +41,7 @@ def test_a_declaration_names_settings_the_kind_has() -> None:
                 if options and v not in options and v not in ("HEAD", "OPTIONS")
             ]
             assert not unknown, (
-                f"{kind.value}: reading names values the setting does not offer: {unknown}"
+                f"{kind!s}: reading names values the setting does not offer: {unknown}"
             )
 
 
@@ -50,7 +50,7 @@ def test_only_an_agent_and_the_kinds_with_tools_of_their_own_are_mixed() -> None
         spec = node_type.effect or {}
         shown = {spec.get("default"), spec.get("flag_true")}
         if MIXED in shown:
-            assert kind in MIXED_KINDS, f"{kind.value} says mixed but has no tools that decide"
+            assert kind in MIXED_KINDS, f"{kind!s} says mixed but has no tools that decide"
 
 
 @pytest.mark.parametrize(

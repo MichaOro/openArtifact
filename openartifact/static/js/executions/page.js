@@ -1,7 +1,8 @@
 /* The global execution list: loads the first page for the filters in the URL, appends further pages on
  * request, and follows the event stream without moving rows under the cursor (a row that is shown is
  * updated in place; an execution that is not shown only raises the "new executions" hint). Deleting goes
- * through the artifact's own endpoint after a confirmation. The one place that writes is that delete. */
+ * through the artifact's own endpoint after a confirmation. The one place that writes is that delete. The summary tiles, filters, columns and row
+ * actions are the parts of four slots (parts.js; ADR-131, addendum 21): the built-in ones and those other distributions add. */
 import { AlertBar } from "../components/alert-bar.js";
 import { BulkBar } from "../components/bulk-bar.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
@@ -14,10 +15,12 @@ import { stopRun } from "../tasks/api.js";
 import { plural } from "../tasks/history-format.js";
 import { rerunState, resultMessage } from "../tasks/rerun-model.js";
 import { rerunExecutions } from "../tasks/rerun.js";
+import { request } from "../http.js";
 import { deleteExecutions, listAllExecutions } from "./api.js";
 import { FilterBar } from "./filter-bar.js";
 import { RetentionDialog } from "./retention-dialog.js";
 import { Filters } from "./filters.js";
+import { loadParts } from "./parts.js";
 import { SummaryStrip } from "./summary.js";
 import { ExecutionTable } from "./table.js";
 import { t } from "../i18n.js";
@@ -28,9 +31,17 @@ const root = document.querySelector("[data-executions]");
 const $ = (selector) => root.querySelector(selector);
 
 class ExecutionsPage {
-  constructor() {
+  /**
+   * @param {object} parts what `loadParts` gave: the columns, row actions and tiles, the extra filter parameters and their hooks
+   * @param {{onDelete: Function, onStop: Function, reload: Function}} handlers filled in here: what the built-in row actions and the facade call
+   */
+  constructor(parts, handlers) {
+    this.parts = parts;
+    handlers.onDelete = (execution) => this.#confirmDelete(execution);
+    handlers.onStop = (execution) => this.#confirmStop(execution);
+    handlers.reload = () => this.load();
     this.pageSize = Number(root.dataset.pageSize) || 50;
-    this.filters = Filters.fromSearch(window.location.search);
+    this.filters = Filters.fromSearch(window.location.search, parts.params);
     this.cursor = null;
     this.total = 0;
     this.knownTotal = null; // executions of all artifacts, from the summary
@@ -70,13 +81,15 @@ class ExecutionsPage {
       body: $("[data-rows]"),
       onDelete: (execution) => this.#confirmDelete(execution),
       onStop: (execution) => this.#confirmStop(execution),
+      columns: parts.columns,
+      actions: parts.actions,
       onSelect: (id, on) => {
         this.everything = false;
         this.selection.toggle(id, on);
       },
     });
-    this.summary = new SummaryStrip($(".ex-summary"), (filters) => this.#select(filters));
-    this.bar = new FilterBar($("[data-filters]"), (filters) => this.#select(filters, { fromBar: true }));
+    this.summary = new SummaryStrip($(".ex-summary"), (filters) => this.#select(filters), parts.tiles);
+    this.bar = new FilterBar($("[data-filters]"), (filters) => this.#select(filters, { fromBar: true }), parts.params);
 
     this.retention = new RetentionDialog(new Modal(document.getElementById("retention-modal")), {
       onSaved: (deleted) => {
@@ -92,7 +105,7 @@ class ExecutionsPage {
     });
     this.newButton.addEventListener("click", () => this.load({ focusFirst: true }));
     this.moreButton.addEventListener("click", () => this.#more());
-    window.addEventListener("popstate", () => this.#apply(Filters.fromSearch(window.location.search)));
+    window.addEventListener("popstate", () => this.#apply(Filters.fromSearch(window.location.search, this.parts.params)));
   }
 
   start() {
@@ -231,7 +244,7 @@ class ExecutionsPage {
     if (this.deleted.has(execution.id)) return;
     this.#refreshCounts();
     if (this.table.patch(execution)) return;
-    if (!this.filters.mayInclude(execution)) return;
+    if (!this.filters.mayInclude(execution) || !this.parts.hooks.every((hook) => hook.mayInclude(execution, this.filters.extra) !== false)) return;
     if (this.table.size === 0) {
       // nothing is shown, so nothing can shift: just show it
       this.timers.reload = window.setTimeout(() => this.load(), COUNTS_MS);
@@ -418,7 +431,9 @@ class ExecutionsPage {
   }
 }
 
-const page = new ExecutionsPage();
+const handlers = { onDelete: () => {}, onStop: () => {}, reload: () => {} };
+const parts = await loadParts({ t, request, reload: () => handlers.reload(), onDelete: (e) => handlers.onDelete(e), onStop: (e) => handlers.onStop(e) });
+const page = new ExecutionsPage(parts, handlers);
 page.start().then(() => {
   let connected = false;
   connectEvents({

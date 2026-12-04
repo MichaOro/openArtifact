@@ -33,12 +33,20 @@ export function windowTitle(kindLabel, name) {
   return t("editor.node_window.title", { kind: kindLabel, name });
 }
 
-/** The registers in order: the kind's own first, Settings second. */
-export function registersOf(spec) {
-  return [
-    { key: spec.main.key, label: spec.main.label() },
-    { key: SETTINGS_KEY, label: t("editor.node_window.settings") },
-  ];
+/**
+ * The registers in order: the kind's own first, Settings second. With the parts of the slot `node-window-tabs` (`list`, in the order of the slot: the
+ * built-in `main` and `settings` and the registers other distributions add) the registers follow that order, and a foreign one that applies to the node
+ * is among them as `{key, label, part, foreign: true}` (a part whose key is the kind's own or Settings is left out: the keys name the tabs and their panels).
+ */
+export function registersOf(spec, list = null, node = null, type = null) {
+  const main = { key: spec.main.key, label: spec.main.label() };
+  const settings = { key: SETTINGS_KEY, label: t("editor.node_window.settings") };
+  if (!list) return [main, settings];
+  return list.flatMap((each) => {
+    if (!each.foreign) return each.key === "main" ? [main] : each.key === SETTINGS_KEY ? [settings] : [];
+    if ([main.key, SETTINGS_KEY].includes(each.key) || !each.part.applies(node, type)) return [];
+    return [{ key: each.key, label: String(each.part.label ?? each.key), part: each.part, foreign: true }];
+  });
 }
 
 /** The settings the second register shows: the kind's settings less those the first register holds. */

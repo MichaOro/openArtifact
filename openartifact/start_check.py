@@ -21,9 +21,13 @@ import sqlite3
 from collections.abc import Collection
 from enum import StrEnum
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from openartifact.config import Settings
 from openartifact.startup_findings import directory_problem
+
+if TYPE_CHECKING:
+    from openartifact_core.registry import Registry
 
 #: The ``alembic.ini`` of a checkout or of the image (``/app``): next to the package, else in the working directory
 _INI_CANDIDATES = (
@@ -54,12 +58,14 @@ def port_in_use(host: str, port: int) -> bool:
     return False
 
 
-def current_revision(database: Path) -> str | None:
-    """The revision stored in ``alembic_version`` of the SQLite file, ``None`` when there is none (no table, empty). Reads only."""
+def current_revision(database: Path, table: str = "alembic_version") -> str | None:
+    """The revision stored in the version table (``alembic_version``, the table of distribution 0, unless another chain's is named) of
+    the SQLite file, ``None`` when there is none (no table, empty). Reads only."""
     uri = f"file:{database}?mode=ro"
+    quoted = '"' + table.replace('"', '""') + '"'
     try:
         with sqlite3.connect(uri, uri=True) as connection:
-            row = connection.execute("SELECT version_num FROM alembic_version").fetchone()
+            row = connection.execute(f"SELECT version_num FROM {quoted}").fetchone()
     except sqlite3.Error:
         return None
     return str(row[0]) if row else None
@@ -83,19 +89,53 @@ def code_revisions() -> tuple[str, Collection[str]] | None:
 
 
 def database_state(
-    database: Path, head: str | None, known: Collection[str]
+    database: Path, head: str | None, known: Collection[str], table: str = "alembic_version"
 ) -> tuple[DatabaseState, str | None]:
-    """The state of ``database`` and its revision. ``head`` and ``known`` come from :func:`code_revisions` (``None``: not judged)."""
+    """The state of ``database`` and its revision. ``head`` and ``known`` come from :func:`code_revisions` (``None``: not judged);
+    ``table`` is the version table of the chain they belong to."""
     if head is None:
         return DatabaseState.UNKNOWN, None
     if not database.is_file():
         return DatabaseState.NEW, None
-    revision = current_revision(database)
+    revision = current_revision(database, table)
     if revision == head:
         return DatabaseState.OK, revision
     if revision is None or revision in known:
         return DatabaseState.BEHIND, revision
     return DatabaseState.AHEAD, revision
+
+
+def other_chains_problem(database: Path, registry: Registry | None = None) -> str | None:
+    """The message for the first migration chain of another distribution that is not at its head, ``None`` when every one is (or
+    there is none, or no file yet). Distribution 0's chain is judged by :func:`problem` as always; this only adds the others."""
+    from openartifact.distribution import build_core
+    from openartifact_core.migrate import MigrationError, chain_head, chains_of
+
+    if not database.is_file():
+        return None
+    try:
+        chains = chains_of(registry or build_core(discovery=True))
+    except MigrationError as error:
+        return f"The migration chains of the installed distributions cannot be run: {error}"
+    for _, chain in chains:
+        if chain.version_table == "alembic_version":
+            continue
+        found = chain_head(chain)
+        if found is None:
+            continue
+        head, known = found
+        state, revision = database_state(database, head, known, chain.version_table)
+        if state is DatabaseState.BEHIND:
+            return (
+                f"The database is not up to date for the migration chain {chain.name!r} (revision {revision or 'none'}, expected {head}). "
+                "Run: python -m openartifact.migrate"
+            )
+        if state is DatabaseState.AHEAD:
+            return (
+                f"The database comes from a newer version of the migration chain {chain.name!r} (revision {revision}, this version knows up to {head}). "
+                "Update that distribution, or use a data directory of this version (OPENARTIFACT_DATA_DIR)."
+            )
+    return None
 
 
 def problem(settings: Settings) -> str | None:
@@ -120,4 +160,6 @@ def problem(settings: Settings) -> str | None:
             f"The database comes from a newer version of OpenArtifact (revision {revision}, this version knows up to {head}). "
             "Update OpenArtifact, or use a data directory of this version (OPENARTIFACT_DATA_DIR)."
         )
+    if state is DatabaseState.OK:  # chain 0 is at head: every other chain has to be as well
+        return other_chains_problem(settings.data_dir / settings.database_filename)
     return None

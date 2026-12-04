@@ -73,6 +73,10 @@ export function describe(finding) {
       return { headline: { name: "cleaning_failed", params: {} }, detail: null };
     case "rule_loop": // the sentence of the server names the card, the lanes and the rules that were switched off
       return { headline: { name: "rule_loop", params: { subject } }, detail: null };
+    case "distribution_refused": // the sentence of the server names the distribution, its version and why it is not active
+      return { headline: { name: "distribution_refused", params: { subject } }, detail: null };
+    case "distribution_start_failed": // a step or task of a distribution failed at the start: the sentence of the server says which and what was stopped
+      return { headline: { name: "distribution_start_failed", params: { subject } }, detail: null };
     default:
       return { headline: { name: "other", params: {} }, detail: null };
   }

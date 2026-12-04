@@ -12,8 +12,6 @@ import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
-import pytest
-
 from openartifact.engine.executors import EXECUTORS
 from openartifact.graph.node_types import NODE_TYPES
 from openartifact.models import GraphKind, NodeKind
@@ -29,9 +27,10 @@ def test_the_migrated_database_accepts_a_node_of_every_kind(
     insert = "INSERT INTO graph_nodes (id, graph_id, kind, name) VALUES (?, 'g', ?, ?)"
     with sqlite3.connect(db) as conn:
         conn.execute("INSERT INTO graphs (id, name, slug, kind) VALUES ('g', 'G', 'g', 'action')")
-        # the constraint is there and names the kinds
-        with pytest.raises(sqlite3.IntegrityError, match=r"ck_graph_nodes_kind"):
-            conn.execute(insert, ("x", "no_such_kind", "X"))
+        # the database no longer lists the kinds (0103): the application decides what is stored, so a name the registry does not
+        # know is not refused here (graph/repository.py add_node does; tests/test_open_node_kinds.py)
+        (sql,) = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'graph_nodes'").fetchone()
+        assert "ck_graph_nodes_kind" not in sql
         for kind in NodeKind:
             conn.execute(insert, (f"n-{kind.value}", kind.value, kind.value))
         stored = {row[0] for row in conn.execute("SELECT kind FROM graph_nodes")}
@@ -48,7 +47,7 @@ def test_every_kind_a_definition_runs_through_has_an_executor() -> None:
         and kind not in _HANDLED_BY_THE_ENGINE
     }
     assert on_the_path, "the manifests name no kind of an action definition"
-    missing = sorted(k.value for k in on_the_path if k not in EXECUTORS)
+    missing = sorted(str(k) for k in on_the_path if k not in EXECUTORS)
     assert not missing, (
         f"kinds without an executor (register_executor in engine/executors.py): {missing}"
     )

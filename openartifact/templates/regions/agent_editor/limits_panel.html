@@ -1,0 +1,42 @@
+{%- from "components/icons.html" import icon -%}
+<section class="ag-panel" role="tabpanel" id="ag-panel-limits" aria-labelledby="ag-tab-limits" hidden>
+                {# components/settings-group.js: a setting is a field only once it is added; removing it is "not set". #}
+                <div class="settings-card" data-settings="runtime">
+                    <div class="settings-card__head">
+                        <span class="settings-card__icon" aria-hidden="true">{{ icon("agent") }}</span>
+                        <div class="settings-card__text">
+                            <h3 class="settings-card__title">{{ t('agents.runtime.title') }}</h3>
+                            <p class="settings-card__lead">{{ t('agents.runtime.lead') }}</p>
+                        </div>
+                        <button type="button" class="button button--ghost button--sm" data-settings-add aria-haspopup="menu" hidden>{{ icon("plus") }} {{ t('editor.settings_layout.add_setting') }} {{ icon("chevron-down") }}</button>
+                    </div>
+                    <div class="field">
+                        <label class="field__label" for="ag-runtime">{{ t('agents.runtime.runtime') }}</label>
+                        <select class="field__control" id="ag-runtime" data-runtime-select data-field="runtime"></select>
+                    </div>
+                    <ul class="ag-problems" role="status" data-runtime-notice hidden></ul>
+                    <div class="settings-card__fields" data-settings-fields hidden></div>
+                </div>
+                <div class="settings-card" data-settings="model">
+                    <div class="settings-card__head">
+                        <span class="settings-card__icon" aria-hidden="true">{{ icon("layers") }}</span>
+                        <div class="settings-card__text">
+                            <h3 class="settings-card__title">{{ t('agent_editor.model_configuration') }}</h3>
+                            <p class="settings-card__lead">{{ t('agent_editor.the_default_provider_and_its_default') }}</p>
+                        </div>
+                        <button type="button" class="button button--ghost button--sm" data-settings-add aria-haspopup="menu">{{ icon("plus") }} {{ t('editor.settings_layout.add_setting') }} {{ icon("chevron-down") }}</button>
+                    </div>
+                    <div class="settings-card__fields" data-settings-fields></div>
+                </div>
+                <div class="settings-card" data-settings="limits">
+                    <div class="settings-card__head">
+                        <span class="settings-card__icon" aria-hidden="true">{{ icon("clock") }}</span>
+                        <div class="settings-card__text">
+                            <h3 class="settings-card__title">{{ t('agent_editor.execution_limits') }}</h3>
+                            <p class="settings-card__lead">{{ t('agent_editor.defaults_apply_node_time_limit') }}</p>
+                        </div>
+                        <button type="button" class="button button--ghost button--sm" data-settings-add aria-haspopup="menu">{{ icon("plus") }} {{ t('editor.settings_layout.add_setting') }} {{ icon("chevron-down") }}</button>
+                    </div>
+                    <div class="settings-card__fields" data-settings-fields></div>
+                </div>
+            </section>

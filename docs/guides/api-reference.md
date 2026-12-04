@@ -375,6 +375,7 @@ What the start found that was wrong or weak ([ADR-101](../architecture/adr/101-p
 |--------|------|---------|--------|
 | GET | `/api/startup-findings` | The findings, serious first; `acknowledged` is `false` (default, the unseen ones), `true` or `any` | 403 (managed token), 422 |
 | POST | `/api/startup-findings/acknowledge` | `{ids}` (1 to 500) or `{all: true}`: mark findings as seen for every browser; `{acknowledged, ids}` (the ones marked now; asking again marks none). **Only the application window**: a request with a Bearer header is refused | 403, 422 |
+| GET | `/api/system/registry` | What the core loaded (ADR-131): `distributions` in load order with `needs`, `slots` with `owner` and `contributions` (`distribution`, `order`, `position`, `source`: `layout`, `number`, `tie-break` or `group`; `group`), `groups` per slot, `refused` distributions with the reason and `layout_ignored`. Operator only; read-only | 401, 403 |
 
 ### Executions and history
 

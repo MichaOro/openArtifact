@@ -51,9 +51,10 @@ export class OptionsPanel {
     this.body.hidden = !open;
   }
 
-  /** The state of an option as the data says (does not call onChange). */
+  /** The state of an option as the data says (does not call onChange). An option the panel does not offer is ignored. */
   set(key, on) {
-    this.switches.get(key).on = on;
+    const found = this.switches.get(key);
+    if (found) found.on = on;
   }
 
   get(key) {

@@ -1,0 +1,886 @@
+{
+ "objects": [
+  [
+   "index",
+   "ix_agent_versions_agent_id",
+   "agent_versions",
+   "CREATE INDEX ix_agent_versions_agent_id ON agent_versions (agent_id)"
+  ],
+  [
+   "index",
+   "ix_assistant_sessions_started",
+   "assistant_sessions",
+   "CREATE INDEX ix_assistant_sessions_started ON assistant_sessions (started_at)"
+  ],
+  [
+   "index",
+   "ix_browser_sessions_secret_hash",
+   "browser_sessions",
+   "CREATE UNIQUE INDEX ix_browser_sessions_secret_hash ON browser_sessions (secret_hash)"
+  ],
+  [
+   "index",
+   "ix_create_requests_created",
+   "create_requests",
+   "CREATE INDEX ix_create_requests_created ON create_requests (created_at)"
+  ],
+  [
+   "index",
+   "ix_credential_events_at",
+   "credential_events",
+   "CREATE INDEX ix_credential_events_at ON credential_events (at)"
+  ],
+  [
+   "index",
+   "ix_credential_events_credential_id",
+   "credential_events",
+   "CREATE INDEX ix_credential_events_credential_id ON credential_events (credential_id)"
+  ],
+  [
+   "index",
+   "ix_definition_changes_object_created",
+   "definition_changes",
+   "CREATE INDEX ix_definition_changes_object_created ON definition_changes (object_type, object_id, created_at)"
+  ],
+  [
+   "index",
+   "ix_executions_end_cause",
+   "executions",
+   "CREATE INDEX ix_executions_end_cause ON executions (end_cause, acknowledged_at)"
+  ],
+  [
+   "index",
+   "ix_executions_started_at",
+   "executions",
+   "CREATE INDEX ix_executions_started_at ON executions (started_at, id)"
+  ],
+  [
+   "index",
+   "ix_executions_status_started_at",
+   "executions",
+   "CREATE INDEX ix_executions_status_started_at ON executions (status, started_at, id)"
+  ],
+  [
+   "index",
+   "ix_graph_edges_graph_id",
+   "graph_edges",
+   "CREATE INDEX ix_graph_edges_graph_id ON graph_edges (graph_id)"
+  ],
+  [
+   "index",
+   "ix_graph_edges_target_id",
+   "graph_edges",
+   "CREATE INDEX ix_graph_edges_target_id ON graph_edges (target_id)"
+  ],
+  [
+   "index",
+   "ix_graph_nodes_graph_id",
+   "graph_nodes",
+   "CREATE INDEX ix_graph_nodes_graph_id ON graph_nodes (graph_id)"
+  ],
+  [
+   "index",
+   "ix_graph_nodes_stage_id",
+   "graph_nodes",
+   "CREATE INDEX ix_graph_nodes_stage_id ON graph_nodes (stage_id)"
+  ],
+  [
+   "index",
+   "ix_graph_versions_graph_id",
+   "graph_versions",
+   "CREATE INDEX ix_graph_versions_graph_id ON graph_versions (graph_id)"
+  ],
+  [
+   "index",
+   "ix_guard_attachments_graph_id",
+   "guard_attachments",
+   "CREATE INDEX ix_guard_attachments_graph_id ON guard_attachments (graph_id)"
+  ],
+  [
+   "index",
+   "ix_guard_attachments_guard_id",
+   "guard_attachments",
+   "CREATE INDEX ix_guard_attachments_guard_id ON guard_attachments (guard_id)"
+  ],
+  [
+   "index",
+   "ix_guard_versions_guard_id",
+   "guard_versions",
+   "CREATE INDEX ix_guard_versions_guard_id ON guard_versions (guard_id)"
+  ],
+  [
+   "index",
+   "ix_internal_tokens_credential_id",
+   "internal_tokens",
+   "CREATE INDEX ix_internal_tokens_credential_id ON internal_tokens (credential_id)"
+  ],
+  [
+   "index",
+   "ix_llm_models_provider_id",
+   "llm_models",
+   "CREATE INDEX ix_llm_models_provider_id ON llm_models (provider_id)"
+  ],
+  [
+   "index",
+   "ix_security_events_at",
+   "security_events",
+   "CREATE INDEX ix_security_events_at ON security_events (at)"
+  ],
+  [
+   "index",
+   "ix_startup_findings_fingerprint",
+   "startup_findings",
+   "CREATE UNIQUE INDEX ix_startup_findings_fingerprint ON startup_findings (fingerprint)"
+  ],
+  [
+   "index",
+   "ix_task_activity_task_created",
+   "task_activity",
+   "CREATE INDEX ix_task_activity_task_created ON task_activity (task_id, created_at)"
+  ],
+  [
+   "index",
+   "ix_task_comments_answers_id",
+   "task_comments",
+   "CREATE INDEX ix_task_comments_answers_id ON task_comments (answers_id)"
+  ],
+  [
+   "index",
+   "ix_task_comments_task_created",
+   "task_comments",
+   "CREATE INDEX ix_task_comments_task_created ON task_comments (task_id, created_at)"
+  ],
+  [
+   "index",
+   "ix_task_labels_label_id",
+   "task_labels",
+   "CREATE INDEX ix_task_labels_label_id ON task_labels (label_id)"
+  ],
+  [
+   "index",
+   "ix_tasks_archived_at",
+   "tasks",
+   "CREATE INDEX ix_tasks_archived_at ON tasks (archived_at)"
+  ],
+  [
+   "index",
+   "ix_tasks_parent_id",
+   "tasks",
+   "CREATE INDEX ix_tasks_parent_id ON tasks (parent_id)"
+  ],
+  [
+   "index",
+   "ix_tasks_status_created_at",
+   "tasks",
+   "CREATE INDEX ix_tasks_status_created_at ON tasks (status, created_at)"
+  ],
+  [
+   "index",
+   "ix_tasks_status_position",
+   "tasks",
+   "CREATE INDEX ix_tasks_status_position ON tasks (status, position)"
+  ],
+  [
+   "index",
+   "ix_workbench_files_execution",
+   "workbench_files",
+   "CREATE INDEX ix_workbench_files_execution ON workbench_files (execution_id)"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_agent_versions_1",
+   "agent_versions",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_agent_versions_2",
+   "agent_versions",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_agents_1",
+   "agents",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_agents_2",
+   "agents",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_alembic_version_1",
+   "alembic_version",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_app_settings_1",
+   "app_settings",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_artifact_fields_1",
+   "artifact_fields",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_assistant_messages_1",
+   "assistant_messages",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_assistant_sessions_1",
+   "assistant_sessions",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_browser_sessions_1",
+   "browser_sessions",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_card_labels_1",
+   "card_labels",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_card_states_1",
+   "card_states",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_create_requests_1",
+   "create_requests",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_credential_events_1",
+   "credential_events",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_credentials_1",
+   "credentials",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_definition_changes_1",
+   "definition_changes",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_execution_queue_1",
+   "execution_queue",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_execution_queue_2",
+   "execution_queue",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_executions_1",
+   "executions",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_external_credentials_1",
+   "external_credentials",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_graph_edges_1",
+   "graph_edges",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_graph_edges_2",
+   "graph_edges",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_graph_nodes_1",
+   "graph_nodes",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_graph_versions_1",
+   "graph_versions",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_graph_versions_2",
+   "graph_versions",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_graphs_1",
+   "graphs",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_guard_attachments_1",
+   "guard_attachments",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_guard_definitions_1",
+   "guard_definitions",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_guard_versions_1",
+   "guard_versions",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_guard_versions_2",
+   "guard_versions",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_handbook_pages_1",
+   "handbook_pages",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_internal_credentials_1",
+   "internal_credentials",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_internal_tokens_1",
+   "internal_tokens",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_lanes_1",
+   "lanes",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_llm_models_1",
+   "llm_models",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_llm_models_2",
+   "llm_models",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_llm_providers_1",
+   "llm_providers",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_llm_providers_2",
+   "llm_providers",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_pipeline_runs_1",
+   "pipeline_runs",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_pipeline_runs_2",
+   "pipeline_runs",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_run_agent_turns_1",
+   "run_agent_turns",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_run_files_1",
+   "run_files",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_run_node_results_1",
+   "run_node_results",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_run_stages_1",
+   "run_stages",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_secrets_1",
+   "secrets",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_security_events_1",
+   "security_events",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_startup_findings_1",
+   "startup_findings",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_task_activity_1",
+   "task_activity",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_task_comments_1",
+   "task_comments",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_task_labels_1",
+   "task_labels",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_tasks_1",
+   "tasks",
+   ""
+  ],
+  [
+   "index",
+   "sqlite_autoindex_workbench_files_1",
+   "workbench_files",
+   ""
+  ],
+  [
+   "index",
+   "ux_card_labels_name",
+   "card_labels",
+   "CREATE UNIQUE INDEX ux_card_labels_name ON card_labels (name)"
+  ],
+  [
+   "index",
+   "ux_card_states_name",
+   "card_states",
+   "CREATE UNIQUE INDEX ux_card_states_name ON card_states (name)"
+  ],
+  [
+   "index",
+   "ux_credentials_name",
+   "credentials",
+   "CREATE UNIQUE INDEX ux_credentials_name ON credentials (name)"
+  ],
+  [
+   "index",
+   "ux_executions_task_number",
+   "executions",
+   "CREATE UNIQUE INDEX ux_executions_task_number ON executions (task_id, number)"
+  ],
+  [
+   "index",
+   "ux_graphs_kind_slug",
+   "graphs",
+   "CREATE UNIQUE INDEX ux_graphs_kind_slug ON graphs (kind, slug)"
+  ],
+  [
+   "index",
+   "ux_internal_tokens_public_id",
+   "internal_tokens",
+   "CREATE UNIQUE INDEX ux_internal_tokens_public_id ON internal_tokens (public_id)"
+  ],
+  [
+   "index",
+   "ux_lanes_title",
+   "lanes",
+   "CREATE UNIQUE INDEX ux_lanes_title ON lanes (title)"
+  ],
+  [
+   "index",
+   "ux_lanes_uuid",
+   "lanes",
+   "CREATE UNIQUE INDEX ux_lanes_uuid ON lanes (uuid)"
+  ],
+  [
+   "index",
+   "ux_run_agent_turns_round",
+   "run_agent_turns",
+   "CREATE UNIQUE INDEX ux_run_agent_turns_round ON run_agent_turns (execution_id, node_id, visit, turn)"
+  ],
+  [
+   "index",
+   "ux_run_files_execution_node_path",
+   "run_files",
+   "CREATE UNIQUE INDEX ux_run_files_execution_node_path ON run_files (execution_id, node_id, path)"
+  ],
+  [
+   "index",
+   "ux_run_node_results_execution_seq",
+   "run_node_results",
+   "CREATE UNIQUE INDEX ux_run_node_results_execution_seq ON run_node_results (execution_id, seq)"
+  ],
+  [
+   "index",
+   "ux_secrets_name",
+   "secrets",
+   "CREATE UNIQUE INDEX ux_secrets_name ON secrets (name)"
+  ],
+  [
+   "index",
+   "ux_tasks_number",
+   "tasks",
+   "CREATE UNIQUE INDEX ux_tasks_number ON tasks (number)"
+  ],
+  [
+   "index",
+   "ux_workbench_files_task_path",
+   "workbench_files",
+   "CREATE UNIQUE INDEX ux_workbench_files_task_path ON workbench_files (task_id, path_key)"
+  ],
+  [
+   "table",
+   "agent_versions",
+   "agent_versions",
+   "CREATE TABLE agent_versions (id VARCHAR(36) NOT NULL, agent_id VARCHAR(36) NOT NULL, number INTEGER NOT NULL, config TEXT NOT NULL, source_number INTEGER, published_via VARCHAR(16) NOT NULL, published_at DATETIME NOT NULL, CONSTRAINT ux_agent_versions_number UNIQUE (agent_id, number), FOREIGN KEY(agent_id) REFERENCES agents (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "agents",
+   "agents",
+   "CREATE TABLE agents (id VARCHAR(36) NOT NULL, name VARCHAR(100) COLLATE \"NOCASE\" NOT NULL, description TEXT DEFAULT '' NOT NULL, active BOOLEAN DEFAULT '1' NOT NULL, draft TEXT DEFAULT '{}' NOT NULL, published_number INTEGER, version_seq INTEGER DEFAULT '0' NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, PRIMARY KEY (id), UNIQUE (name))"
+  ],
+  [
+   "table",
+   "alembic_version",
+   "alembic_version",
+   "CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL, CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num))"
+  ],
+  [
+   "table",
+   "app_settings",
+   "app_settings",
+   "CREATE TABLE app_settings (\"key\" VARCHAR(64) NOT NULL, value TEXT NOT NULL, updated_at DATETIME NOT NULL, PRIMARY KEY (\"key\"))"
+  ],
+  [
+   "table",
+   "artifact_fields",
+   "artifact_fields",
+   "CREATE TABLE artifact_fields (name VARCHAR(32) NOT NULL, label VARCHAR(60) NOT NULL, kind VARCHAR(16) NOT NULL, default_json TEXT, options_json TEXT, max_length INTEGER, min_value FLOAT, max_value FLOAT, integer_only BOOLEAN DEFAULT 0 NOT NULL, position INTEGER NOT NULL, multiple BOOLEAN NOT NULL DEFAULT 0, PRIMARY KEY (name))"
+  ],
+  [
+   "table",
+   "assistant_messages",
+   "assistant_messages",
+   "CREATE TABLE assistant_messages (id INTEGER NOT NULL, session_id VARCHAR(36) NOT NULL, seq INTEGER NOT NULL, role VARCHAR(16) NOT NULL, text TEXT DEFAULT '' NOT NULL, tool_calls TEXT DEFAULT '[]' NOT NULL, tokens INTEGER DEFAULT '0' NOT NULL, created_at DATETIME NOT NULL, CONSTRAINT uq_assistant_messages_session_seq UNIQUE (session_id, seq), FOREIGN KEY(session_id) REFERENCES assistant_sessions (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "assistant_sessions",
+   "assistant_sessions",
+   "CREATE TABLE assistant_sessions (id VARCHAR(36) NOT NULL, started_at DATETIME NOT NULL, ended_at DATETIME, status VARCHAR(16) DEFAULT 'running' NOT NULL, origin VARCHAR(16) DEFAULT 'assistant' NOT NULL, title VARCHAR(80) DEFAULT '' NOT NULL, definition TEXT DEFAULT '{}' NOT NULL, tokens_in INTEGER DEFAULT '0' NOT NULL, tokens_out INTEGER DEFAULT '0' NOT NULL, error VARCHAR(200), PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "browser_sessions",
+   "browser_sessions",
+   "CREATE TABLE browser_sessions (id VARCHAR(36) NOT NULL, secret_hash VARCHAR(64) NOT NULL, binding VARCHAR(64) NOT NULL, kind VARCHAR(8) NOT NULL, subject VARCHAR(255) DEFAULT '' NOT NULL, username VARCHAR(255) DEFAULT '' NOT NULL, email VARCHAR(255) DEFAULT '' NOT NULL, groups TEXT DEFAULT '[]' NOT NULL, agent VARCHAR(120) DEFAULT '' NOT NULL, created_at DATETIME NOT NULL, last_seen_at DATETIME NOT NULL, expires_at DATETIME NOT NULL, revoked_at DATETIME, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "card_labels",
+   "card_labels",
+   "CREATE TABLE card_labels (id VARCHAR(36) NOT NULL, name VARCHAR(24) COLLATE \"NOCASE\" NOT NULL, tone VARCHAR(16) DEFAULT 'neutral' NOT NULL, position INTEGER NOT NULL, show_on_card BOOLEAN DEFAULT 0 NOT NULL, colour VARCHAR(7), PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "card_states",
+   "card_states",
+   "CREATE TABLE card_states (id VARCHAR(36) NOT NULL, name VARCHAR(40) COLLATE \"NOCASE\" NOT NULL, tone VARCHAR(16) DEFAULT 'neutral' NOT NULL, position INTEGER NOT NULL, is_default BOOLEAN DEFAULT 0 NOT NULL, show_on_card BOOLEAN DEFAULT 0 NOT NULL, colour VARCHAR(7), PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "create_requests",
+   "create_requests",
+   "CREATE TABLE create_requests (\"key\" VARCHAR(200) NOT NULL, digest VARCHAR(64) NOT NULL, task_id VARCHAR(36), created_at DATETIME NOT NULL, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE SET NULL, PRIMARY KEY (\"key\"))"
+  ],
+  [
+   "table",
+   "credential_events",
+   "credential_events",
+   "CREATE TABLE credential_events (id VARCHAR(36) NOT NULL, credential_id VARCHAR(36) NOT NULL, name VARCHAR(64) NOT NULL, action VARCHAR(32) NOT NULL, detail VARCHAR(300) DEFAULT '' NOT NULL, at DATETIME NOT NULL, actor VARCHAR(160) DEFAULT '' NOT NULL, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "credentials",
+   "credentials",
+   "CREATE TABLE credentials (id VARCHAR(36) NOT NULL, name VARCHAR(64) COLLATE \"NOCASE\" NOT NULL, category VARCHAR(16) NOT NULL, type VARCHAR(32) NOT NULL, description VARCHAR(500) DEFAULT '' NOT NULL, enabled BOOLEAN DEFAULT '1' NOT NULL, backend VARCHAR(32), backend_ref VARCHAR(200), created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "definition_changes",
+   "definition_changes",
+   "CREATE TABLE definition_changes (id VARCHAR(36) NOT NULL, object_type VARCHAR(16) NOT NULL, object_id VARCHAR(36) NOT NULL, kind VARCHAR(32) NOT NULL, actor_kind VARCHAR(16) NOT NULL, actor_name VARCHAR(64) NOT NULL, data TEXT DEFAULT '{}' NOT NULL, created_at DATETIME NOT NULL, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "execution_queue",
+   "execution_queue",
+   "CREATE TABLE execution_queue (seq INTEGER NOT NULL, execution_id VARCHAR(36) NOT NULL, task_id VARCHAR(36) NOT NULL, request TEXT NOT NULL, queued_at DATETIME NOT NULL, FOREIGN KEY(execution_id) REFERENCES executions (id) ON DELETE CASCADE, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (seq), UNIQUE (execution_id), UNIQUE (task_id))"
+  ],
+  [
+   "table",
+   "executions",
+   "executions",
+   "CREATE TABLE \"executions\" (id VARCHAR(36) NOT NULL, task_id VARCHAR(36) NOT NULL, number INTEGER NOT NULL, pipeline_id VARCHAR(36), pipeline_name VARCHAR(255) DEFAULT ('') NOT NULL, started_stage_id VARCHAR(36), started_stage_name VARCHAR(255), started_action_id VARCHAR(36), started_action_name VARCHAR(255), final_stage_name VARCHAR(255), final_action_name VARCHAR(255), status VARCHAR(16) NOT NULL, note TEXT, started_by VARCHAR(16) NOT NULL, step_count INTEGER DEFAULT '0' NOT NULL, snapshot TEXT DEFAULT '{}' NOT NULL, created_at DATETIME NOT NULL, started_at DATETIME NOT NULL, finished_at DATETIME, context TEXT DEFAULT '{}' NOT NULL, guard_state TEXT DEFAULT '{}' NOT NULL, dry_run BOOLEAN DEFAULT 0 NOT NULL, observed BOOLEAN DEFAULT 0 NOT NULL, pipeline_version INTEGER, end_cause VARCHAR(16), acknowledged_at DATETIME, acknowledged_by VARCHAR(64), queued_at DATETIME, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "external_credentials",
+   "external_credentials",
+   "CREATE TABLE external_credentials (credential_id VARCHAR(36) NOT NULL, settings TEXT DEFAULT '{}' NOT NULL, last_test_at DATETIME, last_test_ok BOOLEAN, last_test_message VARCHAR(300), FOREIGN KEY(credential_id) REFERENCES credentials (id) ON DELETE CASCADE, PRIMARY KEY (credential_id))"
+  ],
+  [
+   "table",
+   "graph_edges",
+   "graph_edges",
+   "CREATE TABLE \"graph_edges\" (id VARCHAR(36) NOT NULL, graph_id VARCHAR(36) NOT NULL, source_id VARCHAR(36) NOT NULL, source_port VARCHAR(16) NOT NULL, target_id VARCHAR(36) NOT NULL, target_port VARCHAR(16) NOT NULL, style VARCHAR(16) DEFAULT 'curved' NOT NULL, source_slot INTEGER DEFAULT '0' NOT NULL, target_slot INTEGER DEFAULT '0' NOT NULL, CONSTRAINT ck_graph_edges_slots CHECK (source_slot BETWEEN 0 AND 2 AND target_slot BETWEEN 0 AND 2), CONSTRAINT ck_graph_edges_style CHECK (style IN ('curved', 'straight', 'elbow')), CONSTRAINT ux_graph_edges_output UNIQUE (source_id, source_port), FOREIGN KEY(graph_id) REFERENCES graphs (id) ON DELETE CASCADE, FOREIGN KEY(source_id) REFERENCES graph_nodes (id) ON DELETE CASCADE, FOREIGN KEY(target_id) REFERENCES graph_nodes (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "graph_nodes",
+   "graph_nodes",
+   "CREATE TABLE \"graph_nodes\" (id VARCHAR(36) NOT NULL, graph_id VARCHAR(36) NOT NULL, kind VARCHAR(16) NOT NULL, stage_id VARCHAR(36), name VARCHAR(255) NOT NULL, x FLOAT DEFAULT '0' NOT NULL, y FLOAT DEFAULT '0' NOT NULL, width FLOAT, height FLOAT, created_at DATETIME DEFAULT (CURRENT_TIMESTAMP) NOT NULL, updated_at DATETIME DEFAULT (CURRENT_TIMESTAMP) NOT NULL, fail_enabled BOOLEAN DEFAULT 0 NOT NULL, definition_id VARCHAR(36), seconds INTEGER, config JSON DEFAULT '{}' NOT NULL, CONSTRAINT fk_graph_nodes_definition FOREIGN KEY(definition_id) REFERENCES graphs (id) ON DELETE SET NULL, FOREIGN KEY(graph_id) REFERENCES graphs (id) ON DELETE CASCADE, FOREIGN KEY(stage_id) REFERENCES graph_nodes (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "graph_versions",
+   "graph_versions",
+   "CREATE TABLE graph_versions (id VARCHAR(36) NOT NULL, graph_id VARCHAR(36) NOT NULL, number INTEGER NOT NULL, content TEXT NOT NULL, fingerprint VARCHAR(64) NOT NULL, source_number INTEGER, published_via VARCHAR(16) NOT NULL, published_at DATETIME NOT NULL, CONSTRAINT ux_graph_versions_number UNIQUE (graph_id, number), FOREIGN KEY(graph_id) REFERENCES graphs (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "graphs",
+   "graphs",
+   "CREATE TABLE \"graphs\" (id VARCHAR(36) NOT NULL, name VARCHAR(255) NOT NULL, status VARCHAR(32) DEFAULT 'draft' NOT NULL, created_at DATETIME DEFAULT (CURRENT_TIMESTAMP) NOT NULL, updated_at DATETIME DEFAULT (CURRENT_TIMESTAMP) NOT NULL, kind VARCHAR(16) DEFAULT 'pipeline' NOT NULL, slug VARCHAR(100) NOT NULL, purpose VARCHAR(16) DEFAULT 'pipeline' NOT NULL, description TEXT DEFAULT '' NOT NULL, tags JSON DEFAULT '[]' NOT NULL, published_number INTEGER, observe_state JSON, CONSTRAINT ck_graphs_kind CHECK (kind IN ('pipeline', 'action')), PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "guard_attachments",
+   "guard_attachments",
+   "CREATE TABLE guard_attachments (id VARCHAR(36) NOT NULL, guard_id VARCHAR(36) NOT NULL, graph_id VARCHAR(36) NOT NULL, scope_type VARCHAR(16) NOT NULL, scope_id VARCHAR(36) NOT NULL, enabled BOOLEAN DEFAULT 1 NOT NULL, created_at DATETIME NOT NULL, FOREIGN KEY(graph_id) REFERENCES graphs (id) ON DELETE CASCADE, FOREIGN KEY(guard_id) REFERENCES guard_definitions (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "guard_definitions",
+   "guard_definitions",
+   "CREATE TABLE guard_definitions (id VARCHAR(36) NOT NULL, name VARCHAR(120) NOT NULL, description TEXT DEFAULT '' NOT NULL, scope_types TEXT DEFAULT '[\"pipeline\", \"stage\", \"action\"]' NOT NULL, \"trigger\" TEXT DEFAULT '{}' NOT NULL, condition TEXT DEFAULT '{}' NOT NULL, consequence VARCHAR(16) DEFAULT 'pause' NOT NULL, fallback VARCHAR(16) DEFAULT 'pause' NOT NULL, escalation TEXT DEFAULT '[]' NOT NULL, action_id VARCHAR(36), created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, published_number INTEGER, fire VARCHAR(8) DEFAULT 'every' NOT NULL, FOREIGN KEY(action_id) REFERENCES graphs (id) ON DELETE SET NULL, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "guard_versions",
+   "guard_versions",
+   "CREATE TABLE guard_versions (id VARCHAR(36) NOT NULL, guard_id VARCHAR(36) NOT NULL, number INTEGER NOT NULL, content TEXT NOT NULL, fingerprint VARCHAR(64) NOT NULL, source_number INTEGER, published_via VARCHAR(16) NOT NULL, published_at DATETIME NOT NULL, CONSTRAINT ux_guard_versions_number UNIQUE (guard_id, number), FOREIGN KEY(guard_id) REFERENCES guard_definitions (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "handbook_fts",
+   "handbook_fts",
+   "CREATE VIRTUAL TABLE handbook_fts USING fts5(title, summary, text, content='handbook_pages', content_rowid='rowid', tokenize='unicode61 remove_diacritics 2')"
+  ],
+  [
+   "table",
+   "handbook_fts_config",
+   "handbook_fts_config",
+   "CREATE TABLE 'handbook_fts_config'(k PRIMARY KEY, v)"
+  ],
+  [
+   "table",
+   "handbook_fts_data",
+   "handbook_fts_data",
+   "CREATE TABLE 'handbook_fts_data'(id INTEGER PRIMARY KEY, block BLOB)"
+  ],
+  [
+   "table",
+   "handbook_fts_docsize",
+   "handbook_fts_docsize",
+   "CREATE TABLE 'handbook_fts_docsize'(id INTEGER PRIMARY KEY, sz BLOB)"
+  ],
+  [
+   "table",
+   "handbook_fts_idx",
+   "handbook_fts_idx",
+   "CREATE TABLE 'handbook_fts_idx'(segid, term, pgno, PRIMARY KEY(segid, term))"
+  ],
+  [
+   "table",
+   "handbook_pages",
+   "handbook_pages",
+   "CREATE TABLE handbook_pages (id VARCHAR(200) NOT NULL, title VARCHAR(300) NOT NULL, summary VARCHAR(500) NOT NULL, order_no INTEGER NOT NULL, since VARCHAR(16) NOT NULL, until VARCHAR(16), tags TEXT, text TEXT NOT NULL, source VARCHAR(16) NOT NULL, source_version VARCHAR(32), source_ref VARCHAR(200) NOT NULL, fetched_at DATETIME NOT NULL, sha256 VARCHAR(64) NOT NULL, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "internal_credentials",
+   "internal_credentials",
+   "CREATE TABLE internal_credentials (credential_id VARCHAR(36) NOT NULL, expires_at DATETIME, revoked_at DATETIME, last_used_at DATETIME, FOREIGN KEY(credential_id) REFERENCES credentials (id) ON DELETE CASCADE, PRIMARY KEY (credential_id))"
+  ],
+  [
+   "table",
+   "internal_tokens",
+   "internal_tokens",
+   "CREATE TABLE internal_tokens (id VARCHAR(36) NOT NULL, credential_id VARCHAR(36) NOT NULL, public_id VARCHAR(16) NOT NULL, token_hash VARCHAR(64) NOT NULL, created_at DATETIME NOT NULL, valid_until DATETIME, FOREIGN KEY(credential_id) REFERENCES credentials (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "lanes",
+   "lanes",
+   "CREATE TABLE \"lanes\" (\"key\" VARCHAR(32) NOT NULL, title VARCHAR(40) NOT NULL, position INTEGER NOT NULL, created_at DATETIME DEFAULT (CURRENT_TIMESTAMP) NOT NULL, style VARCHAR(16) DEFAULT 'normal' NOT NULL, uuid VARCHAR(36) DEFAULT '' NOT NULL, collapsed BOOLEAN DEFAULT 0 NOT NULL, CONSTRAINT ck_lanes_style CHECK (style IN ('normal', 'finished')), PRIMARY KEY (\"key\"))"
+  ],
+  [
+   "table",
+   "llm_models",
+   "llm_models",
+   "CREATE TABLE llm_models (id VARCHAR(36) NOT NULL, provider_id VARCHAR(36) NOT NULL, model_id VARCHAR(200) NOT NULL, label VARCHAR(200) DEFAULT '' NOT NULL, source VARCHAR(16) NOT NULL, enabled BOOLEAN DEFAULT 0 NOT NULL, available BOOLEAN DEFAULT '1' NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, CONSTRAINT ux_llm_models_provider UNIQUE (provider_id, model_id), FOREIGN KEY(provider_id) REFERENCES llm_providers (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "llm_providers",
+   "llm_providers",
+   "CREATE TABLE llm_providers (id VARCHAR(36) NOT NULL, kind VARCHAR(32) NOT NULL, name VARCHAR(60) COLLATE \"NOCASE\" NOT NULL, base_url VARCHAR(500), secret_name VARCHAR(64), default_model VARCHAR(200), is_default BOOLEAN DEFAULT 0 NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, allow_http BOOLEAN NOT NULL DEFAULT 0, PRIMARY KEY (id), UNIQUE (name), check_message TEXT, check_ok BOOLEAN, checked_at DATETIME)"
+  ],
+  [
+   "table",
+   "pipeline_runs",
+   "pipeline_runs",
+   "CREATE TABLE \"pipeline_runs\" (id VARCHAR(36) NOT NULL, task_id VARCHAR(36) NOT NULL, pipeline_id VARCHAR(36), status VARCHAR(16) NOT NULL, started_by VARCHAR(16) NOT NULL, stage_id VARCHAR(36), action_id VARCHAR(36), note TEXT, snapshot TEXT NOT NULL, created_at DATETIME DEFAULT (CURRENT_TIMESTAMP) NOT NULL, updated_at DATETIME DEFAULT (CURRENT_TIMESTAMP) NOT NULL, execution_id VARCHAR(36), dry_run BOOLEAN DEFAULT 0 NOT NULL, observed BOOLEAN DEFAULT 0 NOT NULL, CONSTRAINT ck_pipeline_runs_started_by CHECK (started_by IN ('user', 'api', 'mcp', 'system')), CONSTRAINT ck_pipeline_runs_status CHECK (status IN ('running', 'stopped', 'done', 'failed')), CONSTRAINT fk_pipeline_runs_execution_id_executions FOREIGN KEY(execution_id) REFERENCES executions (id) ON DELETE SET NULL, FOREIGN KEY(pipeline_id) REFERENCES graphs (id) ON DELETE SET NULL, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (id), UNIQUE (task_id))"
+  ],
+  [
+   "table",
+   "run_agent_turns",
+   "run_agent_turns",
+   "CREATE TABLE run_agent_turns (id VARCHAR(36) NOT NULL, execution_id VARCHAR(36) NOT NULL, node_id VARCHAR(36) NOT NULL, visit INTEGER NOT NULL, turn INTEGER NOT NULL, payload JSON NOT NULL, size INTEGER DEFAULT '0' NOT NULL, attempts INTEGER DEFAULT '0' NOT NULL, http_status INTEGER, is_error BOOLEAN DEFAULT '0' NOT NULL, finish_reason VARCHAR(32), wrap_up BOOLEAN DEFAULT '0' NOT NULL, tokens INTEGER, prompt_tokens INTEGER, completion_tokens INTEGER, cached_tokens INTEGER, text_chars INTEGER DEFAULT '0' NOT NULL, said TEXT, omitted VARCHAR(16), calls JSON DEFAULT '[]' NOT NULL, started_at DATETIME NOT NULL, finished_at DATETIME NOT NULL, FOREIGN KEY(execution_id) REFERENCES executions (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "run_files",
+   "run_files",
+   "CREATE TABLE run_files (id VARCHAR(36) NOT NULL, execution_id VARCHAR(36) NOT NULL, node_id VARCHAR(36) NOT NULL, seq INTEGER NOT NULL, path VARCHAR(255) NOT NULL, size INTEGER NOT NULL, sha256 VARCHAR(64) NOT NULL, content BLOB NOT NULL, created_at DATETIME NOT NULL, FOREIGN KEY(execution_id) REFERENCES executions (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "run_node_results",
+   "run_node_results",
+   "CREATE TABLE \"run_node_results\" (id VARCHAR(36) NOT NULL, run_id VARCHAR(36) NOT NULL, seq INTEGER NOT NULL, pipeline_id VARCHAR(36), depth INTEGER DEFAULT '0' NOT NULL, top_stage_id VARCHAR(36), stage_id VARCHAR(36), action_id VARCHAR(36), definition_id VARCHAR(36), node_id VARCHAR(36) NOT NULL, node_name VARCHAR(255) DEFAULT ('') NOT NULL, kind VARCHAR(16) NOT NULL, outcome VARCHAR(8) NOT NULL, port VARCHAR(16), exit_code INTEGER, output TEXT DEFAULT ('') NOT NULL, reason TEXT, data JSON, started_at DATETIME NOT NULL, finished_at DATETIME NOT NULL, execution_id VARCHAR(36), detail JSON, attempts INTEGER DEFAULT '1' NOT NULL, error_kind VARCHAR(24) DEFAULT '' NOT NULL, item_index INTEGER, round INTEGER, CONSTRAINT fk_run_node_results_execution_id_executions FOREIGN KEY(execution_id) REFERENCES executions (id) ON DELETE CASCADE, FOREIGN KEY(run_id) REFERENCES pipeline_runs (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "run_stages",
+   "run_stages",
+   "CREATE TABLE run_stages (run_id VARCHAR(36) NOT NULL, stage_id VARCHAR(36) NOT NULL, name VARCHAR(255) NOT NULL, position INTEGER NOT NULL, status VARCHAR(16) NOT NULL, CONSTRAINT ck_run_stages_status CHECK (status IN ('pending', 'running', 'passed', 'failed', 'skipped')), FOREIGN KEY(run_id) REFERENCES pipeline_runs (id) ON DELETE CASCADE, PRIMARY KEY (run_id, stage_id))"
+  ],
+  [
+   "table",
+   "secrets",
+   "secrets",
+   "CREATE TABLE secrets (id VARCHAR(36) NOT NULL, name VARCHAR(64) NOT NULL, value BLOB NOT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "security_events",
+   "security_events",
+   "CREATE TABLE security_events (id VARCHAR(36) NOT NULL, at DATETIME NOT NULL, actor VARCHAR(160) NOT NULL, action VARCHAR(64) NOT NULL, target VARCHAR(255) DEFAULT '' NOT NULL, outcome VARCHAR(16) NOT NULL, detail TEXT DEFAULT '{}' NOT NULL, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "startup_findings",
+   "startup_findings",
+   "CREATE TABLE startup_findings (id VARCHAR(36) NOT NULL, fingerprint VARCHAR(64) NOT NULL, code VARCHAR(32) NOT NULL, severity VARCHAR(16) NOT NULL, subject VARCHAR(255) DEFAULT '' NOT NULL, suggestion VARCHAR(255), message TEXT NOT NULL, first_seen_at DATETIME NOT NULL, last_seen_at DATETIME NOT NULL, acknowledged_at DATETIME, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "task_activity",
+   "task_activity",
+   "CREATE TABLE task_activity (id VARCHAR(36) NOT NULL, task_id VARCHAR(36) NOT NULL, kind VARCHAR(16) NOT NULL, actor_kind VARCHAR(16) NOT NULL, actor_name VARCHAR(64) NOT NULL, execution_id VARCHAR(36), data TEXT DEFAULT '{}' NOT NULL, created_at DATETIME NOT NULL, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "task_comments",
+   "task_comments",
+   "CREATE TABLE task_comments (id VARCHAR(36) NOT NULL, task_id VARCHAR(36) NOT NULL, body TEXT NOT NULL, author_kind VARCHAR(16) NOT NULL, author VARCHAR(64) NOT NULL, execution_id VARCHAR(36), created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, kind VARCHAR(16) DEFAULT 'comment' NOT NULL, answers_id VARCHAR(36), resume TEXT, decision VARCHAR(16), FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "task_labels",
+   "task_labels",
+   "CREATE TABLE task_labels (task_id VARCHAR(36) NOT NULL, label_id VARCHAR(36) NOT NULL, FOREIGN KEY(label_id) REFERENCES card_labels (id) ON DELETE CASCADE, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (task_id, label_id))"
+  ],
+  [
+   "table",
+   "task_number_seq",
+   "task_number_seq",
+   "CREATE TABLE task_number_seq (id INTEGER NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "tasks",
+   "tasks",
+   "CREATE TABLE \"tasks\" (id VARCHAR(36) NOT NULL, title VARCHAR(255) NOT NULL, body TEXT, status VARCHAR(32) NOT NULL, created_at DATETIME DEFAULT (CURRENT_TIMESTAMP) NOT NULL, updated_at DATETIME DEFAULT (CURRENT_TIMESTAMP) NOT NULL, position FLOAT DEFAULT 0 NOT NULL, parent_id VARCHAR(36), number INTEGER, pipeline_id VARCHAR(36), stage_id VARCHAR(36), action_id VARCHAR(36), created_by VARCHAR(16) DEFAULT 'user' NOT NULL, execution_seq INTEGER DEFAULT '0' NOT NULL, field_values TEXT DEFAULT '{}' NOT NULL, archived_at DATETIME, archived_from_status VARCHAR(32), technical BOOLEAN DEFAULT 0 NOT NULL, state_id VARCHAR(36) REFERENCES card_states (id), pinned BOOLEAN DEFAULT 0 NOT NULL, CONSTRAINT ck_tasks_created_by CHECK (created_by IN ('user', 'api', 'mcp', 'action')), CONSTRAINT fk_tasks_parent_id FOREIGN KEY(parent_id) REFERENCES tasks (id) ON DELETE SET NULL, CONSTRAINT fk_tasks_pipeline_id FOREIGN KEY(pipeline_id) REFERENCES graphs (id) ON DELETE SET NULL, CONSTRAINT fk_tasks_status_lanes FOREIGN KEY(status) REFERENCES lanes (\"key\") ON DELETE RESTRICT, PRIMARY KEY (id))"
+  ],
+  [
+   "table",
+   "workbench_files",
+   "workbench_files",
+   "CREATE TABLE \"workbench_files\" (id VARCHAR(36) NOT NULL, task_id VARCHAR(36) NOT NULL, execution_id VARCHAR(36), node_id VARCHAR(36) NOT NULL, node_name VARCHAR(255) NOT NULL, path VARCHAR(255) NOT NULL, path_key VARCHAR(255) NOT NULL, format VARCHAR(32) NOT NULL, size INTEGER NOT NULL, sha256 VARCHAR(64) NOT NULL, content BLOB NOT NULL, created_at DATETIME NOT NULL, modified_at DATETIME NOT NULL, source VARCHAR(16) DEFAULT 'node' NOT NULL, CONSTRAINT ck_workbench_files_owner CHECK ((source = 'node' AND execution_id IS NOT NULL) OR (source = 'upload' AND execution_id IS NULL)), CONSTRAINT ck_workbench_files_source CHECK (source IN ('node', 'upload')), FOREIGN KEY(execution_id) REFERENCES executions (id) ON DELETE CASCADE, FOREIGN KEY(task_id) REFERENCES tasks (id) ON DELETE CASCADE, PRIMARY KEY (id))"
+  ]
+ ],
+ "alembic_version": [
+  [
+   "0104"
+  ]
+ ],
+ "sha256": "79914de3cce09295e6676adb62df79960ff6cb7e3fddbd443caa2f66c17521ce"
+}

@@ -1,13 +1,6 @@
 {% extends "base.html" %}
 {% from "components/alert.html" import alert %}
-{% from "components/confirm_modal.html" import confirm_modal %}
-{% from "components/form_modal.html" import form_modal, NAME_FIELDS %}
 {% from "components/icons.html" import icon %}
-{% from "components/modal.html" import modal %}
-{% from "components/guard_modal.html" import guard_modal %}
-{% from "components/credential_modal.html" import credential_modal %}
-{% from "components/node_window_modal.html" import node_window_modal %}
-{% from "components/guard_attach_modal.html" import guard_attach_modal %}
 {% block title %}{{ t('page.' ~ section.key) }} · OpenArtifact{% endblock %}
 {% block page_styles %}<link rel="stylesheet" href="/static/css/editor.css">
 <link rel="stylesheet" href="/static/css/agents.css">
@@ -22,15 +15,8 @@
      data-menu-placeholders='{{ menu_placeholders|tojson }}'>
     {{ alert() }}
     <div class="ge-bar glass" role="toolbar" aria-label="{{ t('graph.' ~ section.key ~ '.tools') }}">
-        <a class="button button--ghost button--sm" href="{{ section.path }}">{{ t('graph.' ~ section.key ~ '.all') }}</a>
-        <a class="button button--ghost button--sm" href="#" data-back hidden></a>
-        <span class="ge-bar__state" data-publication hidden></span>
-        <span class="ge-bar__spacer"></span>
-        <button type="button" class="button button--ghost button--sm" data-zoom-out aria-label="{{ t('execution_flow.zoom_out') }}">−</button>
-        <span class="ge-bar__zoom" data-zoom-label aria-live="polite">100%</span>
-        <button type="button" class="button button--ghost button--sm" data-zoom-in aria-label="{{ t('execution_flow.zoom_in') }}">+</button>
-        <button type="button" class="button button--ghost button--sm" data-zoom-fit>{{ t('execution_flow.fit') }}</button>
-    </div>
+{% for part in region('openartifact.editor.toolbar') %}{% include part.template %}
+{% endfor %}    </div>
     <div class="ge-main">
         <div class="ge-canvas">
             <div class="ge-viewport glass" data-viewport tabindex="-1" role="application" aria-label="{{ t('graph.' ~ section.key ~ '.canvas') }}">
@@ -49,18 +35,6 @@
         </div>
     </div>
 </div>
-{# the settings of a node, opened by a double click (or Enter on a node) #}
-{% call modal("node-modal", t('common.settings'), size="wide", reason="the settings of some kinds are two columns (Definition and Behaviour)") %}
-<div class="modal__body ge-inspector" data-inspector></div>
-{% endcall %}
-{{ form_modal("new-modal", t('common.new'), NAME_FIELDS) }}
-{# the guard editor (ADR-060): a definition of the library, opened from a shield popup or "New guard"; in a pipeline and in an action #}
-{{ guard_modal() }}
-{{ credential_modal() }}
-{# the node window with two registers (card 456), for the kinds that fill it #}
-{{ node_window_modal() }}
-{{ guard_attach_modal() }}
-{{ confirm_modal("confirm-modal", t('common.delete')) }}
-{% include "components/history_row_template.html" %}{# the rows of the dry runs in the Dry run tab #}
-{% endblock %}
+{% for window in region('openartifact.editor.windows') %}{% include window.template %}
+{% endfor %}{% endblock %}
 {% block scripts %}<script type="module" src="/static/js/editor/editor-main.js"></script>{% endblock %}

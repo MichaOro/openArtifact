@@ -106,97 +106,100 @@ export class InspectorBlocks {
   }
 
   /**
-   * The window of a Trigger: the tab *Inputs* (what `inner` holds, the settings as before) and the tab *Dry run* (dry-run-panel.js). A graph for
-   * guards has no dry run, so its window stays as it was. The tab chosen stays chosen while the window is drawn again and when it is opened again.
-   * @param {object} node the trigger @param {(HTMLElement|null)[]} inner what the Inputs tab holds
+   * The registers of a settings window, in the order of the slot `tabs` (editor.js gives it as `editor.tabs()`): the built-in ones that are there and the
+   * ones other distributions add for this node. A built-in register that the layout hides is not in the slot, so it is not drawn. Without the slot
+   * (a plain editor in a test) the built-in ones come in the order they are given.
+   * @param {object} node
+   * @param {Object<string, () => {name: string, label: string, body: HTMLElement}|null>} builtin the built-in registers by their key in the slot; a function that gives null: not for this node
+   * @returns {{name: string, label: string, body: HTMLElement}[]}
    */
-  triggerTabs(node, inner) {
-    const content = inner.filter(Boolean);
-    const dry = this.editor.dryRunPanel?.(node);
-    if (!dry) return content.length === 1 ? content[0] : wrapAll(content);
-    const chosen = this.editor.dryRunTab?.() === "dry-run" ? "dry-run" : "inputs";
+  #registers(node, builtin) {
+    const list = this.editor.tabs?.() ?? Object.keys(builtin).map((key) => ({ key, foreign: false }));
+    const type = typeOf(node);
+    return list.flatMap((each) => {
+      if (!each.foreign) return [builtin[each.key]?.() ?? []].flat();
+      if (!each.part.applies(node, type)) return [];
+      const body = each.part.render?.(node, type);
+      return body instanceof Node ? [{ name: each.key, label: String(each.part.label ?? each.key), body }] : [];
+    });
+  }
+
+  /** A strip of registers with their panels (`prefix`: ids are `<prefix>-tab-<name>` and `<prefix>-panel-<name>`). The register chosen stays chosen
+   * while the window is drawn again (`chosen`, `onChoose`). */
+  #tabbed(prefix, ariaLabel, entries, chosen, onChoose) {
+    const names = entries.map((entry) => entry.name);
+    const current = names.includes(chosen) ? chosen : names[0];
     const strip = document.createElement("div");
     strip.className = "task-tabs ge-dry-tabs";
     strip.setAttribute("role", "tablist");
-    strip.setAttribute("aria-label", t("editor.dry_run.tabs_label"));
-    const panels = {};
-    const make = (name, label, body) => {
+    strip.setAttribute("aria-label", ariaLabel);
+    const wrap = document.createElement("div");
+    wrap.className = "ge-dry-tabbed";
+    wrap.append(strip);
+    for (const { name, label, body } of entries) {
       const tab = document.createElement("button");
       tab.type = "button";
       tab.className = "task-tab";
-      tab.id = `trigger-tab-${name}`;
+      tab.id = `${prefix}-tab-${name}`;
       tab.dataset.tab = name;
-      tab.dataset.focusKey = `trigger-tab-${name}`;
+      tab.dataset.focusKey = `${prefix}-tab-${name}`;
       tab.setAttribute("role", "tab");
-      tab.setAttribute("aria-controls", `trigger-panel-${name}`);
-      tab.setAttribute("aria-selected", String(name === chosen));
-      if (name !== chosen) tab.tabIndex = -1;
+      tab.setAttribute("aria-controls", `${prefix}-panel-${name}`);
+      tab.setAttribute("aria-selected", String(name === current));
+      if (name !== current) tab.tabIndex = -1;
       tab.textContent = label;
       strip.append(tab);
       const panel = document.createElement("div");
-      panel.id = `trigger-panel-${name}`;
+      panel.id = `${prefix}-panel-${name}`;
       panel.className = "ge-dry-panel";
       panel.setAttribute("role", "tabpanel");
       panel.setAttribute("aria-labelledby", tab.id);
-      panel.hidden = name !== chosen;
+      panel.hidden = name !== current;
       panel.append(body);
-      panels[name] = panel;
-    };
-    make("inputs", t("editor.dry_run.tab_inputs"), wrapAll(content));
-    make("dry-run", t("editor.dry_run.tab_dry_run"), dry);
-    const wrap = document.createElement("div");
-    wrap.className = "ge-dry-tabbed";
-    wrap.append(strip, panels.inputs, panels["dry-run"]);
+      wrap.append(panel);
+    }
     // the tab list needs its panels in the document: it is made as soon as the window has put this in
     queueMicrotask(() => {
-      if (wrap.isConnected) new Tabs(strip, (name) => this.editor.setDryRunTab?.(name));
+      if (wrap.isConnected) new Tabs(strip, onChoose);
     });
     return wrap;
   }
 
   /**
-   * The window of a node that leaves a result (ADR-087): the tab *Settings* (what `sections` holds) and the tab *Mock* (mock-panel.js). The tab chosen
-   * stays chosen while the window is drawn again; the pencil beside the close button of the window opens the Mock tab.
+   * The window of a Trigger: the tab *Inputs* (what `inner` holds, the settings as before) and the tab *Dry run* (dry-run-panel.js), then the registers other
+   * distributions add. A graph for guards has no dry run, so its window stays as it was (unless a register is added). The tab chosen stays chosen while the
+   * window is drawn again and when it is opened again.
+   * @param {object} node the trigger @param {(HTMLElement|null)[]} inner what the Inputs tab holds
+   */
+  triggerTabs(node, inner) {
+    const content = inner.filter(Boolean);
+    const dry = this.editor.dryRunPanel?.(node);
+    const entries = this.#registers(node, {
+      settings: () => ({ name: "inputs", label: t("editor.dry_run.tab_inputs"), body: wrapAll(content) }),
+      "dry-run": () => (dry ? { name: "dry-run", label: t("editor.dry_run.tab_dry_run"), body: dry } : null),
+    });
+    if (entries.length < 2) return content.length === 1 ? content[0] : wrapAll(content);
+    return this.#tabbed("trigger", t("editor.dry_run.tabs_label"), entries, this.editor.dryRunTab?.(), (name) => this.editor.setDryRunTab?.(name));
+  }
+
+  /**
+   * The window of a node that leaves a result (ADR-087): the tab *Settings* (what `sections` holds) and the tab *Mock* (mock-panel.js), then the registers
+   * other distributions add for the node. The tab chosen stays chosen while the window is drawn again; the pencil beside the close button of the window
+   * opens the Mock tab. The Trigger's window has its own strip (triggerTabs) and is left as it is.
    * @param {object} node @param {HTMLElement[]} sections the settings window as it was
    */
   mockTabs(node, sections) {
-    if (!mockable(typeOf(node), node) || !this.editor.saveMock) return sections;
-    const chosen = this.editor.nodeTab?.() === "mock" ? "mock" : "settings";
-    const strip = document.createElement("div");
-    strip.className = "task-tabs ge-dry-tabs";
-    strip.setAttribute("role", "tablist");
-    strip.setAttribute("aria-label", t("editor.mock.tabs_label"));
-    const wrap = document.createElement("div");
-    wrap.className = "ge-dry-tabbed";
-    const bodies = { settings: wrapAll(sections.filter(Boolean)), mock: mockPanel(node, this.editor) };
-    bodies.settings.className = "ge-node-settings";
-    wrap.append(strip);
-    for (const [name, label] of [["settings", t("editor.mock.tab_settings")], ["mock", t("editor.mock.tab_mock")]]) {
-      const tab = document.createElement("button");
-      tab.type = "button";
-      tab.className = "task-tab";
-      tab.id = `node-tab-${name}`;
-      tab.dataset.tab = name;
-      tab.dataset.focusKey = `node-tab-${name}`;
-      tab.setAttribute("role", "tab");
-      tab.setAttribute("aria-controls", `node-panel-${name}`);
-      tab.setAttribute("aria-selected", String(name === chosen));
-      if (name !== chosen) tab.tabIndex = -1;
-      tab.textContent = label;
-      strip.append(tab);
-      const panel = document.createElement("div");
-      panel.id = `node-panel-${name}`;
-      panel.className = "ge-dry-panel";
-      panel.setAttribute("role", "tabpanel");
-      panel.setAttribute("aria-labelledby", tab.id);
-      panel.hidden = name !== chosen;
-      panel.append(bodies[name]);
-      wrap.append(panel);
-    }
-    queueMicrotask(() => {
-      if (wrap.isConnected) new Tabs(strip, (name) => this.editor.setNodeTab?.(name));
+    if (sections.some((el) => el.classList?.contains("ge-dry-tabbed"))) return sections;
+    const entries = this.#registers(node, {
+      settings: () => {
+        const body = wrapAll(sections.filter(Boolean));
+        body.className = "ge-node-settings";
+        return { name: "settings", label: t("editor.mock.tab_settings"), body };
+      },
+      mock: () => (mockable(typeOf(node), node) && this.editor.saveMock ? { name: "mock", label: t("editor.mock.tab_mock"), body: mockPanel(node, this.editor) } : null),
     });
-    return [wrap];
+    if (entries.length < 2) return sections;
+    return [this.#tabbed("node", t("editor.mock.tabs_label"), entries, this.editor.nodeTab?.(), (name) => this.editor.setNodeTab?.(name))];
   }
 
   /** An agent node: its agent, the input mapping and the settings with their overrides (agent-inspector.js). */

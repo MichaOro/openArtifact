@@ -10,36 +10,12 @@
 <div class="modal__layout">
 <section class="task-view" data-task-view data-tab="details" hidden>
     <div class="task-tabs" role="tablist" aria-label="{{ t('create_task.artifact_sections') }}" data-tabs>
-        <button type="button" class="task-tab" role="tab" id="artifact-tab-details" data-tab="details"
-                aria-controls="artifact-panel-details" aria-selected="true">{{ t('common.details') }}</button>
-        <button type="button" class="task-tab" role="tab" id="artifact-tab-comments" data-tab="comments"
-                aria-controls="artifact-panel-comments" aria-selected="false" tabindex="-1">{{ t('common.comments') }}<span class="task-tab__badge" data-comments-count hidden></span></button>
-        <button type="button" class="task-tab" role="tab" id="artifact-tab-history" data-tab="history"
-                aria-controls="artifact-panel-history" aria-selected="false" tabindex="-1">{{ t('common.history') }}<span class="task-tab__badge" data-history-count hidden></span></button>
-    </div>
-    <div class="modal__body" role="tabpanel" id="artifact-panel-details" aria-labelledby="artifact-tab-details" tabindex="0">
-        <h3 class="task-view__title" data-view-title></h3>
-        <ul class="task-view__labels" data-view-labels hidden></ul>
-        <div class="task-view__body" data-view-body></div>
-        <p class="task-view__warning" role="status" data-view-warning hidden></p>
-    </div>
-    {% include "components/comments_panel.html" %}
-    {% include "components/history_panel.html" %}
-    <footer class="modal__footer">
-        <div class="modal__footer-start">
-            <button type="button" class="button button--ghost" data-view-back hidden>{{ t('common.back') }}</button>
-            <button type="button" class="button button--ghost card-run" data-card-action="run" data-state="idle" title="{{ t('create_task.start_processing') }}">
-                {{ icon("play") }}
-                <span data-run-label>{{ t('create_task.start_processing') }}</span>
-            </button>
-        </div>
-        <button type="button" class="button button--ghost" data-modal-close>{{ t('common.close') }}</button>
-        <button type="button" class="button button--primary" data-view-edit>{{ t('common.edit') }}</button>
-        <button type="submit" form="comment-form" class="button button--primary" aria-disabled="true" data-comments-send>
-            {{ icon("message") }}
-            <span>{{ t('comments.comment') }}</span>
-        </button>
-    </footer>
+{% for part in region('openartifact.artifact-dialog.tabs') %}{% set dialog_piece = "tab" %}{% include part.template %}
+{% endfor %}    </div>
+{% for part in region('openartifact.artifact-dialog.tabs') %}{% set dialog_piece = "panel" %}{% include part.template %}
+{% endfor %}    <footer class="modal__footer">
+{% for part in region('openartifact.artifact-dialog.footer') %}{% include part.template %}
+{% endfor %}    </footer>
 </section>
 {% call dialog_form("create-task-modal", ARTIFACT_FIELDS) %}{% endcall %}
 <aside class="card-nav" id="card-nav" data-card-nav data-state="collapsed" data-context="create" aria-label="{{ t('create_task.artifact_details') }}">

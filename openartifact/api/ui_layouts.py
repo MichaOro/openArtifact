@@ -39,16 +39,16 @@ class LayoutRead(BaseModel):
     shipped: dict[str, Any]
 
 
-def _described(kind: str, name: str) -> tuple[str, dict[str, Any]]:
+def _described(request: Request, kind: str, name: str) -> tuple[str, dict[str, Any]]:
     window = f"{kind}/{name}"
     if not layout.WINDOW.fullmatch(window):
         raise HTTPException(status_code=404, detail="Unknown window")
     if kind == "forms":
-        form = forms.FORMS.get(name)
+        form = request.app.state.forms.get(name)
         if form is None:
             raise HTTPException(status_code=404, detail="Unknown window")
         return window, forms.describe(form)
-    node = NODE_TYPES.get(name)  # type: ignore[call-overload]
+    node = NODE_TYPES.get(name)
     if node is None:
         raise HTTPException(status_code=404, detail="Unknown window")
     return window, node.describe()
@@ -84,8 +84,10 @@ def build_ui_layouts_router(
         description=DESCRIPTION,
         responses=errors(404, 422),
     )
-    async def get_layout(kind: str, name: str, session: SessionDep) -> dict[str, Any]:
-        window, description = _described(kind, name)
+    async def get_layout(
+        kind: str, name: str, request: Request, session: SessionDep
+    ) -> dict[str, Any]:
+        window, description = _described(request, kind, name)
         return _read(window, description, (await layout.load_all(session)).get(window))
 
     @router.put(
@@ -100,7 +102,7 @@ def build_ui_layouts_router(
     async def put_layout(
         kind: str, name: str, payload: LayoutWrite, request: Request, session: SessionDep
     ) -> dict[str, Any]:
-        window, description = _described(kind, name)
+        window, description = _described(request, kind, name)
         try:
             checked = layout.check_layout(window, description, payload.model_dump())
         except layout.LayoutError as error:
@@ -121,7 +123,7 @@ def build_ui_layouts_router(
     async def delete_layout(
         kind: str, name: str, request: Request, session: SessionDep
     ) -> dict[str, Any]:
-        window, description = _described(kind, name)
+        window, description = _described(request, kind, name)
         await layout.save_raw(session, window, None)
         await session.commit()
         request.app.state.event_bus.publish("settings.changed", {"ui_layout": window})
@@ -134,8 +136,10 @@ def build_ui_layouts_router(
         description="The layout that applies, as a YAML file to put into the repository as the new default (order only: no texts, no values).",
         responses={200: {"content": {"application/yaml": {}}}, **errors(404, 422)},
     )
-    async def export_layout(kind: str, name: str, session: SessionDep) -> Response:
-        window, description = _described(kind, name)
+    async def export_layout(
+        kind: str, name: str, request: Request, session: SessionDep
+    ) -> Response:
+        window, description = _described(request, kind, name)
         data = _read(window, description, (await layout.load_all(session)).get(window))
         body = layout.export_yaml(window, data["layout"])
         return Response(

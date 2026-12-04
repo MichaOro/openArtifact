@@ -10,6 +10,35 @@ export const KINDS = [
   { value: "multi", label: t("artifact_fields.model.multi_select") },
 ];
 
+/** The types other distributions add (ADR-131, addendum 29): a type that is a preset of one of the built-in types, `{value, label, base, preset?}`. */
+const PRESET_KEYS = ["max_length", "min_value", "max_value", "integer_only", "default", "options"];
+
+/** The usable ones of what the modules of the slot `openartifact.artifact-fields.field-types` gave: the value and the label are text, the value is not a
+ * built-in one and not given before, the base is a built-in type. The others are left out (a type that cannot be used never breaks the editor). */
+export function cleanTypes(given) {
+  const seen = new Set(KINDS.map((k) => k.value));
+  const out = [];
+  for (const type of Array.isArray(given) ? given : []) {
+    if (!type || typeof type.value !== "string" || !type.value || typeof type.label !== "string" || !type.label || seen.has(type.value)) continue;
+    if (!KINDS.some((k) => k.value === type.base)) continue;
+    seen.add(type.value);
+    out.push(type);
+  }
+  return out;
+}
+
+/** The field with the preset of an added type: its base type and the settings the preset names (the texts of `options` become options of the editor). */
+export function presetField(field, type) {
+  const next = { ...field, type: type.base, default: type.base === "multi" ? [] : "", options: isSelect(type.base) ? field.options : [] };
+  for (const [key, value] of Object.entries(type.preset ?? {})) {
+    if (!PRESET_KEYS.includes(key)) continue;
+    if (key === "options") next.options = value.map((text) => newOption(String(text)));
+    else if (key === "default") next.default = type.base === "multi" ? [].concat(value ?? []).map(String) : value === null || value === undefined ? "" : String(value);
+    else next[key] = typeof value === "boolean" ? value : value === null || value === undefined ? "" : String(value);
+  }
+  return next;
+}
+
 const typeOf = (field) => (field.kind === "choice" ? (field.multiple ? "multi" : "single") : field.kind);
 export const isSelect = (type) => type === "single" || type === "multi";
 

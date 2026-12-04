@@ -1,0 +1,1 @@
+{% from "components/form_modal.html" import form_modal %}{% set LANE_FIELDS = [{"name": "title", "label": t('dialog.lane_name'), "kind": "text", "required": True, "maxlength": 40}] %}{{ form_modal("add-lane-modal", t('dialog.add_lane'), LANE_FIELDS, submit=t('dialog.add_lane')) }}

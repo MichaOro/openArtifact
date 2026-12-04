@@ -30,7 +30,7 @@ from openartifact.database import SessionOpener
 from openartifact.engine.snapshot import definition_data
 from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
-from openartifact.graph.node_types import node_type
+from openartifact.graph.node_types import kind_of, node_type
 from openartifact.graph.repository import GraphRepository
 from openartifact.guards import versions as guard_versions
 from openartifact.guards.schemas import (
@@ -539,7 +539,7 @@ class GuardService:
         if data.scope_type in ("stage", "action"):
             if node.kind != data.scope_type:
                 raise ArtifactError(422, f"The scope is not a {data.scope_type} of this {of}")
-        elif not node_type(NodeKind(node.kind)).guardable:
+        elif not node_type(kind_of(node.kind)).guardable:
             raise ArtifactError(
                 422, f"A guard cannot watch a {node.kind} node (it does not run as a step)"
             )

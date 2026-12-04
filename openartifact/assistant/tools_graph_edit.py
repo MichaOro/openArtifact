@@ -35,7 +35,7 @@ from openartifact.graph.editing import (
     graph_writes,
     node_state,
 )
-from openartifact.graph.node_types import node_type
+from openartifact.graph.node_types import kind_of, node_type
 from openartifact.graph.repository import GraphRepository, NodeError, PurposeError
 from openartifact.graph.rules import EdgeError
 from openartifact.graph.schemas import EdgeCreate, GraphCreate, NodeCreate, NodeUpdate
@@ -211,10 +211,10 @@ def _node_view(node: GraphNode, nodes: Sequence[GraphNode]) -> dict[str, Any]:
 
 
 def _place(
-    nodes: Sequence[GraphNode], kind: NodeKind, stage: GraphNode | None
+    nodes: Sequence[GraphNode], kind: NodeKind | str, stage: GraphNode | None
 ) -> tuple[float, float]:
     """A place for a node the call gave none: the next column right of the others, an action under the actions of its stage."""
-    if kind is NodeKind.ACTION and stage is not None:
+    if kind == NodeKind.ACTION and stage is not None:
         inside = [n for n in nodes if n.stage_id == stage.id]
         return _ACTION_X, _ACTION_Y + _ACTION_STEP * len(inside)
     top = [n for n in nodes if n.stage_id is None]
@@ -268,7 +268,7 @@ async def add_node(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     ref, kind, name = _text(args, "graph"), _text(args, "kind").lower(), _text(args, "name")
     config, x, y = _config(args), _number(args, "x"), _number(args, "y")
     try:
-        node_kind = NodeKind(kind)
+        node_kind = kind_of(kind)
     except ValueError:
         raise AssistantToolError(
             f"Unknown node kind '{kind}'. Find the kinds with list_node_types"
@@ -282,7 +282,7 @@ async def add_node(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
             nodes, _ = await repo.graph(graph.id)
             _name_free(nodes, name)
             stage = _node_of(nodes, str(args["stage"]), "stage") if args.get("stage") else None
-            if node_kind is NodeKind.ACTION and stage is None:
+            if node_kind == NodeKind.ACTION and stage is None:
                 raise AssistantToolError("An action needs a stage of this graph: say stage")
             if x is None and y is None:
                 x, y = _place(nodes, node_kind, stage)

@@ -1,6 +1,8 @@
 /* The filter form: the search and pipeline fields, and behind the filter icon (PopoverPanel) the status and origin toggles, the kind, the
  * time range and "Reset". It reads and writes a Filters value; the page decides what a change means. Text fields are applied
- * after a short pause, the toggles at once. */
+ * after a short pause, the toggles at once. The fields other distributions add (ADR-131, addendum 21) are inputs named like their
+ * query parameter (`extraParams`): checkboxes and radios give the checked values, a text field or a select its value; they travel in
+ * `Filters.extra`. */
 import { PopoverPanel } from "../components/popover-panel.js";
 import { Filters } from "./filters.js";
 import { t } from "../i18n.js";
@@ -11,9 +13,11 @@ export class FilterBar {
   /**
    * @param {HTMLFormElement} form
    * @param {(filters: Filters) => void} onChange
+   * @param {string[]} [extraParams] the names of the inputs other distributions added
    */
-  constructor(form, onChange) {
+  constructor(form, onChange, extraParams = []) {
     this.form = form;
+    this.extraParams = extraParams;
     this.onChange = onChange;
     this.filters = new Filters();
     this.timer = null;
@@ -29,9 +33,9 @@ export class FilterBar {
       this.#flush();
     });
     form.addEventListener("change", (event) => {
-      if (event.target.type === "checkbox" || event.target.type === "radio") this.#emit(this.#read());
+      if (event.target.type === "checkbox" || event.target.type === "radio" || this.#isExtra(event.target)) this.#emit(this.#read());
     });
-    for (const input of [this.pipeline, this.q]) {
+    for (const input of [this.pipeline, this.q, ...this.#extraTexts()]) {
       input.addEventListener("input", () => {
         window.clearTimeout(this.timer);
         this.timer = window.setTimeout(() => this.#flush(), TYPING_MS);
@@ -65,11 +69,40 @@ export class FilterBar {
       const range = since && until ? t("executions.filter_bar.range_between", { since, until }) : since ? t("executions.filter_bar.range_since", { since }) : until ? t("executions.filter_bar.range_until", { until }) : "";
       this.custom.querySelector("[data-custom-text]").textContent = t("executions.filter_bar.custom_range", { range });
     }
+    for (const name of this.extraParams) {
+      const values = filters.extra[name] ?? [];
+      for (const input of this.#extraInputs(name)) {
+        if (input.type === "checkbox" || input.type === "radio") input.checked = values.includes(input.value);
+        else if (document.activeElement !== input) input.value = values[0] ?? "";
+      }
+    }
     const count = filters.activeCount;
     this.activeBadge.textContent = count ? String(count) : "";
     this.activeBadge.hidden = !count;
     this.activeBadge.setAttribute("aria-label", count ? t("executions.filter_bar.active_count", { count }) : "");
     for (const button of this.resets) if (!button.closest("[data-empty-match]")) button.hidden = !filters.active;
+  }
+
+  #extraInputs(name) {
+    return [...this.form.elements].filter((input) => input.name === name);
+  }
+
+  #isExtra(input) {
+    return this.extraParams.includes(input.name);
+  }
+
+  /** The text fields of the extra filters: applied after a pause, like the search fields (a select or a toggle at once). */
+  #extraTexts() {
+    return [...this.form.elements].filter((input) => this.#isExtra(input) && input.tagName === "INPUT" && !["checkbox", "radio"].includes(input.type));
+  }
+
+  #readExtra() {
+    return Object.fromEntries(
+      this.extraParams.map((name) => [
+        name,
+        this.#extraInputs(name).flatMap((input) => (input.type === "checkbox" || input.type === "radio" ? (input.checked ? [input.value] : []) : [input.value])),
+      ]),
+    );
   }
 
   #read() {
@@ -90,6 +123,7 @@ export class FilterBar {
       range,
       since: keepsCustom ? this.filters.since : "",
       until: keepsCustom ? this.filters.until : "",
+      extra: this.#readExtra(),
     });
   }
 

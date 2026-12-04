@@ -18,20 +18,35 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from functools import cache
 from pathlib import Path
 from typing import Any
+
+from openartifact_core.assets import LOCALE_CODE
 
 DEFAULT_LANGUAGE = "en"
 LOCALES_DIR = Path(__file__).parent / "locales"
 COOKIE = "oa_lang"
 COOKIE_MAX_AGE = 365 * 24 * 3600
 _PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
-_CODE = re.compile(r"[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?")
+_CODE = LOCALE_CODE
+#: The dictionaries the core merged from the translations of all distributions (:func:`install`); ``None`` until then, when the
+#: files of :data:`LOCALES_DIR` are the dictionaries (tests, tools that run without the application).
+_installed: dict[str, dict[str, str]] | None = None
+
+
+def install(merged: Mapping[str, dict[str, str]]) -> None:
+    """Use ``merged`` (``{code: {key: text}}``, what the core made of the distributions' locales) as the dictionaries."""
+    global _installed
+    _installed = {code: dict(texts) for code, texts in merged.items()}
+    _load.cache_clear()
 
 
 @cache
 def _load(code: str) -> dict[str, str]:
+    if _installed is not None:
+        return _installed.get(code, {})
     path = LOCALES_DIR / f"{code}.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not all(
@@ -42,13 +57,18 @@ def _load(code: str) -> dict[str, str]:
 
 
 def reload() -> None:
-    """Forget what was read (tests change files)."""
+    """Forget what was read, and the installed dictionaries: the files of ``LOCALES_DIR`` count again (tests change files)."""
+    global _installed
+    _installed = None
     _load.cache_clear()
 
 
 def languages() -> list[str]:
     """The codes of the languages that exist, English first."""
-    found = sorted(p.stem for p in LOCALES_DIR.glob("*.json") if _CODE.fullmatch(p.stem))
+    if _installed is not None:
+        found = sorted(c for c in _installed if _CODE.fullmatch(c))
+    else:
+        found = sorted(p.stem for p in LOCALES_DIR.glob("*.json") if _CODE.fullmatch(p.stem))
     return [DEFAULT_LANGUAGE, *(c for c in found if c != DEFAULT_LANGUAGE)]
 
 

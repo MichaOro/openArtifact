@@ -8,12 +8,10 @@ import { request } from "../http.js";
 import { t } from "../i18n.js";
 import { connectEvents } from "../tasks/events.js";
 import { Tabs } from "../components/tabs.js";
-import { AssistantPanel } from "./assistant-panel.js";
-import { HandbookPanel } from "./handbook-panel.js";
-import { RunLimitsPanel } from "./run-limits-panel.js";
-import { RuntimesPanel } from "./runtimes-panel.js";
+import { runSlot } from "../registry.js";
+import { panelFactories, TABS_SLOT } from "./personal-panels.js";
+import { BUILTIN_SECTIONS, SECTIONS_SLOT } from "./personal-tabs.js";
 import { clearableKeys, isSendable } from "./personal-model.js";
-import { StoragePanel } from "./storage-panel.js";
 
 const URL = "/api/settings/personal";
 const root = document.querySelector("[data-personal-settings]");
@@ -21,35 +19,22 @@ const status = root.querySelector("[data-status]");
 const errorLine = root.querySelector("[data-form-error]");
 const banner = new AlertBar();
 const NUMBER_PAUSE_MS = 700;
-const storage = new StoragePanel(document.querySelector("[data-storage-panel]"));
-const TABS = ["general", "storage", "execution", "runtimes", "assistant"];
 /** `#database` was a tab of its own once: a link to it opens the storage tab, where the database now is. */
 const fromHash = () => {
   const name = location.hash.slice(1) === "database" ? "storage" : location.hash.slice(1);
-  return TABS.includes(name) ? name : "general";
+  return [...document.querySelectorAll("[data-st-tabs] [data-tab]")].some((tab) => tab.dataset.tab === name) ? name : "general";
 };
 /** The tab is in the address: a reload and a link open the same one. */
 const tabs = new Tabs(document.querySelector("[data-st-tabs]"), (name) => history.replaceState(null, "", `#${name}`));
 tabs.select(fromHash(), { notify: false });
 window.addEventListener("hashchange", () => tabs.select(fromHash(), { notify: false }));
-/** The Runtimes tab is the operator's: it shows once the status could be read, and is gone again for an answer 403 (`#runtimes` then opens General). */
-const runtimes = new RuntimesPanel(document.querySelector("[data-runtimes-panel]"), {
-  banner,
-  onAvailable: (available) => {
-    tabs.setVisible("runtimes", available);
-    if (available) tabs.select(fromHash(), { notify: false });
-  },
-});
-runtimes.load();
-/** The Execution tab: the run limits, one request with an explicit Save (their own endpoint, not the auto-saved personal settings). */
-const limits = new RunLimitsPanel(document.querySelector("#st-panel-execution"), { banner });
-limits.load();
-/** The Assistant tab: the definition of the assistant, one request with an explicit Save (its own endpoint). */
-const assistant = new AssistantPanel(document.querySelector("[data-assistant-settings]"), { banner });
-assistant.load();
-/** The Handbook section of that tab: the state, the one button that fetches the handbook and the fixed source. */
-const handbook = new HandbookPanel(document.querySelector("[data-handbook-panel]"), { banner });
-handbook.load();
+/** The panels of the tabs: the built-in ones are built here, the ones other distributions add by their modules (registry.js). */
+const panels = {};
+const facade = { root, tabs, banner, request, t, panel: (key) => document.getElementById(`st-panel-${key}`) };
+await runSlot(TABS_SLOT, { builtins: panelFactories({ banner, tabs, fromHash, panels }), ctx: facade });
+/** The blocks inside a tab: the built-in ones are drawn and built with their tab, the ones other distributions add run their modules here. */
+await runSlot(SECTIONS_SLOT, { builtins: Object.fromEntries(BUILTIN_SECTIONS.map((key) => [key, () => undefined])), ctx: facade });
+const { storage, limits, assistant, handbook, runtimes } = panels;
 /** One form per tab of the page: the manifest names the tab of each section; the values are shared. */
 let forms = [];
 /** The keys that may be emptied (a manifest default of null): an emptied weight is not sent, it would only be refused. The manifest API
@@ -81,6 +66,7 @@ function build(manifest, settings) {
   for (const name of ["general", "storage"]) {
     const sections = manifest.sections.filter((section) => (section.tab ?? "general") === name);
     const host = root.querySelector(`[data-form="${name}"]`);
+    if (!host) continue; // its tab is hidden by the installation
     forms.push(new FormView(host, { manifest: { ...manifest, sections }, values: { ...settings }, context, onChange: (values, key) => schedule(key, values[key]) }));
   }
 }
@@ -127,7 +113,7 @@ async function send(key, value, typing) {
     if (typing && result[key] === value) saved = { ...result }; // what the user typed is what the server holds: no redraw
     else show(result);
     status.textContent = t("settings.personal_page.saved");
-    if (key.startsWith("storage_")) storage.refresh(); // the warning and the cleaner's interval follow the setting
+    if (key.startsWith("storage_")) storage?.refresh(); // the warning and the cleaner's interval follow the setting
   } catch (problem) {
     status.textContent = "";
     showError(Object.values(problem.fieldErrors ?? {})[0] ?? problem.detail ?? problem.message);
@@ -139,20 +125,20 @@ async function send(key, value, typing) {
 
 banner.onRetry(() => {
   load();
-  limits.load();
-  assistant.load();
-  handbook.load();
+  limits?.load();
+  assistant?.load();
+  handbook?.load();
 });
 load();
 
 connectEvents({
   onClosed: () => {},
-  onOpen: () => forms.length && (load(), runtimes.load(), limits.load(), assistant.load(), handbook.load()), // a reconnect: events may have been missed (the first load is already on its way)
+  onOpen: () => forms.length && (load(), runtimes?.load(), limits?.load(), assistant?.load(), handbook?.load()), // a reconnect: events may have been missed (the first load is already on its way)
   onEvent: (type, data) => {
     if (type === "settings.changed" && data.personal && !saving) show(data.personal);
-    if (type === "settings.changed" && data.run_limits) limits.show(data.run_limits); // another tab saved them
-    if (type === "settings.changed" && data.runtimes) runtimes.show(data.runtimes); // an install in this or another tab
-    if (type === "settings.changed" && data.assistant) assistant.show(data.assistant); // another tab saved it
-    if (type === "storage.cleaned") storage.refresh(); // a pass of the background cleaner
+    if (type === "settings.changed" && data.run_limits) limits?.show(data.run_limits); // another tab saved them
+    if (type === "settings.changed" && data.runtimes) runtimes?.show(data.runtimes); // an install in this or another tab
+    if (type === "settings.changed" && data.assistant) assistant?.show(data.assistant); // another tab saved it
+    if (type === "storage.cleaned") storage?.refresh(); // a pass of the background cleaner
   },
 });

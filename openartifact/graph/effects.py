@@ -11,8 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from openartifact.graph.node_types import NODE_TYPES
-from openartifact.models import NodeKind
+from openartifact.graph.node_types import NODE_TYPES, kind_of
 
 NONE, READ, WRITE, MIXED = "none", "read", "write", "mixed"
 
@@ -20,7 +19,7 @@ NONE, READ, WRITE, MIXED = "none", "read", "write", "mixed"
 def effect_of(kind: str, config: Mapping[str, Any] | None) -> str:
     """The effect of a node of ``kind`` with this ``config``: ``none``, ``read``, ``write`` or ``mixed``."""
     try:
-        node_type = NODE_TYPES[NodeKind(kind)]
+        node_type = NODE_TYPES[kind_of(kind)]
     except (ValueError, KeyError):
         return WRITE
     spec = node_type.effect

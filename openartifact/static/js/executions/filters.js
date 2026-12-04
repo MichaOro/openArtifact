@@ -9,18 +9,27 @@
  * ones that were not acknowledged yet (`acknowledged=false`; it implies `ended`).
  *
  * The kind (`dryRun`): "exclude" (the real runs), "only" (the dry runs started by hand), "observed" (the runs of an observed pipeline, ADR-088). An observed
- * run is a dry run for the server, so "only" also asks it to leave the observed ones out (`observed=exclude`): the two kinds are apart in the list. */
+ * run is a dry run for the server, so "only" also asks it to leave the observed ones out (`observed=exclude`): the two kinds are apart in the list.
+ *
+ * `extra` (ADR-131, addendum 21) holds the filters other distributions add: { <query parameter>: [value...] }, each value in the address and
+ * in the API's query as a repeated parameter of that name. Which names there are is told to `fromSearch` (the page learns it from the slot). */
+
+import { assertBuiltins, BUILTIN_FILTERS, FILTERS_SLOT } from "./slots.js";
 
 export const STATUSES = ["queued", "waiting", "running", "done", "failed", "stopped"];
 export const ORIGINS = ["user", "api", "mcp", "system"];
 export const DRY_RUN = ["only", "exclude", "observed"];
 export const RANGES = { "1h": 3600, "24h": 86400, "7d": 7 * 86400 };
 
+/** The built-in filters as the factories of the client slot `openartifact.executions.filters`: they give nothing, the model below and the
+ * filter bar (filter-bar.js) are what they do; the keys are the server's region's (slots.js). */
+export const filterFactories = () => assertBuiltins(FILTERS_SLOT, Object.fromEntries(BUILTIN_FILTERS.map((key) => [key, () => undefined])), BUILTIN_FILTERS);
+
 const csv = (value, allowed) => [...new Set((value ?? "").split(",").map((v) => v.trim().toLowerCase()))].filter((v) => allowed.includes(v));
 const ordered = (values, allowed) => allowed.filter((v) => values.includes(v));
 
 export class Filters {
-  constructor({ status = [], startedBy = [], pipeline = "", q = "", range = "", since = "", until = "", pageSize = "", dryRun = "", ended = false, unseen = false } = {}) {
+  constructor({ status = [], startedBy = [], pipeline = "", q = "", range = "", since = "", until = "", pageSize = "", dryRun = "", ended = false, unseen = false, extra = {} } = {}) {
     this.status = ordered(status, STATUSES);
     this.startedBy = ordered(startedBy, ORIGINS);
     this.pipeline = pipeline.trim();
@@ -32,9 +41,10 @@ export class Filters {
     this.dryRun = DRY_RUN.includes(dryRun) ? dryRun : "";
     this.unseen = Boolean(unseen);
     this.ended = Boolean(ended) || this.unseen; // not acknowledged yet is a kind of ended by the system
+    this.extra = Object.fromEntries(Object.entries(extra).map(([name, values]) => [name, [values].flat().map((v) => String(v).trim()).filter(Boolean)]).filter(([, values]) => values.length));
   }
 
-  static fromSearch(search) {
+  static fromSearch(search, extraParams = []) {
     const p = new URLSearchParams(search);
     return new Filters({
       status: csv(p.get("status"), STATUSES),
@@ -48,6 +58,7 @@ export class Filters {
       dryRun: p.get("observed") === "only" ? "observed" : (p.get("dry_run") ?? ""),
       ended: p.get("ended") === "system",
       unseen: p.get("unseen") === "1",
+      extra: Object.fromEntries(extraParams.map((name) => [name, p.getAll(name)])),
     });
   }
 
@@ -62,7 +73,7 @@ export class Filters {
 
   /** How many kinds of filter are set; shown on the disclosure of the phone layout. */
   get activeCount() {
-    return [this.status.length, this.startedBy.length, this.pipeline, this.q, this.dryRun, this.ended, this.range || this.since || this.until].filter(Boolean).length;
+    return [this.status.length, this.startedBy.length, this.pipeline, this.q, this.dryRun, this.ended, this.range || this.since || this.until, ...Object.keys(this.extra)].filter(Boolean).length;
   }
 
   /** since/until given by hand (a link or the API's names) rather than by a preset. */
@@ -86,6 +97,7 @@ export class Filters {
       if (this.since) p.set("since", this.since);
       if (this.until) p.set("until", this.until);
     }
+    for (const [name, values] of Object.entries(this.extra)) for (const value of values) p.append(name, value);
     if (this.pageSize) p.set("page_size", this.pageSize);
     const text = p.toString();
     return text ? `?${text}` : "";
@@ -106,6 +118,7 @@ export class Filters {
     const since = this.range ? new Date(now - RANGES[this.range] * 1000).toISOString() : this.since;
     if (since) p.set("since", since);
     if (!this.range && this.until) p.set("until", this.until);
+    for (const [name, values] of Object.entries(this.extra)) for (const value of values) p.append(name, value);
     if (limit) p.set("limit", String(limit));
     if (cursor) p.set("cursor", cursor);
     return p;

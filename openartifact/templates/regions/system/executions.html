@@ -1,0 +1,12 @@
+    <section class="system__section system__section--executions" data-system-section="executions" aria-labelledby="system-executions-heading" hidden>
+        <header class="system__head"><h3 class="system__heading" id="system-executions-heading" data-system-heading>{{ t('uncontrolled.title', count=0) }}</h3></header>
+        <p class="uncontrolled__intro">{{ t('uncontrolled.intro') }}</p>
+        <p class="uncontrolled__hint">{{ t('uncontrolled.hint') }}</p>
+        <ul class="uncontrolled__list" data-uncontrolled-list></ul>
+        <p class="form-error" role="alert" hidden data-system-error></p>
+        <footer class="modal__footer system__foot">
+            <button type="button" class="button button--ghost" data-uncontrolled-overview>{{ t('uncontrolled.show_in_overview') }}</button>
+            <button type="button" class="button button--primary" data-system-ack-all aria-describedby="system-executions-heading">{{ t('uncontrolled.acknowledge_all') }}</button>
+        </footer>
+    </section>
+

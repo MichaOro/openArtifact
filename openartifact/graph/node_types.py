@@ -22,6 +22,7 @@ from openartifact.engine import conditions
 from openartifact.graph import artifact_changes, context_sources, field_schema, help_docs
 from openartifact.graph.manifest import (
     NODES_DIR,
+    NodeManifest,
     PortSpec,
     expand_ports,
     expand_settings,
@@ -29,9 +30,9 @@ from openartifact.graph.manifest import (
     menu_groups,
     read_all,
 )
+from openartifact.graph.manifest import validators as manifest_validators
 from openartifact.graph.secret_scan import shapes as token_shapes
 from openartifact.graph.validators import (
-    VALIDATORS,
     SettingError,
     parse_status_spec,
 )
@@ -62,6 +63,7 @@ __all__ = [
     "Setting",
     "SettingError",
     "fixed_in",
+    "kind_of",
     "kinds_in",
     "node_type",
     "parse_status_spec",
@@ -246,7 +248,7 @@ class Setting:
         """A setting from the plain dict of a manifest (its ``check`` is the name of a rule of ``validators.py``)."""
         fields = dict(data)
         if (name := fields.pop("check", None)) is not None:
-            fields["check"] = VALIDATORS[name]
+            fields["check"] = manifest_validators()[name]
         for name in ("options", "disabled_options", "credential_types"):
             if name in fields:
                 fields[name] = tuple(fields[name])
@@ -513,7 +515,7 @@ class NodeType:
     def __init__(
         self,
         *,
-        kind: NodeKind,
+        kind: NodeKind | str,
         label: str,
         behaviour: str = "plain",
         scopes: frozenset[GraphKind] = frozenset({PIPELINE}),
@@ -642,7 +644,7 @@ class NodeType:
                 )  # the only thing a setting of an earlier version still takes: to be cleared
                 continue
             if key not in known:
-                raise SettingError(f"A {self.kind.value} has no setting '{key}'")
+                raise SettingError(f"A {self.kind} has no setting '{key}'")
             if value is None:
                 merged.pop(key, None)
             else:
@@ -673,17 +675,17 @@ class NodeType:
         ending; never into an action (actions are reached from inside their stage), never to itself.
         """
         if target.id == source.id:
-            return f"A {self.kind.value} cannot feed itself"
-        if target.kind is NodeKind.ACTION:
+            return f"A {self.kind} cannot feed itself"
+        if target.kind == NodeKind.ACTION:
             return "Stages connect to stages; actions are reached from inside a stage"
-        if target.kind is NodeKind.STAGE and target_port != Ports.START:
+        if target.kind == NodeKind.STAGE and target_port != Ports.START:
             return "The end of a stage is fed by its own actions"
         return None
 
     def describe(self) -> dict[str, Any]:
         """The description the editor draws from."""
         return {
-            "kind": self.kind.value,
+            "kind": str(self.kind),
             "label": self.label,
             "scopes": sorted(s.value for s in self.scopes),
             "purposes": sorted(self.purposes),
@@ -722,7 +724,7 @@ class StageType(NodeType):
         self, source: Endpoint, source_port: str, target: Endpoint, target_port: str
     ) -> str | None:
         if source_port == Ports.START:
-            if target.kind is not NodeKind.ACTION or target.stage_id != source.id:
+            if target.kind != NodeKind.ACTION or target.stage_id != source.id:
                 return "The start of a stage connects to an action inside that stage"
             return None
         if target.id == source.id:
@@ -736,11 +738,11 @@ class ActionType(NodeType):
     def connect_error(
         self, source: Endpoint, source_port: str, target: Endpoint, target_port: str
     ) -> str | None:
-        if target.kind is NodeKind.ACTION:
+        if target.kind == NodeKind.ACTION:
             if target.stage_id != source.stage_id:
                 return "Actions connect only to actions of their own stage"
             return None
-        if target.kind is NodeKind.STAGE and target_port == Ports.END:
+        if target.kind == NodeKind.STAGE and target_port == Ports.END:
             return (
                 None
                 if target.id == source.stage_id
@@ -777,7 +779,7 @@ class ToolType(NodeType):
     def connect_error(
         self, source: Endpoint, source_port: str, target: Endpoint, target_port: str
     ) -> str | None:
-        if target.kind is not NodeKind.AGENT or target_port != Ports.TOOLS:
+        if target.kind != NodeKind.AGENT or target_port != Ports.TOOLS:
             return "A tool attaches to the Tools port of an Agent node"
         return None
 
@@ -794,7 +796,7 @@ BEHAVIOURS: dict[str, type[NodeType]] = {
     "tool": ToolType,
 }
 
-NODE_TYPES: dict[NodeKind, NodeType] = {}
+NODE_TYPES: dict[str, NodeType] = {}
 
 
 def register(node_type: NodeType) -> NodeType:
@@ -803,8 +805,34 @@ def register(node_type: NodeType) -> NodeType:
     return node_type
 
 
+def kind_of(value: str) -> NodeKind | str:
+    """The kind a stored or sent name stands for: the one place that turns a name into a kind. A built-in kind comes back as its
+    ``NodeKind`` member, a kind a distribution registered as the plain string; a name nobody knows is a ``ValueError``."""
+    try:
+        return NodeKind(value)
+    except ValueError:
+        if value in NODE_TYPES:
+            return value
+        raise
+
+
+def unknown_type(kind: str) -> NodeType:
+    """What a stored node of a kind nobody registers (its distribution was removed later) is read as: a plain node with no ports, no
+    settings and no place in any scope, so nothing can be connected to it or run through it. It is kept as it is and shown with this label."""
+    return NodeType(
+        kind=kind,
+        label=f"Unknown kind '{kind}'",
+        scopes=frozenset(),
+        purposes=frozenset(),
+    )
+
+
 def node_type(kind: NodeKind | str) -> NodeType:
-    return NODE_TYPES[NodeKind(kind)]
+    """The node type of a kind; for a kind that is not registered the :func:`unknown_type` (a stored node is never refused a read)."""
+    try:
+        return NODE_TYPES[kind_of(kind)]
+    except ValueError:
+        return unknown_type(str(kind))
 
 
 def step_icon(kind: str) -> str | None:
@@ -819,7 +847,7 @@ def step_icon(kind: str) -> str | None:
     return ui.get("step_icon") or ui.get("icon") or view.menu_icon
 
 
-def kinds_in(scope: GraphKind, purpose: str | None = None) -> set[NodeKind]:
+def kinds_in(scope: GraphKind, purpose: str | None = None) -> set[NodeKind | str]:
     """The kinds a pipeline (``pipeline``) or an action definition (``action``) may contain; for an action definition of a
     ``purpose`` (``pipeline`` or ``guard``, ADR-067) only the kinds that may be used there."""
     return {
@@ -845,58 +873,68 @@ def _port(spec: PortSpec) -> Port:
     )
 
 
+def _declared_kind(name: str) -> NodeKind | str:
+    """The kind a manifest declares, before it is registered: a built-in one as its member, any other as the plain name."""
+    try:
+        return NodeKind(name)
+    except ValueError:
+        return name
+
+
+def build(manifest: NodeManifest, shared: dict[str, dict[str, Any]], groups: list[str]) -> NodeType:
+    """The node type a manifest declares, not registered. ``groups`` is the list of the "+" menu's clusters; a cluster the manifest
+    names that is not in it is appended."""
+    settings = tuple(Setting.of(data) for data in expand_settings(manifest.settings, shared))
+    menu = None
+    if manifest.menu is not None:
+        name = manifest.menu.group
+        if name not in groups:
+            groups.append(name)
+        menu = {"group": name, "group_index": groups.index(name), "order": manifest.menu.order}
+    ui = manifest.ui.model_dump(exclude_none=True)
+    return BEHAVIOURS[manifest.behaviour](
+        kind=_declared_kind(manifest.kind),
+        label=manifest.label,
+        behaviour=manifest.behaviour,
+        scopes=frozenset(GraphKind(s) for s in manifest.scopes),
+        purposes=frozenset(manifest.purposes),
+        requires=manifest.requires,
+        fixed=manifest.fixed,
+        addable=manifest.addable,
+        chain=manifest.chain,
+        ending=manifest.ending,
+        inputs=tuple(_port(p) for p in expand_ports(manifest.ports.inputs)),
+        outputs=tuple(_port(p) for p in expand_ports(manifest.ports.outputs)),
+        settings=settings,
+        links_to=GraphKind(manifest.links_to) if manifest.links_to else None,
+        size=(float(manifest.default_size.width), float(manifest.default_size.height))
+        if manifest.default_size
+        else None,
+        tool=manifest.tool,
+        guardable=manifest.guardable,
+        produces_result=manifest.produces_result,
+        produces_files=manifest.produces_files,
+        result_files=tuple(manifest.result_files),
+        config_texts=manifest.config_texts,
+        former_settings=tuple(manifest.former_settings),
+        former_replaced_by=manifest.former_replaced_by,
+        timed=manifest.timed,
+        result_data=tuple(manifest.result_data),
+        result_lists=tuple(manifest.result_lists),
+        variables=manifest.variables.model_dump() if manifest.variables else None,
+        reference_keys=tuple(manifest.reference_keys),
+        menu=menu,
+        menu_icon=manifest.menu_icon or manifest.ui.icon,
+        ui=ui,
+        effect=manifest.effect.model_dump(exclude_none=True) if manifest.effect else None,
+    )
+
+
 def load(directory: Any = NODES_DIR) -> list[NodeType]:
     """Read the manifests of a directory and register what they declare (the built-in kinds at import)."""
     shared = load_shared(directory)
     groups = menu_groups(directory)
-    loaded = []
-    for manifest in read_all(directory):
-        settings = tuple(Setting.of(data) for data in expand_settings(manifest.settings, shared))
-        menu = None
-        if manifest.menu is not None:
-            name = manifest.menu.group
-            if name not in groups:
-                groups.append(name)
-            menu = {"group": name, "group_index": groups.index(name), "order": manifest.menu.order}
-        ui = manifest.ui.model_dump(exclude_none=True)
-        node = BEHAVIOURS[manifest.behaviour](
-            kind=NodeKind(manifest.kind),
-            label=manifest.label,
-            behaviour=manifest.behaviour,
-            scopes=frozenset(GraphKind(s) for s in manifest.scopes),
-            purposes=frozenset(manifest.purposes),
-            requires=manifest.requires,
-            fixed=manifest.fixed,
-            addable=manifest.addable,
-            chain=manifest.chain,
-            ending=manifest.ending,
-            inputs=tuple(_port(p) for p in expand_ports(manifest.ports.inputs)),
-            outputs=tuple(_port(p) for p in expand_ports(manifest.ports.outputs)),
-            settings=settings,
-            links_to=GraphKind(manifest.links_to) if manifest.links_to else None,
-            size=(float(manifest.default_size.width), float(manifest.default_size.height))
-            if manifest.default_size
-            else None,
-            tool=manifest.tool,
-            guardable=manifest.guardable,
-            produces_result=manifest.produces_result,
-            produces_files=manifest.produces_files,
-            result_files=tuple(manifest.result_files),
-            config_texts=manifest.config_texts,
-            former_settings=tuple(manifest.former_settings),
-            former_replaced_by=manifest.former_replaced_by,
-            timed=manifest.timed,
-            result_data=tuple(manifest.result_data),
-            result_lists=tuple(manifest.result_lists),
-            variables=manifest.variables.model_dump() if manifest.variables else None,
-            reference_keys=tuple(manifest.reference_keys),
-            menu=menu,
-            menu_icon=manifest.menu_icon or manifest.ui.icon,
-            ui=ui,
-            effect=manifest.effect.model_dump(exclude_none=True) if manifest.effect else None,
-        )
-        loaded.append(register(node))
-    return loaded
+    return [register(build(manifest, shared, groups)) for manifest in read_all(directory)]
 
 
 load()

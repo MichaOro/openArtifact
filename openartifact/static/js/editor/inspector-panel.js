@@ -7,8 +7,10 @@ import { whenFieldFree } from "./persist-policy.js";
 import { t } from "../i18n.js";
 
 export class InspectorPanel {
-  /** @param {HTMLElement} element the [data-inspector] aside @param {import("./inspector.js").InspectorBlocks} blocks @param {import("./graph-model.js").GraphModel} model */
-  constructor(element, blocks, model) {
+  /** @param {HTMLElement} element the [data-inspector] aside @param {import("./inspector.js").InspectorBlocks} blocks @param {import("./graph-model.js").GraphModel} model
+   * @param {{panels?: () => {key: string, foreign: boolean, part: object}[]}} [hooks] `panels`: the parts of the slot inspector-panels in order */
+  constructor(element, blocks, model, hooks = {}) {
+    this.hooks = hooks;
     this.element = element;
     this.blocks = blocks;
     this.model = model;
@@ -76,7 +78,25 @@ export class InspectorPanel {
     if (selection?.type !== "node" || !nodes.has(selection.id)) return [];
     const node = nodes.get(selection.id);
     const type = typeOf(node);
-    return [this.blocks.title(node), ...(type.unavailable ? [switchedOffNotice()] : []), ...this.blocks.mockTabs(node, type.sections(node, this.blocks).filter(Boolean))];
+    return [this.blocks.title(node), ...(type.unavailable ? [switchedOffNotice()] : []), ...this.blocks.mockTabs(node, type.sections(node, this.blocks).filter(Boolean)), ...this.foreignPanels(node, "before")];
+  }
+
+  /**
+   * The blocks other distributions add to the window (slot inspector-panels): the parts that stand before the guards in the order of the slot
+   * ("before", drawn with the settings) and those after them ("after", which the editor appends once the guards are in). A part that does not apply to the
+   * node, returns no element or throws is left out.
+   * @param {object} node @param {"before"|"after"} side
+   * @returns {HTMLElement[]}
+   */
+  foreignPanels(node, side) {
+    const list = this.hooks.panels?.() ?? [];
+    const guards = list.findIndex((each) => each.key === "guards");
+    const type = typeOf(node);
+    return list
+      .filter((each, at) => each.foreign && (side === "before" ? guards < 0 || at < guards : guards >= 0 && at > guards))
+      .filter((each) => each.part.applies(node, type))
+      .map((each) => each.part.render?.(node, type))
+      .filter((el) => el instanceof Node);
   }
 }
 

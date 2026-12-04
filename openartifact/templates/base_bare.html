@@ -8,12 +8,10 @@
     <title>{% block title %}OpenArtifact{% endblock %}</title>
     {# The dictionary of the page's language (ADR-056): a data block, not a script, so the strict CSP leaves it alone. #}
     <script type="application/json" id="i18n">{{ i18n_json() }}</script>
-    <link rel="stylesheet" href="/static/css/tokens.css">
-    <link rel="stylesheet" href="/static/css/base.css">
-    <link rel="stylesheet" href="/static/css/components.css">
-    <link rel="stylesheet" href="/static/css/forms.css">
-    <link rel="stylesheet" href="/static/css/layout.css">
-    {% block styles %}{% endblock %}
+{% set page_modules = page_modules_json(page_id|default(''), 'shell' if with_shell|default(false) else '') %}{% if page_modules %}    {# The client modules other distributions add to the regions of this page (ADR-131, add. 20); only when there are any. #}
+    <script type="application/json" id="page-modules">{{ page_modules }}</script>
+{% endif %}{% for url in shell_styles.bare %}    <link rel="stylesheet" href="{{ url }}">
+{% endfor %}    {% block styles %}{% endblock %}
     {# Blocking on purpose: applies stored/system theme before first paint (no flash). #}
     <script src="/static/js/theme.js"></script>
 </head>

@@ -29,7 +29,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from openartifact import personal_settings
+from openartifact import identity, personal_settings
 from openartifact.activity import recorder as activity
 from openartifact.artifact_fields.service import card_of
 from openartifact.comments.schemas import Author
@@ -60,7 +60,7 @@ from openartifact.engine.context import (
 )
 from openartifact.engine.decimal_separator import DEFAULT as DECIMAL_SEPARATOR_DEFAULT
 from openartifact.engine.error_kinds import kind_for_application_status
-from openartifact.engine.executors import EXECUTORS, Limits
+from openartifact.engine.executors import EXECUTORS, Limits, Registered
 from openartifact.engine.history import Changes, ExecutionHistory, utcnow
 from openartifact.engine.limits import RunLimits, load_limits
 from openartifact.engine.loops import LOOP_KINDS, Arrival
@@ -75,7 +75,7 @@ from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import observe_state, preflight
 from openartifact.graph.effects import writes
-from openartifact.graph.node_types import FailureMode, Ports
+from openartifact.graph.node_types import FailureMode, Ports, kind_of
 from openartifact.graph.publishing import published_numbers, version_for_run
 from openartifact.guards.monitor import GuardSettings, Monitor, Verdict
 from openartifact.models import (
@@ -189,6 +189,15 @@ def _node_failed(node: Mapping[str, Any], result: NodeResult) -> tuple[NodeResul
     return replace(
         result, data=data
     ), Ports.FAIL  # error_output follows the connection, stop has none
+
+
+async def _unknown_kind(node: dict[str, Any], limits: Limits, view: Any = None) -> NodeResult:
+    """What runs for a node of a kind that is not registered (ADR-131, addendum 7): the step fails with a clear reason."""
+    return failed(
+        f"The node kind '{node['kind']}' is not registered in this installation "
+        "(the distribution that adds it is missing); the node is kept but cannot run",
+        kind="unknown",
+    )
 
 
 class _RunFailedError(Exception):
@@ -1222,7 +1231,7 @@ class RunEngine:
     async def refresh_quota(self) -> None:
         """Read the quota and the weights from the personal settings (at startup) and remember them."""
         async with self._session() as session:
-            self.set_quota(await personal_settings.load(session))
+            self.set_quota(await personal_settings.load(session, identity.OPERATOR))
 
     def _agent_kind(self, snapshot: Mapping[str, Any], node: Mapping[str, Any]) -> str | None:
         """The kind of the agent the action takes its weight from: the heaviest of its agents; ``None`` for an action without one (never checked)."""
@@ -1256,7 +1265,9 @@ class RunEngine:
     async def refresh_parallel_limit(self) -> int | None:
         """Read the user's limit from the personal settings (at startup) and remember it."""
         async with self._session() as session:
-            value = (await personal_settings.load(session))["max_parallel_executions"]
+            value = (await personal_settings.load(session, identity.OPERATOR))[
+                "max_parallel_executions"
+            ]
         self._parallel_limit = value if isinstance(value, int) else None
         return self._parallel_limit
 
@@ -1328,7 +1339,7 @@ class RunEngine:
                 ].to_data()  # frozen for this run
                 snapshot["storage"] = (await load_policy(session)).limits().to_data()
                 snapshot[decimal_separator.SNAPSHOT_KEY] = decimal_separator.of_value(
-                    (await personal_settings.load(session))["decimal_separator"]
+                    (await personal_settings.load(session, identity.OPERATOR))["decimal_separator"]
                 )  # frozen for this run (card #454)
                 chain = pipeline_chain(snapshot["nodes"], snapshot["edges"])
                 index, entry, first_action = pick_start(chain, stage_id, action_id)
@@ -2808,7 +2819,10 @@ class RunEngine:
                 if record:
                     await self._record(walk, definition_id, current, outcome, None, None, started)
                 return bool(passed), (answer or reason) if passed and not record else reason
-            executor = EXECUTORS.get(NodeKind(current["kind"]))
+            try:
+                executor = EXECUTORS.get(kind_of(current["kind"]))
+            except ValueError:  # a kind nobody registers (its distribution was removed): the step fails, nothing runs
+                executor = Registered(_unknown_kind)
             if executor is None:
                 port = Ports.OUT
                 if record:

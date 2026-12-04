@@ -22,13 +22,19 @@ import re
 import sqlite3
 import tarfile
 import zlib
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 
 from openartifact.handbook.index import COVER_ID, HandbookError, Page, parse_page
-from openartifact.handbook.store import PAGE_MAX_BYTES, HandbookStoreError, SetMeta, replace_all
+from openartifact.handbook.store import (
+    PAGE_MAX_BYTES,
+    HandbookStoreError,
+    SetMeta,
+    replace_all,
+    sha256_of,
+)
 
 #: The only host and scheme the archive is fetched from, and the only repository and branch. Constants, not settings: neither the user
 #: nor the assistant can choose another (owner's decision of card #283, 2026-12-01). The ETag is stored with them (``SOURCE``).
@@ -221,7 +227,19 @@ def loaded(conn: sqlite3.Connection) -> tuple[int, str | None, str | None, str |
     return (count, *row) if row else (0, None, None, None)
 
 
-async def sync(conn: sqlite3.Connection, settings: SyncSettings, fetch: Fetch) -> SyncResult:
+def _holds(conn: sqlite3.Connection, extra: Sequence[Page]) -> bool:
+    """True when the table has every page of ``extra`` with the text it has now (and nothing of a distribution that is gone is checked: the
+    next change of the repository replaces the set)."""
+    have = dict(conn.execute("SELECT id, sha256 FROM handbook_pages").fetchall())
+    return all(have.get(page.id) == sha256_of(page.text) for page in extra)
+
+
+async def sync(
+    conn: sqlite3.Connection,
+    settings: SyncSettings,
+    fetch: Fetch,
+    extra: Sequence[Page] = (),
+) -> SyncResult:
     """Fetch the archive and make it the handbook, or say why not. ``conn`` is a connection to the database with
     ``isolation_level=None`` (``replace_all`` needs it) and ``check_same_thread=False`` (the write runs in a worker thread). Never raises for a fault of the fetch, the archive or the pages: the old set stays and
     the result is ``failed`` with the reason."""
@@ -234,7 +252,8 @@ async def sync(conn: sqlite3.Connection, settings: SyncSettings, fetch: Fetch) -
 
     url = archive_url(settings.base)
     count, version, ref, _ = loaded(conn)
-    etag = settings.etag if count else None  # an empty table is filled, whatever the ETag says
+    # an empty table is filled, whatever the ETag says; so is a set that does not hold the pages of the distributions as they are now
+    etag = settings.etag if count and _holds(conn, extra) else None
     try:
         async with asyncio.timeout(TIMEOUT_SECONDS):
             got = await fetch(url, etag, ARCHIVE_MAX_BYTES)
@@ -259,8 +278,9 @@ async def sync(conn: sqlite3.Connection, settings: SyncSettings, fetch: Fetch) -
             f"the archive is larger than the limit of {ARCHIVE_MAX_BYTES // (1024 * 1024)} MiB"
         )
     try:
-        pages, source_ref = await asyncio.to_thread(read_archive, got.body, SOURCE_REF)
-        cover = next(p for p in pages if p.id == COVER_ID)
+        repository, source_ref = await asyncio.to_thread(read_archive, got.body, SOURCE_REF)
+        pages = [*repository, *extra]
+        cover = next(p for p in repository if p.id == COVER_ID)
         meta = SetMeta(cover.handbook_version, source_ref, fetched_at=stamp)
         written = await asyncio.to_thread(replace_all, conn, pages, meta)
     except (_ArchiveError, HandbookError, HandbookStoreError) as error:

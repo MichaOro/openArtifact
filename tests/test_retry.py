@@ -49,7 +49,7 @@ def _context(client: TestClient, task: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_the_kinds_that_run_something_offer_it_and_the_others_do_not() -> None:
-    offering = {k.value for k, t in NODE_TYPES.items() if any(s.key == "retry" for s in t.settings)}
+    offering = {str(k) for k, t in NODE_TYPES.items() if any(s.key == "retry" for s in t.settings)}
     assert offering == {
         "code",
         "script",

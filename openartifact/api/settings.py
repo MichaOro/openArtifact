@@ -10,7 +10,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from openartifact import personal_settings
+from openartifact import identity, personal_settings
 from openartifact.agents import runtimes as agent_runtimes
 from openartifact.agents.external.management import BusyError, RuntimeStatus
 from openartifact.api.contract import GATED, errors
@@ -485,16 +485,28 @@ def build_settings_router(
     async def put_personal(
         payload: PersonalSettingsWrite, request: Request, session: SessionDep, service: ServiceDep
     ) -> PersonalSettingsRead:
+        person = identity.current()
+        if (
+            person is None
+        ):  # the gate let the request in, but nobody acts as a person: there is nobody whose settings these would be
+            raise HTTPException(
+                403, "No person acts for this request: personal settings cannot be changed"
+            )
         if payload.show_stop_switch is False:
             await service.refuse_hiding_active_stop()
-        await personal_settings.save(session, payload.model_dump(exclude_unset=True))
+        await personal_settings.save(session, payload.model_dump(exclude_unset=True), person)
         await session.commit()
-        result = PersonalSettingsRead(**await personal_settings.load(session))
+        result = PersonalSettingsRead(**await personal_settings.load(session, person))
         bus = request.app.state.event_bus
-        if "max_parallel_executions" in payload.model_fields_set:
+        # the engine's limits are the operator's settings (the engine reads them as his): another person's do not move them
+        engine_is_hers = person.id == identity.OPERATOR.id
+        if engine_is_hers and "max_parallel_executions" in payload.model_fields_set:
             # the engine decides at the start, before any await: it remembers the number
             request.app.state.engine.set_parallel_limit(result.max_parallel_executions)
-        if payload.model_fields_set & {"execution_quota", *quota.SETTING_WEIGHT.values()}:
+        if engine_is_hers and payload.model_fields_set & {
+            "execution_quota",
+            *quota.SETTING_WEIGHT.values(),
+        }:
             # likewise: the engine checks what waits against the new numbers at once (ADR-128)
             request.app.state.engine.set_quota(result.model_dump())
         bus.publish("settings.changed", {"personal": result.model_dump(mode="json")})

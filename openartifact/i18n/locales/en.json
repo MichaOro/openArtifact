@@ -2623,5 +2623,7 @@
  "tasks.activity.rule_move_skipped_cycle": "did not move the card to {to}: it was in that lane already in this chain of moves",
  "tasks.activity.rule_move_skipped_loop": "stopped moving the card: five moves by rules within 30 seconds are a loop. Switched off: {rules}",
  "tasks.activity.rule_move_skipped_refused": "could not move the card to {to}",
- "findings.headline_rule_loop": "Card rules moved {subject} in a loop"
+ "findings.headline_rule_loop": "Card rules moved {subject} in a loop",
+ "findings.headline_distribution_refused": "Distribution {subject} was refused and is not active",
+ "findings.headline_distribution_start_failed": "Distribution {subject} did not start completely"
 }

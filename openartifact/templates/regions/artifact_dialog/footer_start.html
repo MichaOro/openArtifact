@@ -1,0 +1,7 @@
+{% from "components/icons.html" import icon %}        <div class="modal__footer-start">
+            <button type="button" class="button button--ghost" data-view-back hidden>{{ t('common.back') }}</button>
+            <button type="button" class="button button--ghost card-run" data-card-action="run" data-state="idle" title="{{ t('create_task.start_processing') }}">
+                {{ icon("play") }}
+                <span data-run-label>{{ t('create_task.start_processing') }}</span>
+            </button>
+        </div>

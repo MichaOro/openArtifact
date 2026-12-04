@@ -3,15 +3,20 @@
  * updated in place afterwards; they never move, so nothing shifts under the cursor.
  *
  * The execution link of a row is its primary action (it opens the flow). A click anywhere else on the row
- * does the same for the mouse; the artifact and pipeline links and the stop and delete buttons keep their own meaning. */
-import { isOpen, noteText, plural, setChip } from "../tasks/history-format.js";
-import { fillDeleteButton, fillStopButton, fillDuration, fillOrigin, fillTime, RunningClock } from "../tasks/history-row.js";
-import { drawRunFlag } from "../components/run-flag.js";
-import { t } from "../i18n.js";
+ * does the same for the mouse; the artifact and pipeline links and the row actions (stop, delete, and the ones other distributions add) keep their
+ * own meaning. The columns and the row actions are the parts of the slots (ADR-131, addendum 21): each fills its cell or button, in the order
+ * of the slot; a row is the template's cells, then every column fills its own, then every row action its button. */
+import { isOpen } from "../tasks/history-format.js";
+import { fillDuration, RunningClock } from "../tasks/history-row.js";
+import { columnFactories, flowUrl, rowActionFactories } from "./columns.js";
 
-export const flowUrl = (e) => `/artifacts/${e.task.number}/executions/${encodeURIComponent(e.id)}?from=executions`;
-export const artifactUrl = (e) => `/?artifact=${e.task.number}`;
-export const pipelineUrl = (e) => `/pipelines/${encodeURIComponent(e.pipeline_id)}`;
+export { artifactUrl, flowUrl, pipelineUrl } from "./columns.js";
+
+/** The built-in parts, as the page gets them from the slots (parts.js): what each column fills and what each row action does. */
+const builtinParts = (handlers) => ({
+  columns: Object.entries(columnFactories()).map(([key, make]) => ({ key, ...make({}) })),
+  actions: Object.entries(rowActionFactories(handlers)).map(([key, make]) => ({ key, ...make({}) })),
+});
 
 export class ExecutionTable {
   /**
@@ -21,8 +26,13 @@ export class ExecutionTable {
    * @param {(execution: object) => void} [options.onStop] the stop button of a running row was pressed
    * @param {(url: string) => void} options.onNavigate a click on the row itself (not on a link or button)
    * @param {(id: string, on: boolean) => void} [options.onSelect] a row's checkbox was changed
+   * @param {{key: string, fill?: Function}[]} [options.columns] the columns in order (by default the built-in ones)
+   * @param {{key: string, selector: string, fill?: Function, run?: Function}[]} [options.actions] the row actions in order (by default the built-in ones)
    */
-  constructor({ body, onDelete, onStop = () => {}, onNavigate = (url) => window.location.assign(url), onSelect = () => {} }) {
+  constructor({ body, onDelete, onStop = () => {}, onNavigate = (url) => window.location.assign(url), onSelect = () => {}, ...parts }) {
+    const built = builtinParts({ onDelete, onStop });
+    this.columns = parts.columns ?? built.columns;
+    this.actions = parts.actions ?? built.actions;
     this.body = body;
     this.template = document.getElementById("ex-row-template");
     /** @type {Map<string, {execution: object, row: HTMLElement}>} */
@@ -40,9 +50,10 @@ export class ExecutionTable {
       const row = event.target.closest(".ex-row");
       const entry = row && this.entries.get(row.dataset.executionId);
       if (!entry) return;
-      const button = event.target.closest("[data-delete], [data-stop]");
-      if (button) {
-        if (button.getAttribute("aria-disabled") !== "true") (button.hasAttribute("data-stop") ? onStop : onDelete)(entry.execution);
+      const pressed = this.actions.find((action) => event.target.closest(action.selector));
+      if (pressed) {
+        const button = event.target.closest(pressed.selector);
+        if (button.getAttribute("aria-disabled") !== "true") pressed.run?.(entry.execution);
       } else if (!event.target.closest("a") && !window.getSelection()?.toString()) onNavigate(flowUrl(entry.execution));
     });
   }
@@ -146,43 +157,13 @@ export class ExecutionTable {
   #fill({ execution: e, row }) {
     row.dataset.executionId = e.id;
     row.dataset.status = e.status;
-    const box = row.querySelector("[data-select]");
-    box.disabled = isOpen(e);
-    box.title = box.disabled ? t("executions.table.running_execution_cannot_be_deleted") : "";
-    box.setAttribute("aria-label", t("executions.table.select_execution_number_number2", { number: e.number, number2: e.task.number }));
-    setChip(row.querySelector(".history-chip"), e.status);
-    const artifact = row.querySelector("[data-artifact]");
-    artifact.textContent = `#${e.task.number} ${e.task.title}`;
-    artifact.href = artifactUrl(e);
-    artifact.title = t("executions.table.open_artifact_board");
-    const open = row.querySelector("[data-open]");
-    open.textContent = `#${e.number}`;
-    open.href = flowUrl(e);
-    open.setAttribute("aria-label", t("executions.table.open_flow_execution_number_number2", { number: e.number, number2: e.task.number }));
-    const link = row.querySelector("[data-pipeline-link]");
-    const text = row.querySelector("[data-pipeline-text]");
-    link.hidden = !e.pipeline_exists;
-    text.hidden = e.pipeline_exists;
-    (e.pipeline_exists ? link : text).textContent = e.pipeline_name;
-    if (e.pipeline_exists) {
-      link.href = pipelineUrl(e);
-      link.title = t("executions.table.open_pipeline_editor");
+    for (const { key, fill } of this.columns) {
+      const cell = row.querySelector(`[data-column="${key}"], .ex-row__${key}`);
+      if (cell) fill?.(cell, e);
     }
-    row.querySelector("[data-pipeline-gone]").hidden = e.pipeline_exists;
-    fillTime(row.querySelector("[data-time]"), e.started_at);
-    fillDuration(row.querySelector("[data-duration]"), e);
-    fillOrigin(row.querySelector("[data-origin]"), e.started_by);
-    drawRunFlag(row.querySelector("[data-dry]"), e);
-    row.querySelector("[data-steps]").textContent = String(e.step_count);
-    row.querySelector("[data-steps]").title = plural(e.step_count, "step");
-    const note = row.querySelector("[data-note]");
-    note.textContent = noteText(e.note);
-    note.title = noteText(e.note);
-    const subject = `execution #${e.number} of #${e.task.number}`;
-    // a running execution has the stop button where the trash is (ADR-076: a replacement, not two buttons)
-    const trash = row.querySelector("[data-delete]");
-    fillStopButton(row.querySelector("[data-stop]"), e, subject);
-    fillDeleteButton(trash, e, subject);
-    trash.hidden = isOpen(e);
+    for (const { selector, fill } of this.actions) {
+      const button = row.querySelector(selector);
+      if (button) fill?.(button, e);
+    }
   }
 }

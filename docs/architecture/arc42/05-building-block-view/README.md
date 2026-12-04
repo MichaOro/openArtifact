@@ -11,3 +11,4 @@ Split by topic so each part stays readable. Add new numbered files (`05.08-…`)
 | [5.5 Interfaces](05.05-interfaces.md) | REST, integration API, MCP, SSE, pages and request rules |
 | [5.6 Execution engine internals](05.06-execution-engine-internals.md) | Walk, executors, Code and HTTP nodes, credentials, history and retention, flow replay |
 | [5.7 Frontend: dialogs, tabs and the flow viewer](05.07-frontend-dialogs-tabs-and-flow-viewer.md) | Dialog hierarchy and sizing, tabs, the flow page, the global list |
+| [5.8 Core and distributions](05.08-core-and-distributions.md) | The package `openartifact_core`, distributions, slots, regions of the shell, and how the application registers itself |

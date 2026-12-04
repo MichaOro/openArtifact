@@ -1,0 +1,11 @@
+                <div class="ef-tabpanel" role="tabpanel" id="ef-tabpanel-overview" aria-labelledby="ef-tab-overview">
+                    <section class="ef-panel__section" aria-labelledby="ef-path-heading">
+                        <h3 class="ef-panel__heading" id="ef-path-heading">{{ t('execution_flow.path') }}</h3>
+                        <ol class="ef-path" data-panel-path></ol>
+                        <p class="ef-panel__note" data-panel-path-empty hidden>{{ t('execution_flow.nothing_ran_in_this_pass') }}</p>
+                    </section>
+                    <section class="ef-panel__section" aria-labelledby="ef-detail-heading">
+                        <h3 class="ef-panel__heading" id="ef-detail-heading">{{ t('common.details') }}</h3>
+                        <div data-panel-detail></div>
+                    </section>
+                </div>

@@ -1,0 +1,5 @@
+{% from "components/icons.html" import icon %}        {% if auth_enabled %}
+        <form method="post" action="/logout">
+            <button type="submit" class="icon-button" aria-label="{{ t('header.sign_out') }}" title="{{ t('header.sign_out') }}">{{ icon("logout") }}</button>
+        </form>
+        {% endif %}

@@ -60,6 +60,18 @@ test("a loop of card rules has its own headline with the card and shows the serv
   assert.equal(loop.detail, null);
 });
 
+test("a refused distribution has its own headline with its name and shows the server's sentence (ADR-131, add. 10)", () => {
+  const refused = m.describe(finding({ code: "distribution_refused", subject: "notes", suggestion: null, message: "The distribution notes 0.1 was refused and is not active: its middleware cannot be built" }));
+  assert.deepEqual(refused.headline, { name: "distribution_refused", params: { subject: "notes" } });
+  assert.equal(refused.detail, null);
+});
+
+test("a distribution that did not start completely has its own headline with its name (ADR-131, add. 15)", () => {
+  const failed = m.describe(finding({ code: "distribution_start_failed", subject: "notes", suggestion: null, message: "The distribution notes 0.1 did not start completely: its step 'x' failed to start (RuntimeError)." }));
+  assert.deepEqual(failed.headline, { name: "distribution_start_failed", params: { subject: "notes" } });
+  assert.equal(failed.detail, null);
+});
+
 test("a row keeps what the window shows: severity, subject, the sentence and the time of the first sighting", () => {
   const row = m.rowOf(finding());
   assert.equal(row.id, "f1");

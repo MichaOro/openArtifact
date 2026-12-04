@@ -8,6 +8,7 @@ that is not listed here is not there for the model, whatever the prompt says.
 
 from __future__ import annotations
 
+from openartifact.agents.tool_slot import active, foreign, foreign_spec
 from openartifact.assistant import (
     tools_cards,
     tools_definitions,
@@ -47,6 +48,11 @@ def write_names() -> tuple[str, ...]:
     return tuple(t.name for t in ASSISTANT_WRITE_TOOLS)
 
 
+def foreign_names() -> tuple[str, ...]:
+    """The tools other distributions add for the assistant (slot ``openartifact.agent-tools``), in the order of the slot."""
+    return tuple(s.name for s in foreign("assistant"))
+
+
 def registered(name: str) -> AssistantTool | None:
     """The registered tool of this name (read or write), or ``None``."""
     return next(
@@ -63,6 +69,9 @@ def provider_of(name: str) -> str:
     own = registered(name)
     if own is not None:
         return own.provider
+    added = active().owner(name)
+    if added is not None and foreign_spec(name) is not None:
+        return added  # the distribution that made it: a provider of its own on the settings page
     from openartifact.assistant import config  # config imports this module
 
     if name in config.allowed_tools():
@@ -130,6 +139,8 @@ def area_of(name: str) -> str | None:
         return own.area
     if name in BOARD_AREAS:
         return BOARD_AREAS[name]
+    if foreign_spec(name) is not None:
+        return None  # a tool of another distribution has no area
     provider_of(
         name
     )  # no tool at all is a KeyError; a board tool that no area names is a bug the test reports

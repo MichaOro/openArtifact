@@ -1,0 +1,9 @@
+{%- from "components/icons.html" import icon %}                <fieldset class="ex-group">
+                    <legend class="ex-group__legend">{{ t('executions.started') }}</legend>
+                    <div class="ex-group__items">
+                        {% for value, label in [("1h", t('executions.last_hour')), ("24h", t('executions.24_hours')), ("7d", t('executions.7_days')), ("all", t('common.all'))] %}
+                        <label class="ex-toggle ex-toggle--range history-chip"><input type="radio" class="ex-toggle__input" name="range" value="{{ value }}"><span class="ex-toggle__tick" aria-hidden="true">{{ icon("check") }}</span><span>{{ label }}</span></label>
+                        {% endfor %}
+                    </div>
+                    <p class="ex-custom" data-custom hidden><span data-custom-text></span> <button type="button" class="button button--ghost button--sm" data-custom-clear>{{ t('executions.clear') }}</button></p>
+                </fieldset>

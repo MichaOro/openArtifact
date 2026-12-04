@@ -2,7 +2,7 @@
 # ─────────────────────────────────────────────────────────────────────
 # OpenArtifact Docker entrypoint
 #
-# 1. Run Alembic migrations to initialize or upgrade the database (under the data directory lock)
+# 1. Run the migration chains (Alembic, through the core's runner) to initialize or upgrade the database (under the data directory lock)
 # 2. Start the application (the openartifact command)
 #
 # All configuration via OPENARTIFACT_ environment variables.
@@ -22,7 +22,7 @@ cd /app
 
 # Under the lock of the data directory (ADR-094): while another OpenArtifact process uses it, this
 # container is refused here, before it migrates the database that process serves.
-if python -m openartifact.process_lock alembic upgrade head; then
+if python -m openartifact.process_lock python -m openartifact.migrate; then
     echo "Migrations completed successfully."
 else
     status=$?

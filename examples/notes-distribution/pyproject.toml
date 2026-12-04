@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "openartifact-notes-example"
+version = "0.1.0"
+description = "Example distribution for OpenArtifact: one navigation entry, one page route, two translations."
+requires-python = ">=3.12"
+dependencies = ["openartifact"]
+
+# The distribution is announced in the entry-point group the host reads at start.
+[project.entry-points."openartifact.distributions"]
+notes = "openartifact_notes_example:distribution"
+
+[tool.hatch.build.targets.wheel]
+packages = ["openartifact_notes_example"]

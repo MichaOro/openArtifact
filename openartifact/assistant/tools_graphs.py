@@ -122,7 +122,7 @@ async def list_graphs(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _ports(kind: str) -> dict[str, list[str]]:
-    found = next((t for t in NODE_TYPES.values() if t.kind.value == kind), None)
+    found = next((t for t in NODE_TYPES.values() if str(t.kind) == kind), None)
     if found is None:
         return {"inputs": [], "outputs": []}
     return {"inputs": [p.name for p in found.inputs], "outputs": [p.name for p in found.outputs]}
@@ -280,7 +280,7 @@ async def list_node_types(ctx: ToolContext, args: dict[str, Any]) -> dict[str, A
     return {
         "node_types": [
             {
-                "kind": t.kind.value,
+                "kind": str(t.kind),
                 "label": t.label,
                 "menu_group": (t.menu or {}).get("group"),
                 "addable": t.addable,
@@ -295,7 +295,7 @@ async def list_node_types(ctx: ToolContext, args: dict[str, Any]) -> dict[str, A
 async def get_node_type(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     del ctx
     wanted = _text(args, "kind").lower()
-    found = next((t for t in NODE_TYPES.values() if t.kind.value == wanted), None)
+    found = next((t for t in NODE_TYPES.values() if str(t.kind) == wanted), None)
     if found is None:
         raise AssistantToolError(
             f"not_found: No node kind '{wanted}'. Find one with list_node_types"

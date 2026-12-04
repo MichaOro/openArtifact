@@ -1,0 +1,73 @@
+{
+ "forms": {
+  "de/action": "5d819718fc1470ab09c0553d4c66eb5481873a09147dcf11e19501e731717e6b",
+  "de/agent": "d251634da2fae876091c3d3cb8bdd4e72a3f772d3dc9a07f011a70de8fbc337a",
+  "de/answer": "1c8f6972c0e0c6d920cfe633cfe7969a76942cf7472f5e6225799e1209c4ca2c",
+  "de/approval": "9e8b7c6d0a749d611f779d1a523354aae3b20ac9c8fad1e1347840ef65088d00",
+  "de/assistant": "44d84a9ab546d897231301fc7cc097078b6ae270de1265829883611b64071da5",
+  "de/credential": "f9be1a122219da2f86f70a06c416c890710b8a9ad70b91de7e5483a216094ab6",
+  "de/guard": "640305bf5ac23849aa3e808096f3b99fec67beee1de0ccd9f9991912a7a4fd74",
+  "de/personal": "4241eceb69bd04ff9f2aea3aa3696cca84879f4596188edb9a47721629a82caa",
+  "de/pipeline": "3cd03dc6b2d3d2f0c78f683c7dbfe8bf93df5350491e8f715791d66941fb1de2",
+  "en/action": "97bc740f4dccb751292cf63cf00164278aaf213856735fe388d037b15613c586",
+  "en/agent": "7339928b9ac9844fbe0e25a20ce7d75132bdfe14fa8ce16331003792e37450eb",
+  "en/answer": "655cffe9d1f504e8037b3def7faa0b16db88f5f44bb99159bcf9287f37be4110",
+  "en/approval": "0d7663b2cbfcea257bc6251ae10f3948f64b9d171d8912426e481d3a38d90b7c",
+  "en/assistant": "e4f4187b5c9cace532e502ecb7b1ab74732f6f1d0443a3f73a95c84fded5da10",
+  "en/credential": "e6fbe2573e931436f6654822201d4bb84003bd0a4687df7198342575afc3affd",
+  "en/guard": "8d3396a0e781cd21dbb76a6994ba8b52a26ebe6176a434327c821f90590c6b2e",
+  "en/personal": "45e9f1dc1f93d1f075f83b37c0ce491a840a45cf4a79d755cca9b975c3330b8f",
+  "en/pipeline": "983f6917f0d65f3880e09de56486fce6a913f3ff97e08aa3a15158a9d8618638"
+ },
+ "list": {
+  "de": {
+   "hash": "1e4d52f69bb0398c23c39be03bf47e2252f1a1aaf0dfd1915b5828338d8fcdea",
+   "names": [
+    "action",
+    "agent",
+    "answer",
+    "approval",
+    "assistant",
+    "credential",
+    "guard",
+    "personal",
+    "pipeline"
+   ]
+  },
+  "en": {
+   "hash": "340f32724d96cbe11df02822fd377310f00456628b4c5c16cdd229ca1b99b07c",
+   "names": [
+    "action",
+    "agent",
+    "answer",
+    "approval",
+    "assistant",
+    "credential",
+    "guard",
+    "personal",
+    "pipeline"
+   ]
+  }
+ },
+ "personal_defaults": {
+  "board_groups_open": "closed",
+  "board_progress": "both",
+  "board_view": "classic",
+  "decimal_separator": ".",
+  "execution_quota": null,
+  "mark_resolved_references": false,
+  "max_parallel_executions": null,
+  "quota_weight_claude_code": 1.0,
+  "quota_weight_internal": 0.2,
+  "quota_weight_opencode": 0.9,
+  "show_stop_switch": false,
+  "storage_clean_interval_hours": null,
+  "storage_keep_executions": null,
+  "storage_run_data_mib": null,
+  "storage_run_output_kib": null,
+  "storage_step_data_days": null,
+  "storage_step_output_kib": null,
+  "storage_warn_mib": null,
+  "storage_workbench_days": null
+ }
+}

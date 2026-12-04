@@ -182,9 +182,9 @@ def test_the_active_entry_is_the_longest_prefix_of_the_path(path: str, active: s
 def test_a_new_entry_is_registered_with_a_parent_and_an_order() -> None:
     registry = build_registry()
     registry.register(
-        NavLinkEntry("reports", "key", "/settings/reports"), parent="settings", order=25
+        NavLinkEntry("reports", "key", "/settings/reports"), parent="settings", order=250
     )
-    registry.register(NavLinkEntry("late", "key", "/late", order=5), parent="settings")
+    registry.register(NavLinkEntry("late", "key", "/late", order=50), parent="settings")
     keys = [c.key for c in {i.key: i for i in registry.build_sidebar()}["settings"].children]  # type: ignore[union-attr]  # the entries of the sidebar are links
     assert keys == ["late", "providers", "credentials", "reports", "personal"]
     assert registry.active_key("/settings/reports") == "reports"
@@ -235,7 +235,7 @@ def test_the_sidebar_of_a_page_is_the_registry_of_the_application(client: TestCl
     assert ">nav.personal" not in page, "the raw key is not shown"
     # an entry registered after the start is on the next page: the pages are not built from import-time constants
     client.app.state.navigation.register(  # type: ignore[attr-defined]
-        NavLinkEntry("reports", "key", "/reports"), parent=SIDEBAR, order=50
+        NavLinkEntry("reports", "key", "/reports"), parent=SIDEBAR, order=500
     )
     assert 'href="/reports"' in client.get("/settings/personal").text
 

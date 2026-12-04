@@ -35,12 +35,13 @@ from openartifact.agents.board_toolbox import board_tools
 from openartifact.agents.client import UNENCRYPTED_REFUSED
 from openartifact.agents.loop import run_turns
 from openartifact.agents.runtime import endpoint_of, settings_of
+from openartifact.agents.tool_slot import ToolEnv, foreign_spec
 from openartifact.agents.tools import Tool, Toolbox
 from openartifact.assistant import config as setting
 from openartifact.assistant import registry, store
 from openartifact.assistant.audit import AuditedToolbox, SessionAudit
 from openartifact.assistant.config import AssistantError
-from openartifact.assistant.frame import frame_board_tools
+from openartifact.assistant.frame import frame_added_tools, frame_board_tools
 from openartifact.assistant.freeze import freeze_assistant
 from openartifact.assistant.limits import limit_board_tools, refuse_draft_dry_runs
 from openartifact.assistant.long_text import mark_board_tools
@@ -163,9 +164,11 @@ def build_toolbox(
     )
     budget = _budget(app, session_id)
     board_names = [n for n in names if n in BOARD_TOOLS]
+    # the tools other distributions add (slot ``openartifact.agent-tools``) go through the very same layers as the board tools below
+    added_names = [n for n in names if foreign_spec(n) is not None]
     tools: list[Tool] = []
     notes: list[str] = []
-    if board_names:
+    if board_names or added_names:
         board = app.state.assistant_board(
             ACTOR
         )  # made by app.py: the domain does not import the API layer
@@ -173,15 +176,24 @@ def build_toolbox(
             "node_id": TOOL_NODE,
             "config": {
                 "tools_mode": "selected",
-                "tool_names": "\n".join(board_names),
+                "tool_names": "\n".join([*board_names, *added_names]),
                 "allow_write": bool(frozen.get("allow_writes")),
             },
         }
-        tools, notes = board_tools(node, board, prefix="assistant", label=ACTOR)
+        tools, notes = board_tools(
+            node,
+            board,
+            prefix="assistant",
+            label=ACTOR,
+            surface="assistant",
+            env=ToolEnv("assistant", ACTOR, database.new_session),
+        )
         # a long comment or card body is shown in parts, marked, with the way to the rest (card #429); before the frame, which wraps the final answer
         mark_board_tools(tools)
         # text of users and runs reaches the model as data (card #269); the channels mcp and run never see the frame
         frame_board_tools(tools)
+        # what a tool of another distribution answers is data too, whatever it holds (it is not known to carry no text of others)
+        frame_added_tools(tools, added_names)
         # a draft is not run by the assistant (card #272): the user tries it in the editor
         refuse_draft_dry_runs(tools, _never_published)
         # every write call spends the budget of the session and a bulk call holds at most ten cards (card #261)

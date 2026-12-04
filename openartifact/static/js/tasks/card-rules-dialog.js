@@ -60,21 +60,26 @@ export class CardRulesDialog extends ActionDialog {
     this.#buildHeader();
     // the board's settings have two areas, the rules and the state (ADR-097); the state is changed on the spot, so Save belongs to the rules only
     this.states = null;
-    this.stateTab = this.root.querySelector("[data-cr-tab-states]");
+    // a tab the layout hides (openartifact.card-rules.tabs, ADR-131 addendum 29) is not in the markup: its pane draws into an element that is
+    // not on the page, so everything else works as before
+    const part = (selector) => this.root.querySelector(selector) ?? document.createElement("div");
+    this.stateTab = this.root.querySelector("[data-cr-tab-states]") ?? document.createElement("span");
     this.tabStrip = this.root.querySelector("[data-cr-tabs]");
     this.cancelText = this.cancelButton.textContent;
     this.tabs = new Tabs(this.tabStrip, (name) => this.#area(name));
-    this.statesPane = new StatesPane(this.root.querySelector("[data-states]"), { onChanged: (states) => this.#statesChanged(states) });
+    this.statesPane = new StatesPane(part("[data-states]"), { onChanged: (states) => this.#statesChanged(states) });
     // the third area, the labels (ADR-098), is changed on the spot like the state
     this.labels = null;
-    this.labelsPane = new LabelsPane(this.root.querySelector("[data-labels]"), { onChanged: (labels) => this.#labelsChanged(labels) });
+    this.labelsPane = new LabelsPane(part("[data-labels]"), { onChanged: (labels) => this.#labelsChanged(labels) });
     // the fourth area, the sorting of the lanes (ADR-107), is changed on the spot as well
     // and so is the sorting of a single lane in a lane's settings: one editor (sort-editor.js), two places that draw it
     this.sortEditor = new SortEditor();
-    this.sortPane = new SortPane(this.root.querySelector("[data-sorting]"), this.sortEditor);
-    this.laneSort = new LaneSort(this.root.querySelector("[data-lane-sorting]"), this.sortEditor);
+    this.boardSorting = part("[data-sorting]");
+    this.laneSorting = part("[data-lane-sorting]");
+    this.sortPane = new SortPane(this.boardSorting, this.sortEditor);
+    this.laneSort = new LaneSort(this.laneSorting, this.sortEditor);
     // the fifth area, what the lane headers show (ADR-115): the board's default here, a lane's own choice in its settings; changed on the spot as well
-    this.headerPane = new HeaderPane(this.root.querySelector("[data-lane-header]"));
+    this.headerPane = new HeaderPane(part("[data-lane-header]"));
     this.list = null;
     this.editor = null;
     this.root.querySelector("[data-done]").addEventListener("click", () => this.#showList());
@@ -121,8 +126,8 @@ export class CardRulesDialog extends ActionDialog {
     // a lane's settings have the rules and the order of that lane; the board's also the state and the labels
     this.tabs.setVisible("states", !lane);
     this.tabs.setVisible("labels", !lane);
-    this.root.querySelector("[data-sorting]").hidden = lane;
-    this.root.querySelector("[data-lane-sorting]").hidden = !lane;
+    this.boardSorting.hidden = lane;
+    this.laneSorting.hidden = !lane;
     this.laneSort.show(lane ? scope.title : null);
     this.headerPane.show(lane ? { kind: "lane", title: scope.title } : { kind: "board" });
     this.tabStrip.hidden = false;

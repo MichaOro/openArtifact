@@ -1,0 +1,13 @@
+
+            <section class="st-handbook" aria-labelledby="st-handbook-title" data-handbook-panel>
+                <h3 class="st-heading" id="st-handbook-title">{{ t('settings.handbook.title') }}</h3>
+                <p class="st-intro">{{ t('settings.handbook.intro') }}</p>
+                <p class="st-fact" data-handbook-source></p>
+                <dl class="st-facts" data-handbook-facts></dl>
+                <p class="st-fact" role="status" hidden data-handbook-result></p>
+                <div class="st-buttons">
+                    <button type="button" class="button button--primary" data-handbook-update>{{ t('settings.handbook.update') }}</button>
+                    <span class="st-status" aria-live="polite" data-handbook-status></span>
+                </div>
+                <p class="form-error" role="alert" hidden data-handbook-error></p>
+            </section>

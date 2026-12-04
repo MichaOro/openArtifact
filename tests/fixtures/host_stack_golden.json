@@ -1,0 +1,596 @@
+{
+ "open": {
+  "api": {
+   "body": [],
+   "headers": {
+    "content-length": "2",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "x-total-count": "0"
+   },
+   "status": 200
+  },
+  "cross-site": {
+   "body": {
+    "detail": "Cross-origin request refused"
+   },
+   "headers": {
+    "content-length": "41",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 403
+  },
+  "error-app": {
+   "body": {
+    "detail": "generic"
+   },
+   "headers": {
+    "content-length": "20",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 400
+  },
+  "error-config": {
+   "body": {
+    "detail": "no db"
+   },
+   "headers": {
+    "content-length": "18",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 503
+  },
+  "error-refusal": {
+   "body": {
+    "code": "taken",
+    "detail": "bad artifact"
+   },
+   "headers": {
+    "content-length": "40",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 409
+  },
+  "error-unexpected": {
+   "body": {
+    "detail": "Internal server error"
+   },
+   "headers": {
+    "content-length": "34",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 500
+  },
+  "foreign-host": {
+   "body": {
+    "bytes": 19,
+    "sha256": "90d293e0042f8a46"
+   },
+   "headers": {
+    "content-length": "19",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "text/plain; charset=utf-8",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 400
+  },
+  "health": {
+   "body": {
+    "application": "OpenArtifact",
+    "status": "ok",
+    "uptime_status": "running",
+    "version": "0.1.0"
+   },
+   "headers": {
+    "content-length": "88",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 200
+  },
+  "mcp": {
+   "body": {
+    "detail": "The API token is not configured (set OPENARTIFACT_API_TOKEN)"
+   },
+   "headers": {
+    "content-length": "73",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "www-authenticate": "Bearer",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 401
+  },
+  "missing": {
+   "body": {
+    "detail": "Not Found"
+   },
+   "headers": {
+    "content-length": "22",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 404
+  },
+  "page": {
+   "body": {
+    "html": true
+   },
+   "headers": {
+    "cache-control": "no-cache",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "text/html; charset=utf-8",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 200
+  },
+  "too-large": {
+   "body": {
+    "bytes": 24,
+    "sha256": "d2f76e45e326e704"
+   },
+   "headers": {
+    "content-length": "24",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "text/plain; charset=utf-8",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 413
+  },
+  "unprocessable": {
+   "body": {
+    "detail": [
+     {
+      "loc": [
+       "query",
+       "count"
+      ],
+      "msg": "Input should be a valid integer, unable to parse string as an integer",
+      "type": "int_parsing"
+     }
+    ]
+   },
+   "headers": {
+    "content-length": "137",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 422
+  }
+ },
+ "stack": {
+  "built": [
+   "starlette.middleware.errors.ServerErrorMiddleware",
+   "fastapi.telemetry._asgi.ExceptionTelemetryMiddleware",
+   "fastapi._body_limit.AppBodyLimitMiddleware",
+   "openartifact.api.hardening.SecurityHeaders",
+   "openartifact.api.hardening.HostCheck",
+   "openartifact.api.hardening.BodyLimit",
+   "openartifact.api.hardening.CrossSiteGuard",
+   "openartifact.security.AccessGate",
+   "openartifact.api.audit.AuditTrail",
+   "starlette.middleware.exceptions.ExceptionMiddleware",
+   "fastapi.middleware.asyncexitstack.AsyncExitStackMiddleware",
+   "fastapi.routing.APIRouter",
+   "fastapi.routing.APIRouter.app"
+  ],
+  "exception_handlers": [
+   [
+    "starlette.exceptions.HTTPException",
+    "fastapi.exception_handlers.http_exception_handler"
+   ],
+   [
+    "fastapi.exceptions.RequestValidationError",
+    "_handle_validation_error"
+   ],
+   [
+    "fastapi.exceptions.WebSocketRequestValidationError",
+    "fastapi.exception_handlers.websocket_request_validation_exception_handler"
+   ],
+   [
+    "openartifact.exceptions.ArtifactError",
+    "_handle_refusal"
+   ],
+   [
+    "openartifact.exceptions.OpenArtifactError",
+    "_handle_app_error"
+   ],
+   [
+    "openartifact.exceptions.ConfigurationError",
+    "_handle_config_error"
+   ],
+   [
+    "builtins.Exception",
+    "_handle_unexpected_error"
+   ]
+  ],
+  "mcp_position": [
+   3
+  ],
+  "registered": [
+   {
+    "class": "openartifact.api.hardening.SecurityHeaders",
+    "options": {
+     "settings": "<Settings>"
+    }
+   },
+   {
+    "class": "openartifact.api.hardening.HostCheck",
+    "options": {
+     "allowed": [
+      "testserver"
+     ]
+    }
+   },
+   {
+    "class": "openartifact.api.hardening.BodyLimit",
+    "options": {
+     "limit": 1048576
+    }
+   },
+   {
+    "class": "openartifact.api.hardening.CrossSiteGuard",
+    "options": {}
+   },
+   {
+    "class": "openartifact.security.AccessGate",
+    "options": {
+     "settings": "<Settings>"
+    }
+   },
+   {
+    "class": "openartifact.api.audit.AuditTrail",
+    "options": {}
+   }
+  ],
+  "first_routes": [
+   "/openapi.json",
+   "/api/docs",
+   "/docs/oauth2-redirect",
+   "/mcp",
+   "",
+   "",
+   "",
+   ""
+  ]
+ },
+ "stack_with_token": {
+  "built": [
+   "starlette.middleware.errors.ServerErrorMiddleware",
+   "fastapi.telemetry._asgi.ExceptionTelemetryMiddleware",
+   "fastapi._body_limit.AppBodyLimitMiddleware",
+   "openartifact.api.hardening.SecurityHeaders",
+   "openartifact.api.hardening.HostCheck",
+   "openartifact.api.hardening.BodyLimit",
+   "openartifact.api.hardening.CrossSiteGuard",
+   "openartifact.security.AccessGate",
+   "openartifact.api.audit.AuditTrail",
+   "starlette.middleware.exceptions.ExceptionMiddleware",
+   "fastapi.middleware.asyncexitstack.AsyncExitStackMiddleware",
+   "fastapi.routing.APIRouter",
+   "fastapi.routing.APIRouter.app"
+  ],
+  "exception_handlers": [
+   [
+    "starlette.exceptions.HTTPException",
+    "fastapi.exception_handlers.http_exception_handler"
+   ],
+   [
+    "fastapi.exceptions.RequestValidationError",
+    "_handle_validation_error"
+   ],
+   [
+    "fastapi.exceptions.WebSocketRequestValidationError",
+    "fastapi.exception_handlers.websocket_request_validation_exception_handler"
+   ],
+   [
+    "openartifact.exceptions.ArtifactError",
+    "_handle_refusal"
+   ],
+   [
+    "openartifact.exceptions.OpenArtifactError",
+    "_handle_app_error"
+   ],
+   [
+    "openartifact.exceptions.ConfigurationError",
+    "_handle_config_error"
+   ],
+   [
+    "builtins.Exception",
+    "_handle_unexpected_error"
+   ]
+  ],
+  "mcp_position": [
+   3
+  ],
+  "registered": [
+   {
+    "class": "openartifact.api.hardening.SecurityHeaders",
+    "options": {
+     "settings": "<Settings>"
+    }
+   },
+   {
+    "class": "openartifact.api.hardening.HostCheck",
+    "options": {
+     "allowed": [
+      "testserver"
+     ]
+    }
+   },
+   {
+    "class": "openartifact.api.hardening.BodyLimit",
+    "options": {
+     "limit": 1048576
+    }
+   },
+   {
+    "class": "openartifact.api.hardening.CrossSiteGuard",
+    "options": {}
+   },
+   {
+    "class": "openartifact.security.AccessGate",
+    "options": {
+     "settings": "<Settings>"
+    }
+   },
+   {
+    "class": "openartifact.api.audit.AuditTrail",
+    "options": {}
+   }
+  ],
+  "first_routes": [
+   "/openapi.json",
+   "/api/docs",
+   "/docs/oauth2-redirect",
+   "/mcp",
+   "",
+   "",
+   "",
+   ""
+  ]
+ },
+ "token_debug": {
+  "api": {
+   "body": [],
+   "headers": {
+    "content-length": "2",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "x-total-count": "0"
+   },
+   "status": 200
+  },
+  "cross-site": {
+   "body": {
+    "detail": "Cross-origin request refused"
+   },
+   "headers": {
+    "content-length": "41",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 403
+  },
+  "error-app": {
+   "body": {
+    "detail": "generic"
+   },
+   "headers": {
+    "content-length": "20",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 400
+  },
+  "error-config": {
+   "body": {
+    "detail": "no db"
+   },
+   "headers": {
+    "content-length": "18",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 503
+  },
+  "error-refusal": {
+   "body": {
+    "code": "taken",
+    "detail": "bad artifact"
+   },
+   "headers": {
+    "content-length": "40",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 409
+  },
+  "error-unexpected": {
+   "body": {
+    "detail": "Error: internal detail"
+   },
+   "headers": {
+    "content-length": "35",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 500
+  },
+  "foreign-host": {
+   "body": {
+    "bytes": 19,
+    "sha256": "90d293e0042f8a46"
+   },
+   "headers": {
+    "content-length": "19",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "text/plain; charset=utf-8",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 400
+  },
+  "health": {
+   "body": {
+    "application": "OpenArtifact",
+    "status": "ok",
+    "uptime_status": "running",
+    "version": "0.1.0"
+   },
+   "headers": {
+    "content-length": "88",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 200
+  },
+  "mcp": {
+   "body": {
+    "error": {
+     "code": -32602,
+     "message": "Validation error: 11 validation errors for union[JSONRPCRequest,JSONRPCNotification,JSONRPCResponse,JSONRPCError]\nJSONRPCRequest.jsonrpc\n  Field required [type=missing, input_value={}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCRequest.id\n  Field required [type=missing, input_value={}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCRequest.method\n  Field required [type=missing, input_value={}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCNotification.jsonrpc\n  Field required [type=missing, input_value={}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCNotification.method\n  Field required [type=missing, input_value={}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCResponse.jsonrpc\n  Field required [type=missing, input_value={}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCResponse.id\n  Field required [type=missing, input_value={}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCResponse.result\n  Field required [type=missing, input_value={}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCError.jsonrpc\n  Field required [type=missing, input_value={}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCError.id\n  Field required [type=missing, input_value={}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing\nJSONRPCError.error\n  Field required [type=missing, input_value={}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing"
+    },
+    "id": null,
+    "jsonrpc": "2.0"
+   },
+   "headers": {
+    "content-length": "2012",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 400
+  },
+  "missing": {
+   "body": {
+    "detail": "Not Found"
+   },
+   "headers": {
+    "content-length": "22",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 404
+  },
+  "page": {
+   "body": {
+    "html": true
+   },
+   "headers": {
+    "cache-control": "no-cache",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "text/html; charset=utf-8",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 200
+  },
+  "too-large": {
+   "body": {
+    "bytes": 24,
+    "sha256": "d2f76e45e326e704"
+   },
+   "headers": {
+    "content-length": "24",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "text/plain; charset=utf-8",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 413
+  },
+  "unprocessable": {
+   "body": {
+    "detail": [
+     {
+      "loc": [
+       "query",
+       "count"
+      ],
+      "msg": "Input should be a valid integer, unable to parse string as an integer",
+      "type": "int_parsing"
+     }
+    ]
+   },
+   "headers": {
+    "content-length": "137",
+    "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "content-type": "application/json",
+    "referrer-policy": "same-origin",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY"
+   },
+   "status": 422
+  }
+ }
+}

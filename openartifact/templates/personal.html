@@ -9,110 +9,11 @@
 <div class="st-page" data-personal-settings novalidate>
     {# Tabs (components/tabs.js); the active one is kept in the address (#general, #storage, #execution, #runtimes, which only the operator has; the old #database opens the storage tab). #}
     <div class="tab-bar st-tabs" role="tablist" aria-label="{{ t('page.personal') }}" data-st-tabs>
-        <button type="button" class="task-tab" role="tab" id="st-tab-general" data-tab="general" aria-controls="st-panel-general" aria-selected="true">{{ icon("user") }}<span>{{ t('settings.personal_page.tab_general') }}</span></button>
-        <button type="button" class="task-tab" role="tab" id="st-tab-storage" data-tab="storage" aria-controls="st-panel-storage" aria-selected="false">{{ icon("settings") }}<span>{{ t('settings.personal_page.tab_storage') }}</span></button>
-        <button type="button" class="task-tab" role="tab" id="st-tab-execution" data-tab="execution" aria-controls="st-panel-execution" aria-selected="false">{{ icon("clock") }}<span>{{ t('settings.personal_page.tab_execution') }}</span></button>
-        <button type="button" class="task-tab" role="tab" id="st-tab-runtimes" data-tab="runtimes" aria-controls="st-panel-runtimes" aria-selected="false" hidden>{{ icon("code") }}<span>{{ t('settings.personal_page.tab_runtimes') }}</span></button>
-        <button type="button" class="task-tab" role="tab" id="st-tab-assistant" data-tab="assistant" aria-controls="st-panel-assistant" aria-selected="false">{{ icon("message") }}<span>{{ t('settings.assistant.tab') }}</span></button>
-    </div>
+{% for tab in region('openartifact.settings.tabs') %}        {% include tab.template %}
+{% endfor %}    </div>
     <div class="st-card glass">
-        <section role="tabpanel" id="st-panel-general" aria-labelledby="st-tab-general" class="st-panel">
-            <p class="st-intro">{{ t('settings.personal_page.intro') }}</p>
-            <div class="form-view" data-form="general"></div>
-        </section>
-        <section role="tabpanel" id="st-panel-storage" aria-labelledby="st-tab-storage" class="st-panel st-split" hidden>
-            <div class="st-col">
-                <p class="st-intro">{{ t('settings.personal_page.storage_intro') }}</p>
-                <div class="form-view" data-form="storage"></div>
-            </div>
-            <div class="st-col st-col--database" data-storage-panel>
-                <p class="st-intro">{{ t('storage.intro') }}</p>
-                <p class="st-warning" role="status" hidden data-storage-warning></p>
-                <dl class="st-facts" data-storage-facts></dl>
-                <div class="st-tables" data-storage-tables></div>
-                <div class="st-preview" data-storage-result hidden></div>
-                <p class="form-error" role="alert" hidden data-storage-error></p>
-                {# The three actions sit at the bottom of the card, left; what each does is its tooltip (storage-panel.js). #}
-                <div class="st-buttons">
-                    <button type="button" class="button button--ghost" data-storage-preview>{{ t('storage.preview') }}</button>
-                    <button type="button" class="button button--primary" data-storage-clean>{{ t('storage.clean_now') }}</button>
-                    <button type="button" class="button button--ghost" data-storage-shrink>{{ t('storage.shrink') }}</button>
-                </div>
-            </div>
-        </section>
-        <section role="tabpanel" id="st-panel-execution" aria-labelledby="st-tab-execution" class="st-panel" hidden>
-            <p class="st-intro">{{ t('run_limits.limits_of_one_execution_an_execution') }}</p>
-            <form class="st-limits" data-run-limits novalidate>
-                <div class="field">
-                    <label class="field__label" for="rl-steps">{{ t('run_limits.steps_per_execution') }} <span class="field__hint">{{ t('run_limits.10_to_100_000') }}</span></label>
-                    <input class="field__control" id="rl-steps" name="max_steps" type="number" min="10" max="100000" step="1" required aria-describedby="rl-steps-help">
-                    <p class="field__help" id="rl-steps-help">{{ t('run_limits.every_action_and_every_node_of') }}</p>
-                </div>
-                <div class="field">
-                    <label class="field__label" for="rl-time">{{ t('run_limits.time_limit_per_execution') }} <span class="field__hint">{{ t('run_limits.minutes_0_none_at_most_10') }}</span></label>
-                    <input class="field__control" id="rl-time" name="time_limit_minutes" type="number" min="0" max="10080" step="1" required aria-describedby="rl-time-help">
-                    <p class="field__help" id="rl-time-help">{{ t('run_limits.when_the_time_is_up_the') }}</p>
-                </div>
-                <div class="field">
-                    <label class="field__label" for="rl-list-items">{{ t('run_limits.items_per_list') }} <span class="field__hint">{{ t('run_limits.1_to_1000') }}</span></label>
-                    <input class="field__control" id="rl-list-items" name="list_max_items" type="number" min="1" max="1000" step="1" required aria-describedby="rl-list-items-help">
-                    <p class="field__help" id="rl-list-items-help">{{ t('run_limits.the_most_items_a_list_may') }}</p>
-                </div>
-                <div class="field">
-                    <label class="field__label" for="rl-loop-rounds">{{ t('run_limits.rounds_per_repeat') }} <span class="field__hint">{{ t('run_limits.1_to_1000') }}</span></label>
-                    <input class="field__control" id="rl-loop-rounds" name="loop_max_rounds" type="number" min="1" max="1000" step="1" required aria-describedby="rl-loop-rounds-help">
-                    <p class="field__help" id="rl-loop-rounds-help">{{ t('run_limits.the_most_rounds_a_repeat_may') }}</p>
-                </div>
-                <div class="field">
-                    <label class="field__label" for="rl-wb-files">{{ t('run_limits.workbench_files') }} <span class="field__hint">{{ t('run_limits.1_to_1000') }}</span></label>
-                    <input class="field__control" id="rl-wb-files" name="workbench_max_files" type="number" min="1" max="1000" step="1" required aria-describedby="rl-wb-files-help">
-                    <p class="field__help" id="rl-wb-files-help">{{ t('run_limits.the_most_files_one_execution_keeps') }}</p>
-                </div>
-                <div class="field">
-                    <label class="field__label" for="rl-wb-file">{{ t('run_limits.workbench_file_size') }} <span class="field__hint">{{ t('run_limits.1_to_10240_kib') }}</span></label>
-                    <input class="field__control" id="rl-wb-file" name="workbench_max_file_kib" type="number" min="1" max="10240" step="1" required aria-describedby="rl-wb-file-help">
-                    <p class="field__help" id="rl-wb-file-help">{{ t('run_limits.the_most_text_one_workbench_file_holds') }}</p>
-                </div>
-                <div class="field">
-                    <label class="field__label" for="rl-wb-total">{{ t('run_limits.workbench_total_size') }} <span class="field__hint">{{ t('run_limits.1_to_102400_kib') }}</span></label>
-                    <input class="field__control" id="rl-wb-total" name="workbench_max_total_kib" type="number" min="1" max="102400" step="1" required aria-describedby="rl-wb-total-help">
-                    <p class="field__help" id="rl-wb-total-help">{{ t('run_limits.the_most_text_all_workbench_files_of') }}</p>
-                </div>
-                <p class="st-fact">{{ t('run_limits.runs_at_the_same_time') }} <strong data-concurrent></strong>{{ t('run_limits.this_is_a_setting_of_the') }}<code>OPENARTIFACT_MAX_CONCURRENT_RUNS</code>{{ t('run_limits.and_cannot_be_changed_here') }}</p>
-                <p class="form-error" role="alert" hidden data-limits-error></p>
-                <div class="st-actions">
-                    <span class="st-status" aria-live="polite" data-limits-status></span>
-                    <button type="submit" class="button button--primary" data-submit disabled>{{ t('common.save') }}</button>
-                </div>
-            </form>
-        </section>
-        <section role="tabpanel" id="st-panel-runtimes" aria-labelledby="st-tab-runtimes" class="st-panel" data-runtimes-panel hidden>
-            <p class="st-intro">{{ t('settings.runtimes.lead') }}</p>
-            <ul class="st-rows" data-runtime-list></ul>
-        </section>
-        <section role="tabpanel" id="st-panel-assistant" aria-labelledby="st-tab-assistant" class="st-panel" data-assistant-settings hidden>
-            <p class="st-intro">{{ t('settings.assistant.intro') }}</p>
-            <p class="st-warning" role="status" hidden data-assistant-problems></p>
-            <div class="form-view" data-assistant-form></div>
-            <p class="form-error" role="alert" hidden data-assistant-error></p>
-            <div class="st-actions">
-                <span class="st-status" aria-live="polite" data-assistant-status></span>
-                <button type="button" class="button button--primary" data-assistant-save disabled>{{ t('common.save') }}</button>
-            </div>
-            <section class="st-handbook" aria-labelledby="st-handbook-title" data-handbook-panel>
-                <h3 class="st-heading" id="st-handbook-title">{{ t('settings.handbook.title') }}</h3>
-                <p class="st-intro">{{ t('settings.handbook.intro') }}</p>
-                <p class="st-fact" data-handbook-source></p>
-                <dl class="st-facts" data-handbook-facts></dl>
-                <p class="st-fact" role="status" hidden data-handbook-result></p>
-                <div class="st-buttons">
-                    <button type="button" class="button button--primary" data-handbook-update>{{ t('settings.handbook.update') }}</button>
-                    <span class="st-status" aria-live="polite" data-handbook-status></span>
-                </div>
-                <p class="form-error" role="alert" hidden data-handbook-error></p>
-            </section>
-        </section>
-        <p class="form-error" role="alert" hidden data-form-error></p>
+{% for tab in region('openartifact.settings.tabs') %}        {% include tab.config.panel %}
+{% endfor %}        <p class="form-error" role="alert" hidden data-form-error></p>
         <div class="st-actions">
             <span class="st-status" aria-live="polite" data-status></span>
         </div>

@@ -4,30 +4,10 @@
    script when something is unseen. Two sections, each shown only when it has something: the executions the system ended (ADR-106: long rows with
    actions, a footer to acknowledge all or to lead to the Executions page) and the findings of the start (card card 295: information only, rows with their
    own Acknowledge, a footer to acknowledge all). Each section has its own heading with a count and a tint (css: .system__head); when one section is the
-   whole window its heading is hidden (the title says it). #}
+   whole window its heading is hidden (the title says it). The sections are the region openartifact.system.sections
+   (regions/system/<key>.html; ADR-131, addendum 25): these two are locked, other distributions add theirs after them. #}
 {% call modal("system-modal", t('system.title', count=0)) %}
 <div class="modal__body">
-    <section class="system__section system__section--executions" data-system-section="executions" aria-labelledby="system-executions-heading" hidden>
-        <header class="system__head"><h3 class="system__heading" id="system-executions-heading" data-system-heading>{{ t('uncontrolled.title', count=0) }}</h3></header>
-        <p class="uncontrolled__intro">{{ t('uncontrolled.intro') }}</p>
-        <p class="uncontrolled__hint">{{ t('uncontrolled.hint') }}</p>
-        <ul class="uncontrolled__list" data-uncontrolled-list></ul>
-        <p class="form-error" role="alert" hidden data-system-error></p>
-        <footer class="modal__footer system__foot">
-            <button type="button" class="button button--ghost" data-uncontrolled-overview>{{ t('uncontrolled.show_in_overview') }}</button>
-            <button type="button" class="button button--primary" data-system-ack-all aria-describedby="system-executions-heading">{{ t('uncontrolled.acknowledge_all') }}</button>
-        </footer>
-    </section>
-    <section class="system__section system__section--findings" data-system-section="findings" aria-labelledby="system-findings-heading" hidden>
-        <header class="system__head"><h3 class="system__heading" id="system-findings-heading" data-system-heading>{{ t('findings.title', count=0) }}</h3></header>
-        <p class="uncontrolled__intro">{{ t('findings.intro') }}</p>
-        <p class="uncontrolled__hint">{{ t('findings.hint') }}</p>
-        <ul class="uncontrolled__list findings__list" data-findings-list></ul>
-        <p class="form-error" role="alert" hidden data-system-error></p>
-        <footer class="modal__footer system__foot">
-            <button type="button" class="button button--primary" data-system-ack-all aria-describedby="system-findings-heading">{{ t('findings.acknowledge_all') }}</button>
-        </footer>
-    </section>
-</div>
+{{ render_region("openartifact.system.sections") }}</div>
 {% endcall %}
 {{ confirm_modal("uncontrolled-confirm-modal", t('tasks.rerun.title'), note="data-rerun-note") }}

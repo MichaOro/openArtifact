@@ -1,9 +1,10 @@
 {% extends "base_bare.html" %}
 {% from "components/icons.html" import icon, icon_names %}
+{% set with_shell = true %}{# the pages with the shell run the modules of the page "shell" (ADR-131, add. 24) #}
 {% block styles %}
-    <link rel="stylesheet" href="/static/css/modal.css">
-    <link rel="stylesheet" href="/static/css/assistant.css">{# the assistant panel next to the navigation (card 273) #}
-    <link rel="stylesheet" href="/static/css/management.css">{# the long rows of the overlay for endings by the system (ADR-106) #}
+    {% for url in shell_styles.shell %}<link rel="stylesheet" href="{{ url }}">{% endfor %}{# the global stylesheets (slot shell.styles) #}
+    {% for region in shell_regions.values() %}{% for component in region %}{% if component.stylesheet %}<link rel="stylesheet" href="{{ component.stylesheet }}">{% endif %}{% endfor %}{% endfor %}{# the stylesheets of the components of the shell's regions (slots shell.region.<name>) #}{% for url in region_styles('shell') %}<link rel="stylesheet" href="{{ url }}">{% endfor %}{% for url in region_styles(page_id|default('')) %}<link rel="stylesheet" href="{{ url }}">{% endfor %}{# and those of the page regions of this page (ADR-131, add. 18) #}
+    {% for url in shell_styles.late %}<link rel="stylesheet" href="{{ url }}">{% endfor %}
     {% block page_styles %}{% endblock %}
 {% endblock %}
 {% block body %}
@@ -17,20 +18,19 @@
         <button type="button" class="button button--ghost button--sm is-danger" data-stop-off hidden>{{ t('stop.banner_off') }}</button>
     </div>
     <div class="app-shell">
-        {% include "components/sidebar.html" %}
+        {% for component in shell_regions.navigation %}{% include component.template %}{% endfor %}
         <div class="main">
-            {% include "components/header.html" %}
+            {% for component in shell_regions.header %}{% include component.template %}{% endfor %}
             <main class="content" id="main-content">
                 {% block content %}{% endblock %}
             </main>
         </div>
     </div>
-    {% include "components/assistant_panel.html" %}
+    {% for component in shell_regions.panels %}{% include component.template %}
+    {% endfor %}
     {# Every icon once; static/js/components/icons.js clones them. #}
     <template id="icons">{% for name in icon_names %}<span data-icon="{{ name }}">{{ icon(name) }}</span>{% endfor %}</template>
-    {% include "components/reader_modal.html" %}
-    {% include "components/help_modal.html" %}
-    {% include "components/system_modal.html" %}
-    <script type="module" src="/static/js/main.js"></script>
-    {% block scripts %}{% endblock %}
+{% for component in shell_regions.windows %}    {% include component.template %}
+{% endfor %}{% for url in shell_scripts %}    <script type="module" src="{{ url }}"></script>
+{% endfor %}    {% block scripts %}{% endblock %}
 {% endblock %}

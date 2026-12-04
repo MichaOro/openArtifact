@@ -27,16 +27,27 @@ setting is a column) and the **Code** and **HTTP** nodes (`graph/nodes/code.yaml
 model for anything new.
 
 1. **Name the kind.** Add a member to `NodeKind` in `models/enums.py` (`models/__init__.py` re-exports it).
+   `NodeKind` is the set of the kinds of distribution 0. The code does not depend on that any more: `NODE_TYPES` and `EXECUTORS` are keyed by
+   `str`, `graph.node_types.kind_of(name)` turns a name into a kind (a member, or the plain string of a kind a distribution registered),
+   and the request and response schemas accept every kind of the registry (ADR-131, addendum 7). The database no longer lists the kinds (migration
+   `0103`, ADR-131 addendum 7). **A kind of another distribution** (one that needs distribution 0) does not edit `NodeKind` or the
+   module tables: it contributes to the slots of distribution 0 (`graph/kind_slots.py`, ADR-131 addendum 7): a manifest directory, a
+   `NodeManifest` or a list of them to `openartifact.node-manifests`, its executor to `openartifact.node-executors` (key = the kind), a
+   rule a manifest names as `check:` to `openartifact.node-validators` and editor functions to `openartifact.node-client-functions`
+   (key `<category>.<name>`, value `(category, name)`; the function must exist in the editor, which is JS and not part of the slot).
+   The kind then shows in `GET /api/node-types`, in the schemas and in the OpenAPI list, and its executor runs, **in the application that
+   was built with that distribution only**. A name that is taken (a kind, a rule, a function) refuses your distribution as a whole (see *When a contribution fails*). The
+   `behaviour` stays one of the eight shipped ones. The kind name is a lower-case name of up to 32 characters.
+   Such a kind is stored like any other: a node is accepted on write only if its kind is registered in the running registry. A stored
+   node whose distribution was removed later is kept and shown as a node of an unknown kind (it cannot run; the check reports it).
 2. **Declare it as a manifest** (ADR-054): one file, `graph/nodes/<kind>.yaml`, and a line in `graph/nodes/_menu.yaml`
    (`kinds`, the order every list uses). The server loads it into a `NodeType` at start-up; a manifest that is not valid
    stops the start with its file name and what is wrong. See [A new kind is a manifest](#a-new-kind-is-a-manifest) below.
    `GET /api/node-types` then publishes the kind, and the repository, the connection rules, the settings validation, the "+"
    menu and the editor's card follow it. The editor needs no code for a kind of an existing behaviour.
 3. **Migrate only if the schema changes.** Settings stored in `config` (`graph_nodes.config`, a JSON object
-   merged and validated per key by `NodeType.merge_config`) need **no** migration. What does need one is the
-   check constraint `ck_graph_nodes_kind` on `graph_nodes`, which lists the kinds: copy the pattern of
-   `alembic/versions/0021_execution_nodes.py` (a batch alter that drops and recreates the constraint) and
-   write the downgrade (it must remove nodes of the new kind, because the old constraint cannot hold them).
+   merged and validated per key by `NodeType.merge_config`) need **no** migration, and neither does a new kind: since `0103` the database has
+   no check constraint on `graph_nodes.kind` (the registry decides what is stored). A new column or table needs one as before.
    Create migrations with `alembic revision -m "..."` (from the repository root). The model does not declare that
    constraint, so `alembic check` (run by `tests/test_migrations.py`) will not tell you about a missing
    one: the node-creation test for the new kind will. A setting as a column of its own (the way `seconds`
@@ -89,7 +100,7 @@ model for anything new.
    - Browser: a flow in `tests/e2e/test_editor.py` or `tests/e2e/test_execution_nodes.py` if the kind has
      its own inspector block.
    - A schema change: `tests/test_migrations.py`.
-   - `tests/test_node_kind_completeness.py` must pass: every `NodeKind` is accepted by the database's check constraint,
+   - `tests/test_node_kind_completeness.py` must pass: every `NodeKind` is accepted by the migrated database,
      and every kind on a definition's path has an executor (a kind without one would otherwise be passed over as if
      it had passed).
 9. **Document it.** The glossary (arc42 chapter 12), the [execution nodes guide](execution-nodes.md) for
@@ -221,10 +232,8 @@ placeholders:
 carries it (`data-menu-placeholders`); `addableIn` still lists kinds only, so choosing a placeholder can never add a node: it
 shows a notice. To build the feature later, give it a kind or a service of its own and remove the entry.
 
-What a manifest cannot do: run code; add a kind that is not a `NodeKind` member and has no executor (kinds are rows of the
-`graph_nodes.kind` constraint, ADR-054 §4); change how a structural behaviour connects. **Loading manifests from a directory
-of the operator (for third-party kinds) is not enabled yet**: `node_types.load(directory)` already reads any directory, but
-only the built-in one is loaded.
+What a manifest cannot do: run code; add a kind that has no executor; change how a structural behaviour connects. A directory of manifests of another
+distribution is loaded through the slot `openartifact.node-manifests` (see step 1 above); it is stored like any other kind.
 
 ### A port that is there only with a setting
 
@@ -300,11 +309,548 @@ A page that lists definitions (pipelines, actions, agents, guards) is a page scr
 3. A tab that is not built is `disabled: true` (greyed). The window that makes or changes an entry is a form manifest (`ui/forms/<name>.yaml`, ADR-065).
 4. Show the picture of a graph in the panel (tab Graph) with `GraphPreview` and a scene from `sceneOfGraph(detail, isTool)`; give a new kind of picture a
    function that returns `{columns, links}` rather than a layout of its own.
+5. The four existing pages let other distributions add tabs, facts and buttons (`openartifact.lists.*`, see *Extend a page*): a new page of this kind gets the same
+   with `loadListParts` (`components/list-parts.js`) and the `columns` and `rowActions` options of `ManagementPage`.
+
+## Core, distributions and slots
+
+[ADR-131](../architecture/adr/131-core-distributions-slots-and-discovery.md). The core (`openartifact_core/`) is a registry and a
+page shell with regions; it imports and names no distribution. This application is *distribution 0*
+(`openartifact/distribution.py`): it registers itself into the core the way any other distribution does, and is the example to follow.
+
+**A distribution** is `Distribution(name, version, register, core=">=1.0,<2", needs=("other",))`. It is announced in
+`pyproject.toml`:
+
+```toml
+[project.entry-points."openartifact.distributions"]
+openartifact = "openartifact.distribution:DISTRIBUTION"
+```
+
+Distributions load dependencies first. A distribution that needs one that is missing, refused or in a cycle, that asks for another
+version of the contract, or whose `register` raises, is refused with a logged sentence; its contributions are taken back and the
+others stay. See what happened with `openartifact registry` (or `--json`) and `GET /api/system/registry`.
+
+**What you see when your distribution is refused.** Every refusal is also a *startup finding* (`distribution_refused`, severity warning, named by your
+distribution, its version and the reason): the *System findings* window shows it on the next page until it is acknowledged, `GET /api/startup-findings` lists it
+and it is written to the security events. It is gone after the start in which the refusal is gone. A service, middleware, error handler or single route of yours that
+cannot be built (a wrong value, a `make(app)` or `(app) -> ...` that raises, a taken service name) refuses **all** of your distribution (no router, service, page or kind of it is
+active, the distributions that need yours are refused too) and the application starts without it; the finding names the kind of the error, the text and traceback are in the log. Distribution 0's and the
+core's own failures are never left out: the application does not start, with one sentence and the exit code 2. The same rule holds for every slot (table *When a contribution fails* below, ADR-131 add. 15).
+
+**Slots.** In `register(ctx)`:
+
+```python
+ctx.declare_additive("openartifact.nav")                       # ids start with the distribution's name
+ctx.contribute("openartifact.nav", "board", entry, order=100)  # key unique in the slot; order is a number
+ctx.declare_nested("openartifact.nav", "board")                # the slot openartifact.nav/board, for its sub-entries
+ctx.contribute("openartifact.nav/board", "overview", entry2)
+ctx.contribute("openartifact.nav", "notes", entry3, order=150) # between Board (100) and Pipeline (200)
+ctx.declare_replaceable("openartifact.brand", default=...)     # one provider; ctx.replace(slot, value) in another distribution
+```
+
+- Filling a slot another distribution declared requires `needs=("that distribution",)`; the slots of the core are free to all.
+- **Order.** `order` is a number; equal numbers are fine. The order of a slot is `(order, distribution name, key)` and never
+  depends on discovery; distributions load dependencies first, otherwise by name. It is resolved once at the start.
+- **Slots of distribution 0.** `openartifact.nav`, `openartifact.nav/<key>`, `openartifact.artifact-dialog.rail.<group>` (`fields`, `custom`,
+  `actions`), `openartifact.forms` and the four node slots (`openartifact.node-manifests`, `-executors`, `-validators`, `-client-functions`)
+  are a public interface for other distributions, like the core's slots, versioned with the application's version (fill them with
+  `needs=("openartifact",)`). Its numbers are in **hundreds** (Board 100, Pipeline 200, Executions 300, Settings 400, sub-entries and
+  rail likewise): the gaps are room for yours, so take a number between two (150, 250) and keep to hundreds for your own entries
+  too. The order rule stays `(order, distribution name, key)`.
+- **The forms slot.** `openartifact.forms` takes form manifests: a contribution is a directory of `<name>.yaml` files, a `FormManifest`
+  or an iterable of them (`ctx.contribute("openartifact.forms", "notes", Path(__file__).parent / "forms", order=500)`, with
+  `needs=("openartifact",)`). They appear in `/api/forms` and `/api/ui-layouts/forms/<name>` of that application, after the shipped
+  ones; `openartifact.distribution.forms_of(registry)` builds the set once at the start. A name already taken (by a shipped form or
+  an earlier contribution in slot order) and a contribution that cannot be read refuse your distribution as a whole (see *When a contribution fails*). The
+  settings manifests of the node kinds (`graph/nodes/*.yaml`) are part of the node slots (see *Add a kind of node*, step 1).
+- **Routers.** The slot `http.routers` (the core's) takes an `APIRouter` or a factory `(app) -> APIRouter` (also a list of routers),
+  e.g. `ctx.contribute("http.routers", "notes", router, order=5000)`. Factories run once at the start, after the services exist, and
+  can read `app.state`. The routers are included in the order of the slot and Starlette tries routes in that order: distribution 0
+  uses 100, 200, ... (the pages last), so a number below 100 wins every path and one above its last (3700) never shadows its API.
+  A router or factory that fails, or that is no router, refuses your distribution as a whole (see *When a contribution fails*). The routes show in `/api/docs`
+  of that application only.
+- **Lifecycle steps.** The slot `lifecycle.steps` (the core's) takes a `Step(name, start, stop=None)` with async `start(app)` and
+  `stop(app)`: `ctx.contribute("lifecycle.steps", "notes", Step("notes", start, stop), order=250)`. Steps start in the order of the
+  slot and stop in the reverse order, after the lock of the data directory is taken. Distribution 0 uses 100 (warnings), 200
+  (database), 300 (security events), 400 (recovery of runs; its stop shuts the assistant, engine and event bus down), 500 (guard
+  views), 600 (handbook), 700 (starts the background tasks, below) and 800 (MCP server): 250 runs when the database is open and the recovery has not
+  begun, 900 starts last and stops first. **A failing step of distribution 0 is not cleaned up after**, as before: its error is logged with the name and
+  passes on, the steps before it are not stopped and the later ones do not start; only the lock is released. **A failing step or task of yours does not stop the application**: your
+  distribution is stopped (its started steps are stopped at once, its tasks cancelled, its later steps never start) and a startup finding
+  `distribution_start_failed` says so; your routes and pages are there, because they were built before. A contribution that is no `Step` or `BackgroundTask` refuses your distribution as a whole. The steps show in `openartifact registry`.
+- **Background tasks.** The slot `lifecycle.tasks` takes a `BackgroundTask(name, run, enabled=None)`: `run(app)` returns the coroutine
+  of a loop, `enabled(app)` (optional) switches it off. They start with distribution 0's step `tasks` (700): after the steps before it,
+  before the MCP server is entered. Created in the order of the slot; at the stop (after the MCP server has left) they are cancelled
+  **in the same order** and awaited together. A loop must end on cancellation (let `CancelledError` pass). Distribution 0 uses 100
+  (storage), 200 (queue watch) and 300 (card sweeper).
+- **HTTP stack.** `http.middleware` takes `Middleware(cls, options)` (options a mapping or `(app) -> mapping`) and **the order is the
+  order a request meets them: the smallest number is outermost** (distribution 0: headers 100, host check 200, body limit 300,
+  cross-site guard 400, access gate 500, audit trail 600). `http.error_handlers` takes `ErrorHandler(exception, make)` with
+  `make(app)` returning the handler. `http.routes` takes a Starlette route or `(app) -> route`, added before every router. These three
+  **fail closed**: a contribution that cannot be built is never skipped (a missing security middleware must not go unnoticed). Of a *foreign*
+  distribution that refuses the whole distribution: the application starts without it (see below); the same in distribution 0 stops the start with the exit code 2.
+- **Migrations.** The slot `db.migrations` (the core's) takes a `Chain(name, script_location, version_table, metadata,
+  only_model_tables=True, needs=("openartifact",))`: a directory with an `env.py` and `versions/`, **its own version table**
+  (never `alembic_version`, which is distribution 0's) and the `MetaData` of its tables. The runner (`openartifact_core.upgrade_all`,
+  `python -m openartifact.migrate`) runs the chains in the order of the slot, each after the chains it needs; the `env.py` of
+  distribution 0 (`alembic/env.py`) can be run from yours with `runpy.run_path`, it reads the description of the chain from
+  `config.attributes`. **A chain never rebuilds, renames or drops a table of another chain**: it may read one and point a foreign key
+  at it, nothing more. Prefix your tables with the name of your distribution. Removing a distribution leaves its tables and its
+  version table. The start refuses a database in which a chain is behind or ahead of its scripts and says which; `alembic check` of
+  distribution 0 ignores your tables. `python -m openartifact.migrate downgrade <chain> <revision>` takes one chain back (refused while
+  a chain that needs it has revisions); distribution 0 does not rebuild a table your chain points at without a note. The chains show
+  in `openartifact registry`.
+- **Group.** `ctx.declare_group(slot, "bundle", order=110)`, then `ctx.contribute(slot, "red", entry, order=1, group="bundle")`
+  for each member: the group sorts as one item with its number (by `(number, distribution name, key)` like a single entry), the
+  members by inner order, and no entry of another distribution comes between them. A group is its maker's.
+- **Assets.** A distribution brings its own texts, templates and static files with
+  `contribute_assets(ctx, locales=dir, templates=dir, static=dir, order=1000)` (the slots `assets.locales`, `assets.templates`,
+  `assets.static` belong to the core; distribution 0 uses order 100, so it comes first). Texts: flat keys in `<code>.json`; a key
+  another distribution defines already refuses *your* distribution as a whole (finding), so give your keys your own prefix
+  (`notes.board.title`). Templates and static files: the first distribution in order that has the name wins (a duplicate is logged
+  as a warning); static files are served under `/static/` (use your own sub-folder: `/static/notes/main.js`). Scripts stay files of
+  the same origin (`script-src 'self'`).
+- **Layout.** The installation (not a distribution) can set the order with the setting `OPENARTIFACT_LAYOUT`, a YAML or JSON file:
+  per slot id a list of keys that come first, in that order; the rest follows by the rule above. Names that do not exist are
+  ignored (INFO in the log). Without the setting nothing changes.
+
+  ```yaml
+  openartifact.nav: [board, notes, pipeline]   # Notes right after Board
+  openartifact.nav/board: [overview]
+  ```
+
+- **Adapt level.** `ctx.contribute(..., adapt="hidable")` says how far the installation may change your contribution:
+  `locked` (always there), `ordered` (default: only the order), `hidable` (the layout file may hide it) or `replaceable` (hidable; replacing
+  by another distribution is a later step). Choose `hidable` only for a part whose absence leaves a working page (a tab with its own panel, a
+  navigation entry), `locked` for what the installation can not do without.
+- **Hiding (the layout file).** Next to the order lists the file takes a `hide` section; `hide` is the one name that is no slot id.
+
+  ```yaml
+  openartifact.nav: [board, notes, pipeline]
+  hide:
+    openartifact.nav: [executions]            # the entry is gone from the sidebar
+    openartifact.settings.tabs: [storage]     # the tab and its panel are gone from Settings > Personal
+  ```
+
+  Only `hidable` and `replaceable` keys are hidden. A `locked` or `ordered` key, a key or slot that does not exist and a slot with one provider
+  are **not applied**: the start log warns and the *System findings* window shows a finding
+  (`layout_hide_refused`) that names slot and key. Hiding changes what the pages show; **APIs, permissions and data are unchanged and it is never a
+  security control**. Locked in distribution 0: the navigation entries Settings and Credentials, the navigation and the header of the shell, the
+  system window, the sign-out button of the header, the STOP banner and the system window module, and the routers and services of the credentials, sessions, security events and start findings (the list is pinned by
+  `tests/test_adapt_levels.py`). Hidable: the other navigation entries, the sub-entries of Pipeline and Settings, and the personal settings tabs
+  other than General, the language and theme buttons of the header, the assistant (its module, its panel and its entry) and the hidable blocks of the settings pages.
+- `openartifact registry` shows for every contribution its number, its resolved position and what decided it (`layout`, `number`
+  `tie-break` or `group`), its level when it is not `ordered`, what the layout hides and what it could not hide (`--json` and the API keep their schema).
+- Two replacers of a replaceable slot, a duplicate key, an unknown slot: the distribution is refused.
+
+**Regions of the shell.** The core slots `shell.region.navigation`, `shell.region.header`, `shell.region.panels` and `shell.region.windows` take a
+`ShellComponent(template, stylesheet="")`; `base.html` includes them in order and links their stylesheets. The main navigation, the page header, the
+assistant panel and the global dialogs (`windows`, see below) are components of this application's distribution. No inline script: scripts and styles are files.
+
+**Global stylesheets, scripts and windows.** The core slots `shell.styles` and `shell.scripts` take a
+`ShellAsset(url, stage="shell")`; the URL must lie under `/static/` (a contribution of another place is refused with an error), and
+the order of the contribution is the order of the links. A stylesheet has a stage: `bare` (every page), `shell` (pages with the shell,
+before the stylesheets of the regions' components, the default) or `late` (after them). Scripts are `type="module"` tags after the
+windows; the page's own module (`{% block scripts %}`) comes after them. The region `shell.region.windows` takes `ShellComponent`s
+too: the dialogs every page carries (`reader`, `help`, `system` of distribution 0). A window of another distribution is checked by
+the window rule (`unknown_windows` in `tests/test_window_rule.py`): a manifest window or a named exception. `static/js/main.js`
+stays the one global module of distribution 0 and imports this application's own modules; another distribution brings its module
+as a `ShellAsset` and its files through `assets.static`. `theme.js` (classic and blocking, against a flash of the wrong theme) and
+the `i18n` data block stay fixed in `base_bare.html`.
+
+**Services.** The services on `app.state` (the event bus, which is the core's, the artifact service, the engine, the MCP app, ...) are the core slot `app.services`.
+A contribution is `Service(name, build)`; `build(app)` returns the object that is kept as `app.state.<name>`. The host sets
+`app.state.settings` and `app.state.core` first; then the slot is built once, after the registry is frozen, in its order (distribution 0 uses 100,
+200, ... in the order the services were wired before). A builder may read every earlier service from `app.state`; what it hands on as a
+function may read later ones when it is called. **A service is not optional**: a name that is already on `app.state` (a host attribute or an
+earlier service), a name that is no attribute name, a value that is no `Service` or a `build` that raises stops the start with a
+`ServiceError` that names the distribution and the service. `openartifact registry` shows names, order and owner, never the objects.
+
+```python
+ctx.contribute(SERVICES_SLOT, "notes", Service("notes_index", lambda app: Index(app.state.event_bus)), order=2450)
+```
+
+**The MCP server (a slot of the core).** The core hosts an MCP server with no function of its own; the sum of the tools the distributions contribute is its scope (ADR-131, addendum 28).
+`mcp.tools` takes an `McpTool(name, make, description=None)` (`contribute_tool(ctx, tool, order=...)`: the name, `[a-z][a-z0-9_]{0,47}`, is the key, so a taken name refuses the later distribution): `make(app)` runs once when
+the server is built, after the services, and returns the async function with typed arguments (its signature is the input schema, its docstring the description) or `None` to leave the tool out. The order of the slot is the
+order of `tools/list`. A distribution that needs only the core can do this; it need not need distribution 0. `mcp.instructions` takes a text that is joined into what the server tells a client.
+**The gate rule:** the core has no authentication, so it serves `/mcp` only behind a gate: `mcp.gate` takes a function `(app, asgi_app) -> asgi_app` (`contribute_gate`, `locked`). Every gate applies (the first is outermost), so a gate can only
+make the entry stricter; with no gate at all nothing is mounted (fail closed) and `openartifact registry` says `NOT served`. Distribution 0 provides the API-token gate, so an installation with it needs none of its own; a core
+without distribution 0 needs a gate of its own before anything can reach the tools.
+
+```python
+from openartifact_core import McpTool, contribute_tool
+
+def count_notes(app):
+    async def count_notes(prefix: str = "") -> int:
+        """How many notes start with the prefix."""
+        return 0
+    return count_notes
+
+contribute_tool(ctx, McpTool("count_notes", count_notes), order=500)
+```
+
+A tool that must also be there for the assistant or the agents is not made twice: give it a `ToolSpec` with the surface `mcp` in `openartifact.agent-tools` (below), and distribution 0 delivers that surface into `mcp.tools`;
+the same name in both is refused. Tests: `tests/test_mcp_slots.py`.
+
+**Tools for the assistant, the agents and the MCP server.** Distribution 0's slot `openartifact.agent-tools` takes a `ToolSpec` (`openartifact.agents.tool_slot`): the
+key is the tool's name (`[a-z][a-z0-9_]{0,47}`, not one distribution 0 uses), `classification` is `read`, `write` or `run_only`, `surfaces` some of `assistant`,
+`agents`, `mcp` (default all three), and `factory(env)` returns the async function with typed arguments, from which every surface derives the same input schema.
+You say what the tool is; the surfaces apply the rules: a `write` tool is held back while *Allow writes* is off, is not run in a dry run, spends the assistant's write
+budget, is audited and its answer is framed as data in the assistant; a tool cannot mark itself exempt. Your tools come after distribution 0's on each surface (on the MCP surface they are delivered through `mcp.tools`, see above).
+A taken name or a spec without function or description refuses your distribution as a whole (a startup finding, see above).
+
+```python
+from openartifact.agents.tool_slot import SLOT, ToolEnv, ToolFunction, ToolSpec
+
+def list_notes(env: ToolEnv) -> ToolFunction:
+    async def list_notes(limit: int = 20) -> dict[str, list[str]]:
+        """The notes."""
+        return {"notes": []}
+    return list_notes
+
+ctx.contribute(SLOT, "list_notes", ToolSpec("list_notes", "read", description="List the notes.", factory=list_notes), order=10_000)
+```
+
+The example `examples/notes-distribution/` has this tool; `tests/test_agent_tools_slot.py` shows a write tool. On the assistant's settings page the tools of a distribution form a
+provider of their own (named like the distribution, without areas). The tools only the MCP server has (stop switch, storage, secrets, guards, observe mode) are contributions of distribution 0 to `mcp.tools`, not to this slot.
+
+**Add an entry from another distribution** (the pattern of `tests/test_core_placement.py`):
+
+```python
+def register(ctx):
+    ctx.contribute("openartifact.nav", "notes", NavLinkEntry("notes", "board", "/notes"), order=150)
+    ctx.contribute("openartifact.nav/board", "overview", NavLinkEntry("overview", "board", "/overview"))
+Distribution("notes", "0.1", register, needs=("openartifact",))
+```
+
+### When a contribution fails
+
+One rule for every slot (ADR-131 add. 14 and 15): a contribution of **your** (foreign) distribution that cannot be used refuses **all** of it
+(nothing of it is active, the distributions that need yours follow) and is the startup finding `distribution_refused`; the application starts without it.
+The same failure in distribution 0 or the core ends the start with one sentence and the exit code 2. The finding names the kind of the error; the text is in the log.
+
+| Slot | What makes your distribution refused | When it is found |
+|---|---|---|
+| `app.services` | not a `Service`, a bad or taken name, a `build(app)` that raises | build |
+| `http.middleware`, `http.error_handlers`, `http.routes` | a wrong value, an options, `make(app)` or route function that raises | build |
+| `http.routers` | a factory that raises or answers with no routers, a value that is neither router nor factory | build |
+| `openartifact.forms` | a directory or manifest that cannot be read, a form name that is taken | build |
+| `openartifact.nav`, `openartifact.nav/<key>`, the rail slots | a value that is no navigation entry, a key that is taken, an unknown rail group | build |
+| `openartifact.node-manifests`, `-executors`, `-validators`, `-client-functions` | a manifest that cannot be read, a kind name malformed or taken, a rule or function malformed or taken, an executor of no known kind or not callable | build |
+| `assets.locales`, `assets.templates`, `assets.static` | a missing directory, a locale that cannot be read, a key an earlier distribution defines | build |
+| `lifecycle.steps`, `lifecycle.tasks` | a value that is no `Step` or `BackgroundTask` | build |
+| `lifecycle.steps`, `lifecycle.tasks` | a `start`, `enabled` or `run` that raises | **start** (lifespan): contained, see below |
+| any slot | a failing `register`, a duplicate key, an unknown slot, a missing need, a wrong range of the core | load |
+
+A step or task that fails at the start cannot refuse the distribution as a whole: the application is built already. Instead its started steps are
+stopped, its tasks cancelled, its later steps and tasks never start, the others go on, and the finding `distribution_start_failed` (*did not start completely*) names it. Your routes and pages remain, because they were built before.
+
+## Example distribution
+
+`examples/notes-distribution/` is a complete, small distribution: its own `pyproject.toml` with the entry point, one navigation entry
+(between Pipeline and Executions), one route `GET /notes`, one tab on Settings > Personal, one read tool `list_notes` (the slot `openartifact.agent-tools`), one command `notes-count` (the slot `cli.commands`), texts in English and German, and a layout file. Install it next to the
+application with `pip install ./examples/notes-distribution` and restart; `openartifact registry` then shows what it contributes and
+that it comes from `notes`. It is not part of the wheel or the image. Test: `tests/test_example_distribution.py`.
+
+Names: a distribution is called `[a-z][a-z0-9-]{0,31}` and not like a key group of distribution 0 (`personal`, `run`, `board`, ...); the
+tables of its migration chain start with `<name>_` (`-` as `_`). Both are checked when the distribution loads or the chains are read
+(`tests/test_naming_rules.py`).
+
+## Extend a page
+
+A page of distribution 0 can have **regions**: slots for a list on the page that a distribution fills with parts (ADR-131, addendum 18). Several pages
+have them so far: Settings > Personal (`openartifact.settings.tabs`: built-ins `general` 100, `storage` 200, `execution` 300, `runtimes` 400,
+`assistant` 500) the blocks of Settings > Personal, Providers and Credentials and the handbook documents (below), and the executions pages (below); `openartifact registry` lists each with its page and its contract.
+
+A part is a `PageComponent(template, stylesheet="", module="", config=None)`: the template that draws it (`""` when the part is only a client module and the server draws nothing), the stylesheet and module it needs
+(URLs under `/static/`, from your `assets.static` directory) and a `config`. Your distribution has to need `openartifact`, because the slot is its:
+
+```python
+from openartifact_core import PageComponent, contribute_assets
+
+def register(ctx):
+    ctx.contribute(
+        "openartifact.settings.tabs", "notes",
+        PageComponent("notes/settings_tab.html", config={"panel": "notes/settings_panel.html"}),
+        order=250,  # between Storage (200) and Execution (300)
+    )
+    contribute_assets(ctx, templates=TEMPLATES, locales=LOCALES)
+```
+
+The template of the tab draws the button (`role="tab"`, `data-tab`, `aria-controls="st-panel-<name>"`), the one named in `config["panel"]` the panel
+(`role="tabpanel"`, `id="st-panel-<name>"`, class `st-panel`, `hidden`); the script of the page switches them. A template sees the context of the page: use
+`t('your.key')` for texts and import the icon macro with `{%- from "components/icons.html" import icon -%}`. A stylesheet you name is linked on that
+page only, after the shell's and before the page's own. A part that is not a `PageComponent` or whose template does not exist refuses your
+distribution as a whole (a startup finding). The installation can hide a `hidable` part of distribution 0 (the layout file, above, addendum 19); replacing a part by another distribution is not possible yet.
+
+**Client modules.** A part with a `module` (a file of your `assets.static` directory, e.g. `/static/notes/settings-tab.js`) is run by the page when it loads
+(ADR-131, addendum 20). The module is an ES module whose default export is called with the facade of the slot and your `config` (it must be JSON):
+
+```js
+// static/notes/settings-tab.js
+export default function (ctx, config) {
+  ctx.panel(ctx.key).querySelector("[data-notes-line]").textContent = ctx.t("notes.settings.line", { count: config.count });
+}
+```
+
+`ctx` has `key` (your part's key), `uiApi` (the version of the facade, `UI_API_VERSION` in `static/js/registry.js`) and what the page offers for its
+slot; for `openartifact.settings.tabs`: `panel(key)`, `tabs`, `banner`, `request`, `t`, `root`. The module may return a value; it is kept. A module that
+cannot be loaded or throws is logged in the browser console and skipped: the page works without it. The server tells the page about your module in a data
+block (`id="page-modules"`) that exists only when some distribution brings a module; no inline script is needed, so the content security policy stays.
+A page that builds its own client parts uses `runSlot(slot, { builtins, ctx })` from `registry.js` and keeps the keys of its built-ins equal to the
+server's region (a parity test).
+
+Example: `examples/notes-distribution/` (a Notes tab with a module, a module that runs on every page, and a tile, a filter, a column, a row action and a flow register on the executions pages); test `tests/test_example_distribution.py`.
+
+### The header and the modules of every page
+
+**The shell as a region (ADR-131, addendum 24).** Two slots of distribution 0 belong to the page id `shell`, which every page with the shell has:
+
+| Slot | What a part is | Built-ins |
+|---|---|---|
+| `openartifact.shell.header-tools` | a button (or a form around one) at the right of the page header: a template, and optionally a module `export default (ctx, config)`; ctx is `{t, request}` | `language` 100 and `theme` 200 (hidable), `signout` 900 (locked) |
+| `openartifact.shell.modules` | a module only (`PageComponent("", module=...)`) that runs once on every page with the shell; ctx is `{t, request}` | `stop-banner` 100 and `system-overlay` 200 (locked), `assistant` 300 (hidable) |
+
+```python
+ctx.contribute("openartifact.shell.header-tools", "notes", PageComponent("notes/tool.html"), order=150)   # between language and theme
+ctx.contribute("openartifact.shell.modules", "notes", PageComponent("", module="/static/notes/everywhere.js"), order=400)
+```
+
+A tool's template draws one element and sees the context of the page (`t()`, the icon macro, `auth_enabled`). A stylesheet of a tool is linked on every page with the
+shell. The header itself (`page-header` of the core's region `shell.region.header`) stays one locked component of distribution 0; the tools are a region *inside* it,
+so the core stays neutral. The page tells the browser about foreign modules and about hidden parts in the data block `id="page-modules"`; distribution 0 alone has none.
+
+**Hiding the assistant.** The assistant is three things, hidden one by one: its module (`openartifact.shell.modules: [assistant]`), its panel (`shell.region.panels: [assistant]`) and its
+entries in the navigation (`openartifact.nav: [assistant, div-assistant]`). This hides its **user interface only**: the API (`/api/assistant/...`), the agent tools, the MCP server and its
+settings stay. A page that lets the assistant read its screen (the board, the editor, the agent editor) still loads the screen reader of the assistant's module, so the assistant can be asked
+about that page through the API. `main.js` and the page scripts tolerate a hidden assistant (no console error; `tests/e2e/test_shell_slots.py`).
+
+### The executions page and the flow of one execution
+
+Five more regions (ADR-131, addendum 21), each a page region with a client slot: you give a `PageComponent` (the markup) and a `module` (what it shows and
+does). Distribution 0's own parts are the built-ins (orders in hundreds; your number puts a part between two of them).
+
+| Slot (page) | Built-in keys | Your template draws | Your module (`export default (ctx, config)`) returns |
+|---|---|---|---|
+| `openartifact.executions.summary` (`executions`) | `running` 100, `failed_24h` 200, `done_24h` 300, `total` 400 | a `button.ex-count` with `data-summary=<key>` and a `[data-summary-value]` | `{ filters: {status: [...], range: "24h", ...}, value(summary) }`: the filters a press applies (the fields of `Filters`) and the number shown (default `summary[<key>]`) |
+| `openartifact.executions.filters` | `search` 100, `pipeline` 200 (place `bar`), `status` 300, `started_by` 400, `kind` 500, `ended` 600, `started` 700 (place `panel`) | a `fieldset.ex-group` with inputs `name=<query parameter>` (checkbox, radio, text or select); `config["place"]`: `bar` or `panel` (default) | `{ params: ["name"], mayInclude(execution, values) }`: the parameters it owns (kept in the address, sent to the list call as repeated parameters) and, optionally, whether an execution that an event brings may match |
+| `openartifact.executions.columns` | `select` 100, `status` 200, `artifact` 300, `number` 400, `pipeline` 500, `time` 600, `duration` 700, `origin` 800, `steps` 900, `note` 1000, `actions` 1100 | the header `<th scope="col">`; `config["cell"]` names a template with the row cell `<td class="ex-row__<key>" data-column="<key>">` (also `data-label` for the phone layout) | `{ fill(cell, execution) }`, called for every row, again when it changes |
+| `openartifact.executions.row-actions` | `stop` 100, `delete` 200 | one `<button data-row-action="<key>">` (no whitespace around it: the buttons sit in one cell) | `{ fill(button, execution), run(execution) }`: fill hides, disables or labels the button; run is a press (not on a disabled one) |
+| `openartifact.execution-flow.panels` (`execution-flow`) | `overview` 100, `trace` 200, `context` 300 | the tab (`role="tab"`, `data-tab=<key>`, `aria-controls="ef-tabpanel-<key>"`, `aria-selected="false"`) and, from `config["panel"]`, the panel (`div.ef-tabpanel#ef-tabpanel-<key>[role=tabpanel][hidden]`) | `{ render({ execution, visit, selected }) }` every time the panel is drawn; `#<key>` in the address opens the register |
+
+The facade `ctx` (version `UI_API_VERSION`, 1; plus `key` and `uiApi` as everywhere): `t(key, params)` and `request(url, options)` in every slot,
+`reload()` for the row actions (read the list again), `panel(key)` (the element of a register's panel) and `show(key)` (open a register) for the flow's panels.
+`execution` is the row of the API's list (`id`, `number`, `status`, `started_at`, `step_count`, `task {id, number, title}`, ...) or, on the flow page, its
+execution. A filter's parameter is only sent: the list endpoint ignores parameters it does not know, so your distribution brings the router that serves it.
+A part that fails (to load, or later in `fill`, `run`, `value`, `mayInclude`, `render`) is logged and skipped; the built-in parts and the others go on.
+
+```python
+ctx.contribute(
+    "openartifact.executions.columns", "notes",
+    PageComponent("notes/executions/column.html", module="/static/notes/executions-column.js",
+                  config={"cell": "notes/executions/cell.html"}),
+    order=1050,  # after Note (1000), before the buttons (1100)
+)
+```
+
+```js
+// static/notes/executions-column.js
+export default (ctx) => ({ fill: (cell, execution) => (cell.textContent = ctx.t("notes.executions.none", { number: execution.number })) });
+```
+
+**More regions on the settings pages (ADR-131, addendum 23).** The same way (a `PageComponent`, your distribution needs `openartifact`):
+
+| Slot | Page | What a part is | Built-ins |
+|---|---|---|---|
+| `openartifact.settings.sections` | Settings > Personal | a block at the end of a tab's panel; `config={"tab": "<tab key>"}` names the tab | `storage-database` 100, `handbook` 200 (hidable) |
+| `openartifact.providers.sections` | LLM providers | a block above the dialogs | `providers` 100 (ordered) |
+| `openartifact.providers.row-actions` | LLM providers | a module only: `export default (ctx, config) => provider => button` (no template: `PageComponent("", module=...)`) | `test`, `refresh-models`, `edit`, `delete` (ordered) |
+| `openartifact.credentials.sections` | Credentials | a block above the dialogs; **additive only**, the built-in `credentials` is locked, no module is run | `credentials` 100 (locked) |
+| `openartifact.handbook.documents` | the handbook of the assistant | data: a `Path` to a directory of `<id>.md` pages; ids start with `<your name>-` | none |
+
+```python
+ctx.contribute("openartifact.settings.sections", "notes", PageComponent("notes/block.html", config={"tab": "assistant"}), order=300)
+ctx.contribute("openartifact.providers.row-actions", "notes", PageComponent("", module="/static/notes/provider-action.js"), order=500)
+ctx.contribute("openartifact.handbook.documents", "notes", Path(__file__).parent / "handbook")   # notes-overview.md
+```
+
+The facade of the provider row action is `{t, request, banner, reload, icon, tool, act}`; `tool(text, glyph, onClick)` makes the button the built-in actions use.
+The pages of the handbook are written by the next *Update handbook* (Settings > Personal > Assistant), together with the repository's; a page that cannot be read,
+whose id does not start with your name or that is too large refuses your distribution as a whole. The layout file may hide the `hidable` built-in blocks
+(`hide: {openartifact.settings.sections: [handbook]}`); the credentials page and the built-in row actions cannot be hidden (a `layout_hide_refused` finding).
+The scripts of these pages do nothing for a block that is not there. Credential types are not a slot.
+
+Example: `examples/notes-distribution/` (a Notes tab with a module); test `tests/test_example_distribution.py`.
+
+**The list pages, the agent editor and the system window (ADR-131, addendum 25).**
+
+| Slot | Where | What a part is | Built-ins |
+|---|---|---|---|
+| `openartifact.lists.tabs` | the detail panel of Pipelines, Actions, Guards, Agents | a module only: `export default (ctx, config) => entry => ({label, render(body, entry), disabled?}) \| null` (no template) | `<list>.overview`, `.graph` (hidable), `.versions` (locked), `.changes` (locked), `.usage` (hidable), `.preview` (guards, hidable) |
+| `openartifact.lists.columns` | the line of facts on a card or row | a module only: `entry => string \| Node \| null` | `<list>.nodes`, `.used`, `.engine`, `.use` |
+| `openartifact.lists.row-actions` | the buttons of a card or row | a module only: `entry => ({icon, label, run(entry)}) \| null`, drawn after the pencil and the bin | `<list>.edit`, `<list>.delete` |
+| `openartifact.agent-editor.tabs` | the agent editor | a tab button, `config["panel"]` its panel (like the settings tabs; ids `ag-tab-<key>`, `ag-panel-<key>`) | `prompts` 100, `inputs` 200, `limits` 300 (ordered), `versions` 400 (locked) |
+| `openartifact.agent-editor.sections` | the side column of the agent editor | a block (a `section.ag-card.glass`) | `status` 100, `options` 200 (ordered), `quick-test` 300 (hidable) |
+| `openartifact.system.sections` | the system window, on every page with the shell (page id `shell`) | a section element `data-system-section=<key>` (hidden) and a module that returns `{items: [{id}], load(), render(), onEvent?, acknowledgeOnClose?, closeAcknowledges?}` | `executions` 100, `findings` 200 (both locked) |
+| `openartifact.system.findings` | the startup findings | data: a check `check(context) -> iterable of Finding` | `unknown-settings`, `security`, `runner-directory`, `distributions-refused`, `layout-hide` (locked) |
+
+The four lists are one component (ADR-069), so each list slot is **one** slot for all four: `config={"lists": ["agents"]}` names the lists a part is for (none:
+all of them); built-in keys are `<list>.<name>`. The facade of a list module is `{t, request, list, reload}`; one that fails to load or throws is logged and
+skipped. The facade of an agent editor module is `{root, agentRef, tabs, t, request, panel(key)}`. A system section gets `{t, request, window: {ready(), changed()},
+section(key)}`: `ready()` is false in the first moments after the window opened (a click that was not meant), `changed()` tells the window to draw again. The
+window opens for your section like for the others, closes when none has anything left, and the close button never acknowledges yours unless it says
+`closeAcknowledges: true`.
+
+```python
+ctx.contribute("openartifact.lists.columns", "notes",
+               PageComponent("", module="/static/notes/agent-column.js", config={"lists": ["agents"]}), order=150)
+
+def folder_missing(context):                       # context: CheckContext(settings, names, registry)
+    if not (context.settings.data_dir / "notes").is_dir():
+        yield Finding("folder_missing", "notice", "notes", "The folder for notes does not exist yet.")
+ctx.contribute("openartifact.system.findings", "notes-folder", folder_missing, order=1000)
+```
+
+A check runs at every start and when the findings are collected again. What it makes is stamped with your distribution (code `notes:folder_missing`, the sentence
+begins "The distribution notes reports:", at most 50 per check); a check that raises, or returns something that is not a `Finding`, is **isolated**: it is one
+warning finding `notes:check_failed` and the start goes on. The finding shows in the window under the generic headline with your sentence (a text key for a
+headline is distribution 0's). The built-in tabs `versions` and `changes` of every list and the `versions` tab of the agent editor are the trail of what was
+published and the audit trail: they are `locked`, as are the system sections and checks of distribution 0. Of the list parts only the tabs `graph`, `usage` and `preview` are hidable (the page leaves out a tab that is not in the plan); the facts and buttons
+are drawn by the page and stay `ordered`. `quick-test` is hidable and the editor's script does without it.
+
+Example: `examples/notes-distribution/` (a column on the agents list, a check); tests `tests/test_list_slots.py`, `tests/test_agent_editor_slots.py`,
+`tests/test_system_slots.py`, `tests/js/list-parts.test.mjs`.
+
+**The board (ADR-131, addendum 27).**
+
+| Slot | Where | What a part is | Built-ins |
+|---|---|---|---|
+| `openartifact.board.toolbar` | the strip above the lanes | a template that draws one element of `<div class="action-row action-row--slim">`, optionally a module (facade `{board, toolbar, t, request}`) | `search` 100, `add-lane` 200 (hidable), `menu` 300 |
+| `openartifact.board.menu` | the board's options menu | a module only: `export default (ctx, config) => () => item \| item[] \| null`, `item = {label, icon?, onSelect()}`, called each time the menu opens | `fields`, `reorder-lanes`, `archive` (hidable), `settings` |
+| `openartifact.board.card-parts` | inside a card | a module only: `(ctx, config) => (task, card) => chip \| chip[] \| null`, `chip = {text, tone?, hex?, title?}`, drawn after the card's own chips | `chips`, `marks` (hidable) |
+| `openartifact.board.card-actions` | the corner of a card | a module only: `(ctx, config) => task => ({icon, label, run(task)}) \| null`, drawn as a small button before the pin | `delete` (hidable) |
+| `openartifact.board.lane-tools` | the menu of a lane | a module only: `(ctx, config) => lane => item \| item[] \| null`, `lane = {id, title}` | `rename`, `delete` (hidable), `settings` |
+| `openartifact.board.windows` | the windows of the page | a template that draws one window (a `<dialog>` of the shared macros) that the script opens by its id | `add-lane`, `card-rules`, the delete and rename questions, `answers`, `fields` (hidable) |
+
+The board draws many cards, so **a card part is a function, not a module per card**: your module is imported once when the page loads, `ctx` is `{board, t, request}`
+plus `key` and `uiApi`, and the function it returns is called for every card that is drawn (and again when the card changes). Keep it cheap: no `import()`, no request,
+no search of the DOM. A part that throws is skipped for that card and logged. Nothing on the board is `locked`; the layout may hide the `hidable` built-ins
+(`hide: {openartifact.board.card-parts: [chips]}`): a hidden bin also takes the Delete key with it, a hidden `fields` window takes its menu item, and the page scripts do
+nothing for a part that is not there (hiding is a view, never a permission). There is no slot for the page wiring of `tasks/main.js` and none for bulk actions (the board has no bulk bar).
+
+```python
+ctx.contribute("openartifact.board.card-parts", "notes", PageComponent("", module="/static/notes/card-chip.js"), order=300)
+ctx.contribute("openartifact.board.menu", "notes", PageComponent("", module="/static/notes/board-menu.js"), order=350)
+```
+
+```js
+// card-chip.js: planned once; the returned function is called per card
+export default (ctx) => (task) => (task.number % 5 === 0 ? { text: ctx.t("notes.board.chip"), tone: "blue" } : null);
+```
+
+Example: `examples/notes-distribution/` (a chip, a menu item); tests `tests/test_board_slots.py`, `tests/js/board-parts.test.mjs`, `tests/e2e/test_board_slots.py`.
+
+For a distribution 0 page you migrate yourself: pick a list, move each item's markup verbatim into `templates/regions/<page>/<key>.html` (trim with
+`{%- -%}` so the HTML stays byte-identical), put the contributions into `openartifact/ui/regions/<page>.py` with `contribute(ctx)`, call it from `register()`,
+and have the route pass `page_id=...`.
+
+### The artifact dialog, the card rules and the artifact fields
+
+**Five slots (ADR-131, addendum 29)** of the page id `board` (the dialogs are windows of the board). Your distribution needs `openartifact`.
+
+| Slot | Where | What a part is | Built-ins |
+|---|---|---|---|
+| `openartifact.artifact-dialog.tabs` | the tabs of the artifact dialog | a template drawn twice (`dialog_piece == "tab"`: the button, `"panel"`: the panel with the id the button names), optionally a module `(ctx, config) => (task, panel) => void` called when a saved card is shown | `details` 100, `comments` 200, `history` 300 (locked) |
+| `openartifact.artifact-dialog.sections` | the blocks of the Details tab | a template that draws one block (put `data-artifact-section="<key>"` on it for a module's `element`), optionally a module `(ctx, config) => (task, element) => void` | `title` 100, `labels` 200 (hidable), `body` 300, `warning` 400 (hidable) |
+| `openartifact.artifact-dialog.footer` | the footer of the read-only view | a template that draws one element of `<footer class="modal__footer">` | `start`, `close`, `edit`, `comments-send` |
+| `openartifact.card-rules.tabs` | the tabs of the card rules window | a template drawn twice like a dialog tab; the button carries `data-tab` | `rules` 100, `states`, `labels`, `sorting`, `header` (hidable) |
+| `openartifact.artifact-fields.field-types` | the type of a field in the fields editor | a module only, additive: `(ctx, config) => {value, label, base, preset?}` | none |
+
+A field type is a preset of a built-in type: `base` is one of `text`, `number`, `boolean`, `single`, `multi` (the kinds of the server are the core's) and `preset` names settings
+(`max_length`, `min_value`, `max_value`, `integer_only`, `default`, `options`). A saved field shows its base type. The rail of the dialog is its own slot
+(`openartifact.artifact-dialog.rail.<group>`). `ctx` is `{dialog, t, request}` for the dialog's modules, `{t, request}` for a field type. The Save of the form is the shared form
+footer and is not part of the footer region. The layout may hide the hidable parts; the History tab is `locked`, Details and Comments are `ordered`.
+
+```python
+ctx.contribute("openartifact.artifact-dialog.tabs", "notes", PageComponent("notes/dialog_tab.html", module="/static/notes/dialog-tab.js"), order=400)
+ctx.contribute("openartifact.artifact-fields.field-types", "notes-percent", PageComponent("", module="/static/notes/field-type.js"), order=100)
+```
+
+```html
+{% if dialog_piece == "tab" %}<button type="button" class="task-tab" role="tab" id="artifact-tab-notes" data-tab="notes"
+        aria-controls="artifact-panel-notes" aria-selected="false" tabindex="-1">{{ t('notes.dialog.tab') }}</button>{% else %}<div class="modal__body" role="tabpanel" id="artifact-panel-notes" aria-labelledby="artifact-tab-notes" hidden>...</div>{% endif %}
+```
+
+Example: `examples/notes-distribution/` (a tab, a field type); tests `tests/test_artifact_dialog_slots.py`, `tests/js/dialog-parts.test.mjs`, `tests/test_example_distribution.py`.
+
+### The graph editor
+
+**Six slots (ADR-131, addendum 26)** of the page id `editor` (`/pipelines/<x>`, `/actions/<x>`). Your distribution needs `openartifact`; distribution 0's own parts are the built-ins (orders in hundreds).
+
+| Slot | Built-in keys | A part of yours |
+|---|---|---|
+| `openartifact.editor.toolbar` | `all`, `back`, `publication` (locked), `spacer`, `zoom-out`, `zoom-label`, `zoom-in`, `zoom-fit` | a template with one element for the bar (`PageComponent("notes/tool.html", module=...)`); the module binds it |
+| `openartifact.editor.windows` | `settings`, `new`, `guard`, `credential`, `node-window`, `guard-attach`, `confirm`, `history-rows` (all locked) | a template with one `<dialog>`; the module finds it by its id |
+| `openartifact.editor.tabs` | `settings`, `dry-run`, `mock`, `observe` | a module only: `{label, applies?(node, type), render(node)}`, a register of the settings window |
+| `openartifact.editor.inspector-panels` | `title`, `settings`, `guards` | a module only: `{applies?, render(node)}`, a block of that window (before `guards` in the order: with the settings; after: below the guards) |
+| `openartifact.editor.node-window-tabs` | `main`, `settings` | a module only: `{label, applies?, build(context) -> {element, focus?, dirty?, save?}}`, a register of the node window |
+| `openartifact.editor.canvas-menu` | `edit`, `settings`, `rename`, `copy`, `cut`, `duplicate`, `guard`, `delete` | a module only: `{label, icon?, shortcut?, danger?, applies?, disabledReason?, onSelect(node, targets)}` |
+
+The facade `ctx` (`UI_API_VERSION` 1, plus `key` and `uiApi`): `t`, `request`, `root` (the editor element), `kind` (`pipeline` or `action`), `id` and `graph()` (the loaded graph, or null); the toolbar's module also
+gets `bar`. A module that is only a client part uses `PageComponent("", module=...)`. A part that fails (to load, `applies`, `render`, `build`, `save`) is logged and skipped.
+
+```python
+ctx.contribute("openartifact.editor.toolbar", "notes", PageComponent("notes/editor/tool.html", module="/static/notes/editor-tool.js"), order=350)  # after the publication mark (300)
+ctx.contribute("openartifact.editor.inspector-panels", "notes", PageComponent("", module="/static/notes/editor-panel.js"), order=250)          # after the settings (200), before the guards (300)
+```
+
+```js
+// static/notes/editor-panel.js
+export default (ctx) => ({ applies: (node) => node.kind !== "trigger", render: (node) => Object.assign(document.createElement("p"), { textContent: ctx.t("notes.editor.panel", { name: node.name }) }) });
+```
+
+The layout file may hide the `hidable` parts (`hide: {openartifact.editor.tabs: [mock, dry-run, observe], openartifact.editor.canvas-menu: [copy, cut, duplicate]}`): the editor then has no Mock register (and no
+pencil or pin), a plain Trigger window, no observe eye and a shorter node menu, and the shortcuts of the hidden entries still work. The publication mark, the windows and the kind's own register of the node window cannot
+be hidden. The clusters of the `+` menu are not a slot: a manifest directory of your distribution (`openartifact.node-manifests`) may bring a `_menu.yaml` with `groups`, which are added after those of distribution 0.
+
+Example: `examples/notes-distribution/` (a button in the toolbar and a block in the settings window of a node); tests `tests/test_example_distribution.py`, `tests/e2e/test_editor_slots.py`.
+
+## Settings of a distribution
+
+A distribution that reads settings from the environment contributes a pydantic settings model to the slot `settings.env`; its prefix
+is `OPENARTIFACT_<NAME>_` (upper case name), the core refuses another one. The model is read once at start
+(`app.state.env_settings["notes"]`), and its field names are known names for the start finding about misspelled variables.
+
+```python
+class NotesSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="OPENARTIFACT_NOTES_", extra="ignore")
+    folder: str = "notes"
+
+def register(ctx):
+    ctx.contribute(SETTINGS_SLOT, "notes", EnvSettings(NotesSettings))
+```
+
+Keys in the table `app_settings` start with `<name>.` (`settings_key("notes", "limit")` gives `notes.limit`; distribution 0 keeps the keys
+it has). Personal settings belong to the acting person and go to `<name>.personal.<person>.<field>` (`personal_key(dist, field, person)`; see "Who is the acting person"). `openartifact registry`
+lists the prefix and the field names (never values). Test: `tests/test_settings_slots.py`.
+
+## Who is the acting person
+
+[ADR-131 add. 17](../architecture/adr/131-core-distributions-slots-and-discovery.md). The gates of distribution 0 decide whether a request may come
+in; once it is in, distribution 0 says who acts: an `ActingPerson(id, name)` kept for the request in `identity.acting_person`
+(`identity.current()`, or `identity.current_or_operator()` where nobody acts). The id is stable and plain (`[a-z0-9][a-z0-9_-]{0,23}`); the personal settings
+are stored under it (`personal.<person>.<field>`). Its resolver answers the one operator, `owner`, for the environment token, a browser
+session and an open installation, and nobody for a managed token.
+
+A resolver that fails or answers no person leaves the request without one (logged): nothing more is allowed because of it, and personal settings cannot be
+written (`403`). The resolver does not let anybody in. The engine's limits (parallel limit, quota, storage policy) are the operator's settings. It is
+resolved by distribution 0 itself (`openartifact/identity.py`), no slot. Test: `tests/test_acting_person.py`.
 
 ## Add a navigation entry
 
 Navigation entries are registered in the `NavigationRegistry` (see [ADR-066](../architecture/adr/066-modular-navigation.md)). The
-application holds one at `app.state.navigation` (built by `build_registry()` in `web/navigation.py`); the pages draw it at every
+application holds one at `app.state.navigation` (the model is `openartifact/navmodel.py`, the core holds none; `build_registry()` in `web/navigation.py` builds it from the slots of the core registry, see the next section); the pages draw it at every
 request, so the sidebar, the rail of the artifact dialog and the active entry all come from it.
 
 1. **Register the entry** with `registry.register(entry, parent=..., order=...)` (lower order = earlier):
@@ -312,7 +858,7 @@ request, so the sidebar, the rail of the artifact dialog and the active entry al
    - Runtime group: `NavGroupEntry(key, icon)`; artifact field: `NavFieldEntry(key, icon, dot=True)`; command:
      `NavActionEntry(key, icon, danger=False)`; line: `NavDividerEntry(key)`
    - `parent`: `SIDEBAR` (top level), the key of a link (`"pipeline"`, `"settings"`) or `"rail:fields"`, `"rail:custom"`, `"rail:actions"`
-   - A key is registered once in the sidebar (and once per rail group): a duplicate raises. For a shipped entry add it to `build_registry()`.
+   - A key is registered once in the sidebar (and once per rail group): a duplicate raises. A shipped entry is a contribution of `openartifact/distribution.py` (slot `openartifact.nav`, or `openartifact.nav/<key>` below a page).
 2. **Texts.** `nav.<key>.label` and `nav.<key>.tooltip` in `i18n/locales/en.json` and `de.json`; the registry holds no texts.
 3. **Icon.** An existing icon name, or add the SVG to `templates/components/icons.html` and its name to `icon_names`.
 4. **Page.** A `NavLinkEntry` needs a route in `web/routes.py` that renders a template. Do **not** pass `active_nav`: the entry
@@ -322,6 +868,52 @@ request, so the sidebar, the rail of the artifact dialog and the active entry al
    user, no rights). A predicate that raises hides the entry and is logged.
 6. **Markup.** If the entry needs a new kind of markup, add it to `components/nav.html`; the `kind` of the entry picks the branch.
 7. **Test it.** Register a fresh registry in a test (`build_registry()`), see `tests/test_navigation_modularity.py`; `tests/e2e/` for behaviour.
+
+## Add a command to the command line
+
+The slot `cli.commands` of the core (ADR-131, addendum 22) holds the commands of `openartifact <command>`. A command is a name, one line of help and a
+function `(args: list[str]) -> int` that gets the arguments after the name and returns the exit status:
+
+```python
+import sys
+
+from openartifact_core import Command, contribute_command
+
+def _count(args: list[str]) -> int:
+    sys.stdout.write("0\n")
+    return 0
+
+def register(ctx):
+    contribute_command(ctx, Command("notes-count", "print the number of notes", _count), order=1000)
+```
+
+The name is `[a-z][a-z0-9-]{0,31}`; a name that is taken (the commands of distribution 0 are `registry`, `rekey`, `backup`, `restore`, `external`)
+refuses your distribution, and the command line says so on stderr and still runs the others. The command line runs without the web application: read
+the settings you need yourself (a command that needs the database opens it). `openartifact help` lists the commands, `openartifact registry` shows the
+slot. The example: `examples/notes-distribution/` (`notes-count`, tested in `tests/test_example_distribution.py`).
+
+## The event catalogue
+
+The in-process bus and its catalogue belong to the **core** (`openartifact_core/events.py`, ADR-131 addendum 30): the slot `events.types` holds the
+event types, each an `EventType` (name, one sentence, the payload as text, whether it reaches the browser). With no distribution it has zero types.
+A distribution that needs only the core declares its own types and reacts to any declared type, without distribution 0:
+
+```python
+from openartifact_core import EventType, contribute_event, listen
+
+contribute_event(ctx, EventType("notes.changed", "a note was saved", "id", browser=False))
+
+# somewhere in the running application: bus is app.state.event_bus (the service of distribution 0) or build_event_bus(registry)
+async for event in listen(bus, {"notes.changed"}, registry):   # the types asked for, whoever declared them
+    ...
+```
+
+The name starts with `<your distribution>.` and `browser` is false (the page client's list is a static file for now); anything else refuses the
+distribution. `listen` filters by type and ends when the bus closes; `bus.subscribe()` gives the raw queue of every event. Publishing a name that is
+not declared works as before; in debug mode (`build_event_bus(..., debug=True)`, `OPENARTIFACT_DEBUG` in distribution 0) the bus logs one warning per
+such name. Composition stays registration-based: the bus is for reactions between distributions at run time. `openartifact registry` prints the catalogue.
+Distribution 0 declares its 41 types in `openartifact/event_catalogue.py` as the host (its names need no prefix); a new type of distribution 0 is added to
+`EVENTS` there, and `tests/test_event_catalogue_golden.py` fails when the catalogue and the publish calls differ.
 
 ## Add an event type
 
@@ -340,7 +932,7 @@ state from the REST API.
    in the `onEvent` callback of the page that cares (`tasks/main.js`, `executions/page.js`,
    `execution/flow-page.js`), comparing `type === "thing.updated"`. An event no page needs goes into
    `SERVER_ONLY` of `tests/test_event_contract.py` with the reason instead.
-3. **Document it** in the docstring of `api/events.py` and in the arc42 chapter on the event stream.
+3. **Declare it** in `EVENTS` of `openartifact/event_catalogue.py` (the core slot `events.types`, ADR-131 addenda 22 and 30) with its sentence, its payload and `browser`; document it in the docstring of `api/events.py` and in the arc42 chapter on the event stream.
 4. **Test it.** `tests/test_event_contract.py` fails when a published name is missing from `EVENT_TYPES`,
    when `EVENT_TYPES` names something nothing publishes, or when a page handles a name that is not listened
    to. Server: the `published` fixture of `tests/conftest.py` records every published event; assert on it.
@@ -407,7 +999,7 @@ module `components/start-target-rail.js` ([ADR-103](../architecture/adr/103-ques
 the cascade and reports a choice; it never writes, so the window decides what the choice means. Do not write a second picker.
 
 **1. Describe the form** in `openartifact/ui/forms/<name>.yaml` (the file name is the form's name; a bad file stops the
-start and names itself). The shipped example is `guard.yaml`:
+start and names itself; another distribution contributes a directory to the slot `openartifact.forms`, see the core section). The shipped example is `guard.yaml`:
 
 ```yaml
 schema: 1

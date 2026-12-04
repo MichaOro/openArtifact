@@ -20,10 +20,13 @@ import { Sortable } from "../components/sortable.js";
 import { SchemaFields } from "../components/schema-fields.js";
 import { Switch } from "../components/switch.js";
 import { Tabs } from "../components/tabs.js";
+import { request } from "../http.js";
+import { runSlot } from "../registry.js";
 import { connectEvents } from "../tasks/events.js";
 import { formatTime } from "../tasks/history-format.js";
 import { agentUses, discardDraft, getVersion, removeAgentReference, getAgent, listCredentials, listProviders, listSecrets, previewAgent, publishAgent, republishVersion, runtimeCatalog, runtimeStatuses, saveDraft, updateAgent } from "./api.js";
 import { ARTIFACT_PARTS, agentChips, fieldLabel, optionsOf, partOf, partText, providerInEffect, sampleHint, sourceOf, usableModels } from "./model.js";
+import { BUILTIN_SECTIONS, BUILTIN_TABS, SECTIONS_SLOT, TABS_SLOT, noParts } from "./editor-slots.js";
 import { inputsView, limitsView, promptsView } from "./version-view.js";
 import { RuntimeCard } from "./runtime-card.js";
 import { gitCredentials, INTERNAL, INTERNAL_KEYS, isExternal } from "./runtime-model.js";
@@ -73,6 +76,10 @@ let versionsExpanded = false; // the folded middle of a long list of versions is
 // ── tabs and options ───────────────────────────────────────────────────
 
 const tabs = new Tabs($("[data-ag-tabs]"));
+// the parts other distributions add to the tabs and to the side column (ADR-131, addendum 25); the built-in ones are set up below, by this script
+const facade = { root, agentRef: ref, tabs, t, request, panel: (key) => document.getElementById(`ag-panel-${key}`) };
+await runSlot(TABS_SLOT, { builtins: noParts(BUILTIN_TABS), ctx: facade });
+await runSlot(SECTIONS_SLOT, { builtins: noParts(BUILTIN_SECTIONS), ctx: facade });
 const TAB_OF = { inputs: "inputs", limits: "limits" };
 const options = new OptionsPanel(
   $("[data-options]"),
@@ -80,7 +87,8 @@ const options = new OptionsPanel(
     { key: "system_prompt", label: t("agent_editor.system_prompt"), help: t("agents.editor_page.add_system_prompt_below_user") },
     { key: "inputs", label: t("common.inputs"), help: t("agents.editor_page.declare_values_agent_needs_from") },
     { key: "limits", label: t("common.runtime_and_limits"), help: t("agents.editor_page.override_default_provider_model_limits") },
-    { key: "test", label: t("agent_editor.quick_test"), help: t("agents.editor_page.fill_prompts_with_example_values") },
+    // Quick test is a block another installation may have hidden: then there is nothing to switch on
+    ...($("[data-quick-test]") ? [{ key: "test", label: t("agent_editor.quick_test"), help: t("agents.editor_page.fill_prompts_with_example_values") }] : []),
   ],
   (key, on) => {
     showOption(key, on);
@@ -92,7 +100,10 @@ const options = new OptionsPanel(
 /** Show what an option switches: the system prompt field, the Quick test card, or a tab (activating does not jump to it). */
 function showOption(key, on) {
   if (key === "system_prompt") $("[data-system-field]").hidden = !on;
-  else if (key === "test") $("[data-quick-test]").hidden = !on;
+  else if (key === "test") {
+    const quick = $("[data-quick-test]"); // not there when the block is hidden by the installation
+    if (quick) quick.hidden = !on;
+  }
   else tabs.setVisible(TAB_OF[key], on);
 }
 
@@ -417,6 +428,7 @@ function fillForm(config) {
 /** Example values for the Quick test: one field per input with a grey example of what goes in; what was typed is kept. */
 function renderSamples() {
   const host = $("[data-preview-values]");
+  if (!host) return; // the Quick test block is hidden by the installation
   const typed = Object.fromEntries([...host.querySelectorAll("[data-sample]")].map((input) => [input.dataset.sample, input.value]));
   const inputs = options.get("inputs") ? readInputs().filter((input) => input.name) : [];
   $("[data-quick-empty]").hidden = inputs.length > 0;
@@ -721,7 +733,7 @@ $("[data-rename]").addEventListener("click", () =>
     onSubmit: async (values) => show(await updateAgent(agent.id, values), { form: false }),
   }),
 );
-$("[data-preview]").addEventListener("click", () =>
+$("[data-preview]")?.addEventListener("click", () =>
   run(async () => {
     if (dirty) await save(); // the preview shows the saved draft
     const values = Object.fromEntries([...root.querySelectorAll("[data-sample]")].filter((input) => input.value !== "").map((input) => [input.dataset.sample, input.value]));

@@ -39,7 +39,7 @@ than rebuilt later.
 ## 3. Not decided here
 
 - **Third-party loading is not enabled.** `node_types.load(directory)` reads any directory, but only the built-in one is
-  loaded. A kind is a row of the `NodeKind` enum and of the `ck_graph_nodes_kind` constraint and needs an executor
+  loaded. A kind is a row of the `NodeKind` enum (the constraint `ck_graph_nodes_kind` was removed by migration 0103, ADR-131 addendum 7) and needs an executor
   (`engine/executors.py`); a manifest of a third party therefore cannot add a working kind yet. The next step is a
   *template* executor (a kind that only presets another kind's settings, `extends: http`) and kinds as data instead of
   an enum; it needs its own ADR (trust, installation, versioning).

@@ -200,9 +200,10 @@ class StoragePolicy:
 
 
 async def load_policy(session: AsyncSession) -> StoragePolicy:
-    from openartifact import personal_settings
+    from openartifact import identity, personal_settings
 
-    return StoragePolicy.of(await personal_settings.load(session))
+    # the storage policy is the operator's (the cleaner and the runs have no acting person)
+    return StoragePolicy.of(await personal_settings.load(session, identity.OPERATOR))
 
 
 # ── cutting long text when it is stored ───────────────────────────────

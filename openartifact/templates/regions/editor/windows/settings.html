@@ -1,0 +1,5 @@
+{% from "components/modal.html" import modal -%}
+{# the settings of a node, opened by a double click (or Enter on a node) #}
+{% call modal("node-modal", t('common.settings'), size="wide", reason="the settings of some kinds are two columns (Definition and Behaviour)") %}
+<div class="modal__body ge-inspector" data-inspector></div>
+{% endcall %}

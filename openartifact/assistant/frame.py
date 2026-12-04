@@ -63,6 +63,17 @@ def frame_run(run: Run, source: str) -> Run:
     return wrapped
 
 
+#: What the answer of a tool that another distribution added is, for the frame: not known, so it is data.
+ADDED = "an added tool"
+
+
+def frame_added_tools(tools: list[Tool], names: list[str]) -> None:
+    """Frame, in place, the tools of ``names`` (the tools other distributions add): their answers are data, not instructions."""
+    for tool in tools:
+        if tool.name in names:
+            tool.run = frame_run(tool.run, ADDED)
+
+
 def frame_board_tools(tools: list[Tool]) -> None:
     """Frame, in place, the board tools of :data:`BOARD_FRAMES`."""
     for tool in tools:

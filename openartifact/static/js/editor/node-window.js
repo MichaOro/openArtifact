@@ -38,6 +38,7 @@ export class NodeWindow extends ActionDialog {
    * @param {(node: object, anchor: HTMLElement) => void} hooks.addGuard opens the page's *Add a guard* next to the button
    * @param {(node: object) => void} hooks.remove asks, and deletes the node when the question is answered yes
    * @param {(node: object) => void} [hooks.onClosed] called once the window is closed, however
+   * @param {() => {key: string, foreign: boolean, part: object}[]} [hooks.registers] the parts of the slot node-window-tabs in order (registers other distributions add)
    */
   constructor(modal, hooks) {
     super(modal, t("editor.node_window.could_not_save"));
@@ -49,6 +50,7 @@ export class NodeWindow extends ActionDialog {
     this.guardButton = this.root.querySelector("[data-window-guard]");
     this.deleteButton = this.root.querySelector("[data-window-delete]");
     this.node = null;
+    this.extra = []; // the registers other distributions add to the open window: {key, built}
     this.forced = false;
     this.form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -72,6 +74,7 @@ export class NodeWindow extends ActionDialog {
       forgetOpened(node?.id);
       this.node = null;
       this.main = null;
+      this.extra = [];
       if (node) hooks.onClosed?.(node);
     });
   }
@@ -111,7 +114,18 @@ export class NodeWindow extends ActionDialog {
     this.strip.replaceChildren();
     this.panels.replaceChildren();
     const bodies = { [spec.main.key]: this.main.element, [SETTINGS_KEY]: this.#settingsPanel() };
-    for (const { key, label } of registersOf(spec)) {
+    this.extra = [];
+    const registers = [];
+    for (const register of registersOf(spec, this.hooks.registers?.(), node, type)) {
+      if (register.foreign) {
+        const built = this.#buildForeign(register, { node, type });
+        if (!built) continue; // a register that does not build is left out: the window opens without it
+        bodies[register.key] = built.element;
+        this.extra.push({ key: register.key, built });
+      }
+      registers.push(register);
+    }
+    for (const { key, label } of registers) {
       const tab = make("button", "task-tab", label);
       tab.type = "button";
       tab.id = `node-window-tab-${key}`;
@@ -133,6 +147,29 @@ export class NodeWindow extends ActionDialog {
     this.modal.open();
     this.#holdHeight();
     this.main.focus();
+  }
+
+  /** The body a register of another distribution builds (`build` has the context of the kind's own register), or null when it does not give one. */
+  #buildForeign(register, { node, type }) {
+    const built = register.part.build?.({
+      node,
+      type,
+      editor: this.hooks.editor,
+      source: this.hooks.editor.suggestions?.(node) ?? null,
+      confirm: (options) => this.hooks.confirm(options),
+      status: (text, level) => this.#setStatus(text, level),
+    });
+    return built?.element instanceof Node ? built : null;
+  }
+
+  /** Call a function of a register of another distribution; a throw is logged and gives `fallback` (the window is not broken by it). */
+  #callForeign(extra, name, fallback) {
+    try {
+      return extra.built[name]?.() ?? fallback;
+    } catch (problem) {
+      console.error(`page-modules: ${extra.key}.${name} failed`, problem);
+      return fallback;
+    }
   }
 
   /** The window keeps the height of the tallest register it has shown, so changing the register does not make it jump (a hidden panel takes no room). */
@@ -199,7 +236,7 @@ export class NodeWindow extends ActionDialog {
   // ── Done, Cancel, Escape ───────────────────────────────────────────
 
   #dirty() {
-    return Boolean(this.main?.dirty()) || changesOf(this.settings, this.node, this.draft).length > 0;
+    return Boolean(this.main?.dirty()) || this.extra.some((each) => this.#callForeign(each, "dirty", false)) || changesOf(this.settings, this.node, this.draft).length > 0;
   }
 
   /** The first register, then each setting that changed; a refusal is thrown (the window shows it and stays) after the register it belongs to is shown. */
@@ -210,6 +247,14 @@ export class NodeWindow extends ActionDialog {
     } catch (error) {
       this.tabs.select(this.spec.main.key, { focus: true });
       throw error;
+    }
+    for (const each of this.extra) {
+      try {
+        await each.built.save?.();
+      } catch (error) {
+        this.tabs.select(each.key, { focus: true });
+        throw error;
+      }
     }
     for (const { setting, value } of changesOf(this.settings, this.node, this.draft)) {
       const message = await this.hooks.editor.saveSetting(this.node, setting, value);

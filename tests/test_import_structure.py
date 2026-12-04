@@ -27,6 +27,10 @@ ROOT = Path(__file__).parent.parent / PACKAGE
 #: Modules that may import the API and the web layer besides those layers themselves, with the reason.
 COMPOSITION_ROOT = {
     "openartifact.app": "the composition root wires the routers and the services together",
+    "openartifact.http_routes": "contributes the routers of the API and the pages to the core's slot (ADR-131, add. 5)",
+    "openartifact.app_services": "the services the composition root built, moved from app.py into the core's slot app.services (ADR-131, add. 12)",
+    "openartifact.mcp_slots": "contributes the MCP tools and the gate of distribution 0 to the core's MCP slots (ADR-131, add. 28)",
+    "openartifact.http_stack": "the middleware and error handlers the composition root installed, moved from app.py into the core's slots (ADR-131, add. 10)",
 }
 #: The layers nothing else may import.
 LEAF_LAYERS = ("openartifact.api", "openartifact.web")

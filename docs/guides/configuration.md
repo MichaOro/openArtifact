@@ -137,6 +137,7 @@ are set by the compose file; the compose variables `OPENARTIFACT_AGENT_IMAGE`, `
 | Variable | Type | Default | Bounds | Meaning |
 |----------|------|---------|--------|---------|
 | `OPENARTIFACT_LOG_LEVEL` | choice | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` (case-insensitive) | Log level of the application and of uvicorn. Configured secrets and the values of credentials in use are masked in every line. |
+| `OPENARTIFACT_LAYOUT` | path | empty | a readable YAML or JSON file | Optional order of the menus and other slots of the core registry ([ADR-131](../architecture/adr/131-core-distributions-slots-and-discovery.md)): per slot id a list of keys that come first, e.g. `openartifact.nav: [board, pipeline]`. Keys not listed follow by number, distribution name and key; keys that do not exist are ignored (INFO in the log). Read once at the start; a file that cannot be read is logged as an error and ignored. An optional `hide:` section (`hide: {slot id: [keys]}`) hides parts of the user interface their maker allows (`hidable`), e.g. `hide: {openartifact.nav: [executions]}`; a key that cannot be hidden is not applied and is a start finding. Hiding is UI only: never a security control, APIs and permissions are unchanged. `openartifact registry` shows what decided every position and what is hidden. |
 
 ## Docker Compose only
 

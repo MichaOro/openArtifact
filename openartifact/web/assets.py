@@ -1,0 +1,74 @@
+"""The host side of the assets of distributions (ADR-131): what the core merged is installed into the translations, the templates
+and the static files of the web application."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+from jinja2 import FileSystemLoader
+from starlette.templating import Jinja2Templates
+
+from openartifact import i18n
+from openartifact.web.static import RevalidatingStaticFiles
+from openartifact_core import (
+    LOCALES_SLOT,
+    STATIC_SLOT,
+    TEMPLATES_SLOT,
+    FailClosedError,
+    Registry,
+    directories,
+    log_shadowed,
+    merge_locales,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class AssetsError(FailClosedError):
+    """The translations, templates or static files of a distribution that cannot be installed (fail closed, ADR-131 add. 15)."""
+
+
+def install_assets(core: Registry, templates: Jinja2Templates) -> list[Path]:
+    """Install the assets of the distributions of ``core``: the merged translations into :mod:`openartifact.i18n`, the template
+    directories (in order, the first wins) into ``templates``. Returns the static directories in order, for :func:`static_files`.
+
+    Fail closed: a directory that is missing, a locale that cannot be read and a key that an earlier distribution defines already
+    raise an :class:`AssetsError` that names the distribution (nothing is installed then).
+
+    Called once when the application is built. The translations and the templates are those of the process, like the
+    ``templates`` object itself; an application built later installs its own."""
+    locale_dirs = directories(core, LOCALES_SLOT)
+    template_dirs = directories(core, TEMPLATES_SLOT)
+    static_dirs = directories(core, STATIC_SLOT)
+    for kind, found in (
+        ("translations", locale_dirs),
+        ("templates", template_dirs),
+        ("static files", static_dirs),
+    ):
+        for name, directory in found:
+            if not directory.is_dir():
+                raise AssetsError(
+                    name,
+                    f"the {kind} of {name} refused: {directory} is no directory",
+                    summary=f"its {kind} are refused: the directory is missing",
+                )
+    merged = merge_locales(locale_dirs)
+    for name, reason in merged.refused.items():
+        raise AssetsError(
+            name,
+            f"the translations of {name} refused: {reason}",
+            summary=f"its translations are refused: {reason.split(':')[0]}",
+        )
+    i18n.install(merged.messages)
+    log_shadowed("template", template_dirs)
+    log_shadowed("static file", static_dirs)
+    templates.env.loader = FileSystemLoader([str(d) for _, d in template_dirs])
+    if templates.env.cache is not None:
+        templates.env.cache.clear()
+    return [d for _, d in static_dirs]
+
+
+def static_files(static_dirs: list[Path]) -> RevalidatingStaticFiles | None:
+    """The static application of ``/static`` over the directories, or ``None`` when no distribution has any."""
+    return RevalidatingStaticFiles(directories=static_dirs) if static_dirs else None

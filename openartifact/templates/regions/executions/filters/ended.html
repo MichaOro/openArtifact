@@ -1,0 +1,7 @@
+{%- from "components/icons.html" import icon %}                    <fieldset class="ex-group">
+                    <legend class="ex-group__legend">{{ t('executions.ended') }}</legend>
+                    <div class="ex-group__items">
+                        <label class="ex-toggle history-chip"><input type="checkbox" class="ex-toggle__input" name="ended" value="system"><span class="ex-toggle__tick" aria-hidden="true">{{ icon("check") }}</span><span>{{ t('executions.ended_by_the_system') }}</span></label>
+                        <label class="ex-toggle history-chip"><input type="checkbox" class="ex-toggle__input" name="unseen" value="1"><span class="ex-toggle__tick" aria-hidden="true">{{ icon("check") }}</span><span>{{ t('executions.not_acknowledged') }}</span></label>
+                    </div>
+                </fieldset>

@@ -286,7 +286,7 @@ def test_check_graph_is_the_result_of_the_check_route(
 def test_list_node_types_holds_every_kind_of_the_manifests(api: TestClient) -> None:
     _, data = use(api, "list_node_types")
     kinds = {t["kind"]: t for t in data["node_types"]}
-    assert set(kinds) == {t.kind.value for t in NODE_TYPES.values()}
+    assert set(kinds) == {str(t.kind) for t in NODE_TYPES.values()}
     assert kinds["agent"]["label"] == "Agent" and kinds["agent"]["menu_group"] == "AI"
     assert kinds["agent"]["addable"] is True and kinds["trigger"]["addable"] is False
     assert kinds["trigger"]["addable"] is False and kinds["agent"]["scopes"] == ["action"]
@@ -295,7 +295,7 @@ def test_list_node_types_holds_every_kind_of_the_manifests(api: TestClient) -> N
 
 def test_get_node_type_is_the_description_of_the_manifest(api: TestClient) -> None:
     _, data = use(api, "get_node_type", {"kind": "http"})
-    manifest = next(t for t in NODE_TYPES.values() if t.kind.value == "http").describe()
+    manifest = next(t for t in NODE_TYPES.values() if str(t.kind) == "http").describe()
     assert data["settings"] == manifest["settings"]
     assert [p["name"] for p in data["inputs"]] == [p["name"] for p in manifest["inputs"]]
     assert [p["name"] for p in data["outputs"]] == [p["name"] for p in manifest["outputs"]]

@@ -8,6 +8,7 @@
  * components/management-page.js; the sentences are guards/model.js (the same the guard editor uses). */
 import { AlertBar } from "../components/alert-bar.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
+import { columnsOf, loadListParts, rowActionsOf, tabsOf } from "../components/list-parts.js";
 import { ManagementPage, cardBody, chip, make } from "../components/management-page.js";
 import { Modal } from "../components/modal.js";
 import * as rules from "../components/rule-model.js";
@@ -183,6 +184,9 @@ async function previewTab(body, guard) {
   }
 }
 
+// what other distributions add to the tabs, the facts and the buttons of the list (ADR-131, addendum 25); null when nothing is added
+const parts = await loadListParts("guards", { t, request, reload: () => load() });
+
 const page = new ManagementPage(root, {
   name: "guards",
   label: t("guards.library"),
@@ -205,14 +209,22 @@ const page = new ManagementPage(root, {
     icon: () => "shield",
     title: (guard) => guard.name,
     chips: (guard) => [triggerChip(guard), consequenceChip(guard), publicationChip(guard)],
-    tabs: () => [
-      { key: "overview", label: t("graph_list.tab_overview"), render: overview },
-      { key: "usage", label: t("graph_list.tab_usage"), render: usage },
-      { key: "versions", label: t("guards.tab_versions"), render: versionsTab },
-      { key: "changes", label: t("changes.tab"), render: (body, guard) => renderChanges(body, { objectType: "guard", id: guard.id }) },
-      { key: "preview", label: t("guards.panel.tab_preview"), render: previewTab },
-    ],
+    tabs: (guard) =>
+      tabsOf(
+        "guards",
+        parts?.tabs,
+        [
+          { key: "overview", label: t("graph_list.tab_overview"), render: overview },
+          { key: "usage", label: t("graph_list.tab_usage"), render: usage },
+          { key: "versions", label: t("guards.tab_versions"), render: versionsTab },
+          { key: "changes", label: t("changes.tab"), render: (body, guard) => renderChanges(body, { objectType: "guard", id: guard.id }) },
+          { key: "preview", label: t("guards.panel.tab_preview"), render: previewTab },
+        ],
+        guard,
+      ),
   },
+  columns: parts?.columns && ((guard) => columnsOf(parts.columns, guard)),
+  rowActions: parts?.rowActions && ((guard) => rowActionsOf(parts.rowActions, guard)),
   onOpen: open,
   onEdit: open,
   onDelete: (guard) =>

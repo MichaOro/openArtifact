@@ -5,7 +5,9 @@ stored) and may reach the local stand-in for a provider."""
 from __future__ import annotations
 
 import re
+import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from typing import Any, cast
 
 import httpx
@@ -1245,3 +1247,102 @@ def _box(el: Locator) -> dict[str, float]:
     box = el.bounding_box()
     assert box is not None
     return cast(dict[str, float], box)
+
+
+# ── an action of another distribution in the row of a provider (ADR-131, addendum 23) ────────────────────────
+
+
+def _install_example(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Make the example distribution findable by the server the test starts (a dist-info with its entry point, and its source on the path)."""
+    from tests.e2e.conftest import BACKEND_DIR
+
+    example = BACKEND_DIR / "examples" / "notes-distribution"
+    info = tmp_path_factory.mktemp("site") / "openartifact_notes_example-0.1.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: openartifact-notes-example\nVersion: 0.1.0\n"
+    )
+    (info / "entry_points.txt").write_text(
+        "[openartifact.distributions]\nnotes = openartifact_notes_example:distribution\n"
+    )
+    monkeypatch.setenv("PYTHONPATH", f"{info.parent}:{example}")
+
+
+def test_a_row_action_of_another_distribution_stands_after_the_built_in_ones_and_works(
+    page: Page,
+    llm: FakeLlm,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_example(tmp_path_factory, monkeypatch)
+    problems: list[str] = []
+    page.on("pageerror", lambda error: problems.append(str(error)))
+    server = _serve(
+        tmp_path_factory.mktemp("agents-example"),
+        api_token=TOKEN,
+        secret_key="k" * 40,
+        llm_allow_private_networks="true",
+    )
+    url = next(server)
+    try:
+        with httpx.Client(base_url=url, headers=HEADERS, timeout=30) as api:
+            _provider(api, llm)
+        page.goto(f"{url}/login")
+        page.fill("#token", TOKEN)
+        page.click("button[type=submit]")
+        expect(page.locator(".lane")).to_have_count(3)
+        page.goto(f"{url}/settings/providers")
+        tools = page.locator(".ag-provider__tools button")
+        expect(tools).to_have_text(["Test", "Refresh models", "Edit", "Delete", "Notes"])
+        expect(page.locator("[data-notes-block]")).to_have_count(
+            1
+        )  # the block of the providers page
+        tools.nth(4).click()
+        expect(page.locator("[data-alert]")).to_contain_text("Notes were asked about Local.")
+        assert problems == []
+    finally:
+        next(server, None)  # the end of the generator stops the server
+
+
+def test_a_column_of_another_distribution_is_on_the_agents_list_and_its_finding_in_the_system_window(
+    page: Page,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ADR-131, addendum 25: the example's column stands on the card of an agent, the pages of the other lists do not break on the manifest,
+    and its check made a finding that the window of the system shows with the name of the distribution."""
+    _install_example(tmp_path_factory, monkeypatch)
+    problems: list[str] = []
+    page.on("pageerror", lambda error: problems.append(str(error)))
+    data = tmp_path_factory.mktemp("agents-example-column")
+    server = _serve(data, api_token=TOKEN, secret_key="k" * 40)
+    url = next(server)
+    try:
+        with httpx.Client(base_url=url, headers=HEADERS, timeout=30) as api:
+            _agent(api)
+        # the e2e server acknowledges the findings of its start (conftest); this one is unseen again, so the window opens
+        with closing(sqlite3.connect(data / "openartifact.db")) as database:
+            database.execute(
+                "UPDATE startup_findings SET acknowledged_at = NULL WHERE code = 'notes:folder_missing'"
+            )
+            database.commit()
+        page.goto(f"{url}/login")
+        page.fill("#token", TOKEN)
+        page.click("button[type=submit]")
+        window = page.locator("#system-modal")
+        row = window.locator("[data-finding]")
+        expect(row).to_have_count(1)
+        expect(row).to_contain_text("The distribution notes reports: The folder for notes")
+        expect(window).to_have_attribute("data-armed", "true")
+        window.locator("[data-system-ack-all]:visible").click()
+        expect(window).not_to_be_visible()
+        page.goto(f"{url}/agents")
+        card = page.locator(".mg-card", has_text="Triage")
+        expect(card.locator(".mg-card__facts")).to_contain_text("Notes: none for Triage")
+        page.goto(f"{url}/pipelines")  # the same manifest, a list the column is not for
+        expect(page.locator("[data-management]")).to_be_visible()
+        assert problems == []
+    finally:
+        next(server, None)

@@ -30,7 +30,7 @@ SERVER_ONLY = {
 
 #: Wrappers whose first parameter is passed on to the bus as the event name: (file, function) -> why that is covered. Their callers
 #: are scanned like any other publish call.
-_ENGINE_PUBLISH = ("app.py", "publish")
+_ENGINE_PUBLISH = ("app_services.py", "publish")
 FORWARDERS = {
     _ENGINE_PUBLISH: "the engine's publish (Limits.publish) records the agent facts for the guards, then calls the bus; "
     "its caller is the agent event f-string of engine/executors.py (FSTRINGS)",
