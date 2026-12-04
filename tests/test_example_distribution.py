@@ -115,6 +115,32 @@ def test_the_layout_file_of_the_example_puts_the_entry_first(notes: Distribution
     ]
 
 
+def readme_slots(text: str, known: set[str]) -> tuple[set[str], list[int]]:
+    """The slot ids the section *What it shows* of the README names in backticks, and the numbers it gives in "fills N slots"."""
+    section = text.split("## What it shows", 1)[1].split("\n## ", 1)[0]
+    named = {token for token in re.findall(r"`([^`]+)`", section) if token in known}
+    return named, [int(n) for n in re.findall(r"fills (\d+) slots", section)]
+
+
+def test_the_readme_names_exactly_the_slots_the_example_fills_and_their_number(
+    notes: Distribution,
+) -> None:
+    core = build_core([notes])
+    known = {slot.name for slot in core.slots()}
+    filled = {
+        slot.name
+        for slot in core.slots()
+        if slot.kind == "additive"
+        and any(c.distribution == "notes" for c in core.contributions(slot.name))
+    }
+    named, numbers = readme_slots((EXAMPLE / "README.md").read_text(encoding="utf-8"), known)
+    assert sorted(filled - named) == [], "slots the example fills that its README does not name"
+    assert sorted(named - filled) == [], "slots its README names that the example does not fill"
+    assert numbers == [len(filled)], (
+        f"the README says it fills {numbers} slots; it fills {len(filled)}"
+    )
+
+
 def test_the_example_is_no_part_of_the_wheel_or_the_image() -> None:
     root = EXAMPLE.parent.parent
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")

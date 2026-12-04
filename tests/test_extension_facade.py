@@ -14,12 +14,14 @@ import json
 import re
 import subprocess
 import sys
+import textwrap
 import tomllib
 from pathlib import Path
 
 import pytest
 
 import openartifact_core
+from openartifact import version
 from openartifact_core import CORE_API_VERSION, Distribution, accepts_core
 
 FACADE = "openartifact.extension"
@@ -287,6 +289,40 @@ def test_the_range_of_the_application_is_one_minor_version() -> None:
     assert not accepts_core(window, f"0.{minor + 1}.0")
 
 
+def range_fits_application(window: str, application: str) -> bool:
+    """Whether the range ``window`` (``>=X.Y,<...``) names the minor version of ``application`` or the one directly after it: the
+    running version, or the next release, which is the one the surface ships with."""
+    lower = window.split(",")[0].removeprefix(">=")
+    major, minor = (int(n) for n in lower.split(".")[:2])
+    app_major, app_minor = (int(n) for n in application.split(".")[:2])
+    return major == app_major and minor in (app_minor, app_minor + 1)
+
+
+@pytest.mark.parametrize(
+    ("window", "application", "fits"),
+    [
+        (">=0.3,<0.4", "0.3.2", True),  # the running minor version
+        (">=0.3,<0.4", "0.2.0", True),  # the one directly after it
+        (">=0.4,<0.5", "0.2.0", False),  # two minor versions away: stale
+        (">=0.2,<0.3", "0.4.1", False),  # behind the application
+        (">=1.3,<1.4", "0.2.0", False),  # another major version
+    ],
+)
+def test_a_range_fits_the_application_only_at_its_minor_version_or_the_next(
+    window: str, application: str, fits: bool
+) -> None:
+    assert range_fits_application(window, application) is fits
+
+
+def test_the_range_of_the_example_follows_the_version_of_the_application() -> None:
+    """The range cannot go stale silently: when the application moves on by a minor version, this fails until the example moves too."""
+    window = APPLICATION_REQUIREMENT.removeprefix("openartifact")
+    assert range_fits_application(window, version.__version__), (
+        f"the example pins openartifact{window}, but the application is {version.__version__}: "
+        "pin its minor version (or the next one) in examples/notes-distribution/pyproject.toml"
+    )
+
+
 def test_the_example_states_the_range_of_the_core_and_it_accepts_this_core(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -303,4 +339,88 @@ def test_the_example_states_the_range_of_the_core_and_it_accepts_this_core(
     source = (EXAMPLE_PACKAGE / "__init__.py").read_text(encoding="utf-8")
     assert f'core="{CORE_REQUIREMENT}"' in source, (
         "the range is written in the call, not left to the default"
+    )
+
+
+# ── the guide's examples follow the same rule ────────────────────────────
+
+GUIDE = Path(__file__).parent.parent / "docs" / "guides" / "extending.md"
+#: Import lines of the guide that show a change inside distribution 0 itself, not code of another distribution, with the reason.
+INSIDE_DISTRIBUTION_0 = {
+    "from openartifact.ui import forms": "a custom widget of a form manifest is registered inside distribution 0 (its form registry)",
+}
+
+
+def guide_snippets(text: str) -> list[tuple[int, str]]:
+    """The Python code blocks of the guide that import something: the line of the fence and the block, dedented."""
+    snippets: list[tuple[int, str]] = []
+    block: list[str] | None = None
+    start = 0
+    for number, line in enumerate(text.splitlines(), 1):
+        fence = line.strip()
+        if block is None and fence.startswith("```python"):
+            block, start = [], number
+        elif block is not None and fence == "```":
+            source = textwrap.dedent("\n".join(block))
+            if re.search(r"^\s*(from|import)\s", source, re.MULTILINE):
+                snippets.append((start, source))
+            block = None
+        elif block is not None:
+            block.append(line)
+    return snippets
+
+
+def test_the_guide_has_examples_with_imports_and_one_uses_the_facade() -> None:
+    snippets = guide_snippets(GUIDE.read_text(encoding="utf-8"))
+    assert len(snippets) >= 6, [line for line, _ in snippets]
+    assert any(f"from {FACADE} import" in source for _, source in snippets)
+
+
+@pytest.mark.parametrize(
+    ("line", "source"),
+    [
+        pytest.param(line, source, id=f"line-{line}")
+        for line, source in guide_snippets(GUIDE.read_text(encoding="utf-8"))
+    ],
+)
+def test_an_example_of_the_guide_imports_only_the_facade_and_the_public_core(
+    line: int, source: str
+) -> None:
+    kept = "\n".join(
+        text if text.strip() not in INSIDE_DISTRIBUTION_0 else "" for text in source.splitlines()
+    )
+    found = private_imports(kept, _facade_names())
+    assert not found, (
+        f"docs/guides/extending.md, the block at line {line}, imports internals:\n    "
+        + "\n    ".join(found)
+    )
+
+
+def test_the_snippet_reader_finds_indented_blocks_and_skips_other_languages() -> None:
+    text = (
+        "```python\nx = 1\n```\n"
+        "   ```python\n   from openartifact.navmodel import NAV_SLOT\n   ```\n"
+        "```js\nimport x from 'y';\n```\n"
+    )
+    (only,) = guide_snippets(text)
+    assert only == (4, "from openartifact.navmodel import NAV_SLOT")
+    assert private_imports(only[1], _facade_names()) == [
+        "line 1: from openartifact.navmodel import ... (internal to distribution 0)"
+    ]
+
+
+#: The documents that show the example's ranges to a reader.
+DOCUMENTS = (GUIDE, EXAMPLE / "README.md")
+
+
+@pytest.mark.parametrize("document", DOCUMENTS, ids=lambda p: p.name)
+def test_the_guide_and_the_readme_write_the_ranges_the_example_states(document: Path) -> None:
+    text = document.read_text(encoding="utf-8")
+    cores = re.findall(r'core="([^"]*)"', text)
+    applications = re.findall(r"openartifact(>=[0-9.]+,<[0-9.]+)", text)
+    assert cores, f"{document.name} shows no range of the core"
+    assert set(cores) == {CORE_REQUIREMENT}, f"{document.name} writes core={sorted(set(cores))}"
+    assert applications, f"{document.name} shows no range of the application"
+    assert set(applications) == {APPLICATION_REQUIREMENT.removeprefix("openartifact")}, (
+        f"{document.name} writes openartifact{sorted(set(applications))}"
     )
