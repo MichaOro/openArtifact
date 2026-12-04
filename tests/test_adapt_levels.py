@@ -48,7 +48,9 @@ PANELS = re.compile(r'<section role="tabpanel" id="st-panel-(\w+)"')
 
 def owner() -> Distribution:
     return Distribution(
-        "owner", "1.0", lambda ctx: ctx.declare_additive(LIST, description="a list")
+        "owner",
+        "1.0",
+        lambda ctx: ctx.declare_additive(LIST, description="a list", arrangeable=True),
     )
 
 

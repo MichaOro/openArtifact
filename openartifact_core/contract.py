@@ -82,12 +82,24 @@ class DistributionContext:
         self.distribution = distribution
 
     def declare_additive(
-        self, slot: str, *, description: str = "", meta: Mapping[str, Any] | None = None
+        self,
+        slot: str,
+        *,
+        description: str = "",
+        meta: Mapping[str, Any] | None = None,
+        arrangeable: bool = False,
     ) -> None:
         """A slot of this distribution's own that many contributions can fill; its id starts with ``<distribution>.``.
-        ``meta`` is what the declaring side keeps about it (a region: its page and contract)."""
+        ``meta`` is what the declaring side keeps about it (a region: its page and contract). ``arrangeable`` lets the layout file
+        of the installation order it and hide in it: only for a slot of the user interface whose order is presentational (the
+        default is off; the order of a slot that is not arrangeable is its contributions' numbers alone)."""
         self._registry.declare_additive(
-            slot, owner=self.distribution, description=description, namespaced=True, meta=meta
+            slot,
+            owner=self.distribution,
+            description=description,
+            namespaced=True,
+            meta=meta,
+            arrangeable=arrangeable,
         )
 
     def declare_replaceable(self, slot: str, *, default: Any = None, description: str = "") -> None:
@@ -102,7 +114,7 @@ class DistributionContext:
 
     def declare_nested(self, slot: str, key: str, *, description: str = "") -> None:
         """The additive slot ``<slot>/<key>`` below a contribution this distribution made to ``slot``; the slots do not know
-        who fills them."""
+        who fills them. It is arrangeable when ``slot`` is."""
         self._registry.declare_nested(slot, key, owner=self.distribution, description=description)
 
     def declare_group(self, slot: str, key: str, *, order: int = 0) -> None:
@@ -122,7 +134,7 @@ class DistributionContext:
     ) -> None:
         """Add ``value`` under ``key`` to an additive slot. ``order`` is a number (equal numbers are fine); in a ``group`` it is
         the order inside the group. The slot's order is ``(order, distribution name, key)`` for the single entries and the
-        groups, never the order of discovery; a layout of the composition may put keys (or group keys) first.
+        groups, never the order of discovery; in an arrangeable slot a layout of the composition may put keys (or group keys) first.
 
         ``adapt`` is how far the installation may change this contribution against your will: ``locked``, ``ordered`` (default),
         ``hidable`` or ``replaceable`` (:data:`ADAPT_LEVELS`). Hiding is a matter of the user interface only, never a security control."""

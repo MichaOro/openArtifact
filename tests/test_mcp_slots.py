@@ -280,7 +280,8 @@ def test_the_gate_of_distribution_0_is_locked_and_the_layout_cannot_hide_it() ->
     assert [c.key for c in core.contributions(MCP_GATE_SLOT)] == ["api-token"]  # still there
     assert core.hidden(MCP_GATE_SLOT) == []
     assert [(h.slot, h.key) for h in core.hide_refused] == [(MCP_GATE_SLOT, "api-token")]
-    assert "locked" in core.hide_refused[0].reason  # the finding the host shows
+    # the finding the host shows: the gate's slot is not arrangeable at all (and the gate itself is locked, below)
+    assert "the slot is not arrangeable" in core.hide_refused[0].reason
     assert core.contributions(MCP_GATE_SLOT)[0].adapt == "locked"
 
 

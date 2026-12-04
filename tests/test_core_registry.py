@@ -402,7 +402,7 @@ def test_a_contribution_to_the_navigation_that_is_no_entry_names_its_distributio
 
 def owner_of_a_list() -> Distribution:
     def register(ctx: DistributionContext) -> None:
-        ctx.declare_additive("owner.list")
+        ctx.declare_additive("owner.list", arrangeable=True)  # the layout tests below arrange it
         for key, order in (("one", 10), ("two", 20), ("three", 30)):
             ctx.contribute("owner.list", key, key, order=order)
             ctx.declare_nested("owner.list", key)
