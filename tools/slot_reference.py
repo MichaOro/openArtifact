@@ -28,7 +28,9 @@ CORE = "core"
 #: The level a contribution has when its maker names none (``openartifact_core.contract.DEFAULT_ADAPT``).
 DEFAULT_ADAPT = "ordered"
 #: The suffix ``declare_region`` adds to the description of a page region.
-_PAGE_REGION = re.compile(r"^(?P<text>.*) \[page region of (?P<page>[^;\]]+); contract: (?P<contract>.*)\]$", re.DOTALL)
+_PAGE_REGION = re.compile(
+    r"^(?P<text>.*) \[page region of (?P<page>[^;\]]+); contract: (?P<contract>.*)\]$", re.DOTALL
+)
 #: Characters that Markdown would read as markup in a description.
 _MARKUP = re.compile(r"([\\`*_\[\]<>|])")
 
@@ -54,7 +56,9 @@ def _slot(slot: dict[str, Any]) -> list[str]:
     region = _PAGE_REGION.match(description)
     if region:
         lines.append(f"- {_text(region['text'])}")
-        lines.append(f"- Page region of the page id `{region['page']}`. Contract: {_text(region['contract'])}")
+        lines.append(
+            f"- Page region of the page id `{region['page']}`. Contract: {_text(region['contract'])}"
+        )
     elif description:
         lines.append(f"- {_text(description)}")
     contributions = slot["contributions"]
@@ -119,7 +123,9 @@ def render(described: dict[str, Any]) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     parser.add_argument(
-        "--check", action="store_true", help="compare the file with the registration; exit 1 when it differs"
+        "--check",
+        action="store_true",
+        help="compare the file with the registration; exit 1 when it differs",
     )
     args = parser.parse_args(argv)
     wanted = render(describe())

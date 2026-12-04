@@ -37,7 +37,8 @@ def test_every_slot_is_there_once_in_the_section_of_its_owner() -> None:
     for slot in described["slots"]:
         heading = f"### `{slot['name']}`\n"
         assert text.count(heading) == 1, slot["name"]
-        assert heading in (core_part if slot["owner"] == "core" else distribution_part), slot["name"]
+        section = core_part if slot["owner"] == "core" else distribution_part
+        assert heading in section, slot["name"]
     assert "### `http.middleware`\n" in core_part
     assert "### `openartifact.nav`\n" in distribution_part
 
@@ -91,9 +92,14 @@ def test_check_mode_fails_for_a_file_that_differs_and_passes_after_writing(
     monkeypatch.setattr(tool, "REFERENCE", target)
     monkeypatch.setattr(tool, "describe", lambda: build_core().describe(adaptation=True))
     assert tool.main(["--check"]) == 1
-    assert "docs/reference/slots.md differs from the registration: run tools/slot_reference.py" in capsys.readouterr().out
+    assert (
+        "docs/reference/slots.md differs from the registration: run tools/slot_reference.py"
+        in capsys.readouterr().out
+    )
     assert tool.main([]) == 0
     assert target.read_text(encoding="utf-8").startswith("# Slot reference\n")
     assert tool.main(["--check"]) == 0
-    target.write_text(target.read_text(encoding="utf-8").replace("| 100 |", "| 101 |", 1), encoding="utf-8")
+    target.write_text(
+        target.read_text(encoding="utf-8").replace("| 100 |", "| 101 |", 1), encoding="utf-8"
+    )
     assert tool.main(["--check"]) == 1
