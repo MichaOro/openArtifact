@@ -5,9 +5,10 @@ build-backend = "hatchling.build"
 [project]
 name = "openartifact-notes-example"
 version = "0.1.0"
-description = "Example distribution for OpenArtifact: one navigation entry, one page route, two translations."
+description = "Example distribution for OpenArtifact: a navigation entry, a route, a tool, a command and parts of the pages, through openartifact.extension."
 requires-python = ">=3.12"
 # Before 1.0 a minor version of the application may change what a distribution uses (``openartifact.extension``): pin one minor version.
+# 0.3 is the next minor version; next to a checkout that still says 0.2.0 install with --no-deps (README.md).
 dependencies = ["openartifact>=0.3,<0.4"]
 
 # The distribution is announced in the entry-point group the host reads at start.

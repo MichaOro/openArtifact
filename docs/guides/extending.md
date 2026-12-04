@@ -11,8 +11,10 @@ would ([ADR-014](../architecture/adr/014-building-blocks-and-extension-points.md
 | A server-sent event | `EventBus.publish`, `EVENT_TYPES` (`static/js/tasks/events.js`) | [Add an event type](#add-an-event-type) |
 | A dialog with fields | `form_modal` macro and `FormDialog` | [Add a dialog](#add-a-dialog) |
 
-Loading third-party extensions (a plugin directory, entry points) is not built; these are the steps for a
-change inside this repository. Wording: the UI says artifact, pipeline, stage and action; the code says
+The table and most sections below are the steps for a change inside this repository. Another
+package adds to the application without changing it: a *distribution*, installed next to it and loaded through the entry-point
+group `openartifact.distributions` ([Core, distributions and slots](#core-distributions-and-slots); every slot is listed in the
+generated [slot reference](../reference/slots.md)). Wording: the UI says artifact, pipeline, stage and action; the code says
 `task` for artifact and `graph` for how pipelines and action definitions are stored
 ([ADR-015](../architecture/adr/015-vocabulary-and-storage-names.md)). Never "workflow". The domain
 vocabulary is in the [concepts guide](concepts.md).
@@ -317,9 +319,18 @@ A page that lists definitions (pipelines, actions, agents, guards) is a page scr
 [ADR-131](../architecture/adr/131-core-distributions-slots-and-discovery.md). The core (`openartifact_core/`) is a registry and a
 page shell with regions; it imports and names no distribution. This application is *distribution 0*
 (`openartifact/distribution.py`): it registers itself into the core the way any other distribution does, and is the example to follow.
+ADR-131 is closed; the later decisions are [ADR-132](../architecture/adr/132-the-layout-file-arranges-only-arrangeable-slots.md) (the
+layout file), [ADR-133](../architecture/adr/133-one-refusal-rule-for-every-slot-and-for-discovery.md) (refusals),
+[ADR-134](../architecture/adr/134-a-file-and-a-translation-key-belong-to-one-distribution.md) (files and texts) and
+[ADR-135](../architecture/adr/135-the-public-surface-of-distribution-0-is-one-module.md) (the public surface and the versions). Every
+slot, its owner, whether the layout file may arrange it and its built-in contributions with their numbers and levels are in the
+generated [slot reference](../reference/slots.md). Read [Trust](#trust) and [Registration and the process](#registration-and-the-process)
+before you write one.
 
-**A distribution** is `Distribution(name, version, register, core=">=1.0,<2", needs=("other",))`. It is announced in
-`pyproject.toml`:
+**A distribution** is `Distribution(name, version, register, core=">=1.1,<2", needs=("other",))`. `core` is the range of the
+contract (`CORE_API_VERSION`, today `1.1`) it was written for; the default is `>=1.0,<2`, so state it: a distribution that uses a slot
+added after 1.0 (`app.services`, `cli.commands`, the `mcp.*` slots, `events.types`) or the argument `adapt` or `arrangeable` writes
+`>=1.1,<2`. It is announced in `pyproject.toml`:
 
 ```toml
 [project.entry-points."openartifact.distributions"]
@@ -328,35 +339,46 @@ openartifact = "openartifact.distribution:DISTRIBUTION"
 
 Distributions load dependencies first. A distribution that needs one that is missing, refused or in a cycle, that asks for another
 version of the contract, or whose `register` raises, is refused with a logged sentence; its contributions are taken back and the
-others stay. See what happened with `openartifact registry` (or `--json`) and `GET /api/system/registry`.
+others stay. An entry point that does not load, or that gives no `Distribution`, is a refusal too (its name, the version of the
+package that announces it and the kind of the error, never the error's text). See what happened with `openartifact registry` (or
+`--json`) and `GET /api/system/registry`.
 
 **What you see when your distribution is refused.** Every refusal is also a *startup finding* (`distribution_refused`, severity warning, named by your
 distribution, its version and the reason): the *System findings* window shows it on the next page until it is acknowledged, `GET /api/startup-findings` lists it
 and it is written to the security events. It is gone after the start in which the refusal is gone. A service, middleware, error handler or single route of yours that
 cannot be built (a wrong value, a `make(app)` or `(app) -> ...` that raises, a taken service name) refuses **all** of your distribution (no router, service, page or kind of it is
 active, the distributions that need yours are refused too) and the application starts without it; the finding names the kind of the error, the text and traceback are in the log. Distribution 0's and the
-core's own failures are never left out: the application does not start, with one sentence and the exit code 2. The same rule holds for every slot (table *When a contribution fails* below, ADR-131 add. 15).
+core's own failures are never left out: the application does not start, with one sentence and the exit code 2. The same rule holds for every slot of the core and for
+discovery; the one exception is a migration chain, which stops the run instead (table [When a contribution fails](#when-a-contribution-fails) below, ADR-133).
 
 **Slots.** In `register(ctx)`:
 
 ```python
-ctx.declare_additive("openartifact.nav")                       # ids start with the distribution's name
+ctx.declare_additive("openartifact.nav", arrangeable=True)     # ids start with the distribution's name; the layout file may arrange it
 ctx.contribute("openartifact.nav", "board", entry, order=100)  # key unique in the slot; order is a number
 ctx.declare_nested("openartifact.nav", "board")                # the slot openartifact.nav/board, for its sub-entries
 ctx.contribute("openartifact.nav/board", "overview", entry2)
 ctx.contribute("openartifact.nav", "notes", entry3, order=150) # between Board (100) and Pipeline (200)
-ctx.declare_replaceable("openartifact.brand", default=...)     # one provider; ctx.replace(slot, value) in another distribution
 ```
+
+Additive slots with keys and numbers are the contract.
 
 - Filling a slot another distribution declared requires `needs=("that distribution",)`; the slots of the core are free to all.
 - **Order.** `order` is a number; equal numbers are fine. The order of a slot is `(order, distribution name, key)` and never
   depends on discovery; distributions load dependencies first, otherwise by name. It is resolved once at the start.
-- **Slots of distribution 0.** `openartifact.nav`, `openartifact.nav/<key>`, `openartifact.artifact-dialog.rail.<group>` (`fields`, `custom`,
-  `actions`), `openartifact.forms` and the four node slots (`openartifact.node-manifests`, `-executors`, `-validators`, `-client-functions`)
-  are a public interface for other distributions, like the core's slots, versioned with the application's version (fill them with
-  `needs=("openartifact",)`). Its numbers are in **hundreds** (Board 100, Pipeline 200, Executions 300, Settings 400, sub-entries and
+- **Slots of distribution 0.** Its slots (`openartifact.*`, listed in the [slot reference](../reference/slots.md)) are filled with
+  `needs=("openartifact",)`. Its numbers are in **hundreds** (Board 100, Pipeline 200, Executions 300, Settings 400, sub-entries and
   rail likewise): the gaps are room for yours, so take a number between two (150, 250) and keep to hundreds for your own entries
   too. The order rule stays `(order, distribution name, key)`.
+- **The public surface and the versions (ADR-135).** What another distribution may import is `openartifact.extension` (the ids of the
+  slots of distribution 0 and the types of their values: `NAV_SLOT`, `NavLinkEntry`, `AGENT_TOOLS_SLOT`, `ToolSpec`, `FINDINGS_SLOT`,
+  `Finding`, the page-region ids such as `SETTINGS_TABS_SLOT`, ...) and the names of `openartifact_core.__all__`. A name of `openartifact`
+  is public only if it is in `openartifact.extension.__all__`; everything else under `openartifact.*` is internal and may change.
+  The surface follows the application's version: before 1.0 a minor version may change it, so a distribution pins one minor version
+  of the application in its package requirements (`openartifact>=0.3,<0.4`) and states the range of the contract (`core=">=1.1,<2"`),
+  as the example does. `tests/test_extension_facade.py` checks that the example and the code blocks of this guide import nothing
+  else, and that the example's range names the running minor version of the application or the one after it. It reads the import
+  statements: an import made at run time by name (`importlib`) or a slot id written as a string is not seen.
 - **The forms slot.** `openartifact.forms` takes form manifests: a contribution is a directory of `<name>.yaml` files, a `FormManifest`
   or an iterable of them (`ctx.contribute("openartifact.forms", "notes", Path(__file__).parent / "forms", order=500)`, with
   `needs=("openartifact",)`). They appear in `/api/forms` and `/api/ui-layouts/forms/<name>` of that application, after the shipped
@@ -400,28 +422,38 @@ ctx.declare_replaceable("openartifact.brand", default=...)     # one provider; c
   distribution 0 ignores your tables. `python -m openartifact.migrate downgrade <chain> <revision>` takes one chain back (refused while
   a chain that needs it has revisions); distribution 0 does not rebuild a table your chain points at without a note. The chains show
   in `openartifact registry`.
-- **Group.** `ctx.declare_group(slot, "bundle", order=110)`, then `ctx.contribute(slot, "red", entry, order=1, group="bundle")`
-  for each member: the group sorts as one item with its number (by `(number, distribution name, key)` like a single entry), the
-  members by inner order, and no entry of another distribution comes between them. A group is its maker's.
-- **Assets.** A distribution brings its own texts, templates and static files with
+- **Assets (ADR-134).** A distribution brings its own texts, templates and static files with
   `contribute_assets(ctx, locales=dir, templates=dir, static=dir, order=1000)` (the slots `assets.locales`, `assets.templates`,
-  `assets.static` belong to the core; distribution 0 uses order 100, so it comes first). Texts: flat keys in `<code>.json`; a key
-  another distribution defines already refuses *your* distribution as a whole (finding), so give your keys your own prefix
-  (`notes.board.title`). Templates and static files: the first distribution in order that has the name wins (a duplicate is logged
-  as a warning); static files are served under `/static/` (use your own sub-folder: `/static/notes/main.js`). Scripts stay files of
-  the same origin (`script-src 'self'`).
-- **Layout.** The installation (not a distribution) can set the order with the setting `OPENARTIFACT_LAYOUT`, a YAML or JSON file:
-  per slot id a list of keys that come first, in that order; the rest follows by the rule above. Names that do not exist are
-  ignored (INFO in the log). Without the setting nothing changes.
+  `assets.static` belong to the core). A text key, a template and a static file (by its relative path) belong to **one**
+  distribution: distribution 0 owns all of its own, and among the others the owner is the one earlier in the load order (the ones
+  others need first, then by name). A later distribution that brings a key or a path that is owned already is refused as a whole;
+  the finding names the distribution, the key or path and its owner. The order number of `contribute_assets`, the layout file and
+  the order in which distributions are found decide no conflict; the number only sets the order in which directories are searched,
+  which matters for no path two of them have. There is no way to replace a single template, static file or text of another
+  distribution. So put your files under your own name (`templates/notes/...`, served as `/static/notes/main.js`) and give your
+  keys your own prefix (`notes.board.title`; the texts of a navigation entry are `nav.<key>.label` and `.tooltip`, so name the entry after your
+distribution: `nav.notes.label`). A language's name (`_name` in `<code>.json`) stays with the owner, without a
+  refusal. Scripts stay files of the same origin (`script-src 'self'`).
+- **Layout (ADR-132).** The installation (not a distribution) can set the order with the setting `OPENARTIFACT_LAYOUT`, a YAML or JSON
+  file: per slot id a list of keys that come first, in that order; the rest follows by the rule above. The file reaches only an
+  **arrangeable** slot: one its owner declared so (`declare_additive(..., arrangeable=True)`; a page region and the regions of the
+  shell are, a slot below a contribution is when its parent is). These are the slots of the user interface: the navigation and its
+  sub-entries, the rail of the artifact dialog, the regions of the shell and every page region (the header tools and the modules of
+  every page among them); the slot reference marks each. An order list or a `hide` entry for any other slot (the middleware, the
+  services, the steps, ...) is not applied: the start log warns and the finding `layout_hide_refused` names the slot (*the slot is not
+  arrangeable; the layout file arranges only the slots of the user interface*). Names that do not exist are ignored (INFO in the
+  log). Without the setting nothing changes. A slot you declare is not arrangeable unless you say so; say so only for parts whose
+  order is presentation.
 
   ```yaml
   openartifact.nav: [board, notes, pipeline]   # Notes right after Board
   openartifact.nav/board: [overview]
   ```
 
-- **Adapt level.** `ctx.contribute(..., adapt="hidable")` says how far the installation may change your contribution:
-  `locked` (always there), `ordered` (default: only the order), `hidable` (the layout file may hide it) or `replaceable` (hidable; replacing
-  by another distribution is a later step). Choose `hidable` only for a part whose absence leaves a working page (a tab with its own panel, a
+- **Adapt level.** `ctx.contribute(..., adapt="hidable")` says what the layout file may do with your contribution in an arrangeable
+  slot: `hidable` lets the layout file hide it; `ordered` (the default) and `locked` do not, and differ in nothing else (the layout
+  file may reorder both). In a slot that is not arrangeable the level has no effect. A level binds the layout file only, not another
+  distribution (see [Trust](#trust)). Choose `hidable` only for a part whose absence leaves a working page (a tab with its own panel, a
   navigation entry), `locked` for what the installation can not do without.
 - **Hiding (the layout file).** Next to the order lists the file takes a `hide` section; `hide` is the one name that is no slot id.
 
@@ -432,16 +464,16 @@ ctx.declare_replaceable("openartifact.brand", default=...)     # one provider; c
     openartifact.settings.tabs: [storage]     # the tab and its panel are gone from Settings > Personal
   ```
 
-  Only `hidable` and `replaceable` keys are hidden. A `locked` or `ordered` key, a key or slot that does not exist and a slot with one provider
-  are **not applied**: the start log warns and the *System findings* window shows a finding
+  Only `hidable` keys of an arrangeable slot are hidden. A `locked` or `ordered` key, a key or slot that does not exist and a slot that
+  is not arrangeable are **not applied**: the start log warns and the *System findings* window shows a finding
   (`layout_hide_refused`) that names slot and key. Hiding changes what the pages show; **APIs, permissions and data are unchanged and it is never a
-  security control**. Locked in distribution 0: the navigation entries Settings and Credentials, the navigation and the header of the shell, the
-  system window, the sign-out button of the header, the STOP banner and the system window module, and the routers and services of the credentials, sessions, security events and start findings (the list is pinned by
-  `tests/test_adapt_levels.py`). Hidable: the other navigation entries, the sub-entries of Pipeline and Settings, and the personal settings tabs
-  other than General, the language and theme buttons of the header, the assistant (its module, its panel and its entry) and the hidable blocks of the settings pages.
+  security control**. The level of every built-in contribution is in the [slot reference](../reference/slots.md); `tests/test_adapt_levels.py`
+  pins the locked and the hidable ones of distribution 0 (among the locked: the way to Settings and Credentials, the navigation and the header of
+  the shell, the sign-out button, the STOP banner and the system window).
 - `openartifact registry` shows for every contribution its number, its resolved position and what decided it (`layout`, `number`
-  `tie-break` or `group`), its level when it is not `ordered`, what the layout hides and what it could not hide (`--json` and the API keep their schema).
-- Two replacers of a replaceable slot, a duplicate key, an unknown slot: the distribution is refused.
+  or `tie-break`), its level when it is not `ordered`, `[arrangeable]` after an arrangeable slot, what the layout hides and what it
+  could not apply (*layout hides not applied*, *layout orders not applied*; `--json` and the API keep their schema).
+- A duplicate key or an unknown slot: the distribution is refused.
 
 **Regions of the shell.** The core slots `shell.region.navigation`, `shell.region.header`, `shell.region.panels` and `shell.region.windows` take a
 `ShellComponent(template, stylesheet="")`; `base.html` includes them in order and links their stylesheets. The main navigation, the page header, the
@@ -463,8 +495,9 @@ A contribution is `Service(name, build)`; `build(app)` returns the object that i
 `app.state.settings` and `app.state.core` first; then the slot is built once, after the registry is frozen, in its order (distribution 0 uses 100,
 200, ... in the order the services were wired before). A builder may read every earlier service from `app.state`; what it hands on as a
 function may read later ones when it is called. **A service is not optional**: a name that is already on `app.state` (a host attribute or an
-earlier service), a name that is no attribute name, a value that is no `Service` or a `build` that raises stops the start with a
-`ServiceError` that names the distribution and the service. `openartifact registry` shows names, order and owner, never the objects.
+earlier service), a name that is no attribute name, a value that is no `Service` or a `build` that raises is a `ServiceError` that names
+the distribution and the service: a foreign distribution is refused as a whole, distribution 0's own failure stops the start. `openartifact
+registry` shows names, order and owner, never the objects.
 
 ```python
 ctx.contribute(SERVICES_SLOT, "notes", Service("notes_index", lambda app: Index(app.state.event_bus)), order=2450)
@@ -473,7 +506,8 @@ ctx.contribute(SERVICES_SLOT, "notes", Service("notes_index", lambda app: Index(
 **The MCP server (a slot of the core).** The core hosts an MCP server with no function of its own; the sum of the tools the distributions contribute is its scope (ADR-131, addendum 28).
 `mcp.tools` takes an `McpTool(name, make, description=None)` (`contribute_tool(ctx, tool, order=...)`: the name, `[a-z][a-z0-9_]{0,47}`, is the key, so a taken name refuses the later distribution): `make(app)` runs once when
 the server is built, after the services, and returns the async function with typed arguments (its signature is the input schema, its docstring the description) or `None` to leave the tool out. The order of the slot is the
-order of `tools/list`. A distribution that needs only the core can do this; it need not need distribution 0. `mcp.instructions` takes a text that is joined into what the server tells a client.
+order of `tools/list`. A distribution that needs only the core can do this; it need not need distribution 0. `mcp.instructions` takes a text (a `str`; anything else refuses
+the distribution) that is joined into what the server tells a client.
 **The gate rule:** the core has no authentication, so it serves `/mcp` only behind a gate: `mcp.gate` takes a function `(app, asgi_app) -> asgi_app` (`contribute_gate`, `locked`). Every gate applies (the first is outermost), so a gate can only
 make the entry stricter; with no gate at all nothing is mounted (fail closed) and `openartifact registry` says `NOT served`. Distribution 0 provides the API-token gate, so an installation with it needs none of its own; a core
 without distribution 0 needs a gate of its own before anything can reach the tools.
@@ -493,7 +527,7 @@ contribute_tool(ctx, McpTool("count_notes", count_notes), order=500)
 A tool that must also be there for the assistant or the agents is not made twice: give it a `ToolSpec` with the surface `mcp` in `openartifact.agent-tools` (below), and distribution 0 delivers that surface into `mcp.tools`;
 the same name in both is refused. Tests: `tests/test_mcp_slots.py`.
 
-**Tools for the assistant, the agents and the MCP server.** Distribution 0's slot `openartifact.agent-tools` takes a `ToolSpec` (`openartifact.agents.tool_slot`): the
+**Tools for the assistant, the agents and the MCP server.** Distribution 0's slot `openartifact.agent-tools` (`AGENT_TOOLS_SLOT`) takes a `ToolSpec` (both from `openartifact.extension`): the
 key is the tool's name (`[a-z][a-z0-9_]{0,47}`, not one distribution 0 uses), `classification` is `read`, `write` or `run_only`, `surfaces` some of `assistant`,
 `agents`, `mcp` (default all three), and `factory(env)` returns the async function with typed arguments, from which every surface derives the same input schema.
 You say what the tool is; the surfaces apply the rules: a `write` tool is held back while *Allow writes* is off, is not run in a dry run, spends the assistant's write
@@ -501,7 +535,7 @@ budget, is audited and its answer is framed as data in the assistant; a tool can
 A taken name or a spec without function or description refuses your distribution as a whole (a startup finding, see above).
 
 ```python
-from openartifact.agents.tool_slot import SLOT, ToolEnv, ToolFunction, ToolSpec
+from openartifact.extension import AGENT_TOOLS_SLOT, ToolEnv, ToolFunction, ToolSpec
 
 def list_notes(env: ToolEnv) -> ToolFunction:
     async def list_notes(limit: int = 20) -> dict[str, list[str]]:
@@ -509,7 +543,7 @@ def list_notes(env: ToolEnv) -> ToolFunction:
         return {"notes": []}
     return list_notes
 
-ctx.contribute(SLOT, "list_notes", ToolSpec("list_notes", "read", description="List the notes.", factory=list_notes), order=10_000)
+ctx.contribute(AGENT_TOOLS_SLOT, "list_notes", ToolSpec("list_notes", "read", description="List the notes.", factory=list_notes), order=10_000)
 ```
 
 The example `examples/notes-distribution/` has this tool; `tests/test_agent_tools_slot.py` shows a write tool. On the assistant's settings page the tools of a distribution form a
@@ -518,40 +552,98 @@ provider of their own (named like the distribution, without areas). The tools on
 **Add an entry from another distribution** (the pattern of `tests/test_core_placement.py`):
 
 ```python
+from openartifact.extension import NAV_SLOT, NavLinkEntry
+from openartifact_core import Distribution
+
 def register(ctx):
-    ctx.contribute("openartifact.nav", "notes", NavLinkEntry("notes", "board", "/notes"), order=150)
-    ctx.contribute("openartifact.nav/board", "overview", NavLinkEntry("overview", "board", "/overview"))
-Distribution("notes", "0.1", register, needs=("openartifact",))
+    ctx.contribute(NAV_SLOT, "notes", NavLinkEntry("notes", "board", "/notes"), order=150)
+    ctx.contribute(f"{NAV_SLOT}/board", "overview", NavLinkEntry("overview", "board", "/overview"))
+Distribution("notes", "0.1", register, core=">=1.1,<2", needs=("openartifact",))
 ```
 
 ### When a contribution fails
 
-One rule for every slot (ADR-131 add. 14 and 15): a contribution of **your** (foreign) distribution that cannot be used refuses **all** of it
-(nothing of it is active, the distributions that need yours follow) and is the startup finding `distribution_refused`; the application starts without it.
-The same failure in distribution 0 or the core ends the start with one sentence and the exit code 2. The finding names the kind of the error; the text is in the log.
+One rule for every slot of the core, for the slots of distribution 0 and for discovery
+([ADR-133](../architecture/adr/133-one-refusal-rule-for-every-slot-and-for-discovery.md)): a contribution of **your** (foreign)
+distribution that cannot be used refuses **all** of it (nothing of it is active, the distributions that need yours follow) and is the
+startup finding `distribution_refused`; the application starts without it. The same failure in distribution 0 or the core ends the start
+with one sentence and the exit code 2. The finding names the kind of the error; the text is in the log. The one exception is a migration
+chain (last row): it stops the run.
 
 | Slot | What makes your distribution refused | When it is found |
 |---|---|---|
 | `app.services` | not a `Service`, a bad or taken name, a `build(app)` that raises | build |
 | `http.middleware`, `http.error_handlers`, `http.routes` | a wrong value, an options, `make(app)` or route function that raises | build |
 | `http.routers` | a factory that raises or answers with no routers, a value that is neither router nor factory | build |
+| `shell.region.navigation`, `.header`, `.panels`, `.windows` | a value that is no `ShellComponent`, a template that does not exist or does not compile | build |
+| `shell.styles`, `shell.scripts` | a value that is no `ShellAsset` (a URL outside `/static/` already fails when the `ShellAsset` is made, so `register` raises) | build |
+| `settings.env` | a value that is no `EnvSettings`, a prefix off the rule, a claim to be the host, an environment name another model claims, a model that cannot be read (the finding names the field and the kind of the error, never the value) | build |
+| `cli.commands` | a value that is no `Command` of its key's name | build; on the command line the refusal is printed on stderr and the other commands still run |
+| `mcp.tools`, `mcp.instructions`, `mcp.gate` | a tool that cannot be made or whose name collides, instructions that are no text, a gate that is no function | build |
+| `events.types` | a name without your prefix or with `browser=True` (`register` raises), a declaration made around `contribute_event` | load, build |
+| a page region of distribution 0 | a part that is no `PageComponent`, a template that does not exist or does not compile | build |
 | `openartifact.forms` | a directory or manifest that cannot be read, a form name that is taken | build |
 | `openartifact.nav`, `openartifact.nav/<key>`, the rail slots | a value that is no navigation entry, a key that is taken, an unknown rail group | build |
 | `openartifact.node-manifests`, `-executors`, `-validators`, `-client-functions` | a manifest that cannot be read, a kind name malformed or taken, a rule or function malformed or taken, an executor of no known kind or not callable | build |
-| `assets.locales`, `assets.templates`, `assets.static` | a missing directory, a locale that cannot be read, a key an earlier distribution defines | build |
+| `openartifact.agent-tools` | a taken name, a spec without function or description | build |
+| `openartifact.handbook.documents` | a page that cannot be read, an id that does not start with your name, a page that is too large | build |
+| `assets.locales`, `assets.templates`, `assets.static` | a missing directory, a locale that cannot be read, a text key, template or static path another distribution owns | build |
 | `lifecycle.steps`, `lifecycle.tasks` | a value that is no `Step` or `BackgroundTask` | build |
 | `lifecycle.steps`, `lifecycle.tasks` | a `start`, `enabled` or `run` that raises | **start** (lifespan): contained, see below |
+| discovery | an entry point that does not load or gives no `Distribution` | load |
 | any slot | a failing `register`, a duplicate key, an unknown slot, a missing need, a wrong range of the core | load |
+| `db.migrations` | a chain that breaks the rules (a table without your prefix, a version table or directory another chain has, a need that is not contributed, needs in a circle, a value that is no `Chain`) or a revision that fails | **the run stops**, see below |
 
 A step or task that fails at the start cannot refuse the distribution as a whole: the application is built already. Instead its started steps are
 stopped, its tasks cancelled, its later steps and tasks never start, the others go on, and the finding `distribution_start_failed` (*did not start completely*) names it. Your routes and pages remain, because they were built before.
 
+**Migrations stop the start.** A failure in your migration chain is never a refusal: `python -m openartifact.migrate` ends with one sentence and the
+exit code 2 (`OpenArtifact cannot migrate: <sentence>; nothing was upgraded`, or `...; upgraded before it: <chains>`), and so does the start of the
+image. A chain that breaks the rules stops the run before anything is upgraded. A revision that fails while the chains run leaves the chains before it
+at their head and the failing chain at its last good revision; the later chains do not run and nothing is rolled back. The start check then reports
+the chain as behind (or the rule it breaks), so the application does not start until the chain is fixed or the distribution is removed. Which
+distribution is the host is fixed by the application, not by a settings model: a model of yours marked `host=True` is refused when the application is
+built (the `settings.env` row above) and changes nothing for the migrations.
+
+Where to see a refusal: the startup findings and `GET /api/system/registry` show every refusal. `openartifact registry` builds the registry without
+the application, so it shows the refusals of loading and discovery, not the ones found while the application is built (services, shell, settings,
+commands, ...). The text of the error of a failing revision of a foreign chain is logged at debug level only; the sentence names the chain.
+
+### Trust
+
+A distribution is **trusted code**. It runs in the application's process with the application's rights, like a dependency the operator installs:
+it can read the settings, the database and the files the application can, and it can do anything the process can. The refusals above and the adapt
+levels are consistency checks, not a sandbox: they keep a contribution from being half there and decide what the layout file may change, and they
+do not limit what a distribution's code does. The adapt levels and the arrangeable flag of a slot bind the layout file only. Install only
+distributions you would install as a dependency. Code that is not trusted (the script of a Code node, the command of an Execute Command node) is a
+different matter: it runs through the runtime (`runtime/`), by default in a container of its own on the runner, with none of the application's data
+or rights ([Security](security.md#5-execute-command-a-container-per-job-and-its-honest-limits); the `unsandboxed` runtime is for development only).
+
+### Registration and the process
+
+Two rules for every author of a distribution; the reasons and the tests are in
+[arc42 chapter 11](../architecture/arc42/11-risks-and-technical-debt.md) (risks 27 and 28):
+
+- **`register` and the build functions run more than once per start** (the `build(app)` of a service, a router factory, the options and
+  `make(app)` of the HTTP stack, the `make(app)` of an MCP tool), so they open nothing (no file, connection, socket, thread or task) and
+  write no state of the process: they describe and construct. Open resources in a lifecycle step (`lifecycle.steps`) and run loops as a
+  background task (`lifecycle.tasks`); those run once, after the last build.
+- **One process carries one application.** Some state belongs to the process, not to an application: building an application replaces
+  the node kinds, the extra tools, the translations and the template loader with its own, and the database engine is made once and shared
+  until it is closed. Do not build two applications with different distributions in one process and expect both to work.
+
 ## Example distribution
 
-`examples/notes-distribution/` is a complete, small distribution: its own `pyproject.toml` with the entry point, one navigation entry
-(between Pipeline and Executions), one route `GET /notes`, one tab on Settings > Personal, one read tool `list_notes` (the slot `openartifact.agent-tools`), one command `notes-count` (the slot `cli.commands`), texts in English and German, and a layout file. Install it next to the
-application with `pip install ./examples/notes-distribution` and restart; `openartifact registry` then shows what it contributes and
-that it comes from `notes`. It is not part of the wheel or the image. Test: `tests/test_example_distribution.py`.
+`examples/notes-distribution/` is a complete, small distribution: its own `pyproject.toml` with the entry point, a navigation entry
+(between Pipeline and Executions), a route `GET /notes`, a read tool `list_notes` (the slot `openartifact.agent-tools`), a command `notes-count`
+(the slot `cli.commands`), parts of the personal settings, providers, credentials, executions, graph editor, agents list, board and artifact
+dialog pages and a module on every page, a page of the handbook, a check of the startup findings, its texts in English and German, and a layout
+file. Its [README](../../examples/notes-distribution/README.md) lists every slot it fills (`tests/test_example_distribution.py` compares the list
+with what it registers). It imports only `openartifact.extension` and public names of `openartifact_core` and states `openartifact>=0.3,<0.4` and
+`core=">=1.1,<2"`. Install it into the environment the application runs in and restart. Its requirement names the next minor version of the
+application, so next to a development checkout that still says 0.2.0 it does not resolve: install it there without its dependencies,
+`uv pip install --no-deps ./examples/notes-distribution`. `openartifact registry` then shows what it contributes and that it comes from `notes`.
+It is not part of the wheel or the image. Tests: `tests/test_example_distribution.py`, `tests/test_extension_facade.py`.
 
 Names: a distribution is called `[a-z][a-z0-9-]{0,31}` and not like a key group of distribution 0 (`personal`, `run`, `board`, ...); the
 tables of its migration chain start with `<name>_` (`-` as `_`). Both are checked when the distribution loads or the chains are read
@@ -559,9 +651,9 @@ tables of its migration chain start with `<name>_` (`-` as `_`). Both are checke
 
 ## Extend a page
 
-A page of distribution 0 can have **regions**: slots for a list on the page that a distribution fills with parts (ADR-131, addendum 18). Several pages
-have them so far: Settings > Personal (`openartifact.settings.tabs`: built-ins `general` 100, `storage` 200, `execution` 300, `runtimes` 400,
-`assistant` 500) the blocks of Settings > Personal, Providers and Credentials and the handbook documents (below), and the executions pages (below); `openartifact registry` lists each with its page and its contract.
+A page of distribution 0 can have **regions**: slots for a list on the page that a distribution fills with parts (ADR-131, addendum 18). The
+[slot reference](../reference/slots.md) lists every page region with its page id, its contract and its built-in parts; `openartifact registry`
+shows the same. The sections below describe them page by page.
 
 A part is a `PageComponent(template, stylesheet="", module="", config=None)`: the template that draws it (`""` when the part is only a client module and the server draws nothing), the stylesheet and module it needs
 (URLs under `/static/`, from your `assets.static` directory) and a `config`. Your distribution has to need `openartifact`, because the slot is its:
@@ -582,7 +674,7 @@ The template of the tab draws the button (`role="tab"`, `data-tab`, `aria-contro
 (`role="tabpanel"`, `id="st-panel-<name>"`, class `st-panel`, `hidden`); the script of the page switches them. A template sees the context of the page: use
 `t('your.key')` for texts and import the icon macro with `{%- from "components/icons.html" import icon -%}`. A stylesheet you name is linked on that
 page only, after the shell's and before the page's own. A part that is not a `PageComponent` or whose template does not exist refuses your
-distribution as a whole (a startup finding). The installation can hide a `hidable` part of distribution 0 (the layout file, above, addendum 19); replacing a part by another distribution is not possible yet.
+distribution as a whole (a startup finding). The installation can hide a `hidable` part of distribution 0 (the layout file, above); a part of another distribution cannot be replaced.
 
 **Client modules.** A part with a `module` (a file of your `assets.static` directory, e.g. `/static/notes/settings-tab.js`) is run by the page when it loads
 (ADR-131, addendum 20). The module is an ES module whose default export is called with the facade of the slot and your `config` (it must be JSON):
@@ -600,6 +692,16 @@ cannot be loaded or throws is logged in the browser console and skipped: the pag
 block (`id="page-modules"`) that exists only when some distribution brings a module; no inline script is needed, so the content security policy stays.
 A page that builds its own client parts uses `runSlot(slot, { builtins, ctx })` from `registry.js` and keeps the keys of its built-ins equal to the
 server's region (a parity test).
+
+**Open check point: the client side of the contract.** The browser side is not pinned like the server side
+([ADR-135](../architecture/adr/135-the-public-surface-of-distribution-0-is-one-module.md)): the version `UI_API_VERSION`, the `ctx` facades of the
+client slots described on this page and what the failure of a foreign module does in the browser. What exists today: the server and the client
+carry the same `UI_API_VERSION` (`tests/test_page_modules.py`); `tests/js/registry.test.mjs` runs a foreign module in its place with `ctx` and its
+config and skips one that does not load, throws or has no default export; the parity of built-in keys and the facades of single pages are tested in
+`tests/js/*-parts.test.mjs`, `tests/test_*_slots.py` and the browser tests `tests/e2e/test_*_slots.py`. Not verified: that a facade keeps its
+members between versions (no test lists the members of each `ctx` against a contract), what `UI_API_VERSION` promises and when it changes, and that
+a foreign module that misbehaves without throwing (an endless loop, a change to elements of the page it does not own, an unhandled rejection
+later) leaves the page working.
 
 Example: `examples/notes-distribution/` (a Notes tab with a module, a module that runs on every page, and a tile, a filter, a column, a row action and a flow register on the executions pages); test `tests/test_example_distribution.py`.
 
@@ -703,13 +805,16 @@ window opens for your section like for the others, closes when none has anything
 `closeAcknowledges: true`.
 
 ```python
-ctx.contribute("openartifact.lists.columns", "notes",
+from openartifact.extension import FINDINGS_SLOT, LISTS_COLUMNS_SLOT, CheckContext, Finding
+from openartifact_core import PageComponent
+
+ctx.contribute(LISTS_COLUMNS_SLOT, "notes",
                PageComponent("", module="/static/notes/agent-column.js", config={"lists": ["agents"]}), order=150)
 
-def folder_missing(context):                       # context: CheckContext(settings, names, registry)
+def folder_missing(context: CheckContext):         # context: settings, names, registry
     if not (context.settings.data_dir / "notes").is_dir():
         yield Finding("folder_missing", "notice", "notes", "The folder for notes does not exist yet.")
-ctx.contribute("openartifact.system.findings", "notes-folder", folder_missing, order=1000)
+ctx.contribute(FINDINGS_SLOT, "notes-folder", folder_missing, order=1000)
 ```
 
 A check runs at every start and when the findings are collected again. What it makes is stamped with your distribution (code `notes:folder_missing`, the sentence
@@ -819,7 +924,8 @@ Example: `examples/notes-distribution/` (a button in the toolbar and a block in 
 ## Settings of a distribution
 
 A distribution that reads settings from the environment contributes a pydantic settings model to the slot `settings.env`; its prefix
-is `OPENARTIFACT_<NAME>_` (upper case name), the core refuses another one. The model is read once at start
+is `OPENARTIFACT_<NAME>_` (upper case name), and another one refuses your distribution. `host=True` is distribution 0's: a model of yours
+that claims it refuses your distribution too. The model is read once at start
 (`app.state.env_settings["notes"]`), and its field names are known names for the start finding about misspelled variables.
 
 ```python
