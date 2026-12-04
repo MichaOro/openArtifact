@@ -30,14 +30,15 @@ _foreign_tables: frozenset[str] | None = config.attributes.get("foreign_tables")
 def foreign_tables() -> frozenset[str]:
     """The tables of the other chains (their model tables and version tables), which this chain leaves alone when it compares its
     metadata with the database. The runner passes them; on the command line (``alembic check``) they are worked out from the chains
-    the installed distributions contribute. Only the comparison asks, so a plain upgrade never builds the registry."""
+    the installed distributions contribute, with distribution 0 as the host whatever another distribution claims in its settings.
+    Only the comparison asks, so a plain upgrade never builds the registry."""
     global _foreign_tables
     if _foreign_tables is None:
-        from openartifact.distribution import build_core
+        from openartifact.distribution import NAME, build_core
         from openartifact_core.migrate import chains_of
 
         names: set[str] = set()
-        for _, other in chains_of(build_core(discovery=True)):
+        for _, other in chains_of(build_core(discovery=True), host=NAME):
             if other.version_table != version_table:
                 names.update(other.metadata.tables)
                 names.add(other.version_table)
