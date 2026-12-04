@@ -18,7 +18,6 @@ which :class:`~openartifact.security.TokenProtected` checks before the request r
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
-from weakref import WeakKeyDictionary
 
 from openartifact import database
 from openartifact.agents.tool_slot import ToolEnv, active, foreign
@@ -68,17 +67,20 @@ INSTRUCTIONS = (
 
 NAME = "openartifact"
 
-#: The board tools share one set per application (they were one set in the server).
-_board: WeakKeyDictionary[Any, BoardTools] = WeakKeyDictionary()
-
 
 def _board_of(app: FastAPI) -> BoardTools:
+    """The board tools share one set per application (they were one set in the server).
+
+    The set lives on the application's own state, not in a module-level cache keyed by the application: its services reach the
+    application again (the engine's closures), so a ``WeakKeyDictionary`` would keep every finished application alive."""
     state = app.state
-    if app not in _board:
-        _board[app] = BoardTools(
+    board = getattr(state, "mcp_board", None)
+    if board is None:
+        board = BoardTools(
             state.artifacts, state.artifact_fields, state.comments, state.activity, channel="mcp"
         )
-    return _board[app]
+        state.mcp_board = board
+    return board
 
 
 def board_tool(name: str) -> McpTool:

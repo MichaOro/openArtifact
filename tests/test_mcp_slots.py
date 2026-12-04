@@ -5,8 +5,10 @@ are one list."""
 
 from __future__ import annotations
 
+import gc
 import subprocess
 import sys
+import weakref
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -17,6 +19,7 @@ from fastapi.testclient import TestClient
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from openartifact.agents.tool_slot import ToolSpec
+from openartifact.api.mcp import _board_of
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.distribution import build_core
@@ -378,3 +381,24 @@ def test_the_mcp_surface_of_the_agent_tools_slot_is_one_source_per_tool(
     app, _ = host(migrated_settings, monkeypatch, twice)
     assert [r.name for r in app.state.core.refused] == ["extra"]
     assert "taken in mcp.tools" in app.state.core.refused[0].reason
+
+
+def test_a_finished_application_is_not_kept_alive_by_the_board_tools(
+    migrated_settings: Settings,
+) -> None:
+    """The board tools are one set per application, and their services reach the application again (the engine's closures): a
+    module-level cache keyed by the application, even a weak one, would keep every finished application alive, and a suite of
+    hundreds of applications would grow to gigabytes (the cache of ``openartifact.api.mcp`` did, 2026-12-04)."""
+    from tests.conftest import forget_framework_caches
+
+    app = _create_app(migrated_settings)
+    with TestClient(app):
+        first = _board_of(app)
+        assert _board_of(app) is first  # one set per application, as before
+    finished = weakref.ref(app)
+    del app, first
+    forget_framework_caches()
+    gc.collect()
+    assert finished() is None, (
+        "the finished application is still referenced: something outside it holds its services"
+    )
