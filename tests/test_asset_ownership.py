@@ -119,7 +119,7 @@ def assert_refused_for(client: TestClient, name: str, relative: str, *hidden: Pa
         assert str(path) not in found["message"]
 
 
-# ── probe E9: a foreign file under a path of distribution 0 ──
+# ── a foreign file under a path of distribution 0 ──
 
 
 def test_a_foreign_page_header_with_a_smaller_order_is_refused_and_the_header_is_the_hosts(

@@ -337,14 +337,15 @@ def test_the_host_failing_does_not_start_with_one_sentence_and_exit_code_2(
     assert err.count("\n") == 1
 
 
-# ── the paths that were outside the rule (review 2.0, N1): shell parts, settings, commands, discovery, migrations ──────────────
+# ── shell parts, settings, commands, discovery, migrations: a foreign failure in them is refused too (migrations: one sentence) ───
 
 
 @pytest.mark.parametrize("family", sorted(SHELL_AND_SETTINGS))
 def test_no_page_answers_500_for_a_foreign_shell_part_or_setting_and_the_application_starts(
     start: Callable[..., TestClient], tmp_path: Path, family: str
 ) -> None:
-    """Probes E1, E2, E3 and E8 of the review: the application starts without the distribution, every page draws."""
+    """A foreign shell part, setting, command, MCP instruction or static directory that cannot be used: the application starts
+    without the distribution and every page draws."""
     client = start(foreign("notes", SHELL_AND_SETTINGS[family](tmp_path)))
     for page in ("/", "/pipelines", "/settings/providers"):
         assert client.get(page).status_code == 200, page
@@ -410,7 +411,7 @@ def test_an_entry_point_that_does_not_load_is_a_refusal_with_a_finding_and_in_th
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Probe E5 of the review: discovery records what it cannot load, by the entry point's name and the kind of the error."""
+    """Discovery records what it cannot load, by the entry point's name and the kind of the error."""
     from openartifact import cli
     from openartifact.distribution import ENTRY_POINT_GROUP
 
@@ -520,7 +521,7 @@ def test_a_foreign_part_whose_template_cannot_be_read_is_refused_and_the_page_dr
     assert "tok-s3cr3t" not in found["message"]
 
 
-# ── migrations: the one exception, the run stops with one sentence (decision E1 b) ─────────────────────────────────────────
+# ── migrations: the one exception, the run stops with one sentence ────────────────────────────────────────────────────────────────
 
 
 @pytest.fixture
@@ -605,7 +606,7 @@ def test_a_foreign_chain_that_breaks_the_rules_stops_the_migration_with_one_sent
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
-    """Probe E8b of the review: a table outside the prefix. No chain runs, the host's included, and the command says so."""
+    """A table outside the prefix: no chain runs, the host's included, and the command says so."""
     from openartifact import migrate
 
     bad = _notes_chain(tmp_path / "notes", "items")

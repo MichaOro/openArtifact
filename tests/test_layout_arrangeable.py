@@ -188,7 +188,7 @@ def test_the_order_number_still_orders_a_slot_that_is_not_arrangeable() -> None:
     assert registry.hide_refused == []
 
 
-# ── the application: probe E4 ────────────────────────────────────────────────────────────────────────────────
+# ── the application: a layout file that orders slots that are not arrangeable ─────────────────────────────────
 
 
 @pytest.fixture
@@ -226,7 +226,7 @@ def refused_rows(client: TestClient) -> list[dict[str, Any]]:
     ],
     ids=["middleware", "services", "lifecycle"],
 )
-def test_the_layout_file_of_probe_e4_leaves_the_order_and_the_app_starts_with_a_finding(
+def test_a_layout_file_that_orders_a_slot_that_is_not_arrangeable_leaves_the_order_and_the_app_starts_with_a_finding(
     start: Callable[[str], TestClient], slot: str, listed: list[str]
 ) -> None:
     plain = start("")
