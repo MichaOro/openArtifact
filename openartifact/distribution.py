@@ -58,6 +58,7 @@ from openartifact_core import (
     EnvSettings,
     FailClosedError,
     LayoutFile,
+    Refusal,
     Registry,
     contribute_assets,
     discover,
@@ -65,6 +66,7 @@ from openartifact_core import (
     new_registry,
     read_layout_file,
 )
+from openartifact_core.loader import Discovered
 from openartifact_core.shell import (
     SCRIPTS_SLOT,
     STYLES_SLOT,
@@ -384,10 +386,15 @@ def build_core(
     the code). ``layout`` is the installation's list of keys per slot that come first, ``hide`` the keys it hides per slot (ADR-131, add. 19). ``refuse`` names distributions to leave out, each with the sentence
     that says why (the application's own build uses it, ADR-131 add. 10)."""
     given = [DISTRIBUTION, *extra]
+    not_loaded: list[Refusal] = []
     if discovery:
         names = {d.name for d in given}
-        given += [d for d in discover(ENTRY_POINT_GROUP) if d.name not in names]
+        found = discover(ENTRY_POINT_GROUP)
+        given += [d for d in found if d.name not in names]
+        # an entry point that did not load is a refusal like any other (ADR-131, add. 15); a stand-in for discover may return a list
+        not_loaded = found.refused if isinstance(found, Discovered) else []
     registry = new_registry()
+    registry.refused.extend(not_loaded)
     load(registry, given, layout=layout, hide=hide, reserved=RESERVED_KEY_SPACES, refuse=refuse)
     return registry
 

@@ -11,7 +11,7 @@ registry's refusal of a duplicate key. A set is checked when the server is built
 that names the distribution that came second, and the host refuses that whole distribution (fail closed, addendum 15). The order of the
 slot is the order of ``tools/list``.
 
-``mcp.instructions`` (additive). A text per contribution, joined with one space in the order of the slot, is what the server tells a
+``mcp.instructions`` (additive). A text (a ``str``; anything else refuses its distribution) per contribution, joined with one space in the order of the slot, is what the server tells a
 client about itself. The name of the server is the title of the application.
 
 ``mcp.gate`` (additive, **the security rule**). The core has no authentication, so it never serves the server by itself: the route is
@@ -109,8 +109,17 @@ def contribute_gate(ctx: DistributionContext, key: str, gate: Gate, *, order: in
 
 
 def instructions_of(registry: Registry) -> str:
-    """The texts of ``mcp.instructions`` joined in the order of the slot."""
-    return " ".join(str(c.value) for c in registry.contributions(INSTRUCTIONS_SLOT))
+    """The texts of ``mcp.instructions`` joined in the order of the slot. A contribution that is no text raises :class:`McpError`
+    naming its distribution."""
+    texts: list[str] = []
+    for c in registry.contributions(INSTRUCTIONS_SLOT):
+        if not isinstance(c.value, str):
+            raise McpError(
+                c.distribution,
+                f"the instructions {c.distribution}/{c.key} are no text ({type(c.value).__name__})",
+            )
+        texts.append(c.value)
+    return " ".join(texts)
 
 
 def tools_of(app: FastAPI, registry: Registry) -> list[tuple[str, Tool]]:

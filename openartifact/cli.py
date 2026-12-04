@@ -71,16 +71,36 @@ HELP_WORDS = ("help", "--help", "-h")
 
 def _commands() -> list[Command]:
     """The commands of the slot ``cli.commands``: the core is built with discovery (as ``registry`` does), the distributions it
-    refused are said on stderr, and the others still work."""
-    from openartifact.distribution import build_core, read_layout_file_of
+    refused are said on stderr, and the others still work. A command of a foreign distribution that is no command refuses that
+    distribution (the core is built again without it, as the application does, ADR-131 add. 15); one of the host or the core is no
+    start: one sentence and the exit code 2."""
+    from openartifact.distribution import NAME, build_core, read_layout_file_of
+    from openartifact_core.contract import CORE_OWNER
 
     layout_file = read_layout_file_of(get_settings().layout)
-    core = build_core(discovery=True, layout=layout_file.order, hide=layout_file.hide)
+    refuse: dict[str, str] = {}
+    while True:
+        core = build_core(
+            discovery=True, layout=layout_file.order, hide=layout_file.hide, refuse=refuse
+        )
+        try:
+            commands = commands_of(core)
+            break
+        except FailClosedError as failure:
+            if failure.distribution in (NAME, CORE_OWNER) or failure.distribution in refuse:
+                sys.stderr.write(
+                    f"OpenArtifact cannot start: {failure.summary} (made by {failure.distribution}, which is the host or the core: "
+                    "it is never left out)\n"
+                )
+                sys.exit(2)
+            refuse[failure.distribution] = (
+                f"{failure.summary}; it is refused as a whole (fail closed), nothing of it is active"
+            )
     for refusal in core.refused:
         sys.stderr.write(
-            f"the distribution {refusal.name} {refusal.version} is refused: {refusal.reason}\n"
+            f"the distribution {' '.join(p for p in (refusal.name, refusal.version) if p)} is refused: {refusal.reason}\n"
         )
-    return commands_of(core)
+    return commands
 
 
 def main() -> None:

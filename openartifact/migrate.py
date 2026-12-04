@@ -38,10 +38,25 @@ def _downgrade(name: str, revision: str) -> int:
     return 0
 
 
+def _upgrade() -> int:
+    """Every chain to its head. A chain that breaks the rules, or a chain of another distribution that fails, stops the run with one
+    sentence and the exit code 2 (no refusal: a half migrated schema is worse than no start); the sentence says what was upgraded."""
+    try:
+        upgrade_all(build_core(discovery=True), config_file=CONFIG_FILE)
+    except MigrationError as error:
+        done = (
+            f"upgraded before it: {', '.join(error.upgraded)}"
+            if error.upgraded
+            else "nothing was upgraded"
+        )
+        sys.stderr.write(f"OpenArtifact cannot migrate: {error}; {done}\n")
+        return 2
+    return 0
+
+
 def main(args: list[str]) -> int:
     if args in ([], ["upgrade"]):
-        upgrade_all(build_core(discovery=True), config_file=CONFIG_FILE)
-        return 0
+        return _upgrade()
     try:
         if len(args) == 3 and args[0] == "downgrade":
             return _downgrade(args[1], args[2])

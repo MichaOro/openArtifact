@@ -7,22 +7,22 @@ line of help and a function ``run(args) -> int`` (the exit status) that gets the
 The key of the contribution is the command's name, so a name that is taken (by the host or another distribution) is the registry's
 refusal of a duplicate key: the loader refuses the distribution that came second, with the usual sentence, and everything else works.
 Use :func:`contribute_command` to add one; it also checks the shape of the name (a command never starts with a dash, so the options of
-the server stay free). :func:`commands_of` reads them in the order of the slot; :func:`help_text` is the list the user sees.
+the server stay free). :func:`commands_of` reads them in the order of the slot; :func:`help_text` is the list the user sees. A value that
+is no :class:`Command` of its key's name is the failure of the distribution that made it (:class:`CommandError`): it is refused as a whole.
 """
 
 from __future__ import annotations
 
-import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from openartifact_core.contract import FailClosedError
+
 if TYPE_CHECKING:
     from openartifact_core.contract import DistributionContext
     from openartifact_core.registry import Registry
-
-logger = logging.getLogger(__name__)
 
 COMMANDS_SLOT = "cli.commands"
 #: The slots of this module with the sentence that describes each (the registry declares them).
@@ -31,6 +31,11 @@ SLOTS = {
 }
 #: A command name: lower case, digits and dashes, starting with a letter.
 NAME_PATTERN = re.compile(r"[a-z][a-z0-9-]{0,31}")
+
+
+class CommandError(FailClosedError):
+    """A contribution to :data:`COMMANDS_SLOT` that is no :class:`Command` of its key's name: the distribution that made it is refused as
+    a whole (ADR-131, addendum 15)."""
 
 
 @dataclass(frozen=True)
@@ -55,19 +60,18 @@ def contribute_command(ctx: DistributionContext, command: Command, *, order: int
 
 
 def commands_of(registry: Registry) -> list[Command]:
-    """The commands in the order of the slot. A contribution that is no :class:`Command` is logged and left out."""
+    """The commands in the order of the slot. A contribution that is no :class:`Command` of its key's name raises
+    :class:`CommandError` naming its distribution."""
     found: list[Command] = []
     if not registry.has_slot(COMMANDS_SLOT):
         return found
     for contribution in registry.contributions(COMMANDS_SLOT):
         value = contribution.value
         if not isinstance(value, Command) or value.name != contribution.key:
-            logger.warning(
-                "the command %r of %s is no Command of that name: left out",
-                contribution.key,
+            raise CommandError(
                 contribution.distribution,
+                f"the command {contribution.key!r} of {contribution.distribution} is no Command of that name ({type(value).__name__})",
             )
-            continue
         found.append(value)
     return found
 
