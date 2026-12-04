@@ -12,3 +12,4 @@ Concepts that apply to several building blocks.
 | [8.6 Credential store](08.06-credential-store.md) | Encryption, key, access paths, limits, no rotation |
 | [8.7 History and retention](08.07-history-and-retention.md) | Run vs execution, retention policy, growth, events |
 | [8.8 Accessibility scope](08.08-accessibility-scope.md) | What works by keyboard and screen reader, what does not |
+| [8.9 Handling red tests](08.09-handling-red-tests.md) | When a test may be changed (evidence from the code or the documentation), flaky tests are timing problems; binding for every contributor |
