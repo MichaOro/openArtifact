@@ -34,6 +34,9 @@ logger = logging.getLogger(__name__)
 
 #: The root of a navigation tree. The core owns no navigation: this distribution declares the slots that feed it.
 ROOT = "root"
+#: The slot of the main navigation, declared by this distribution; below each entry is the slot of its sub-entries,
+#: ``openartifact.nav/<key>`` (registration in registration).
+NAV_SLOT = "openartifact.nav"
 Visible = Callable[[dict[str, Any]], bool]
 
 

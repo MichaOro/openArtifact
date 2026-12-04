@@ -13,9 +13,8 @@ from __future__ import annotations
 
 from openartifact.agents.tool_slot import SLOT as AGENT_TOOLS_SLOT
 from openartifact.agents.tool_slot import ToolEnv, ToolFunction, ToolSpec
-from openartifact.distribution import NAV_SLOT
 from openartifact.handbook.documents import SLOT as HANDBOOK_SLOT
-from openartifact.navmodel import NavLinkEntry
+from openartifact.navmodel import NAV_SLOT, NavLinkEntry
 from openartifact.startup_findings import CheckContext, Finding
 from openartifact.ui.regions.artifact_dialog import DIALOG_TABS_SLOT as ARTIFACT_DIALOG_TABS_SLOT
 from openartifact.ui.regions.artifact_dialog import FIELD_TYPES_SLOT as ARTIFACT_FIELD_TYPES_SLOT
