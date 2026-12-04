@@ -5,9 +5,12 @@ contributes at most one directory to each, under the key of its own name (:func:
 distribution: it takes the directories in the order of the slot and merges them, the same way every time.
 
 * Translations (``<code>.json``, flat objects of text): the union of the keys. A key that two distributions define is a conflict,
-  and the **later** distribution (in the order of the slot) is refused its translations as a whole (:func:`merge_locales` reports it in
-  ``MergedLocales.refused``; the host then refuses the whole distribution, ADR-131 add. 15); the earlier one keeps its own. A text under one key must have one meaning, so there is nothing sensible to pick. Keys that start with
-  ``_`` are metadata of a file (``_name``); there the earlier distribution wins and nothing is refused.
+  and the **later** distribution is refused its translations as a whole (:func:`merge_locales` reports it in
+  ``MergedLocales.refused``; the host then refuses the whole distribution, ADR-131 add. 15); the earlier one keeps its own. A text
+  under one key must have one meaning, so there is nothing sensible to pick. Keys that start with ``_`` are metadata of a file
+  (``_name``); there the earlier distribution keeps it and nothing is refused. "Earlier" is the order of the owners below
+  (:func:`owners_first`), in which the host hands the directories to :func:`merge_locales`: never the number or the layout, and
+  never the host as the later one.
 * Templates and static files: a relative path belongs to one distribution, its **owner**. The owner is fixed by the load, never by
   the number given to :func:`contribute_assets`, the layout or the order in which distributions are found: the host owns every
   path it has, then each other distribution in the load order of the registry (``Registry.loaded``: the ones others need first,
@@ -60,8 +63,8 @@ def contribute_assets(
     order: int = DEFAULT_ORDER,
 ) -> None:
     """Contribute the directories of this distribution (the ones given) to the slots of the assets. The key is the name of the
-    distribution; ``order`` is the place in the slot: the order in which names are looked up, and who keeps a key of a text. It
-    decides no template or file two distributions have (see the module's rule)."""
+    distribution; ``order`` is the place in the slot, the order in which names are looked up. It decides no key, template or
+    file two distributions have (see the module's rule)."""
     for slot, directory in (
         (LOCALES_SLOT, locales),
         (TEMPLATES_SLOT, templates),
@@ -110,7 +113,8 @@ class MergedLocales:
 
 
 def merge_locales(sources: Iterable[tuple[str, Path]]) -> MergedLocales:
-    """Merge the locales of ``(distribution, directory)`` in the order given; see the module's rule for a key two define."""
+    """Merge the locales of ``(distribution, directory)`` in the order given (the host gives the order of :func:`owners_first`);
+    see the module's rule for a key two define."""
     merged = MergedLocales()
     for name, directory in sources:
         try:
@@ -175,17 +179,3 @@ def shadowed_files(sources: Iterable[tuple[str, Path]]) -> list[tuple[str, str, 
             else:
                 seen[relative] = name
     return shadowed
-
-
-def log_shadowed(kind: str, sources: Iterable[tuple[str, Path]]) -> list[tuple[str, str, str]]:
-    """Log (a warning each) the files of ``kind`` that a later distribution has under the name of an earlier one."""
-    found = shadowed_files(sources)
-    for relative, winner, loser in found:
-        logger.warning(
-            "%s %r of %r is never used: %r has the same name and comes first",
-            kind,
-            relative,
-            loser,
-            winner,
-        )
-    return found

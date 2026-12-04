@@ -22,6 +22,7 @@ from openartifact_core import (
     file_conflicts,
     merge_locales,
 )
+from openartifact_core.assets import owners_first
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +56,8 @@ def install_assets(core: Registry, templates: Jinja2Templates) -> list[Path]:
                     f"the {kind} of {name} refused: {directory} is no directory",
                     summary=f"its {kind} are refused: the directory is missing",
                 )
-    merged = merge_locales(locale_dirs)
+    # the owners decide a key two define, never the number or the layout: the host first, then the load order
+    merged = merge_locales(owners_first(core, locale_dirs, host=NAME))
     for name, reason in merged.refused.items():
         raise AssetsError(
             name,

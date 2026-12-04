@@ -6,6 +6,7 @@ its paths always; among the other distributions the one earlier in the load orde
 from __future__ import annotations
 
 import itertools
+import json
 import sys
 from collections.abc import Callable, Generator
 from pathlib import Path
@@ -22,6 +23,7 @@ from openartifact.config import Settings
 from openartifact.distribution import build_core
 from openartifact.web.assets import AssetsError, install_assets
 from openartifact_core import (
+    LOCALES_SLOT,
     ROUTERS_SLOT,
     STATIC_SLOT,
     TEMPLATES_SLOT,
@@ -257,6 +259,57 @@ def test_distributions_are_refused_one_at_a_time_from_the_earliest_so_only_the_o
     assert client.get("/static/shared/x.js").text == "// alpha\n"
     (found,) = findings(client)
     assert found["subject"] == "beta" and "shared/x.js" in found["message"]
+
+
+# ── translation keys: the same owners, never the host blamed ──
+
+
+def locales(name: str, texts: dict[str, str], root: Path, *, order: int) -> Distribution:
+    directory = root / name
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "en.json").write_text(json.dumps(texts), encoding="utf-8")
+
+    def register(ctx: DistributionContext) -> None:
+        ctx.contribute(ROUTERS_SLOT, name, _router(), order=500)
+        contribute_assets(ctx, locales=directory, order=order)
+
+    return Distribution(name, "0.7", register, needs=("openartifact",))
+
+
+def test_a_foreign_key_of_the_host_with_a_smaller_order_refuses_the_foreign_one_and_the_app_starts(
+    start: Callable[..., TestClient], tmp_path: Path
+) -> None:
+    client = start(locales("notes", {"nav.board.label": MARK}, tmp_path, order=50))
+    assert client.get("/").status_code == 200
+    assert i18n.t("nav.board.label", "en") == "Board"  # the host's text
+    assert client.get("/notes").status_code == 404
+    assert [r.name for r in client.app.state.core.refused] == ["notes"]  # type: ignore[attr-defined]
+    (found,) = findings(client)
+    assert found["subject"] == "notes" and "translations" in found["message"]
+    assert str(tmp_path) not in found["message"]
+
+
+def test_the_name_of_a_language_stays_the_hosts_against_a_smaller_order(tmp_path: Path) -> None:
+    """``_name`` is metadata: nobody is refused for it, the owner keeps it (here the host, not the smaller number)."""
+    core = build_core([locales("notes", {"_name": MARK, "notes.only": "n"}, tmp_path, order=50)])
+    install_assets(core, templates())
+    assert i18n.language_name("en") == "English"
+    assert i18n.t("notes.only", "en") == "n"
+
+
+@pytest.mark.parametrize(("first", "second"), [(10, 2000), (2000, 10)])
+def test_of_two_foreign_distributions_with_a_shared_key_the_later_in_the_load_order_is_refused(
+    tmp_path: Path, first: int, second: int
+) -> None:
+    alpha = locales("alpha", {"shared.key": "alpha"}, tmp_path, order=first)
+    zeta = locales("zeta", {"shared.key": "zeta"}, tmp_path, order=second)
+    for found in itertools.permutations([alpha, zeta]):
+        core = build_core(list(found), layout={LOCALES_SLOT: ["zeta"]})
+        with pytest.raises(
+            AssetsError, match=r"translations of zeta refused.*shared\.key \(alpha\)"
+        ) as refused:
+            install_assets(core, templates())
+        assert refused.value.distribution == "zeta"
 
 
 # ── the example keeps working ──

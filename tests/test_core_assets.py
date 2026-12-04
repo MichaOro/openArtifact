@@ -28,7 +28,7 @@ from openartifact_core import (
     merge_locales,
     new_registry,
 )
-from openartifact_core.assets import read_locales, shadowed_files
+from openartifact_core.assets import owners_first, read_locales, shadowed_files
 
 PACKAGE = Path(__file__).parent.parent / "openartifact"
 
@@ -103,13 +103,17 @@ def test_a_key_two_distributions_define_refuses_the_later_one_with_a_log(
     assert "translations of 'b' refused" in caplog.text and "shared.key" in caplog.text
 
 
-def test_the_order_of_the_slot_decides_who_is_refused_not_the_name(tmp_path: Path) -> None:
+def test_the_owners_decide_who_is_refused_not_the_order_of_the_slot(tmp_path: Path) -> None:
     write(tmp_path / "z", "en.json", {"shared.key": "z"})
     write(tmp_path / "a", "en.json", {"shared.key": "a"})
     registry = new_registry()
     load(registry, [extra("a", tmp_path, locales="a"), extra("z", tmp_path, order=10, locales="z")])
-    merged = merge_locales(directories(registry, LOCALES_SLOT))
-    assert merged.messages["en"]["shared.key"] == "z" and set(merged.refused) == {"a"}
+    assert [n for n, _ in directories(registry, LOCALES_SLOT)] == [
+        "z",
+        "a",
+    ]  # z has the smaller number
+    merged = merge_locales(owners_first(registry, directories(registry, LOCALES_SLOT), host="host"))
+    assert merged.messages["en"]["shared.key"] == "a" and set(merged.refused) == {"z"}
 
 
 def test_an_unreadable_locale_refuses_only_that_distributions_texts(tmp_path: Path) -> None:

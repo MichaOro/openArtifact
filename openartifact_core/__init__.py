@@ -17,7 +17,6 @@ from openartifact_core.assets import (
     contribute_assets,
     directories,
     file_conflicts,
-    log_shadowed,
     merge_locales,
 )
 from openartifact_core.cli import (
@@ -217,7 +216,6 @@ __all__ = [
     "install_middleware",
     "listen",
     "load",
-    "log_shadowed",
     "merge_locales",
     "new_registry",
     "page_modules",
