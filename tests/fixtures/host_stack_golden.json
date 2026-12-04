@@ -104,10 +104,10 @@
     "application": "OpenArtifact",
     "status": "ok",
     "uptime_status": "running",
-    "version": "0.1.0"
+    "version": "<version>"
    },
    "headers": {
-    "content-length": "88",
+    "content-length": "92",
     "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",
@@ -495,10 +495,10 @@
     "application": "OpenArtifact",
     "status": "ok",
     "uptime_status": "running",
-    "version": "0.1.0"
+    "version": "<version>"
    },
    "headers": {
-    "content-length": "88",
+    "content-length": "92",
     "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "content-type": "application/json",
     "referrer-policy": "same-origin",

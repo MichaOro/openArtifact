@@ -8,6 +8,8 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from tests.golden_support import page_without_version
+
 URL = "/api/settings/personal"
 STORED: dict[str, Any] = {
     "mark_resolved_references": True,
@@ -22,7 +24,7 @@ STORED: dict[str, Any] = {
     "storage_keep_executions": 40,
     "storage_warn_mib": 900,
 }
-PAGE_SHA256 = "718553d1c27ba445d55a0052b259149afb293cbf10d14c70ebe287640949b2b4"
+PAGE_SHA256 = "91ced8b48d653d8cae7a324576c5e6da73143dd39e8b81ee1c63b64d2999c044"
 
 
 def test_the_api_answers_the_stored_values_as_before(client: TestClient) -> None:
@@ -38,4 +40,5 @@ def test_the_personal_page_is_rendered_as_before(client: TestClient) -> None:
     client.put(URL, json=STORED).raise_for_status()
     page = client.get("/settings/personal")
     assert page.status_code == 200
-    assert hashlib.sha256(page.content).hexdigest() == PAGE_SHA256
+    # the application's version is replaced by a placeholder, so a release changes no golden
+    assert hashlib.sha256(page_without_version(page.text).encode()).hexdigest() == PAGE_SHA256
