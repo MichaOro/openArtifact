@@ -243,6 +243,52 @@ def test_the_migration_step_passes_on_the_exit_status_of_its_command(tmp_path: P
     assert _run_locked(tmp_path).returncode == 2  # no command: usage
 
 
+_MIGRATION_FAILED = "ERROR: Database migration failed. Aborting startup.\n"
+
+
+@pytest.mark.parametrize(
+    ("status", "ends_with", "message"),
+    [
+        pytest.param(2, 2, _MIGRATION_FAILED, id="migration-sentence"),
+        pytest.param(
+            3,
+            3,
+            "ERROR: The data directory is in use by another OpenArtifact process. Aborting startup.\n",
+            id="directory-in-use",
+        ),
+        pytest.param(1, 1, _MIGRATION_FAILED, id="other-1"),
+        pytest.param(5, 1, _MIGRATION_FAILED, id="other-5"),
+    ],
+)
+def test_the_image_start_ends_with_the_exit_code_of_a_migration_that_stops_with_its_sentence(
+    tmp_path: Path, status: int, ends_with: int, message: str
+) -> None:
+    """``scripts/docker-entrypoint.sh`` as the image runs it, with its migration step standing in (``BASH_ENV`` defines ``cd`` and
+    ``python`` as functions, so nothing outside the test runs): exit code 2 of the migration, its one sentence, is passed on, 3 (the
+    directory is in use) stays 3, any other failure is 1. The application is not started after a failed migration."""
+    stand_in = tmp_path / "stand_in.sh"
+    stand_in.write_text(
+        'cd() { :; }\npython() { return "$MIGRATION_STATUS"; }\nopenartifact() { :; }\n',
+        encoding="utf-8",
+    )
+    done = subprocess.run(
+        ["bash", str(ROOT / "scripts" / "docker-entrypoint.sh")],
+        env={
+            "PATH": os.environ["PATH"],
+            "BASH_ENV": str(stand_in),
+            "MIGRATION_STATUS": str(status),
+            "OPENARTIFACT_DATA_DIR": str(tmp_path),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert done.returncode == ends_with, done.stderr
+    assert done.stderr == message
+    assert "--- Running database migrations ---" in done.stdout
+    assert "--- Starting OpenArtifact ---" not in done.stdout
+
+
 def test_the_lock_file_is_opened_for_writing_and_read_only_where_writing_is_refused(
     tmp_path: Path,
 ) -> None:
