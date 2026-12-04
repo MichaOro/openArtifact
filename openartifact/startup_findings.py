@@ -144,9 +144,13 @@ def distribution_start_failed(name: str, version: str, reason: str) -> Finding:
     return Finding("distribution_start_failed", "warning", name[:80], message)
 
 
-def layout_hide_refused(slot: str, key: str, reason: str) -> Finding:
-    """The finding for an entry of the layout file's ``hide`` section that was not applied (ADR-131, add. 19): the key stays where it is.
-    The window words it with the generic headline; the sentence names the slot, the key and why."""
+def layout_hide_refused(slot: str, key: str, reason: str, section: str = "hide") -> Finding:
+    """The finding for an entry of the layout file that was not applied (ADR-131, add. 19): a key of the ``hide`` section stays where
+    it is, and the order of a slot that is not arrangeable (``section`` ``"order"``, no key) stays the order of its numbers. The window
+    words it with the generic headline; the sentence names the slot, the key and why."""
+    if section == "order":
+        message = f"The layout file orders {slot[:120]}, which is not applied: {reason}"
+        return Finding("layout_hide_refused", "warning", slot[:120], message)
     message = f"The layout file hides {key[:80]} in {slot[:120]}, which is not applied: {reason}"
     return Finding("layout_hide_refused", "warning", f"{slot[:120]} {key[:80]}", message)
 
@@ -155,7 +159,9 @@ def _hide_findings(registry: Registry | None) -> list[Finding]:
     return (
         []
         if registry is None
-        else [layout_hide_refused(h.slot, h.key, h.reason) for h in registry.hide_refused]
+        else [
+            layout_hide_refused(h.slot, h.key, h.reason, h.section) for h in registry.hide_refused
+        ]
     )
 
 

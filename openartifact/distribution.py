@@ -112,6 +112,7 @@ def _sidebar(ctx: DistributionContext) -> None:
     ctx.declare_additive(
         NAV_SLOT,
         description="the entries of the main navigation; below each, a slot for its sub-entries",
+        arrangeable=True,  # the layout file may order and hide the entries; the slots below them inherit it
     )
     pages: list[tuple[str, NavEntry, int]] = [
         ("", NavLinkEntry("board", "board", "/"), 100),
@@ -142,7 +143,9 @@ def _sidebar(ctx: DistributionContext) -> None:
 def _rail(ctx: DistributionContext) -> None:
     for group in RAIL_GROUPS:
         ctx.declare_additive(
-            rail_slot(group), description=f"the entries of the rail of the artifact dialog: {group}"
+            rail_slot(group),
+            description=f"the entries of the rail of the artifact dialog: {group}",
+            arrangeable=True,
         )
     rail: list[tuple[str, NavEntry, int]] = [
         ("fields", NavFieldEntry("lane", "columns"), 100),

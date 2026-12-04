@@ -65,11 +65,13 @@ def declare_region(
     ctx: DistributionContext, slot: str, page: str, description: str, contract: str
 ) -> None:
     """Declare ``slot`` (``<distribution>.<name>``) as the region of the page ``page``. ``contract`` says what the page promises its
-    parts (the markup around them, the hooks the page's script reads, e.g. ``data-*`` attributes)."""
+    parts (the markup around them, the hooks the page's script reads, e.g. ``data-*`` attributes). A page region is arrangeable:
+    the layout file may order it and hide in it."""
     ctx.declare_additive(
         slot,
         description=f"{description} [page region of {page}; contract: {contract}]",
         meta={REGION_META: {"page": page, "contract": contract}},
+        arrangeable=True,
     )
 
 

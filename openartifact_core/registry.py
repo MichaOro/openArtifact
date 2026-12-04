@@ -17,10 +17,15 @@ the composition, never by a distribution) puts the keys it lists first, in its o
 with an INFO log. The order is resolved once, by :meth:`Registry.freeze`, when every distribution is loaded; a frozen registry
 takes no more contributions.
 
+Arrangeable. The layout reaches only a slot its declaring side declared *arrangeable* (``arrangeable=True``; the default is not): the
+slots of the user interface, whose order is presentational. A slot below a contribution is arrangeable when its parent is. An
+entry of the layout (an order or a hide) for any other slot is not applied and recorded in :attr:`Registry.hide_refused` (a startup
+finding); the number a distribution gives at ``contribute`` orders every slot.
+
 Adaptation. A contribution carries an ``adapt`` level its maker sets (``locked``, ``ordered`` (default), ``hidable``,
 ``replaceable``). The layout may also *hide* keys (``hide: {slot: [keys]}``): a ``hidable`` or ``replaceable`` key is removed from the
-ordered list :meth:`Registry.contributions` gives every reader; any other key, an unknown key or a slot that is not additive is not
-applied and recorded in :attr:`Registry.hide_refused` (the host shows it as a startup finding). Hiding is UI only: it is no security
+ordered list :meth:`Registry.contributions` gives every reader; any other key, an unknown key or a slot that is not additive or not
+arrangeable is not applied and recorded in :attr:`Registry.hide_refused` (the host shows it as a startup finding). Hiding is UI only: it is no security
 control and changes no API, permission or data (ADR-131, addendum 19).
 """
 
@@ -74,13 +79,21 @@ class Contribution:
     adapt: str = DEFAULT_ADAPT
 
 
+#: The reason of a layout entry for a slot that is not arrangeable.
+NOT_ARRANGEABLE = (
+    "the slot is not arrangeable; the layout file arranges only the slots of the user interface"
+)
+
+
 @dataclass(frozen=True)
 class HideRefused:
-    """An entry of the layout's ``hide`` section that was not applied, and the sentence that says why."""
+    """An entry of the layout that was not applied, and the sentence that says why: a key of the ``hide`` section (``section``
+    ``"hide"``), or the order of a slot that is not arrangeable (``section`` ``"order"``, ``key`` empty)."""
 
     slot: str
     key: str
     reason: str
+    section: Literal["hide", "order"] = "hide"
 
 
 @dataclass(frozen=True)
@@ -110,6 +123,8 @@ class Slot:
     #: What the declaring side knows about the slot besides its description (a region: its page and contract); not part of
     #: :meth:`Registry.describe`, which shows it inside the description.
     meta: dict[str, Any] = field(default_factory=dict)
+    #: Whether the layout may order it and hide in it (a slot of the user interface); set at the declaration, off by default.
+    arrangeable: bool = False
 
 
 @dataclass(frozen=True)
@@ -176,7 +191,8 @@ class Registry:
         self.refused: list[Refusal] = []
         #: What the layout listed and the registry does not have: ``(slot id, key)``; ignored, said in the log.
         self.layout_ignored: list[tuple[str, str]] = []
-        #: What the layout's ``hide`` section named and the registry did not hide (not hidable, unknown): said in the log and as a finding.
+        #: What the layout's ``hide`` section named and the registry did not hide (not hidable, unknown, a slot that is not
+        #: arrangeable), and the orders of the layout for a slot that is not arrangeable: said in the log and as a finding.
         self.hide_refused: list[HideRefused] = []
 
     # ── declaring ────────────────────────────────────────────────────
@@ -201,8 +217,15 @@ class Registry:
         description: str = "",
         namespaced: bool = False,
         meta: Mapping[str, Any] | None = None,
+        arrangeable: bool = False,
     ) -> None:
-        self._declare(Slot(name, "additive", owner, description, meta=dict(meta or {})), namespaced)
+        """An additive slot; ``arrangeable`` lets the layout order it and hide in it (only for a slot of the user interface)."""
+        self._declare(
+            Slot(
+                name, "additive", owner, description, meta=dict(meta or {}), arrangeable=arrangeable
+            ),
+            namespaced,
+        )
 
     def declare_replaceable(
         self,
@@ -219,7 +242,8 @@ class Registry:
             slot.contributions["default"] = Contribution(name, "default", default, owner)
 
     def declare_nested(self, slot: str, key: str, *, owner: str, description: str = "") -> None:
-        """The slot ``<slot>/<key>`` below the contribution ``key`` of ``slot``, which ``owner`` must have made."""
+        """The slot ``<slot>/<key>`` below the contribution ``key`` of ``slot``, which ``owner`` must have made; it is arrangeable when
+        ``slot`` is."""
         self._not_frozen()
         parent = self._slot(slot, "additive")
         made = parent.contributions.get(key)
@@ -227,7 +251,10 @@ class Registry:
             raise RegistryError(
                 f"{owner!r} has no contribution {key!r} in the slot {slot!r} to declare a slot below"
             )
-        self._declare(Slot(f"{slot}/{key}", "additive", owner, description), namespaced=False)
+        self._declare(
+            Slot(f"{slot}/{key}", "additive", owner, description, arrangeable=parent.arrangeable),
+            namespaced=False,
+        )
 
     def allow(self, distribution: str, names: set[str]) -> None:
         """The distributions whose slots ``distribution`` may fill: itself and what it needs (the loader sets it)."""
@@ -336,6 +363,8 @@ class Registry:
                 made = slot.contributions.get(key)
                 if slot.kind != "additive":
                     refuse(name, key, "the slot has one provider, and a provider is never hidden")
+                elif not slot.arrangeable:
+                    refuse(name, key, NOT_ARRANGEABLE)
                 elif made is None:
                     refuse(name, key, "there is no such key in the slot")
                 elif made.adapt not in HIDABLE_LEVELS:
@@ -354,19 +383,23 @@ class Registry:
         hide: Mapping[str, list[str]] | None = None,
     ) -> None:
         """Resolve the order of every additive slot, once, and refuse anything more. ``layout`` maps slot ids to the keys that
-        come first; what it names that does not exist is ignored and logged at INFO. ``hide`` maps slot ids to keys that are taken
-        out of the list every reader gets, where their maker allows it (``hidable``, ``replaceable``); the rest is recorded in
+        come first; what it names that does not exist is ignored and logged at INFO, the order of a slot that is not arrangeable is
+        not applied and recorded in :attr:`hide_refused`. ``hide`` maps slot ids to keys that are taken out of the list every reader
+        gets, where the slot is arrangeable and their maker allows it (``hidable``, ``replaceable``); the rest is recorded in
         :attr:`hide_refused`."""
         layout = layout or {}
         hidden = self._hide(hide or {})
-        for name in layout:
+        for name, keys in layout.items():
             if name not in self._slots or self._slots[name].kind != "additive":
                 self.layout_ignored.append((name, ""))
                 logger.info("the layout names the slot %r, which does not exist: ignored", name)
+            elif keys and not self._slots[name].arrangeable:
+                self.hide_refused.append(HideRefused(name, "", NOT_ARRANGEABLE, "order"))
+                logger.warning("the layout orders %r: not applied, %s", name, NOT_ARRANGEABLE)
         for slot in self._slots.values():
             if slot.kind != "additive":
                 continue
-            wanted = layout.get(slot.name, [])
+            wanted = layout.get(slot.name, []) if slot.arrangeable else []
             for key in wanted:
                 if key not in slot.contributions and key not in slot.groups:
                     self.layout_ignored.append((slot.name, key))
@@ -441,14 +474,18 @@ class Registry:
         hidden = sum(len(s.hidden) for s in self._slots.values())
         if hidden:
             line += f"; hidden by the layout: {hidden}"
-        if self.hide_refused:
-            line += f"; layout hides not applied: {len(self.hide_refused)}"
+        hides = sum(1 for h in self.hide_refused if h.section == "hide")
+        if hides:
+            line += f"; layout hides not applied: {hides}"
+        if len(self.hide_refused) > hides:
+            line += f"; layout orders not applied: {len(self.hide_refused) - hides}"
         return line
 
     def describe(self, adaptation: bool = False) -> dict[str, Any]:
         """The whole registry as plain data: slots with their contributions (owner, number, resolved position and its source), the graph
         of distributions, the refusals. With ``adaptation`` it also says what the contributions allow (``adapt``, only when it is not the
-        default) and what the layout hides or could not hide (``hidden``, ``hide_refused``): the text form of the registry reads it; the
+        default), which slots the layout may arrange (``arrangeable``, only when they are) and what the layout hides or could not
+        apply (``hidden``, ``hide_refused``): the text form of the registry reads it; the
         JSON of the command and ``GET /api/system/registry`` keep their schema without it (ADR-131, addendum 19)."""
         slots = []
         for slot in self._slots.values():
@@ -466,6 +503,7 @@ class Registry:
                     "kind": slot.kind,
                     "owner": slot.owner,
                     "description": slot.description,
+                    **({"arrangeable": True} if adaptation and slot.arrangeable else {}),
                     "groups": [
                         {
                             "key": g.key,
@@ -519,7 +557,8 @@ class Registry:
                 for c in slot.hidden
             ]
             result["hide_refused"] = [
-                {"slot": h.slot, "key": h.key, "reason": h.reason} for h in self.hide_refused
+                {"slot": h.slot, "key": h.key, "reason": h.reason, "section": h.section}
+                for h in self.hide_refused
             ]
         return result
 
@@ -538,6 +577,7 @@ def format_tree(described: dict[str, Any]) -> str:
     lines += ["", "slots"]
     for slot in described["slots"]:
         text = f"  {slot['name']}  [{slot['kind']}, owner {slot['owner']}]"
+        text += "  [arrangeable]" if slot.get("arrangeable") else ""
         lines.append(text + (f"  {slot['description']}" if slot["description"] else ""))
         for c in slot["contributions"]:
             lines.append(
@@ -567,9 +607,15 @@ def format_tree(described: dict[str, Any]) -> str:
             f"  {r['slot']} {r['key']}  from {r['distribution']}  [{r['adapt']}]"
             for r in described["hidden"]
         ]
-    if described.get("hide_refused"):
+    refused = described.get("hide_refused", [])
+    hides = [r for r in refused if r.get("section", "hide") == "hide"]
+    orders = [r for r in refused if r.get("section", "hide") == "order"]
+    if hides:
         lines += ["", "layout hides not applied"]
-        lines += [f"  {r['slot']} {r['key']}: {r['reason']}" for r in described["hide_refused"]]
+        lines += [f"  {r['slot']} {r['key']}: {r['reason']}" for r in hides]
+    if orders:
+        lines += ["", "layout orders not applied"]
+        lines += [f"  {r['slot']}: {r['reason']}" for r in orders]
     return "\n".join(lines) + "\n"
 
 
@@ -585,6 +631,7 @@ def _copy_slots(slots: dict[str, Slot]) -> dict[str, Slot]:
             dict(s.groups),
             hidden=list(s.hidden),
             meta=dict(s.meta),
+            arrangeable=s.arrangeable,
         )
         for name, s in slots.items()
     }
@@ -598,6 +645,7 @@ def new_registry() -> Registry:
             region_slot(region),
             owner=CORE_OWNER,
             description=f"components the page shell draws in the region {region!r}: a template and a stylesheet",
+            arrangeable=True,
         )
     for slot, description in (
         SLOTS
