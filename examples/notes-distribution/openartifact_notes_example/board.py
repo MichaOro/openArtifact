@@ -3,19 +3,19 @@ are only a module (the slots draw nothing on the server); the board plans them o
 
 from __future__ import annotations
 
-from openartifact.ui.regions.board import CARD_PARTS_SLOT, MENU_SLOT
+from openartifact.extension import BOARD_CARD_PARTS_SLOT, BOARD_MENU_SLOT
 from openartifact_core import DistributionContext, PageComponent
 
 
 def contribute(ctx: DistributionContext) -> None:
     ctx.contribute(
-        CARD_PARTS_SLOT,
+        BOARD_CARD_PARTS_SLOT,
         "notes",
         PageComponent("", module="/static/notes/card-chip.js"),
         order=300,  # after the card's own chips (100) and marks (200)
     )
     ctx.contribute(
-        MENU_SLOT,
+        BOARD_MENU_SLOT,
         "notes",
         PageComponent("", module="/static/notes/board-menu.js"),
         order=350,  # between "Show archive" (300) and "Settings" (400)

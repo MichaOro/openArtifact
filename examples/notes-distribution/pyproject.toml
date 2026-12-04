@@ -7,7 +7,8 @@ name = "openartifact-notes-example"
 version = "0.1.0"
 description = "Example distribution for OpenArtifact: one navigation entry, one page route, two translations."
 requires-python = ">=3.12"
-dependencies = ["openartifact"]
+# Before 1.0 a minor version of the application may change what a distribution uses (``openartifact.extension``): pin one minor version.
+dependencies = ["openartifact>=0.3,<0.4"]
 
 # The distribution is announced in the entry-point group the host reads at start.
 [project.entry-points."openartifact.distributions"]

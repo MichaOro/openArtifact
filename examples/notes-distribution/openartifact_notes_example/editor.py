@@ -3,23 +3,21 @@ a template (the markup) and a client module (what a press does); the block is a 
 
 from __future__ import annotations
 
+from openartifact.extension import EDITOR_INSPECTOR_PANELS_SLOT, EDITOR_TOOLBAR_SLOT
 from openartifact_core import DistributionContext, PageComponent
-
-TOOLBAR_SLOT = "openartifact.editor.toolbar"
-INSPECTOR_PANELS_SLOT = "openartifact.editor.inspector-panels"
 
 
 def contribute(ctx: DistributionContext) -> None:
     # the toolbar of distribution 0 is in hundreds: 350 sits between the mark of the publication (300) and the spacer (500)
     ctx.contribute(
-        TOOLBAR_SLOT,
+        EDITOR_TOOLBAR_SLOT,
         "notes",
         PageComponent("notes/editor/tool.html", module="/static/notes/editor-tool.js"),
         order=350,
     )
     # 250: after the settings (200), before the guards that watch the node (300)
     ctx.contribute(
-        INSPECTOR_PANELS_SLOT,
+        EDITOR_INSPECTOR_PANELS_SLOT,
         "notes",
         PageComponent("", module="/static/notes/editor-panel.js"),
         order=250,

@@ -14,10 +14,23 @@ from typing import Any
 
 from fastapi import APIRouter
 
-from openartifact.agents.tool_slot import SLOT as AGENT_TOOLS_SLOT
-from openartifact.agents.tool_slot import ToolEnv, ToolFunction, ToolSpec
-from openartifact.navmodel import NavLinkEntry
+from openartifact.extension import (
+    AGENT_TOOLS_SLOT,
+    CREDENTIALS_SECTIONS_SLOT,
+    HANDBOOK_SLOT,
+    NAV_SLOT,
+    PROVIDERS_ROW_ACTIONS_SLOT,
+    PROVIDERS_SECTIONS_SLOT,
+    SETTINGS_SECTIONS_SLOT,
+    SETTINGS_TABS_SLOT,
+    SHELL_MODULES_SLOT,
+    NavLinkEntry,
+    ToolEnv,
+    ToolFunction,
+    ToolSpec,
+)
 from openartifact_core import (
+    ROUTERS_SLOT,
     Command,
     Distribution,
     DistributionContext,
@@ -25,23 +38,10 @@ from openartifact_core import (
     contribute_assets,
     contribute_command,
 )
-from openartifact_core.routers import ROUTERS_SLOT
 from openartifact_notes_example import board, dialog, editor, executions, lists, system
 
 NAME = "notes"
 VERSION = "0.1.0"
-#: Distribution 0 declares the slot of the navigation; whoever fills it has to need that distribution.
-NAV_SLOT = "openartifact.nav"
-#: ... and the region of the tabs of the personal settings (a page region, ADR-131 addendum 18).
-SETTINGS_TABS_SLOT = "openartifact.settings.tabs"
-#: ... the blocks inside a tab of it, the blocks of the providers and credentials pages and the pages of the handbook (add. 23).
-SETTINGS_SECTIONS_SLOT = "openartifact.settings.sections"
-PROVIDERS_SECTIONS_SLOT = "openartifact.providers.sections"
-PROVIDERS_ROW_ACTIONS_SLOT = "openartifact.providers.row-actions"
-CREDENTIALS_SECTIONS_SLOT = "openartifact.credentials.sections"
-#: ... and the modules that run on every page (add. 24).
-SHELL_MODULES_SLOT = "openartifact.shell.modules"
-HANDBOOK_SLOT = "openartifact.handbook.documents"
 LOCALES = Path(__file__).parent / "locales"
 TEMPLATES = Path(__file__).parent / "templates"
 STATIC = Path(__file__).parent / "static"
@@ -144,4 +144,6 @@ def register(ctx: DistributionContext) -> None:
     )  # the texts, in en and de, the two partials and the module of the tab
 
 
-distribution = Distribution(NAME, VERSION, register, needs=("openartifact",))
+# The slots of distribution 0 (navigation, page regions, tools, handbook, checks) come from ``openartifact.extension``; whoever fills them
+# has to need that distribution. ``core`` is the range of the core's contract (``openartifact_core.CORE_API_VERSION``) it is written for.
+distribution = Distribution(NAME, VERSION, register, core=">=1.1,<2", needs=("openartifact",))

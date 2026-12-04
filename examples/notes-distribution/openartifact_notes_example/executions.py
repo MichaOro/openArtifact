@@ -3,25 +3,26 @@ column, a row action and a register of the flow's panel. Each is a template (the
 
 from __future__ import annotations
 
+from openartifact.extension import (
+    EXECUTION_FLOW_PANELS_SLOT,
+    EXECUTIONS_COLUMNS_SLOT,
+    EXECUTIONS_FILTERS_SLOT,
+    EXECUTIONS_ROW_ACTIONS_SLOT,
+    EXECUTIONS_SUMMARY_SLOT,
+)
 from openartifact_core import DistributionContext, PageComponent
-
-SUMMARY_SLOT = "openartifact.executions.summary"
-FILTERS_SLOT = "openartifact.executions.filters"
-COLUMNS_SLOT = "openartifact.executions.columns"
-ROW_ACTIONS_SLOT = "openartifact.executions.row-actions"
-FLOW_PANELS_SLOT = "openartifact.execution-flow.panels"
 
 
 def contribute(ctx: DistributionContext) -> None:
     # the order numbers of distribution 0 are in hundreds: 250 sits between its second and third part
     ctx.contribute(
-        SUMMARY_SLOT,
+        EXECUTIONS_SUMMARY_SLOT,
         "notes",
         PageComponent("notes/executions/tile.html", module="/static/notes/executions-tile.js"),
         order=250,
     )
     ctx.contribute(
-        FILTERS_SLOT,
+        EXECUTIONS_FILTERS_SLOT,
         "notes",
         PageComponent(
             "notes/executions/filter.html",
@@ -31,7 +32,7 @@ def contribute(ctx: DistributionContext) -> None:
         order=450,
     )
     ctx.contribute(
-        COLUMNS_SLOT,
+        EXECUTIONS_COLUMNS_SLOT,
         "notes",
         PageComponent(
             "notes/executions/column.html",
@@ -41,13 +42,13 @@ def contribute(ctx: DistributionContext) -> None:
         order=1050,  # before the buttons at the end of the row
     )
     ctx.contribute(
-        ROW_ACTIONS_SLOT,
+        EXECUTIONS_ROW_ACTIONS_SLOT,
         "note",
         PageComponent("notes/executions/action.html", module="/static/notes/executions-action.js"),
         order=150,
     )
     ctx.contribute(
-        FLOW_PANELS_SLOT,
+        EXECUTION_FLOW_PANELS_SLOT,
         "notes",
         PageComponent(
             "notes/executions/flow_tab.html",

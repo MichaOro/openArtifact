@@ -26,6 +26,9 @@ from openartifact.lifecycle import contribute_lifecycle
 from openartifact.mcp_slots import contribute_mcp
 from openartifact.migrations import contribute_migrations
 from openartifact.navmodel import (
+    NAV_SLOT as NAV_SLOT,  # re-exported: defined next to the navigation model
+)
+from openartifact.navmodel import (
     NavActionEntry,
     NavDividerEntry,
     NavEntry,
@@ -78,9 +81,7 @@ ENTRY_POINT_GROUP = "openartifact.distributions"
 #: The three groups of the rail of the artifact dialog; each is a slot of this distribution (``artifact-dialog.rail.<group>``).
 RAIL_GROUPS = ("fields", "custom", "actions")
 RAIL_SLOT = f"{NAME}.artifact-dialog.rail."
-#: The slot of the main navigation, declared by this distribution; below each entry is the slot of its sub-entries,
-#: ``openartifact.nav/<key>`` (registration in registration).
-NAV_SLOT = f"{NAME}.nav"
+#: The slot of the main navigation (``NAV_SLOT``) is defined next to the navigation model and imported above.
 #: The first segments of the keys this distribution keeps in ``app_settings`` (``personal.theme``, ``board.sort``, ``run.max_steps``,
 #: ...). A distribution is not allowed to be called like one: its own keys start with ``<name>.`` and must never meet these.
 RESERVED_KEY_SPACES = (
