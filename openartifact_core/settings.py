@@ -34,7 +34,7 @@ SLOTS = {
 class SettingsError(FailClosedError):
     """A settings model that breaks the rules of the slot: a value that is no :class:`EnvSettings`, a key that is not its distribution's
     name, a second host, a prefix off the rule, a name another model claims, no host, or a model that cannot be read. It names the
-    distribution at fault, so the host refuses a foreign one as a whole and stops the start for its own (ADR-131, addenda 11 and 14)."""
+    distribution at fault, so the host refuses a foreign one as a whole and stops the start for its own (ADR-131 addendum 11, ADR-133)."""
 
 
 @dataclass(frozen=True)

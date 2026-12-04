@@ -6,9 +6,11 @@ and the registry is frozen, and builds the services **in the order of the slot**
 ``app.state`` (and what the host put there first, the registry as ``app.state.core`` among it); it must not rely on a later one at
 build time (a function that is called later, a request or a run, may read any).
 
-**Fail closed.** The services are what the application is made of, so a service is not optional: a name that is already on
+**Fail closed.** The services are what the application is made of, so a service is never skipped: a name that is already on
 ``app.state`` (a host attribute or an earlier service), a name that is no plain attribute name, a value that is no :class:`Service` or
-a ``build`` that raises stops the start with a :class:`ServiceError` that names the distribution and the service.
+a ``build`` that raises is a :class:`ServiceError` that names the distribution and the service. Like every
+:class:`~openartifact_core.contract.FailClosedError` it refuses that distribution: the host builds the application again without a
+foreign one (a startup finding says so), and for its own service, or the core's, it does not start (ADR-133).
 
 The introspection (:func:`services_of`, and the slot in the tree of the registry) shows the names, the order and the owner, never the
 objects.
@@ -33,12 +35,12 @@ logger = logging.getLogger(__name__)
 SERVICES_SLOT = "app.services"
 #: The slots of this module with the sentence that describes each (the registry declares them).
 SLOTS = {
-    SERVICES_SLOT: "the services kept as app.state.<name>: built once in this order, each may read the earlier ones; a taken name stops the start",
+    SERVICES_SLOT: "the services kept as app.state.<name>: built once in this order, each may read the earlier ones; a taken name or a build that fails refuses the distribution",
 }
 
 
 class ServiceError(FailClosedError):
-    """A service that cannot be built or whose name is taken: the application does not start."""
+    """A service that cannot be built or whose name is taken: its distribution is refused (the host's own, or the core's: no start)."""
 
 
 @dataclass(frozen=True)

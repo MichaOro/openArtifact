@@ -1,9 +1,11 @@
-"""An example distribution: one entry in the navigation, one route, one tab on a page, one tool, one command and its texts in two languages.
+"""An example distribution that fills 27 slots: a navigation entry, a route, a command, a tool, parts of the settings, providers,
+credentials, executions, graph editor, agents list, board and artifact dialog pages and a module on every page, a page of the handbook,
+a check of the startup findings, and its texts, templates and static files in two languages (``README.md`` lists every slot).
 
-It is not part of the OpenArtifact wheel or image. Install it next to the application to see how a distribution is added
-(see ``README.md``)::
+It is not part of the OpenArtifact wheel or image. Install it into the environment the application runs in; its requirement names the
+next minor version of the application, so next to a development checkout that still says 0.2.0 install it without its dependencies::
 
-    pip install ./examples/notes-distribution
+    uv pip install --no-deps ./examples/notes-distribution
 """
 
 from __future__ import annotations

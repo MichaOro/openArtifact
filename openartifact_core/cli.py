@@ -35,7 +35,7 @@ NAME_PATTERN = re.compile(r"[a-z][a-z0-9-]{0,31}")
 
 class CommandError(FailClosedError):
     """A contribution to :data:`COMMANDS_SLOT` that is no :class:`Command` of its key's name: the distribution that made it is refused as
-    a whole (ADR-131, addendum 15)."""
+    a whole (ADR-133)."""
 
 
 @dataclass(frozen=True)

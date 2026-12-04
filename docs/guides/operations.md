@@ -75,15 +75,18 @@ What is wrong or weak but does not stop the start is a **finding** (card #295,
 [ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md) addendum 2): a name with the prefix `OPENARTIFACT_` in the
 environment or in `.env` that is not a setting (*`OPENARTIFACT_API_TOCKEN` is not a setting of OpenArtifact and is ignored. Did you mean `OPENARTIFACT_API_TOKEN`?*;
 the names of the compose file and of the runner are known), a security warning of the settings (a token or key with few different characters, a token without
-`OPENARTIFACT_ALLOWED_HOSTS`), the runner's socket directory missing while Execute Command is on, and every **refused distribution** (an installed extension the core did not load, with its name, version and reason: a missing need, a failing hook, or a service, middleware or error handler of it that could not be built, which refuses it whole and the application starts without it; [ADR-131](../architecture/adr/131-core-distributions-slots-and-discovery.md) addendum 14). Every start writes them to the log (`oa logs openartifact | grep "Startup finding"`),
+`OPENARTIFACT_ALLOWED_HOSTS`), the runner's socket directory missing while Execute Command is on, and every **refused distribution** (an installed extension the core did not load, with its name, version and reason: a missing need, a failing hook, an entry point that does not load, or a service, middleware, error handler or any other contribution of it that cannot be used, which refuses it whole and the application starts without it; [ADR-133](../architecture/adr/133-one-refusal-rule-for-every-slot-and-for-discovery.md)). Every start writes them to the log (`oa logs openartifact | grep "Startup finding"`),
 a new one also to the security events (`startup.finding`), and every page shows the unacknowledged ones in a window, **information only**: nothing to open or run, only *Acknowledge*
 (one, or all of the findings section; the close button and Escape acknowledge **no** finding: they stay and the window comes back at the next load). The window is the same one that lists the executions the system ended, as a second section with its own heading and colour. An acknowledged finding does not come back at a later start unless its wording changed (it is identified by a fingerprint of its kind and sentence);
 one that is gone because you fixed the setting disappears by itself. Findings never contain a value, only names. The window is titled *System findings* because a finding can also arise while the application runs: if a pass of the automatic data cleaning fails (*Settings → Data storage*), the finding *Automatic data cleaning failed* (code `cleaning_failed`, warning) says why (the kind of the error and the first line of its text, no statements or values). The same failure at every pass stays one finding, an open page shows it at once, an acknowledged one stays acknowledged while the sentence is the same, and a later pass that works takes it back (card #294). They are read at `GET /api/startup-findings` and acknowledged only from the application window.
 
 ### The layout file: order and hiding
 
-`OPENARTIFACT_LAYOUT` ([configuration](configuration.md), [ADR-131](../architecture/adr/131-core-distributions-slots-and-discovery.md) addendum 19) is a YAML or JSON
-file that you, not an extension, own. It puts menu entries and other parts first and, in its `hide:` section, takes parts of the user interface away:
+`OPENARTIFACT_LAYOUT` ([configuration](configuration.md), [ADR-131](../architecture/adr/131-core-distributions-slots-and-discovery.md) addendum 19,
+[ADR-132](../architecture/adr/132-the-layout-file-arranges-only-arrangeable-slots.md)) is a YAML or JSON file that you, not an extension, own. It puts
+menu entries and other parts first and, in its `hide:` section, takes parts of the user interface away. It reaches only the slots of the user interface
+(the *arrangeable* ones: the navigation, the rail of the artifact dialog, the regions of the shell and the page regions; the
+[slot reference](../reference/slots.md) marks them):
 
 ```yaml
 openartifact.nav: [board, pipeline]
@@ -96,7 +99,11 @@ Read once at the start: restart after a change. `openartifact registry` lists th
 Only parts their maker marked hidable are hidden; Settings, Credentials, the navigation and header of the shell, the sign-out button, the STOP banner and the system window are locked.
 To hide the assistant's user interface, hide its three parts: `openartifact.shell.modules: [assistant]`, `shell.region.panels: [assistant]` and `openartifact.nav: [assistant, div-assistant]`
 (its API, the agent tools and the MCP server stay). A key that
-cannot be hidden, a misspelt key or slot stays as it was and shows as a finding (*System finding*, `layout_hide_refused`) in the window and in the log.
+cannot be hidden, a misspelt key or slot in `hide`, and an order list or `hide` entry for a slot that is not arrangeable (the middleware, the services,
+the start steps, ...) are not applied and show as a finding (*System finding*, `layout_hide_refused`) in the window and in the log; a misspelt key or
+slot in an order list is ignored (INFO in the log). For a slot that is not arrangeable the finding reads *The layout file orders `<slot>`, which is not
+applied: the slot is not arrangeable; the layout file arranges only the slots of the user interface* (for a `hide` entry: *The layout file hides
+`<key>` in `<slot>`, ...*); the order of that slot stays the order of its numbers.
 **Hiding changes what is drawn, nothing else**: the page is still served at its address, the API and the permissions are unchanged, so it is no way to forbid
 anything. A file that cannot be read is logged and ignored.
 
@@ -170,6 +177,8 @@ oa pull && oa up -d
 
 The entrypoint runs the migrations (`python -m openartifact.migrate`, the same migrations and the same version table as `alembic upgrade head`, which still works by hand; under the lock of the data directory, [below](#one-process-one-volume))
 before the server starts and aborts the start when a migration fails: the container exits (and, with `restart: unless-stopped`, is restarted); `oa logs` shows why.
+A migration chain of another installed distribution that breaks a rule or fails stops the run with one sentence (*OpenArtifact cannot migrate: …*) and the
+container ends with the exit code 2; remove that distribution or install a version that migrates.
 The pages (HTML) are sent with `Cache-Control: no-cache` and the static files revalidate with their ETag, so a browser shows the new build after a reload, not the old one from its cache.
 After the update check `oa ps` (healthy), `curl http://localhost:2909/health` (the answer carries the
 version) and the start of the log (below).

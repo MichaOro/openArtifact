@@ -1,4 +1,4 @@
-"""Assets of distributions: translations, templates and static files, merged by the core (ADR-131, addendum 3).
+"""Assets of distributions: translations, templates and static files, merged by the core (ADR-131 addendum 3, ADR-134).
 
 The core declares three additive slots, :data:`LOCALES_SLOT`, :data:`TEMPLATES_SLOT` and :data:`STATIC_SLOT`. A distribution
 contributes at most one directory to each, under the key of its own name (:func:`contribute_assets`). The core knows no
@@ -6,7 +6,7 @@ distribution: it takes the directories in the order of the slot and merges them,
 
 * Translations (``<code>.json``, flat objects of text): the union of the keys. A key that two distributions define is a conflict,
   and the **later** distribution is refused its translations as a whole (:func:`merge_locales` reports it in
-  ``MergedLocales.refused``; the host then refuses the whole distribution, ADR-131 add. 15); the earlier one keeps its own. A text
+  ``MergedLocales.refused``; the host then refuses the whole distribution, ADR-134); the earlier one keeps its own. A text
   under one key must have one meaning, so there is nothing sensible to pick. Keys that start with ``_`` are metadata of a file
   (``_name``); there the earlier distribution keeps it and nothing is refused. "Earlier" is the order of the owners below
   (:func:`owners_first`), in which the host hands the directories to :func:`merge_locales`: never the number or the layout, and
@@ -15,7 +15,7 @@ distribution: it takes the directories in the order of the slot and merges them,
   the number given to :func:`contribute_assets`, the layout or the order in which distributions are found: the host owns every
   path it has, then each other distribution in the load order of the registry (``Registry.loaded``: the ones others need first,
   otherwise by name) owns the paths no earlier one has (:func:`owners_first`). A distribution that has a path an earlier one
-  owns is refused as a whole (:func:`file_conflicts` names it, the path and the owner; the host refuses it, ADR-131 add. 15), the
+  owns is refused as a whole (:func:`file_conflicts` names it, the path and the owner; the host refuses it, ADR-134), the
   owner keeps the path; with several, the host refuses them one at a time from the earliest in the load order, so a distribution
   is measured only against the ones that stay. There is no way to replace a single file of another distribution. A name is looked up in the
   directories in the order of the slot; with no path in two directories that order decides nothing.

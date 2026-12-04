@@ -69,6 +69,7 @@ The table below lists only the early decisions (ADR-001 to ADR-036) as they stoo
 | The storage of assistant sessions | ADR-127 (the tables `assistant_sessions` and `assistant_messages`, a definition without secrets, 50 sessions kept, texts cut with a marker, the service in the caller's transaction) | ADR-125, ADR-084 |
 | Lists as the output of a node | ADR-120 (a list is an array in `data`, the path segment `length`, Split List and Join List, the limit `list_max_items`, the error kind `limit_reached`) | ADR-072, ADR-082, ADR-112, ADR-114 |
 | Tools of an agent | ADR-040 (tool nodes, the loop) | ADR-117 (web access: the HTTP Request tool reads pages the agent names, Tavily Search, the groups Agent tools and Agent MCP), ADR-079, ADR-080, ADR-110 |
+| Core, distributions and slots | ADR-131 (closed: the core, distribution 0, slots, discovery, the addenda per slot family) | ADR-132 (the layout file only for arrangeable slots), ADR-133 (one refusal rule, migrations stop the start), ADR-134 (files and text keys have one owner), ADR-135 (the public surface `openartifact.extension`, versions); the generated [slot reference](../../reference/slots.md) |
 | Frontend | ADR-010, ADR-011 (board), ADR-029 (dialogs) | ADR-030 (accessibility scope) |
 | Structure and conventions | ADR-015 (vocabulary), ADR-019 (module boundaries) | ADR-032 (unused model removed) |
 | Legal | ADR-031 (Apache-2.0) | `LICENSE` |
