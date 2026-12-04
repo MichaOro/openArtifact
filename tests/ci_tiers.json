@@ -23,7 +23,7 @@
         "tests/test_help_docs.py", "tests/test_i18n.py", "tests/test_icon_registry.py",
         "tests/test_import_structure.py", "tests/test_manifest_models.py",
         "tests/test_node_kind_completeness.py", "tests/test_node_manifests.py", "tests/test_node_texts.py",
-        "tests/test_tool_node_modularity.py"
+        "tests/test_releases_page_tool.py", "tests/test_tool_node_modularity.py"
       ]
     },
     {

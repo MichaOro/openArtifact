@@ -108,7 +108,7 @@ estimates with the real times.
 | `.github/workflows/ci.yml` | Main CI pipeline (jobs `trigger`, `static`, `lint`, `type-check`, `rules`, `plan`, `gate`, `python-block`, `test`, `e2e-block`, `e2e`, `docker`); tier `core` by default, `full` when called (inputs `tier`, `ref`, `suffix`) |
 | `.github/workflows/full.yml` | The nightly full run: `plan` (which branches), `run` (ci.yml with tier `full` per branch), `report`; `schedule` and `workflow_dispatch`; read-only |
 | `.github/workflows/release.yml` | Version-tagged release (tag push, or called by `release-please.yml` with the tag); runs ci.yml with tier `full` first; refuses a tag that differs from `version.py` |
-| `.github/workflows/release-please.yml` | On push to main: the release PR; after its merge calls `release.yml` |
+| `.github/workflows/release-please.yml` | On push to main: the release PR and the entry of the new version in the page of releases; after its merge calls `release.yml` |
 | `.github/workflows/pr-build.yml` | PR preview build (no push, no `packages` permission) |
 | `.github/workflows/audit.yml` | `pip-audit` of the locked runtime dependencies (exported from `uv.lock`, as the image installs them); weekly, on dependency changes and by hand |
 | `.github/dependabot.yml` | Weekly update pull requests for uv (`uv.lock` and `pyproject.toml` at the root), the Dockerfile base images (tag and digest) and GitHub Actions |
@@ -278,7 +278,13 @@ find no starting point and list the whole history in the first changelog.
 1. Merge work into main as usual, with commit subjects as described in "Commit messages".
 2. release-please keeps one pull request, "chore(main): release X.Y.Z", up to date. It changes
    `openartifact/version.py` (the line with the `x-release-please-version` marker), `.release-please-manifest.json`,
-   `version.txt` (written by the strategy, not read by anything) and `CHANGELOG.md`.
+   `version.txt` (written by the strategy, not read by anything) and `CHANGELOG.md`. A step of `release-please.yml` then adds the
+   entry of the new version to the page of releases (`docs/handbook/releases.md`, read by the assistant with `check_updates`) with
+   `tools/releases_page.py`: it turns the sections of the changelog into the lists of the page (Features: New, Bug Fixes: Changed,
+   fixes with the scope `security`: Security, Performance Improvements: Performance, breaking changes: Update notes) and commits it to
+   the release pull request. It adds only the entries the page lacks, so a hand-written entry stays; run it by hand with `--check` to
+   see what is missing. `tests/test_releases_page_tool.py` (tier `core`) fails when a version of the changelog has no entry. A push with
+   the default token starts no workflow: the checks of the pull request do not run again on that one commit by themselves.
 3. The owner reads the proposed number and changelog and merges that pull request. This is the only manual step.
 4. On that push, release-please creates the tag `vX.Y.Z` and the GitHub Release, and `release-please.yml` calls
    `release.yml` with the tag: the full CI and audit run, the image goes to GHCR, the release notes are added.

@@ -11,6 +11,7 @@
         "tests/test_i18n.py": {"tests": 16, "seconds": 9.8, "basis": "measured", "block": 1},
         "tests/test_icon_registry.py": {"tests": 2, "seconds": 0.3, "basis": "measured", "block": 1},
         "tests/test_import_structure.py": {"tests": 4, "seconds": 2.3, "basis": "measured", "block": 1},
+        "tests/test_releases_page_tool.py": {"tests": 9, "seconds": 0.6, "basis": "estimate", "block": 1},
         "tests/test_manifest_models.py": {"tests": 18, "seconds": 2.6, "basis": "measured", "block": 1},
         "tests/test_node_kind_completeness.py": {"tests": 2, "seconds": 0.3, "basis": "measured", "block": 1},
         "tests/test_node_manifests.py": {"tests": 45, "seconds": 8.9, "basis": "measured", "block": 1},
