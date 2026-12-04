@@ -5,8 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from openartifact.startup_findings import CheckContext, Finding
-from openartifact.ui.regions.system import FINDINGS_SLOT
+from openartifact.extension import FINDINGS_SLOT, CheckContext, Finding
 from openartifact_core import DistributionContext
 
 
