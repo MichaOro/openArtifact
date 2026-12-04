@@ -68,18 +68,23 @@ INSTRUCTIONS = (
 NAME = "openartifact"
 
 
+#: Where the board tools of an application live: a private attribute of the application itself.
+_BOARD_ATTRIBUTE = "_mcp_board"
+
+
 def _board_of(app: FastAPI) -> BoardTools:
     """The board tools share one set per application (they were one set in the server).
 
-    The set lives on the application's own state, not in a module-level cache keyed by the application: its services reach the
-    application again (the engine's closures), so a ``WeakKeyDictionary`` would keep every finished application alive."""
-    state = app.state
-    board = getattr(state, "mcp_board", None)
+    The set lives on the application itself, not in a module-level cache keyed by the application: its services reach the application
+    again (the engine's closures), so even a ``WeakKeyDictionary`` would keep every finished application alive. It is not an attribute of
+    ``app.state``: that is the list of the services (the services golden), and the board tools are no service."""
+    board = getattr(app, _BOARD_ATTRIBUTE, None)
     if board is None:
+        state = app.state
         board = BoardTools(
             state.artifacts, state.artifact_fields, state.comments, state.activity, channel="mcp"
         )
-        state.mcp_board = board
+        setattr(app, _BOARD_ATTRIBUTE, board)
     return board
 
 
