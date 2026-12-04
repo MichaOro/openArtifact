@@ -67,8 +67,7 @@ class ShellAsset:
 
 class ShellError(FailClosedError):
     """A contribution to the shell that cannot be drawn (a part of a region that is no :class:`ShellComponent` or whose template does
-    not load, a stylesheet or script that is no :class:`ShellAsset`): the distribution that made it is refused as a whole (ADR-131,
-    addendum 15)."""
+    not load, a stylesheet or script that is no :class:`ShellAsset`): the distribution that made it is refused as a whole (ADR-133)."""
 
 
 def check_template(
