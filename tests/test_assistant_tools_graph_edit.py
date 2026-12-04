@@ -194,10 +194,25 @@ def test_an_action_is_built_through_the_tools_alone_and_the_log_names_the_assist
             "graph": "Triage",
             "kind": "if",
             "name": "Urgent?",
-            "config": {"left_1": "${var.priority}", "operator_1": "equals", "right_1": "high"},
+            "config": {
+                "conditions": {
+                    "type": "group",
+                    "mode": "all",
+                    "items": [
+                        {
+                            "type": "condition",
+                            "value_type": "string",
+                            "operator": "equals",
+                            "left": "${var.priority}",
+                            "right": "high",
+                        }
+                    ],
+                }
+            },
         },
     )["node"]
-    assert cond["config"]["right_1"] == "high"
+    assert cond["config"]["conditions"]["items"][0]["right"] == "high"
+    assert cond["outputs"] == ["pass", "not_pass", "fail"]  # no yes, no, else
     # the trigger fed the output: the first connection of the trigger's output replaces that edge
     first = ok(
         api,
@@ -228,7 +243,7 @@ def test_an_action_is_built_through_the_tools_alone_and_the_log_names_the_assist
         {
             "graph": "Triage",
             "source": "Urgent?",
-            "source_port": "yes",
+            "source_port": "pass",
             "target": output["id"],
             "target_port": "pass",
         },
@@ -239,7 +254,7 @@ def test_an_action_is_built_through_the_tools_alone_and_the_log_names_the_assist
         {
             "graph": "Triage",
             "source": "Urgent?",
-            "source_port": "no",
+            "source_port": "not_pass",
             "target": output["id"],
             "target_port": "pass",
         },
@@ -271,6 +286,84 @@ def test_an_action_is_built_through_the_tools_alone_and_the_log_names_the_assist
     ]
     # names only, never a value
     assert "print(" not in json.dumps(entries(api, action))
+
+
+def test_the_tools_describe_the_if_node_with_its_ports_and_the_format_of_its_tree() -> None:
+    tools = {t.name: t for t in tools_graph_edit.TOOLS}
+    for name in ("add_node", "update_node"):
+        text = tools[name].description
+        assert (
+            '"type": "group"' in text
+            and '"value_type": "string"|"number"|"boolean"|"datetime"|"array"|"object"' in text
+        )
+        assert "has key" in text and "length greater than" in text  # from the module
+        assert "JSON text" in text and "not a quiet false" in text
+        assert "pass and not_pass" in text and "on_failure" in text and "there is no else" in text
+        assert "is before or equal" in text and ">=" in text  # the operators come from the module
+        assert "${now}" in text
+    assert "not_pass" in str(tools["connect"].parameters)
+
+
+def test_an_if_node_is_changed_through_its_tree_and_a_bad_tree_is_refused_with_its_path(
+    api: TestClient, action: dict[str, Any]
+) -> None:
+    ok(api, "add_node", {"graph": "Triage", "kind": "if", "name": "Gate"})
+    tree: dict[str, Any] = {
+        "type": "group",
+        "mode": "any",
+        "items": [
+            {
+                "type": "condition",
+                "value_type": "number",
+                "operator": ">",
+                "left": "${var.n}",
+                "right": "3",
+            },
+            {
+                "type": "group",
+                "mode": "all",
+                "items": [
+                    {
+                        "type": "condition",
+                        "value_type": "boolean",
+                        "operator": "is true",
+                        "left": "${var.ok}",
+                        "right": "",
+                    }
+                ],
+            },
+        ],
+    }
+    changed = ok(
+        api, "update_node", {"graph": "Triage", "node": "Gate", "config": {"conditions": tree}}
+    )
+    assert changed["changed"] == ["conditions"] and changed["node"]["config"]["conditions"] == tree
+    bad = {**tree, "items": [{**tree["items"][0], "operator": "contains"}]}
+    message = refused(
+        api,
+        "update_node",
+        {"graph": "Triage", "node": "Gate", "config": {"conditions": bad}},
+        "items[0]",
+    )
+    assert "does not belong to type 'number'" in message
+    refused(
+        api,
+        "update_node",
+        {"graph": "Triage", "node": "Gate", "config": {"left_1": "x"}},
+        "has no setting 'left_1'",
+    )
+    refused(
+        api,
+        "update_node",
+        {"graph": "Triage", "node": "Gate", "config": {"on_failure": "continue"}},
+        "must be one of: fail, error_output",
+    )
+    again = ok(
+        api,
+        "update_node",
+        {"graph": "Triage", "node": "Gate", "config": {"on_failure": "error_output"}},
+    )
+    assert again["node"]["config"]["on_failure"] == "error_output"
 
 
 def test_update_merges_the_config_per_key_logs_the_fields_and_a_no_op_writes_nothing(

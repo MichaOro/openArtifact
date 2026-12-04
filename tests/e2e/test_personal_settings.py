@@ -98,3 +98,25 @@ def pattern_not_transparent() -> re.Pattern[str]:
     import re
 
     return re.compile(r"^(?!rgba\(0, 0, 0, 0\)$|transparent$).+")
+
+
+def test_the_decimal_separator_is_a_select_that_is_saved_kept_and_set_back_to_the_point(
+    card: Board, base_url: str
+) -> None:
+    """Card #454: a field with a default (the point), never emptied: choosing the comma stores it, choosing the point stores the default again."""
+    page = card.page
+    try:
+        page.goto(f"{base_url}/settings/personal")
+        select = page.get_by_label("Decimal separator")
+        expect(select).to_have_value(".")  # nobody set it: the default is shown
+        select.select_option(",")
+        eventually(lambda: card.api.get(URL).json()["decimal_separator"], ",")
+        expect(page.locator("[data-status]")).to_have_text("Saved.")
+        page.reload()
+        expect(page.get_by_label("Decimal separator")).to_have_value(",")  # kept
+        page.get_by_label("Decimal separator").select_option(".")
+        eventually(lambda: card.api.get(URL).json()["decimal_separator"], ".")
+        page.reload()
+        expect(page.get_by_label("Decimal separator")).to_have_value(".")
+    finally:
+        card.api.put(URL, json={"decimal_separator": "."})

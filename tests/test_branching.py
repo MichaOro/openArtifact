@@ -12,10 +12,8 @@ from fastapi.testclient import TestClient
 
 from alembic import command
 from openartifact.engine.branching import (
-    SHOWN_CHARS,
     UnevaluableError,
     compare,
-    evaluate_if,
     evaluate_switch,
 )
 from openartifact.engine.context import NodeIndex, RunContext, RunView
@@ -26,6 +24,7 @@ from openartifact.models import NodeKind
 from tests.helpers import (
     alembic_config,
     build_pipeline,
+    condition,
     connect,
     graph_url,
     kind_of,
@@ -34,6 +33,7 @@ from tests.helpers import (
     node,
     post,
     run_of,
+    tree,
     wait_for_run,
 )
 
@@ -48,14 +48,6 @@ def _view(
         context.record({"name": name, "kind": "code"}, result, "pass")
         graph["nodes"].append({"id": name, "kind": "code", "name": name})  # type: ignore[attr-defined]
     return RunView(context, NodeIndex.of_graphs([graph]))
-
-
-def _if(**config: Any) -> dict[str, Any]:
-    return config
-
-
-def _row(left: str, operator: str = "equals", right: str = "", n: int = 1) -> dict[str, Any]:
-    return {f"left_{n}": left, f"operator_{n}": operator, f"right_{n}": right}
 
 
 # ── comparison rules ─────────────────────────────────────────────────
@@ -148,83 +140,6 @@ def test_text_that_looks_like_a_number_only_on_one_side_compares_as_text() -> No
 
 
 # ── the If node ──────────────────────────────────────────────────────
-
-
-def test_if_yes_no_and_the_recorded_rows() -> None:
-    view = _view({"priority": "high", "n": 7})
-    result = evaluate_if(_if(**_row("${var.priority}", "equals", "high")), view)
-    assert (result.outcome, result.port, result.output) == ("pass", "yes", "yes")
-    assert result.data == {
-        "condition": True,
-        "rows": [{"left": "high", "operator": "equals", "right": "high", "result": True}],
-    }
-    no = evaluate_if(_if(**_row("${var.n}", "greater than", "10")), view)
-    assert (no.outcome, no.port, no.data["condition"]) == ("pass", "no", False)  # type: ignore[index]
-
-
-def test_combine_all_and_any_over_several_rows_and_unused_rows_are_ignored() -> None:
-    view = _view({"a": "1"})
-    rows = {
-        **_row("${var.a}", "equals", "1"),
-        **_row("${var.a}", "equals", "2", n=3),
-    }  # row 2 unused
-    assert evaluate_if(_if(combine="all", **rows), view).port == "no"
-    assert evaluate_if(_if(combine="any", **rows), view).port == "yes"
-    only = evaluate_if(_if(**_row("${var.a}", "equals", "1", n=5)), view)
-    assert only.port == "yes" and len(only.data["rows"]) == 1  # type: ignore[index]
-
-
-def test_a_reference_that_cannot_be_resolved_goes_to_else_and_names_itself() -> None:
-    result = evaluate_if(_if(**_row("${var.missing}", "equals", "x")), _view())
-    assert (result.outcome, result.port) == ("fail", "else")
-    assert result.reason is not None and "${var.missing}" in result.reason
-    assert "variable 'missing' is not set" in result.reason
-    assert result.data["condition"] is None  # type: ignore[index]
-    ghost = evaluate_if(_if(**_row("${node.Nobody.output}", "is empty")), _view())
-    assert ghost.port == "else" and 'no node is named "Nobody"' in str(ghost.reason)
-    malformed = evaluate_if(_if(**_row("${node.x}", "is empty")), _view())
-    assert malformed.port == "else" and "malformed reference" in str(malformed.reason)
-
-
-def test_a_right_side_the_operator_ignores_is_not_resolved() -> None:
-    result = evaluate_if(
-        _if(**_row("", "is empty", "${var.missing}") | _row("x", "is empty", n=2)), _view()
-    )
-    assert result.port == "no"  # row 1 is unused (empty left); row 2 is false
-
-
-def test_types_that_cannot_be_compared_and_no_condition_at_all_go_to_else() -> None:
-    result = evaluate_if(_if(**_row("abc", "greater than", "1")), _view())
-    assert (result.port, result.outcome) == ("else", "fail")
-    assert "Condition 1" in str(result.reason)
-    empty = evaluate_if(_if(), _view())
-    assert empty.port == "else" and empty.reason == "No condition is set"
-    first = evaluate_if(
-        _if(**_row("abc", "less than", "1") | _row("${var.q}", "is empty", n=2)), _view()
-    )
-    assert str(first.reason).startswith("Condition 1")  # the first problem is the reason
-
-
-def test_node_references_and_the_json_of_data_are_resolved_as_text() -> None:
-    view = _view(
-        nodes={"Check": NodeResult("pass", output="42\n", data={"tier": "gold", "n": [1]})}
-    )
-    config = _if(
-        **_row("${node.Check.output}", "equals", "42")
-        | _row("${node.Check.data.tier}", "equals", "gold", n=2)
-        | _row("${node.Check.data.n}", "equals", "[1]", n=3)
-        | _row("${node.Check.outcome}", "equals", "pass", n=4)
-    )
-    result = evaluate_if(config, view)
-    assert result.port == "yes" and len(result.data["rows"]) == 4  # type: ignore[index]
-
-
-def test_recorded_values_are_cut_and_secrets_are_never_replaced() -> None:
-    view = _view({"long": "x" * 500})
-    result = evaluate_if(_if(**_row("${var.long}", "contains", "x")), view)
-    assert result.data["rows"][0]["left"] == "x" * SHOWN_CHARS + "…"  # type: ignore[index]
-    secret = evaluate_if(_if(**_row("${secret:API_KEY}", "contains", "API_KEY")), view)
-    assert secret.port == "yes"  # still the literal text (a stored config cannot hold one anyway)
 
 
 # ── the Switch node ──────────────────────────────────────────────────
@@ -337,46 +252,24 @@ def test_the_registry_describes_the_branching_nodes(client: TestClient) -> None:
             True,
         )
         assert [p["name"] for p in described[kind]["inputs"]] == ["in"]
-        assert not any(s["key"] == "on_failure" for s in described[kind]["settings"])
-    assert [(p["name"], p["label"]) for p in described["if"]["outputs"]] == [
-        ("yes", "Yes"),
-        ("no", "No"),
-        ("else", "Else"),
-    ]
+    assert not any(
+        s["key"] == "on_failure" for s in described["switch"]["settings"]
+    )  # the Switch cannot fail open
+    assert any(
+        s["key"] == "on_failure" for s in described["if"]["settings"]
+    )  # the If has the error output (card #450)
     assert [p["name"] for p in described["switch"]["outputs"]] == [
         *(f"case_{n}" for n in range(1, 7)),
         "else",
     ]
-    settings = {s["key"]: s for s in described["if"]["settings"]}
-    assert settings["operator_5"]["options"] == list(OPERATORS)
-    assert (settings["left_3"]["group"], settings["right_3"]["group"]) == ("Condition 3",) * 2
-    assert (
-        settings["combine"]["options"] == ["all", "any"]
-        and settings["case_sensitive"]["default"] is True
-    )
+    settings = {s["key"]: s for s in described["switch"]["settings"]}
+    assert settings["case_operator_6"]["options"] == list(OPERATORS)
+    assert settings["case_sensitive"]["default"] is True
     assert described["code"]["settings"][3]["key"] == "sets_variables"
 
 
-def test_settings_are_validated_on_save_and_a_secret_is_refused(client: TestClient) -> None:
+def test_switch_settings_are_validated_on_save_and_a_secret_is_refused(client: TestClient) -> None:
     action = post(client, "/api/actions", name="Rules")
-    made = node(client, action, "if")
-    assert made["config"]["combine"] == "all" and made["config"]["operator_2"] == "equals"
-    url = f"{graph_url(action)}/nodes/{made['id']}"
-
-    def patch(config: dict[str, Any]) -> Any:
-        return client.patch(url, json={"config": config})
-
-    assert patch({"left_1": "${var.a}", "operator_1": "is empty"}).status_code == 200
-    assert patch({"operator_1": "matches"}).status_code == 422
-    assert patch({"left_1": "x" * 501}).status_code == 422
-    assert patch({"left_6": "x"}).status_code == 422  # only five rows
-    assert patch({"combine": "some"}).status_code == 422
-    refused = patch({"right_2": "${secret:API_KEY}"})
-    assert (
-        refused.status_code == 422
-        and "secret" in refused.text
-        and "API_KEY" not in refused.text.replace("${secret:NAME}", "")
-    )
     switch = node(client, action, "switch")
     assert (
         client.patch(
@@ -394,15 +287,7 @@ def test_settings_are_validated_on_save_and_a_secret_is_refused(client: TestClie
 
 def test_reference_hints_come_back_as_warnings(client: TestClient) -> None:
     action = post(client, "/api/actions", name="Hints")
-    code = node(client, action, "code", name="Fetch")
-    del code
-    made = node(client, action, "if")
-    url = f"{graph_url(action)}/nodes/{made['id']}"
-    ok = client.patch(url, json={"config": {"left_1": "${node.Fetch.output}"}}).json()
-    assert ok["warnings"] == []
-    bad = client.patch(url, json={"config": {"left_2": "${node.Nobody.output} ${node.x}"}}).json()
-    assert any("no node is named" in w for w in bad["warnings"])
-    assert any("malformed" in w for w in bad["warnings"])
+    node(client, action, "code", name="Fetch")
     switch = node(client, action, "switch")
     hint = client.patch(
         f"{graph_url(action)}/nodes/{switch['id']}",
@@ -419,9 +304,11 @@ def test_only_declared_ports_exist_and_unused_cases_have_no_edge(client: TestCli
         node(client, action, "switch", config={"case_2": "gold"}),
     )
     for source, port in (
-        (branch, "pass"),
-        (branch, "fail"),
+        (branch, "yes"),
+        (branch, "no"),
+        (branch, "else"),
         (branch, "out"),
+        (branch, "fail"),  # there only with If the node fails = Error output
         (switch, "case_7"),
         (switch, "yes"),
     ):
@@ -446,9 +333,8 @@ def test_only_declared_ports_exist_and_unused_cases_have_no_edge(client: TestCli
     )
     assert unused.status_code == 422 and "unused" in unused.text
     for source, port in (
-        (branch, "yes"),
-        (branch, "no"),
-        (branch, "else"),
+        (branch, "pass"),
+        (branch, "not_pass"),
         (switch, "case_2"),
         (switch, "else"),
     ):
@@ -457,7 +343,7 @@ def test_only_declared_ports_exist_and_unused_cases_have_no_edge(client: TestCli
         f"{graph_url(action)}/edges",
         json={
             "source_id": branch["id"],
-            "source_port": "yes",
+            "source_port": "pass",
             "target_id": branch["id"],
             "target_port": "in",
         },
@@ -555,69 +441,6 @@ def _steps(client: TestClient, task: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 SET_PRIORITY = """echo '{"ok": true, "vars": {"priority": "high", "score": 7}}'"""
-IF_HIGH = {
-    "left_1": "${var.priority}",
-    "operator_1": "equals",
-    "right_1": "high",
-    "left_2": "${var.score}",
-    "operator_2": "greater than",
-    "right_2": "5",
-}
-
-
-def test_an_if_after_a_code_node_takes_the_yes_path_and_the_flow_shows_it(
-    client: TestClient,
-) -> None:
-    _, task, _ = _branching_run(
-        client, SET_PRIORITY, "if", IF_HIGH, ("yes", "no", "else"), declared="priority\nscore"
-    )
-    steps = _steps(client, task)
-    names = [s["node_name"] for s in steps]
-    assert names == ["Trigger", "Classify", "Decide", "Went yes", "Output"]
-    classify, decide = steps[1], steps[2]
-    assert classify["reason"] is None  # declared variables match
-    assert (decide["outcome"], decide["port"]) == ("pass", "yes")
-    assert decide["data"]["condition"] is True
-    assert [r["result"] for r in decide["data"]["rows"]] == [True, True]
-    assert run_of(client, task)["status"] == "done"
-    execution = client.get(f"/api/tasks/{task['id']}/executions").json()["items"][0]
-    flow = client.get(f"/api/tasks/{task['id']}/executions/{execution['id']}/flow").json()
-    visit = flow["visits"][1]
-    taken = [(e["source_port"], e["target_id"]) for e in visit["edges"]]
-    yes_node = next(
-        n for n in flow["graphs"][visit["graph_id"]]["nodes"] if n["name"] == "Went yes"
-    )
-    assert ("yes", yes_node["id"]) in taken and not any(p in ("no", "else") for p, _ in taken)
-    assert (visit["outcome"], visit["left_port"]) == ("pass", "pass")
-
-
-def test_the_no_path_and_a_run_context_the_branch_node_leaves_behind(client: TestClient) -> None:
-    config = {"left_1": "${var.score}", "operator_1": "less than", "right_1": "5"}
-    _, task, _ = _branching_run(client, SET_PRIORITY, "if", config, ("yes", "no"))
-    steps = _steps(client, task)
-    assert [s["node_name"] for s in steps][-2:] == ["Went no", "Output"]
-    execution_id = run_of(client, task)["execution_id"]
-    context = client.get(f"/api/tasks/{task['id']}/executions/{execution_id}/context").json()
-    assert context["nodes"]["Decide"]["port"] == "no"
-    assert context["nodes"]["Decide"]["data"]["condition"] is False
-
-
-def test_the_else_path_marks_the_step_failed_and_a_dead_end_fails_the_action(
-    client: TestClient,
-) -> None:
-    config = {"left_1": "${var.nothing}", "operator_1": "is empty"}
-    _, task, _ = _branching_run(client, SET_PRIORITY, "if", config, ("else",))
-    steps = _steps(client, task)
-    decide = steps[2]
-    assert (decide["outcome"], decide["port"]) == ("fail", "else")
-    assert "${var.nothing}" in decide["reason"] and steps[3]["node_name"] == "Went else"
-    # nothing connected at 'else': the action fails like any dead end
-    _, task2, _ = _branching_run(client, SET_PRIORITY, "if", config, ("yes",), status="failed")
-    steps2 = _steps(client, task2)
-    assert steps2[-1]["node_name"] == "Decide" and steps2[-1]["outcome"] == "fail"
-    execution = client.get(f"/api/tasks/{task2['id']}/executions").json()["items"][0]
-    flow = client.get(f"/api/tasks/{task2['id']}/executions/{execution['id']}/flow").json()
-    assert flow["visits"][1]["outcome"] == "fail"
 
 
 def test_a_switch_with_three_cases_and_an_else(client: TestClient) -> None:
@@ -647,24 +470,20 @@ def test_a_switch_with_three_cases_and_an_else(client: TestClient) -> None:
 
 
 def test_a_difference_from_sets_variables_is_noted_in_the_step(client: TestClient) -> None:
+    config = {
+        "conditions": tree(
+            condition("${var.priority}", "equals", "high"),
+            condition("${var.score}", ">", "5", "number"),
+        )
+    }
     _, task, _ = _branching_run(
-        client, SET_PRIORITY, "if", IF_HIGH, ("yes",), declared="priority\nlevel"
+        client, SET_PRIORITY, "if", config, ("pass",), declared="priority\nlevel"
     )
     classify = _steps(client, task)[1]
     assert classify["outcome"] == "pass"
     assert (
         classify["reason"] == "undeclared variable 'score'; declared variable 'level' was not set"
     )
-
-
-def test_the_snapshot_freezes_the_condition(client: TestClient) -> None:
-    _, task, action = _branching_run(client, SET_PRIORITY, "if", IF_HIGH, ("yes", "no"))
-    decide = next(n for n in client.get(graph_url(action)).json()["nodes"] if n["name"] == "Decide")
-    client.patch(f"{graph_url(action)}/nodes/{decide['id']}", json={"config": {"right_1": "low"}})
-    execution = client.get(f"/api/tasks/{task['id']}/executions").json()["items"][0]
-    flow = client.get(f"/api/tasks/{task['id']}/executions/{execution['id']}/flow").json()
-    frozen = next(n for n in flow["graphs"][action["id"]]["nodes"] if n["name"] == "Decide")
-    assert frozen["config"]["right_1"] == "high"
 
 
 def test_migration_0029_allows_if_and_switch_and_the_downgrade_removes_them(

@@ -30,8 +30,25 @@ export function readScreen() {
   return buildReport({ pathname: window.location.pathname, title: document.title }, parts);
 }
 
+/** The chat panel says so when the tab has stored the id of the conversation it just started (assistant/chat.js). */
+export const SESSION_STORED = "oa:assistant-session";
+
+let latest = 0; // only the newest request is waited for: the server waits for one at a time
+
+/** A fast model can ask for the screen before the answer of "start the conversation" has reached the tab and the id is stored. A tab with no
+ * id yet waits for the panel to store it (no timer, nothing is read meanwhile) instead of dropping the request. */
+function storedSession() {
+  return new Promise((resolve) => {
+    window.addEventListener(SESSION_STORED, () => resolve(readSession(window.sessionStorage)), { once: true });
+  });
+}
+
 async function answer({ session_id: sessionId, request_id: requestId }) {
-  if (!sessionId || !requestId || sessionId !== readSession(window.sessionStorage)) return; // the tab of this conversation answers
+  if (!sessionId || !requestId) return;
+  const mine = ++latest;
+  // the tab of this conversation answers: a stored id is compared at once (a stranger's is ignored here), a tab with none waits for it
+  if (sessionId !== (readSession(window.sessionStorage) ?? (await storedSession()))) return;
+  if (mine !== latest) return; // a newer request has come meanwhile
   if (document.visibilityState !== "visible") return; // a tab in the background does not
   try {
     await fetch(`/api/assistant/sessions/${encodeURIComponent(sessionId)}/ui-context`, {

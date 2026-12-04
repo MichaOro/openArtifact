@@ -5,8 +5,8 @@ versions of `uv.lock` that CI uses; `pip install -e ".[dev]"` works too but is n
 
 | Kind | Location | Run | Size (at the time of writing) |
 |------|----------|-----|------|
-| Unit and API tests | `tests/test_*.py` | `pytest` | about 1,240 tests |
-| Browser tests (Playwright) | `tests/e2e/` | `pytest -m e2e` | about 240 tests |
+| Unit and API tests | `tests/test_*.py` | `pytest` | about 7,100 tests (7,086 collected on 2026-12-03) |
+| Browser tests (Playwright) | `tests/e2e/` | `pytest -m e2e` | about 1,250 tests in 155 files (1,249 collected on 2026-12-03) |
 
 ## Layout
 
@@ -133,10 +133,17 @@ single change to the code it would catch:
 coverage run -m pytest -q && coverage report     # fails below fail_under (95) in pyproject.toml
 ```
 
+In the CI every block writes its own data file (`coverage run --data-file=coverage-data/python-I`; the rule tests write
+`coverage-data/rules`). The job "pytest (Python 3.12)" fetches them, runs `coverage combine`, `coverage report` (here
+`fail_under = 95` is checked, on the **result**, not on a block alone) and `coverage xml` (artifact `coverage-report`).
+`[tool.coverage.paths]` in `pyproject.toml` maps the checkout paths of the different jobs onto one. A block alone has
+a lower figure; that is not a failure (`test_audit.sh --shard` passes `--fail-under=0` for it).
+
 Configured in `pyproject.toml`: branch coverage on, `concurrency = ["greenlet", "thread"]` (SQLAlchemy's async
 layer switches greenlets; without this every line after an awaited query counts as missed), `source` is the
-`openartifact` package, `tests/` and `cli.py` are omitted, `fail_under = 95`. CI runs the suite once under
-coverage and uploads `coverage.xml` as an artifact. The browser tests are not part of the coverage figure.
+`openartifact` package, `tests/` and `cli.py` are omitted, `fail_under = 95`. CI runs the **full** suite (nightly and before a release; a pull request runs the tier `core`, see [Tiers](#tiers) and
+[Coverage and the nightly run](#coverage-and-the-nightly-run)) once under
+coverage, in blocks (see [Tests in blocks](#tests-in-blocks)), checks the 95 % on the combined result and uploads `coverage.xml` as an artifact. The browser tests are not part of the coverage figure.
 
 **What coverage does not see.** Code that runs in a child process is not measured: coverage only follows the process it
 started. Two kinds of tests start one. `python -m openartifact.process_lock` (tests of the migration step) is an
@@ -150,6 +157,286 @@ saved unless `"_exit"` is patched too), writes the data file outside its working
 that, silently) and coverage's own imports (`sqlite3`, `multiprocessing`) make two tests of the audit hook fail because
 the modules are already loaded. Measuring the host would need those three things changed, so it is not enabled; the
 figure of CI before the host existed (24931 statements) and the figure of a run today (31012) are not comparable.
+
+## Tests in blocks
+
+The CI does not run the Python tests in one job (that took 3 hours and showed its red tests at the end) but in
+**blocks that run beside each other**. The distribution is one file, `tests/ci_shards.json`, written by
+`tools/shard_tests.py`:
+
+| Group | What | Blocks | Where it runs |
+|---|---|--:|---|
+| `rules` | 12 fast files about rules (node texts, manifests, translations, handbook front matter, layout of the code), 138 tests, about 35 s | 1 | job "Rule tests (fast)", part of the gate |
+| `python` | every other `tests/test_*.py` and `tests/sandbox`, about 6,750 tests | 4 | jobs "Python tests, block I/N" |
+| `e2e` | everything below `tests/e2e/`, 1,233 tests | 4 | jobs "Browser tests, block I/N" |
+
+- **By duration, not by number, and by file.** The tool puts the longest file first onto the lightest block (greedy), so the
+  four Python blocks come out at the same estimated time (about 1,100 s each without coverage, 1,500 to 1,900 tests).
+  A file is never split, so the fixtures of a file stay together. The number of blocks is one number per group in the file
+  (`"blocks"`); `tools/shard_tests.py --blocks python=5` writes it anew with another number.
+- **Where the seconds come from.** Each entry says `measured` (a timed run: the tables of the
+  [test time report](test-time-report.md), more runs of single files, the JUnit files of a CI run) or `estimate` (the tests
+  of the file times a rate by its kind, `RATES` in the tool: logic 0.3 s, a test with the application 1.1 s, a migration step
+  2.7 s on top, a browser test 2.5 s). Of the 275 Python files 35 are measured (1,055 of 4,418 s), of the 154 browser files 15.
+  The CI uploads one JUnit file per block (artifact `coverage-data-python-I`, `junit-e2e-I`); `tools/shard_tests.py --junit
+  junit/*.xml` takes the times from them, so the next distribution rests on real times.
+- **Every test in exactly one block.** `tools/shard_tests.py --check` (job "Plan of the test blocks", first thing of every
+  run) fails when a file is in two blocks or groups or a block does not exist; the job "pytest (Python 3.12)" runs
+  `--verify`, which collects the test IDs (`pytest --collect-only -q`) of every block and compares them with all IDs.
+  A test file that is not in the file yet (a new one) is not lost: every job gives it to the lightest block, the same one
+  everywhere, and `--check` warns that it is not written down; run `tools/shard_tests.py` and commit the file. A block with
+  no file at all is an error, because `pytest` without files would run everything.
+- **The tier comes first, the block second.** A pull request and a push run only the tier `core`: its files are spread over the same number
+  of blocks again by time (`tools/tier_tests.py --select core python 2/4`), so a core block is shorter than a block of the whole; the
+  full run (release, nightly) uses the blocks of this file. See [Tiers](#tiers).
+- **Locally the same.** `tools/test_audit.sh --ci --shard 2/4` runs block 2 of 4 of the Python tests and of the browser tests
+  (with the rule tests, as the gate does) like the CI; without `--shard` it still runs everything one after the other.
+  `tools/shard_tests.py --select python 2/4` lists the files of a block.
+
+### Aborting and showing what is red
+
+- A block stops after **10 red tests** (`--maxfail=10`): a block that is obviously broken does not run for an hour.
+- The blocks of a group do **not** stop each other (`fail-fast: false`): one run shows every red test, not the first.
+- The **gate** ("Gate (fast checks)": Ruff, mypy, JavaScript, links, quarantine, translations, the rule tests and the plan
+  of the blocks, all beside each other) must be green before the Python blocks, the browser blocks and the Docker job start;
+  when it is red they are skipped, and the jobs "pytest (Python 3.12)" and "Browser tests (Playwright)" are red too (they are
+  never "skipped", which a required check would count as passed).
+- A red test is an **annotation** the moment its line is printed, and each job lists its `FAILED`/`ERROR` lines in the
+  summary of the run (`-rfE`).
+- The browser blocks start beside the Python blocks (both need only the gate); the traces of red browser tests are kept per
+  block (artifact `playwright-traces-I`).
+
+## Quick run
+
+`tools/test_changed.py` (or `tools/test_audit.sh --changed [BASE]`, the same with a report) runs **only the tests that belong to
+the files you changed**, plus the static checks. It is for working and for agents: after a change you want an answer in
+minutes, not the hours of the full suite. It is **not** a replacement for the full run (below).
+
+```bash
+tools/test_changed.py --explain            # only what it would run and why, nothing runs
+tools/test_changed.py                      # choose, explain, run (ruff, mypy, translations, links, JavaScript, the chosen tests)
+tools/test_changed.py --no-types           # without mypy
+tools/test_changed.py --narrow             # not safe: what half of all test files run chooses only the tests that name it
+tools/test_changed.py --no-browser         # the chosen browser tests are named, not run
+tools/test_changed.py --evaluate REV...    # hit rate of the choice on past commits
+tools/test_changed.py --base origin/main   # compare with another base (default: the merge base of HEAD and origin/main)
+tools/test_changed.py --cores 2,3 --jobs 2 # on two cores, two pytest workers
+tools/test_changed.py --full               # all tests: the full run, no choice
+tools/test_audit.sh --changed [BASE] [--no-types] [--ci | --fast] [DIR]   # the same as a report with a section per step
+```
+
+What changed means: the working tree against the base, so committed, staged and unstaged changes and new files all count.
+
+### How the tests are chosen
+
+| Changed file | Tests chosen |
+|---|---|
+| a test file (`tests/test_*.py`, `tests/e2e/test_*.py`) | itself, always |
+| a support module of the tests (`tests/*_support.py`, `tests/e2e/helpers.py`) | the test files that import it, also through other support modules |
+| `openartifact/**/*.py` | the test files whose run executed the **functions** the diff touches (the coverage map), plus the files that name a touched function (as a word, 8 characters or more) and `test_<module>*.py`; a change outside every function (a constant, a class body, an import) or in a function the map does not know takes the test files that ran anything in that file; a function that is new in the diff has no test yet and does not widen the choice |
+| a template, script or style file | the browser tests that contain a word of the changed lines (class names, ids, strings) or name the route of a page that loads the file (found in `web/routes.py` and the `extends`/`include` of the templates); the Python tests that ran the page's route function |
+| `openartifact/i18n/locales/*.json` | the rule tests (translations) and the tests that carry a changed text |
+| Markdown | the links check; under `docs/handbook` also the rule tests of the handbook |
+| `tools/*` | the tests that name the tool |
+
+Always, whatever changed: `ruff check`, `ruff format --check`, `mypy` (not with `--no-types`), `tools/check_i18n.py`,
+`tools/check_links.py`, `tools/check_quarantine.py` and all JavaScript unit tests (20 s).
+
+**The map.** `tests/coverage_map.json` says, per source file and function, which Python test files ran it. It is written by
+`tools/test_map.py --build`: every test file runs once under coverage, and a line counts only inside a function body (what
+runs when a module is imported says nothing: every test imports the application). The function level is what makes the choice
+small: a change in `tasks/service.py` is not a change of every test that starts the application. The map is a statement
+about the commit named in it; a test file whose text is newer than the map is treated as unknown, never as unrelated.
+Write it anew from time to time (it takes hours on two cores; run it in the background, for example with the nightly run),
+and always after a larger refactoring: `tools/test_map.py --build --cores 2,3` and commit the file. `--stats` shows its age.
+
+### How well it chooses
+
+Measured on 38 past commits of this repository (21 with Python source and a changed test file, every fourth of the last 400; 17 with
+a changed template, script or style and a changed browser test), choosing from the **source files only** and asking whether the test
+files that the commit itself touched were in the choice (`tools/test_changed.py --evaluate REV...`, map of commit `1bcd4a11`):
+
+| | default | `--narrow` |
+|---|--:|--:|
+| touched Python test files in the choice | 79 of 82 | 76 of 82 |
+| touched browser test files in the choice | 38 of 41 | 38 of 41 |
+| share of the Python test **time** chosen, median (full suite = 100 %) | 30 % | 17 % |
+| share of the Python test time chosen, mean | 51 % | 34 % |
+| commits at 25 % of the time or less | 18 of 38 | 24 of 38 |
+| commits that chose all tests (a central file, e.g. `app.py` or a migration) | 7 of 38 | 7 of 38 |
+
+The misses that were looked at (a changed display name, new test lines of the same commit) are tests whose old text names nothing of what the commit added. Of
+the 2,956 functions of the map 1,722 are run by fewer than 10 test files and 83 by 280 or more: those are the startup of the application, which
+every test with the `client` fixture runs, so a change there chooses all of them (a central function by its data, not by a list).
+The default keeps that, because a function run by a test can be noticed by it; `--narrow` is the opt-in for working fast: a function that half of all
+test files run chooses only the rule tests and the tests that carry the module's path in their text, and says so in the explanation.
+
+One real run: a change of one function (`agents/search_tools.py: mark_untrusted`, 4 test files) chose 5 Python test files (115 tests) and no browser test; the
+whole run, with ruff, mypy, JavaScript, links and the tests, took 84 s on two cores, against about 74 minutes of Python and 52 minutes of browser
+tests for the full suite (`tests/ci_shards.json`).
+
+### The safety net
+
+The choice must never leave out a test the change can affect, so what it cannot place widens it:
+
+- A source file **without a connection** (not in the map, no test imports or names it, no test file carries its name) chooses the
+  files of its package; when that finds none either, **every Python test**.
+- A **central file** chooses **all tests**: `tests/conftest.py`, `tests/helpers.py`, `pyproject.toml`, `uv.lock`,
+  `openartifact/database.py`, `openartifact/app.py`, `openartifact/config.py`, `openartifact/engine/context.py`, the migrations
+  (`alembic/versions`), the node manifests (`openartifact/graph/nodes`). `CENTRAL` in the tool is the list; a test in
+  `tests/test_quick_run.py` fails when a name on it no longer exists, so a rename cannot void it.
+- The workflows, `Dockerfile` and `deploy/` choose the rule tests and the tests that name them (only the CI itself can check them).
+- A file of a kind the tool does not know under `openartifact/`, and a Python file that does not parse, choose all tests.
+- A script, style or template that no browser test names (or that the board page loads) chooses a **smoke set** of three broad
+  browser tests (`BROWSER_SMOKE`), and says that this is all it did.
+
+The start says **what it chose and why** (number of files and tests, an estimate of the time from `tests/ci_shards.json`, a line per
+changed file); the end says **what it did not check**. When a central file is in the change, the quick run says so and is the full run:
+use the blocks (`tools/test_audit.sh --ci --shard I/N`) or the CI instead.
+
+### When to use it, and when not
+
+Use it while you work and as the check of an agent before it reports: after a change of a few files in an area. **Do not** use it as the
+last check before a pull request, after a change of a central file (it will tell you), when
+the run says a file had no connection, or for a merge: the full run (the blocks of the CI, see [Tests in blocks](#tests-in-blocks))
+decides. What it does not check, ever: the coverage bar, code that runs in a child process (the host of a Code node's script, the server
+of the browser tests), browser tests for a change on the server side (only pages and web files choose browser tests), tests that
+are skipped here (sandbox images, Postgres) and the CI jobs that are no tests (docker, smoke).
+
+### For the brief of an agent
+
+> Check your change with `tools/test_changed.py --cores 2,3` before you report it as finished (it takes the files you changed, also the
+> unsaved and new ones, chooses the tests that belong to them and prints which and why; `--explain` shows only that). Read its first
+> lines: if it says a central file or a file without a connection widened the choice, or that it chose most of the suite, that is the
+> answer, not noise; then run what it names or the blocks, or tell your caller that the quick run could not narrow the change. While you
+> iterate you may use `--narrow` (faster, not safe: a function that half of all tests run chooses only the tests that name it); the
+> last run before you report is without it. The quick run replaces no full run: say in your report that only the quick run was made, with
+> the number of tests it ran. Never lower or change a test to make the choice pass.
+
+## Tiers
+
+The tests are ranked by importance into two **tiers**, so that a pull request has to pass what keeps the application usable and
+the full run (nightly, and before a release) proves the rest:
+
+| Tier | Meaning | Runs |
+|---|---|---|
+| `core` | without it the application is not usable or not safe (the default) | in every pull request and push, and in the full run |
+| `extended` | appearance, rare paths, very slow tests, duplicates, documentation checks | only in the full run |
+
+The full run is `core` plus `extended`: every test, as before. **`extended` is never run in a pull request or a push**, and there is no label
+that adds it. The full run is the release (`release.yml`) and the nightly run (`full.yml`, see [Coverage and the nightly run](#coverage-and-the-nightly-run)).
+
+Owner's decisions on the rows (card #465): the quota, the connectors (GitHub, Postgres, Tavily), the telemetry of the agents, the external
+agents (adapters, installation) and the second rank of the board in the browser (search, archive, pins) are `core`; so is `sqlite_shadow`
+(security). Ranked `extended` are the colours of states and labels, the Workbench at its edges, the extras of the assistant, the handbook
+examples, appearance, the phone layout and the arranging of windows (the table of areas in `tests/ci_tiers.json` is the list).
+
+### How a test is ranked
+
+The ranking is one file, `tests/ci_tiers.json`, not a marker on each of the thousands of tests. In the order of precedence:
+
+1. **`security`**: file patterns that are always `core`. Nobody can rank them `extended` (the check and the marker hook refuse it).
+2. **A marker on the test**: `@pytest.mark.core` or `@pytest.mark.extended` on a function, a class or as `pytestmark`. It is the
+   exception for a new test that does not follow its file.
+3. **An exception in the file**: `"tests": {"tests/e2e/test_dialog.py::test_the_width_is_capped": "extended"}`. A class or a
+   function name covers the parametrized and nested tests. Use it for a test that exists already and sits in the wrong area.
+4. **The area of the file**: `areas` is a list, each with a name, a tier, a `reason` and file patterns (`*` also crosses `/`); the
+   **first area that matches** wins.
+5. **The default `core`**: a file no area names is `core`, so a new test never drops out of the pull request by accident.
+
+`tests/conftest.py` puts the marker of the result on every test (nothing is deselected: a plain `pytest` runs everything as before),
+so `-m core` and `-m extended` select by it. Keep the reason of an area short and true: the owner reads the table of areas, not
+the tests.
+
+### When must something be `core`
+
+Rank a test `core` when its failure would make the application unusable, unsafe or untrustworthy: the start of the application,
+sign-in and **everything about security** (access, secrets and masking, the sandbox, the SQL guard, host checks), creating,
+saving, publishing and starting cards and pipelines, running and the results, loss of data and migrations, the functions of the
+nodes and menus, the basic function of the assistant, and the public API contracts (`/api/v1`, MCP, OpenAPI).
+
+Rank a test `extended` when its failure is annoying but not a reason to stop a merge: colours, spacing and animations, sizes and
+the layout of windows on a phone, rare paths, tests that take very long, the same function tested a second time in the browser
+that the API tests of the pull request already prove, and the examples of the handbook (unless a test is a contract). In the
+browser, a test of a **function** (a menu opens, a card moves, a run starts) is `core`; a test of **how it looks** is `extended`.
+When unsure, leave it `core`: a test can move to `extended` later, a lost regression cannot be undone.
+
+### The tool
+
+`tools/tier_tests.py` (standard library only, except `--verify`):
+
+    tools/tier_tests.py                          the distribution: files, tests and seconds per tier and per area
+    tools/tier_tests.py --check [--strict]       every file has one tier; a file no area names is core (--strict: an error);
+                                                 a pattern without a file and a stale exception are warnings
+    tools/tier_tests.py --tier core --group python    the test files of a tier, one per line
+    tools/tier_tests.py --tier core --marker python   the -m expression for pytest ("not e2e and core")
+    tools/tier_tests.py --plan [--blocks python=6]    the blocks of each tier and the estimated seconds of each
+    tools/tier_tests.py --select core python 2/4      the files of block 2 of 4 of a tier (full: the blocks of tests/ci_shards.json)
+    tools/tier_tests.py --verify                 core + extended are exactly all test IDs, and so are the blocks of each tier
+
+Run a tier by hand like this (a file with an exception is in both lists, the marker picks its tests):
+
+    pytest $(tools/tier_tests.py --tier core --group python) -m "$(tools/tier_tests.py --tier core --marker python)"
+    pytest $(tools/tier_tests.py --tier core --group e2e) -m "$(tools/tier_tests.py --tier core --marker e2e)"
+
+**Together with the blocks.** The tiers come first, the blocks second: the files of a tier are spread over the blocks by time
+(`--select TIER GROUP I/N`, the same greedy distribution as `tools/shard_tests.py`, with the seconds of `tests/ci_shards.json`
+scaled to the tests of the tier), so the blocks of `core` are as even as the blocks of the whole. The number of blocks stays one
+number per group in `tests/ci_shards.json`; `--plan --blocks python=6` shows what another number would give. The rule tests
+(group `rules`) stay in the gate. The tier of a new file is `core`, its block the lightest one.
+
+A new test file: add its name to an area (or a new area) in `tests/ci_tiers.json`; `--check --strict` names every file that no
+area names (the job "Plan of the test blocks" runs it).
+
+**In the CI.** A pull request and a push run `--select core` and `-m core` / `-m "e2e and core"`; the release and the nightly run pass
+`tier: full` to `ci.yml` (`--select full` is the blocks of the whole, as before). The jobs and what they check: [CI/CD guide](CI-CD.md#tiers-in-the-ci).
+Locally the same: `tools/test_audit.sh --tier core|extended|full` (default: all tests, unchanged), with `--shard I/N` a block of that tier.
+
+### Coverage and the nightly run
+
+- **The 95 % bar (`fail_under`) is the full run's.** In a pull request it is `--fail-under=0` (no global bar), because the tests of
+  `core` alone do **not** run every line of the application: a line that only an `extended` test runs (a rare path, a display
+  detail) is missed there. A hard bar in the pull request would either be an arbitrary figure or fail for the wrong reason, so none starts.
+- **A pull request reports the coverage of the lines it changed** (`tools/diff_coverage.py`, standard library only): the changed lines
+  of `openartifact/**/*.py` from `git diff -U0` against the base, the run lines from `coverage json`; a line that is no statement is
+  not counted, a file the report does not know is named and not counted. The result is in the summary of the job and as one annotation.
+  It **reports only**; `DIFF_FAIL_UNDER` (a repository variable, default `0` = off) makes it a bar once the figures of some pull requests are known.
+  Try it locally: `coverage json` after a run, then `tools/diff_coverage.py --base origin/main`.
+- **The nightly full run** (`.github/workflows/full.yml`) tests `main` and every other branch with a commit since its last completed full run, at
+  most five other branches a night, the newest first; the same commit as at the last completed run is skipped, also when it was red ("still red
+  since DD.MM."); bot branches and agent helper branches never run; one report a night, no issue. How it works, the permissions and **what only the
+  first real run shows** are in the [CI/CD guide](CI-CD.md#nightly-full-run). **The file works only after it is merged into `main`** (a
+  scheduled run uses the file of the default branch).
+
+## Time limits and slow tests
+
+`tests/time_limits.py` (a plugin that `tests/conftest.py` names) measures the **phase `call`** of every test: not its
+set-up or tear-down, so the time of a fixture is not counted. Crossing a limit is a **warning, never a failure**:
+
+- from **5 s** the test is named as `SLOW`, from **30 s** as `VERY SLOW`, in a section "slow tests" at the end of the run;
+  in GitHub Actions each line is a `::warning::` annotation;
+- the limits are the duration of a test without load, and a CI runner is slower (the
+  [time report](test-time-report.md) measured a loaded machine at a multiple of an idle one), so a hard limit at
+  these values would fail tests that are fine. The one hard limit stays `timeout` of pytest-timeout
+  (120 s, `pyproject.toml`);
+- the values are `slow_warn_seconds` and `slow_very_seconds` in `pyproject.toml`, overridden by the environment variables
+  `OPENARTIFACT_TEST_WARN_AFTER` and `OPENARTIFACT_TEST_VERY_SLOW_AFTER` (seconds);
+- at the end of every run the **50 slowest tests** (`slowest_report_count`; 0 turns it off) are listed with file, test and
+  duration, and in GitHub Actions the list is also appended to the job summary.
+
+A test that is slow for a good reason carries `@pytest.mark.slow(reason="waits for the real timer node")` and is not
+named. The reason is required: `slow` without one (or with an empty one) is an error of the collection. Make a slow test
+cheaper first (a template database, no fixed sleep, [Waiting](#waiting)); the marker is for the one that cannot be.
+
+### Finding redundant tests
+
+`python tools/test_redundancy.py` reads the test files (AST, nothing runs, nothing is written) and lists on the standard
+output the parametrized groups with the most cases, suspected duplicates (the same body, the same long assertion in two
+files, a repeated case in a `parametrize` list) and tests without an assertion of their own. It is a list for the owner
+to read: a suspect is no proof, and no test is deleted or merged because of it alone.
+
+A test id must not change from one collection to the next (the CI chooses its blocks by id): a `parametrize` whose
+value holds a time, a random number or an address gets `ids=[...]`.
 
 ## Browser tests
 
@@ -171,15 +458,66 @@ minus every `OPENARTIFACT_*` variable. The `api` fixture empties the server befo
 artifacts, pipelines and action definitions deleted), so tests start from a clean board. The browser is
 configured for a 1280 x 800 viewport and the light theme.
 
-CI runs them in the `e2e` job (`pytest -m e2e --tracing retain-on-failure`) and uploads the traces of
-failures; open one with `playwright show-trace`.
+CI runs them in four blocks (jobs "Browser tests, block I/N", `pytest -m e2e <files of the block> --tracing retain-on-failure`;
+the job "Browser tests (Playwright)" is green when all blocks are) and uploads the traces of failures per block;
+open one with `playwright show-trace`.
 
 Run the browser tests before a push or a pull request, not after every small change.
 
+### Browser tests: when
+
+A browser test costs 2.5 s (a sample without traces) to 3.9 s (the audit with traces); an API test with `client` costs 0.3 to 1 s,
+a JS model test about 5 ms. The browser suite is about 1,250 tests, the slowest part of the run
+([inventory](browser-test-inventory.md): 24 % of it can only be a browser test, the rest is wiring next to a rule that has its own
+tests). A browser test therefore belongs **only where the browser counts**. The numbers below are **guidelines, not enforced**
+by a tool; a reviewer may ask for the reason when a new test goes beyond them.
+
+**What only the browser shows:** a drag or a swipe with the pointer, the painted layout and measured sizes, the focus and the
+caret, a key handled by a page, a window and a viewport (phone width, resize), colours and contrast, the clipboard, whether a
+policy such as the CSP is enforced, a timer or an animation, a redirect and a cookie, two pages that follow each other live, the
+browser's own storage and the first paint.
+
+**Choosing the layer** (ask in this order, stop at the first yes):
+
+1. Is the statement about what the server stores, refuses, computes or sends (a status, a count, a rule, an order, a text of the
+   server)? An **API test** (`tests/test_<area>.py`, `client`).
+2. Is it a rule on data that the page's script evaluates (a filter, a sort, a plan, a format, a text that is built, a limit
+   check)? A **JS model test** (`tests/js/<model>.test.mjs`; it runs in 5 ms and in every CI job), plus an API test for the half the server owns.
+3. Does it need a real page: the control calls the model, the DOM shows the result, a pointer, a key, the focus, the layout? A
+   **browser test**, and only the part that needs the page (4).
+4. Inside a browser test: set the state up through the `api` fixture, not through the page; read what was saved through the API
+   (`eventually`), not by reloading the page; keep the cases of a rule (the variants, the borders) in the JS or API test and let the
+   browser test show **one** case of it.
+
+**Budget for a new feature** (guideline):
+
+- **One main-path test** for each new page or dialog (open it, do the thing, see the result), and no more for the same path.
+- **Plus one test for each mechanism that needs the page**: one for the keyboard and the focus of the control, one for the
+  drag, one for the layout or appearance rule, where the feature has them. Several variants of a mechanism go to a JS or API test.
+- A feature with more than **four** new browser tests says why in the pull request.
+- A test that **repeats a statement** an API or JS test of the same pull request already proves is not added; when the browser test
+  is the better home, the other one is removed in the same change and the reason is in the commit.
+
+**Time guideline:** a new browser test runs in **5 s or less** on an idle machine (setup, call and teardown together; the median
+of the suite is 2.3 s). A test over **10 s** names the reason in its docstring (a timer node it has to wait for, a run it
+has to finish); wait for a condition, never a fixed time. This is not enforced by the run; look at the slowest tests with
+`pytest -m e2e --durations=10`.
+
+**The docstring says what only the browser shows.** Every new browser test starts its docstring with one sentence that names it:
+
+```python
+def test_the_ghost_changes_its_size_at_the_border_of_a_collapsed_lane(page, base_url, api):
+    """Browser: the ghost follows the pointer and changes its painted size at the lane border (pointer events, measured size)."""
+```
+
+A test whose docstring would have to say "nothing, the page only triggers a rule" is an API or a JS test. The old tests have no such
+sentence yet (103 of 1,166 have any docstring); they are not changed for this. A test below `tests/e2e/` that never uses a page
+is an API test in the wrong place.
+
 ### The suite is slow
 
-The browser suite is the slow part: roughly 12 minutes on a loaded machine (a few minutes less on an idle
-one), because each test drives a real browser against a real server and several wait for a timer node or a
+The browser suite is the slow part: about 1 hour 20 minutes on two cores (1 h 22 min in the full run of 2026-12-03; 1:17:32 in the audit log, serial, with traces; see the
+[test time report](test-time-report.md#4-browser-tests)), and less on more cores, because each test drives a real browser against a real server and several wait for a timer node or a
 process to finish. Work on one area with `-k` or one file, and run the whole suite once before you push. If
 a test fails only in the full run, suspect leftover state from the one before it (the `api` fixture should
 have cleaned it) or a wait that is a fixed delay instead of a condition.
@@ -192,15 +530,15 @@ ruff format --check .    # formatting (ruff format . fixes it)
 mypy .                   # strict type checking
 ```
 
-CI runs a `static` job (JavaScript syntax, relative links in the Markdown files, the quarantine file), then
-`lint` (Ruff lint and format check), `type-check` (mypy), `test` (pytest under coverage) and `e2e`
-(Playwright) in that order; see the [CI/CD guide](CI-CD.md). Locally, the three commands above and `pytest`
+CI runs a `static` job (JavaScript syntax, relative links in the Markdown files, the quarantine file, translations),
+`lint` (Ruff lint and format check), `type-check` (mypy) and the rule tests beside each other as the gate, then the
+blocks of `test` (pytest under coverage) and `e2e` (Playwright) beside each other; see the [CI/CD guide](CI-CD.md). Locally, the three commands above and `pytest`
 cover the same ground except for the static checks (`python tools/check_links.py`,
 `python tools/check_quarantine.py`, and the JavaScript unit tests: `node --test 'tests/js/*.test.mjs'`,
 quote the glob; they take a few seconds and need no npm packages).
 
 `tools/test_audit.sh` runs all of it in one go and reports start, end, duration and result per section (about
-35 minutes; `--fast` skips coverage and runs the Python tests in parallel; `--ci` runs them as the GitHub workflow does: one after the other on two cores, the browser tests with traces of failed tests, to find what only the slow runner shows). See [tools/README](../../tools/README.md).
+35 minutes; `--fast` skips coverage and runs the Python tests in parallel; `--ci` runs them as the GitHub workflow does: one after the other on two cores, the browser tests with traces of failed tests, to find what only the slow runner shows; `--shard I/N` runs block I of N of the Python and browser tests as the CI does, see [Tests in blocks](#tests-in-blocks); `--tier core|extended|full` runs only the tests of a tier ([Tiers](#tiers)); `--changed [BASE]` runs only the tests of the changed files, see [Quick run](#quick-run)). See [tools/README](../../tools/README.md).
 
 ## Writing tests
 
@@ -215,4 +553,6 @@ quote the glob; they take a few seconds and need no npm packages).
 - Code that runs processes or opens sockets is tested against real processes and a local server (see
   `test_code_runner.py`, `test_http_runner.py`); the SSRF rules are tested with real addresses and a local server;
   only name resolution is replaced (a stub for `_resolve`), so no DNS is needed.
+- A new test file is added to an area of `tests/ci_tiers.json` (it is `core` until then); a test that is only about
+  appearance or a rare path is `extended` ([Tiers](#tiers)); a security test is always `core`.
 - Tests never touch the developer's data directory or a real deployment, and need no access to the internet.

@@ -6,11 +6,12 @@
 import { ActionMenu } from "../components/action-menu.js";
 import { AlertBar } from "../components/alert-bar.js";
 import { avatar } from "../components/avatar.js";
+import { attachCopy } from "../components/copy-button.js";
 import { icon } from "../components/icons.js";
 import { MarkdownBar } from "../components/markdown-bar.js";
 import { renderMarkdown } from "../components/markdown.js";
 import { addComment, deleteComment, listComments, updateComment } from "./comments-api.js";
-import { canDelete, canEdit, canSend, countText, inOrder, isEdited, kindOf, runLink, withComment } from "./comment-format.js";
+import { COMMENT_LINES, canDelete, canEdit, canSend, commentText, countText, inOrder, isEdited, kindOf, runLink, withComment } from "./comment-format.js";
 import { canReply, tagOf, withAnswered } from "./question-model.js";
 import { collapseComments, isHiddenComment, COLLAPSED } from "./activity-model.js";
 import { formatTime } from "./history-format.js";
@@ -272,6 +273,8 @@ export class CommentsTab {
       body.replaceChildren(this.#editor(comment));
     } else {
       body.replaceChildren(renderMarkdown(comment.body)); // Markdown (ADR-077): line breaks by CSS (white-space: pre-wrap); built from text nodes, never markup
+      body.style.setProperty("--comment-lines", String(COMMENT_LINES)); // a long comment is cut at these lines and scrolls: the copy bar then offers the reader (ADR-096)
+      attachCopy(body, () => commentText(comment)); // the text as written, for every kind of comment (question, answer, system and run comments too)
     }
     return row;
   }

@@ -145,13 +145,13 @@ def test_a_node_with_a_condition_has_a_branch_per_port(client: TestClient) -> No
     nodes = {n["kind"]: n for n in _editor(client, definition)["nodes"]}
     branch = post(client, f"{graph_url(definition)}/nodes", kind="if")
     connect(client, definition, nodes["trigger"], "out", branch, "in")
-    connect(client, definition, branch, "yes", nodes["output"], "pass")
+    connect(client, definition, branch, "pass", nodes["output"], "pass")
     answer = _neighbours(client, definition, version="draft")
     _agree(client, definition, answer)
     entry = next(n for n in answer["nodes"] if n["id"] == branch["id"])
     assert [(link["port"], link["connection"]) for link in entry["successors"]] == [
-        ("yes", "branch")
-    ]
+        ("pass", "pass")
+    ]  # Pass is the green connection; Not pass is a branch (test_neighbour_words)
 
 
 def test_the_published_version_is_the_default_and_the_draft_is_what_the_editor_shows(

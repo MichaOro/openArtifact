@@ -12,7 +12,7 @@ const OTHER = { name: "repository", source: "value", type: "string", required: f
 test("the card of this run is the first group and offers what every artifact has, then its own fields", () => {
   const all = candidatesFor([], { cardFields: [{ name: "test", label: "Test" }] });
   const groups = suggestionsFor(all, "");
-  assert.deepEqual(groups.map((g) => g.insert), ["card."]);
+  assert.deepEqual(groups.map((g) => g.insert), ["card.", "now"]); // the time (card #448) follows the card
   assert.equal(groups[0].icon, "card");
   assert.deepEqual(suggestionsFor(all, "card.").map((c) => c.insert), ["card.title", "card.body", "card.text", "card.number", "card.test"]);
   assert.deepEqual(suggestionsFor(all, "card.te").map((c) => c.insert), ["card.text", "card.test"]);

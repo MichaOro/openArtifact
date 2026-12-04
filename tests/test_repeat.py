@@ -36,6 +36,7 @@ from tests.helpers import (
     build_pipeline,
     connect,
     graph_url,
+    if_config,
     link,
     make_task,
     node,
@@ -495,7 +496,7 @@ def _scenario_c(
         action,
         "if",
         name="No gaps",
-        config={"left_1": metric_text, "operator_1": "equals", "right_1": "0"},
+        config=if_config(metric_text, "=", "0", "number"),
     )
     resolver = node(
         client,
@@ -511,8 +512,8 @@ def _scenario_c(
     connect(client, action, trigger, "out", repeat_node, "in")
     connect(client, action, repeat_node, "round", analyzer, "in")
     connect(client, action, analyzer, "pass", branch, "in")
-    connect(client, action, branch, "yes", output, "pass")
-    connect(client, action, branch, "no", resolver, "in")
+    connect(client, action, branch, "pass", output, "pass")
+    connect(client, action, branch, "not_pass", resolver, "in")
     connect(client, action, resolver, "pass", repeat_node, "next")
     if limit == "fail":
         connect(client, action, repeat_node, "limit", output, "fail")

@@ -20,7 +20,7 @@ function element(tag) {
 globalThis.HTMLDialogElement = class {};
 globalThis.document = { createElement: element, getElementById: () => null, querySelector: () => null, addEventListener() {} };
 
-const { agentStepView, filesView } = await import("../../openartifact/static/js/tasks/history-step.js");
+const { agentStepView, filesView, portName } = await import("../../openartifact/static/js/tasks/history-step.js");
 
 const SHA = "0123456789abcdef".repeat(4);
 
@@ -50,4 +50,14 @@ test("the step of an agent that handed on its answer as a file shows the file af
   assert.ok(!text.includes("SECRET"), "never the text of the file");
   assert.ok(view.children.length > 1, "the request is still shown");
   assert.equal(agentStepView({ ...detail, files: undefined }).children.length, view.children.length - 1, "no files, no extra block");
+});
+
+test("a step names the port it left by; the Pass and Not pass of an If are words of their own, the others keep On Pass (card #450)", () => {
+  assert.equal(portName({ kind: "if", port: "pass" }), "Pass");
+  assert.equal(portName({ kind: "if", port: "not_pass" }), "Not pass");
+  assert.equal(portName({ kind: "if", port: "fail" }), "On Fail");
+  assert.equal(portName({ kind: "code", port: "pass" }), "On Pass");
+  assert.equal(portName({ kind: "switch", port: "case_2" }), "Case 2");
+  assert.equal(portName({ kind: "switch", port: "else" }), "Else");
+  assert.equal(portName({ kind: "if", port: "yes" }), "yes", "the old names are not known any more");
 });

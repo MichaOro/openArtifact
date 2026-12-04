@@ -1,0 +1,25 @@
+{% from "components/modal.html" import modal %}
+{% from "components/icons.html" import icon %}
+{# The node window with two registers (static/js/editor/node-window.js, card 456): the title "KIND – NAME", a bar of registers (the first named after the kind's
+   main task, the second "Settings"; both made by code from what the kind says), their panels, and the footer: Add guard and Delete on the left, the line about
+   the register's content in the middle, Cancel and Done on the right. Opened by a double click, Enter or the menu's Edit on a node of a kind that fills it. #}
+{% macro node_window_modal() -%}
+{% call modal("node-window", t('common.edit'), size="wide", reason="the first register of a kind may be rows beside a column (the conditions of an If node), and the window keeps one size over both registers") %}
+<form class="task-form" novalidate>
+    <div class="modal__body nw-body">
+        <div class="task-tabs nw-tabs" role="tablist" aria-label="{{ t('editor.node_window.registers_label') }}" data-window-tabs></div>
+        <div class="nw-panels" data-window-panels></div>
+        <p class="form-error" role="alert" hidden data-form-error></p>
+    </div>
+    <footer class="modal__footer nw-footer">
+        <div class="modal__footer-start">
+            <button type="button" class="button button--ghost" data-window-guard aria-haspopup="dialog">{{ icon("shield") }}{{ t('guards.add_guard') }}</button>
+            <button type="button" class="button button--ghost is-danger" data-window-delete>{{ icon("trash") }}{{ t('common.delete') }}</button>
+        </div>
+        <span class="nw-status" data-window-status aria-live="polite"></span>
+        <button type="button" class="button button--ghost" data-cancel>{{ t('common.cancel') }}</button>
+        <button type="submit" class="button button--primary" data-submit>{{ t('common.done') }}</button>
+    </footer>
+</form>
+{% endcall %}
+{%- endmacro %}

@@ -12,12 +12,15 @@ from __future__ import annotations
 import itertools
 import json
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from openartifact.agents.loop import Budget
+from openartifact.engine import clock
 from tests.agent_support import HEADERS, FakeLlm, completion, make_agent, make_provider
 from tests.handbook_examples import Block, check_page, parse_blocks, split_front_matter
 from tests.helpers import (
@@ -254,6 +257,7 @@ FORMS = {
     "${(NAME).output}": "${(Keep).output}",
     "${var.NAME}": "${var.v}",
     "${loop.item}": "${loop.item}",
+    "${now}": "${now}",
     "${secret:NAME}": "${secret:K}",
 }
 
@@ -371,6 +375,23 @@ def test_the_card_forms_are_filled_in_the_prompts_of_the_agent_and_of_the_node(
     assert kept
     assert prompts_of(llm, 1)[-1]["content"] == f"Node: #2 Second / {kept}"
     assert detail["user_prompt"] == f"Node: #2 Second / {kept}"
+    assert run["status"] == "done"
+
+
+def test_the_time_reaches_the_agent_through_the_mapping_at_the_moment_the_node_runs(
+    api: TestClient, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``when = ${now}`` in the mapping, ``${input.when}`` in the prompt (card #448); a clock the test sets, never the real time."""
+    make_provider(api, llm)
+    monkeypatch.setattr(
+        clock, "utcnow", lambda: datetime(2026, 12, 3, 9, 15, 0, 999999, tzinfo=UTC)
+    )
+    pipeline = flow(
+        api, prompt="It is ${input.when}.", declared=("when",), inputs="when = ${now}", keep=False
+    )
+    llm.script = [(200, completion("x"))]
+    run, _, _ = start(api, pipeline, card(api))
+    assert prompts_of(llm)[0]["content"] == "It is 2026-12-03T09:15:00Z."
     assert run["status"] == "done"
 
 

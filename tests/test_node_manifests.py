@@ -13,10 +13,10 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
+from openartifact.engine.conditions import operators_by_type, parse_tree
 from openartifact.graph import manifest
 from openartifact.graph.manifest import CLIENT_FUNCTIONS, ManifestError, NodeManifest
 from openartifact.graph.node_types import (
-    IF_ROWS,
     NODE_TYPES,
     OPERATORS,
     SWITCH_CASES,
@@ -162,9 +162,16 @@ def test_a_repeated_port_is_written_out() -> None:
 def test_what_the_python_side_knows_equals_what_the_manifests_declare() -> None:
     timer = {s.key: s for s in node_type(NodeKind.TIMER).settings}["seconds"]
     assert (timer.minimum, timer.maximum) == (TIMER_MIN_SECONDS, TIMER_MAX_SECONDS)
-    iff = node_type(NodeKind.IF).settings
-    assert len([s for s in iff if s.key.startswith("left_")]) == IF_ROWS
-    assert all(s.options == OPERATORS for s in iff if s.key.startswith("operator_"))
+    iff = {s.key: s for s in node_type(NodeKind.IF).settings}
+    assert not any(
+        k.startswith(("left_", "operator_", "right_")) for k in iff
+    )  # the rows are gone (card #450)
+    assert iff["conditions"].type == "conditions"
+    parse_tree(iff["conditions"].default)  # the default is a tree the module reads
+    assert iff["conditions"].describe()["value_types"] == {
+        name: [{"name": o.name, "label": o.label, "unary": o.unary} for o in operators]
+        for name, operators in operators_by_type().items()
+    }
     switch = node_type(NodeKind.SWITCH)
     assert len([s for s in switch.settings if s.key.startswith("case_operator_")]) == SWITCH_CASES
     assert len([p for p in switch.outputs if p.name.startswith("case_")]) == SWITCH_CASES

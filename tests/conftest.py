@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import fcntl
 import gc
+import importlib.util
 import logging
 import os
 import shutil
@@ -34,10 +35,48 @@ from openartifact.database import Base
 from tests.helpers import alembic_config
 from tests.postgres_support import pg, postgres_admin_url
 
+# the time limits per test (warn, never fail), the marker slow(reason=...) and the report of the slowest tests
+pytest_plugins = ["tests.time_limits"]
+
 __all__ = [
     "pg",
     "postgres_admin_url",
 ]  # fixtures of a real Postgres server (tests/postgres_support.py)
+
+
+def _tier_ranking() -> tuple[Any, Any] | None:
+    """The ranking of tests/ci_tiers.json (card #465), read with the rules of tools/tier_tests.py; None where the tool is
+    not there (a checkout of the package alone), so that a test run never depends on it."""
+    path = Path(__file__).resolve().parents[1] / "tools" / "tier_tests.py"
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("tier_tests", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    try:
+        return module, module.ranking()
+    except (module.TierError, OSError, ValueError) as error:
+        raise pytest.UsageError(f"tests/ci_tiers.json: {error}") from error
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Every test carries the marker ``core`` or ``extended`` (``pytest -m core``): the marker on the test itself, else the
+    exception of tests/ci_tiers.json, else the area of its file, else ``core``. Nothing is deselected here: without ``-m``
+    every test runs as before."""
+    loaded = _tier_ranking()
+    if loaded is None:
+        return
+    module, rank = loaded
+    for item in items:
+        own = {t for t in module.TIERS if item.get_closest_marker(t) is not None}
+        path = item.nodeid.split("::", 1)[0]
+        if len(own) > 1:
+            raise pytest.UsageError(f"{item.nodeid}: marked core and extended")
+        if own == {"extended"} and rank.is_security(path):
+            raise pytest.UsageError(f"{item.nodeid}: a security test is always core")
+        if not own:
+            item.add_marker(getattr(pytest.mark, rank.test_tier(item.nodeid)))
 
 
 @pytest.fixture(autouse=True)

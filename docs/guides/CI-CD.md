@@ -5,12 +5,18 @@ This guide documents the automated CI/CD pipeline, Docker build process, and rel
 ## Overview
 
 ```
-Developer → PR → CI (static → lint → typecheck → test → browser tests) → main → docker smoke test
+Developer → push or PR → CI, tier core (gate: static, lint, typecheck, rule tests, plan → the core tests in Python blocks and browser blocks beside each other → coverage of the changed lines; docker after the gate)
+Every night → Full run (full.yml): main and each branch with a new commit → CI with tier full (core + extended, 95 % coverage bar) → one report
 Merge to main → release-please keeps a release PR open (version + CHANGELOG.md from the commit messages)
 Maintainer → merges the release PR → tag vX.Y.Z → Release (image on GHCR, GitHub Release)
 ```
 
 All checks run automatically. No manual intervention is required for development builds.
+
+A pull request and a push run the **tier `core`** (the tests that keep the application usable and safe); the tests ranked `extended`
+(appearance, rare paths, slow tests) run in the **full run**: every night (`full.yml`) and before every release (`release.yml`). See
+[Tiers in the CI](#tiers-in-the-ci) and [Nightly full run](#nightly-full-run). Locally, `tools/test_changed.py` runs only the tests of the
+changed files for quick feedback; it is no part of the CI and no replacement for it (see the [quick run](testing.md#quick-run)).
 
 ## CI Pipeline
 
@@ -18,8 +24,11 @@ All checks run automatically. No manual intervention is required for development
 
 | Event | Branch | Action |
 |-------|--------|--------|
-| PR to main | `main` | CI (static checks, lint, type check, tests, browser tests) and the PR image build |
-| Push to main | `main` | CI + Docker build + container smoke test |
+| PR to main (or `integration/**`) | `main` | CI, tier `core` (the gate, then the core tests in Python and browser blocks), and the PR image build |
+| Push to any branch | every branch | CI, tier `core`; skipped when the branch has an open pull request (its pull request run is the one that counts) |
+| Every night, 22:17 UTC (23:17 in Germany in winter) | `main` and the branches with a new commit | `full.yml`: CI with tier `full` per branch, one report |
+| Run by hand (`workflow_dispatch` of `full.yml`) | a branch or commit of your choice | the same full run for that one ref, whatever the history says |
+| Release (tag, or called by `release-please.yml`) | the tagged commit on `main` | CI with tier `full`, then the image |
 | Push to main | `main` | Release Please: opens or updates the release PR; after its merge calls the Release workflow |
 | Version tag (`v0.1.0`, the `v` is required) | — | Release workflow (a tag pushed by hand) |
 | Weekly (Monday), changes to `pyproject.toml` or `uv.lock` | — | Dependency audit and quarantine check |
@@ -36,18 +45,32 @@ Every job that needs the Python dependencies installs them from `uv.lock` (`astr
 release pinned in `ci.yml`, then `uv sync --frozen --all-extras`) and runs the tools with `uv run --no-sync`,
 so CI, a local `uv sync` and the image use the same versions.
 
-1. **static** — needs no Python dependencies: JavaScript syntax check of every file under `static/js`, the
-   relative links of all Markdown files (`python tools/check_links.py`) and the quarantine file
-   (`python tools/check_quarantine.py`; `quarantine.json` is empty at the moment, so any entry added to it
-   starts the 14-day clock).
-2. **lint** (job `lint`) — `uv lock --check` (fails when `pyproject.toml` changed without `uv lock`), then
-   `ruff check .` and `ruff format --check .`
-3. **type-check** — `mypy .` (strict mode)
-4. **test** — `coverage run -m pytest`, run **once** under coverage, then `coverage report` (fails below
-   `fail_under = 95`) and `coverage xml` (uploaded as an artifact). Browser tests excluded. See the
-   [testing guide](testing.md).
-5. **e2e** — `pytest -m e2e` (Playwright, headless Chromium, traces of failures are uploaded)
-6. **docker** — builds the image and runs `tools/smoke_container.sh` against it (push to main only; the job
+1. **The gate** ("Gate (fast checks)", a few minutes at most, the slowest of the five parallel jobs) — five jobs beside each other, and the gate job that is green only when all of
+   them are. The heavy jobs below `need` it, so they do not start when it is red.
+   - **static** — needs no Python dependencies: JavaScript syntax check of every file under `static/js`, the
+     JavaScript unit tests, the relative links of all Markdown files (`python tools/check_links.py`), the quarantine file
+     (`python tools/check_quarantine.py`; `quarantine.json` is empty at the moment, so any entry added to it
+     starts the 14-day clock), the translations (`python tools/check_i18n.py`) and the commit messages of a pull request.
+   - **lint** — `uv lock --check` (fails when `pyproject.toml` changed without `uv lock`), then
+     `ruff check .` and `ruff format --check .`
+   - **type-check** — `mypy .` (strict mode); no longer waits for `lint`
+   - **rules** ("Rule tests (fast)") — the 12 test files of the group `rules` in `tests/ci_shards.json` (node texts, manifests,
+     translations, ...), under coverage; they run in no other block
+   - **plan** ("Plan of the test blocks") — `tools/shard_tests.py --check` (every test file in exactly one block) and the
+     number of blocks for the matrices of the next jobs
+2. **test** — the Python tests of the tier in **blocks** (job `python-block`, "Python tests, block I/N", four by default, a matrix
+   of the numbers in `tests/ci_shards.json`; the files of the tier are spread over the blocks by time, `tools/tier_tests.py --select`), each with `coverage run --data-file=coverage-data/python-I`,
+   `--maxfail=10`, a Postgres service, `fail-fast: false`. The job **"pytest (Python 3.12)"** (the name the ruleset of `main`
+   requires, kept) runs after all blocks and the rule tests: `tools/tier_tests.py --verify` (core + extended are exactly all test IDs and
+   the blocks of each tier are exactly the tier; in the full run `tools/shard_tests.py --verify`, the blocks of the whole), then
+   `coverage combine` of the data files of this run (fetched with `gh run download`, which is why this job has `actions: read`).
+   **Full run:** `coverage report` with **`fail_under = 95` on the combined result**. **Core (pull request, push):** no global bar
+   (`--fail-under=0`) and the coverage of the changed lines instead ([Coverage](#coverage-in-a-pull-request-and-in-the-full-run)).
+   The artifact `coverage-report` holds `coverage.xml` and `total.txt`. See the [testing guide](testing.md#tests-in-blocks).
+3. **e2e** — the browser tests of the tier in blocks (job `e2e-block`, "Browser tests, block I/N", four by default; `pytest -m "e2e and core"` (full: `-m e2e`) on
+   the files of the block, Playwright, headless Chromium, traces of failures uploaded per block). They start beside the Python
+   blocks, not after them. The job "Browser tests (Playwright)" is green when the gate and all blocks are.
+4. **docker** — needs only the gate. Builds the image and runs `tools/smoke_container.sh` against it (the job
    has read-only permissions). The smoke test starts the image **as deployed**: read-only root file system,
    tmpfs `/tmp`, `--cap-drop ALL`, `no-new-privileges`, an API token and a secret key, as the compose file does.
    It first imports every module of the application in a throw-away container, then starts the container
@@ -55,17 +78,122 @@ so CI, a local `uv sync` and the image use the same versions.
    for `/health` to answer, and checks that `/api/tasks` answers `401` without a token, `200` with the bearer
    token and `401` with a wrong one. The container is removed when the script exits.
 
+**Abort rules and what shows red.** A block stops after 10 red tests (`--maxfail=10`); the blocks do not stop each other
+(`fail-fast: false`), so one run shows all red tests; a red gate stops everything heavy. Each test job writes its
+`FAILED`/`ERROR` lines into the summary of the run, and a red test is an annotation as soon as its line is printed.
+The jobs that stand for a whole group ("pytest (Python 3.12)", "Browser tests (Playwright)", the gate) use `if: always()`
+and fail unless every job they need succeeded, so a skipped job is never read as a pass.
+
+**Before the gate: "Does this run have to run?"** (job `trigger`, `tools/ci_trigger.py`). On a push, it asks GitHub (the public
+list of open pull requests of the branch, with the token of the run and, when that is refused, without it) whether the branch has an open
+pull request; if so, the whole push run is skipped, because the pull request run tests the same commit and is the one the ruleset
+requires. Whatever goes wrong (no network, a limit of the API) means "run". A pull request run and a call from another workflow never
+step aside. The **concurrency group** (`ci-<event>-<branch>`; one per run for a full run) cancels a run that a newer push of the same branch
+or pull request makes stale; the runs of `main` are not cancelled (each commit of `main` keeps its result), and a full run is never cancelled by another.
+
+**Names of the checks.** The required checks of `main` (`Ruff (lint + format)`, `JavaScript syntax + Markdown links`,
+`mypy (strict)`, `pytest (Python 3.12)`, `Docker build, smoke test, sandbox boundaries`) keep their names. New: "Rule tests (fast)",
+"Plan of the test blocks", "Gate (fast checks)", "Python tests, block I/N" and "Browser tests, block I/N"; the ruleset may
+require "Gate (fast checks)" as well. `release.yml` calls this workflow (`uses: ./.github/workflows/ci.yml`) and gives its
+`ci` job `actions: read` for the job that fetches the coverage data (a called workflow cannot have more than its caller gives, so `release-please.yml` grants it to its `release` job too).
+
+**Changing the number of blocks** is one number in `tests/ci_shards.json` (`tools/shard_tests.py --blocks python=5`); the
+matrices read it. After a CI run, `tools/shard_tests.py --junit junit/*.xml` (the JUnit artifacts of the blocks) replaces the
+estimates with the real times.
+
 ### Workflow Files
 
 | File | Purpose |
 |------|---------|
-| `.github/workflows/ci.yml` | Main CI pipeline (jobs `static`, `lint`, `type-check`, `test`, `e2e`, `docker`) |
-| `.github/workflows/release.yml` | Version-tagged release (tag push, or called by `release-please.yml` with the tag); refuses a tag that differs from `version.py` |
+| `.github/workflows/ci.yml` | Main CI pipeline (jobs `trigger`, `static`, `lint`, `type-check`, `rules`, `plan`, `gate`, `python-block`, `test`, `e2e-block`, `e2e`, `docker`); tier `core` by default, `full` when called (inputs `tier`, `ref`, `suffix`) |
+| `.github/workflows/full.yml` | The nightly full run: `plan` (which branches), `run` (ci.yml with tier `full` per branch), `report`; `schedule` and `workflow_dispatch`; read-only |
+| `.github/workflows/release.yml` | Version-tagged release (tag push, or called by `release-please.yml` with the tag); runs ci.yml with tier `full` first; refuses a tag that differs from `version.py` |
 | `.github/workflows/release-please.yml` | On push to main: the release PR; after its merge calls `release.yml` |
 | `.github/workflows/pr-build.yml` | PR preview build (no push, no `packages` permission) |
 | `.github/workflows/audit.yml` | `pip-audit` of the locked runtime dependencies (exported from `uv.lock`, as the image installs them); weekly, on dependency changes and by hand |
 | `.github/dependabot.yml` | Weekly update pull requests for uv (`uv.lock` and `pyproject.toml` at the root), the Dockerfile base images (tag and digest) and GitHub Actions |
 | `.github/workflows/quarantine.yml` | Weekly: fails when quarantined code (`quarantine.json`) has been unused for 14 days, as a reminder to remove it (`tools/check_quarantine.py`, ADR-014 §3.6) |
+
+### Tiers in the CI
+
+`tests/ci_tiers.json` ranks every test file (and, as exceptions, single tests) as `core` or `extended`
+([testing guide, Tiers](testing.md#tiers)). The CI chooses by the **tier** `TIER` (`core` unless a caller passes `tier: full`):
+
+| Run | Tier | What runs | Coverage bar |
+|---|---|---|---|
+| pull request, push | `core` | the gate, the rule tests, the core tests (`-m core` / `-m "e2e and core"`), docker | none; the changed lines are reported |
+| nightly (`full.yml`), release (`release.yml`) | `full` | the same jobs with all tests (core + extended) | `fail_under = 95` on the combined result |
+
+**`extended` never runs in a pull request or a push**: the jobs select their files with `tools/tier_tests.py --select core ...` and
+pytest with the marker of the tier; there is no label or switch that adds it (the owner's decision, card #465). The sandbox tests of the
+`docker` job use the marker too. The plan job fails the run when a test file has no tier (`tier_tests.py --check --strict`) or no block.
+The full run keeps the blocks of `tests/ci_shards.json` for all files together; a block of the core run holds only the core tests of its files,
+so the core blocks are about 60 % as long. More blocks are one number in `tests/ci_shards.json` (`tools/shard_tests.py --blocks python=6`):
+the matrices of both runs follow it.
+
+**Permissions.** `ci.yml` asks for nothing new: `contents: read` for the workflow and `actions: read` for the one job that downloads the
+coverage data of its own run (as before; the caller must grant it: `release.yml` and `release-please.yml` already do, `full.yml` does).
+The `trigger` job needs no extra permission (it asks the public API; with the token of the run when that works, without it otherwise).
+
+### Coverage in a pull request and in the full run
+
+The **95 %** (`fail_under` in `pyproject.toml`) is the bar of the **full run**: every test, nightly and before a release. A pull request
+runs the core tests only, and **`core` alone does not run every line of the application**: lines that only an `extended` test runs (a rare path, a
+display detail) are missed there, so a global bar below 95 % would be arbitrary and one at 95 % would fail for the wrong reason. So a pull request has
+**no global bar** (`--fail-under=0`) and instead reports the coverage of **the lines it changed** (`tools/diff_coverage.py`): the changed lines
+come from `git diff -U0` against the base, the run lines from `coverage json`; only a line the report holds as a statement counts. The result
+is in the summary of the job "pytest (Python 3.12)" (share, the lines no test ran) and as one annotation.
+
+It **only reports at the start**: `DIFF_FAIL_UNDER` (a repository variable: Settings, Secrets and variables, Actions, Variables; default `0` = off)
+turns it into a bar without a commit; while it is `0` the step is `continue-on-error`. Set it only after you have looked at the figures of some
+pull requests: a line that an extended test runs shows as missed in a pull request and is covered by the nightly run.
+
+### Nightly full run
+
+`.github/workflows/full.yml`, `on: schedule` (**22:17 UTC**, one cron expression; 23:17 in Germany in winter, 00:17 in summer, because schedules know only UTC) and `workflow_dispatch` (input `ref`: one branch or commit,
+whatever the history says). **GitHub starts a scheduled run only from the file on the default branch, `main`: the workflow does nothing until
+it is merged into `main`**; GitHub also disables scheduled workflows of a repository with no activity for 60 days.
+
+1. **`plan`** (`tools/nightly_plan.py plan`, a pure function of the branches and the history, tested in `tests/test_nightly_plan.py`)
+   - the branches are the remote branches of a full checkout; the history is the jobs of the earlier runs of `full.yml`, read with `gh api`
+     (GET only: the list of runs, the jobs of each of the last 30; the token has `actions: read`);
+   - **`main`** runs when its commit is not the commit of its last **completed** full run (or it has none); **every other branch** the same way, **not**
+     the branches of bots (`dependabot/**`, `release-please--*`) and **not** helper branches of agents (`worktree-agent-*`);
+   - **at most 5 other branches a night** (repository variable `NIGHTLY_MAX_BRANCHES`), **the newest commit first**; `main` is never cut; the rest is named
+     in the report ("2 branches over the limit of 5") and waits for another night;
+   - **the same commit as at the last completed full run: skipped, also when that run was red** (the report says "still red since DD.MM.", the date of the
+     first run of that commit); **a cancelled or unfinished run does not count**: the branch runs again;
+   - the matrix has one entry per chosen branch (name, commit, an artifact suffix); with no entry the `run` job is skipped and the report says so.
+2. **`run`**: for each branch one call of `ci.yml` (`uses: ./.github/workflows/ci.yml`, `tier: full`, the commit of the branch as `ref`, the suffix for the
+   artifacts), two branches at a time (`max-parallel: 2`; a free plan allows 20 concurrent jobs). The nested jobs are named
+   `Full run <branch> @ <commit> / <job>`; **the planner reads exactly this name the next night**, so do not rename the job `run` in `full.yml` without
+   changing `JOB_NAME` in `tools/nightly_plan.py` (a test compares them). The 95 % bar is checked per branch on its combined data. The workflow
+   reuses `ci.yml` as it is: there is one place for the jobs. A branch that is older than this change lacks `tools/tier_tests.py` and
+   `tests/ci_tiers.json` and goes red in its first job until it is rebased onto `main`.
+3. **`report`**: one summary a night (also with a red branch) and the artifact `nightly-report` (`report.md`, `plan.json`, 90 days): a line per
+   branch with **commit, result, duration, number of red tests, total coverage**, the names of the red tests, what was skipped and why, what is over
+   the limit and what was left out as a bot or agent branch. **No issue is opened and nothing is written** (permissions: `contents: read`,
+   `actions: read`, in the workflow and in every job; no secret is used).
+
+How it fits the daily work: a push or pull request shows within minutes whether the core is green; a defect in an extended test shows the next
+morning in the report. A branch that was red stays quiet until it gets a new commit. A release always runs the full tier first.
+
+### What only the first real run on GitHub can show
+
+These cannot be checked on a machine; look at them at the first scheduled run and the first run by hand (after the merge into `main`):
+
+- **The matrix over reusable workflows:** `strategy.matrix` on a job with `uses:` (supported), that `name:` with `matrix` values is the prefix of
+  the nested job names (`Full run main @ 0123456789ab / pytest (Python 3.12)`), and that the jobs API returns them in this form. If the names differ,
+  the history reads nothing and **every branch runs every night** (the safe side); fix `JOB_NAME`.
+- **The history by `gh api`:** the answers of `actions/workflows/full.yml/runs` and `actions/runs/<id>/jobs` (fields `status`, `conclusion`, `started_at`,
+  `completed_at`), and that 30 runs with 100 or more jobs each stay inside the rate limit of the token.
+- **The permissions of the cascade:** `full.yml` grants `contents: read` and `actions: read` to the job that calls `ci.yml`; `ci.yml` asks for no more. A
+  mismatch is reported by GitHub as an invalid workflow at the start of the run.
+- **The artifacts of several calls in one run:** the names carry the suffix of the branch; `gh run download --pattern "coverage-data-*<suffix>"`
+  picks the data of one branch only.
+- **The concurrency group** of a called workflow (`ci-full-<run id>-<commit>`), that `cancel-in-progress` cancels only stale pull request and push runs, and the behaviour of a push plus a pull request for the same commit (the job `trigger`).
+- **Cron and time zone:** `schedule` is always UTC and may start minutes late under load.
+- **`DIFF_FAIL_UNDER`:** `vars` in the workflow `env`, and the annotation of the diff coverage in the summary.
 
 ## Docker Build
 

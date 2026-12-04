@@ -186,15 +186,17 @@ def test_a_node_layout_reorders_settings_and_swaps_the_sides() -> None:
 
 
 def test_a_group_of_settings_moves_as_one_entry() -> None:
-    shipped = node("if")
+    shipped = node(
+        "switch"
+    )  # the If had the groups Condition 1 to 5; they are gone with its tree (card #450)
     saved = layout.shipped_node_layout(shipped)
     definition = next(s for s in saved["sections"] if s["key"] == "definition")
-    assert "group:Condition 1" in definition["fields"] and "left_1" not in definition["fields"]
-    definition["fields"].remove("group:Condition 1")
-    definition["fields"].append("group:Condition 1")
+    assert "group:Case 1" in definition["fields"] and "case_1" not in definition["fields"]
+    definition["fields"].remove("group:Case 1")
+    definition["fields"].append("group:Case 1")
     merged = layout.apply_node_layout(shipped, saved)
     keys_in_order = order(merged, "definition")
-    assert keys_in_order[-3:] == ["left_1", "operator_1", "right_1"]
+    assert keys_in_order[-2:] == ["case_operator_1", "case_1"]
 
 
 def test_a_node_layout_ignores_stale_entries_and_checks_what_is_saved() -> None:

@@ -6,13 +6,15 @@
 {% from "components/modal.html" import modal %}
 {% from "components/guard_modal.html" import guard_modal %}
 {% from "components/credential_modal.html" import credential_modal %}
+{% from "components/node_window_modal.html" import node_window_modal %}
 {% from "components/guard_attach_modal.html" import guard_attach_modal %}
 {% block title %}{{ t('page.' ~ section.key) }} · OpenArtifact{% endblock %}
 {% block page_styles %}<link rel="stylesheet" href="/static/css/editor.css">
 <link rel="stylesheet" href="/static/css/agents.css">
 <link rel="stylesheet" href="/static/css/history.css">{# the Dry run mark of the result in the Trigger window #}
 <link rel="stylesheet" href="/static/css/management.css">
-<link rel="stylesheet" href="/static/css/rule-builder.css">{% endblock %}
+<link rel="stylesheet" href="/static/css/rule-builder.css">
+<link rel="stylesheet" href="/static/css/node-window.css">{% endblock %}
 {% block content %}
 {# data-*-path: where a pipeline / an action definition is edited (the links between them). #}
 <div class="ge-editor" data-graph-id="{{ graph_id }}" data-kind="{{ section.kind }}"
@@ -55,6 +57,8 @@
 {# the guard editor (ADR-060): a definition of the library, opened from a shield popup or "New guard"; in a pipeline and in an action #}
 {{ guard_modal() }}
 {{ credential_modal() }}
+{# the node window with two registers (card 456), for the kinds that fill it #}
+{{ node_window_modal() }}
 {{ guard_attach_modal() }}
 {{ confirm_modal("confirm-modal", t('common.delete')) }}
 {% include "components/history_row_template.html" %}{# the rows of the dry runs in the Dry run tab #}

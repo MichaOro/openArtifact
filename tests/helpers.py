@@ -52,7 +52,7 @@ def node(client: Any, graph: dict[str, Any], kind: str, **extra: Any) -> dict[st
 
 #: The kinds whose error output (``fail`` on a node, ``error`` on an action) is there only with *If it fails: Error output*.
 _ERROR_OUTPUT_KINDS = {
-    "action", "code", "http", "github", "postgres", "artifact", "context", "agent", "set",
+    "action", "code", "http", "github", "postgres", "artifact", "context", "agent", "set", "if",
 }  # fmt: skip
 
 
@@ -75,6 +75,35 @@ def connect(
         target_id=b["id"],
         target_port=bp,
     )
+
+
+def condition(
+    left: str, operator: str = "equals", right: str = "", value_type: str = "string"
+) -> dict[str, Any]:
+    """One condition of an If node's tree (card #450)."""
+    return {
+        "type": "condition",
+        "value_type": value_type,
+        "operator": operator,
+        "left": left,
+        "right": right,
+    }
+
+
+def tree(*items: dict[str, Any], mode: str = "all") -> dict[str, Any]:
+    """A group of conditions (or of groups) of an If node."""
+    return {"type": "group", "mode": mode, "items": list(items)}
+
+
+def if_config(
+    left: str,
+    operator: str = "equals",
+    right: str = "",
+    value_type: str = "string",
+    **more: Any,
+) -> dict[str, Any]:
+    """The config of an If node with one condition (the old rows ``left_1`` / ``operator_1`` / ``right_1`` are gone, card #450)."""
+    return {"conditions": tree(condition(left, operator, right, value_type)), **more}
 
 
 def kind_of(client: Any, graph: dict[str, Any], kind: str) -> dict[str, Any]:

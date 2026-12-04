@@ -168,7 +168,7 @@ export class EditorGuards {
 
   /** The "Guards" section of the settings of an action (in a pipeline) or of a node (in an action): the names of its
    * guards and "Add guard". */
-  section(node) {
+  section(node, { button = true } = {}) {
     const type = this.scopeTypeOf(node) ?? "action";
     const section = document.createElement("div");
     section.className = "ge-inspector__section ge-guard-section";
@@ -182,6 +182,7 @@ export class EditorGuards {
     const { definitionId, inner } = this.#inner(type, node.id);
     if (inner.length) section.append(...this.#innerNames(inner, definitionId ? this.#actionUrl(definitionId) : null));
     heading.hidden = Boolean(section.querySelector(".gd-names[hidden]")) && !inner.length; // nothing to say, nothing shown: no empty area
+    if (!button) return section; // the node window has Add guard in its footer (card #456)
     const add = document.createElement("button");
     add.type = "button";
     add.className = "button button--ghost button--sm";

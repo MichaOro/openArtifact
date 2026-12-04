@@ -226,8 +226,9 @@ The forms you will use, at a glance:
 | `${node:Writer.file:hello.txt}` | The text of its file `hello.txt` (also the form of **Input files**). |
 | `${card.title}`, `${var.name}` | A field of the card, a variable of the run. |
 | `${loop.item}`, `${loop.index}` | The current entry in a loop: see the chapter on lists and loops. |
+| `${now}` | The time at which the node that holds it runs: UTC, to the second, such as `2026-12-03T09:15:00Z`. It is read every time a node runs, not once per run. |
 
-References are filled in only in the settings of nodes, never in the code of a Code node (section 4).
+References are filled in only in the settings of nodes, never in the code of a Code node (section 4). That holds for `${now}` too: `'${now}'` in the code stays those six characters; a script that needs the time reads it with the standard module `datetime`.
 
 ## 7. What a script may do, and why
 

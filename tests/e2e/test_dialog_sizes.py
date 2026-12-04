@@ -23,6 +23,7 @@ EXCEPTIONS = {
     "fields-modal": "wide",
     "node-modal": "wide",
     "guard-modal": "wide",
+    "node-window": "wide",  # the first register of a kind may be rows beside a column: the conditions of an If node (cards #451, #456)
     "retention-modal": "wide",
     "card-rules-modal": "wide",
     "version-modal": "wide",

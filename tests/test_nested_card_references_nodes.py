@@ -25,6 +25,7 @@ from openartifact.engine.github_runner import run_github
 from openartifact.engine.http_runner import run_http
 from openartifact.engine.sqlite_runner import application_source, run_sqlite
 from tests.github_support import TOKEN, FakeGithub, github
+from tests.helpers import if_config
 from tests.test_artifact_node import _Gateway
 from tests.test_http_runner import _Handler, server
 from tests.test_sqlite_node import db
@@ -147,24 +148,18 @@ def test_a_set_node_whose_field_is_a_circle_fails_with_the_field_named() -> None
 
 
 def test_if_compares_the_value_the_fields_lead_to() -> None:
-    config = {
-        "left_1": "${card.prompt}",
-        "operator_1": "equals",
-        "right_1": "Search the repo: ${card.repository}",
-    }
-    assert evaluate_if(config, _view()).port == "yes"  # both sides read through
-    assert (
-        evaluate_if({**config, "right_1": "Search the repo: ${card.repository}!"}, _view()).port
-        == "no"
-    )
+    config = if_config("${card.prompt}", "equals", "Search the repo: ${card.repository}")
+    assert evaluate_if(config, _view()).port == "pass"  # both sides read through
+    other = if_config("${card.prompt}", "equals", "Search the repo: ${card.repository}!")
+    assert evaluate_if(other, _view()).port == "not_pass"
 
 
-def test_if_with_a_circle_goes_to_else_with_the_reason() -> None:
+def test_if_with_a_circle_is_an_error_of_the_node_with_the_reason() -> None:
     result = evaluate_if(
-        {"left_1": "${card.a}", "operator_1": "equals", "right_1": "x"},
+        if_config("${card.a}", "equals", "x"),
         _view(a="${card.b}", b="${card.a}"),
     )
-    assert result.port == "else" and "circular reference" in (result.reason or "")
+    assert result.port == "fail" and "circular reference" in (result.reason or "")
 
 
 def test_switch_matches_on_the_value_the_fields_lead_to() -> None:

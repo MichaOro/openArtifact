@@ -1,11 +1,18 @@
 """The If and Switch nodes: compare values of the run context and choose the way on.
 
 Everything is plain text. The sides of a comparison are the node's texts with their ``${node...}`` /
-``${var...}`` references replaced (:meth:`RunView.render`); a reference that cannot be resolved sends the
-node to *Else* with a reason that names it. Secrets are never replaced here. There is no scripting,
-no pattern matching and no loop.
+``${var...}`` / ``${now}`` references replaced (:meth:`RunView.render`). Secrets are never replaced here. There
+is no scripting, no pattern matching and no loop.
 
-Comparison rules (both sides are trimmed of white space first):
+**If** (card #450) takes a tree of typed conditions (``engine/conditions.py``) and leaves by ``pass`` or ``not_pass``;
+a value that cannot be converted, a reference that cannot be read or a tree that is not valid is an error of the node
+(outcome ``fail``, port ``fail``: the setting *If the node fails* decides whether the run stops or the error output is
+followed). There is no Else and the old flat rows are not read.
+
+**Switch** compares one value with its cases by the rules below; a reference that cannot be resolved sends the node to
+*Else* with a reason that names it.
+
+Comparison rules of the Switch (both sides are trimmed of white space first):
 
 * ``equals`` / ``not equals``: numbers when both sides are numbers, text otherwise.
 * ``contains``, ``starts with``, ``ends with`` (and ``not contains``): text.
@@ -21,13 +28,14 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
+from openartifact.engine import conditions
 from openartifact.engine.context import ContextError, RunView
 from openartifact.engine.results import NodeResult
 from openartifact.graph.node_types import (
-    IF_ROWS,
     SWITCH_CASES,
     UNARY_OPERATORS,
     Ports,
@@ -105,43 +113,76 @@ def compare(left: str, operator: str, right: str, *, case_sensitive: bool = True
     raise UnevaluableError(f"unknown operator '{operator[:40]}'")
 
 
-def evaluate_if(config: dict[str, Any], view: RunView) -> NodeResult:
-    """The result of an If node: port *yes* / *no*, or *else* (outcome fail) when it cannot be decided."""
-    case_sensitive = config.get("case_sensitive", True) is not False
-    rows: list[dict[str, Any]] = []
-    error: str | None = None
-    for n in range(1, IF_ROWS + 1):
-        raw_left = str(config.get(f"left_{n}") or "")
-        if not raw_left.strip():
+#: The settings of the first If node (card #450 removed them): a node that still has one of them is refused.
+OLD_IF_KEYS = frozenset(
+    {"combine"} | {f"{name}_{n}" for name in ("left", "operator", "right") for n in range(1, 6)}
+)
+OLD_FORMAT = "old If format is no longer supported: set the conditions again"
+_UNARY = {
+    o.name for operators in conditions.operators_by_type().values() for o in operators if o.unary
+}
+
+
+def has_old_format(config: dict[str, Any] | None) -> bool:
+    """Whether a node's stored settings are the five rows of the If node before card #450."""
+    return any(config.get(key) is not None for key in OLD_IF_KEYS) if config else False
+
+
+def _rendered(group: conditions.Group, view: RunView, path: str = "") -> conditions.Group:
+    """The tree with the references of every ``left`` and ``right`` replaced; :class:`ContextError` names the path of the first that cannot be.
+
+    A right side the operator ignores is not resolved (a reference in it may be one that cannot be read)."""
+    items: list[conditions.Group | conditions.Condition] = []
+    for index, item in enumerate(group.items):
+        here = f"{path}.items[{index}]" if path else f"items[{index}]"
+        if isinstance(item, conditions.Group):
+            items.append(_rendered(item, view, here))
             continue
-        operator = str(config.get(f"operator_{n}") or "equals")
-        row: dict[str, Any] = {"left": "", "operator": operator, "right": "", "result": None}
-        rows.append(row)
         try:
-            left = view.render(raw_left)
-            row["left"] = _shown(left)
-            right = ""
-            if operator not in UNARY_OPERATORS:
-                right = view.render(str(config.get(f"right_{n}") or ""))
-                row["right"] = _shown(right)
-            row["result"] = compare(left, operator, right, case_sensitive=case_sensitive)
-        except (ContextError, UnevaluableError) as problem:
-            error = error or f"Condition {n}: {problem}"
-    if error is None and not rows:
-        error = "No condition is set"
-    if error is not None:
-        return NodeResult(
-            "fail",
-            output=Ports.ELSE,
-            reason=error,
-            error_kind="invalid_input",
-            port=Ports.ELSE,
-            data={"condition": None, "rows": rows},
-        )
-    results = [bool(r["result"]) for r in rows]
-    holds = all(results) if config.get("combine") != "any" else any(results)
-    port = Ports.YES if holds else Ports.NO
-    return NodeResult("pass", output=port, port=port, data={"condition": holds, "rows": rows})
+            left = view.render(item.left)
+            right = "" if item.operator in _UNARY else view.render(item.right)
+        except ContextError as problem:
+            raise ContextError(f"{here}: {problem}") from problem
+        items.append(replace(item, left=left, right=right))
+    return conditions.Group(group.mode, tuple(items))
+
+
+def _if_error(reason: str, data: dict[str, Any] | None = None) -> NodeResult:
+    return NodeResult(
+        "fail",
+        reason=reason,
+        error_kind="invalid_input",
+        port=Ports.FAIL,
+        data=data if data is not None else {"condition": None, "conditions": []},
+    )
+
+
+def evaluate_if(config: dict[str, Any], view: RunView) -> NodeResult:
+    """The result of an If node: port *pass* or *not_pass*; an error of the node (outcome fail, port *fail*) when its conditions cannot be
+    decided: a tree that is not valid, a reference that cannot be read or a value that does not fit its type.
+
+    The type of a condition is the conversion of its texts (``engine/conditions.py``); numbers are read with the decimal separator frozen with the
+    run (``view.decimal_separator``), strings with the node's ``case_sensitive``. The data holds ``condition`` and the evaluation of each condition.
+    """
+    if has_old_format(config):
+        return _if_error(OLD_FORMAT)
+    case_sensitive = config.get("case_sensitive", True) is not False
+    raw = config.get("conditions")
+    try:
+        tree = conditions.parse_tree(raw)
+    except conditions.ConditionTreeError as problem:
+        return _if_error(f"Conditions: {problem}")
+    try:
+        tree = _rendered(tree, view)
+    except ContextError as problem:
+        return _if_error(f"Condition {problem}")
+    outcome = conditions.evaluate_tree(
+        tree, decimal_separator=view.decimal_separator, case_sensitive=case_sensitive
+    )
+    if outcome.passed is None:
+        return _if_error(f"Condition {outcome.error}", outcome.to_data())
+    port = Ports.PASS if outcome.passed else Ports.NOT_PASS
+    return NodeResult("pass", output=port, port=port, data=outcome.to_data())
 
 
 def evaluate_switch(config: dict[str, Any], view: RunView) -> NodeResult:

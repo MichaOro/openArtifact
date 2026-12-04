@@ -61,6 +61,9 @@ class SettingRead(BaseModel):
     credential_types: list[str] | None = None
     #: The bounds of a ``retry`` setting (ADR-073): ``max_tries`` and ``wait_ms`` as ``[min, max, default]``, ``total_wait_ms``.
     limits: dict[str, Any] | None = None
+    #: A ``conditions`` setting (the If node, card #450): the operators of each value type, in display order (``name`` is stored, ``label`` is shown,
+    #: ``unary``: no right value); its ``limits`` are the guard limits of the module (``max_depth``, ``max_conditions``, ``max_value_length``).
+    value_types: dict[str, list[dict[str, Any]]] | None = None
     #: The sources a ``sources`` setting (the Build Context node, ADR-078) offers, each with its options, and how many a list holds.
     sources: list[dict[str, Any]] | None = None
     max_sources: int | None = None

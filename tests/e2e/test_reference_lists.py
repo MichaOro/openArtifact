@@ -92,10 +92,11 @@ def test_the_http_node_offers_the_card_inputs_variables_earlier_nodes_and_secret
     field = _focus(
         page,
         _open(page, send).get_by_label(label, exact=True),
-        ["card.", "input.", "var.", "secret:", "(Fetch).", "(Remember)."],
+        ["card.", "now", "input.", "var.", "secret:", "(Fetch).", "(Remember)."],
     )
     assert _heads(page, field, "${") == [
         "card.",
+        "now",  # the time of the evaluation (card #448), a leaf without a group behind it
         "input.",
         "var.",
         "secret:",
@@ -105,8 +106,8 @@ def test_the_http_node_offers_the_card_inputs_variables_earlier_nodes_and_secret
     # every group has its icon, drawn by the component (one look for all of them)
     _heads(page, field, "${")
     options = page.locator(MENU).locator("[role=option]")
-    assert options.count() == 6
-    assert page.locator(MENU).locator("[role=option] svg.popover__icon").count() == 6
+    assert options.count() == 7
+    assert page.locator(MENU).locator("[role=option] svg.popover__icon").count() == 7
     assert _heads(page, field, "${node:") == ["(Fetch).", "(Remember)."]
     assert _heads(page, field, "${(") == ["(Fetch).", "(Remember)."]
     assert _heads(page, field, "${input.") == ["input.who"]
@@ -137,9 +138,9 @@ def test_nodes_added_with_the_menu_and_a_variable_typed_in_the_settings_are_offe
     url = _focus(
         page,
         _open(page, http).get_by_label("URL", exact=True),
-        ["card.", "var.", "secret:", "(Edit Fields)."],
+        ["card.", "now", "var.", "secret:", "(Edit Fields)."],
     )
-    assert _heads(page, url, "${") == ["card.", "var.", "secret:", "(Edit Fields)."]
+    assert _heads(page, url, "${") == ["card.", "now", "var.", "secret:", "(Edit Fields)."]
     assert _heads(page, url, "${var.") == ["var.level"]
 
 
@@ -153,15 +154,17 @@ def test_a_node_with_nothing_before_it_is_offered_the_card_and_the_secrets_only(
     only = node(secured, action, "http", name="Only")
     connect(secured, action, trigger, "out", only, "in")
     _sign_in(page, secured_url, f"/actions/{action['slug']}")
-    field = _focus(page, _open(page, only).get_by_label("URL", exact=True), ["card.", "secret:"])
-    assert _heads(page, field, "${") == ["card.", "secret:"]
+    field = _focus(
+        page, _open(page, only).get_by_label("URL", exact=True), ["card.", "now", "secret:"]
+    )
+    assert _heads(page, field, "${") == ["card.", "now", "secret:"]
     for typed in ("${node:", "${(", "${input.", "${var."):
         assert _heads(page, field, typed) == [], typed
 
 
 #: Every field that takes references in the editor and the groups its list offers: the manifest's `references: all` adds the stored secrets,
 #: `context` is the same without them (a condition or a stored query never names a secret).
-CONTEXT = ["card.", "input.", "var."]
+CONTEXT = ["card.", "now", "input.", "var."]
 ALL = [*CONTEXT, "secret:"]
 
 
@@ -170,8 +173,6 @@ ALL = [*CONTEXT, "secret:"]
     [
         ("http", {}, "url", ALL),
         ("set", {"fields": "x = y"}, "fields", CONTEXT),
-        ("if", {"left_1": "x", "right_1": "x"}, "left_1", CONTEXT),
-        ("if", {"left_1": "x", "right_1": "x"}, "right_1", CONTEXT),
         ("switch", {"value": "x", "case_1": "x"}, "value", CONTEXT),
         ("switch", {"value": "x", "case_1": "x"}, "case_1", CONTEXT),
         ("github", {"repository": "o/r"}, "repository", CONTEXT),

@@ -117,10 +117,17 @@ python_functions = ["test_*"]
 asyncio_mode = "auto"
 # A hanging test fails after two minutes instead of stalling the run. Parallel runs are opt-in: `pytest -n auto`.
 timeout = 120
+# Time limits per test (tests/time_limits.py): only a warning, never a failure; the seconds of the phase call of a test without load.
+# Override: OPENARTIFACT_TEST_WARN_AFTER, OPENARTIFACT_TEST_VERY_SLOW_AFTER. A test slow for a reason: @pytest.mark.slow(reason="...").
+slow_warn_seconds = "5"
+slow_very_seconds = "30"
+slowest_report_count = "50"
 # Browser tests are slow and need a browser: run them explicitly with `pytest -m e2e`.
 addopts = "-m 'not e2e'"
 markers = [
   "e2e: browser tests against a running application (pytest -m e2e)",
+  "core: tests every pull request must pass (the default; set from tests/ci_tiers.json, select with -m core)",
+  "extended: tests of the full run only (presentation, rare paths, slow ones; select with -m extended)",
   "live: manual tests that reach a real service over the internet (opt in with the env var the test names)",
 ]
 filterwarnings = [
@@ -137,6 +144,15 @@ concurrency = ["greenlet", "thread"]
 omit = [
     "*/tests/*",
     "*/cli.py",
+]
+
+[tool.coverage.paths]
+# `coverage combine` of the data files of the CI blocks (card #441): each block ran in its own checkout, the files are
+# recorded under the path of that checkout. The first entry is where the report reads the source; the other patterns are
+# merged into it.
+source = [
+    "openartifact/",
+    "*/openartifact/",
 ]
 
 [tool.coverage.report]

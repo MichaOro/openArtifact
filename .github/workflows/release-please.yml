@@ -49,6 +49,7 @@ jobs:
     permissions:
       contents: write
       packages: write
+      actions: read # release.yml calls ci.yml, whose job "pytest (Python 3.12)" reads the artifacts of the run (coverage data)
     uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}

@@ -55,7 +55,7 @@ execution) and, in the run context, one entry with the same **core**, whatever i
 | Field | Type | Meaning |
 |-------|------|---------|
 | `success` | `true` / `false` | the node succeeded; the engine sets it from `outcome`, a kind does not have to |
-| `outcome` | `pass` / `fail` | the port it leaves by (a node that chooses its branch, If and Switch, passes when it could decide) |
+| `outcome` | `pass` / `fail` | the port it leaves by (a node that chooses its branch, If and Switch, passes when it could decide; an If that cannot decide fails) |
 | `reason` | text or `null` | why it failed (or a note on a pass); a sentence for people, cut at 1000 characters |
 | `output` | text | what the node produced as text; at most 4 KiB in the context, the step has all |
 | `data` | object or `null` | the extras of the kind (the table below) |
@@ -109,7 +109,7 @@ What each kind puts in `output` and `data` (the rest of the core is the same for
 | Edit Fields (Set) | none | `fields` (the names set) |
 | Split List | "8 items" | `items` (the list), `count` |
 | Join List | the joined text; the context keeps all of it, up to the node's size limit | `count`, `size_bytes`, `cut` |
-| If | the port chosen | `condition` (`true`, `false`, `null` when undecidable), `rows` |
+| If | `pass` or `not_pass` | `condition` (`true`, `false`, `null` when undecidable), `conditions` (one entry per condition) |
 | Switch | the port chosen | `value`, `matched`, `cases` |
 | Agent | the final answer; with an [answer format](agents.md#2-write-and-publish-an-agent) the checked document as JSON | `model`, `usage`, `finish_reason`, `iterations`, ... and, with an answer format, its fields (`passed`, ...), `repaired`, `answer_calls` ([Agents](agents.md)) |
 
@@ -148,6 +148,7 @@ server restart and is shown in the History tab ([Execution history](execution-hi
 | `${input.name}` | an input of the action that is running (ADR-083): declared on its Trigger, given by the node that runs it |
 | `${var.name}` | a variable |
 | `${card.name}` | a parameter of the artifact (see [below](#card-parameters-card-the-artifact-fields)) |
+| `${now}` | the time at which the node is **evaluated** (card #448, ADR-033 addendum): UTC, ISO 8601 to the second, with `Z`, e.g. `2026-12-03T09:15:00Z`. It is read every time a reference is filled in, so two nodes of one run, or one node in two rounds of a loop, see two times. It has no path (`${now.year}` is a malformed reference), is not allowed in the scheme or host of a URL, and, like every reference, is not filled in the source of a Code node. In an Agent node it goes in through the *Inputs* mapping (`when = ${now}`), not in a prompt |
 
 A node is best written by its **id**, `${node:<uuid>.output}`: the reference list of the editor inserts it and shows the node's name (`(Fetch).output`),
 and a line under the field says which nodes the ids are now (`Reads: …`). The same action definition placed more than once in a pipeline is shown as
@@ -938,56 +939,124 @@ SELECT max(finished_at) AS last_step FROM v_guard_steps WHERE execution_id = ?1
 ## If and Switch nodes
 
 Two nodes that choose the way on by a value of the [run context](#the-run-context-and-references). They do no work
-of their own and cannot fail open (there is no *If the node fails* setting). There is no scripting, no regular
-expression and no loop: a fixed list of comparisons.
+of their own. There is no scripting, no regular expression and no loop. The **If** compares typed values in a tree of
+groups; the **Switch** compares one value with up to six cases and keeps its own, simpler list of operators.
 
 ### If
 
-Up to five conditions (rows **Condition 1** to **5**; a row whose *Value* is empty is unused) joined by *all*
-(and) or *any* (or). Each row has a *Value* (text, may hold `${node.NAME.output}` or `${var.name}`), an *Operator*
-and *Compare with* (text, may hold references; ignored by the operators without a right side).
+An If has one setting for what it decides, **Conditions**: a tree of groups. A double click on the node (or Enter, or *Edit* in its menu) opens its window
+directly, with two registers (card #456): **Conditions**, which is the first one shown: the groups and their rows on the left, the options
+(*Case sensitive*), the limits and the meaning of the outputs on the right; and **Settings**, with *If the node fails* (*Stop the run* or *Error output*), a line
+about the node and the guards that watch it. *Add guard* and *Delete* are in the footer. *Done* saves both registers, *Cancel* drops the changes (Escape asks first when
+something was changed). A row is the value, the type, the operator of that type and the value to compare
+with (hidden for an operator that needs none). The last condition cannot be removed, a
+refusal of the server stays in the window on the row it names, and an empty value is a warning on its row. A group is **all** (every item must hold, an *and*) or
+**any** (one is enough, an *or*), and holds conditions and further groups, nested as you like. A new node starts with one group *all* and one
+empty condition. Each condition has
+
+- a **type** (String, Number, Boolean, Date & Time, Array, Object), which *is* the conversion of its texts: `"5"` is a number under Number, `"true"` is a boolean
+  under Boolean, `[1, 2]` is a list under Array. A text that does not fit its type is an error of the node, never a quiet "no";
+- an **operator** of that type;
+- a **left** value and, for the operators that take one, a **right** value. Both are texts and may hold `${node.NAME.output}`, `${var.name}`,
+  `${card.name}` and `${now}` (the time the node is evaluated at, UTC, ISO 8601, to the second). `${secret:NAME}` is refused (a branch could
+  reveal a secret); only the run context is a source.
+
+Both sides are trimmed of white space first (so the newline at the end of an Execute Command node's output does not matter).
+*Case sensitive* (on by default) is a setting of the node, made in the Conditions dialog, and applies to strings only (it is off while no condition is a string).
+
+| Type | Operators | Reads |
+|------|-----------|-------|
+| String | equals, not equals, contains, not contains, starts with, ends with, is empty, is not empty | the text as it is. *is empty*: empty after trimming |
+| Number | =, !=, >, <, >=, <=, is empty, is not empty | `[+-]digits[.digits][e[+-]digits]` with the decimal separator below |
+| Boolean | is true, is false, is empty, is not empty | only `true` or `false`, in any case |
+| Date & Time | is equal to, is before, is after, is before or equal, is after or equal, is empty, is not empty | ISO 8601 or an epoch in seconds, see below |
+| Array | contains, not contains, length equals, length greater than, length less than, is empty, is not empty | JSON text of an array, see below |
+| Object | has key, does not have key, is empty, is not empty | JSON text of an object, see below |
+
+*is empty* and *is not empty* look at the left value only; so do *is true* and *is false*. The other operators compare the left with the right value.
+(For Array and Object, *is empty* means "has no element" and "has no key", see below.)
+
+**Numbers** are read with the decimal separator of the personal setting *Decimal separator* (Settings > Personal > Execution; a point by default, or a
+comma). A run freezes it when it starts, so a pipeline with number conditions depends on this setting: changing it changes how `1,5` is read. The
+other character in a number is an error, never a thousands separator.
+
+**Date & Time** is compared **as written**, the wall clock without any conversion of the time zone: a `Z` or `+02:00` at the end is checked and read, but
+not converted, so `2026-03-01T10:00:00+02:00` and `2026-03-01T10:00:00Z` are equal. A date alone (`2026-03-01`) is 00:00:00; the time may be written
+`hh:mm`, `hh:mm:ss` or with a fraction of up to nine digits, after a `T` or a space. A whole number is an **epoch in seconds**, read as a UTC wall clock
+(milliseconds are an error with a hint). The compact date `20260301` is a whole number, so it is read as an epoch, not as a date: write `2026-03-01`.
+`${now}` has the form the type reads, so *`${now}` is after `2026-01-01`* works.
+
+**Arrays and objects** read the left value as **JSON text**, for example `${node.Fetch.data.items}` (the data of a node that holds a list is
+handed over as JSON text) or `${var.payload}`. Nothing is evaluated: there is no expression, no function and no regular expression, only the operators
+above. The text is read with a JSON parser; whole numbers are exact, other numbers are decimals (`2.50` is `2.5`), and `NaN` and `Infinity` are not JSON.
+
+- **What is an error, not a quiet "no".** A text that is not JSON (`{oops`), JSON of the other type (an object under Array, a list under Object, a
+  number, a string, `null`), an **empty text** (`""`: write `[]` or `{}` for an empty list or object; this holds for *is empty* too, an empty text
+  is no empty array), nesting deeper than **20** levels (lists and objects together) and a text longer than 1,000,000 characters. The error names the
+  side and says what was found (`left value is an object, not an array`). It fails the node like any value that does not fit its type.
+- **contains / not contains (Array).** The *value to compare with* is read as JSON first: `2` is the number, `"a"` the text a, `true`, `null`, `[1, 2]`
+  and `{"a": 1}` are values. When it is **not JSON**, it is the plain text: `red` is the text red. The array contains it when an **element equals**
+  it: numbers by value (`1.0` equals `1`), `true` is not `1`, lists in the same order, objects with the same keys and values. Never a part of a text
+  (`["red"]` does not contain `re`), and a text is not a number (`["1"]` does not contain `1`; write `"1"`). An empty value to compare with is the
+  empty text (`[""]` contains it). *Case sensitive* does not apply.
+- **length equals / greater than / less than (Array).** The value to compare with is a whole number (`[+-]digits`); `1.5`, `1,5`, `two` and an
+  empty value are an error. The decimal separator of the personal settings does not matter here.
+- **has key / does not have key (Object).** The value to compare with is a **path** of keys joined by `.`: `owner.name`. A segment is a key of an
+  object or, inside a list, an **index** (`items.0`, `items.1.id`: digits, counted from 0, no sign, no leading zero). A key that is there with the
+  value `null` is there; a path through a text, a number or `null` is simply not there (`has key` is false). Case counts. A key that itself
+  contains a dot (`"a.b"`) **cannot be addressed**. An empty path or an empty segment (`a..b`, `.a`) is an error.
+- **is empty / is not empty.** An array is empty when it has no element, an object when it has no key (`[null]` is not empty).
+
+```json
+{"type": "condition", "value_type": "array", "operator": "length greater than", "left": "${node.Fetch.data.items}", "right": "0"}
+{"type": "condition", "value_type": "object", "operator": "has key", "left": "${node.Fetch.data.meta}", "right": "owner.name"}
+```
 
 | Outputs | Meaning |
 |---------|---------|
-| **Yes** | The conditions hold (all, or any) |
-| **No** | They do not |
-| **Else** | They could not be evaluated: an unresolvable reference, a side that is not a number or a boolean where one is needed, or no condition set. The step is a failure with the reason; if nothing is connected at Else, the action fails |
+| **Pass** | The conditions hold |
+| **Not pass** | They do not. This is an ordinary result, not an error |
+| **On Fail** | Only with *If the node fails* = *Error output*: the node could not decide (see below) |
 
-| Operator | Holds when | Right side |
-|----------|------------|------------|
-| equals / not equals | equal; as numbers when both sides are numbers (`1.0` equals `1`), otherwise as text | yes |
-| contains / not contains | the left text contains the right text | yes |
-| starts with / ends with | the left text starts or ends with the right text | yes |
-| greater than / less than / greater or equal / less or equal | numeric comparison; both sides must be numbers, otherwise **Else** | yes |
-| is true / is false | the left side is `true` or `false` (lowercase, JSON); anything else goes to **Else** | no |
-| is empty / is not empty | empty text, only white space, `null`, `[]` or `{}` | no |
+There is **no Else**: whatever does not hold is *Not pass*. *If the node fails* offers **Stop the run** (the default) and **Error output**; there is no
+*Continue* and no *Retry on fail*, because the node is deterministic and a failed condition has nothing to pass on. A node fails when a value cannot
+be converted to its type (`"many"` under Number), a reference cannot be resolved, or the tree is not valid. The reason names the condition by its path
+(`items[1].items[0]: left value 'many' is not a number`). With *Stop the run* the action ends as failed; with *Error output* the run goes on through **On
+Fail**, and the failure stays as data (`data.error`).
 
-Comparison rules: both sides are trimmed of white space first (so the newline at the end of an Execute Command node's output does
-not matter); text is compared **case-sensitively** unless *Case sensitive* is switched off; a number is an optional
-sign, digits, an optional decimal point and an optional exponent (`-3`, `+2.5`, `1e3`), no thousands separators; all
-conditions are evaluated, and an error in any of them sends the node to **Else** (the reason names the first one).
-`${secret:NAME}` is refused in conditions when you save (a branch could reveal a secret); only the run context is a
-source.
+The tree is checked when you save it (the limits are depth 10 and 200 conditions, a protection that is reported clearly) and again by the check before
+publishing: an invalid tree is an error with its path, an **empty left value** is a warning, and the references in every left and right value are
+checked like those of any other node. A deep nesting is no error: only the interface asks "Are you sure?", from depth 4.
 
-The step records the way taken and what was compared (values cut at 200 characters):
+The step records the way taken and what was compared (values cut at 200 characters; a condition is named by its path in the tree):
 
 ```json
 {"condition": true,
- "rows": [{"left": "high", "operator": "equals", "right": "high", "result": true},
-          {"left": "7", "operator": "greater than", "right": "5", "result": true}]}
+ "conditions": [{"path": "items[0]", "type": "string", "operator": "equals", "left": "high", "right": "high", "result": true, "error": null},
+                {"path": "items[1]", "type": "number", "operator": ">", "left": "7", "right": "5", "result": true, "error": null}]}
 ```
 
-outcome `pass` for Yes and No, outcome `fail` with port `else` (and `"condition": null`) when it could not be decided.
+The output text is `pass` or `not_pass`. All conditions are evaluated (no short circuit), so the trace is complete; when one fails, `condition` is
+`null` and that entry has `result: null` and its `error`.
+
+**The old format is gone.** An If made before the tree (five rows `left_1` ... `right_5`, `combine`, the outputs Yes, No and Else) is not read: the
+check before publishing refuses it with *old If format is no longer supported: set the conditions again* and a run of it fails with the same
+words. Saving the conditions clears what the old format left in the node; the connections at Yes, No and Else do not carry over, connect Pass and Not pass.
 
 ### Switch
 
 Compares one *Value* with up to six *cases* and leaves by the first case that holds: outputs **Case 1** ... **Case 6**
-and **Else**. Each case is a rule of its own: an *Operator* (the same list as the If node; `equals` when nothing is
+and **Else**. Each case is a rule of its own: an *Operator* (a list of its own: equals, not equals, contains, not contains, starts with, ends with,
+is empty, is not empty, greater than, less than, greater or equal, less or equal, is true, is false; `equals` when nothing is
 chosen) and the value to *Compare with*, which may hold references (`${node...}`, `${var...}`, `${card...}`, not
 secrets). *Case sensitive* (on by default) applies to every case. A case is in use when it has a value, or an operator
 that needs none (`is empty`, `is not empty`, `is true`, `is false`); an unused case has no output at all (connections to
 it are refused, and making it unused removes its connection). In the editor an output is labelled with its rule: the
-value for `equals`, otherwise the operator before it (`> 10`, `contains urgent`, `is empty`).
+value for `equals`, otherwise the operator before it (`> 10`, `contains urgent`, `is empty`). The Switch does not use the types of the If yet.
+
+Its numbers are written with a point and compared by these rules (both sides trimmed): `equals` and `not equals` compare numbers when both
+sides are numbers (`1.0` equals `1`), otherwise text; the four ordering operators need numbers on both sides; `is true` and `is false` need `true` or
+`false` (lowercase); `is empty` also holds for `null`, `[]` and `{}`.
 
 **Else** is taken when no case holds (outcome `pass`), or when the value or a case cannot be resolved or compared
 (outcome `fail`, with the reason, for example `Case 2: both sides must be numbers for greater than`). Step data:
@@ -1015,9 +1084,9 @@ as `${var.name}` in the nodes after it.
 
 An Execute Command node *Classify* reads the text of the ticket from `context.json`, prints
 `{"ok": true, "vars": {"priority": "high", "score": 7}}` and declares `priority` and `score` under *Sets variables*.
-An **If** node *Is urgent* with `${var.priority}` equals `high` and `${var.score}` greater than `5` (all) leads by
-**Yes** to an HTTP node that pages on-call, by **No** to an Execute Command node that queues the ticket, and by **Else** (the
-variable was not set, the score is no number) to the Output's **On Fail**. A **Switch** on `${var.tier}` with the
+An **If** node *Is urgent* with the conditions *all of*: String `${var.priority}` equals `high` and Number `${var.score}` > `5` leads by
+**Pass** to an HTTP node that pages on-call, by **Not pass** to an Execute Command node that queues the ticket, and, with *If the node fails* set to
+*Error output*, by **On Fail** (the variable was not set, the score is no number) to the Output's **On Fail**. A **Switch** on `${var.tier}` with the
 cases `silver`, `gold`, `platinum` sends each tier to its own handling and everything else by **Else**.
 
 ### Suggestions while typing

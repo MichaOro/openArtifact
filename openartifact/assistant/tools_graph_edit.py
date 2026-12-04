@@ -27,6 +27,7 @@ from openartifact.changes import recorder
 from openartifact.changes.schemas import ChangeRead
 from openartifact.changes.sites import differing, record_for
 from openartifact.comments.schemas import Author
+from openartifact.engine.conditions import operators_by_type
 from openartifact.graph.editing import (
     artifact_mapping_error,
     edge_names,
@@ -49,6 +50,28 @@ _AUTHOR = Author("assistant", ACTOR)
 _COLUMN, _TOP = 200.0, 164.0
 _ACTION_X, _ACTION_Y, _ACTION_STEP = 24.0, 48.0, 56.0
 
+
+def _if_conditions() -> str:
+    """What the model must know to write the ``conditions`` of an If node (card #450): the shape of the tree, the operators of each type, the
+    texts and the ports. Built from the module, so the list cannot differ from what the node accepts."""
+    operators = "; ".join(
+        f"{name}: {', '.join(o.name for o in ops)}" for name, ops in operators_by_type().items()
+    )
+    return (
+        'An If node takes `conditions`, a tree: {"type": "group", "mode": "all" or "any", "items": [groups or conditions]} where a condition '
+        'is {"type": "condition", "value_type": "string"|"number"|"boolean"|"datetime"|"array"|"object", "operator": ..., "left": text, "right": text}. '
+        f"Operators by value_type: {operators}. is empty, is not empty, is true and is false take no right text. The value_type is the "
+        "conversion: a text that does not fit it is an error of the node, not a quiet false. array and object read the left text as JSON text "
+        "(for example ${node.NAME.data.items}; an empty text, text that is not JSON and JSON of the other type are errors, nesting is read to 20 levels): "
+        'contains takes a JSON value on the right (2, "a", null) or, when that is not JSON, the plain text; the length operators take a whole '
+        "number; has key takes a path such as a.b or items.0 (a key that holds a dot cannot be addressed). left and right are texts that may hold ${var.name}, "
+        "${node.NAME.output} or ${now} (UTC, ISO 8601); never a secret. Groups may be nested; a group has at least one item. "
+        "The If has the outputs pass and not_pass (a condition that does not hold is not_pass, not an error) and, only with "
+        'config {"on_failure": "error_output"}, the output fail for an error; there is no else.'
+    )
+
+
+IF_CONDITIONS = _if_conditions()
 _NODE = {
     "type": "string",
     "description": "The name (unique in the graph) or the id of a node of the graph.",
@@ -528,7 +551,7 @@ TOOLS: tuple[AssistantTool, ...] = (
         "add_node",
         f"{EDITS_DRAFT} Adds a node to the draft of a pipeline or action. `kind` is a node kind (list_node_types); an action node needs "
         "`stage`, the name of a stage of the graph. `config` holds settings by key (get_node_type), checked like the editor checks them; "
-        "a secret is only ever written as ${secret:NAME}. Names are unique in a graph. Returns the node with its ports.",
+        f"a secret is only ever written as ${{secret:NAME}}. {IF_CONDITIONS} Names are unique in a graph. Returns the node with its ports.",
         _object(
             {
                 "graph": _GRAPH,
@@ -558,8 +581,8 @@ TOOLS: tuple[AssistantTool, ...] = (
     AssistantTool(
         "update_node",
         f"{EDITS_DRAFT} Changes a node of the draft: its name, its place, or its settings (`config`, merged per key, null resets a "
-        "key, checked like the editor checks them; a secret is only ever written as ${secret:NAME}). A change that changes nothing is "
-        "not logged. Returns the node.",
+        f"key, checked like the editor checks them; a secret is only ever written as ${{secret:NAME}}). {IF_CONDITIONS} A change that "
+        "changes nothing is not logged. Returns the node.",
         _object(
             {
                 "graph": _GRAPH,
@@ -600,7 +623,7 @@ TOOLS: tuple[AssistantTool, ...] = (
                 },
                 "source_port": {
                     "type": "string",
-                    "description": "The output port, e.g. out, pass, true.",
+                    "description": "The output port, e.g. out, pass, not_pass (an If node), case_1 (a Switch node).",
                 },
                 "target": {**_NODE, "description": "The node the connection ends at (name or id)."},
                 "target_port": {"type": "string", "description": "The input port, e.g. in."},

@@ -24,6 +24,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.agents.tool_config import http_tool_problem
 from openartifact.artifact_fields.service import field_specs
+from openartifact.engine import conditions
+from openartifact.engine.branching import OLD_FORMAT, has_old_format
 from openartifact.engine.context import (
     BUILT_IN_CARD,
     NO_RESULT_KINDS,
@@ -313,6 +315,49 @@ class _Checker:
         ):
             self.add("error", "http_tool_former_settings", node, problem)
 
+    def check_conditions(self, node: Mapping[str, Any]) -> None:
+        """The conditions of an If node (card #450): a node of the old format and a tree that is not valid are errors (the second names the path of
+        the problem, the limits of the module among them), a secret in a text is an error (a branch could reveal it), an empty left value is a
+        WARNING (the condition then compares nothing; it may be a reference that is filled later, so the owner decides). The references in the
+        texts are checked with the rest of the node's texts (``check_node``). A deep nesting is no finding: only the interface asks."""
+        if node["kind"] != NodeKind.IF:
+            return
+        config = node.get("config") or {}
+        if has_old_format(config):
+            self.add("error", "if_old_format", node, OLD_FORMAT)
+            return
+        try:
+            tree = conditions.parse_tree(config.get("conditions"))
+        except conditions.ConditionTreeError as problem:
+            self.add(
+                "error", "condition_tree_invalid", node, f"the conditions are not valid: {problem}"
+            )
+            return
+        for path, text in conditions.texts_of(config.get("conditions")):
+            if "${secret" in text:
+                self.add(
+                    "error",
+                    "condition_secret",
+                    node,
+                    f"{path}: ${{secret:NAME}} cannot be used in a condition: a branch could reveal the secret",
+                )
+        self._empty_values(node, tree)
+
+    def _empty_values(
+        self, node: Mapping[str, Any], tree: conditions.Group, path: str = ""
+    ) -> None:
+        for index, item in enumerate(tree.items):
+            here = f"{path}.items[{index}]" if path else f"items[{index}]"
+            if isinstance(item, conditions.Group):
+                self._empty_values(node, item, here)
+            elif not item.left.strip():
+                self.add(
+                    "warning",
+                    "condition_value_empty",
+                    node,
+                    f"{here}: the value to compare is empty, so the condition compares nothing: write the value or a reference",
+                )
+
     # ── what a node's settings refer to ──────────────────────────────
 
     def check_node(self, node: Mapping[str, Any]) -> None:
@@ -574,6 +619,8 @@ class _Checker:
                 )
         elif ref.kind == "loop":
             self.check_loop_reference(node, shown, ref)
+        elif ref.kind == "now":
+            return  # ${now} is the time of the evaluation: it works in every node (card #448)
         elif ref.kind == "var":
             if self.variables is not None and ref.name not in self.variables:
                 self.add(
@@ -810,6 +857,7 @@ async def check(
         checker.check_workbench(node)
         checker.check_plaintext(node)
         checker.check_agent_tool(node)
+        checker.check_conditions(node)
         checker.check_mapping(node)
         checker.check_unused_files(node)
     checker.check_loops()
