@@ -13,7 +13,7 @@ from __future__ import annotations
 import sys
 
 from openartifact.config import Settings
-from openartifact.distribution import build_core
+from openartifact.distribution import NAME, build_core
 from openartifact.migrations import CONFIG_FILE
 from openartifact.start_check import current_revision
 from openartifact_core import MigrationError, downgrade_chain, upgrade_all
@@ -24,25 +24,26 @@ USAGE = "usage: python -m openartifact.migrate [upgrade | downgrade <chain> <rev
 
 def _downgrade(name: str, revision: str) -> int:
     registry = build_core(discovery=True)
-    chains = {chain.name: chain for _, chain in chains_of(registry)}
+    chains = {chain.name: chain for _, chain in chains_of(registry, host=NAME)}
     settings = Settings()
     database = settings.data_dir / settings.database_filename
-    for dependent in dependents_of(registry, name):
+    for dependent in dependents_of(registry, name, host=NAME):
         if current_revision(database, chains[dependent].version_table) is not None:
             sys.stderr.write(
                 f"The chain {dependent!r} needs {name!r} and still has revisions applied: downgrade it first "
                 f"(python -m openartifact.migrate downgrade {dependent} base).\n"
             )
             return 2
-    downgrade_chain(registry, name, revision, config_file=CONFIG_FILE)
+    downgrade_chain(registry, name, revision, config_file=CONFIG_FILE, host=NAME)
     return 0
 
 
 def _upgrade() -> int:
     """Every chain to its head. A chain that breaks the rules, or a chain of another distribution that fails, stops the run with one
-    sentence and the exit code 2 (no refusal: a half migrated schema is worse than no start); the sentence says what was upgraded."""
+    sentence and the exit code 2 (no refusal: a half migrated schema is worse than no start); the sentence says what was upgraded.
+    The host is distribution 0, whatever another distribution claims in its settings."""
     try:
-        upgrade_all(build_core(discovery=True), config_file=CONFIG_FILE)
+        upgrade_all(build_core(discovery=True), config_file=CONFIG_FILE, host=NAME)
     except MigrationError as error:
         done = (
             f"upgraded before it: {', '.join(error.upgraded)}"

@@ -18,12 +18,14 @@ Nothing is written to a database that is already at the head of every chain.
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from sqlalchemy import MetaData
 
 from alembic import command
 from openartifact_core.settings import SETTINGS_SLOT, EnvSettings
@@ -41,9 +43,9 @@ SLOTS = {
 
 
 class MigrationError(Exception):
-    """The chains cannot be run: a value that is no chain, a table outside the prefix of its distribution, two chains that share a
-    version table or a directory, a chain that needs one that is not there, chains that need each other, or a chain of a distribution
-    other than the host's that failed while it ran. The sentence names the distribution.
+    """The chains cannot be run: a value that is no chain, a field of a chain of the wrong kind, a table outside the prefix of its
+    distribution, two chains that share a version table or a directory, a chain that needs one that is not there, chains that need
+    each other, or a chain of a distribution other than the host's that failed while it ran. The sentence names the distribution.
 
     This is no refusal of a distribution (it is no :class:`~openartifact_core.contract.FailClosedError`): a half migrated schema is
     worse than no start, so the run stops and the start with it (ADR-131, addendum 8). :attr:`upgraded` names the chains that were
@@ -81,20 +83,47 @@ def _host_of(registry: Registry) -> str | None:
     return None
 
 
-def chains_of(registry: Registry) -> list[tuple[str, Chain]]:
+def _wrong_field(chain: Chain) -> tuple[str, str] | None:
+    """The first field of ``chain`` that is not of the kind the runner uses it as, with that kind; ``None`` when every one is."""
+    checks = (
+        ("name", isinstance(chain.name, str), "str"),
+        ("script_location", isinstance(chain.script_location, (str, os.PathLike)), "path"),
+        ("version_table", isinstance(chain.version_table, str), "str"),
+        ("metadata", isinstance(chain.metadata, MetaData), "MetaData"),
+        (
+            "needs",
+            isinstance(chain.needs, tuple) and all(isinstance(n, str) for n in chain.needs),
+            "tuple of names",
+        ),
+    )
+    return next(((field, kind) for field, ok, kind in checks if not ok), None)
+
+
+def chains_of(registry: Registry, *, host: str | None = None) -> list[tuple[str, Chain]]:
     """``(distribution, chain)`` in the order they run: the order of the slot, each chain after the chains it needs.
 
-    Raises :class:`MigrationError` for a value that is no :class:`Chain`, a chain of a distribution other than the host's that has
-    a table not starting with ``<name>_`` (checked here, before anything runs), two chains with one version table or one directory, a
-    need that is not contributed, and needs that go in a circle."""
+    ``host`` is the name of the host's distribution when the caller knows it (the application does): its chain is the one whose
+    tables keep their names, whatever another distribution claims in ``settings.env``. Without it the host is the first distribution
+    there whose settings are marked ``host=True``.
+
+    Raises :class:`MigrationError` for a value that is no :class:`Chain`, a chain of a distribution other than the host's with a
+    field of the wrong kind or a table not starting with ``<name>_`` (checked here, before anything runs), two chains with one version
+    table or one directory, a need that is not contributed, and needs that go in a circle."""
+    if host is None:
+        host = _host_of(registry)
     found: dict[str, tuple[str, Chain]] = {}
     for contribution in registry.contributions(MIGRATIONS_SLOT):
         if not isinstance(contribution.value, Chain):
             raise MigrationError(
                 f"the migration chain {contribution.distribution}/{contribution.key} is no Chain"
             )
+        if contribution.distribution != host and (bad := _wrong_field(contribution.value)):
+            field, kind = bad
+            raise MigrationError(
+                f"the field {field!r} of the migration chain {contribution.distribution}/{contribution.key} is no {kind} "
+                f"({type(getattr(contribution.value, field)).__name__})"
+            )
         found[contribution.value.name] = (contribution.distribution, contribution.value)
-    host = _host_of(registry)
     for distribution, chain in found.values():
         if distribution == host:
             continue
@@ -145,13 +174,15 @@ def chains_of(registry: Registry) -> list[tuple[str, Chain]]:
     return ordered
 
 
-def foreign_tables_of(registry: Registry, chain: Chain) -> frozenset[str]:
+def foreign_tables_of(
+    registry: Registry, chain: Chain, *, host: str | None = None
+) -> frozenset[str]:
     """The names of the tables that belong to the other chains: their model tables and their version tables.
 
     The ``env.py`` of ``chain`` leaves them out when it compares its metadata with the database (``alembic check``, autogenerate),
-    so a table of another chain is never reported as removed from this one."""
+    so a table of another chain is never reported as removed from this one. ``host`` as in :func:`chains_of`."""
     names: set[str] = set()
-    for _, other in chains_of(registry):
+    for _, other in chains_of(registry, host=host):
         if other.name != chain.name:
             names.update(other.metadata.tables)
             names.add(other.version_table)
@@ -188,21 +219,28 @@ def config_of(
 
 
 def upgrade_all(
-    registry: Registry, revision: str = "head", *, config_file: Path | None = None
+    registry: Registry,
+    revision: str = "head",
+    *,
+    config_file: Path | None = None,
+    host: str | None = None,
 ) -> list[str]:
     """Upgrade every chain of the slot to ``revision`` in order; the names of the chains that were run.
 
     The rules of the chains are checked before anything runs (:func:`chains_of`), so a :class:`MigrationError` from them means that no
     chain was upgraded. A chain of a distribution other than the host's that fails while it runs raises :class:`MigrationError` with
     the kind of the error and the chains upgraded before it (they stay upgraded; the failing chain stays at its last revision that
-    went through; the chains after it do not run). A failure of the host's own chain passes on as it is."""
-    host = _host_of(registry)
+    went through; the chains after it do not run). A failure of the host's own chain passes on as it is. ``host`` as in
+    :func:`chains_of`."""
+    if host is None:
+        host = _host_of(registry)
     ran: list[str] = []
-    for distribution, chain in chains_of(registry):
+    for distribution, chain in chains_of(registry, host=host):
         logger.debug("migrating the chain %s/%s", distribution, chain.name)
         try:
             command.upgrade(
-                config_of(chain, config_file, foreign_tables_of(registry, chain)), revision
+                config_of(chain, config_file, foreign_tables_of(registry, chain, host=host)),
+                revision,
             )
         except Exception as error:
             if distribution == host:
@@ -218,9 +256,9 @@ def upgrade_all(
     return ran
 
 
-def dependents_of(registry: Registry, name: str) -> list[str]:
-    """The chains that need ``name``, directly or through others, in the order they run."""
-    ordered = [chain for _, chain in chains_of(registry)]
+def dependents_of(registry: Registry, name: str, *, host: str | None = None) -> list[str]:
+    """The chains that need ``name``, directly or through others, in the order they run. ``host`` as in :func:`chains_of`."""
+    ordered = [chain for _, chain in chains_of(registry, host=host)]
     found = {name}
     for chain in ordered:  # dependency order: a chain's needs are seen before it
         if found & set(chain.needs):
@@ -229,30 +267,41 @@ def dependents_of(registry: Registry, name: str) -> list[str]:
 
 
 def downgrade_all(
-    registry: Registry, revision: str = "base", *, config_file: Path | None = None
+    registry: Registry,
+    revision: str = "base",
+    *,
+    config_file: Path | None = None,
+    host: str | None = None,
 ) -> list[str]:
     """Downgrade every chain of the slot to ``revision`` in the reverse order of :func:`upgrade_all`: a chain is taken back before
     the chains it needs. The names of the chains that were run. (``revision`` is the same for every chain, so it is ``base`` in
-    practice: the revisions of one chain mean nothing to another.)"""
+    practice: the revisions of one chain mean nothing to another.) ``host`` as in :func:`chains_of`."""
     ran: list[str] = []
-    for distribution, chain in reversed(chains_of(registry)):
+    for distribution, chain in reversed(chains_of(registry, host=host)):
         logger.debug("downgrading the chain %s/%s", distribution, chain.name)
         command.downgrade(
-            config_of(chain, config_file, foreign_tables_of(registry, chain)), revision
+            config_of(chain, config_file, foreign_tables_of(registry, chain, host=host)),
+            revision,
         )
         ran.append(chain.name)
     return ran
 
 
 def downgrade_chain(
-    registry: Registry, name: str, revision: str, *, config_file: Path | None = None
+    registry: Registry,
+    name: str,
+    revision: str,
+    *,
+    config_file: Path | None = None,
+    host: str | None = None,
 ) -> None:
     """Downgrade the one chain ``name`` to ``revision``. The chains that need it are not touched here: the caller has to have taken
-    them back first (the command of the distribution refuses while one is not at its base)."""
-    for _, chain in chains_of(registry):
+    them back first (the command of the distribution refuses while one is not at its base). ``host`` as in :func:`chains_of`."""
+    for _, chain in chains_of(registry, host=host):
         if chain.name == name:
             command.downgrade(
-                config_of(chain, config_file, foreign_tables_of(registry, chain)), revision
+                config_of(chain, config_file, foreign_tables_of(registry, chain, host=host)),
+                revision,
             )
             return
     raise MigrationError(f"there is no migration chain {name!r}")
