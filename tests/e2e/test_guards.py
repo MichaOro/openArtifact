@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -79,8 +81,30 @@ def _counts(api: httpx.Client, pipeline: dict[str, Any]) -> tuple[int, int]:
     return len(graph["nodes"]), len(graph["edges"])
 
 
+#: What the editor asks for to know the guards (EditorGuards.load): the library, the rule builder's schema and the lanes.
+GUARD_LOAD = ("/api/guards", "/api/rules/schemas/guard", "/api/lanes")
+
+
 def _open(page: Page, base_url: str, path: str) -> None:
-    page.goto(f"{base_url}{path}")
+    """Open an editor and wait until it has its guards.
+
+    The nodes are drawn before the guards are loaded (Editor.load starts EditorGuards.load without waiting for it), and
+    an entry "Guard" used in between answers "The guards could not be loaded" instead of opening the popup. Nothing on
+    the screen shows that the load is done while no guard is attached, so the test waits for the three answers.
+    """
+    with ExitStack() as waiting:
+        loads = [
+            waiting.enter_context(
+                page.expect_response(
+                    lambda r, url=url: urlsplit(r.url).path == url and r.request.method == "GET"
+                )
+            )
+            for url in GUARD_LOAD
+        ]
+        page.goto(f"{base_url}{path}")
+    for load in loads:
+        assert load.value.ok
+        load.value.finished()  # the body is read: the editor goes on with it
     expect(page.locator(".ge-node").first).to_be_visible()
 
 
