@@ -49,8 +49,10 @@ on:
         description: "The end of the names of the artifacts, so that several calls in one run (the branches of the nightly run) do not meet"
         type: string
         default: ""
+  # a push runs only on main (each commit of main keeps its result); a branch is tested by its pull request (tier core) and by
+  # the nightly full run (full.yml), so a push to a branch starts nothing and the same commit is never tested twice
   push:
-    branches: ["**"]
+    branches: [main]
     paths:
       - "openartifact/**"
       - "tests/**"

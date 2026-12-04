@@ -3,7 +3,7 @@ docs/guides/CI-CD.md; what a file can prove, these tests do.
 
 * every ``uses`` of another repository is pinned to a commit, every ``needs`` names a job of the same file, the brackets of every
   expression are closed;
-* ``ci.yml``: runs on a pull request and on a push to every branch, the jobs that the rulesets require keep their names, the tier
+* ``ci.yml``: runs on a pull request and on a push to main only, the jobs that the rulesets require keep their names, the tier
   is ``core`` unless a caller says ``full``, the tests are chosen by tier, the 95 % bar is the full run's, a pull request has the
   coverage of its changed lines instead, and a push with an open pull request steps aside;
 * ``release.yml`` runs the full tier; ``full.yml`` runs by ``schedule`` and by hand, only reads, plans first and calls ``ci.yml``
@@ -82,10 +82,11 @@ def test_every_need_names_a_job_of_the_file_and_every_expression_is_closed(name:
         assert expression.count("(") == expression.count(")"), f"{name}: brackets in {expression!r}"
 
 
-def test_ci_runs_for_a_pull_request_and_for_a_push_to_every_branch_and_when_called() -> None:
+def test_ci_runs_for_a_pull_request_and_for_a_push_to_main_only_and_when_called() -> None:
     on = triggers(load("ci.yml"))
     assert set(on) == {"workflow_call", "push", "pull_request"}
-    assert on["push"]["branches"] == ["**"]  # the owner sees at the push whether the core is green
+    # a branch is tested by its pull request and by the nightly full run: a push to a branch starts nothing (owner's decision, card #473)
+    assert on["push"]["branches"] == ["main"]
     assert "main" in on["pull_request"]["branches"]
     inputs = on["workflow_call"]["inputs"]
     assert inputs["tier"]["default"] == "core"  # a caller that says nothing runs the short tier
