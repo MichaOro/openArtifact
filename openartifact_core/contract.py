@@ -159,9 +159,11 @@ class Refusal:
 
 
 class FailClosedError(Exception):
-    """A contribution of a fail-closed slot (a service, middleware, an error handler, a route) that cannot be built. It names the
-    distribution that made it and the sentence that says why (the kind of the error, never a value), so that the host can leave
-    that distribution out (a foreign one) or stop the start (its own, or the core's): see ADR-131, addendum 10."""
+    """A contribution that cannot be built or used, in any slot of the core (and the slots of a distribution that follow the rule).
+    It names the distribution that made it and the sentence that says why (the kind of the error, never a value). Its one meaning:
+    *refuse this distribution*. The host leaves a foreign one out as a whole and builds again without it (a startup finding says
+    so); for its own contribution, or the core's, it stops the start with one sentence and the exit code 2 (ADR-131, addenda 10,
+    14 and 15). An error that stops the start whoever made it is no ``FailClosedError`` (the migrations: ``MigrationError``)."""
 
     def __init__(self, distribution: str, reason: str, *, summary: str | None = None) -> None:
         super().__init__(reason)

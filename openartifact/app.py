@@ -28,6 +28,7 @@ from openartifact_core import (
     FailClosedError,
     build_services,
     check_regions,
+    commands_of,
     include_routers,
     include_routes,
     install_error_handlers,
@@ -37,19 +38,24 @@ from openartifact_core import (
 )
 from openartifact_core import lifecycle as core_lifecycle
 from openartifact_core.contract import CORE_OWNER
+from openartifact_core.shell import check_shell
 
 logger = logging.getLogger(__name__)
 
 
 class StartRefusedError(ConfigurationError):
-    """The host's own build, or the core's, failed in a fail-closed slot: the application does not start (ADR-131, add. 10)."""
+    """The host's own build, or the core's, failed in a fail-closed slot: the application does not start (ADR-131, add. 10).
+
+    The two outcomes of a failure while the application is built: a :class:`FailClosedError` that names a *foreign* distribution
+    refuses that distribution as a whole (the application is built again without it, a startup finding says so); one that names the
+    host or the core becomes this error, and :func:`create_app` stops with one sentence and the exit code 2."""
 
 
 def _create_app(settings: Settings) -> FastAPI:
     """Create and configure the FastAPI application (middleware, services, handlers, routes).
 
-    Fail closed, and visible (ADR-131, add. 10): a service, middleware, error handler or route that a *foreign* distribution makes and
-    that cannot be built refuses that whole distribution (and the ones that need it): the application is built again without it, so
+    Fail closed, and visible (ADR-131, add. 10 and 15): a contribution of any slot that a *foreign* distribution makes and that cannot
+    be built or used (each check below raises a :class:`FailClosedError` naming it) refuses that whole distribution (and the ones that need it): the application is built again without it, so
     nothing of it is half there, and the refusal is a startup finding. The same failure in the host's own contribution or the core's
     is :class:`StartRefusedError`: no application."""
     if problems := settings.security_problems():
@@ -105,13 +111,20 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
         discovery=True, layout=layout_file.order, hide=layout_file.hide, refuse=refuse
     )
     #: The environment settings of the distributions, each model read once; the host's is the one the application got.
-    app.state.env_settings = read_env_settings(app.state.core, {DIST_NAME: settings})
+    #: A model of another distribution that breaks the rules or cannot be read refuses that distribution (a SettingsError names it).
+    app.state.env_settings = read_env_settings(
+        app.state.core, {DIST_NAME: settings}, host=DIST_NAME
+    )
     # translations and templates of the distributions are installed now; their static directories are mounted below
     asset_dirs = install_assets(app.state.core, web_templates)
     # every part of a page region is a PageComponent whose template exists; a foreign one that is not is refused as a whole (add. 18)
     check_regions(app.state.core, web_templates.env)
+    # the same for the shell's regions, stylesheets and scripts: a part that cannot be drawn is refused here, no page fails for it
+    check_shell(app.state.core, web_templates.env)
     # the event types of other distributions are named after them (add. 22); a declaration that is not is refused as a whole
     catalogue_of(app.state.core)
+    # the commands of the command line are read by the command line, not here; a value that is no command is refused here too (add. 22)
+    commands_of(app.state.core)
     app.state.forms = forms_of(
         app.state.core
     )  # the shipped forms and those other distributions add (ADR-131, add. 3)

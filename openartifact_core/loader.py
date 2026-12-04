@@ -28,24 +28,51 @@ logger = logging.getLogger(__name__)
 NAME_PATTERN = re.compile(r"[a-z][a-z0-9-]{0,31}")
 
 
-def discover(group: str) -> list[Distribution]:
+class Discovered(list[Distribution]):
+    """What :func:`discover` found: the distributions, and in :attr:`refused` the entry points that gave none."""
+
+    def __init__(self, found: Iterable[Distribution] = (), refused: Iterable[Refusal] = ()) -> None:
+        super().__init__(found)
+        #: One :class:`Refusal` per entry point that did not load or gave no :class:`Distribution`: the entry point's name, the
+        #: version of the package that announces it, and a sentence with the kind of the error, never its text.
+        self.refused: list[Refusal] = list(refused)
+
+
+def discover(group: str) -> Discovered:
     """The distributions that the installed packages announce in the entry-point group ``group``.
 
-    The group is the host's to name, so the core carries no name of a distribution. An entry point that does not load, or
-    that is no :class:`Distribution` (or a function that returns one), is logged and left out."""
-    found: list[Distribution] = []
+    The group is the host's to name, so the core carries no name of a distribution. An entry point that does not load, or that is no
+    :class:`Distribution` (or a function that returns one), is logged and is a refusal in :attr:`Discovered.refused`, which the host
+    puts into the registry's ``refused`` (so it shows wherever a refusal does)."""
+    found = Discovered()
     for entry in metadata.entry_points(group=group):
+        dist = getattr(entry, "dist", None)
+        version = str(getattr(dist, "version", "") or "")
         try:
             loaded = entry.load()
             candidate = (
                 loaded() if callable(loaded) and not isinstance(loaded, Distribution) else loaded
             )
-        except Exception:
+        except Exception as error:
             logger.warning("the distribution %r could not be loaded", entry.name, exc_info=True)
+            found.refused.append(
+                Refusal(
+                    entry.name,
+                    version,
+                    f"its entry point {entry.name!r} in {group!r} could not be loaded ({type(error).__name__})",
+                )
+            )
             continue
         if not isinstance(candidate, Distribution):
             logger.warning(
                 "the entry point %r of %r is no distribution: it is ignored", entry.name, group
+            )
+            found.refused.append(
+                Refusal(
+                    entry.name,
+                    version,
+                    f"its entry point {entry.name!r} in {group!r} gives no Distribution ({type(candidate).__name__})",
+                )
             )
             continue
         found.append(candidate)
