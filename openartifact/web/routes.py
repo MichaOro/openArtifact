@@ -66,13 +66,19 @@ def _navigation_context(request: Request) -> dict[str, Any]:
     registry = getattr(request.app.state, "navigation", None) or navigation.build_registry(core)
     context = {"path": request.url.path}
     styles = core.contributions(STYLES_SLOT)
+    # the parts of other distributions are drawn contained (a failure while drawn leaves the part empty)
+    contained = getattr(request.app.state, "contained_parts", None)
     return {
         "sidebar": registry.build_sidebar(context),
         "rail": registry.build_rail(context),
         "active_nav": registry.active_key(request.url.path),
         # what the distributions put into the regions of the shell (the core's slots ``shell.region.<name>``), in order
         "shell_regions": {
-            region: [c.value for c in core.contributions(region_slot(region))] for region in REGIONS
+            region: [
+                contained.part(c) if contained else c.value
+                for c in core.contributions(region_slot(region))
+            ]
+            for region in REGIONS
         },
         # the global stylesheets by stage and the global module scripts (the slots shell.styles and shell.scripts), in order
         "shell_styles": {
@@ -80,7 +86,7 @@ def _navigation_context(request: Request) -> dict[str, Any]:
         },
         "shell_scripts": [c.value.url for c in core.contributions(SCRIPTS_SLOT)],
         # the parts of the page regions (ADR-131, add. 18): region(slot), render_region(slot) and region_styles(page_id)
-        **template_functions(core),
+        **template_functions(core, contained),
         # the manifest of the client modules of the page's regions, as JSON; empty when there is none (ADR-131, add. 20)
         "page_modules_json": manifest_json(core),
     }

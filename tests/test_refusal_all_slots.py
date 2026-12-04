@@ -521,6 +521,207 @@ def test_a_foreign_part_whose_template_cannot_be_read_is_refused_and_the_page_dr
     assert "tok-s3cr3t" not in found["message"]
 
 
+# ── a foreign part that compiles and fails only when a page is drawn: drawn empty, one finding, every page answers ──────────────
+
+#: A template that loads and compiles (the build accepts it) and fails while it is drawn, after it has written some text; the kind of
+#: the error each one raises. The text of the error must never reach the finding or the log.
+DRAW_FAILURES: dict[str, tuple[str, str]] = {
+    "missing-include": (
+        '<p data-late>tok-s3cr3t {% include "notes/not_there.html" %}</p>',
+        "TemplateNotFound",
+    ),
+    "runtime-error": ("<p data-late>tok-s3cr3t {{ 1 // 0 }}</p>", "ZeroDivisionError"),
+    "undefined-attribute": ("<p data-late>tok-s3cr3t {{ nothing.at.all }}</p>", "UndefinedError"),
+}
+#: Words of the errors' own texts (a missing template's name, Python's and Jinja's sentences): none may be shown or logged.
+ERROR_TEXTS = ("not_there", "division", "is undefined", "nothing")
+SHELL_PAGES = ("/settings/personal", "/pipelines", "/")
+
+
+def _late_part(
+    tmp: Path, slot: str, part: Any, body: str, extra: dict[str, str] | None = None
+) -> Callable[[DistributionContext], None]:
+    """``part`` (its template ``notes/late.html`` holds ``body``) in ``slot`` under the key ``late``, with the templates in ``extra``."""
+    templates = tmp / "templates"
+    (templates / "notes").mkdir(parents=True)
+    for name, text in {"notes/late.html": body, **(extra or {})}.items():
+        (templates / name).write_text(text, encoding="utf-8")
+
+    def register(ctx: DistributionContext) -> None:
+        contribute_assets(ctx, templates=templates)
+        ctx.contribute(slot, "late", part, order=500)
+
+    return register
+
+
+def drawn_findings(client: TestClient) -> list[dict[str, Any]]:
+    """The findings once the ones the pages drawn so far raised are stored (they are written by a task of the event loop)."""
+    failures = getattr(client.app.state, "part_failures", None)  # type: ignore[attr-defined]
+    if failures is not None:
+        client.portal.call(failures.settle)  # type: ignore[union-attr]
+    return findings(client)
+
+
+def _failed_sentence(slot: str, kind: str) -> str:
+    return (
+        f"The distribution notes 0.7 failed to draw its part late in {slot} ({kind}): it is left empty on every page until "
+        "the application is restarted; fix it and restart."
+    )
+
+
+@pytest.mark.parametrize("failure", sorted(DRAW_FAILURES))
+def test_a_foreign_shell_part_that_fails_when_drawn_is_left_empty_and_is_one_finding(
+    start: Callable[..., TestClient],
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    failure: str,
+) -> None:
+    """The build cannot see this failure (the template compiles): the page draws without the part, the other parts are there, and the
+    part is one finding of its distribution with the kind of the error, never its text, however often a page is drawn."""
+    body, kind = DRAW_FAILURES[failure]
+    caplog.set_level(logging.INFO)
+    client = start(
+        foreign(
+            "notes",
+            _late_part(tmp_path, region_slot("header"), ShellComponent("notes/late.html"), body),
+        )
+    )
+    assert client.app.state.core.refused == []  # type: ignore[attr-defined]
+    for page in SHELL_PAGES:
+        response = client.get(page)
+        assert response.status_code == 200, page
+        assert '<aside class="sidebar" id="sidebar"' in response.text, page  # navigation
+        assert '<header class="app-header">' in response.text, page  # the header of distribution 0
+        assert 'id="assistant-panel"' in response.text, page  # panels
+        assert "data-late" not in response.text, page
+        assert "tok-s3cr3t" not in response.text, page
+    (found,) = drawn_findings(client)
+    assert found["code"] == "part_draw_failed"
+    assert found["subject"] == "notes"
+    assert found["message"] == _failed_sentence("shell.region.header", kind)
+    assert f"({kind})" in caplog.text
+    for text in ("tok-s3cr3t", *ERROR_TEXTS):
+        assert text not in found["message"], text
+        assert text not in caplog.text, text
+    # another view of every page: the part stays empty and is no second finding
+    for page in SHELL_PAGES:
+        assert client.get(page).status_code == 200, page
+    assert [f["code"] for f in drawn_findings(client)] == ["part_draw_failed"]
+
+
+#: The page regions, both ways a page draws them: a loop of includes (``region``) and ``render_region``; the slot and its page.
+PAGE_PARTS: dict[str, tuple[str, str]] = {
+    "region-loop": ("openartifact.settings.tabs", "/settings/personal"),
+    "render-region": ("openartifact.providers.sections", "/settings/providers"),
+}
+
+
+@pytest.mark.parametrize("way", sorted(PAGE_PARTS))
+@pytest.mark.parametrize("failure", sorted(DRAW_FAILURES))
+def test_a_foreign_page_region_part_that_fails_when_drawn_is_left_empty_and_is_one_finding(
+    start: Callable[..., TestClient], tmp_path: Path, way: str, failure: str
+) -> None:
+    from openartifact_core.regions import PageComponent
+
+    body, kind = DRAW_FAILURES[failure]
+    slot, page = PAGE_PARTS[way]
+    part = PageComponent("notes/late.html", config={"panel": "notes/panel.html"})
+    panel = {"notes/panel.html": "<section data-notes-panel></section>"}
+    client = start(foreign("notes", _late_part(tmp_path, slot, part, body, panel)))
+    assert client.app.state.core.refused == []  # type: ignore[attr-defined]
+    for _ in range(2):
+        response = client.get(page)
+        assert response.status_code == 200
+        assert '<header class="app-header">' in response.text
+        assert "data-late" not in response.text
+        assert "tok-s3cr3t" not in response.text
+    (found,) = drawn_findings(client)
+    assert found["code"] == "part_draw_failed"
+    assert found["message"] == _failed_sentence(slot, kind)
+
+
+def test_a_contained_foreign_part_sees_what_an_include_gives_it_and_is_drawn(
+    start: Callable[..., TestClient], tmp_path: Path
+) -> None:
+    """A contained part keeps the context of an include: the request, the translation function, the variables of the page and the
+    loop's own variable (``component`` in the shell, ``tab`` in a page region); a part that does not fail is drawn and is no finding."""
+    from openartifact_core.regions import PageComponent
+
+    shell = "<p data-probe=\"{{ request.url.path }}|{{ t('stop.banner_off') }}|{{ active_nav }}|{{ component.stylesheet }}\"></p>"
+    tab = '<p data-tab-probe="{{ request.url.path }}|{{ tab.config.count }}"></p>'
+    templates = tmp_path / "templates"
+    (templates / "notes").mkdir(parents=True)
+    for name, text in {
+        "shell.html": shell,
+        "tab.html": tab,
+        "panel.html": "<section data-notes-panel></section>",
+    }.items():
+        (templates / "notes" / name).write_text(text, encoding="utf-8")
+
+    def register(ctx: DistributionContext) -> None:
+        contribute_assets(ctx, templates=templates)
+        ctx.contribute(
+            region_slot("header"),
+            "probe",
+            ShellComponent("notes/shell.html", "/static/notes/probe.css"),
+            order=500,
+        )
+        ctx.contribute(
+            "openartifact.settings.tabs",
+            "probe",
+            PageComponent("notes/tab.html", config={"panel": "notes/panel.html", "count": 7}),
+            order=500,
+        )
+
+    client = start(foreign("notes", register))
+    page = client.get("/pipelines").text
+    assert (
+        '<p data-probe="/pipelines|Switch emergency stop off|pipeline|/static/notes/probe.css"></p>'
+        in page
+    )
+    personal = client.get("/settings/personal").text
+    assert '<p data-tab-probe="/settings/personal|7"></p>' in personal
+    assert "<section data-notes-panel></section>" in personal
+    assert drawn_findings(client) == []
+
+
+def test_the_parts_of_distribution_0_are_included_plainly_and_never_contained(
+    migrated_settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Distribution 0's own parts keep the plain include: none is ever contained (its pages stay what they were), and one that
+    fails when it is drawn fails the page as it always did."""
+    from openartifact import distribution as host
+    from openartifact_core.shell import ContainedParts
+
+    def never(*args: Any) -> Any:
+        raise AssertionError("a part of distribution 0 was contained")
+
+    monkeypatch.setattr(ContainedParts, "_contained", never)
+    templates = tmp_path / "templates"
+    (templates / "host").mkdir(parents=True)
+    (templates / "host" / "late.html").write_text("<p>{{ 1 // 0 }}</p>", encoding="utf-8")
+
+    def register(ctx: DistributionContext) -> None:
+        original(ctx)
+        ctx.contribute(TEMPLATES_SLOT, "second", templates, order=9999)
+        ctx.contribute(region_slot("header"), "late", ShellComponent("host/late.html"), order=9999)
+
+    original = host.DISTRIBUTION.register
+    monkeypatch.setattr("openartifact.distribution.discover", lambda group: [])
+    monkeypatch.chdir(migrated_settings.data_dir)
+    with TestClient(_create_app(migrated_settings)) as client:
+        for page in SHELL_PAGES:  # with only distribution 0, no part is contained
+            assert client.get(page).status_code == 200, page
+    monkeypatch.setattr(
+        host, "DISTRIBUTION", dataclasses.replace(host.DISTRIBUTION, register=register)
+    )
+    with (
+        TestClient(_create_app(migrated_settings)) as client,
+        pytest.raises(ZeroDivisionError, match="integer division or modulo by zero"),
+    ):
+        client.get("/pipelines")
+
+
 # ── migrations: the one exception, the run stops with one sentence ────────────────────────────────────────────────────────────────
 
 
