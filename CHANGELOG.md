@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/MichaOro/openArtifact/compare/v0.2.0...v0.3.0) (2026-12-04)
+
+
+### Features
+
+* If node on a condition tree, ${now}, decimal separator, test tiers and quick run ([3255fbb](https://github.com/MichaOro/openArtifact/commit/3255fbb59350b567cb41ae13e372705c8ee29619))
+
 ## [0.2.0](https://github.com/MichaOro/openArtifact/compare/v0.1.0...v0.2.0) (2026-12-03)
 
 
