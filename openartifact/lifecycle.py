@@ -37,8 +37,8 @@ from openartifact.config import DEFAULT_SECRET_KEY, Settings
 from openartifact.engine import guard_views
 from openartifact.exceptions import ConfigurationError
 from openartifact.handbook import store as handbook_store
+from openartifact.startup_findings import Finding, distribution_start_failed, part_draw_failed
 from openartifact.startup_findings import collect as collect_startup_findings
-from openartifact.startup_findings import distribution_start_failed
 from openartifact.version import __version__
 from openartifact_core import DistributionContext, Step
 from openartifact_core.lifecycle import LIFECYCLE_SLOT, start_background, stop_background
@@ -129,6 +129,41 @@ async def record_start_failures(app: FastAPI, failures: Mapping[str, str]) -> No
         )
     except OperationalError:
         logger.warning("Startup findings skipped: the database is not migrated yet")
+
+
+class PartFailures:
+    """Records a part of another distribution that failed while a page was drawn as a finding (``part_draw_failed``); the core's
+    :class:`~openartifact_core.shell.ContainedParts` calls it once per part. A page is drawn inside the event loop, which stores the finding
+    in a task of its own; :meth:`settle` waits for the ones under way."""
+
+    def __init__(self, app: FastAPI) -> None:
+        self._app = app
+        self._pending: set[asyncio.Task[None]] = set()
+
+    def __call__(self, distribution: str, slot: str, key: str, kind: str) -> None:
+        versions = {d.name: d.version for d in self._app.state.core.loaded}
+        finding = part_draw_failed(distribution, versions.get(distribution, ""), slot, key, kind)
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:  # drawn outside the event loop: the log has it
+            logger.warning("%s", finding.message)
+            return
+        task = loop.create_task(self._raise(finding))
+        self._pending.add(task)
+        task.add_done_callback(self._pending.discard)
+
+    async def _raise(self, finding: Finding) -> None:
+        try:
+            await self._app.state.startup_findings.raise_one(finding)
+        except OperationalError:
+            logger.warning(
+                "Finding not stored, the database is not migrated yet: %s", finding.message
+            )
+
+    async def settle(self) -> None:
+        """Wait until the findings raised so far are stored."""
+        while self._pending:
+            await asyncio.gather(*self._pending)
 
 
 async def start_recover(app: FastAPI) -> None:

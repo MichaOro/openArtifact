@@ -144,6 +144,17 @@ def distribution_start_failed(name: str, version: str, reason: str) -> Finding:
     return Finding("distribution_start_failed", "warning", name[:80], message)
 
 
+def part_draw_failed(name: str, version: str, slot: str, key: str, kind: str) -> Finding:
+    """The finding for a part of a distribution (in a region of the shell or of a page) whose template failed while a page was drawn:
+    the build could not see it (the template loads), so the distribution is active and the part is left empty on every page from then
+    on. One per part and start; the reason is the kind of the error, never its text."""
+    message = (
+        f"The distribution {_who(name, version)} failed to draw its part {key[:80]} in {slot[:120]} ({kind[:80]}): it is left "
+        "empty on every page until the application is restarted; fix it and restart."
+    )
+    return Finding("part_draw_failed", "warning", name[:80], message)
+
+
 def layout_hide_refused(slot: str, key: str, reason: str, section: str = "hide") -> Finding:
     """The finding for an entry of the layout file that was not applied (ADR-131, add. 19): a key of the ``hide`` section stays where
     it is, and the order of a slot that is not arrangeable (``section`` ``"order"``, no key) stays the order of its numbers. The window

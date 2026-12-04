@@ -18,7 +18,7 @@ from openartifact.event_catalogue import catalogue_of
 from openartifact.exceptions import ConfigurationError
 from openartifact.graph import kind_slots
 from openartifact.handbook.documents import documents_of as handbook_documents_of
-from openartifact.lifecycle import record_start_failures
+from openartifact.lifecycle import PartFailures, record_start_failures
 from openartifact.logging_config import configure_logging
 from openartifact.version import __version__
 from openartifact.web.assets import install_assets, static_files
@@ -38,7 +38,7 @@ from openartifact_core import (
 )
 from openartifact_core import lifecycle as core_lifecycle
 from openartifact_core.contract import CORE_OWNER
-from openartifact_core.shell import check_shell
+from openartifact_core.shell import ContainedParts, check_shell
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +121,12 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
     check_regions(app.state.core, web_templates.env)
     # the same for the shell's regions, stylesheets and scripts: a part that cannot be drawn is refused here, no page fails for it
     check_shell(app.state.core, web_templates.env)
+    # what the build cannot see: a part of another distribution whose template fails only while a page is drawn is drawn empty and is a
+    # finding, once; the parts of distribution 0 are included as they are
+    app.state.part_failures = PartFailures(app)
+    app.state.contained_parts = ContainedParts(
+        web_templates.env, (DIST_NAME, CORE_OWNER), app.state.part_failures
+    )
     # the event types of other distributions are named after them (add. 22); a declaration that is not is refused as a whole
     catalogue_of(app.state.core)
     # the commands of the command line are read by the command line, not here; a value that is no command is refused here too (add. 22)

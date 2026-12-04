@@ -5,20 +5,29 @@ template that draws it and the stylesheet it needs) with a key and an order. The
 region in order and links their stylesheets. The page's own content is not a region: it is the page.
 
 :func:`check_shell` checks the contributions once, when the application is built: a part that cannot be drawn refuses its distribution
-(:class:`ShellError`), so no page answers with an error for it.
+(:class:`ShellError`), so no page answers with an error for it. A template that loads and fails only while it is drawn cannot be seen
+then: :class:`ContainedParts` draws such a part of another distribution than the host empty, and says so once.
 """
 
 from __future__ import annotations
 
+import dataclasses
+import logging
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+from jinja2 import Template
 
 from openartifact_core.contract import FailClosedError
 
 if TYPE_CHECKING:
     from jinja2 import Environment
+    from jinja2.runtime import Context
 
-    from openartifact_core.registry import Registry
+    from openartifact_core.registry import Contribution, Registry
+
+logger = logging.getLogger(__name__)
 
 #: The regions of the shell, in the order the page draws them: a navigation next to the content, a header over it, and panels over all.
 #: ``windows`` are the dialogs every page carries (their template is included after the icons, before the scripts).
@@ -122,3 +131,108 @@ def check_shell(registry: Registry, environment: Environment | None = None) -> N
                     contribution.distribution,
                     f"{contribution.distribution}/{contribution.key} in {slot} is no ShellAsset ({type(contribution.value).__name__})",
                 )
+
+
+#: What :class:`ContainedParts` tells the host about a part that failed while a page was drawn: its distribution, its slot, its key and the
+#: kind of the error (its class name; never its text, which may carry a value).
+PartFailed = Callable[[str, str, str, str], None]
+
+
+class _ContainedTemplate(Template):
+    """The template of a part as an include draws it, contained. The include gets the context from the part's own template (the page's
+    variables, its own loop variables), so the part sees what a plain include gives it; the part is drawn into a buffer, and an error
+    while it is drawn leaves it empty (nothing it wrote before the error reaches the page)."""
+
+    def __new__(cls, *args: Any, **kwargs: Any) -> _ContainedTemplate:
+        return object.__new__(cls)
+
+    def __init__(
+        self, template: Template, parts: ContainedParts, where: tuple[str, str, str]
+    ) -> None:
+        self.environment = template.environment
+        self.name = template.name
+        self._template = template
+        self._parts = parts
+        self._where = where
+
+    def new_context(
+        self,
+        vars: dict[str, Any] | None = None,
+        shared: bool = False,
+        locals: Mapping[str, Any] | None = None,
+    ) -> Context:
+        return self._template.new_context(vars, shared, locals)
+
+    def root_render_func(self, context: Context) -> Iterator[str]:
+        # it may have failed earlier on this page (a page may draw a part twice)
+        if self._parts.has_failed(self._where):
+            return
+        try:
+            drawn = list(self._template.root_render_func(context))
+        except Exception as error:
+            self._parts.fail(self._where, error)
+            return
+        yield from drawn
+
+
+class ContainedParts:
+    """Draws the parts of other distributions than the host contained, in the shell's regions and in the page regions. A part whose
+    template fails while a page is drawn (an include of a template that is not there, an error in an expression, an undefined value)
+    is drawn empty, the page is drawn without it, and ``report(distribution, slot, key, kind)`` is called once for it; the part stays
+    empty from then on in this process, it is not drawn again until the application restarts. The parts of ``hosts`` (the host and
+    the core) are not touched: :meth:`part` gives them back as they were contributed, and the page includes them as before."""
+
+    def __init__(
+        self, environment: Environment, hosts: Collection[str], report: PartFailed
+    ) -> None:
+        self._environment = environment
+        self._hosts = frozenset(hosts)
+        self._report = report
+        self._empty = environment.from_string("")
+        self._failed: set[tuple[str, str, str]] = set()
+
+    def part(self, contribution: Contribution) -> Any:
+        """The value of ``contribution`` as a page draws it: the host's as it is, another distribution's with its template contained."""
+        value = contribution.value
+        if contribution.distribution in self._hosts:
+            return value
+        return dataclasses.replace(value, template=self._contained(contribution, value.template))
+
+    def has_failed(self, where: tuple[str, str, str]) -> bool:
+        return where in self._failed
+
+    def _contained(self, contribution: Contribution, name: str) -> Template:
+        where = (contribution.distribution, contribution.slot, contribution.key)
+        if where in self._failed:
+            return self._empty
+        try:
+            template = self._environment.get_template(name)
+        except Exception as error:  # it was there when the application was built
+            self.fail(where, error)
+            return self._empty
+        return _ContainedTemplate(template, self, where)
+
+    def fail(self, where: tuple[str, str, str], error: Exception) -> None:
+        """The part ``where`` (distribution, slot, key) failed while a page was drawn: it is left empty from now on, the log and
+        ``report`` get the kind of the error, once."""
+        if where in self._failed:
+            return
+        self._failed.add(where)
+        distribution, slot, key = where
+        kind = type(error).__name__
+        logger.warning(
+            "The part %s of the distribution %s in %s failed while a page was drawn (%s): it is left empty from now on",
+            key,
+            distribution,
+            slot,
+            kind,
+        )
+        try:
+            self._report(distribution, slot, key, kind)
+        except Exception as failure:  # the page is drawn all the same
+            logger.warning(
+                "The failed part %s of %s could not be reported (%s)",
+                key,
+                distribution,
+                type(failure).__name__,
+            )

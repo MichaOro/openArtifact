@@ -25,7 +25,7 @@ from jinja2.runtime import Context
 from markupsafe import Markup
 
 from openartifact_core.contract import FailClosedError
-from openartifact_core.shell import check_static_url, check_template
+from openartifact_core.shell import ContainedParts, check_static_url, check_template
 
 if TYPE_CHECKING:
     from openartifact_core.contract import DistributionContext
@@ -165,15 +165,20 @@ def check_regions(registry: Registry, environment: Environment | None = None) ->
                 )
 
 
-def template_functions(registry: Registry) -> dict[str, Callable[..., Any]]:
+def template_functions(
+    registry: Registry, contained: ContainedParts | None = None
+) -> dict[str, Callable[..., Any]]:
     """What a page template calls: ``region(slot)`` (the parts in order that the server draws: those with a template), ``render_region(slot)`` (their templates drawn one after
-    the other, with the context of the page) and ``region_styles(page)`` (the stylesheets of the regions of a page) and ``region_modules(page)`` (:func:`page_modules`)."""
+    the other, with the context of the page) and ``region_styles(page)`` (the stylesheets of the regions of a page) and ``region_modules(page)`` (:func:`page_modules`).
+    With ``contained``, the parts of other distributions than the host are drawn through it (:class:`~openartifact_core.shell.ContainedParts`)."""
 
     def region(slot: str) -> list[PageComponent]:
         # a part that is only a module has no template: the server draws nothing for it, a page's loop never sees it
-        return (
-            [c for c in components(registry, slot) if c.template] if registry.has_slot(slot) else []
-        )
+        if not registry.has_slot(slot):
+            return []
+        if contained is None:
+            return [c for c in components(registry, slot) if c.template]
+        return [contained.part(c) for c in registry.contributions(slot) if c.value.template]
 
     @pass_context
     def render_region(context: Context, slot: str) -> Markup:

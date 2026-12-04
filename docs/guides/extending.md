@@ -582,6 +582,7 @@ chain (last row): it stops the run.
 | `mcp.tools`, `mcp.instructions`, `mcp.gate` | a tool that cannot be made or whose name collides, instructions that are no text, a gate that is no function | build |
 | `events.types` | a name without your prefix or with `browser=True` (`register` raises), a declaration made around `contribute_event` | load, build |
 | a page region of distribution 0 | a part that is no `PageComponent`, a template that does not exist or does not compile | build |
+| `shell.region.*`, the page regions | nothing: a template that compiles and fails while a page is drawn is left empty | **draw**: a finding, see below |
 | `openartifact.forms` | a directory or manifest that cannot be read, a form name that is taken | build |
 | `openartifact.nav`, `openartifact.nav/<key>`, the rail slots | a value that is no navigation entry, a key that is taken, an unknown rail group | build |
 | `openartifact.node-manifests`, `-executors`, `-validators`, `-client-functions` | a manifest that cannot be read, a kind name malformed or taken, a rule or function malformed or taken, an executor of no known kind or not callable | build |
@@ -596,6 +597,16 @@ chain (last row): it stops the run.
 
 A step or task that fails at the start cannot refuse the distribution as a whole: the application is built already. Instead its started steps are
 stopped, its tasks cancelled, its later steps and tasks never start, the others go on, and the finding `distribution_start_failed` (*did not start completely*) names it. Your routes and pages remain, because they were built before.
+
+**A part that fails while a page is drawn.** A template that compiles and fails only when it is drawn (an include of a template that is not
+there, an error in an expression, an undefined value) cannot be found when the application is built. Your parts of the shell's regions and
+your parts of the page regions are drawn contained: such a part is left empty, the page answers as usual without it, and the finding
+`part_draw_failed` names your distribution, the part (its key and slot) and the kind of the error, once. The part stays empty until the
+application restarts. Drawn contained, the part gets the same context as an include (the page's variables, the loop variable such as `component`
+or `tab`, `t`, `request`). It covers the part's own template only: a template your part names in its `config` for the page to include (the
+panel of a settings tab, the cell of an executions column) is not checked when the application is built and not contained, so when it is
+missing or fails, that page answers with an error. Outside the parts nothing is contained this way: a route of yours that raises answers its request
+through the application's error handling (500), like any route, and a background task that fails is contained as described above.
 
 **Migrations stop the start.** A failure in your migration chain is never a refusal: `python -m openartifact.migrate` ends with one sentence and the
 exit code 2 (`OpenArtifact cannot migrate: <sentence>; nothing was upgraded`, or `...; upgraded before it: <chains>`), and so does the start of the
@@ -640,9 +651,9 @@ Two rules for every author of a distribution; the reasons and the tests are in
 dialog pages and a module on every page, a page of the handbook, a check of the startup findings, its texts in English and German, and a layout
 file. Its [README](../../examples/notes-distribution/README.md) lists every slot it fills (`tests/test_example_distribution.py` compares the list
 with what it registers). It imports only `openartifact.extension` and public names of `openartifact_core` and states `openartifact>=0.3,<0.4` and
-`core=">=1.1,<2"`. Install it into the environment the application runs in and restart. Its requirement names the next minor version of the
-application, so next to a development checkout that still says 0.2.0 it does not resolve: install it there without its dependencies,
-`uv pip install --no-deps ./examples/notes-distribution`. `openartifact registry` then shows what it contributes and that it comes from `notes`.
+`core=">=1.1,<2"`. Install it into the environment the application runs in, `uv pip install ./examples/notes-distribution`, and restart. Its
+requirement names one minor version of the application (`0.3`), so a later minor version needs the range raised, which
+`tests/test_extension_facade.py` reminds of. `openartifact registry` then shows what it contributes and that it comes from `notes`.
 It is not part of the wheel or the image. Tests: `tests/test_example_distribution.py`, `tests/test_extension_facade.py`.
 
 Names: a distribution is called `[a-z][a-z0-9-]{0,31}` and not like a key group of distribution 0 (`personal`, `run`, `board`, ...); the
