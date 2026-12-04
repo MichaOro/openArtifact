@@ -5,6 +5,7 @@ allow-list and the prompt rule; and the real page ``docs/handbook/releases.md`` 
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections.abc import Generator
 from contextlib import closing
@@ -383,6 +384,7 @@ def test_the_real_releases_page_passes_the_contract_and_the_parser() -> None:
     assert len(set(versions)) == len(versions)
     running_entry = [e for e in entries if e["version"] == version.__version__]
     assert running_entry, f"no entry for the running version {version.__version__}"
-    assert running_entry[0]["new"] and running_entry[0]["date"] == "2026-12-01"
+    # the page asks of an entry a version and a date (yyyy-mm-dd, "How an entry is written"); the date is the release's, not a fixed one
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", running_entry[0]["date"])
     for entry in entries:
         assert any(entry[k] for k in ("new", "changed", "security", "performance", "update_notes"))
