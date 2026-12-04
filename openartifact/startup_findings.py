@@ -116,13 +116,18 @@ def rule_loop(number: int, lanes: Sequence[str], rules: Sequence[str], moves: in
     return Finding("rule_loop", "warning", f"#{number}", message)
 
 
+def _who(name: str, version: str) -> str:
+    """A distribution's name and version for a sentence; a version that is not known (an entry point that did not load) is left out."""
+    return " ".join(part for part in (name[:80], version[:40]) if part)
+
+
 def distribution_refused(name: str, version: str, reason: str) -> Finding:
     """The finding for a distribution the core refused (ADR-131, add. 10): it is not active, none of its contributions is there. The reason is
     the registry's sentence, its first line only and cut short (the text of an error can carry more than a sentence), so that the same
     refusal is the same sentence and so the same finding at every start; it goes away when the refusal does."""
     lines = reason.strip().splitlines()
     shown = lines[0][:300] if lines else ""
-    message = f"The distribution {name[:80]} {version[:40]} was refused and is not active: {shown}"
+    message = f"The distribution {_who(name, version)} was refused and is not active: {shown}"
     return Finding("distribution_refused", "warning", name[:80], message)
 
 
@@ -133,7 +138,7 @@ def distribution_start_failed(name: str, version: str, reason: str) -> Finding:
     lines = reason.strip().splitlines()
     shown = lines[0][:300] if lines else ""
     message = (
-        f"The distribution {name[:80]} {version[:40]} did not start completely: {shown}. Its other steps and background tasks were "
+        f"The distribution {_who(name, version)} did not start completely: {shown}. Its other steps and background tasks were "
         "stopped; fix it and restart."
     )
     return Finding("distribution_start_failed", "warning", name[:80], message)

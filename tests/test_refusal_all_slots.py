@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import logging
 import sqlite3
 from collections.abc import Callable, Generator
 from pathlib import Path
@@ -435,13 +436,113 @@ def test_an_entry_point_that_does_not_load_is_a_refusal_with_a_finding_and_in_th
             ("distribution_refused", "wrong"),
         }
         assert all("tok-s3cr3t" not in f["message"] for f in findings(client))
+        # the package of a stand-in entry point has no version: the sentence has no gap for it
+        assert next(f["message"] for f in findings(client) if f["subject"] == "broken") == (
+            "The distribution broken was refused and is not active: its entry point 'broken' in "
+            "'openartifact.distributions' could not be loaded (ImportError)"
+        )
     monkeypatch.setattr(cli, "get_settings", lambda: migrated_settings)
     assert cli.registry_command(["--json"]) == 0
     shown = json.loads(capsys.readouterr().out)
     assert [r["name"] for r in shown["refused"]] == ["broken", "wrong"]
 
 
+def test_a_discovery_refusal_is_there_once_after_the_application_is_built_again(
+    migrated_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A foreign distribution that cannot be built makes ``_create_app`` build again (once per such distribution): each build reads
+    the entry points again into a new registry, so the refusal of the entry point that does not load is there once, not per build."""
+    from openartifact.distribution import ENTRY_POINT_GROUP
+    from openartifact_core import SERVICES_SLOT, Service
+
+    builds: list[str] = []
+
+    def service(ctx: DistributionContext) -> None:
+        ctx.contribute(SERVICES_SLOT, "bad", Service("bad", _boom), order=500)
+
+    points = [
+        FakePoint("broken", None, fail=True),
+        FakePoint("notes", foreign("notes", service)),
+        FakePoint("extra", foreign("extra", SLOTS["router-factory"](Path()))),
+    ]
+
+    def entry_points(*, group: str) -> list[FakePoint]:
+        assert group == ENTRY_POINT_GROUP
+        builds.append(group)
+        return points
+
+    monkeypatch.setattr("openartifact_core.loader.metadata.entry_points", entry_points)
+    monkeypatch.chdir(migrated_settings.data_dir)
+    with TestClient(_create_app(migrated_settings)) as client:
+        # the first build, one without "notes" (its service), one without "extra" as well (its router)
+        assert len(builds) == 3
+        names = [r.name for r in client.app.state.core.refused]  # type: ignore[attr-defined]
+        assert sorted(names) == ["broken", "extra", "notes"]
+        subjects = [f["subject"] for f in findings(client)]
+        assert sorted(subjects) == ["broken", "extra", "notes"]
+
+
+TEMPLATE_PARTS: dict[str, tuple[str, str]] = {
+    # a slot, and the page that draws it
+    "page-region": ("openartifact.settings.tabs", "/settings/personal"),
+    "shell-region": (region_slot("header"), "/settings/personal"),
+}
+
+
+@pytest.mark.parametrize("family", sorted(TEMPLATE_PARTS))
+def test_a_foreign_part_whose_template_cannot_be_read_is_refused_and_the_page_draws(
+    start: Callable[..., TestClient], tmp_path: Path, family: str
+) -> None:
+    """A template with a syntax error fails like a missing one: when the application is built, not when the page is drawn."""
+    from openartifact_core.regions import PageComponent
+
+    slot, page = TEMPLATE_PARTS[family]
+    templates = tmp_path / "templates"
+    (templates / "notes").mkdir(parents=True)
+    (templates / "notes" / "broken.html").write_text("{% if %}tok-s3cr3t{% endif", encoding="utf-8")
+    part = (
+        PageComponent("notes/broken.html")
+        if family == "page-region"
+        else ShellComponent("notes/broken.html")
+    )
+
+    def register(ctx: DistributionContext) -> None:
+        contribute_assets(ctx, templates=templates)
+        ctx.contribute(slot, "broken", part, order=500)
+
+    client = start(foreign("notes", register))
+    assert client.get(page).status_code == 200
+    (refusal,) = client.app.state.core.refused  # type: ignore[attr-defined]
+    assert refusal.name == "notes"
+    assert "the template 'notes/broken.html' cannot be read (TemplateSyntaxError)" in refusal.reason
+    (found,) = findings(client)
+    assert found["subject"] == "notes"
+    assert "tok-s3cr3t" not in found["message"]
+
+
 # ── migrations: the one exception, the run stops with one sentence (decision E1 b) ─────────────────────────────────────────
+
+
+@pytest.fixture
+def _alembic_logging() -> Generator[None, None, None]:
+    """The command applies ``alembic.ini`` (``fileConfig`` in ``env.py``): its handler writes to the ``sys.stderr`` of that moment, the
+    stream of ``capsys`` here, which is closed after the test. Put the loggers the file configures back as they were."""
+    names = ("", "sqlalchemy.engine", "alembic")
+    saved = {
+        n: (list(lg.handlers), lg.level, lg.propagate, lg.disabled)
+        for n in names
+        if (lg := logging.getLogger(n))
+    }
+    yield
+    for name, (handlers, level, propagate, disabled) in saved.items():
+        logger = logging.getLogger(name)
+        for handler in [h for h in logger.handlers if h not in handlers]:
+            logger.removeHandler(handler)
+            handler.close()
+        logger.handlers[:] = handlers
+        logger.setLevel(level)
+        logger.propagate = propagate
+        logger.disabled = disabled
 
 
 def _notes_chain(root: Path, table: str, *, failing_second: bool = False) -> Distribution:
@@ -486,6 +587,7 @@ def _tables(path: Path) -> dict[str, list[tuple[str, ...]]]:
 
 
 def test_a_foreign_chain_that_breaks_the_rules_stops_the_migration_with_one_sentence_and_nothing_is_upgraded(
+    _alembic_logging: None,
     unmigrated_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -507,6 +609,7 @@ def test_a_foreign_chain_that_breaks_the_rules_stops_the_migration_with_one_sent
 
 
 def test_a_foreign_chain_that_fails_while_it_runs_stops_with_one_sentence_naming_what_was_upgraded(
+    _alembic_logging: None,
     unmigrated_settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],

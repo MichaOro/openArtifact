@@ -20,12 +20,12 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from jinja2 import Environment, TemplateNotFound, pass_context
+from jinja2 import Environment, pass_context
 from jinja2.runtime import Context
 from markupsafe import Markup
 
 from openartifact_core.contract import FailClosedError
-from openartifact_core.shell import check_static_url
+from openartifact_core.shell import check_static_url, check_template
 
 if TYPE_CHECKING:
     from openartifact_core.contract import DistributionContext
@@ -133,7 +133,8 @@ def page_modules(registry: Registry, page: str) -> dict[str, dict[str, Any]]:
 
 
 def check_regions(registry: Registry, environment: Environment | None = None) -> None:
-    """Every part of every page region is a :class:`PageComponent` and, given the Jinja ``environment``, its template exists.
+    """Every part of every page region is a :class:`PageComponent` and, given the Jinja ``environment``, its template loads and
+    compiles (:func:`~openartifact_core.shell.check_template`).
     The first that is not raises :class:`RegionError` naming its distribution."""
     for slot in region_slots(registry):
         for contribution in registry.contributions(slot):
@@ -153,13 +154,13 @@ def check_regions(registry: Registry, environment: Environment | None = None) ->
                         f"page component {where}: its config is not JSON (the module gets it): {error}",
                     ) from error
             if environment is not None and part.template:
-                try:
-                    environment.get_template(part.template)
-                except TemplateNotFound as error:
-                    raise RegionError(
-                        contribution.distribution,
-                        f"page component {where}: the template {part.template!r} does not exist",
-                    ) from error
+                check_template(
+                    environment,
+                    part.template,
+                    RegionError,
+                    contribution.distribution,
+                    f"page component {where}",
+                )
 
 
 def template_functions(registry: Registry) -> dict[str, Callable[..., Any]]:

@@ -71,12 +71,34 @@ class ShellError(FailClosedError):
     addendum 15)."""
 
 
+def check_template(
+    environment: Environment,
+    template: str,
+    error: type[FailClosedError],
+    distribution: str,
+    what: str,
+) -> None:
+    """The template ``template`` of ``what`` loads and compiles in ``environment``; otherwise ``error`` is raised naming
+    ``distribution`` (the shell's parts and the page regions' parts share this check). A missing template and one that cannot be
+    read (a syntax error) are both the distribution's failure; the sentence shown carries the kind of the error, never its text."""
+    from jinja2 import TemplateError, TemplateNotFound
+
+    try:
+        environment.get_template(template)
+    except TemplateNotFound as caught:
+        raise error(distribution, f"{what}: the template {template!r} does not exist") from caught
+    except TemplateError as caught:
+        raise error(
+            distribution,
+            f"{what}: the template {template!r} cannot be read ({type(caught).__name__}: {caught})",
+            summary=f"{what}: the template {template!r} cannot be read ({type(caught).__name__})",
+        ) from caught
+
+
 def check_shell(registry: Registry, environment: Environment | None = None) -> None:
     """Every part of the shell's regions is a :class:`ShellComponent` and, given the Jinja ``environment``, its template loads; every
     contribution to :data:`STYLES_SLOT` and :data:`SCRIPTS_SLOT` is a :class:`ShellAsset`. The first that is not raises
     :class:`ShellError` naming its distribution (the kind of the error, never its text)."""
-    from jinja2 import TemplateError, TemplateNotFound
-
     for region in REGIONS:
         for contribution in registry.contributions(region_slot(region)):
             where = f"{contribution.distribution}/{contribution.key} in {region_slot(region)}"
@@ -86,21 +108,14 @@ def check_shell(registry: Registry, environment: Environment | None = None) -> N
                     contribution.distribution,
                     f"shell component {where} is no ShellComponent ({type(part).__name__})",
                 )
-            if environment is None:
-                continue
-            try:
-                environment.get_template(part.template)
-            except TemplateNotFound as error:
-                raise ShellError(
+            if environment is not None:
+                check_template(
+                    environment,
+                    part.template,
+                    ShellError,
                     contribution.distribution,
-                    f"shell component {where}: the template {part.template!r} does not exist",
-                ) from error
-            except TemplateError as error:
-                raise ShellError(
-                    contribution.distribution,
-                    f"shell component {where}: the template {part.template!r} cannot be read ({error})",
-                    summary=f"shell component {where}: the template {part.template!r} cannot be read ({type(error).__name__})",
-                ) from error
+                    f"shell component {where}",
+                )
     for slot in (STYLES_SLOT, SCRIPTS_SLOT):
         for contribution in registry.contributions(slot):
             if not isinstance(contribution.value, ShellAsset):

@@ -98,7 +98,7 @@ def _commands() -> list[Command]:
             )
     for refusal in core.refused:
         sys.stderr.write(
-            f"the distribution {refusal.name} {refusal.version} is refused: {refusal.reason}\n"
+            f"the distribution {' '.join(p for p in (refusal.name, refusal.version) if p)} is refused: {refusal.reason}\n"
         )
     return commands
 
