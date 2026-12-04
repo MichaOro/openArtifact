@@ -66,6 +66,15 @@ def test_a_core_range(requirement: str, version: str, expected: bool) -> None:
     assert accepts_core(requirement, version) is expected
 
 
+def test_the_contract_is_at_1_1_and_the_default_range_still_accepts_it() -> None:
+    """Since 1.0 the core gained slots (services, commands, MCP, events) and the argument ``adapt``: additions, so the minor number
+    rose once. A distribution that keeps the default range is still loaded."""
+    assert CORE_API_VERSION == "1.1"
+    default = Distribution("x", "1", lambda ctx: None).core
+    assert default == ">=1.0,<2"
+    assert accepts_core(default, CORE_API_VERSION)
+
+
 def test_a_range_that_cannot_be_read_is_an_error() -> None:
     with pytest.raises(ValueError, match="not a version range"):
         accepts_core("about 1")

@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 #: The version of the contract (``major.minor``). A change a distribution has to follow raises the major number; an addition
 #: that leaves every distribution working raises the minor one.
-CORE_API_VERSION = "1.0"
+CORE_API_VERSION = "1.1"
 
 #: The name the core uses for the slots it declares itself; no distribution may carry it.
 CORE_OWNER = "core"
