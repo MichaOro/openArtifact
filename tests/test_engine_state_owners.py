@@ -274,6 +274,46 @@ def test_set_stop_writes_the_database_and_the_gate_remembers_it(api: TestClient)
     assert api.portal.call(stored) is False
 
 
+@pytest.mark.parametrize(("remembered", "read"), [(False, True), (True, False)])
+def test_a_refresh_with_nothing_remembered_during_its_read_takes_what_it_read(
+    monkeypatch: pytest.MonkeyPatch, remembered: bool, read: bool
+) -> None:
+    async def load(session: AsyncSession) -> tuple[bool, None]:
+        return read, None
+
+    monkeypatch.setattr(stop_switch, "load", load)
+    gate = stop_switch.StopGate()
+    gate.remember(remembered)
+    assert asyncio.run(gate.refresh(cast(AsyncSession, _NoDatabase()))) is read
+    assert gate.active is read
+
+
+def test_a_refresh_does_not_overwrite_what_was_remembered_while_it_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scenario() -> tuple[bool, bool]:
+        reading, release = asyncio.Event(), asyncio.Event()
+
+        async def held_load(session: AsyncSession) -> tuple[bool, None]:
+            reading.set()
+            await release.wait()
+            return True, None  # what the row said when the read began: on
+
+        monkeypatch.setattr(stop_switch, "load", held_load)
+        gate = stop_switch.StopGate()
+        gate.remember(True)
+        refresh = asyncio.ensure_future(gate.refresh(cast(AsyncSession, _NoDatabase())))
+        await reading.wait()
+        gate.remember(False)  # switched off and committed while the read was on its way
+        release.set()
+        returned = await refresh
+        return returned, gate.active
+
+    returned, active = asyncio.run(scenario())
+    assert active is False
+    assert returned is False
+
+
 # ── QuotaGate: the weighted quota, its weights and what the running actions hold ──
 
 

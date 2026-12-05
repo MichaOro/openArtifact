@@ -72,8 +72,9 @@ class StopGate:
     """The emergency stop as this process last saw it, and the only place that holds it.
 
     It mirrors the row ``execution.stop``: :meth:`refresh` reads the row and remembers it, :meth:`remember` takes a value
-    that was just committed. Reading :attr:`active` and :meth:`remember` are synchronous, so a check of the memory and
-    what follows it have no await between them. :meth:`blocks` is the last word before a start is committed: the memory,
+    that was just committed. A value that was read does not overwrite a value that was remembered after the read began:
+    the read may be older than that commit. Reading :attr:`active` and :meth:`remember` are synchronous, so a check of the
+    memory and what follows it have no await between them. :meth:`blocks` is the last word before a start is committed: the memory,
     and only while it says off, the row in the caller's transaction (that read is not remembered). The gate opens no
     session; the caller hands it one.
     """
@@ -81,14 +82,20 @@ class StopGate:
     def __init__(self) -> None:
         #: Whether the emergency stop is on, as this process last saw it.
         self.active = False
+        #: How many values :meth:`remember` has taken: a read that began before the last of them is older than it.
+        self._remembered = 0
 
     def remember(self, active: bool) -> None:
         """Take the state that was just written to the database."""
         self.active = active
+        self._remembered += 1
 
     async def refresh(self, session: AsyncSession) -> bool:
-        """Read the state from the database, remember it and return it."""
-        self.active = (await load(session))[0]
+        """Read the state from the database and remember it, unless a value was remembered while it read; return the memory."""
+        remembered = self._remembered
+        active = (await load(session))[0]
+        if self._remembered == remembered:
+            self.active = active
         return self.active
 
     async def blocks(self, session: AsyncSession) -> bool:

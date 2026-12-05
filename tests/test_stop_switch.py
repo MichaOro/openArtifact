@@ -252,6 +252,43 @@ def test_a_start_from_another_thread_while_the_switch_goes_on_is_never_left_runn
     assert api.get("/api/settings/stop").json()["running"] == 0
 
 
+def test_a_read_of_the_stop_that_was_on_its_way_does_not_bring_it_back_after_switching_off(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pipeline, task = build_pipeline(api, stages=1), make_task(api)
+    _use(api, pipeline, _definition(api, "code", code="echo hi"))
+    _offer(api)
+    _stop(api, True)
+    engine: RunEngine = api.app.state.engine  # type: ignore[attr-defined]
+    real_load = stop_switch.load
+    calls = 0
+    reading, release = asyncio.Event(), asyncio.Event()
+
+    async def held_load(session: Any) -> tuple[bool, Any]:
+        nonlocal calls
+        calls += 1
+        result = await real_load(session)
+        if calls == 1:  # the read inside stop_active: it has read "on" and waits before it returns
+            reading.set()
+            await release.wait()
+        return result
+
+    monkeypatch.setattr(stop_switch, "load", held_load)
+
+    async def race() -> bool:
+        held = asyncio.ensure_future(engine.stop_active())
+        await reading.wait()
+        assert await engine.set_stop(False) == 0  # switched off completely while the read waits
+        release.set()
+        return await held
+
+    assert api.portal.call(race) is False  # type: ignore[union-attr]
+    assert engine._stop_gate.active is False
+    started = api.post(f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]})
+    assert started.status_code == 201, started.text
+    wait_for_run(api, task, "done")
+
+
 # ── a restart keeps it ────────────────────────────────────────────────
 
 
