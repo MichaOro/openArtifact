@@ -527,7 +527,9 @@ def _recorded_end_actions_with_actor(
     return applied
 
 
-def _ask_at_the_end(service: Any, task_id: str, action: str, execution_id: str, actor: Author) -> Any:
+def _ask_at_the_end(
+    service: Any, task_id: str, action: str, execution_id: str, actor: Author
+) -> Any:
     """What the Artifact node's Archive and Delete do: the run asks the service for its end action."""
     if action == "archive":
         return service.update(task_id, TaskUpdate(archive=True), actor, execution_id)

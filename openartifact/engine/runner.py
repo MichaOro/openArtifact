@@ -1746,6 +1746,11 @@ class RunEngine:
         """``"archive"`` or ``"delete"`` when the run that works on the card asked for it at its end, else ``None``."""
         return self._ends.deferred(task_id)
 
+    async def apply_end(self, task_id: str, execution_id: str) -> None:
+        """Do the end action of the run ``execution_id`` now, if its entry is still there. For the caller that made an entry and found that the
+        run had ended meanwhile: whoever takes the entry applies it, so it is done once, also when the run's own end takes it first."""
+        await self._apply_end(task_id, execution_id)
+
     async def _apply_end(self, task_id: str, execution_id: str) -> None:
         """Do the end action of the run ``execution_id`` (if it asked for one); a failure is logged, the run is over either way."""
         found = self._ends.take(task_id, execution_id)
