@@ -36,6 +36,37 @@ Every version has **one section**. Its heading is a level-2 heading with the ver
 
 The heading must be exactly `## <version> (<yyyy-mm-dd>)` with a version such as `1.2.0` (no `-rc1` or other suffix). A list has one `- ` line for each item; a long item goes on in an indented line. The newest entry comes first. A test reads this page and fails when a hand edit breaks the shape, because a heading that does not parse is not found by the assistant.
 
+## 0.4.1 (2026-12-05)
+
+### Changed
+- artifacts: the service applies the end action at once when the run ended before its entry was made
+- board: the window with all the children of a card shows the accordion of a child that has children of its own
+- docs: the timeline page escapes a quotation mark in a title attribute too
+- engine: a card removed while the queue is read is not written back, a wait that is being written is not dropped
+- engine: a failed run gives back its place in the quota before its card is free
+- engine: a guard action no longer writes the error kind of the run or ends with its question
+- engine: a host with an @ is not written to the log or the answer of a failed lookup
+- engine: a job leaves its end action to a stop only when the stop took it, and a lost waiting run applies its own
+- engine: a Postgres connection URL with an unencoded @ in the password is refused
+- engine: a run aborted by the shutdown forgets its end action instead of applying it
+- engine: a run that stops its own card is refused with 409 before anything is marked
+- engine: a run that waits for the quota keeps the question its agent asked
+- engine: a start that has committed always gets its job, also when its caller is cancelled
+- engine: a stop checks the starts on their way again after it looked for a queued start
+- engine: a stop marks the card before its first await, and nothing begins the card until the stop is over
+- engine: a stop of a card that is already being stopped answers 409 before it marks anything
+- engine: a wake-up that is cancelled while a waiting run goes on gives back the place it took
+- engine: an interval guard cancels the job that walks its own run, not the job the card has by then
+- engine: reading the quota at start does not wake the queue, the first wake-up is the queue watch
+- engine: the first action of a start does not take the place of a run that waits mid-pipeline
+- engine: the guard state of an execution is written one at a time and taken when its write is at its turn
+- engine: the recovery at start reads the queue into the mirror before the first request is served
+- engine: the shutdown also cancels the job of a start that committed meanwhile and refuses new starts
+- engine: the stop gate keeps a value it was told over an older read of the database
+- examples: the example distribution requires the released minor 0.4
+- i18n: a language code that is not one reads no file
+- runtime: an agent job gets 2048 MiB of memory at least, OpenCode is told its heap, and a job killed for its memory names the settings
+
 ## 0.4.0 (2026-12-05)
 
 ### New
