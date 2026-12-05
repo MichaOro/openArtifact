@@ -305,7 +305,8 @@ STOP = (
     "The emergency stop (ADR-076): while ``active`` no execution starts from any source (browser, API, MCP) and every execution "
     "that runs is aborted when the switch goes on (``aborted`` counts them). A refused start is ``409`` with ``code`` "
     "``stopped``. The state is kept across restarts; a new system has it off. Switching on needs the personal setting "
-    "``show_stop_switch`` (``available``), else ``409`` ``stop_unavailable``; switching off is always allowed. Cards, pipelines, "
+    "``show_stop_switch`` (``available``), else ``409`` ``stop_unavailable``; switching off is always allowed. A run whose stop failed "
+    "is named in ``not_stopped`` (the field is left out when none is). Cards, pipelines, "
     "actions, guards and the history keep working."
 )
 

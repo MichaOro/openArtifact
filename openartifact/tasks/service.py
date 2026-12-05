@@ -1751,8 +1751,11 @@ class ArtifactService:
             )
         if active == state.active:
             return state
-        aborted = await self._engine.set_stop(active)
-        state = (await self.stop_switch_state()).model_copy(update={"aborted": aborted})
+        not_stopped: list[str] = []
+        aborted = await self._engine.set_stop(active, not_stopped)
+        state = (await self.stop_switch_state()).model_copy(
+            update={"aborted": aborted, "not_stopped": not_stopped}
+        )
         self._bus.publish("settings.changed", {"stop": state.model_dump(mode="json")})
         return state
 

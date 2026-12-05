@@ -971,6 +971,34 @@ def test_a_parked_run_whose_job_the_stop_cancelled_is_not_let_go_while_its_stop_
     _nothing_left(api, runner)
 
 
+def test_stopping_a_parked_run_does_not_free_its_place_while_its_cancelled_job_ends(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stop takes the parked job out of the registry and cancels it; the entry of the park goes in the job's own finally. At that moment a
+    wake-up asking for room must still find the limit of 1 reached by the holder's running job (an execution that starts there would run over)."""
+    _quota(api, 1.0)
+    holder, runner = make_task(api), make_task(api)
+    assert _go(api, holder, _flow(api, HEAVY)).status_code == 201
+    assert _go(api, runner, _calling(api, HEAVY)).status_code == 201
+    gates.release(runner)
+    _until(api, runner, "waiting")
+    _settings(api, max_parallel_executions=1)  # the two jobs run: the holder's and the parked one
+    engine = _engine(api)
+    assert engine._admission.has_room() is False
+    real_unpark = engine._admission.unpark
+    seen: list[tuple[bool, bool]] = []
+
+    def watching_unpark(execution_id: str) -> None:
+        seen.append((runner["id"] in engine._slots.jobs, engine._admission.has_room()))
+        real_unpark(execution_id)
+
+    monkeypatch.setattr(engine._admission, "unpark", watching_unpark)
+    assert _stop(api, runner).status_code == 200
+    assert seen == [(False, False)]  # its job was taken, and the holder's job still fills the limit
+    assert engine._admission.has_room() is False
+    gates.release(holder)
+
+
 def _stop_held_after_its_read(
     engine: Any, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[Any, asyncio.Event, asyncio.Event]:

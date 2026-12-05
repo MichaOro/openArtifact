@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, SerializerFunctionWrapHandler, model_serializer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.models.settings import AppSetting
@@ -42,6 +43,16 @@ class StopState(BaseModel):
     running: int = 0
     #: How many executions this change aborted (only in the answer of a change to on).
     aborted: int = 0
+    #: The cards whose run the change could not stop (their stop failed; the others were stopped). Only in the answer of a change to on, and
+    #: left out of the answer when it is empty.
+    not_stopped: list[str] = []
+
+    @model_serializer(mode="wrap")
+    def _leave_out_an_empty_list(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if not data.get("not_stopped"):
+            data.pop("not_stopped", None)
+        return data
 
 
 async def load(session: AsyncSession) -> tuple[bool, datetime | None]:

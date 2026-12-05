@@ -25,7 +25,7 @@ from typing import Any, cast
 
 from sqlalchemy import CursorResult, delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact import identity, personal_settings
@@ -119,6 +119,10 @@ SECONDS_PER_MINUTE = 60
 _UNSET: Any = object()
 #: How long ``set_stop`` waits for starts that are on their way (they take milliseconds).
 _START_WAIT_SECONDS = 10.0
+#: How often ``stop`` tries its closing write when the database is locked (the connection already waited for its own timeout), and how long
+#: it pauses between the tries.
+_STOP_WRITE_TRIES = 3
+_STOP_WRITE_PAUSE_SECONDS = 0.2
 
 #: The ``code`` of the 409 a start of a card that waits in the queue gets (ADR-129), like a card that is being processed.
 QUEUED_CODE = admission.QUEUED_CODE
@@ -1690,36 +1694,54 @@ class RunEngine:
             if job is not None:
                 job.cancel()
                 await asyncio.gather(job, return_exceptions=True)
-            async with self._session() as session:
-                run = await self._run_of(session, task_id)
-                if run is None or run.status != RunStatus.RUNNING:
-                    if job is not None and run is not None:
-                        owed = run.execution_id  # who took the job owes its end action
-                    raise ArtifactError(409, "The artifact is not being processed")
-                waiting = False
-                if (
-                    run.execution_id is not None
-                ):  # a run that waits for the weighted quota (ADR-128): its entry in the queue goes
-                    state = await session.scalar(
-                        select(Execution.status).where(Execution.id == run.execution_id)
+            for attempt in range(1, _STOP_WRITE_TRIES + 1):
+                try:
+                    async with self._session() as session:
+                        run = await self._run_of(session, task_id)
+                        if run is None or run.status != RunStatus.RUNNING:
+                            if job is not None and run is not None:
+                                owed = run.execution_id  # who took the job owes its end action
+                            raise ArtifactError(409, "The artifact is not being processed")
+                        waiting = False
+                        if (
+                            run.execution_id is not None
+                        ):  # a run that waits for the weighted quota (ADR-128): its entry in the queue goes
+                            state = await session.scalar(
+                                select(Execution.status).where(Execution.id == run.execution_id)
+                            )
+                            waiting = state == RunStatus.WAITING
+                            if waiting:
+                                await run_queue.take(session, run.execution_id)
+                        run.status = RunStatus.STOPPED
+                        run.note = (
+                            run_queue.CANCELLED_WAITING_NOTE
+                            if waiting and note == STOPPED_NOTE
+                            else note
+                        )
+                        execution_id = run.execution_id
+                        await self._pause_running_stages(session, run.id)
+                        changes = await self._close_execution(session, run)
+                        if waiting:
+                            changes.updated.extend(
+                                await self._renumber(session)
+                            )  # the places behind it move up
+                        await session.commit()
+                        wakes_itself = waiting
+                        result = await self.read(session, run)
+                except OperationalError as error:
+                    # a write that found the database locked after its own wait is tried again (the session rolled back, the run row is read afresh);
+                    # any other error, and the last try, go on as they are
+                    if attempt == _STOP_WRITE_TRIES or "database is locked" not in str(error):
+                        raise
+                    logger.warning(
+                        "The stop of artifact %s found the database locked (try %d of %d)",
+                        task_id,
+                        attempt,
+                        _STOP_WRITE_TRIES,
                     )
-                    waiting = state == RunStatus.WAITING
-                    if waiting:
-                        await run_queue.take(session, run.execution_id)
-                run.status = RunStatus.STOPPED
-                run.note = (
-                    run_queue.CANCELLED_WAITING_NOTE if waiting and note == STOPPED_NOTE else note
-                )
-                execution_id = run.execution_id
-                await self._pause_running_stages(session, run.id)
-                changes = await self._close_execution(session, run)
-                if waiting:
-                    changes.updated.extend(
-                        await self._renumber(session)
-                    )  # the places behind it move up
-                await session.commit()
-                wakes_itself = waiting
-                result = await self.read(session, run)
+                    await asyncio.sleep(_STOP_WRITE_PAUSE_SECONDS)
+                else:
+                    break
         finally:
             if self._slots.end_stop(task_id) and not wakes_itself:
                 self.wake_soon()  # a wake-up stopped at the card being stopped: what it held back may begin now
@@ -1809,8 +1831,11 @@ class RunEngine:
                 or 0
             )
 
-    async def set_stop(self, active: bool) -> int:
+    async def set_stop(self, active: bool, not_stopped: list[str] | None = None) -> int:
         """Switch the emergency stop on or off; on: abort every execution that runs. Returns how many were aborted.
+
+        A stop that fails (a database that stays locked, any other error) is logged and does not end the loop: the other runs are stopped
+        all the same, and the cards whose stop failed are appended to ``not_stopped`` when the caller gives a list.
 
         Order matters for the race with a start that is on its way: the state is written first, then the process
         remembers it, then the starts that have not finished are waited for (each of them either refuses itself or
@@ -1843,6 +1868,12 @@ class RunEngine:
                 aborted += 1
             except ArtifactError:  # it ended by itself in the meantime
                 continue
+            except Exception:
+                logger.exception(
+                    "The emergency stop could not stop the run of artifact %s", task_id
+                )
+                if not_stopped is not None:
+                    not_stopped.append(task_id)
         return aborted
 
     async def recover(self) -> None:
