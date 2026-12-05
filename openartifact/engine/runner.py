@@ -1215,9 +1215,10 @@ class RunEngine:
         self.wake_soon()
 
     async def refresh_quota(self) -> None:
-        """Read the quota and the weights from the personal settings (at startup) and remember them."""
+        """Read the quota and the weights from the personal settings (at startup) and remember them. It does not wake the queue: the first
+        wake-up of the application is the first pass of :meth:`watch_queue`, after the views of the guards are made."""
         async with self._session() as session:
-            self.set_quota(await personal_settings.load(session, identity.OPERATOR))
+            self._quota_gate.configure(await personal_settings.load(session, identity.OPERATOR))
 
     def _agent_kind(self, snapshot: Mapping[str, Any], node: Mapping[str, Any]) -> str | None:
         """The kind of the agent the action takes its weight from: the heaviest of its agents; ``None`` for an action without one (never checked)."""
