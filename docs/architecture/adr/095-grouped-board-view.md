@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-011](011-board-interactions-sse-and-pointer-dnd.md) (the cards of a lane can be drawn under another card), [ADR-091](091-board-search.md) (the search finds a card that is a row)  
+**Amended by:** [ADR-100](100-limit-of-parallel-executions.md), [ADR-103](103-questions-to-the-user.md)  
 **Implemented in:** `static/js/tasks/grouping-model.js` (the rules, pure), `static/js/tasks/children-overlay.js` (the window with all the children, add.4), `static/js/components/long-row.js` (the long row, add.2), `static/js/components/header-tools.js` (the header of a dialog, add.2), `static/js/components/form-plan.js` and `form-view.js` (`enabled_when`), `static/js/tasks/board.js` (`setView`, the accordions, the counts), `static/js/tasks/main.js`, `templates/index.html`, `static/css/components.css`, `ui/forms/personal.yaml` and `api/settings.py` (the setting `board_view`), `tests/js/grouping-model.test.mjs`, `tests/e2e/test_grouped_view.py`, `tests/e2e/test_grouped_overlay.py`  
 **Affected chapters:** guides [UI catalog](../../guides/ui-catalog.md), [API reference](../../guides/api-reference.md)
 
