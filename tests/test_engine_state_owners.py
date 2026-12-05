@@ -681,6 +681,8 @@ def test_the_run_slots_decide_synchronously() -> None:
         "end_stop",
         "has_room",
         "release_own",
+        "take_job",
+        "took_job",
     ]  # no other method that could hide an await
 
 
@@ -705,6 +707,23 @@ def test_the_end_of_a_stop_says_whether_a_wake_up_stopped_at_the_card() -> None:
     assert owner.end_stop("c") is True
     assert (owner.stopping, owner.held_back) == ({"d"}, {"d"})  # the other card keeps its marks
     assert owner.end_stop("c") is False  # once only
+
+
+def test_only_a_job_the_stop_took_leaves_its_end_action_to_the_stop() -> None:
+    assert inspect.iscoroutinefunction(slots.RunSlots.take_job) is False
+    assert inspect.iscoroutinefunction(slots.RunSlots.took_job) is False
+    owner = slots.RunSlots(2)
+    job = _fake_job()
+    owner.jobs["c"] = job
+    owner.stopping.add("c")
+    assert owner.took_job("c") is False  # being stopped is not having its job taken
+    assert owner.take_job("c") is job
+    assert "c" not in owner.jobs and owner.took_job("c") is True
+    assert (
+        owner.take_job("idle") is None and owner.took_job("idle") is False
+    )  # no job: nothing taken
+    owner.end_stop("c")
+    assert owner.took_job("c") is False and owner.taken == set()
 
 
 def test_the_admission_refuses_a_start_of_a_card_being_stopped_as_already_being_processed() -> None:

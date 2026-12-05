@@ -823,6 +823,31 @@ def test_a_wake_up_that_stopped_at_a_card_being_stopped_goes_on_when_the_stop_en
     assert _newest(api, card)["status"] == "running"
 
 
+def test_a_waiting_run_that_is_lost_when_it_is_its_turn_applies_its_end_action_once(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A waiting run whose run row no longer runs when it is its turn is ended as failed ("lost"): like any failed run it applies the end
+    action it asked for, once, and leaves no entry behind."""
+    holder, runner, engine = _a_waiting_run(api)
+    _until_it_waits(api, gates, runner)
+    applied: list[tuple[str, str]] = []
+
+    async def recorded(task_id: str, action: str, actor: Any) -> None:
+        applied.append((task_id, action))
+
+    monkeypatch.setattr(engine, "on_run_end", recorded)
+    engine.defer_to_end(runner["id"], _newest(api, runner)["id"], "archive")
+    settings = api.app.state.settings  # type: ignore[attr-defined]
+    with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
+        db.execute("UPDATE pipeline_runs SET status = 'stopped' WHERE task_id = ?", (runner["id"],))
+    gates.release(holder)  # the quota gets room: the wake-up finds the run lost
+    failed = _until(api, runner, "failed")
+    wait_until(lambda: len(engine._waker.wakes), lambda left: left == 0)
+    assert failed["note"] == "The run was lost while it waited"
+    assert (applied, engine.deferred(runner["id"])) == ([(runner["id"], "archive")], None)
+    _nothing_left(api, runner)
+
+
 def test_a_stop_of_a_card_that_neither_starts_nor_runs_nor_waits_is_refused_as_before(
     api: TestClient, gates: Gates
 ) -> None:
