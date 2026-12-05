@@ -15,6 +15,7 @@ from collections.abc import Callable
 from openartifact.agents import tool_config
 from openartifact.agents.board_tool_names import BOARD_TOOLS
 from openartifact.agents.render import MappingError, parse_mapping, prompt_problems
+from openartifact.agents.tool_slot import foreign
 from openartifact.credentials.refs import (
     SecretReferenceError,
     check_url_references,
@@ -272,9 +273,13 @@ def _board_tool_names(value: str) -> None:
         names = tool_config.parse_tool_names(value)
     except tool_config.ToolConfigError as error:
         raise SettingError(str(error)) from error
+    every = (
+        *BOARD_TOOLS,
+        *(s.name for s in foreign("agents")),
+    )  # the tools other distributions add are tools too
     for name in names:
-        if name not in BOARD_TOOLS:
-            raise SettingError(f"'{name}' is not a tool. The tools: {', '.join(BOARD_TOOLS)}")
+        if name not in every:
+            raise SettingError(f"'{name}' is not a tool. The tools: {', '.join(every)}")
 
 
 def _query_values(value: str) -> None:

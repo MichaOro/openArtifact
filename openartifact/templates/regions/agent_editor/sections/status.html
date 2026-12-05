@@ -1,0 +1,16 @@
+<section class="ag-card glass ag-status" aria-labelledby="ag-status-title">
+                <h3 class="ag-panel__heading" id="ag-status-title">{{ t('agent_editor.status_info') }}</h3>
+                <dl class="ag-facts">
+                    <div><dt id="ag-active-label" title="{{ t('agent_editor.an_inactive_agent_is_not_run') }}">{{ t('common.active') }}</dt>
+                        <dd><button type="button" class="ge-switch" role="switch" aria-labelledby="ag-active-label" aria-describedby="ag-active-help" data-active>
+                            <span class="ge-switch__state"></span><span class="ge-switch__thumb"></span>
+                        </button>
+                        <span class="visually-hidden" id="ag-active-help">{{ t('agent_editor.an_inactive_agent_is_not_run') }}</span></dd></div>
+                    <div><dt>{{ t('common.version') }}</dt><dd data-fact-version></dd></div>
+                    <div><dt>{{ t('common.draft') }}</dt><dd data-fact-draft></dd></div>
+                    <div><dt>{{ t('common.used_by') }}</dt><dd><button type="button" class="ag-link" data-fact-uses></button></dd></div>
+                    <div><dt>{{ t('common.created') }}</dt><dd data-fact-created></dd></div>
+                    <div><dt>{{ t('common.updated') }}</dt><dd data-fact-updated></dd></div>
+                </dl>
+                <p class="ag-save__state" data-draft-state aria-live="polite"></p>
+            </section>

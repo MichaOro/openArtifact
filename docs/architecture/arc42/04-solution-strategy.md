@@ -46,7 +46,7 @@
 - **Run engine** — asyncio tasks that walk a pipeline; executors for Code, HTTP and timer nodes; recording of executions and steps; retention; replay of the walked path for the flow view
 - **Stores** — artifacts and graphs, the execution history, and the credential store (SQLAlchemy over SQLite, WAL)
 - **Application Core** — configuration, logging, lifecycle, event bus, migrations
-- **Docker Layer** — Multi-stage build, entrypoint script (runs `alembic upgrade head`), compose config
+- **Docker Layer** — Multi-stage build, entrypoint script (runs the migrations, `python -m openartifact.migrate`), compose config
 
 ## 4.3 Built and planned
 

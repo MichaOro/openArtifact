@@ -12,6 +12,12 @@ Two rules, checked over the source with :mod:`ast` (nothing is imported to check
 
 An import of ``a.b.c`` also loads the packages ``a`` and ``a.b``; those are counted as dependencies too, except the packages the
 importing module itself sits in (they are already loading when it runs).
+
+A third check is a ratchet, not a rule: **no new two-way dependency between packages.** The packages are the first-level
+subpackages of ``openartifact`` (``engine``, ``graph``, ...); a module of package A that imports a module of package B at module
+level makes A depend on B. Top-level modules (``openartifact.security``, ...) are not packages and are left out. Some pairs depend
+on each other in both directions today; they are listed in :data:`TWO_WAY_PACKAGE_PAIRS`. A pair that is not listed fails the
+test, and a listed pair that no longer depends both ways must be removed from the list, so the list can only shrink.
 """
 
 from __future__ import annotations
@@ -27,9 +33,69 @@ ROOT = Path(__file__).parent.parent / PACKAGE
 #: Modules that may import the API and the web layer besides those layers themselves, with the reason.
 COMPOSITION_ROOT = {
     "openartifact.app": "the composition root wires the routers and the services together",
+    "openartifact.http_routes": "contributes the routers of the API and the pages to the core's slot (ADR-131, add. 5)",
+    "openartifact.app_services": "the services the composition root built, moved from app.py into the core's slot app.services (ADR-131, add. 12)",
+    "openartifact.mcp_slots": "contributes the MCP tools and the gate of distribution 0 to the core's MCP slots (ADR-131, add. 28)",
+    "openartifact.http_stack": "the middleware and error handlers the composition root installed, moved from app.py into the core's slots (ADR-131, add. 10)",
 }
 #: The layers nothing else may import.
 LEAF_LAYERS = ("openartifact.api", "openartifact.web")
+
+#: The pairs of packages that depend on each other at module level today, each with the modules that cause it. The list may only
+#: shrink: a new pair fails the test, and a pair that no longer depends both ways has to be removed. Keys are sorted pairs.
+TWO_WAY_PACKAGE_PAIRS: dict[tuple[str, str], str] = {
+    (
+        "activity",
+        "comments",
+    ): "activity.recorder uses comments.schemas; comments.service records through activity.recorder.",
+    (
+        "activity",
+        "tasks",
+    ): "activity.service reads tasks.service; tasks.service, card_sweeper, lane_entry and rule_moves record "
+    "through activity.recorder and activity.schemas.",
+    (
+        "agents",
+        "credentials",
+    ): "agents.providers, runtimes, tools, local_tools and external.service resolve credentials.refs "
+    "(providers also credentials.store); credentials.testing uses agents.client.",
+    (
+        "agents",
+        "engine",
+    ): "eleven agents modules (loop, runtime, tools, local_tools, ...) use engine.context, results, "
+    "error_kinds and the runners; engine.executors, external_runner, needed_fields and snapshot use agents modules.",
+    (
+        "agents",
+        "graph",
+    ): "agents.answer_format, freeze, local_tools, schemas and service use graph.field_schema, node_types "
+    "and effects; graph.validators, preflight and editing use agents.tool_config, render, tool_slot, board_tool_names "
+    "and service.",
+    (
+        "comments",
+        "engine",
+    ): "comments.answer resumes a run through engine.resume and engine.schemas; six engine modules "
+    "(runner, executors, storage, history, ...) use comments.schemas.",
+    (
+        "comments",
+        "tasks",
+    ): "comments.answer and comments.service use tasks.service; tasks.service, card_sweeper, lane_entry, "
+    "node_gateway and rule_moves use comments.schemas (tasks.service also comments.questions).",
+    (
+        "credentials",
+        "engine",
+    ): "credentials.testing uses engine.http_runner and engine.postgres_runner; engine.executors, "
+    "context, agent_turns, http_runner and postgres_runner use credentials.refs (executors also credentials.store).",
+    (
+        "credentials",
+        "graph",
+    ): "credentials.store uses graph.node_types; graph.validators uses credentials.refs.",
+    (
+        "engine",
+        "graph",
+    ): "sixteen engine modules (runner, flow, context, ...) use graph modules; graph.node_types and "
+    "preflight use engine.conditions, branching, fields, run_files and context, graph.validators, repository, mock "
+    "and kind_slots use engine.context, fields, error_kinds and executors.",
+    ("engine", "guards"): "engine.runner uses guards.monitor; guards.service uses engine.snapshot.",
+}
 
 
 @dataclass(frozen=True)
@@ -199,6 +265,54 @@ def _in_layer(module: str, layers: tuple[str, ...]) -> bool:
     return any(module == layer or module.startswith(layer + ".") for layer in layers)
 
 
+def _packages(sources: dict[str, Path]) -> set[str]:
+    """The first-level subpackages of the package, by their short name (``engine``, ``graph``, ...)."""
+    return {
+        name.split(".")[1]
+        for name, path in sources.items()
+        if name.count(".") == 1 and path.name == "__init__.py"
+    }
+
+
+def _package_of(module: str, packages: set[str]) -> str | None:
+    parts = module.split(".")
+    return parts[1] if len(parts) > 1 and parts[1] in packages else None
+
+
+def _package_edges(
+    graph: dict[str, dict[str, int]], packages: set[str]
+) -> dict[tuple[str, str], set[str]]:
+    """``(A, B) -> the modules of A that import a module of B at module level``, for packages A != B."""
+    edges: dict[tuple[str, str], set[str]] = {}
+    for importer, targets in graph.items():
+        source = _package_of(importer, packages)
+        for target in targets:
+            sink = _package_of(target, packages)
+            if source and sink and source != sink:
+                edges.setdefault((source, sink), set()).add(importer)
+    return edges
+
+
+def _ratchet_problems(
+    edges: dict[tuple[str, str], set[str]], allowed: dict[tuple[str, str], str]
+) -> list[str]:
+    """What breaks the ratchet: a two-way pair missing from ``allowed``, and an entry of ``allowed`` that is not two-way."""
+    two_way = {tuple(sorted(pair)) for pair in edges if (pair[1], pair[0]) in edges}
+    problems = []
+    for a, b in sorted(two_way - set(allowed)):
+        problems.append(
+            f"new two-way package dependency {a} <-> {b}: "
+            f"{a} -> {b} from {', '.join(sorted(edges[(a, b)]))}; "
+            f"{b} -> {a} from {', '.join(sorted(edges[(b, a)]))}"
+        )
+    for a, b in sorted(set(allowed) - two_way):
+        problems.append(
+            f"{a} <-> {b} is no longer a two-way package dependency: remove it from TWO_WAY_PACKAGE_PAIRS "
+            "(the list may only shrink)"
+        )
+    return problems
+
+
 def test_the_source_is_found_and_the_imports_are_resolved() -> None:
     imports = _all_imports()
     assert len(_sources()) > 100, "the package's modules were not found"
@@ -285,3 +399,48 @@ def test_nothing_outside_the_api_and_web_layers_imports_them() -> None:
         "the API and the web layer depend on the domain, never the reverse; move what the domain needs out of them:\n    "
         + "\n    ".join(offending)
     )
+
+
+def test_no_new_two_way_dependency_between_packages() -> None:
+    sources = _sources()
+    packages = _packages(sources)
+    assert {"engine", "graph", "agents", "tasks"} <= packages, "the packages were not found"
+    unsorted = [pair for pair in TWO_WAY_PACKAGE_PAIRS if pair != tuple(sorted(pair))]
+    assert not unsorted, f"write the pairs of TWO_WAY_PACKAGE_PAIRS sorted: {unsorted}"
+    problems = _ratchet_problems(
+        _package_edges(_runtime_graph(_all_imports()), packages), TWO_WAY_PACKAGE_PAIRS
+    )
+    assert not problems, (
+        "the module-level dependencies between packages may only lose two-way pairs, never gain one; cut one direction, "
+        "or defer the import into the function that needs it:\n    " + "\n    ".join(problems)
+    )
+
+
+def test_the_ratchet_names_a_new_two_way_pair_with_the_modules_of_both_directions() -> None:
+    graph = {
+        "openartifact.a.one": {"openartifact.b.two": 1},
+        "openartifact.b.two": {"openartifact.c.three": 1},
+        "openartifact.b.four": {"openartifact.a": 1, "openartifact.a.five": 2},
+        "openartifact.top": {"openartifact.a.one": 1},
+        "openartifact.a.five": {"openartifact.top": 1},
+    }
+    edges = _package_edges(graph, {"a", "b", "c"})
+    assert edges == {
+        ("a", "b"): {"openartifact.a.one"},
+        ("b", "c"): {"openartifact.b.two"},
+        ("b", "a"): {"openartifact.b.four"},
+    }
+    assert _ratchet_problems(edges, {("a", "b"): "listed"}) == []
+    assert _ratchet_problems(edges, {}) == [
+        "new two-way package dependency a <-> b: a -> b from openartifact.a.one; b -> a from openartifact.b.four"
+    ]
+
+
+def test_the_ratchet_asks_to_remove_a_listed_pair_that_is_no_longer_two_way() -> None:
+    edges = {("a", "b"): {"openartifact.a.one"}}
+    assert _ratchet_problems(edges, {("a", "b"): "listed"}) == [
+        "a <-> b is no longer a two-way package dependency: remove it from TWO_WAY_PACKAGE_PAIRS (the list may only shrink)"
+    ]
+    assert _ratchet_problems({}, {("c", "d"): "listed"}) == [
+        "c <-> d is no longer a two-way package dependency: remove it from TWO_WAY_PACKAGE_PAIRS (the list may only shrink)"
+    ]

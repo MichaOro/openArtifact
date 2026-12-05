@@ -117,18 +117,17 @@ class _NoResultKinds:
     """The kinds without a result as a lazy set read from the manifests when asked, so the answer needs no list that a new kind would join."""
 
     def __contains__(self, kind: object) -> bool:
-        from openartifact.graph.node_types import NODE_TYPES
-        from openartifact.models.enums import NodeKind
+        from openartifact.graph.node_types import NODE_TYPES, kind_of
 
         try:
-            return not NODE_TYPES[NodeKind(str(kind))].produces_result
+            return not NODE_TYPES[kind_of(str(kind))].produces_result
         except (KeyError, ValueError):
             return False
 
     def __iter__(self) -> Iterator[str]:
         from openartifact.graph.node_types import NODE_TYPES
 
-        yield from sorted(str(k.value) for k, t in NODE_TYPES.items() if not t.produces_result)
+        yield from sorted(str(k) for k, t in NODE_TYPES.items() if not t.produces_result)
 
     def __len__(self) -> int:
         return sum(1 for _ in self)

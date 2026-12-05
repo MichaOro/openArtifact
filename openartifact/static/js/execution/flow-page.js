@@ -7,6 +7,8 @@ import { icon } from "../components/icons.js";
 import { drawRunFlag } from "../components/run-flag.js";
 import { sentenceOf } from "../tasks/activity-model.js";
 import { loadNodeTypes } from "../editor/node-types.js";
+import { request } from "../http.js";
+import { runSlot } from "../registry.js";
 import { connectEvents } from "../tasks/events.js";
 import { executionSeconds, formatDuration, formatTime, originLabel, setChip } from "../tasks/history-format.js";
 import { RunningClock } from "../tasks/history-row.js";
@@ -16,10 +18,20 @@ import { loadContext, loadFlow, loadStep, loadTask, loadTurns } from "./flow-cli
 import { FlowPanel } from "./flow-panel.js";
 import { guardPlaces } from "./flow-guards.js";
 import { FlowView } from "./flow-view.js";
+import { PANELS_SLOT, panelFactories } from "./flow-slots.js";
 import { FlowModel, noteAgentCall, noteAgentTurn, noteToolCall } from "./visit-model.js";
 import { t } from "../i18n.js";
 
 const REFETCH_MS = 300;
+
+/** A register of another distribution never breaks the page: what its render throws is logged. */
+const guarded = (key, render) => (state) => {
+  try {
+    render(state);
+  } catch (problem) {
+    console.error(`page-modules: ${PANELS_SLOT}/${key} failed`, problem);
+  }
+};
 const root = document.querySelector("[data-flow]");
 
 class FlowPage {
@@ -315,6 +327,17 @@ class FlowPage {
 }
 
 const page = new FlowPage();
+/** The registers other distributions add to the side panel (ADR-131, addendum 21): their tabs and panels are in the page, their modules fill them. */
+const registers = await runSlot(PANELS_SLOT, {
+  builtins: panelFactories(),
+  ctx: {
+    t,
+    request,
+    panel: (key) => document.getElementById(`ef-tabpanel-${key}`),
+    show: (key) => page.panel.tabs.select(key),
+  },
+});
+page.panel.setParts(registers.filter((r) => r.foreign && !r.failed && typeof r.value?.render === "function").map((r) => ({ render: guarded(r.key, r.value.render) })));
 loadNodeTypes()
   .then(() => page.load())
   .then(() => {

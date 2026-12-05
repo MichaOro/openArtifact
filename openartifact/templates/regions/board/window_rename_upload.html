@@ -1,0 +1,1 @@
+{% from "components/form_modal.html" import form_modal %}{% set UPLOAD_NAME_FIELDS = [{"name": "name", "label": t('workbench.col_name'), "kind": "text", "required": True, "maxlength": 255}] %}{{ form_modal("rename-upload-modal", t('workbench.rename_title'), UPLOAD_NAME_FIELDS, submit=t('workbench.upload')) }}

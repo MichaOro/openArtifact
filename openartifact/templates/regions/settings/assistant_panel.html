@@ -1,0 +1,10 @@
+<section role="tabpanel" id="st-panel-assistant" aria-labelledby="st-tab-assistant" class="st-panel" data-assistant-settings hidden>
+            <p class="st-intro">{{ t('settings.assistant.intro') }}</p>
+            <p class="st-warning" role="status" hidden data-assistant-problems></p>
+            <div class="form-view" data-assistant-form></div>
+            <p class="form-error" role="alert" hidden data-assistant-error></p>
+            <div class="st-actions">
+                <span class="st-status" aria-live="polite" data-assistant-status></span>
+                <button type="button" class="button button--primary" data-assistant-save disabled>{{ t('common.save') }}</button>
+            </div>{% for part in region('openartifact.settings.sections') if part.config and part.config.tab == 'assistant' %}{% include part.template %}{% endfor %}
+        </section>

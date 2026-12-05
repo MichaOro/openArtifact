@@ -9,7 +9,7 @@ import { ActionMenu } from "../components/action-menu.js";
 import { icon } from "../components/icons.js";
 import { InlineName } from "../components/inline-name.js";
 import { Sortable } from "../components/sortable.js";
-import { KINDS, blankField, editable, isSelect, nameFromLabel, newOption, optionProblem, parseProblems, removedWithValues, toWrite, typeText } from "./model.js";
+import { KINDS, blankField, presetField, editable, isSelect, nameFromLabel, newOption, optionProblem, parseProblems, removedWithValues, toWrite, typeText } from "./model.js";
 import { t, tn } from "../i18n.js";
 
 function element(tag, className, text) {
@@ -38,6 +38,8 @@ export class FieldsEditor extends ActionDialog {
     super(modal, t("artifact_fields.fields_editor.could_not_save_fields_please"));
     this.save = save;
     this.onSaved = onSaved;
+    /** The types other distributions add (ADR-131, addendum 29), set once by the page: presets of the built-in types. */
+    this.extraTypes = [];
     this.before = [];
     this.fields = [];
     this.selected = null;
@@ -269,8 +271,17 @@ export class FieldsEditor extends ActionDialog {
   #typeField(field) {
     const select = element("select", "field__control");
     for (const kind of KINDS) select.append(new Option(kind.label, kind.value));
+    for (const type of this.extraTypes) select.append(new Option(type.label, type.value));
     select.value = field.type;
     select.addEventListener("change", () => {
+      const extra = this.extraTypes.find((type) => type.value === select.value);
+      if (extra) {
+        Object.assign(field, presetField(field, extra)); // the field keeps the base type of the preset (the server knows the built-in kinds only)
+        this.#renderList();
+        this.#renderDetail();
+        this.#changed();
+        return;
+      }
       const wasMulti = field.type === "multi";
       field.type = select.value;
       if (field.type === "multi" && !wasMulti) field.default = field.default ? [field.default] : [];

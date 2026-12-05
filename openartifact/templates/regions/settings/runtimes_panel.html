@@ -1,0 +1,4 @@
+<section role="tabpanel" id="st-panel-runtimes" aria-labelledby="st-tab-runtimes" class="st-panel" data-runtimes-panel hidden>
+            <p class="st-intro">{{ t('settings.runtimes.lead') }}</p>
+            <ul class="st-rows" data-runtime-list></ul>{% for part in region('openartifact.settings.sections') if part.config and part.config.tab == 'runtimes' %}{% include part.template %}{% endfor %}
+        </section>

@@ -129,7 +129,12 @@ def build_handbook_router(prefix: str, tags: Sequence[str]) -> APIRouter:
             )  # the read must not hold the database while the archive is fetched
             conn = _database(request)
             try:
-                result: SyncResult = await sync(conn, settings, _fetch(request))
+                result: SyncResult = await sync(
+                    conn,
+                    settings,
+                    _fetch(request),
+                    getattr(request.app.state, "handbook_documents", ()),
+                )
             finally:
                 conn.close()
             await state.save_result(session, result)

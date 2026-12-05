@@ -43,9 +43,7 @@ def _minimal(**more: Any) -> dict[str, Any]:
 def test_every_shipped_manifest_is_valid_and_every_kind_has_one() -> None:
     manifests = manifest.read_all()
     assert {m.kind for m in manifests} == {k.value for k in NodeKind}
-    assert [m.kind for m in manifests] == [
-        k.value for k in NODE_TYPES
-    ]  # the order _menu.yaml gives
+    assert [m.kind for m in manifests] == [str(k) for k in NODE_TYPES]  # the order _menu.yaml gives
 
 
 @pytest.mark.parametrize(
@@ -368,8 +366,8 @@ def test_every_kind_has_one_glyph_for_the_menus_and_the_glyph_exists() -> None:
     known = _icon_names()
     for kind, node in NODE_TYPES.items():
         glyph = node.describe()["menu_icon"]
-        assert glyph, f"{kind.value} has no glyph for the menus (menu_icon or ui.icon)"
-        assert glyph in known, f"{kind.value}: {glyph!r} is not an icon of icons.html"
+        assert glyph, f"{kind!s} has no glyph for the menus (menu_icon or ui.icon)"
+        assert glyph in known, f"{kind!s}: {glyph!r} is not an icon of icons.html"
 
 
 def test_a_menu_icon_must_be_a_plain_icon_name(tmp_path: Path) -> None:
@@ -414,12 +412,12 @@ def test_every_kind_names_the_colour_of_its_card_and_the_token_exists() -> None:
         css[: css.index(':root[data-theme="dark"]')] if ':root[data-theme="dark"]' in css else css
     )
     for kind, node in NODE_TYPES.items():
-        if kind.value in {"note"}:
+        if str(kind) in {"note"}:
             continue
         color = node.describe()["ui"].get("color")
-        assert color, f"{kind.value} names no ui.color"
+        assert color, f"{kind!s} names no ui.color"
         token = re.search(rf"--node-{re.escape(color)}:\s*([^;]+);", root)
-        assert token, f"{kind.value}: tokens.css has no --node-{color}"
+        assert token, f"{kind!s}: tokens.css has no --node-{color}"
         # it is built from the lane hues, which both themes define, so it follows the theme (no literal colour)
         assert "var(--lane-hue-" in token.group(1), (
             f"--node-{color} is a literal, not a theme colour"
@@ -428,13 +426,11 @@ def test_every_kind_names_the_colour_of_its_card_and_the_token_exists() -> None:
 
 def test_the_kinds_that_leave_a_result_for_later_nodes_say_so() -> None:
     """``produces_result`` replaces the list of kinds the editor kept for the ``${...}`` suggestions."""
-    said = {k.value for k, n in NODE_TYPES.items() if n.describe()["produces_result"]}
+    said = {str(k) for k, n in NODE_TYPES.items() if n.describe()["produces_result"]}
     assert said == RESULT_KINDS
     for kind, node in NODE_TYPES.items():
         if node.behaviour in ("flow", "switch"):
-            assert node.describe()["produces_result"], (
-                f"{kind.value} is a step but leaves no result"
-            )
+            assert node.describe()["produces_result"], f"{kind!s} is a step but leaves no result"
 
 
 def test_the_list_kinds_say_which_keys_of_their_data_are_lists() -> None:
@@ -443,7 +439,7 @@ def test_the_list_kinds_say_which_keys_of_their_data_are_lists() -> None:
     assert split["result_lists"] == ["items"] and "items" in split["result_data"]
     assert node_type(NodeKind("join_list")).describe()["result_lists"] == []
     for kind, node in NODE_TYPES.items():
-        assert set(node.result_lists) <= set(node.result_data), kind.value
+        assert set(node.result_lists) <= set(node.result_data), str(kind)
 
 
 def test_result_data_and_variables_are_declared_by_the_kind_not_by_the_editor() -> None:
@@ -462,7 +458,7 @@ def test_result_data_and_variables_are_declared_by_the_kind_not_by_the_editor() 
 
 
 def test_a_timed_kind_shows_its_duration_in_the_flow_panel() -> None:
-    timed = {k.value for k, n in NODE_TYPES.items() if n.describe()["timed"]}
+    timed = {str(k) for k, n in NODE_TYPES.items() if n.describe()["timed"]}
     assert timed == {
         "code",
         "script",
@@ -500,8 +496,8 @@ def test_a_step_of_every_kind_carries_the_glyph_its_manifest_names() -> None:
 
     known = _icon_names()
     for kind in NODE_TYPES:
-        glyph = step_icon(kind.value)
-        assert glyph in known, f"{kind.value}: {glyph!r} is not an icon of icons.html"
+        glyph = step_icon(str(kind))
+        assert glyph in known, f"{kind!s}: {glyph!r} is not an icon of icons.html"
     # what the browser's list said before stays what it is
     old = {
         "code": "code",

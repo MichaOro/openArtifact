@@ -26,6 +26,7 @@ import { LaneReorder } from "./lane-order.js";
 import { CardRulesDialog } from "./card-rules-dialog.js";
 import { listFields, replaceFields } from "../artifact-fields/api.js";
 import { FieldsEditor } from "../artifact-fields/fields-editor.js";
+import { planFieldTypes } from "../artifact-fields/field-types.js";
 import { ActionMenu } from "../components/action-menu.js";
 import { FieldRail } from "./field-rail.js";
 import { ArchiveView } from "./archive-view.js";
@@ -41,6 +42,22 @@ import { carriedIds, pickerItems, toggled } from "./label-model.js";
 import { stateChoices } from "./state-model.js";
 import { registerScreenReader } from "../assistant/ui-context.js";
 import { t, tn } from "../i18n.js";
+import { request } from "../http.js";
+import {
+  BUILTIN_CARD_ACTIONS,
+  BUILTIN_CARD_PARTS,
+  BUILTIN_LANE_TOOLS,
+  BUILTIN_MENU,
+  BUILTIN_TOOLBAR,
+  CARD_ACTIONS_SLOT,
+  CARD_PARTS_SLOT,
+  LANE_TOOLS_SLOT,
+  MENU_SLOT,
+  TOOLBAR_SLOT,
+  menuItems,
+  planParts,
+} from "./board-parts.js";
+import { planDialog } from "./dialog-parts.js";
 
 const board = new Board({ loadTasks: listTasks, renameLane: (status, title) => laneControls.rename(status, title), saveCollapsed: (status, collapsed) => laneControls.setCollapsed(status, collapsed) });
 const search = new BoardSearch({ board, root: document.querySelector("[data-board-search-box]") }); // the title and number of a card, never its body (ADR-091)
@@ -279,8 +296,9 @@ const neededRail = new FieldRail({
   onLayout: () => artifactDialog.refit(),
 });
 
-// The board's menu next to "Add lane": the artifact fields every artifact has.
-const fieldsEditor = new FieldsEditor(new Modal(document.getElementById("fields-modal")), replaceFields, (saved) => showFields(saved));
+// The board's menu next to "Add lane": the artifact fields every artifact has. The window is a hidable part of the page (openartifact.board.windows): without it there is no editor and no item.
+const fieldsWindow = document.getElementById("fields-modal");
+const fieldsEditor = fieldsWindow ? new FieldsEditor(new Modal(fieldsWindow), replaceFields, (saved) => showFields(saved)) : null;
 const boardMenu = new ActionMenu();
 
 // The archive (ADR-071): a view of its own that takes the place of the lanes; the board's menu shows and hides it.
@@ -362,18 +380,46 @@ function showArchive(on) {
   if (addLaneButton) addLaneButton.hidden = on;
   archive.show(on);
 }
+/** The plan of the slot openartifact.board.menu (set once, below): null until then, which is every built-in item. */
+let menuPlan = null;
 document.querySelector("[data-board-menu]")?.addEventListener("click", (event) => {
-  boardMenu.toggle(
-    event.currentTarget,
-    [
-      { label: t("index.artifact_fields"), icon: "tag", onSelect: () => fieldsEditor.open(artifactFields) },
-      { label: laneReorder.on ? t("index.stop_reorder_lanes") : t("index.reorder_lanes"), icon: "grip", onSelect: () => laneReorder.set(!laneReorder.on) },
-      { label: archive.visible ? t("index.hide_archive") : t("index.show_archive"), icon: "inbox", onSelect: () => showArchive(!archive.visible) },
-      { label: t("common.settings"), icon: "settings", onSelect: () => laneControls.settings.open({ kind: "board" }, board.laneChoices()) },
-    ],
-    t("tasks.main.board"),
-  );
+  const own = {
+    fields: () => fieldsEditor && { label: t("index.artifact_fields"), icon: "tag", onSelect: () => fieldsEditor.open(artifactFields) },
+    "reorder-lanes": () => ({ label: laneReorder.on ? t("index.stop_reorder_lanes") : t("index.reorder_lanes"), icon: "grip", onSelect: () => laneReorder.set(!laneReorder.on) }),
+    archive: () => ({ label: archive.visible ? t("index.hide_archive") : t("index.show_archive"), icon: "inbox", onSelect: () => showArchive(!archive.visible) }),
+    settings: () => ({ label: t("common.settings"), icon: "settings", onSelect: () => laneControls.settings.open({ kind: "board" }, board.laneChoices()) }),
+  };
+  boardMenu.toggle(event.currentTarget, menuItems(MENU_SLOT, menuPlan, own), t("tasks.main.board"));
 });
+
+/** The slots of the board (ADR-131, addendum 27), each planned ONCE: a foreign module is imported here, not per card; the board and the lane menus
+ * then call plain functions. The page loads its cards after the plans are made. A plan that cannot be made leaves the built-in parts. */
+const boardApi = { board, t, request };
+const slotPlans = Promise.all([
+  planParts(TOOLBAR_SLOT, BUILTIN_TOOLBAR, { ...boardApi, toolbar: document.querySelector(".action-row") }),
+  planParts(MENU_SLOT, BUILTIN_MENU, boardApi),
+  planParts(CARD_PARTS_SLOT, BUILTIN_CARD_PARTS, boardApi),
+  planParts(CARD_ACTIONS_SLOT, BUILTIN_CARD_ACTIONS, boardApi),
+  planParts(LANE_TOOLS_SLOT, BUILTIN_LANE_TOOLS, boardApi),
+])
+  .then(([, menu, cardParts, cardActions, laneTools]) => {
+    menuPlan = menu;
+    laneControls.setTools(laneTools);
+    board.setParts({ cardParts, cardActions });
+  })
+  .catch((problem) => console.error("openartifact.board: the slots could not be planned, the built-in parts stay", problem));
+
+/** The slots of the artifact dialog (ADR-131, addendum 29), planned once like the board's: the dialog calls the foreign parts when it shows a card. */
+if (fieldsEditor) {
+  planFieldTypes({ t, request })
+    .then((types) => {
+      fieldsEditor.extraTypes = types;
+    })
+    .catch((problem) => console.error("openartifact.artifact-fields: the field types could not be planned, the built-in types stay", problem));
+}
+planDialog({ dialog: artifactDialog, t, request })
+  .then((plans) => artifactDialog.setParts(plans))
+  .catch((problem) => console.error("openartifact.artifact-dialog: the slots could not be planned, the built-in parts stay", problem));
 
 // Lane switch inside the task dialog. Two entry points: the lane chip under the title (a
 // deliberately unadorned "hidden" feature) and the Lane field of the rail. The lane list comes
@@ -663,7 +709,7 @@ board.element.addEventListener("keydown", (event) => {
   if (board.reordering && event.altKey) return; // the lanes are being reordered: a card is not moved (ADR-092)
   if (event.key === "Delete") {
     event.preventDefault();
-    confirmDelete(task);
+    if (board.deleteShown) confirmDelete(task); // the bin is a part the layout may hide: its key goes with it
   } else if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();
     showTask(task);
@@ -776,7 +822,7 @@ async function applyBoardView() {
 board.onOpenRow = (task) => showTask(task); // a row of an accordion opens its card like the card itself
 board.onOpenChildren = (task, options) => childrenOverlay.open(task, options); // the expand control, "+N archived" or the link of a card
 
-applyBoardView().then(() => listStates().then(showStates).catch(() => {})).then(() => listLabels().then(showLabelList).catch(() => {})).then(() => listSort().then((sort) => board.setSort(sort)).catch(() => {})).then(() => board.load()).then(() => {
+slotPlans.then(() => applyBoardView()).then(() => listStates().then(showStates).catch(() => {})).then(() => listLabels().then(showLabelList).catch(() => {})).then(() => listSort().then((sort) => board.setSort(sort)).catch(() => {})).then(() => board.load()).then(() => {
   // do not depend on the event stream for the first paint
   const task = wanted && [...board.tasks.values()].find((t) => String(t.number) === wanted.replace(/^#/, ""));
   if (task) showTask(task);

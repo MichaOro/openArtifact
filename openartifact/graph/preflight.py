@@ -39,7 +39,7 @@ from openartifact.engine.run_files import file_users
 from openartifact.graph.content import graph_of
 from openartifact.graph.contract import consumer_findings
 from openartifact.graph.loops import LOOP_KINDS, NAME_OF_KIND, bodies
-from openartifact.graph.node_types import NODE_TYPES, Ports
+from openartifact.graph.node_types import NODE_TYPES, Ports, kind_of
 from openartifact.graph.observe import describe, of_content
 from openartifact.graph.observe_state import published_setting
 from openartifact.graph.publishing import graph_for_run
@@ -61,7 +61,7 @@ def _config_texts(kind: str) -> bool:
     """Whether the texts of this kind configure a call or a script, where ``password=…`` / ``Authorization: Bearer …`` lines are looked for
     too (ADR-101): the manifest says (``config_texts: true``), no kind is named here (ADR-079 addendum 1)."""
     try:
-        return NODE_TYPES[NodeKind(kind)].config_texts
+        return NODE_TYPES[kind_of(kind)].config_texts
     except (KeyError, ValueError):
         return False
 
@@ -124,7 +124,7 @@ _NODE_BY_ID = re.compile(
 def _produces_files(kind: str) -> bool:
     """Whether the kind can return text files (its manifest says ``produces_files: true``, ADR-119)."""
     try:
-        return NODE_TYPES[NodeKind(kind)].produces_files
+        return NODE_TYPES[kind_of(kind)].produces_files
     except (KeyError, ValueError):
         return False
 
@@ -132,7 +132,7 @@ def _produces_files(kind: str) -> bool:
 def _result_files(kind: str) -> tuple[str, ...]:
     """The names of the files the kind leaves under a fixed name (an agent's ``output.md``, card #434)."""
     try:
-        return NODE_TYPES[NodeKind(kind)].result_files
+        return NODE_TYPES[kind_of(kind)].result_files
     except (KeyError, ValueError):
         return ()
 
@@ -189,7 +189,7 @@ def _list_fields(target: Mapping[str, Any]) -> set[str] | None:
     if target["kind"] in _FREE_DATA_KINDS:
         return None
     try:
-        node_type = NODE_TYPES[NodeKind(str(target["kind"]))]
+        node_type = NODE_TYPES[kind_of(str(target["kind"]))]
     except (KeyError, ValueError):
         return None
     if not node_type.result_data:
@@ -360,6 +360,19 @@ class _Checker:
 
     # ── what a node's settings refer to ──────────────────────────────
 
+    def check_kind(self, node: Mapping[str, Any]) -> None:
+        """A node whose kind is not registered here (the distribution that added it was removed later) is kept but cannot run."""
+        try:
+            kind_of(str(node["kind"]))
+        except ValueError:
+            self.add(
+                "error",
+                "unknown_kind",
+                node,
+                f"the node kind '{node['kind']}' is not registered in this installation (the distribution that adds it is missing); "
+                "the node is kept but cannot run",
+            )
+
     def check_node(self, node: Mapping[str, Any]) -> None:
         before = _ancestors(str(node["id"]), self.edges)
         for text in _strings(node.get("config") or {}):
@@ -438,7 +451,7 @@ class _Checker:
                         node,
                         f"'{name}' is in the branch of '{_label(inner)}': "
                         + (
-                            f"a {NODE_TYPES[NodeKind(kind)].label} cannot be inside another one"
+                            f"a {NODE_TYPES[kind_of(kind)].label} cannot be inside another one"
                             if str(inner["kind"]) == kind
                             else "the two loops cannot have each other in their branch"
                         ),
@@ -471,7 +484,7 @@ class _Checker:
                 and (str(node["id"]) in body or str(node["id"]) == loop_id)
             ):
                 return
-        what = NODE_TYPES[NodeKind(kind)].label
+        what = NODE_TYPES[kind_of(kind)].label
         self.add(
             "error",
             "loop_outside",
@@ -852,6 +865,7 @@ async def check(
         }
     checker = _Checker(content, definitions, fields, secrets, elsewhere, secret_values)
     for node in content["nodes"]:
+        checker.check_kind(node)
         checker.check_node(node)
         checker.check_list_source(node)
         checker.check_workbench(node)

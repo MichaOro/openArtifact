@@ -4,9 +4,23 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    GetCoreSchemaHandler,
+    GetJsonSchemaHandler,
+    StringConstraints,
+    model_validator,
+)
+from pydantic_core import CoreSchema, PydanticKnownError, core_schema
 
-from openartifact.graph.node_types import TIMER_MAX_SECONDS, TIMER_MIN_SECONDS
+from openartifact.graph.node_types import (
+    NODE_TYPES,
+    TIMER_MAX_SECONDS,
+    TIMER_MIN_SECONDS,
+    kind_of,
+)
 from openartifact.models import GraphKind, NodeKind
 from openartifact.schemas_common import UtcDateTime
 
@@ -15,6 +29,65 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Coordinate = Annotated[float, Field(allow_inf_nan=False, ge=-1e6, le=1e6)]
 Extent = Annotated[float, Field(allow_inf_nan=False, gt=0, le=1e6)]  # width or height
 Seconds = Annotated[int, Field(ge=TIMER_MIN_SECONDS, le=TIMER_MAX_SECONDS)]
+
+
+def _known_kinds() -> list[str]:
+    """The kinds the registry knows: the built-in ones in the order of the enum, then the ones a distribution added."""
+    built_in = [k.value for k in NodeKind]
+    return built_in + [str(k) for k in NODE_TYPES if str(k) not in built_in]
+
+
+def _one_of(names: list[str]) -> str:
+    quoted = [repr(n) for n in names]
+    return ", ".join(quoted[:-1]) + f" or {quoted[-1]}" if len(quoted) > 1 else quoted[0]
+
+
+class _KindName:
+    """A kind of node as the registry knows it (not the closed enum): validation and the OpenAPI list read ``NODE_TYPES``.
+
+    An unknown name fails with the same error the enum gave (type ``enum``, "Input should be 'a', 'b' or 'c'")."""
+
+    #: ``True`` for what the API says about a node that is already stored (:data:`StoredKindName`).
+    lenient = False
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        def known(value: Any, built_in: Any) -> Any:
+            try:
+                kind = kind_of(value)
+            except (ValueError, TypeError):
+                if cls.lenient and isinstance(value, str):
+                    return value
+                raise PydanticKnownError("enum", {"expected": _one_of(_known_kinds())}) from None
+            return built_in(kind) if isinstance(kind, NodeKind) else kind
+
+        enum_schema = handler(NodeKind)
+        return core_schema.no_info_wrap_validator_function(
+            known,
+            enum_schema,
+            # a kind of a distribution is a plain string: it goes out as its name, the document still shows the enum
+            serialization=core_schema.wrap_serializer_function_ser_schema(
+                lambda value, _next: str(value), schema=enum_schema
+            ),
+        )
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, schema: CoreSchema, handler: GetJsonSchemaHandler) -> Any:
+        js = handler(schema)
+        handler.resolve_ref_schema(js)["enum"] = _known_kinds()
+        return js
+
+
+class _StoredKindName(_KindName):
+    """The kind of a stored node as the API reads it back: a name nobody registers (the distribution that added the kind was removed
+    later) is passed on as the plain string and the node is shown as one of an unknown kind, instead of failing the whole page or answer
+    (ADR-131, addendum 7). The document of the API is the same as for :data:`KindName`."""
+
+    lenient = True
+
+
+KindName = Annotated[NodeKind | str, _KindName]
+StoredKindName = Annotated[NodeKind | str, _StoredKindName]
 
 
 class _Strict(BaseModel):
@@ -89,7 +162,7 @@ class GraphUpdate(_Strict):
 class NodeCreate(_Strict):
     """Body of ``POST /api/pipelines/{id}/nodes``. Actions need ``stage_id`` and are placed relative to it."""
 
-    kind: NodeKind
+    kind: KindName
     name: Name | None = None
     x: Coordinate = 0.0
     y: Coordinate = 0.0
@@ -221,7 +294,7 @@ class NodeRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
-    kind: NodeKind
+    kind: StoredKindName
     stage_id: str | None
     name: str
     x: float

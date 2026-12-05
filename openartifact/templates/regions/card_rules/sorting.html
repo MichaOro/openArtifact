@@ -1,0 +1,5 @@
+{% if dialog_piece == "tab" %}        <button type="button" class="task-tab" role="tab" id="cr-tab-sorting" data-tab="sorting" aria-controls="cr-panel-sorting" aria-selected="false" data-cr-tab-sorting>{{ t('cards_rules.area_sorting') }}</button>{% else %}    <div class="modal__body" role="tabpanel" id="cr-panel-sorting" aria-labelledby="cr-tab-sorting" hidden>
+        {# the same editor in two places: the order of every lane (the board's settings) or of this lane (a lane's settings), see sort-editor.js #}
+        <div data-sorting></div>
+        <div data-lane-sorting hidden></div>
+    </div>{% endif %}

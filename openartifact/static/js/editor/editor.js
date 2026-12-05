@@ -31,6 +31,8 @@ import { mockActive, mockable } from "./mock-model.js";
 import { drawPencil, drawPin } from "./mock-chrome.js";
 import { InspectorBlocks, joinFooter } from "./inspector.js";
 import { InspectorPanel } from "./inspector-panel.js";
+import { builtinParts } from "./parts.js";
+import { TABS_SLOT } from "./slots.js";
 import { NodeWindow } from "./node-window.js";
 import { nodeWindowOf } from "./node-window-model.js";
 import "./conditions-panel.js"; // fills the node window for the If node (each kind that has the window is imported here)
@@ -53,9 +55,11 @@ export class GraphEditor {
   #linkQueue = new Map(); // node id -> the link request in flight (or done)
   #lastLinkAnswer = null; // the server's answer to the newest link request (its notices)
 
-  /** @param {HTMLElement} root the element carrying data-graph-id */
-  constructor(root) {
+  /** @param {HTMLElement} root the element carrying data-graph-id
+   * @param {object} [parts] the parts of the editor's slots (parts.js `loadEditorParts`); by default the built-in ones alone */
+  constructor(root, parts = builtinParts()) {
     this.root = root;
+    this.parts = parts;
     this.model = new GraphModel(root.dataset.kind, root.dataset.graphId);
     this.nodes = this.model.nodes;
     this.edges = this.model.edges;
@@ -83,9 +87,10 @@ export class GraphEditor {
       addGuard: (node, anchor) => this.guards.add(this.guards.scopeTypeOf(node), node.id, anchor),
       remove: (node) => this.requestDelete({ type: "node", id: node.id }),
       onClosed: (node) => this.canvas.focusNode(node.id),
+      registers: () => this.parts.windowTabs, // the registers in order, the kind's own and the second one among them (slot node-window-tabs)
     });
     this.settingsModal = new Modal(document.getElementById("node-modal"));
-    this.inspector = new InspectorPanel(document.querySelector("#node-modal [data-inspector]"), this.blocks, this.model);
+    this.inspector = new InspectorPanel(document.querySelector("#node-modal [data-inspector]"), this.blocks, this.model, { panels: () => this.parts.panels });
     // the layout handle of a node's settings window (ADR-063): arranging its sides and settings, saved for the kind
     this.layout = new WindowLayout({
       panel: this.settingsModal.dialog.querySelector(".modal__panel"),
@@ -118,7 +123,7 @@ export class GraphEditor {
         onDelete: (selection) => this.requestDelete(selection),
         onEdgeDelete: (id) => this.#removeEdge(id),
         onEdgeStyle: (edge, style) => this.#restyle(edge, style),
-        onZoom: (zoom) => (this.zoomLabel.textContent = `${Math.round(zoom * 100)}%`),
+        onZoom: (zoom) => this.zoomLabel && (this.zoomLabel.textContent = `${Math.round(zoom * 100)}%`), // the label may be hidden (a part of the toolbar)
         onNodeAction: (action, node, button) => this.#nodeAction(action, node, button),
         onNodeMenu: (node, point) => this.#openNodeMenu(node, point),
         onNodeDrawn: (node, el) => {
@@ -144,9 +149,9 @@ export class GraphEditor {
     followGraphChanges(this.model.id, () => this.load()); // a definition or a use changed elsewhere (ADR-061 addendum)
     followDraftChanges(this.model.kind, this.model.id, (entry) => this.#draftChanged(entry)); // the draft was changed by another client or the assistant (card #255)
     followContracts((graphId) => this.#contractChanged(graphId)); // an action this pipeline places was published or its draft discarded (ADR-083 add. 2)
-    root.querySelector("[data-zoom-in]").addEventListener("click", () => this.canvas.zoomBy(1.2));
-    root.querySelector("[data-zoom-out]").addEventListener("click", () => this.canvas.zoomBy(1 / 1.2));
-    root.querySelector("[data-zoom-fit]").addEventListener("click", () => this.canvas.fit());
+    root.querySelector("[data-zoom-in]")?.addEventListener("click", () => this.canvas.zoomBy(1.2));
+    root.querySelector("[data-zoom-out]")?.addEventListener("click", () => this.canvas.zoomBy(1 / 1.2));
+    root.querySelector("[data-zoom-fit]")?.addEventListener("click", () => this.canvas.fit());
     this.canvas.viewport.addEventListener("click", (event) => {
       const add = event.target.closest("[data-stage-add]");
       if (add) this.#openStageAddMenu(this.nodes.get(add.closest(".ge-node").dataset.nodeId), add);
@@ -254,10 +259,10 @@ export class GraphEditor {
   /** Opened from a node of a pipeline: offer the way back; back in a pipeline: select that node again. */
   async #onFirstLoad() {
     const params = new URLSearchParams(window.location.search);
-    const back = this.root.querySelector("[data-back]");
-    if (params.get("agent")) setupBackToAgent(back, params.get("agent")); // opened from the agent's "Used by"
-    else if (params.get("guard")) setupBackToGuard(back, params.get("guard")); // opened from the guard editor (ADR-060)
-    else setupBack(back, this.paths.pipeline, params.get("from"), params.get("node")); // opened from a node of a pipeline
+    const back = this.root.querySelector("[data-back]"); // a hidden part of the toolbar has no way back to show
+    if (back && params.get("agent")) setupBackToAgent(back, params.get("agent")); // opened from the agent's "Used by"
+    else if (back && params.get("guard")) setupBackToGuard(back, params.get("guard")); // opened from the guard editor (ADR-060)
+    else if (back) setupBack(back, this.paths.pipeline, params.get("from"), params.get("node")); // opened from a node of a pipeline
     if (!this.model.isAction) this.#remember(null);
     const wanted = params.get("select");
     if (wanted && this.nodes.has(wanted)) {
@@ -336,7 +341,7 @@ export class GraphEditor {
   #openSettings(node) {
     if (this.selection?.id !== node.id) this.select({ type: "node", id: node.id });
     this.layoutKind = node.kind;
-    drawPencil(this.settingsModal.dialog, mockable(typeOf(node), node), () => {
+    drawPencil(this.settingsModal.dialog, this.#mockShown() && mockable(typeOf(node), node), () => {
       this.nodeTab = "mock";
       this.#renderSettings();
     });
@@ -369,6 +374,7 @@ export class GraphEditor {
         this.inspector.element.append(this.guards.section(node));
         joinFooter(this.inspector.element);
       }
+      if (node) this.inspector.element.append(...this.inspector.foreignPanels(node, "after"));
     };
     this.inspector.render(this.selection);
   }
@@ -696,7 +702,7 @@ export class GraphEditor {
     this.bar = new StatusBar(root.querySelector(".ge-add__row"));
     this.bar.add({ key: "guard", order: 20, element: root.querySelector("[data-pipeline-shield]"), visible: false });
     this.bar.add({ key: "add", order: LAST, element: root.querySelector("[data-add-menu]"), visible: true });
-    if (this.model.isAction) return;
+    if (this.model.isAction || !this.parts.shows(TABS_SLOT, "observe")) return;
     this.observe = new ObserveStore(this.model.id);
     this.observeBar = new ObserveBar({
       bar: this.bar,
@@ -725,25 +731,30 @@ export class GraphEditor {
     const copyable = targets.some((n) => !typeOf(n).fixed);
     const reasonFixed = t("editor.editor.trigger_output_end_part_graph");
     const renameReason = several ? t("editor.editor.select_one_node_rename") : typeOf(node).renamable(node) ? undefined : t("editor.editor.node_named_by_what_links");
-    const items = [
-      { label: t("common.edit"), icon: "pencil", shortcut: "Enter", disabledReason: several ? t("editor.editor.select_one_node_edit") : undefined, onSelect: () => this.#openNode(node) },
-      ...(typeOf(node).links_to
-        ? [{ label: t("common.settings"), icon: "settings", disabledReason: several ? t("editor.editor.select_one_node_edit") : undefined, onSelect: () => this.#openSettings(node) }]
-        : []),
-      { label: t("graph_list.rename"), icon: "tag", shortcut: "F2", disabledReason: renameReason, onSelect: () => this.#askRename(node) },
-      { label: t("credentials.copy"), icon: "copy", shortcut: "Ctrl+C", disabledReason: copyable ? undefined : reasonFixed, onSelect: () => this.#copy(targets) },
-      { label: t("editor.editor.cut"), icon: "copy", shortcut: "Ctrl+X", disabledReason: copyable && !fixed ? undefined : reasonFixed, onSelect: () => this.#cut(targets) },
-      { label: t("editor.editor.duplicate"), icon: "layers", shortcut: "Ctrl+D", disabledReason: copyable ? undefined : reasonFixed, onSelect: () => this.#duplicate(targets) },
-      { label: t("common.delete"), icon: "trash", shortcut: "Del", danger: true, disabledReason: fixed ? reasonFixed : undefined, onSelect: () => this.#deleteTargets(targets) },
-    ];
+    const anchor = trigger ?? this.canvas.elements.get(node.id);
     const guard = placeholderOf("guard");
     const watches = this.guards?.scopeTypeOf(node);
-    if (guard && this.guards && !several && (watches === "action" || watches === "node")) {
+    // the entries of the built-in parts by their key in the slot canvas-menu; the slot says in which order they stand and which are there
+    const builtin = {
+      edit: () => ({ label: t("common.edit"), icon: "pencil", shortcut: "Enter", disabledReason: several ? t("editor.editor.select_one_node_edit") : undefined, onSelect: () => this.#openNode(node) }),
+      settings: () => (typeOf(node).links_to ? { label: t("common.settings"), icon: "settings", disabledReason: several ? t("editor.editor.select_one_node_edit") : undefined, onSelect: () => this.#openSettings(node) } : null),
+      rename: () => ({ label: t("graph_list.rename"), icon: "tag", shortcut: "F2", disabledReason: renameReason, onSelect: () => this.#askRename(node) }),
+      copy: () => ({ label: t("credentials.copy"), icon: "copy", shortcut: "Ctrl+C", disabledReason: copyable ? undefined : reasonFixed, onSelect: () => this.#copy(targets) }),
+      cut: () => ({ label: t("editor.editor.cut"), icon: "copy", shortcut: "Ctrl+X", disabledReason: copyable && !fixed ? undefined : reasonFixed, onSelect: () => this.#cut(targets) }),
+      duplicate: () => ({ label: t("editor.editor.duplicate"), icon: "layers", shortcut: "Ctrl+D", disabledReason: copyable ? undefined : reasonFixed, onSelect: () => this.#duplicate(targets) }),
       // a guard that watches this action (in a pipeline) or this node (in an action), before Delete
-      const anchor = trigger ?? this.canvas.elements.get(node.id);
-      items.splice(items.length - 1, 0, { label: guard.label, icon: guard.icon, onSelect: () => this.guards.add(watches, node.id, anchor.isConnected ? anchor : this.canvas.elements.get(node.id)) });
-    }
-    const anchor = trigger ?? this.canvas.elements.get(node.id);
+      guard: () =>
+        guard && this.guards && !several && (watches === "action" || watches === "node")
+          ? { label: guard.label, icon: guard.icon, onSelect: () => this.guards.add(watches, node.id, anchor.isConnected ? anchor : this.canvas.elements.get(node.id)) }
+          : null,
+      delete: () => ({ label: t("common.delete"), icon: "trash", shortcut: "Del", danger: true, disabledReason: fixed ? reasonFixed : undefined, onSelect: () => this.#deleteTargets(targets) }),
+    };
+    const items = this.parts.menu.flatMap((each) => {
+      if (!each.foreign) return [builtin[each.key]?.() ?? []].flat();
+      if (!each.part.applies(node, targets) || typeof each.part.label !== "string") return [];
+      const { label, icon, shortcut, danger } = each.part;
+      return [{ label, icon, shortcut, danger, disabledReason: each.part.disabledReason?.(node, targets) || undefined, onSelect: () => each.part.onSelect?.(node, targets) }];
+    });
     this.menu.toggle(anchor, items, `Actions of ${displayName(node)}`, point ? { at: point } : {});
   }
 
@@ -916,6 +927,7 @@ export class GraphEditor {
       saveMock: (node, mock) => this.#saveMock(node, mock),
       lastResult: (node) => lastResult(this.model.kind, this.model.id, node.id),
       saveCases: (node, cases) => this.#saveCases(node, cases),
+      tabs: () => this.parts.tabs, // the registers of the settings window in order, built-in and foreign (slot tabs)
       nodeTab: () => this.nodeTab,
       setNodeTab: (name) => {
         this.nodeTab = name;
@@ -954,7 +966,12 @@ export class GraphEditor {
 
   /** The pin on the card of a node whose mock is switched on: the dry run uses a stored result there. */
   #drawMockPin(node, el) {
-    drawPin(el, mockable(typeOf(node), node) && mockActive(node), () => this.#openMockOf(node));
+    drawPin(el, this.#mockShown() && mockable(typeOf(node), node) && mockActive(node), () => this.#openMockOf(node));
+  }
+
+  /** Whether the Mock register is there: its part of the slot `tabs` is not hidden. */
+  #mockShown() {
+    return this.parts.shows(TABS_SLOT, "mock");
   }
 
   /** The pin on a card opens the window of the node at its Mock tab. */
@@ -965,7 +982,7 @@ export class GraphEditor {
 
   /** The panel of the Dry run tab of the Trigger window (ADR-086), one for the page; none for a graph for guards (they run on their own, not on a card). */
   #dryRunPanel(node) {
-    if (this.model.graph?.purpose === "guard") return null;
+    if (this.model.graph?.purpose === "guard" || !this.parts.shows(TABS_SLOT, "dry-run")) return null;
     this.dryRun ??= new DryRunPanel({
       kind: this.model.kind,
       id: this.model.id,

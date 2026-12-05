@@ -1,4 +1,7 @@
-"""The personal settings of the (single) user: display preferences kept in ``app_settings`` under ``personal.<name>``.
+"""The personal settings of the acting person: display preferences kept in ``app_settings`` under ``personal.<person>.<name>``.
+
+The person is the acting person of the request (``identity.py``); where no person acts (a run, a managed token) it is the operator. With one
+operator every value is what it was before the settings were bound to a person (migration 0104 moved the rows).
 
 What exists, its kind and its default is declared once, in the form manifest ``ui/forms/personal.yaml`` (ADR-062): this module
 reads the defaults from there, the settings API (``api/settings.py``) and the artifact service read and write through it.
@@ -14,6 +17,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from openartifact import identity
 from openartifact.models.settings import AppSetting
 from openartifact.ui.forms import FORMS
 
@@ -31,27 +35,40 @@ def defaults() -> dict[str, Any]:
     }
 
 
-async def load(session: AsyncSession) -> dict[str, Any]:
-    """The settings as stored, with the default for what was never set (keys of the manifest only)."""
+def key_of(name: str, person: identity.ActingPerson | None = None) -> str:
+    """The key of one setting of a person (the acting person by default)."""
+    return f"{PREFIX}{(person or identity.current_or_operator()).id}.{name}"
+
+
+async def load(
+    session: AsyncSession, person: identity.ActingPerson | None = None
+) -> dict[str, Any]:
+    """The settings of ``person`` (the acting person by default) as stored, with the default for what was never set (keys of the manifest only)."""
     values = defaults()
-    rows = await session.execute(select(AppSetting).where(AppSetting.key.like(f"{PREFIX}%")))
+    keys = {
+        key_of(name, person): name for name in values
+    }  # exact keys: ``_`` in an id is no wildcard
+    rows = await session.execute(select(AppSetting).where(AppSetting.key.in_(keys)))
     for row in rows.scalars():
-        name = row.key.removeprefix(PREFIX)
-        if name in values:
-            try:
-                values[name] = json.loads(row.value)
-            except ValueError:  # a hand-edited row: the default applies
-                continue
+        try:
+            values[keys[row.key]] = json.loads(row.value)
+        except ValueError:  # a hand-edited row: the default applies
+            continue
     return values
 
 
-async def save(session: AsyncSession, changes: Mapping[str, Any]) -> None:
-    """Store the given settings (the caller has validated them); a name the manifest does not declare is refused."""
+async def save(
+    session: AsyncSession,
+    changes: Mapping[str, Any],
+    person: identity.ActingPerson | None = None,
+) -> None:
+    """Store the given settings of ``person`` (the acting person by default; the caller has validated them); a name the manifest does not
+    declare is refused."""
     known = defaults()
     for name, value in changes.items():
         if name not in known:
             raise KeyError(name)
-        key = f"{PREFIX}{name}"
+        key = key_of(name, person)
         stored = json.dumps(value)
         existing = await session.get(AppSetting, key)
         if existing is None:

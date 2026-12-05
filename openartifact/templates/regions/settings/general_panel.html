@@ -1,0 +1,4 @@
+<section role="tabpanel" id="st-panel-general" aria-labelledby="st-tab-general" class="st-panel">
+            <p class="st-intro">{{ t('settings.personal_page.intro') }}</p>
+            <div class="form-view" data-form="general"></div>{% for part in region('openartifact.settings.sections') if part.config and part.config.tab == 'general' %}{% include part.template %}{% endfor %}
+        </section>

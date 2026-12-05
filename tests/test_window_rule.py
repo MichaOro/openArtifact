@@ -6,8 +6,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from openartifact.distribution import build_core
 from openartifact.graph.manifest import read_all
 from openartifact.ui import forms
+from openartifact_core import TEMPLATES_SLOT, Registry, directories
+from openartifact_core.shell import region_slot
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "openartifact" / "templates"
 
@@ -66,6 +69,31 @@ def _windows() -> dict[str, list[str]]:
         for literal in MANIFEST_MODAL.findall(text):
             found.setdefault(literal, []).append(path.name)
     return found
+
+
+def unknown_windows(core: Registry) -> dict[str, list[str]]:
+    """The windows of the templates that the components of the region ``windows`` of ``core`` draw (the dialogs every page carries,
+    from any distribution) and that are neither a manifest window nor a named exception: id -> the template files."""
+    directories_ = [d for _, d in directories(core, TEMPLATES_SLOT)]
+    unknown: dict[str, list[str]] = {}
+    for contribution in core.contributions(region_slot("windows")):
+        name = contribution.value.template
+        path = next(d / name for d in directories_ if (d / name).is_file())
+        text = path.read_text(encoding="utf-8")
+        found = [lit or f"<{var}>" for lit, var in MODAL.findall(text)] + MANIFEST_MODAL.findall(
+            text
+        )
+        for window in found:
+            if window not in MANIFEST_WINDOWS and window not in EXCEPTIONS and window != "<id>":
+                unknown.setdefault(window, []).append(name)
+    return unknown
+
+
+def test_every_window_of_the_shell_is_a_manifest_window_or_a_named_exception() -> None:
+    """The windows every page carries come from the region ``windows`` (ADR-131, addendum 9): the rule reaches those of any distribution."""
+    core = build_core()
+    assert [c.key for c in core.contributions(region_slot("windows"))], "the region has windows"
+    assert unknown_windows(core) == {}
 
 
 def test_every_window_is_a_form_manifest_or_a_named_exception() -> None:

@@ -1,0 +1,7 @@
+{%- from "components/icons.html" import icon -%}
+<div class="action-row">
+    <button type="button" class="button button--primary" data-new-provider>{{ icon("plus") }} {{ t('providers.new_provider') }}</button>
+</div>
+<p class="ag-intro">{{ t('providers.a_provider_is_where_agents_send') }}</p>
+<ul class="ag-providers" data-provider-list aria-label="{{ t('providers.llm_providers') }}"></ul>
+<p class="ge-empty glass" data-provider-empty hidden>{{ t('providers.no_provider_yet_add_openrouter_or') }}</p>

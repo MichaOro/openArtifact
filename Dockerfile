@@ -24,6 +24,7 @@ RUN --mount=from=uv,source=/uv,target=/bin/uv \
 COPY build-requirements.txt ./
 RUN pip install --no-cache-dir --require-hashes --no-deps -r build-requirements.txt
 COPY openartifact/ openartifact/
+COPY openartifact_core/ openartifact_core/
 RUN pip install --no-cache-dir --prefix=/install --no-deps --no-build-isolation .
 
 # ── Stage 2: Agent job image (ADR-116) ────────────────────────────

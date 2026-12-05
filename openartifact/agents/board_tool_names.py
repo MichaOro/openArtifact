@@ -6,63 +6,20 @@ never the reverse (``tests/test_import_structure.py``)."""
 
 from __future__ import annotations
 
-#: The tools that only read. The node offers them always.
-READ_TOOLS = (
-    "list_pipelines",
-    "list_lanes",
-    "list_states",
-    "get_sort_rules",
-    "list_labels",
-    "list_artifact_fields",
-    "list_artifacts",
-    "count_artifacts",
-    "search_artifacts",
-    "get_artifact",
-    "get_artifacts",
-    "get_processing_status",
-    "get_processing_results",
-    "list_comments",
-    "list_open_questions",
-    "list_activity",
-    "list_executions",
-    "list_all_executions",
-    "list_uncontrolled_executions",
-    "get_execution",
-    "get_execution_flow",
-    "get_execution_position",
-    "list_workbench",
-    "get_workbench_file",
-    "get_graph_neighbours",
-    "search_docs",
-    "read_doc",
-)
+from openartifact.agents.tool_slot import BOARD_SPECS, NOT_FOR_ASSISTANT
+
+#: The tools that only read. The node offers them always. (Views of the slot ``openartifact.agent-tools``, ``agents/tool_slot.py``: the
+#: declaration of a board tool is its :class:`~openartifact.agents.tool_slot.ToolSpec`; these are the tools of distribution 0 only.)
+READ_TOOLS = tuple(s.name for s in BOARD_SPECS if s.classification == "read")
 #: The tools that change something: the node holds them back while *Allow writes* is off.
-WRITE_TOOLS = (
-    "create_artifact",
-    "update_artifact",
-    "start_processing",
-    "dry_run_graph",
-    "rerun_execution",
-    "acknowledge_executions",
-    "stop_processing",
-    "add_comment",
-    "archive_artifact",
-    "unarchive_artifact",
-    "move_artifacts",
-    "archive_artifacts",
-    "set_parent",
-    "set_fields",
-    "add_comments",
-    "ask_yes_no",
-)
+WRITE_TOOLS = tuple(s.name for s in BOARD_SPECS if s.writes)
 BOARD_TOOLS = READ_TOOLS + WRITE_TOOLS
 #: The tools only an agent inside a run has (ADR-111): the MCP server of the application does not offer them, there is no run to end.
-RUN_ONLY_TOOLS = ("ask_yes_no",)
+RUN_ONLY_TOOLS = tuple(s.name for s in BOARD_SPECS if s.classification == "run_only")
 #: The tools that start or stop work (ADR-125 addendum, card #261): the assistant channel offers none of them (card #271 gives it one
 #: safe start tool); the channels ``mcp`` and ``run`` keep them.
-ASSISTANT_EXCLUDED_TOOLS = (
-    "start_processing",
-    "stop_processing",
-    "rerun_execution",
-    "acknowledge_executions",
+ASSISTANT_EXCLUDED_TOOLS = tuple(
+    n
+    for n in NOT_FOR_ASSISTANT
+    if "assistant" not in next(s for s in BOARD_SPECS if s.name == n).surfaces
 )

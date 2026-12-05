@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from openartifact.agents.freeze import load_providers
 from openartifact.agents.resolve import pick_provider
+from openartifact.agents.tool_slot import foreign_spec
 from openartifact.api.board_tools import BoardTools
 from openartifact.api.contract import GATED, errors
 from openartifact.api.deps import ProvidersDep, SessionDep
@@ -107,7 +108,13 @@ class AssistantOptionsRead(BaseModel):
 def first_sentence(name: str) -> str:
     """The first sentence of a board tool's description, in one line; the name when there is none."""
     own = registry.registered(name)
-    doc = own.description if own else inspect.getdoc(getattr(BoardTools, name, None)) or ""
+    added = foreign_spec(name)
+    if own:
+        doc = own.description
+    elif added:
+        doc = added.description
+    else:
+        doc = inspect.getdoc(getattr(BoardTools, name, None)) or ""
     text = " ".join(doc.split())
     cut = text.find(". ")
     text = text[: cut + 1] if cut != -1 else text

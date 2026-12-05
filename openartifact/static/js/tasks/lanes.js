@@ -5,6 +5,7 @@
 import { ActionMenu } from "../components/action-menu.js";
 import { request } from "../http.js";
 import { deleteBlockedReason } from "./lane-rules.js";
+import { LANE_TOOLS_SLOT, menuItems } from "./board-parts.js";
 import { t } from "../i18n.js";
 
 const lanePath = (status) => `/api/lanes/${encodeURIComponent(status)}`;
@@ -31,6 +32,8 @@ export class LaneControls {
   constructor({ board, addDialog, confirm, settings, onLanes }) {
     Object.assign(this, { board, addDialog, confirm, settings, onLanes });
     this.menu = new ActionMenu();
+    /** The plan of the slot `openartifact.board.lane-tools` (`planParts`, set once by the page): null until then, which is all the built-in items. */
+    this.tools = null;
     board.element.addEventListener("click", (event) => {
       const button = event.target.closest("[data-lane-menu]");
       if (button) this.#openMenu(button);
@@ -45,6 +48,11 @@ export class LaneControls {
       }
     });
     document.querySelector("[data-add-lane]")?.addEventListener("click", () => this.#openAdd());
+  }
+
+  /** Set the plan of the slot `openartifact.board.lane-tools`: the items of a lane's menu in its order (a hidden built-in item is not in it). */
+  setTools(parts) {
+    this.tools = parts;
   }
 
   /** Save a title typed into a lane's name (rejects with the server's message). */
@@ -71,16 +79,13 @@ export class LaneControls {
     if (!this.board.headerShows(status, "collapse")) {
       missing.push({ label: t("lane.collapse"), icon: "chevrons-left", onSelect: () => this.board.toggleCollapse(status) });
     }
-    this.menu.toggle(
-      button,
-      [
-        ...missing,
-        { label: t("graph_list.rename"), icon: "pencil", onSelect: () => this.board.editLaneName(status) },
-        { label: t("common.settings"), icon: "settings", onSelect: () => this.#openSettings(status) },
-        { label: t("common.delete"), icon: "trash", danger: true, disabledReason, onSelect: () => this.#confirmDelete(status, title) },
-      ],
-      t("tasks.lanes.lane_title", { title }),
-    );
+    const own = {
+      rename: () => ({ label: t("graph_list.rename"), icon: "pencil", onSelect: () => this.board.editLaneName(status) }),
+      settings: () => ({ label: t("common.settings"), icon: "settings", onSelect: () => this.#openSettings(status) }),
+      delete: () => ({ label: t("common.delete"), icon: "trash", danger: true, disabledReason, onSelect: () => this.#confirmDelete(status, title) }),
+    };
+    const items = menuItems(LANE_TOOLS_SLOT, this.tools, own, { id: status, title });
+    this.menu.toggle(button, [...missing, ...items], t("tasks.lanes.lane_title", { title }));
   }
 
   #openSettings(status, tab = "rules") {

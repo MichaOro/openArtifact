@@ -16,6 +16,9 @@ the number and ``first:`` giving what only the first copy has. ``_menu.yaml`` or
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -36,6 +39,38 @@ CLIENT_FUNCTIONS: dict[str, tuple[str, ...]] = {
     "size": ("switch_size",),
     "group_used": ("switch_group_used",),
 }
+
+#: What a distribution adds while its manifests are read: the rules and the editor functions a manifest may name besides the shipped
+#: ones. Set only by :func:`extra_names` around the reading of one distribution's manifests, so nothing is shared between two
+#: applications (ADR-131, addendum 7); the shipped tables above are never changed.
+_EXTRA: ContextVar[tuple[Mapping[str, Callable[[str], None]], Mapping[str, tuple[str, ...]]]] = (
+    ContextVar("node_manifest_extra", default=({}, {}))
+)
+
+
+@contextmanager
+def extra_names(
+    validators: Mapping[str, Callable[[str], None]],
+    client_functions: Mapping[str, tuple[str, ...]],
+) -> Iterator[None]:
+    """Let manifests read inside the block name these rules and editor functions too."""
+    token = _EXTRA.set((dict(validators), dict(client_functions)))
+    try:
+        yield
+    finally:
+        _EXTRA.reset(token)
+
+
+def validators() -> dict[str, Callable[[str], None]]:
+    """The rules a manifest may name now: the shipped ones, then what the distribution being read adds."""
+    return {**VALIDATORS, **_EXTRA.get()[0]}
+
+
+def client_functions(category: str) -> tuple[str, ...]:
+    """The editor functions of one category a manifest may name now: the shipped ones, then what the distribution being read adds."""
+    return (*CLIENT_FUNCTIONS.get(category, ()), *_EXTRA.get()[1].get(category, ()))
+
+
 #: The filters of a caption template (``static/js/editor/caption.js``).
 CAPTION_FILTERS = ("default", "trim", "first_line", "short", "host_path", "field_names")
 
@@ -64,9 +99,9 @@ class VisibleWhen(_Strict):
             raise ValueError("name one of fn, node or setting")
         if (self.setting is None) != (self.equals is None):
             raise ValueError("setting and equals belong together")
-        if self.fn is not None and self.fn not in CLIENT_FUNCTIONS["visible"]:
+        if self.fn is not None and self.fn not in client_functions("visible"):
             raise ValueError(
-                f"unknown function {self.fn!r}: use {', '.join(CLIENT_FUNCTIONS['visible'])}"
+                f"unknown function {self.fn!r}: use {', '.join(client_functions('visible'))}"
             )
         return self
 
@@ -82,7 +117,7 @@ class PortSpec(_Strict):
 
     @model_validator(mode="after")
     def _known(self) -> PortSpec:
-        if self.label_from is not None and self.label_from not in CLIENT_FUNCTIONS["label"]:
+        if self.label_from is not None and self.label_from not in client_functions("label"):
             raise ValueError(f"unknown label function {self.label_from!r}")
         if self.repeat is not None and "{n}" not in self.name:
             raise ValueError("a repeated port has {n} in its name")
@@ -179,8 +214,8 @@ class SettingSpec(_Strict):
             raise ValueError(
                 f"unknown help_doc {self.help_doc!r}: use {', '.join(help_docs.ids())}"
             )
-        if self.check is not None and self.check not in VALIDATORS:
-            raise ValueError(f"unknown rule {self.check!r}: use {', '.join(sorted(VALIDATORS))}")
+        if self.check is not None and self.check not in validators():
+            raise ValueError(f"unknown rule {self.check!r}: use {', '.join(sorted(validators()))}")
         if self.option_labels is not None and self.options is not None:
             unknown = sorted(set(self.option_labels) - set(self.options))
             if unknown:
@@ -223,7 +258,7 @@ class CaptionSpec(_Strict):
     def _one(self) -> CaptionSpec:
         if (self.template is None) == (self.fn is None):
             raise ValueError("name either template or fn")
-        if self.fn is not None and self.fn not in CLIENT_FUNCTIONS["caption"]:
+        if self.fn is not None and self.fn not in client_functions("caption"):
             raise ValueError(f"unknown caption function {self.fn!r}")
         if self.template is not None:
             for name in re.findall(r"\|([a-z_]+)", self.template):
@@ -257,11 +292,10 @@ class UiSpec(_Strict):
 
     @model_validator(mode="after")
     def _known(self) -> UiSpec:
-        if self.size_fn is not None and self.size_fn not in CLIENT_FUNCTIONS["size"]:
+        if self.size_fn is not None and self.size_fn not in client_functions("size"):
             raise ValueError(f"unknown size function {self.size_fn!r}")
-        if (
-            self.group_used_fn is not None
-            and self.group_used_fn not in CLIENT_FUNCTIONS["group_used"]
+        if self.group_used_fn is not None and self.group_used_fn not in client_functions(
+            "group_used"
         ):
             raise ValueError(f"unknown function {self.group_used_fn!r}")
         return self

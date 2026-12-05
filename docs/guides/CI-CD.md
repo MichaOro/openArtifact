@@ -5,7 +5,7 @@ This guide documents the automated CI/CD pipeline, Docker build process, and rel
 ## Overview
 
 ```
-Developer → push or PR → CI, tier core (gate: static, lint, typecheck, rule tests, plan → the core tests in Python blocks and browser blocks beside each other → coverage of the changed lines; docker after the gate)
+Developer → PR (or push to main) → CI, tier core (gate: static, lint, typecheck, rule tests, plan → the core tests in Python blocks and browser blocks beside each other → coverage of the changed lines; docker after the gate)
 Every night → Full run (full.yml): main and each branch with a new commit → CI with tier full (core + extended, 95 % coverage bar) → one report
 Merge to main → release-please keeps a release PR open (version + CHANGELOG.md from the commit messages)
 Maintainer → merges the release PR → tag vX.Y.Z → Release (image on GHCR, GitHub Release)
@@ -13,7 +13,7 @@ Maintainer → merges the release PR → tag vX.Y.Z → Release (image on GHCR, 
 
 All checks run automatically. No manual intervention is required for development builds.
 
-A pull request and a push run the **tier `core`** (the tests that keep the application usable and safe); the tests ranked `extended`
+A pull request and a push to `main` run the **tier `core`** (the tests that keep the application usable and safe); the tests ranked `extended`
 (appearance, rare paths, slow tests) run in the **full run**: every night (`full.yml`) and before every release (`release.yml`). See
 [Tiers in the CI](#tiers-in-the-ci) and [Nightly full run](#nightly-full-run). Locally, `tools/test_changed.py` runs only the tests of the
 changed files for quick feedback; it is no part of the CI and no replacement for it (see the [quick run](testing.md#quick-run)).
@@ -25,7 +25,8 @@ changed files for quick feedback; it is no part of the CI and no replacement for
 | Event | Branch | Action |
 |-------|--------|--------|
 | PR to main (or `integration/**`) | `main` | CI, tier `core` (the gate, then the core tests in Python and browser blocks), and the PR image build |
-| Push to any branch | every branch | CI, tier `core`; skipped when the branch has an open pull request (its pull request run is the one that counts) |
+| Push to `main` | `main` | CI, tier `core` (each commit of `main` keeps its result) |
+| Push to any other branch | — | nothing: the branch is tested by its pull request and by the nightly full run |
 | Every night, 22:17 UTC (23:17 in Germany in winter) | `main` and the branches with a new commit | `full.yml`: CI with tier `full` per branch, one report |
 | Run by hand (`workflow_dispatch` of `full.yml`) | a branch or commit of your choice | the same full run for that one ref, whatever the history says |
 | Release (tag, or called by `release-please.yml`) | the tagged commit on `main` | CI with tier `full`, then the image |
@@ -84,7 +85,7 @@ so CI, a local `uv sync` and the image use the same versions.
 The jobs that stand for a whole group ("pytest (Python 3.12)", "Browser tests (Playwright)", the gate) use `if: always()`
 and fail unless every job they need succeeded, so a skipped job is never read as a pass.
 
-**Before the gate: "Does this run have to run?"** (job `trigger`, `tools/ci_trigger.py`). On a push, it asks GitHub (the public
+**Before the gate: "Does this run have to run?"** (job `trigger`, `tools/ci_trigger.py`). `ci.yml` starts on a push only for `main`; a branch is tested by its pull request and by the nightly run. The job is a safety net for a push that has an open pull request: on a push, it asks GitHub (the public
 list of open pull requests of the branch, with the token of the run and, when that is refused, without it) whether the branch has an open
 pull request; if so, the whole push run is skipped, because the pull request run tests the same commit and is the one the ruleset
 requires. Whatever goes wrong (no network, a limit of the API) means "run". A pull request run and a call from another workflow never
@@ -108,7 +109,7 @@ estimates with the real times.
 | `.github/workflows/ci.yml` | Main CI pipeline (jobs `trigger`, `static`, `lint`, `type-check`, `rules`, `plan`, `gate`, `python-block`, `test`, `e2e-block`, `e2e`, `docker`); tier `core` by default, `full` when called (inputs `tier`, `ref`, `suffix`) |
 | `.github/workflows/full.yml` | The nightly full run: `plan` (which branches), `run` (ci.yml with tier `full` per branch), `report`; `schedule` and `workflow_dispatch`; read-only |
 | `.github/workflows/release.yml` | Version-tagged release (tag push, or called by `release-please.yml` with the tag); runs ci.yml with tier `full` first; refuses a tag that differs from `version.py` |
-| `.github/workflows/release-please.yml` | On push to main: the release PR; after its merge calls `release.yml` |
+| `.github/workflows/release-please.yml` | On push to main: the release PR and the entry of the new version in the page of releases; after its merge calls `release.yml` |
 | `.github/workflows/pr-build.yml` | PR preview build (no push, no `packages` permission) |
 | `.github/workflows/audit.yml` | `pip-audit` of the locked runtime dependencies (exported from `uv.lock`, as the image installs them); weekly, on dependency changes and by hand |
 | `.github/dependabot.yml` | Weekly update pull requests for uv (`uv.lock` and `pyproject.toml` at the root), the Dockerfile base images (tag and digest) and GitHub Actions |
@@ -175,8 +176,8 @@ it is merged into `main`**; GitHub also disables scheduled workflows of a reposi
    the limit and what was left out as a bot or agent branch. **No issue is opened and nothing is written** (permissions: `contents: read`,
    `actions: read`, in the workflow and in every job; no secret is used).
 
-How it fits the daily work: a push or pull request shows within minutes whether the core is green; a defect in an extended test shows the next
-morning in the report. A branch that was red stays quiet until it gets a new commit. A release always runs the full tier first.
+How it fits the daily work: a push to a branch starts nothing; the pull request shows whether the core is green, and the nightly full run reports
+the state of the branches (and every defect in an extended test) the next morning. A branch that was red stays quiet until it gets a new commit. A release always runs the full tier first.
 
 ### What only the first real run on GitHub can show
 
@@ -278,7 +279,13 @@ find no starting point and list the whole history in the first changelog.
 1. Merge work into main as usual, with commit subjects as described in "Commit messages".
 2. release-please keeps one pull request, "chore(main): release X.Y.Z", up to date. It changes
    `openartifact/version.py` (the line with the `x-release-please-version` marker), `.release-please-manifest.json`,
-   `version.txt` (written by the strategy, not read by anything) and `CHANGELOG.md`.
+   `version.txt` (written by the strategy, not read by anything) and `CHANGELOG.md`. A step of `release-please.yml` then adds the
+   entry of the new version to the page of releases (`docs/handbook/releases.md`, read by the assistant with `check_updates`) with
+   `tools/releases_page.py`: it turns the sections of the changelog into the lists of the page (Features: New, Bug Fixes: Changed,
+   fixes with the scope `security`: Security, Performance Improvements: Performance, breaking changes: Update notes) and commits it to
+   the release pull request. It adds only the entries the page lacks, so a hand-written entry stays; run it by hand with `--check` to
+   see what is missing. `tests/test_releases_page_tool.py` (tier `core`) fails when a version of the changelog has no entry. A push with
+   the default token starts no workflow: the checks of the pull request do not run again on that one commit by themselves.
 3. The owner reads the proposed number and changelog and merges that pull request. This is the only manual step.
 4. On that push, release-please creates the tag `vX.Y.Z` and the GitHub Release, and `release-please.yml` calls
    `release.yml` with the tag: the full CI and audit run, the image goes to GHCR, the release notes are added.

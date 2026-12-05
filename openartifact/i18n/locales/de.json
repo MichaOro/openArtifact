@@ -3677,5 +3677,7 @@
  "tasks.activity.rule_move_skipped_cycle": "hat die Karte nicht nach {to} verschoben: sie war in dieser Verschiebekette schon in der Lane",
  "tasks.activity.rule_move_skipped_loop": "hat das Verschieben der Karte gestoppt: fünf Verschiebungen durch Regeln innerhalb von 30 Sekunden sind eine Schleife. Ausgeschaltet: {rules}",
  "tasks.activity.rule_move_skipped_refused": "konnte die Karte nicht nach {to} verschieben",
- "findings.headline_rule_loop": "Kartenregeln haben {subject} in einer Schleife verschoben"
+ "findings.headline_rule_loop": "Kartenregeln haben {subject} in einer Schleife verschoben",
+ "findings.headline_distribution_refused": "Distribution {subject} wurde abgelehnt und ist nicht aktiv",
+ "findings.headline_distribution_start_failed": "Distribution {subject} wurde nicht vollständig gestartet"
 }

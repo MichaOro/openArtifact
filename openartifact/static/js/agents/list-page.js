@@ -4,9 +4,11 @@
 import { AlertBar } from "../components/alert-bar.js";
 import { ClampedText } from "../components/clamped-text.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
+import { columnsOf, loadListParts, rowActionsOf, tabsOf } from "../components/list-parts.js";
 import { ManagementPage, cardBody, chip, make } from "../components/management-page.js";
 import { ManifestDialog } from "../components/manifest-dialog.js";
 import { Modal } from "../components/modal.js";
+import { request } from "../http.js";
 import { connectEvents } from "../tasks/events.js";
 import { formatDateTime as when, formatDay as day } from "../tasks/history-format.js";
 import { agentUses, createAgent, deleteAgent, getAgent, listAgents, listProviders, updateAgent } from "./api.js";
@@ -172,6 +174,9 @@ function usage(body, agent) {
     .catch(() => list.replaceChildren(make("li", "mg-card__facts", t("agents.list_page.agents_could_not_be_loaded"))));
 }
 
+// what other distributions add to the tabs, the facts and the buttons of the list (ADR-131, addendum 25); null when nothing is added
+const parts = await loadListParts("agents", { t, request, reload: () => load() });
+
 const page = new ManagementPage(root, {
   name: "agents",
   label: t("page.agents"),
@@ -194,13 +199,21 @@ const page = new ManagementPage(root, {
     icon: () => "agent",
     title: (agent) => agent.name,
     chips: chipsOf,
-    tabs: () => [
-      { key: "overview", label: t("graph_list.tab_overview"), render: overview },
-      { key: "usage", label: t("graph_list.tab_usage"), render: usage },
-      { key: "versions", label: t("graph_list.tab_versions"), render: versions },
-      { key: "changes", label: t("changes.tab"), render: (body, agent) => renderChanges(body, { objectType: "agent", id: agent.id }) },
-    ],
+    tabs: (agent) =>
+      tabsOf(
+        "agents",
+        parts?.tabs,
+        [
+          { key: "overview", label: t("graph_list.tab_overview"), render: overview },
+          { key: "usage", label: t("graph_list.tab_usage"), render: usage },
+          { key: "versions", label: t("graph_list.tab_versions"), render: versions },
+          { key: "changes", label: t("changes.tab"), render: (body, agent) => renderChanges(body, { objectType: "agent", id: agent.id }) },
+        ],
+        agent,
+      ),
   },
+  columns: parts?.columns && ((agent) => columnsOf(parts.columns, agent)),
+  rowActions: parts?.rowActions && ((agent) => rowActionsOf(parts.rowActions, agent)),
   onOpen: (agent) => window.location.assign(editorUrl(agent)),
   onEdit: (agent) => window.location.assign(editorUrl(agent)),
   onDelete: (agent) =>

@@ -29,14 +29,14 @@ SUFFIXES = {".py", ".js", ".html", ".css"}
 
 
 def _tool_kinds() -> list[str]:
-    return sorted(str(kind.value) for kind, node_type in NODE_TYPES.items() if node_type.tool)
+    return sorted(str(kind) for kind, node_type in NODE_TYPES.items() if node_type.tool)
 
 
 def test_there_are_tool_kinds_and_each_has_the_same_attachment_port_in_its_manifest() -> None:
     kinds = _tool_kinds()
     assert {"code_tool", "http_tool", "openartifact_tool", "handover_tool"} <= set(kinds), kinds
     for kind in kinds:
-        node_type = next(t for k, t in NODE_TYPES.items() if k.value == kind)
+        node_type = next(t for k, t in NODE_TYPES.items() if str(k) == kind)
         assert node_type.inputs == (), f"{kind} takes no input: a tool is attached, not wired in"
         assert [(p.name, p.side) for p in node_type.outputs] == [("tool", "top")], (
             f"{kind} must have the one attachment port 'tool' on the top"
@@ -65,7 +65,7 @@ def test_no_generic_file_names_a_tool_kind() -> None:
 
 
 def test_the_kinds_without_a_result_come_from_the_manifests() -> None:
-    for kind, node_type in ((k.value, t) for k, t in NODE_TYPES.items()):
+    for kind, node_type in ((str(k), t) for k, t in NODE_TYPES.items()):
         assert (kind in NO_RESULT_KINDS) is (not node_type.produces_result), kind
     assert {
         "trigger",

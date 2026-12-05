@@ -146,7 +146,10 @@ def test_the_settings_menu_has_no_run_limits_entry_and_personal_holds_the_limits
 
 def test_the_personal_page_script_opens_the_execution_tab_by_its_hash(client: TestClient) -> None:
     script = client.get("/static/js/settings/personal-page.js").text
-    assert 'const TABS = ["general", "storage", "execution", "runtimes", "assistant"]' in script
+    # the tab names of the hash are the page's own tabs (a foreign tab too, ADR-131 add. 20); the built-in ones are listed in personal-tabs.js
+    assert "[data-st-tabs] [data-tab]" in script and "location.hash" in script
+    tabs = client.get("/static/js/settings/personal-tabs.js").text
+    assert 'BUILTIN_TABS = ["general", "storage", "execution", "runtimes", "assistant"]' in tabs
     assert client.get("/static/js/settings/run-limits-page.js").status_code == 404
 
 

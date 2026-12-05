@@ -5,10 +5,12 @@
 import { AlertBar } from "../components/alert-bar.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
 import { GraphPreview } from "../components/graph-preview.js";
+import { columnsOf, loadListParts, rowActionsOf, tabsOf } from "../components/list-parts.js";
 import { ManagementPage, cardBody, chip, make } from "../components/management-page.js";
 import { ManifestDialog } from "../components/manifest-dialog.js";
 import { Modal } from "../components/modal.js";
 import { sceneOfGraph } from "../components/preview-layout.js";
+import { request } from "../http.js";
 import { KEYS, readJson, removeStorage } from "../storage.js";
 import { createGraph, deleteGraph, listGraphs, loadGraph, updateGraph, usesOf, versionOf } from "./api.js";
 import { loadNodeTypes, typeOf } from "./node-types.js";
@@ -169,6 +171,10 @@ async function usageTab(body, graph) {
   }
 }
 
+// what other distributions add to the tabs, the facts and the buttons of the list (ADR-131, addendum 25); null when nothing is added
+const list = `${noun}s`;
+const parts = await loadListParts(list, { t, request, reload: () => load() });
+
 const page = new ManagementPage(root, {
   name: `${noun}s`,
   label: t(`page.${noun}s`),
@@ -198,14 +204,22 @@ const page = new ManagementPage(root, {
     icon: (graph) => (kind === "action" ? (graph.purpose === "guard" ? "shield" : "action") : "pipeline"),
     title: (graph) => graph.name,
     chips: chipsOf,
-    tabs: () => [
-      { key: "overview", label: t("graph_list.tab_overview"), render: overview },
-      { key: "graph", label: t("graph_list.tab_graph"), render: graphTab },
-      { key: "versions", label: t("graph_list.tab_versions"), render: versionsTab },
-      { key: "changes", label: t("changes.tab"), render: (body, graph) => renderChanges(body, { objectType: kind, id: graph.id }) },
-      { key: "usage", label: t("graph_list.tab_usage"), render: usageTab },
-    ],
+    tabs: (graph) =>
+      tabsOf(
+        list,
+        parts?.tabs,
+        [
+          { key: "overview", label: t("graph_list.tab_overview"), render: overview },
+          { key: "graph", label: t("graph_list.tab_graph"), render: graphTab },
+          { key: "versions", label: t("graph_list.tab_versions"), render: versionsTab },
+          { key: "changes", label: t("changes.tab"), render: (body, graph) => renderChanges(body, { objectType: kind, id: graph.id }) },
+          { key: "usage", label: t("graph_list.tab_usage"), render: usageTab },
+        ],
+        graph,
+      ),
   },
+  columns: parts?.columns && ((graph) => columnsOf(parts.columns, graph)),
+  rowActions: parts?.rowActions && ((graph) => rowActionsOf(parts.rowActions, graph)),
   onTab: (tab) => (purpose = tab),
   onOpen: (graph) => window.location.assign(editorUrl(graph)),
   onEdit: (graph) => window.location.assign(editorUrl(graph)),

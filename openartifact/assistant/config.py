@@ -33,6 +33,7 @@ from openartifact.agents.schemas import (
     TOTAL_TIMEOUT_MAX,
     TOTAL_TIMEOUT_MIN,
 )
+from openartifact.agents.tool_slot import foreign
 from openartifact.assistant import registry
 from openartifact.models.credentials import Credential
 from openartifact.models.settings import AppSetting
@@ -58,7 +59,8 @@ class AssistantError(ValueError):
 def allowed_tools() -> tuple[str, ...]:
     """The names an assistant may be given: the board tools, without those only an agent inside a run has (ADR-111) and those that start or stop
     work (card #261), and the tools
-    of the assistant itself that ``assistant/registry.py`` lists (card #259).
+    of the assistant itself that ``assistant/registry.py`` lists (card #259), and the tools other distributions add to the slot
+    ``openartifact.agent-tools`` for the assistant (after the others, in the order of the slot).
 
     This is the allow-list: a name that is not here is refused by the setting, and a tool the assistant lacks is not there for the
     model, whatever the prompt says. A later card adds its tools to the registry, not here."""
@@ -67,12 +69,16 @@ def allowed_tools() -> tuple[str, ...]:
         for name in BOARD_TOOLS
         if name not in RUN_ONLY_TOOLS and name not in ASSISTANT_EXCLUDED_TOOLS
     )
-    return board + registry.read_names() + registry.write_names()
+    return board + registry.read_names() + registry.write_names() + registry.foreign_names()
 
 
 def write_tools() -> tuple[str, ...]:
     """The names on the allow-list that change something: the write tools of the board and of the registry (*Allow writes*)."""
-    return WRITE_TOOLS + registry.write_names()
+    return (
+        WRITE_TOOLS
+        + registry.write_names()
+        + tuple(s.name for s in foreign("assistant") if s.writes)
+    )
 
 
 class AssistantConfig(BaseModel):

@@ -1,0 +1,25 @@
+{% if dialog_piece == "tab" %}        <button type="button" class="task-tab" role="tab" id="cr-tab-rules" data-tab="rules" aria-controls="cr-panel-rules" aria-selected="true">{{ t('cards_rules.area_rules') }}</button>{% else %}    <div class="modal__body" role="tabpanel" id="cr-panel-rules" aria-labelledby="cr-tab-rules">
+        <div class="rl-view" data-view="list">
+            <p class="field__help" data-intro></p>
+            <div data-rules></div>
+            <section class="cr-sweep" data-sweep hidden>
+                <button type="button" class="button button--ghost button--sm" data-sweep-now>{{ t('cards_rules.preview_now') }}</button>
+                <p class="field__help" data-sweep-text role="status"></p>
+                <details class="cr-log" data-log>
+                    <summary>{{ t('cards_rules.deletions_log') }}</summary>
+                    <ul class="cr-log__list" data-log-list></ul>
+                </details>
+            </section>
+        </div>
+        <div class="rl-view rl-detail" data-view="detail" hidden>
+            <div data-rule-editor></div>
+            <p class="field__help" data-rule-count role="status"></p>
+            <div class="cr-sample" aria-hidden="true">
+                <p class="lane-preview__caption">{{ t('common.preview') }}</p>
+                <ul class="cr-sample__cards" data-rule-sample></ul>
+            </div>
+            <div class="rl-detail__foot"><button type="button" class="button button--ghost button--sm" data-done>{{ t('components.rule_list.done') }}</button></div>
+        </div>
+        <p class="ag-warning" data-delete-warning role="alert" hidden></p>
+        <p class="form-error" role="alert" hidden data-form-error></p>
+    </div>{% endif %}

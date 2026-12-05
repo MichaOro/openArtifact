@@ -41,6 +41,28 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+      # The page of releases (docs/handbook/releases.md) is filled from CHANGELOG.md on the release pull request itself, so the entry of
+      # a version arrives with the version and the tests of the pull request see both. release-please builds its branch again from main on
+      # every run, so this step runs every time; it adds only the entries the page lacks and touches no entry that is there.
+      # Not when the release pull request was merged (the output "pr" is empty then). A push with the default token starts no workflow.
+      - name: Entry of the page of releases
+        if: ${{ steps.release.outputs.pr != '' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
+
+      - name: Write the entries of the changelog into the page
+        if: ${{ steps.release.outputs.pr != '' }}
+        run: |
+          python3 tools/releases_page.py
+          if ! git diff --quiet -- docs/handbook/releases.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add docs/handbook/releases.md
+            git commit -m "docs(handbook): entry of the new version in the page of releases, from the changelog"
+            git push
+          fi
+
   # Only when the release pull request was merged: lint, tests, image, GHCR, GitHub Release of the new tag.
   release:
     name: Release

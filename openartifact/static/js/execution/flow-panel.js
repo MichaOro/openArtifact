@@ -63,7 +63,9 @@ export class FlowPanel {
     this.trace = root.querySelector("[data-panel-trace]");
     this.traceStates = new Map(); // node id -> what the Trace keeps between draws (rows opened, "show more", search, filter)
     this.traceSteps = new Map(); // step id -> its detail (the rounds of a finished agent), read when the Trace is shown
-    const fromAddress = () => (["overview", "trace", "context"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview");
+    // the register named in the address, if the panel has it (the built-in ones and those other distributions add, ADR-131 addendum 21)
+    const fromAddress = () => ([...root.querySelectorAll("[data-panel-tabs] [role=tab]")].some((tab) => tab.dataset.tab === location.hash.slice(1)) ? location.hash.slice(1) : "overview");
+    this.parts = []; // the modules of the registers other distributions add: { render({execution, visit, selected}) }
     this.wanted = fromAddress();
     this.quiet = false; // the panel itself switched a register (a node without rounds was selected): not the user's choice
     this.tabs = new Tabs(root.querySelector("[data-panel-tabs]"), (name) => {
@@ -107,7 +109,14 @@ export class FlowPanel {
     this.#path(walk, view.selected);
     this.#details(view);
     this.#trace(view);
+    for (const part of this.parts) part.render?.({ execution: model.execution, visit, selected: view.selected });
     if (refocus != null) this.path.querySelector(`[data-position="${refocus}"] .ef-path__main`)?.focus({ preventScroll: true });
+  }
+
+  /** The modules of the registers of other distributions (each `{ render }`); they are drawn with the panel. */
+  setParts(parts) {
+    this.parts = parts;
+    if (this.view) this.render(this.view);
   }
 
   /** Load the run context again, if its block is open (it changes while the execution runs). */

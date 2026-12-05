@@ -250,6 +250,6 @@ def test_the_kinds_whose_texts_configure_a_call_or_a_script_are_read_from_their_
     from openartifact.graph.node_types import NODE_TYPES
     from openartifact.graph.preflight import _config_texts
 
-    said = {str(k.value) for k in NODE_TYPES if _config_texts(str(k.value))}
+    said = {str(k) for k in NODE_TYPES if _config_texts(str(k))}
     assert said == {"http", "code", "script", "http_tool", "code_tool", "keenable_search"}
     assert _config_texts("no_such_kind") is False

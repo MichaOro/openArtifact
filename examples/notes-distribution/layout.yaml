@@ -1,0 +1,2 @@
+# A layout file of the installation (setting OPENARTIFACT_LAYOUT): per slot id, the keys that come first, in this order.
+openartifact.nav: [notes, board]

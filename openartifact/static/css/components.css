@@ -456,6 +456,16 @@
   color: var(--color-text-muted);
 }
 .task-card__pin[hidden] { display: none; }
+/* The buttons that other parts add to a card (slot openartifact.board.card-actions, ADR-131): a quiet row in the corner, left of the pin */
+.task-card__actions {
+  position: absolute;
+  top: var(--space-2);
+  right: calc(var(--space-2) + 4rem);
+  display: flex;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+}
+.task-card__actions[hidden] { display: none; }
 .task-card__delete {
   margin: calc(var(--space-1) * -1) calc(var(--space-1) * -1) 0 0;
   background: transparent;

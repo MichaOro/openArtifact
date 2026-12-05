@@ -8,8 +8,9 @@ import re
 from collections.abc import Iterator
 
 import pytest
-from playwright.sync_api import expect
+from playwright.sync_api import ConsoleMessage, Page, expect
 
+from tests.e2e.conftest import BACKEND_DIR, _serve
 from tests.e2e.helpers import Board, eventually
 
 URL = "/api/settings/personal"
@@ -120,3 +121,99 @@ def test_the_decimal_separator_is_a_select_that_is_saved_kept_and_set_back_to_th
         expect(page.get_by_label("Decimal separator")).to_have_value(".")
     finally:
         card.api.put(URL, json={"decimal_separator": "."})
+
+
+# ── the client slot of the tabs (ADR-131, addendum 20) ───────────────────────────────────────────────────────
+
+EXAMPLE = BACKEND_DIR / "examples" / "notes-distribution"
+
+
+@pytest.fixture
+def with_example(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[str]:
+    """A server that has the example distribution: its source path and a minimal entry-point record are on the server's path."""
+    info = tmp_path_factory.mktemp("site") / "openartifact_notes_example-0.1.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: openartifact-notes-example\nVersion: 0.1.0\n"
+    )
+    (info / "entry_points.txt").write_text(
+        "[openartifact.distributions]\nnotes = openartifact_notes_example:distribution\n"
+    )
+    monkeypatch.setenv("PYTHONPATH", f"{info.parent}:{EXAMPLE}")
+    yield from _serve(tmp_path_factory.mktemp("data-example"))
+
+
+def test_the_module_of_the_notes_tab_runs_when_the_page_loads(
+    page: Page, with_example: str
+) -> None:
+    problems: list[str] = []
+    page.on("pageerror", lambda error: problems.append(str(error)))
+    page.goto(f"{with_example}/settings/personal#notes")
+    panel = page.locator("#st-panel-notes")
+    expect(panel).to_be_visible()
+    expect(panel.locator("[data-notes-line]")).to_have_text("Notes in this installation: 0")
+    # the built-in tabs still work next to it
+    page.get_by_role("tab", name="Storage").click()
+    expect(page.locator("#st-panel-storage")).to_be_visible()
+    expect(panel).to_be_hidden()
+    assert problems == []
+
+
+def test_a_page_without_a_foreign_module_has_no_manifest(page: Page, base_url: str) -> None:
+    page.goto(f"{base_url}/settings/personal")
+    expect(page.locator("#page-modules")).to_have_count(0)
+    expect(page.locator("#st-panel-general")).to_be_visible()
+
+
+def test_a_module_that_cannot_load_is_skipped_and_the_page_still_works(
+    page: Page, with_example: str
+) -> None:
+    """The module file is not found (blocked): the tab stays without its line, the other tabs and the form still work."""
+    page.route("**/static/notes/settings-tab.js", lambda route: route.fulfill(status=404, body=""))
+    page.goto(f"{with_example}/settings/personal")
+    expect(page.locator("#st-panel-general")).to_be_visible()
+    page.get_by_role("tab", name="Notes").click()
+    expect(page.locator("#st-panel-notes")).to_be_visible()
+    expect(page.locator("[data-notes-line]")).to_have_text("")
+    page.get_by_role("tab", name="General").click()
+    expect(page.get_by_label("Mark resolved references")).to_be_visible()
+
+
+# ── a tab the installation hides (ADR-131, addendum 19) ──────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def without_storage_tab(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    """A server whose layout file hides the storage tab of the personal settings."""
+    layout = tmp_path_factory.mktemp("layout") / "layout.yaml"
+    layout.write_text("hide:\n  openartifact.settings.tabs: [storage]\n")
+    yield from _serve(tmp_path_factory.mktemp("data-hidden"), layout=str(layout))
+
+
+def test_a_hidden_tab_leaves_no_console_error_and_the_other_tabs_work(
+    page: Page, without_storage_tab: str
+) -> None:
+    """The factories of the page tolerate a panel that is not there: no error, the form of General loads, the other tabs switch."""
+    problems: list[str] = []
+    page.on("pageerror", lambda error: problems.append(str(error)))
+
+    def on_console(message: ConsoleMessage) -> None:
+        if message.type == "error":
+            problems.append(message.text)
+
+    page.on("console", on_console)
+    page.goto(
+        f"{without_storage_tab}/settings/personal#storage"
+    )  # a link to the hidden tab opens General
+    expect(page.get_by_role("tab", name="Storage")).to_have_count(0)
+    expect(page.locator("#st-panel-storage")).to_have_count(0)
+    expect(page.locator("#st-panel-general")).to_be_visible()
+    expect(page.get_by_label("Mark resolved references")).to_be_visible()
+    page.get_by_role("tab", name="Execution").click()
+    expect(page.locator("#st-panel-execution")).to_be_visible()
+    page.get_by_role("tab", name="Assistant").click()
+    expect(page.locator("#st-panel-assistant")).to_be_visible()
+    expect(page.locator("[data-handbook-panel]")).to_be_visible()
+    assert problems == []

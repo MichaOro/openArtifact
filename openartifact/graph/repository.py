@@ -25,6 +25,7 @@ from openartifact.graph.node_types import (
     Ports,
     SettingError,
     fixed_in,
+    kind_of,
     kinds_in,
     node_type,
     switch_case_used,
@@ -160,7 +161,7 @@ class GraphRepository:
                 GraphNode(
                     id=ids[fixed_type.kind],
                     graph_id=graph.id,
-                    kind=fixed_type.kind.value,
+                    kind=str(fixed_type.kind),
                     name=fixed_type.default_name,
                     x=x,
                     y=164.0,
@@ -433,7 +434,7 @@ class GraphRepository:
                 }
             ]
         )
-        results = [k for k in NodeKind if node_type(k).produces_result]
+        results = [str(k) for k, t in NODE_TYPES.items() if t.produces_result]
         others = await self._session.execute(
             select(GraphNode.name).where(
                 GraphNode.graph_id != node.graph_id, GraphNode.kind.in_(results)
@@ -482,17 +483,22 @@ class GraphRepository:
         return node if node is not None and node.graph_id == graph_id else None
 
     async def add_node(self, graph: Graph, data: NodeCreate) -> GraphNode:
-        """Add a node. Actions must name a stage of the same graph."""
+        """Add a node. Actions must name a stage of the same graph.
+
+        A node is stored only if its kind is registered in the running registry: the database no longer lists the kinds (ADR-131,
+        addendum 7), so this is the one place that decides, the same for the kinds of distribution 0 and of any other."""
+        if str(data.kind) not in NODE_TYPES:
+            raise NodeError(f"The node kind '{data.kind}' is not registered")
         kind_type = node_type(data.kind)
         if data.kind not in kinds_in(GraphKind(graph.kind)):
-            raise NodeError(f"A {graph.kind} cannot contain a {data.kind.value}")
+            raise NodeError(f"A {graph.kind} cannot contain a {data.kind}")
         if graph.kind == GraphKind.ACTION and graph.purpose not in kind_type.purposes:
             raise NodeError(
                 f"A {kind_type.label} can only be used in a {'guard' if graph.purpose == 'pipeline' else 'pipeline'} action"
             )
         if kind_type.fixed:
-            raise NodeError(f"A {graph.kind} comes with its {data.kind.value}; it cannot be added")
-        if data.kind is NodeKind.ACTION:
+            raise NodeError(f"A {graph.kind} comes with its {data.kind}; it cannot be added")
+        if data.kind == NodeKind.ACTION:
             stage = data.stage_id and await self.get_node(graph.id, data.stage_id)
             if not stage or stage.kind != NodeKind.STAGE.value:
                 raise NodeError("An action needs a stage of this graph")
@@ -502,7 +508,7 @@ class GraphRepository:
         node = GraphNode(
             id=str(uuid.uuid4()),
             graph_id=graph.id,
-            kind=data.kind.value,
+            kind=str(data.kind),
             config=config,
             stage_id=data.stage_id,
             name=data.name or kind_type.default_name,
@@ -985,15 +991,15 @@ class GraphRepository:
 
     async def delete_node(self, graph: Graph, node: GraphNode) -> None:
         """Delete a node; its actions (for a stage) and edges go with it (cascade)."""
-        kind = NodeKind(node.kind)
+        kind = kind_of(node.kind)
         if node_type(kind).fixed:
             same = await self._session.scalar(
                 select(func.count())
                 .select_from(GraphNode)
-                .where(GraphNode.graph_id == graph.id, GraphNode.kind == kind.value)
+                .where(GraphNode.graph_id == graph.id, GraphNode.kind == str(kind))
             )
             if same == 1:  # older graphs may hold several; the last one stays
-                raise NodeError(f"The {kind.value} of a {graph.kind} stays")
+                raise NodeError(f"The {kind} of a {graph.kind} stays")
         # the guards attached to it (and, for a stage, to its actions) go with it; their definitions stay
         watched = [
             node.id,
@@ -1071,6 +1077,4 @@ def _names(names: Sequence[str]) -> str:
 
 
 def _endpoint(node: GraphNode) -> Endpoint:
-    return Endpoint(
-        id=node.id, kind=NodeKind(node.kind), stage_id=node.stage_id, config=node.config
-    )
+    return Endpoint(id=node.id, kind=kind_of(node.kind), stage_id=node.stage_id, config=node.config)

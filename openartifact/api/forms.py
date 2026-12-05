@@ -43,7 +43,7 @@ async def list_forms(request: Request, session: SessionDep) -> list[dict[str, An
     visibility. The stored values of a form (keys, options) never change with the language."""
     language = language_for(request)
     saved = await layout.load_all(session)
-    return [_with_layout(f, saved, language) for f in forms.FORMS.values()]
+    return [_with_layout(f, saved, language) for f in request.app.state.forms.values()]
 
 
 @router.get(
@@ -55,7 +55,7 @@ async def list_forms(request: Request, session: SessionDep) -> list[dict[str, An
 )
 async def get_form(name: str, request: Request, session: SessionDep) -> dict[str, Any]:
     """One form by name; 404 for an unknown one."""
-    form = forms.FORMS.get(name)
+    form = request.app.state.forms.get(name)
     if form is None:
         raise HTTPException(status_code=404, detail="Unknown form")
     return _with_layout(form, await layout.load_all(session), language_for(request))

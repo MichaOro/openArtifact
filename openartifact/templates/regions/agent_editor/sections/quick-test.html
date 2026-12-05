@@ -1,0 +1,9 @@
+{%- from "components/icons.html" import icon -%}
+{# Quick test: only while its option is on; nothing of it is saved. #}
+            <section class="ag-card glass ag-quick" aria-labelledby="ag-quick-title" data-quick-test hidden>
+                <h3 class="ag-panel__heading" id="ag-quick-title"><span class="ag-hint" tabindex="0" title="{{ t('agent_editor.example_values_for_the_agent_s') }}">{{ t('agent_editor.quick_test') }}</span></h3>
+                <p class="field__help" data-quick-empty hidden>{{ t('agent_editor.this_agent_has_no_inputs_the') }}</p>
+                <div class="ag-quick__values" data-preview-values></div>
+                <button type="button" class="button button--ghost ag-quick__run" data-preview>{{ icon("play") }} {{ t('agent_editor.run_preview') }}</button>
+                <div class="ag-preview" data-preview-result hidden></div>
+            </section>

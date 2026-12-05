@@ -13,6 +13,7 @@ import { bodySegments, bodyText, rememberWarnings, warningsFor } from "./body-mo
 import { MarkdownBar } from "../components/markdown-bar.js";
 import { renderBody, renderReferences } from "./references.js";
 import { pinView } from "./pin-model.js";
+import { DIALOG_SECTIONS_SLOT, DIALOG_TABS_SLOT, showParts } from "./dialog-parts.js";
 import { t } from "../i18n.js";
 
 /** Share of the viewport height a saved artifact's dialog may use at most. */
@@ -98,6 +99,8 @@ export class ArtifactDialog extends FormDialog {
     this.origin = null;
     this.history = history;
     this.comments = comments;
+    /** The plans of the slots of the tabs and of the blocks of the Details (ADR-131, addendum 29): null until the page has made them. */
+    this.parts = { tabs: null, sections: null };
     /** The tab last used: kept while the page lives (not stored). Edit mode hides the tabs and keeps it. */
     this.tab = "details";
     this.tabs = new Tabs(root.querySelector("[data-tabs]"), (name) => this.#showTab(name));
@@ -199,6 +202,20 @@ export class ArtifactDialog extends FormDialog {
     this.view.dataset.tab = this.tab;
     this.history.show(task);
     this.comments.show(task);
+  }
+
+  /** The plans of the slots `openartifact.artifact-dialog.tabs` and `.sections`, made once by the page (dialog-parts.js); a card that is shown already is drawn again. */
+  setParts(parts) {
+    this.parts = parts;
+    if (this.mode === "view" && this.modal.isOpen) this.#showParts();
+  }
+
+  /** The foreign parts of the tabs and of the Details blocks get the card shown. */
+  #showParts() {
+    const task = this.editing;
+    if (!task) return;
+    showParts(this.parts.tabs, task, (key) => document.getElementById(`artifact-panel-${key}`), DIALOG_TABS_SLOT);
+    showParts(this.parts.sections, task, (key) => this.root.querySelector(`[data-artifact-section="${key}"]`), DIALOG_SECTIONS_SLOT);
   }
 
   /** Show a button before the close button with `label` that runs `go` (the way back to where the card was asked for from), or none (`null`).
@@ -375,7 +392,7 @@ export class ArtifactDialog extends FormDialog {
     this.#present(t("executions.artifact"), t("common.save"));
     this.viewTitle.textContent = task.title;
     this.viewTitle.classList.toggle("task-view__title--done", Boolean(task.marks?.done)); // the rules of the lane and the board (ADR-071)
-    drawLabels(this.viewLabels, task.marks?.labels ?? []);
+    if (this.viewLabels) drawLabels(this.viewLabels, task.marks?.labels ?? []); // a part the layout may hide (openartifact.artifact-dialog.sections)
     const panel = this.viewPanel; // the colour of the rules frames the details, as it does the card on the board
     applyColour(panel, task.marks?.colour);
     applyFormat(this.viewTitle, task.marks?.format?.title); // the format of the title follows the card into its dialog; the body is Markdown and keeps its own look
@@ -385,11 +402,14 @@ export class ArtifactDialog extends FormDialog {
     this.#legend().show(Boolean(segments));
 
     const notes = warningsFor(this.warned, task);
-    this.viewWarning.hidden = notes.length === 0;
-    this.viewWarning.textContent = notes.length ? [t("tasks.body.saved_with_notes"), ...notes].join("\n") : "";
+    if (this.viewWarning) {
+      this.viewWarning.hidden = notes.length === 0;
+      this.viewWarning.textContent = notes.length ? [t("tasks.body.saved_with_notes"), ...notes].join("\n") : "";
+    }
     // the copy button of the read-only body looks at the new text NOW, not when the observer's microtask runs: it reserves room at the
     // right (`.has-copy`), which changes how the text wraps, and the dialog is measured right after this (#fit)
     this.copies[0].refresh();
+    this.#showParts();
   }
 
   /** The legend in the foot of the rail (next to its expand button), made once. */

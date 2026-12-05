@@ -18,6 +18,8 @@
  *              tabs: (item) => [{key, label, disabled, render: (body, item) => void}] },
  *     onOpen, onEdit, onDelete,                         // each gets the item
  *     deleteBlocked: (item) => "why it cannot be deleted" | null,   // optional: the bin is then disabled and says why
+ *     columns: (item) => [Node],                        // optional: what other distributions add to the line of facts of a card or a row (list-parts.js)
+ *     rowActions: (item) => [{key, icon, label, run}],  // optional: their buttons, after the pencil and the bin
  *     readOnly: true,                                   // optional: no pencil and no bin on the entries (the archive only reads)
  *     onBlocked: (item, reason) => void,                // optional: called instead of onDelete when the bin of such an entry is clicked
  *   });
@@ -369,6 +371,8 @@ export class ManagementPage {
     li.tabIndex = focusable ? 0 : -1;
     if (key === this.selectedKey) li.setAttribute("aria-current", "true");
     li.append(c.card(item, this.prefs.view));
+    const more = c.columns?.(item) ?? [];
+    if (more.length) li.querySelector(".mg-card__facts")?.append(...more);
     if (c.readOnly) {
       // a read-only list (the archive): no pencil, no bin, and a double click opens nothing
       li.addEventListener("click", () => this.select(key));
@@ -390,11 +394,30 @@ export class ManagementPage {
       if (blocked) c.onBlocked?.(item, blocked); // optional: the page may explain on a click (a banner)
       else c.onDelete?.(item);
     });
-    actions.append(edit, del);
+    actions.append(edit, del, ...this.#extraButtons(item));
     li.append(actions);
     li.addEventListener("click", () => this.select(key));
     li.addEventListener("dblclick", () => c.onOpen?.(item));
     return li;
+  }
+
+  /** The buttons other distributions add after the pencil and the bin; one that cannot be drawn (an unknown icon) is left out. */
+  #extraButtons(item) {
+    const buttons = [];
+    for (const action of this.config.rowActions?.(item) ?? []) {
+      try {
+        const button = iconButton(action.icon, action.label);
+        button.dataset.rowAction = action.key;
+        button.addEventListener("click", (event) => {
+          event.stopPropagation();
+          action.run(item);
+        });
+        buttons.push(button);
+      } catch (problem) {
+        console.error(`page-modules: the button ${action.key} cannot be drawn`, problem);
+      }
+    }
+    return buttons;
   }
 
   #pager(total, pages) {

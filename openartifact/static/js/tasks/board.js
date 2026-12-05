@@ -5,6 +5,7 @@
  * Both are idempotent, so the same change arriving twice is harmless.
  * Content is always set via textContent (never innerHTML). */
 import { applyMarks, applyTone } from "./card-marks.js";
+import { foreignFns, shows } from "./board-parts.js";
 import { cardChips } from "./card-chips.js";
 import { waitingCount } from "./question-model.js";
 import { cardPreview, previewSegments } from "./body-model.js";
@@ -55,6 +56,10 @@ export class Board {
     this.liveRegion = document.querySelector("[data-live-region]");
 
     this.loaded = false;
+    /** The plans of the card slots (ADR-131, addendum 27), made once by the page (`setParts`): until then the board draws what it always drew.
+     * `chips` and `marks` say whether those built-in parts run, `cardFns` and `actionFns` are the functions of the foreign parts (called per card,
+     * no import), `del` whether the bin is drawn. */
+    this.parts = { chips: true, marks: true, del: true, cardFns: [], actionFns: [] };
     /** The mode that reorders the lanes (ADR-092): the lanes show their handles and the cards stay where they are. */
     this.reordering = false;
     /** The board search (ADR-091): the plan from board-search-model.js, or null while nothing is typed; `kept` are cards that stay shown. */
@@ -205,6 +210,27 @@ export class Board {
     }
   }
 
+  /** The plans of the slots `openartifact.board.card-parts` and `.card-actions` (`planParts`, once per page). The cards that are there are drawn again,
+   * once; every card after that costs a loop over the functions of the foreign parts, and no import. */
+  setParts({ cardParts = null, cardActions = null } = {}) {
+    this.parts = {
+      chips: shows(cardParts, "chips"),
+      marks: shows(cardParts, "marks"),
+      del: shows(cardActions, "delete"),
+      cardFns: foreignFns(cardParts),
+      actionFns: foreignFns(cardActions),
+    };
+    for (const [id, card] of this.cards) {
+      const task = this.tasks.get(id);
+      if (task) this.#renderContent(card, task);
+    }
+  }
+
+  /** Whether the bin is drawn on the cards (the part `delete` of `openartifact.board.card-actions` may be hidden by the layout). */
+  get deleteShown() {
+    return this.parts.del;
+  }
+
   /** The values of the card state and the title of the field (ADR-097): `{title, states}` as the server answers. A change of the values draws the
    * chips of every card again ("Show on card" of a value may have changed). */
   setStates(states) {
@@ -304,8 +330,8 @@ export class Board {
   #renderChips(card, task) {
     const list = card.querySelector(".task-card__tags");
     if (!list || !task) return;
-    const { shown, more, rest: hidden } = cardChips(task, this.states, this.labels, { locale: language() });
-    const waiting = waitingCount(task); // an open question to the user (ADR-103): its own chip, before the collection
+    const { shown, more, rest: hidden } = this.parts.chips ? cardChips(task, this.states, this.labels, { locale: language() }) : { shown: [], more: 0, rest: [] };
+    const waiting = this.parts.chips ? waitingCount(task) : null; // an open question to the user (ADR-103): its own chip, before the collection
     list.replaceChildren(
       ...(waiting === null ? [] : [this.#waitingChip(waiting)]),
       ...shown.map((chip) => {
@@ -326,7 +352,75 @@ export class Board {
       rest.title = hidden.map((chip) => chip.text).join(", ");
       list.append(rest);
     }
-    list.hidden = shown.length === 0 && waiting === null;
+    const extra = this.parts.cardFns.length ? this.#extraChips(task, card) : [];
+    if (extra.length) list.append(...extra);
+    list.hidden = shown.length === 0 && waiting === null && extra.length === 0;
+  }
+
+  /** The chips the foreign parts of `openartifact.board.card-parts` give this card, drawn like the card's own; a part that throws gives none. */
+  #extraChips(task, card) {
+    const chips = [];
+    for (const part of this.parts.cardFns) {
+      let given;
+      try {
+        given = part(task, card);
+      } catch (problem) {
+        console.error("openartifact.board.card-parts: a part failed and is skipped for this card", problem);
+        continue;
+      }
+      for (const chip of Array.isArray(given) ? given : [given]) {
+        if (!chip || typeof chip.text !== "string") continue;
+        const item = document.createElement("li");
+        item.className = "card-label card-tag";
+        item.dataset.chipKind = "extra";
+        applyTone(item, { tone: chip.tone ?? "neutral", hex: chip.hex });
+        item.textContent = chip.text;
+        item.title = chip.title ?? chip.text;
+        chips.push(item);
+      }
+    }
+    return chips;
+  }
+
+  /** The buttons the foreign parts of `openartifact.board.card-actions` give this card (a small row in the card's corner, before the pin) and the
+   * bin when the layout hides it. A click on such a button is not a click on the card. */
+  #renderActions(card, task) {
+    if (!this.parts.del) card.querySelector("[data-delete-task]")?.remove();
+    if (!this.parts.actionFns.length) return;
+    let row = card.querySelector(".task-card__actions");
+    if (!row) {
+      row = document.createElement("span");
+      row.className = "task-card__actions";
+      card.append(row);
+    }
+    const buttons = [];
+    for (const part of this.parts.actionFns) {
+      let action;
+      try {
+        action = part(task);
+      } catch (problem) {
+        console.error("openartifact.board.card-actions: a part failed and is skipped for this card", problem);
+        continue;
+      }
+      if (!action || typeof action.run !== "function") continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "icon-button icon-button--quiet icon-button--xs";
+      button.setAttribute("aria-label", action.label ?? "");
+      button.title = action.label ?? "";
+      if (action.icon) button.append(icon(action.icon));
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        try {
+          action.run(task);
+        } catch (problem) {
+          console.error("openartifact.board.card-actions: an action failed", problem);
+        }
+      });
+      buttons.push(button);
+    }
+    row.replaceChildren(...buttons);
+    row.hidden = buttons.length === 0;
   }
 
   /** The chip of a card with open questions: "waiting for you" in the chip component's own look, with its own tone. */
@@ -746,7 +840,8 @@ export class Board {
     line.dataset.status = run?.status ?? "";
     const locked = this.locked.has(taskId);
     card.classList.toggle("task-card--locked", locked);
-    card.querySelector("[data-delete-task]").disabled = locked;
+    const bin = card.querySelector("[data-delete-task]");
+    if (bin) bin.disabled = locked;
     this.#renderProgress(card, this.tasks.get(taskId)); // the check mark cannot be used while a run works on the card
   }
 
@@ -786,14 +881,15 @@ export class Board {
     this.#renderProgress(card, task);
     card.querySelector(".task-card__title").textContent = task.title;
     this.#renderChips(card, task);
-    applyMarks(card, task.marks);
+    if (this.parts.marks) applyMarks(card, task.marks);
     const body = card.querySelector(".task-card__body");
 
     const segments = previewSegments(task); // marked while the personal setting says so
     body.replaceChildren(renderBody(cardPreview(task), this.findByNumber, { segments, plain: true, links: Boolean(segments) })); // the first words as plain lines: bold, italic, strikethrough and code stay, block marks (#, >, bullets, fences, table pipes) and links are not drawn (ADR-077)
     body.hidden = !body.textContent;
 
-    card.querySelector("[data-delete-task]").setAttribute("aria-label", t("tasks.board.delete_artifact_title", { title: task.title }));
+    card.querySelector("[data-delete-task]")?.setAttribute("aria-label", t("tasks.board.delete_artifact_title", { title: task.title }));
+    this.#renderActions(card, task);
     const pin = card.querySelector("[data-pin-task]"); // the small pin of a pinned card: a click on it unpins (main.js)
     if (pin) {
       pin.hidden = !task.pinned;

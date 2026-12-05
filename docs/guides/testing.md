@@ -186,7 +186,7 @@ The CI does not run the Python tests in one job (that took 3 hours and showed it
   A test file that is not in the file yet (a new one) is not lost: every job gives it to the lightest block, the same one
   everywhere, and `--check` warns that it is not written down; run `tools/shard_tests.py` and commit the file. A block with
   no file at all is an error, because `pytest` without files would run everything.
-- **The tier comes first, the block second.** A pull request and a push run only the tier `core`: its files are spread over the same number
+- **The tier comes first, the block second.** A pull request and a push to `main` run only the tier `core`: its files are spread over the same number
   of blocks again by time (`tools/tier_tests.py --select core python 2/4`), so a core block is shorter than a block of the whole; the
   full run (release, nightly) uses the blocks of this file. See [Tiers](#tiers).
 - **Locally the same.** `tools/test_audit.sh --ci --shard 2/4` runs block 2 of 4 of the Python tests and of the browser tests
@@ -320,7 +320,7 @@ the full run (nightly, and before a release) proves the rest:
 
 | Tier | Meaning | Runs |
 |---|---|---|
-| `core` | without it the application is not usable or not safe (the default) | in every pull request and push, and in the full run |
+| `core` | without it the application is not usable or not safe (the default) | in every pull request and push to `main`, and in the full run |
 | `extended` | appearance, rare paths, very slow tests, duplicates, documentation checks | only in the full run |
 
 The full run is `core` plus `extended`: every test, as before. **`extended` is never run in a pull request or a push**, and there is no label

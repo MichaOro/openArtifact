@@ -22,7 +22,7 @@ class Endpoint:
     """A node as far as the rules care."""
 
     id: str
-    kind: NodeKind
+    kind: NodeKind | str
     stage_id: str | None = None
     #: The node's settings in config (only kinds whose rules depend on them look at it).
     config: dict[str, Any] | None = None
@@ -32,9 +32,9 @@ def validate_edge(source: Endpoint, source_port: str, target: Endpoint, target_p
     """Raise :class:`EdgeError` unless ``source.source_port`` may feed ``target.target_port``."""
     source_type, target_type = node_type(source.kind), node_type(target.kind)
     if source_port not in source_type.output_names():
-        raise EdgeError(f"A {source.kind.value} has no output '{source_port}'")
+        raise EdgeError(f"A {source.kind} has no output '{source_port}'")
     if target_port not in target_type.input_names():
-        raise EdgeError(f"A {target.kind.value} has no input '{target_port}'")
+        raise EdgeError(f"A {target.kind} has no input '{target_port}'")
     if target_port == Ports.TOOLS and not source_type.tool:
         raise EdgeError("Only a tool node attaches to Tools")
     message = source_type.connect_error(source, source_port, target, target_port)

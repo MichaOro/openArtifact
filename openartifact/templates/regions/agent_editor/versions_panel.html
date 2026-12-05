@@ -1,0 +1,21 @@
+<section class="ag-panel" role="tabpanel" id="ag-panel-versions" aria-labelledby="ag-tab-versions" hidden>
+                {# Two columns (ADR-047): where the agent is used, and its versions (compact, like Status & info). #}
+                <div class="ag-use-columns">
+                    <section class="settings-card ag-uses-card" aria-labelledby="ag-uses-title">
+                        <div>
+                            <h3 class="ag-panel__heading" id="ag-uses-title"><span class="ag-hint" tabindex="0" title="{{ t('agent_editor.the_agent_nodes_that_run_this') }}">{{ t('common.used_by') }}</span></h3>
+                            <p class="settings-card__lead">{{ t('agent_editor.agent_nodes_using_this_definition') }}</p>
+                        </div>
+                        <ul class="ag-uses" data-uses aria-label="{{ t('agent_editor.agent_nodes_that_use_this_agent') }}"></ul>
+                        <p class="settings-card__empty" data-uses-empty hidden>{{ t('agent_editor.this_agent_is_not_used_by') }}</p>
+                    </section>
+                    <section class="settings-card ag-versions-card" aria-labelledby="ag-versions-title">
+                        <div>
+                            <h3 class="ag-panel__heading" id="ag-versions-title"><span class="ag-hint" tabindex="0" title="{{ t('agent_editor.a_published_version_is_never_changed') }}">{{ t('agent_editor.versions') }}</span></h3>
+                            <p class="settings-card__lead">{{ t('agent_editor.published_versions_of_this_agent_newest') }}</p>
+                        </div>
+                        <ol class="ag-versions" data-versions aria-label="{{ t('agent_editor.versions_newest_first') }}"></ol>
+                        <p class="settings-card__empty" data-versions-empty hidden>{{ t('agent_editor.no_published_versions_yet') }}</p>
+                    </section>
+                </div>
+            </section>

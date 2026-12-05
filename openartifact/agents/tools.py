@@ -381,8 +381,21 @@ async def open_toolbox(
                 )
                 if board is None:
                     raise ToolboxError(f"Tool {label}: the board tools are not available here")
+                from openartifact import database
+                from openartifact.agents.tool_slot import ToolEnv
+
                 found, found_notes = board_tools(
-                    frozen, board, prefix=default_tool_name(label), label=label
+                    frozen,
+                    board,
+                    prefix=default_tool_name(label),
+                    label=label,
+                    surface="agents",
+                    env=ToolEnv(
+                        "agents",
+                        context.agent_name or "agent",
+                        database.new_session,
+                        getattr(context.view, "execution_id", None),
+                    ),
                 )
                 built.extend(found)
                 notes.extend(found_notes)

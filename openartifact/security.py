@@ -7,6 +7,8 @@ browser, as a session cookie set by the sign-in page.
 * Without a token the application is open as before, but the integration API (``/api/v1``) and the
   MCP server (``/mcp``) refuse everything: they are meant to be reached from outside.
 
+Who the acting person is, once a request is in, is the identity resolver's answer (``identity.py``, set by :func:`establish_person`).
+
 The request hardening (Host check, body limit, cross-site guard, headers) is ``api/hardening.py``.
 
 :func:`protect_process_memory` keeps Code-node processes (same user as the application) from reading
@@ -18,6 +20,7 @@ from __future__ import annotations
 import logging
 import secrets
 import sys
+from collections.abc import Mapping
 from contextvars import ContextVar
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
@@ -27,6 +30,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from openartifact import identity
 from openartifact.config import Settings
 from openartifact.credentials import tokens as managed_tokens
 
@@ -96,6 +100,23 @@ async def browser_session(app: object, value: str | None) -> Any:
     if service is None or not value:
         return None
     return await service.verify(value)
+
+
+async def establish_person(headers: Mapping[str, str]) -> None:
+    """Ask the identity resolver of ``identity.py`` who the acting person of this request is (once, after the gate let it in) and keep the answer
+    for the request (``identity.acting_person``). It never decides whether the request may come in: that was decided before."""
+    kind = access.get()
+    evidence = identity.Evidence(
+        access=kind,
+        token_name=principal.get() if kind == "managed" else None,
+        subject=session_identity.get(),
+        headers=headers,
+    )
+    identity.acting_person.set(await identity.resolve(evidence))
+
+
+def _header_map(scope: Scope) -> dict[str, str]:
+    return {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
 
 
 def actor() -> str:
@@ -190,6 +211,7 @@ async def require_api_token(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, message, headers=CHALLENGE)
     principal.set(who(settings, header, managed))
     access.set("managed" if message is not None else "admin")
+    await establish_person({k.lower(): v for k, v in request.headers.items()})
 
 
 class AccessGate:
@@ -206,6 +228,8 @@ class AccessGate:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] not in ("http", "websocket") or not self.settings.api_token:
             access.set("open" if not self.settings.api_token else None)
+            if scope["type"] in ("http", "websocket") and not self.settings.api_token:
+                await establish_person(_header_map(scope))
             await self.app(scope, receive, send)
             return
         path = scope["path"]
@@ -237,6 +261,7 @@ class AccessGate:
                 access.set("session")
                 session_identity.set(browser.subject if browser and browser.subject else None)
                 current_session.set(browser.id if browser else None)
+            await establish_person(headers)
             await self.app(scope, receive, send)
             return
         if header:  # a wrong token, not a visitor who has not signed in yet (WP-06)
@@ -285,6 +310,7 @@ class TokenProtected:
                 return
             principal.set(who(self.settings, text, managed))
             access.set("managed" if message is not None else "admin")
+            await establish_person(_header_map(scope))
         await self.app(scope, receive, send)
 
 

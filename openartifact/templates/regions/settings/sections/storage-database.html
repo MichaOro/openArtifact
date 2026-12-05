@@ -1,0 +1,15 @@
+
+            <div class="st-col st-col--database" data-storage-panel>
+                <p class="st-intro">{{ t('storage.intro') }}</p>
+                <p class="st-warning" role="status" hidden data-storage-warning></p>
+                <dl class="st-facts" data-storage-facts></dl>
+                <div class="st-tables" data-storage-tables></div>
+                <div class="st-preview" data-storage-result hidden></div>
+                <p class="form-error" role="alert" hidden data-storage-error></p>
+                {# The three actions sit at the bottom of the card, left; what each does is its tooltip (storage-panel.js). #}
+                <div class="st-buttons">
+                    <button type="button" class="button button--ghost" data-storage-preview>{{ t('storage.preview') }}</button>
+                    <button type="button" class="button button--primary" data-storage-clean>{{ t('storage.clean_now') }}</button>
+                    <button type="button" class="button button--ghost" data-storage-shrink>{{ t('storage.shrink') }}</button>
+                </div>
+            </div>

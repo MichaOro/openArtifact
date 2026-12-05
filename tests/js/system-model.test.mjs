@@ -57,3 +57,53 @@ test("the delay and the pages are the ones of the window of ADR-106, one way", (
   assert.equal(m.isArmed, shared.isArmed);
   assert.equal(m.mayShow, shared.mayShow);
 });
+
+test("sections of other distributions stand after the built-in ones and share the title of the window (ADR-131, addendum 25)", () => {
+  const order = [...m.SECTIONS, "extra"];
+  assert.deepEqual(m.layoutOf({ executions: 1, findings: 0, extra: 2 }, order), { sections: ["executions", "extra"], single: false, total: 3 });
+  assert.deepEqual(m.layoutOf({ extra: 2 }, order), { sections: ["extra"], single: true, total: 2 });
+  assert.deepEqual(m.titleOf({ extra: 2 }, order), { key: "system.title", count: 2 });
+  assert.deepEqual(m.titleOf({ findings: 2 }, order), { key: "findings.title", count: 2 });
+  assert.deepEqual(m.layoutOf({ extra: 2 }), { sections: [], single: false, total: 0 }); // not named: not shown
+});
+
+test("a section of another distribution is adopted in the shape of the built-in ones and never throws into the window", async () => {
+  const calls = [];
+  const logged = [];
+  const original = console.error;
+  console.error = (...args) => logged.push(args[0]);
+  try {
+    const section = m.adopt("extra", { id: "root" }, {
+      items: [{ id: "a" }, { id: "b" }],
+      load: async () => calls.push("load"),
+      render: () => calls.push("render"),
+    });
+    assert.equal(section.name, "extra");
+    assert.equal(section.count, 2);
+    assert.equal(section.closes, false);
+    await section.load();
+    section.render();
+    section.onEvent("x", {}); // the module has none: nothing happens
+    assert.deepEqual(calls, ["load", "render"]);
+    const bad = m.adopt("bad", {}, {
+      get items() {
+        throw new Error("no");
+      },
+      load: async () => {
+        throw new Error("no");
+      },
+      render: () => {
+        throw new Error("no");
+      },
+      closeAcknowledges: true,
+    });
+    assert.equal(bad.count, 0);
+    await bad.load();
+    bad.render();
+    assert.equal(bad.closes, true);
+    assert.ok(logged.length >= 3);
+    assert.equal(m.adopt("none", {}, {}).count, 0);
+  } finally {
+    console.error = original;
+  }
+});

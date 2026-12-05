@@ -1,0 +1,4 @@
+{% if dialog_piece == "tab" %}        <button type="button" class="task-tab" role="tab" id="artifact-tab-details" data-tab="details"
+                aria-controls="artifact-panel-details" aria-selected="true">{{ t('common.details') }}</button>{% else %}    <div class="modal__body" role="tabpanel" id="artifact-panel-details" aria-labelledby="artifact-tab-details" tabindex="0">
+{% for part in region('openartifact.artifact-dialog.sections') %}{% include part.template %}
+{% endfor %}    </div>{% endif %}

@@ -1,0 +1,4 @@
+{% if dialog_piece == "tab" %}        <button type="button" class="task-tab" role="tab" id="artifact-tab-notes" data-tab="notes"
+                aria-controls="artifact-panel-notes" aria-selected="false" tabindex="-1">{{ t('notes.dialog.tab') }}</button>{% else %}    <div class="modal__body" role="tabpanel" id="artifact-panel-notes" aria-labelledby="artifact-tab-notes" tabindex="0" hidden>
+        <p class="field__help" data-notes-line>{{ t('notes.dialog.line') }}</p>
+    </div>{% endif %}

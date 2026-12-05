@@ -63,7 +63,7 @@ The `openartifact` command checks three things before it starts the server and s
 - **The port is taken:** *Port 2909 is already in use on 127.0.0.1. Another program (maybe another OpenArtifact) uses it. Stop it or set
   `OPENARTIFACT_PORT` to a free port.*
 - **The database is not at the revision of the code:** *The database is not up to date (revision X, expected Y). Run: `alembic upgrade head`*, or,
-  when the file is newer than the code, *The database comes from a newer version of OpenArtifact …*
+  when the file is newer than the code, *The database comes from a newer version of OpenArtifact …*. When another distribution brings a migration chain of its own, the same is said for that chain (*… for the migration chain 'x' … Run: `python -m openartifact.migrate`*).
 
 A data directory without a database file is a new installation and passes. The Docker image migrates before it starts, so the check
 always passes there. The lock of the data directory ([One process, one volume](#one-process-one-volume)) is taken by the application itself
@@ -75,10 +75,37 @@ What is wrong or weak but does not stop the start is a **finding** (card #295,
 [ADR-101](../architecture/adr/101-plaintext-secret-warning-and-start-messages.md) addendum 2): a name with the prefix `OPENARTIFACT_` in the
 environment or in `.env` that is not a setting (*`OPENARTIFACT_API_TOCKEN` is not a setting of OpenArtifact and is ignored. Did you mean `OPENARTIFACT_API_TOKEN`?*;
 the names of the compose file and of the runner are known), a security warning of the settings (a token or key with few different characters, a token without
-`OPENARTIFACT_ALLOWED_HOSTS`), and the runner's socket directory missing while Execute Command is on. Every start writes them to the log (`oa logs openartifact | grep "Startup finding"`),
+`OPENARTIFACT_ALLOWED_HOSTS`), the runner's socket directory missing while Execute Command is on, and every **refused distribution** (an installed extension the core did not load, with its name, version and reason: a missing need, a failing hook, an entry point that does not load, or a service, middleware, error handler or any other contribution of it that cannot be used, which refuses it whole and the application starts without it; [ADR-133](../architecture/adr/133-one-refusal-rule-for-every-slot-and-for-discovery.md)). Every start writes them to the log (`oa logs openartifact | grep "Startup finding"`),
 a new one also to the security events (`startup.finding`), and every page shows the unacknowledged ones in a window, **information only**: nothing to open or run, only *Acknowledge*
 (one, or all of the findings section; the close button and Escape acknowledge **no** finding: they stay and the window comes back at the next load). The window is the same one that lists the executions the system ended, as a second section with its own heading and colour. An acknowledged finding does not come back at a later start unless its wording changed (it is identified by a fingerprint of its kind and sentence);
-one that is gone because you fixed the setting disappears by itself. Findings never contain a value, only names. The window is titled *System findings* because a finding can also arise while the application runs: if a pass of the automatic data cleaning fails (*Settings → Data storage*), the finding *Automatic data cleaning failed* (code `cleaning_failed`, warning) says why (the kind of the error and the first line of its text, no statements or values). The same failure at every pass stays one finding, an open page shows it at once, an acknowledged one stays acknowledged while the sentence is the same, and a later pass that works takes it back (card #294). They are read at `GET /api/startup-findings` and acknowledged only from the application window.
+one that is gone because you fixed the setting disappears by itself. Findings never contain a value, only names. The window is titled *System findings* because a finding can also arise while the application runs: if a pass of the automatic data cleaning fails (*Settings → Data storage*), the finding *Automatic data cleaning failed* (code `cleaning_failed`, warning) says why (the kind of the error and the first line of its text, no statements or values). The same failure at every pass stays one finding, an open page shows it at once, an acknowledged one stays acknowledged while the sentence is the same, and a later pass that works takes it back (card #294). A part an installed distribution adds to the pages whose template fails while a page is drawn is left out of the pages and is the finding *System finding* (code `part_draw_failed`, warning), once: it names the distribution, the part and the kind of the error, and the part is drawn again only after a restart. They are read at `GET /api/startup-findings` and acknowledged only from the application window.
+
+### The layout file: order and hiding
+
+`OPENARTIFACT_LAYOUT` ([configuration](configuration.md), [ADR-131](../architecture/adr/131-core-distributions-slots-and-discovery.md) addendum 19,
+[ADR-132](../architecture/adr/132-the-layout-file-arranges-only-arrangeable-slots.md)) is a YAML or JSON file that you, not an extension, own. It puts
+menu entries and other parts first and, in its `hide:` section, takes parts of the user interface away. It reaches only the slots of the user interface
+(the *arrangeable* ones: the navigation, the rail of the artifact dialog, the regions of the shell and the page regions; the
+[slot reference](../reference/slots.md) marks them):
+
+```yaml
+openartifact.nav: [board, pipeline]
+hide:
+  openartifact.nav: [executions]
+  openartifact.settings.tabs: [runtimes]
+```
+
+Read once at the start: restart after a change. `openartifact registry` lists the levels (`[hidable]`, `[locked]`), what is hidden and what was not applied.
+Only parts their maker marked hidable are hidden; Settings, Credentials, the navigation and header of the shell, the sign-out button, the STOP banner and the system window are locked.
+To hide the assistant's user interface, hide its three parts: `openartifact.shell.modules: [assistant]`, `shell.region.panels: [assistant]` and `openartifact.nav: [assistant, div-assistant]`
+(its API, the agent tools and the MCP server stay). A key that
+cannot be hidden, a misspelt key or slot in `hide`, and an order list or `hide` entry for a slot that is not arrangeable (the middleware, the services,
+the start steps, ...) are not applied and show as a finding (*System finding*, `layout_hide_refused`) in the window and in the log; a misspelt key or
+slot in an order list is ignored (INFO in the log). For a slot that is not arrangeable the finding reads *The layout file orders `<slot>`, which is not
+applied: the slot is not arrangeable; the layout file arranges only the slots of the user interface* (for a `hide` entry: *The layout file hides
+`<key>` in `<slot>`, ...*); the order of that slot stays the order of its numbers.
+**Hiding changes what is drawn, nothing else**: the page is still served at its address, the API and the permissions are unchanged, so it is no way to forbid
+anything. A file that cannot be read is logged and ignored.
 
 ## Token rotation and key rotation
 
@@ -119,6 +146,15 @@ in the ring.
 | Shell in the container | `oa exec openartifact sh` |
 | Delete the data | `oa down -v` (irreversible) |
 
+## The commands of the `openartifact` program
+
+`openartifact` with no command starts the server. A word that is no option is a command of the slot `cli.commands` (ADR-131, addendum 22):
+`openartifact help` (also `--help`, `-h`) lists them with one line each. Distribution 0 has `registry [--json]` (what the core loaded, the slots,
+the refused distributions and the event catalogue), `rekey`, `backup TARGET`, `restore SOURCE` and `external` (see below and in the sections on
+backup and on external agents). An installed distribution may add commands; they are listed and run the same way. A distribution that is
+refused (for example because it names a command that is taken) is said on stderr with its reason, and every other command still works. An
+unknown word or an option such as `-v` still starts the server, as before.
+
 ## Update
 
 Back up first ([below](#backup)). The application only migrates forward on start.
@@ -139,8 +175,10 @@ git pull && oa up -d --build
 oa pull && oa up -d
 ```
 
-The entrypoint runs `alembic upgrade head` (under the lock of the data directory, [below](#one-process-one-volume))
+The entrypoint runs the migrations (`python -m openartifact.migrate`, the same migrations and the same version table as `alembic upgrade head`, which still works by hand; under the lock of the data directory, [below](#one-process-one-volume))
 before the server starts and aborts the start when a migration fails: the container exits (and, with `restart: unless-stopped`, is restarted); `oa logs` shows why.
+A migration chain of another installed distribution that breaks a rule or fails stops the run with one sentence (*OpenArtifact cannot migrate: …*) and the
+container ends with the exit code 2; remove that distribution or install a version that migrates.
 The pages (HTML) are sent with `Cache-Control: no-cache` and the static files revalidate with their ETag, so a browser shows the new build after a reload, not the old one from its cache.
 After the update check `oa ps` (healthy), `curl http://localhost:2909/health` (the answer carries the
 version) and the start of the log (below).
@@ -335,7 +373,7 @@ one, so an update or a recreate is not refused. The lock ends with the process h
 OOM kill included); the file stays in the volume, is empty and needs no cleanup — do not delete it while the
 application runs.
 
-A second container is refused one step earlier: the entrypoint's migrations (`alembic upgrade head`) hold the same
+A second container is refused one step earlier: the entrypoint's migrations (`python -m openartifact.migrate`) hold the same
 lock (`python -m openartifact.process_lock`), so it never migrates the database the first one serves. Its log ends with
 "ERROR: The data directory /data is in use by another OpenArtifact process …" and "Aborting startup.", and it exits
 with status 3. One limit: on a file system without lock support the application

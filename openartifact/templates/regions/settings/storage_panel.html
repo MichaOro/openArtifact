@@ -1,0 +1,6 @@
+<section role="tabpanel" id="st-panel-storage" aria-labelledby="st-tab-storage" class="st-panel st-split" hidden>
+            <div class="st-col">
+                <p class="st-intro">{{ t('settings.personal_page.storage_intro') }}</p>
+                <div class="form-view" data-form="storage"></div>
+            </div>{% for part in region('openartifact.settings.sections') if part.config and part.config.tab == 'storage' %}{% include part.template %}{% endfor %}
+        </section>

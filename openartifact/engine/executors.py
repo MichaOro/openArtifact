@@ -231,10 +231,10 @@ class Registered:
     by_outcome: bool = True
 
 
-EXECUTORS: dict[NodeKind, Registered] = {}
+EXECUTORS: dict[str, Registered] = {}
 
 
-def register_executor(kind: NodeKind, run: Executor, *, by_outcome: bool = True) -> None:
+def register_executor(kind: NodeKind | str, run: Executor, *, by_outcome: bool = True) -> None:
     """Make the engine able to run nodes of ``kind``."""
     EXECUTORS[kind] = Registered(run, by_outcome)
 

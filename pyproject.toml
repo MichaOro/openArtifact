@@ -53,11 +53,14 @@ dev = [
 [project.scripts]
 openartifact = "openartifact.cli:main"
 
+[project.entry-points."openartifact.distributions"]
+openartifact = "openartifact.distribution:DISTRIBUTION"
+
 [tool.hatch.version]
 path = "openartifact/version.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["openartifact"]
+packages = ["openartifact", "openartifact_core"]
 
 [tool.ruff]
 target-version = "py312"
@@ -86,7 +89,7 @@ ignore = [
 "tools/*" = ["T201"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["openartifact"]
+known-first-party = ["openartifact", "openartifact_core"]
 
 [tool.ruff.format]
 quote-style = "double"

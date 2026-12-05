@@ -36,6 +36,209 @@ Every version has **one section**. Its heading is a level-2 heading with the ver
 
 The heading must be exactly `## <version> (<yyyy-mm-dd>)` with a version such as `1.2.0` (no `-rc1` or other suffix). A list has one `- ` line for each item; a long item goes on in an indented line. The newest entry comes first. A test reads this page and fails when a hand edit breaks the shape, because a heading that does not parse is not found by the assistant.
 
+## 0.3.0 (2026-12-04)
+
+### New
+- If node on a condition tree, ${now}, decimal separator, test tiers and quick run
+
+## 0.2.0 (2026-12-03)
+
+### New
+- agents: a note after a call made again and again in a run, repeat_hint_after (card #436)
+- agents: add keenable search tool node
+- agents: an answer longer than the run context keeps is also the file output.md of the node
+- agents: no time limit by default, and a reserve for the answer when one is set (card #433)
+- agents: the HTTP Request tool opens the pages the agent names and only reads
+- agents: the runtime is part of the agent definition (ADR-116 addendum 2)
+- agents: write the rounds of an agent step while it works (card #430)
+- assistant: a message can carry the user's confirmation of a start for its own run (card #275)
+- assistant: a stored tool name that is no longer a tool is ignored and reported; tests of the tool toggles (card 286)
+- assistant: board tools channel assistant, store reopen and close_running, public loop settings (card #268)
+- assistant: card tools in the assistant channel with the write budget, a bulk limit of ten, the dry-run rule and no start or stop tools (card #261)
+- assistant: every OpenArtifact tool names its area and the options carry it
+- assistant: every tool names its provider and the options route returns it
+- assistant: get_comment reads a long comment in parts, list_comments and get_artifact mark what is cut
+- assistant: get_ui_context, the screen on request, framed and without credentials (card #289)
+- assistant: GET/PUT /api/settings/assistant on the browser API and the form manifest, with tests (card #257)
+- assistant: GitHub token select in Personal settings and the limit hint in the window, closes #290
+- assistant: read tools for the change log, agents and guards; tests and ADR-125 addendum (card #269)
+- assistant: read-only GitHub tools with an optional assigned token and a limit notice, closes #290
+- assistant: refused tool calls and write calls in the security events, with session id and requester
+- assistant: set_agent_draft and set_guard_draft, draft tools that merge, log as assistant and never publish (card #270)
+- assistant: six draft tools for graphs (create, add, update, delete node, connect, disconnect), never publishing, with the author in the change log, a write budget and a refusal of plaintext secrets (card #260)
+- assistant: start_pipeline only with the user's confirmation held by the session, only the published version (card #271)
+- assistant: the Assistant tab of Settings > Personal with provider, model, tools, write permission and limits (card #266)
+- assistant: the chapter Releases and the read tool check_updates with a rule in the system prompt (card #284)
+- assistant: the chat takes as long a text as a card body or a comment, and a text over the limit is never cut
+- assistant: the chat view in the panel: messages, tool lines, Stop, the confirmation of a start and the states (card #275)
+- assistant: the chips widget has groups and tooltips; the assistant form has two columns and a model select (card #266)
+- assistant: the frame for text of others in the assistant channel, around board tools and graph tools (card #269)
+- assistant: the history in the panel: list, paging, open, delete, status marks, Escape order (card #274)
+- assistant: the lists the settings page chooses from, as a read route (card #265)
+- assistant: the panel is the whole screen on a phone, with a keyboard-aware input and 44 px controls (card #276)
+- assistant: the panel undocks into a floating window, movable by its title bar, state in sessionStorage (card 277)
+- assistant: the pure model of the conversation history and the 404 rule for a stored id (card #274)
+- assistant: the registry of the assistant's own tools and seven read tools for graphs, node types, the check and versions (card #259)
+- assistant: the routes of the assistant, reachable from the application window only (card #262)
+- assistant: the run of a session with a fake-model tested loop, allow-list toolbox, limits, stop, emergency stop, events (card #268)
+- assistant: the setting assistant.config, the fixed system prompt and the definition a session freezes (card #257)
+- assistant: the storage of assistant sessions, tables, migration 0094 and the store service (card #258, ADR-127)
+- assistant: the system prompt answers the request as asked, without greeting, with the user's level of detail (card #278)
+- assistant: the tool picker in the settings: group quick-choice boxes derived from the single tools, a box and a description per tool (card 286)
+- board: the dragged card takes the shape of the lane under the pointer, a card or the number icon (card #223)
+- board: the grouped view draws children of children as nested accordions, finds deep cards in a search and keeps one place per card (card #291)
+- board: the grouped view's model nests children on every level, with a cycle guard and a depth limit (card #291)
+- changes: agent writes are logged with names of the fields (card #254)
+- changes: guard writes and attachments are logged on the guard and on its holder (card #254)
+- changes: pipeline and action edits write the change log, and a version names the real channel (card #254)
+- changes: the changes routes, the event definition.changed, ADR-124 and tests (card #253)
+- changes: the table definition_changes, the recorder and the reader, author kind assistant (card #253)
+- db: migration 0087 lets graph_nodes hold the Code node (kind script)
+- editor: a dragged node settles on the edges and centre of other nodes, with a guide (card #248, stage 1)
+- editor: a dragged node settles with equal gaps and marks them (card #248, stage 2)
+- editor: nodes that share a name carry the action marker #1, #2 for every kind, not (1), (2) in the reference list (ADR-082 addendum 4)
+- editor: snapSpacing, the pure calculation of equal gaps between nodes (card #248, stage 2)
+- editor: the edge kind loop with the route back, drawn below the nodes into the bottom input Next item (card #238, stage B)
+- editor: the mirror of body_of; the suggestions offer ${loop.*} only in the branch of a For Each (card #238, stage B)
+- editor: the open editor loads a change of its draft made elsewhere, or offers Refresh while a window is open (card #255)
+- editor: the reference suggestions offer output.md for an agent and its step shows the file
+- editor: the setting in the agent editor and the note in the trace (card #436)
+- editor: tools of an agent settle on edges and equal gaps like other nodes (card #297)
+- engine: an agent node with an external runtime runs its prompt in the runner (ADR-116 addendum 2)
+- engine: check the weighted quota before every action with an agent, the run waits and goes on
+- engine: the files of an execution, kept for its later nodes and gone when it ends (ADR-119)
+- engine: the weighted quota of executions as pure arithmetic, not applied yet (card #365)
+- external agents, execution queue and quota, guard views, assistant tools
+- flow: the count on the way back, Item n of m on the For Each card, the steps of the history in groups by item (card #238, stage B)
+- for-each: the check before publishing knows the loops (card #238, stage A)
+- for-each: the engine runs For Each as a branch with a back edge (card #238, stage A)
+- for-each: the kind for_each, its manifest and migration 0090 with item_index (card #238, stage A)
+- graph: a reference to one file of a node, ${node:ID.file:PATH} (ADR-119)
+- graph: a setting can name a help document, and the Code field's help lists the allowed imports from the code (ADR-118)
+- guards: keep the text of a guard action that passed with its firing and in v_guard_decisions
+- guards: the fact agent.repeat_total, the most identical calls in a run (card #436)
+- guards: views for the health of an agent, its content and the guards' decisions (card #430)
+- handbook: GET/PUT /api/settings/handbook and POST /api/settings/handbook/sync, browser only, audited (card #283)
+- handbook: the handbook folder in the package with a loader, a keyword search and two chapters (card #256)
+- handbook: the handbook pages in the database with an FTS5 index, read by search_docs and read_doc (card #282)
+- handbook: the Handbook section in Personal > Assistant: state, Update handbook, last result, repository and branch (card #283)
+- handbook: the manual sync service: the archive of the branch with an ETag, read as a stream, checked whole, then replace_all (card #283)
+- i18n: the texts of the loop display in English and German; e2e of For Each in the editor, the flow page and the history (card #238, stage B)
+- keenable: the manifest offers recency and most results, the credential is optional
+- lanes: drop clear_state and clear_labels, an empty "Put labels on the card" clears the labels (ADR-109 addendum 3)
+- lanes: migration 0096 makes a lane's key its id and rewrites every stored key (card #263, stage 2)
+- lanes: the key is the id in the code; guards name a lane by id and the editor shows the title (card #263, stage 2)
+- lanes: the lane actions Reset the state and Clear all labels (ADR-109 addendum 3)
+- lanes: the old key is no input any more, lanes are addressed by id or name (card #263, stage 1: interface)
+- lanes: the web page addresses lanes by id (card #263, stage 1: page)
+- lists: lists as the output of a node, Split List and Join List, list_max_items (card #237, stage A)
+- lists: the interface of lists: three menu entries per list, a folded list in the step detail, Items per list on the Execution page (card #237, stage B)
+- mcp: list_workbench and get_workbench_file, the Workbench of a card read over MCP and by the agent node (card #247)
+- nodes: the Code node, Python without commands, with the result contract and a seam for files (ADR-118)
+- queue: queue a start at a limit, wake at every end, cancel, 202 on every way
+- queue: show queued executions in the list, the history and the card
+- queue: status queued, table execution_queue and the notes of the places (migration 0099)
+- queue: the state waiting as the second kind of entry of the queue, migration 0100
+- quota: a weight may be 0 and then takes no place (card #435)
+- quota: the kind of an action, the ledger of what is held and the numbers of a note
+- repeat: Repeat gets its own loop icon from the catalogue instead of the provisional rerun arrow (card #239, stage B)
+- repeat: Round n of m on the flow page, rounds as groups in the history with measures and stop reason, ${loop.round} in the menu, loop_max_rounds on the settings page (card #239, stage B)
+- repeat: the check before publishing knows Repeat (card #239, stage A)
+- repeat: the engine runs Repeat as a branch with a back edge, rounds, the progress rule and loop_max_rounds (card #239, stage A)
+- repeat: the kind repeat, its manifest and migration 0091 with round (card #239, stage A)
+- rules: several actions per card rule, the Labels matrix replaces add_labels, the action Remove a mark (ADR-071 addendum 8)
+- rules: the card rule action Move card to lane with its loop guard (card #369)
+- runtime: a script job kind with a stricter policy and a host that guards the script (ADR-118)
+- script: input files for the Code node, opened under in/ and read only (ADR-119)
+- script: the Code node takes the files a script wrote in its working directory (ADR-118)
+- script: the Code node's step detail shows the files it made, with a shortened excerpt (ADR-118)
+- settings: install, update and roll back the external CLIs through operator-only endpoints (ADR-116 addendum 2)
+- settings: the assistant's tools as an accordion of provider and access with derived switches
+- settings: the tool picker groups OpenArtifact's tools by area under Read and Write
+- settings: the weighted quota and its weights as personal settings, not applied yet (card #365)
+- start: findings of the start are stored, logged and acknowledged in the browser (card #295)
+- tools: the read tools search_docs and read_doc over the handbook, framed as data (card #256)
+- trace: show the text, the calls with their data and the prompts of an agent in the Trace (card #430)
+- ui: an information-only window shows the start findings until acknowledged (card #295)
+- ui: choose the runtime in the agent editor and install the CLIs under Settings, Run limits (ADR-116 addendum 2)
+- ui: Move card to lane in the rules editor, the reason of a rule that is off, the new history and finding texts
+- ui: one window with two sections for the executions the system ended and the start findings
+- ui: the (i) of a field with a help document opens an overlay, the Code field's how-to (ADR-118)
+- ui: the Changes tab next to Versions for pipelines, actions, guards and agents (card #267)
+- ui: the guard entry on the card's history shows the start of its action's answer
+- ui: the model of the one window for system notices (executions and start findings)
+- ui: the page answers the assistant's request for the screen (card #289)
+- ui: the state waiting in the executions list, the notes of the queue and the quota settings
+- web: the assistant entry of the main navigation, a button after a divider and no page (card 273)
+- web: the assistant panel of the shell, open per tab across pages, with a not-configured notice (card 273)
+- workbench: one table with a folding group row per execution, the newest open (status badge, files and size, counts in the footer)
+- workbench: Read can hand a file over under a fixed name (Hand over as), the check accepts it, two hints in the messages (card #249)
+- workbench: rowsOf, the tree of an execution as flat table rows
+- workbench: the explorer at the card, the limits and days in Personal settings, the tests of the node and its edges (card #241, stage B)
+- workbench: the explorer lists the files as a table, one per execution, every row plainly clickable
+- workbench: the node Workbench, the table workbench_files, the limits and the days after archiving (card #241, stage A)
+- workbench: the table keeps files the user uploads, owned by the card (card #368, migration 0101)
+- workbench: the window uploads text files, asks for another name when one is taken and removes an upload (card #368)
+- workbench: upload a text file to the card, browser only, with the content check and the rename answer (card #368)
+
+### Changed
+- agents: Max characters of the HTTP Request tool stops at 16000 and Tool.limit_bytes is gone, the 16 KiB limit holds for every tool
+- agents: the answer format and the Hand Over Tool keep text that looks like a reference; only tools whose arguments leave the run are refused (regression of 2d38465)
+- agents: the Keenable tool always tells the model its mode, query and url (run #10 of card #227 called it 8 times with {})
+- agents: the Keenable tool calls api.keenable.ai, the host api.keenable.com does not exist in DNS (run #11 of card #227)
+- agents: the refusal of a foreign reference in a prompt names ${card.NAME} with single braces (the string was not an f-string); the handbook chapter quotes it
+- agents: the secret fields of an external agent hold only a name (check secret_name, ADR-102)
+- app: the application waits for its cancelled loops (cleaning, card sweep) before the database closes
+- archive: a search for #123 finds the card with that number, not the cards that mention it
+- archive: plain digits in the archive search find the card with that number and titles containing them, like the board (ADR-091)
+- assistant: the assistant does not dry-run a draft; a published version still runs (finding 1 of card #272)
+- assistant: the Assistant tab of Personal no longer takes the shell panel's attribute, so the panel binds and closes there (card 285)
+- assistant: the delete icon of a conversation is a danger icon and turns red on hover
+- assistant: the end of the application ends a running session while the database is open
+- assistant: the Personal page loads the stylesheet of the chips (card #266)
+- assistant: the undocked window keeps its background while dragged and shows no focus ring after a page change
+- board: the header of an accordion counts the archived children when all children are archived, instead of 0 (ADR-095 add.5)
+- check: a list a Code node returns in data is not judged by the check before publishing (ADR-120 addendum 2)
+- credentials: the credential window shows the value field of the Keenable type
+- css: a comment names card 295 without the hash (the colour test read it as a hex colour)
+- css: card numbers in comments are written without '#', so the token rule does not read them as colours
+- db: migration 0089 follows 0088, one head after the merge of cards #236 and #237
+- db: the kind check of graph_nodes lets the Keenable Search node in
+- editor: a stage chosen from the menu of a released line is made and connected
+- editor: the bin of a removable setting sits in the label's row, clear of the text area's copy button (ADR-074 addendum)
+- editor: the markers of equal gaps are dashed like the other guides, only their end ticks stay solid
+- editor: the merged reference list offers the file entry of card #236 next to the list entries of card #237
+- editor: the table of loop kinds of the editor knows repeat, as the server's LOOP_KINDS does (cards #238, #239)
+- engine: a failed end action of a run leaves an activity entry on its card
+- engine: the quota check also reads the action nodes of a called pipeline, with tests for the parked wait
+- engine: the view of a node keeps the arrival of a For Each when the files of its settings are loaded (merge of cards #236 and #238)
+- external: a key typed in the wrong place is not repeated on newer Python either (CI of PR #13)
+- guards: old-revision databases get only the views that existed then; handbook examples follow the new field uploads of list_workbench (card #368)
+- guards: the views are checked once when they are made, so a view of a table that is not there yet is left out (a database at an older revision)
+- handbook: the Handbook section shows the fixed source as text, the repository and branch fields and their Save are gone (card #283)
+- handbook: the source of the handbook is fixed in code, the settings and the PUT route are gone (card #283)
+- http: a temporary name lookup failure is tried once more, a failed one names the host and the kind and is logged (all users of the guarded path)
+- keenable: the tool speaks the service's documented interface (query, X-API-Key, keyless public endpoints, recency, publish date, exact read permission, service errors told to the model)
+- nodes: shorter label and help of the repeat note of the agent (the text rule of the node texts, red in the CI of PR 14)
+- nodes: the labels and help texts of the agent, HTTP tool and Tavily nodes keep the text rule
+- nodes: the texts of Split List, Join List, Keenable Search, HTTP tool and Code follow the node text rule (English and German); the fixture and the guide follow
+- sandbox-tests: the unreachable model server test waits for the CLI's own end of its retries
+- security-log: the summary of dropped refusals again comes with any stored event of nobody known (a regression of the per-source budgets of card #288)
+- settings: a limit set back to the default or switched off is saved again (card #365)
+- settings: the count of a tool level keeps the room of three digits so the bars are equally long
+- settings: the tool picker had a duplicated block from a faulty edit and did not load
+- sqlite: a WITH named like a guard view reads nothing inside it; the views are read through a layer per connection (card #431)
+- storage: a failed background cleaning pass is a finding in the system window (card #294)
+- tasks: an archived child keeps counting as done when its lane at archiving meant done (parent progress, card #232 read 4 of 7)
+- templates: a comment names card 295 without the hash (the colour test read it as a hex colour)
+- tests and comments of the merged cards: the Personal tab list names the Assistant tab, the card action count names the Workbench entry, two comments no longer read like hex colours
+- ui: a running visit counts up in the flow panel from the same clock as the header; durations show whole seconds only (floor)
+- ui: shorter texts of the SQLite data source, no colour literal or card number read as colour in execution.css
+- workbench: the download button of a file row is the shared small icon button (rounded square), not a circle
+
+### Update notes
+- commits: text
+
 ## 0.1.0 (2026-12-01)
 
 ### New

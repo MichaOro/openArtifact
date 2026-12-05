@@ -6,46 +6,10 @@
 <form class="task-form" id="card-rules-form" novalidate>
     {# The board's settings have four areas, the rules, the state (ADR-097), the labels (ADR-098) and the sorting (ADR-107); a lane's settings the rules and the sorting of that lane (ADR-107). #}
     <div class="task-tabs" role="tablist" aria-label="{{ t('cards_rules.areas') }}" data-cr-tabs hidden>
-        <button type="button" class="task-tab" role="tab" id="cr-tab-rules" data-tab="rules" aria-controls="cr-panel-rules" aria-selected="true">{{ t('cards_rules.area_rules') }}</button>
-        <button type="button" class="task-tab" role="tab" id="cr-tab-states" data-tab="states" aria-controls="cr-panel-states" aria-selected="false" data-cr-tab-states>{{ t('nav.state.label') }}</button>
-        <button type="button" class="task-tab" role="tab" id="cr-tab-labels" data-tab="labels" aria-controls="cr-panel-labels" aria-selected="false" data-cr-tab-labels>{{ t('nav.labels.label') }}</button>
-        <button type="button" class="task-tab" role="tab" id="cr-tab-sorting" data-tab="sorting" aria-controls="cr-panel-sorting" aria-selected="false" data-cr-tab-sorting>{{ t('cards_rules.area_sorting') }}</button>
-        <button type="button" class="task-tab" role="tab" id="cr-tab-header" data-tab="header" aria-controls="cr-panel-header" aria-selected="false">{{ t('lane_header.area') }}</button>
-    </div>
-    <div class="modal__body" role="tabpanel" id="cr-panel-rules" aria-labelledby="cr-tab-rules">
-        <div class="rl-view" data-view="list">
-            <p class="field__help" data-intro></p>
-            <div data-rules></div>
-            <section class="cr-sweep" data-sweep hidden>
-                <button type="button" class="button button--ghost button--sm" data-sweep-now>{{ t('cards_rules.preview_now') }}</button>
-                <p class="field__help" data-sweep-text role="status"></p>
-                <details class="cr-log" data-log>
-                    <summary>{{ t('cards_rules.deletions_log') }}</summary>
-                    <ul class="cr-log__list" data-log-list></ul>
-                </details>
-            </section>
-        </div>
-        <div class="rl-view rl-detail" data-view="detail" hidden>
-            <div data-rule-editor></div>
-            <p class="field__help" data-rule-count role="status"></p>
-            <div class="cr-sample" aria-hidden="true">
-                <p class="lane-preview__caption">{{ t('common.preview') }}</p>
-                <ul class="cr-sample__cards" data-rule-sample></ul>
-            </div>
-            <div class="rl-detail__foot"><button type="button" class="button button--ghost button--sm" data-done>{{ t('components.rule_list.done') }}</button></div>
-        </div>
-        <p class="ag-warning" data-delete-warning role="alert" hidden></p>
-        <p class="form-error" role="alert" hidden data-form-error></p>
-    </div>
-    <div class="modal__body" role="tabpanel" id="cr-panel-states" aria-labelledby="cr-tab-states" data-states hidden></div>
-    <div class="modal__body" role="tabpanel" id="cr-panel-labels" aria-labelledby="cr-tab-labels" data-labels hidden></div>
-    <div class="modal__body" role="tabpanel" id="cr-panel-sorting" aria-labelledby="cr-tab-sorting" hidden>
-        {# the same editor in two places: the order of every lane (the board's settings) or of this lane (a lane's settings), see sort-editor.js #}
-        <div data-sorting></div>
-        <div data-lane-sorting hidden></div>
-    </div>
-    <div class="modal__body" role="tabpanel" id="cr-panel-header" aria-labelledby="cr-tab-header" data-lane-header hidden></div>
-    <footer class="modal__footer">
+{% for part in region('openartifact.card-rules.tabs') %}{% set dialog_piece = "tab" %}{% include part.template %}
+{% endfor %}    </div>
+{% for part in region('openartifact.card-rules.tabs') %}{% set dialog_piece = "panel" %}{% include part.template %}
+{% endfor %}    <footer class="modal__footer">
         <button type="button" class="button button--ghost" data-cancel>{{ t('common.cancel') }}</button>
         <button type="submit" class="button button--primary" data-submit>
             <span class="spinner" aria-hidden="true"></span>

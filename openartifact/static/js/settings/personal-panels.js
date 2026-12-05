@@ -1,0 +1,62 @@
+/* The built-in tabs of Settings > Personal as the factories of the client slot `openartifact.settings.tabs` (ADR-131, addendum 20): one
+ * per tab the server's region has, same keys (pinned by tests/test_page_modules.py). Each builds what the tab needs and loads it; a
+ * factory is called by `runSlot` (registry.js) with the facade of the slot. */
+import { AssistantPanel } from "./assistant-panel.js";
+import { HandbookPanel } from "./handbook-panel.js";
+import { RunLimitsPanel } from "./run-limits-panel.js";
+import { RuntimesPanel } from "./runtimes-panel.js";
+import { StoragePanel } from "./storage-panel.js";
+import { BUILTIN_TABS } from "./personal-tabs.js";
+
+export { TABS_SLOT } from "./personal-tabs.js";
+
+/**
+ * @param {{banner: object, tabs: object, fromHash: Function, document?: Document}} deps the page's alert bar, its tabs and the
+ *   function that names the tab the address asks for
+ * @returns {Object<string, Function>} the factory of each built-in tab, by its key; what a factory builds is kept in `panels`
+ */
+export function panelFactories({ banner, tabs, fromHash, panels = {}, document: doc = globalThis.document }) {
+  /** A tab the installation hides (ADR-131, addendum 19) has no panel in the page: nothing is built for it (`null`), the page skips it. */
+  const at = (selector, make) => {
+    const element = doc.querySelector(selector);
+    return element ? make(element) : null;
+  };
+  const factories = {
+    general: () => undefined, // the form of this tab is the page's own (the manifest `personal`)
+    storage: () => (panels.storage = at("[data-storage-panel]", (element) => new StoragePanel(element))),
+    execution: () => {
+      /** The Execution tab: the run limits, one request with an explicit Save (their own endpoint, not the auto-saved personal settings). */
+      panels.limits = at("#st-panel-execution", (element) => new RunLimitsPanel(element, { banner }));
+      panels.limits?.load();
+      return panels.limits;
+    },
+    runtimes: () => {
+      /** The Runtimes tab is the operator's: it shows once the status could be read, and is gone again for an answer 403 (`#runtimes` then opens General). */
+      panels.runtimes = at(
+        "[data-runtimes-panel]",
+        (element) =>
+          new RuntimesPanel(element, {
+            banner,
+            onAvailable: (available) => {
+              tabs.setVisible("runtimes", available);
+              if (available) tabs.select(fromHash(), { notify: false });
+            },
+          }),
+      );
+      panels.runtimes?.load();
+      return panels.runtimes;
+    },
+    assistant: () => {
+      /** The Assistant tab: the definition of the assistant, one request with an explicit Save (its own endpoint). */
+      panels.assistant = at("[data-assistant-settings]", (element) => new AssistantPanel(element, { banner }));
+      panels.assistant?.load();
+      /** The Handbook section of that tab: the state, the one button that fetches the handbook and the fixed source. */
+      panels.handbook = at("[data-handbook-panel]", (element) => new HandbookPanel(element, { banner }));
+      panels.handbook?.load();
+      return panels.assistant;
+    },
+  };
+  const keys = Object.keys(factories);
+  if (keys.join() !== BUILTIN_TABS.join()) throw new Error(`personal-panels.js: the factories (${keys}) are not the built-in tabs (${BUILTIN_TABS})`);
+  return factories;
+}

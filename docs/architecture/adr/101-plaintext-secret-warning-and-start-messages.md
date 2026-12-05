@@ -102,3 +102,7 @@ The findings of addendum 2 are not only the ones of the start: a failed pass of 
 ## Addendum 4 (2026-12-02, card #369): one more finding that arises while the application runs
 
 Card rules that move one card in a loop raise the finding `rule_loop` (ADR-106 addendum 5; named by the number of the card, no content of it). It is a runtime code like `cleaning_failed`: a start does not delete it.
+
+## Addendum 5 (2026-12-04): refused distributions are findings
+
+Every distribution the core refuses (`Registry.refused`) is the finding `distribution_refused` (severity warning, subject the distribution, a sentence with name, version and reason; it carries the kind of an error, not its text). It is no runtime code: it disappears at the start in which the refusal is gone. A failing contribution of distribution 0 or of the core still stops the start, now with one sentence and the exit code 2 like a data directory that cannot be written. See ADR-131 addendum 14.

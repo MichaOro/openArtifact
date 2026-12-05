@@ -15,6 +15,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.api.deps import ServiceDep, SessionDep
+from openartifact.distribution import build_core
 from openartifact.graph.localize import placeholders
 from openartifact.graph.repository import GraphRepository
 from openartifact.i18n import t
@@ -31,8 +32,19 @@ from openartifact.security import (
     safe_next,
     token_matches,
 )
+from openartifact.ui.modules import manifest_json
+from openartifact.ui.regions import agent_editor as agent_editor_regions
+from openartifact.ui.regions import board as board_regions
+from openartifact.ui.regions import credentials as credentials_regions
+from openartifact.ui.regions import editor as editor_regions
+from openartifact.ui.regions import executions as executions_regions
+from openartifact.ui.regions import lists as lists_regions
+from openartifact.ui.regions import providers as providers_regions
+from openartifact.ui.regions import settings as settings_regions
 from openartifact.version import __version__ as APP_VERSION  # noqa: N812
 from openartifact.web import navigation
+from openartifact_core import template_functions
+from openartifact_core.shell import REGIONS, SCRIPTS_SLOT, STAGES, STYLES_SLOT, region_slot
 
 logger = logging.getLogger(__name__)
 
@@ -50,12 +62,33 @@ def _auth_context(request: Request) -> dict[str, bool]:
 def _navigation_context(request: Request) -> dict[str, Any]:
     """The navigation of this page from the registry of the application (``app.state.navigation``): the sidebar, the
     rail of the artifact dialog and the entry the path belongs to. No page names its own entry."""
-    registry = getattr(request.app.state, "navigation", None) or navigation.build_registry()
+    core = getattr(request.app.state, "core", None) or build_core()
+    registry = getattr(request.app.state, "navigation", None) or navigation.build_registry(core)
     context = {"path": request.url.path}
+    styles = core.contributions(STYLES_SLOT)
+    # the parts of other distributions are drawn contained (a failure while drawn leaves the part empty)
+    contained = getattr(request.app, "_contained_parts", None)
     return {
         "sidebar": registry.build_sidebar(context),
         "rail": registry.build_rail(context),
         "active_nav": registry.active_key(request.url.path),
+        # what the distributions put into the regions of the shell (the core's slots ``shell.region.<name>``), in order
+        "shell_regions": {
+            region: [
+                contained.part(c) if contained else c.value
+                for c in core.contributions(region_slot(region))
+            ]
+            for region in REGIONS
+        },
+        # the global stylesheets by stage and the global module scripts (the slots shell.styles and shell.scripts), in order
+        "shell_styles": {
+            stage: [c.value.url for c in styles if c.value.stage == stage] for stage in STAGES
+        },
+        "shell_scripts": [c.value.url for c in core.contributions(SCRIPTS_SLOT)],
+        # the parts of the page regions (ADR-131, add. 18): region(slot), render_region(slot) and region_styles(page_id)
+        **template_functions(core, contained),
+        # the manifest of the client modules of the page's regions, as JSON; empty when there is none (ADR-131, add. 20)
+        "page_modules_json": manifest_json(core),
     }
 
 
@@ -75,6 +108,7 @@ async def index(request: Request, service: ServiceDep) -> HTMLResponse:
         context={
             "page_title": "page.board",
             "app_version": APP_VERSION,
+            "page_id": board_regions.PAGE,
             "lanes": await service.lanes(),
         },
     )
@@ -104,6 +138,7 @@ def _list_page(request: Request, section: str) -> HTMLResponse:
         context={
             "page_title": f"page.{info['key']}s",
             "app_version": APP_VERSION,
+            "page_id": lists_regions.PAGE,
             "section": info,
         },
     )
@@ -123,6 +158,7 @@ async def _editor_page(
         name="graph_editor.html",
         context={
             "page_title": f"page.{info['key']}",
+            "page_id": editor_regions.PAGE,
             "app_version": APP_VERSION,
             "graph_id": graph.id if graph else slug,
             "section": info,
@@ -158,7 +194,7 @@ async def action_editor(request: Request, ref: str, session: SessionDep) -> HTML
 @router.get("/guards", response_class=HTMLResponse, include_in_schema=False)
 async def guards(request: Request) -> HTMLResponse:
     """The guard library (ADR-060): definitions, edited in the guard editor and attached in the pipeline editor."""
-    return _page(request, "guards.html", "page.guards")
+    return _page(request, "guards.html", "page.guards", page_id=lists_regions.PAGE)
 
 
 @router.get("/executions", response_class=HTMLResponse, include_in_schema=False)
@@ -169,7 +205,11 @@ async def executions(request: Request, page_size: int = 50) -> HTMLResponse:
     query string and are read by the page.
     """
     return _page(
-        request, "executions.html", "page.executions", page_size=max(1, min(page_size, 200))
+        request,
+        "executions.html",
+        "page.executions",
+        page_id=executions_regions.PAGE,
+        page_size=max(1, min(page_size, 200)),
     )
 
 
@@ -184,25 +224,31 @@ def _page(request: Request, name: str, title: str, **more: Any) -> HTMLResponse:
 @router.get("/agents", response_class=HTMLResponse, include_in_schema=False)
 async def agents(request: Request) -> HTMLResponse:
     """The agents (the page loads and changes them through the API)."""
-    return _page(request, "agents.html", "page.agents")
+    return _page(request, "agents.html", "page.agents", page_id=lists_regions.PAGE)
 
 
 @router.get("/agents/{ref}", response_class=HTMLResponse, include_in_schema=False)
 async def agent_editor(request: Request, ref: str) -> HTMLResponse:
     """One agent: draft, publishing, versions, preview. An unknown id still renders; the page says so."""
-    return _page(request, "agent_editor.html", "page.agent", agent_ref=ref)
+    return _page(
+        request,
+        "agent_editor.html",
+        "page.agent",
+        page_id=agent_editor_regions.PAGE,
+        agent_ref=ref,
+    )
 
 
 @router.get("/settings/providers", response_class=HTMLResponse, include_in_schema=False)
 async def providers(request: Request) -> HTMLResponse:
     """The LLM providers and their models."""
-    return _page(request, "providers.html", "page.providers")
+    return _page(request, "providers.html", "page.providers", page_id=providers_regions.PAGE)
 
 
 @router.get("/settings/credentials", response_class=HTMLResponse, include_in_schema=False)
 async def credentials(request: Request) -> HTMLResponse:
     """The managed credentials: access tokens OpenArtifact makes and values for other systems."""
-    return _page(request, "credentials.html", "page.credentials")
+    return _page(request, "credentials.html", "page.credentials", page_id=credentials_regions.PAGE)
 
 
 @router.get("/settings/run-limits", response_class=HTMLResponse, include_in_schema=False)
@@ -214,7 +260,7 @@ async def run_limits() -> RedirectResponse:
 @router.get("/settings/personal", response_class=HTMLResponse, include_in_schema=False)
 async def personal(request: Request) -> HTMLResponse:
     """Personal display preferences."""
-    return _page(request, "personal.html", "page.personal")
+    return _page(request, "personal.html", "page.personal", page_id=settings_regions.PAGE)
 
 
 @router.get(
@@ -233,6 +279,7 @@ async def execution_flow(request: Request, ref: str, execution_id: str) -> HTMLR
         name="execution_flow.html",
         context={
             "page_title": "page.execution_flow",
+            "page_id": executions_regions.FLOW_PAGE,
             "app_version": APP_VERSION,
             "task_ref": ref,
             "execution_id": execution_id,

@@ -220,6 +220,9 @@ class Settings(BaseSettings):
     # ── Logging ─────────────────────────────────────────────────────
     #: Python log level name, case-insensitive (``DEBUG``, ``INFO``, ``WARNING``, ``ERROR``, ``CRITICAL``).
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    #: Path of a layout file (YAML or JSON): per slot id of the core registry an ordered list of keys that come first (ADR-131).
+    #: Empty: no layout, the order is ``(number, distribution, key)``. The file is the installation's, not a distribution's.
+    layout: str = ""
 
     @field_validator("log_level", mode="before")
     @classmethod

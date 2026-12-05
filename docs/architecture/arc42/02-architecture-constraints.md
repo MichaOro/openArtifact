@@ -22,6 +22,8 @@
 - Multiple AI coding agents may work on the codebase concurrently
 - Architecture documentation (arc42 + ADRs) must evolve with implementation
 - Technology decisions must be documented before implementation
+- **Red tests:** a test is changed only with evidence from the source code or the documentation, never to make it green; a flaky test is a timing problem and its waiting is fixed, not its assertion. Binding for every contributor ([8.9](08-cross-cutting-concepts/08.09-handling-red-tests.md))
+- **Test strategy:** a new test is ranked `core` or `extended` when it is written and its file is put into a block; no block runs longer than about 30 minutes, a new block is formed instead. Binding for every contributor ([8.10](08-cross-cutting-concepts/08.10-test-strategy.md))
 - Release tags equal `openartifact/version.py`; tests run under coverage in CI: a pull request and a push run the tier `core` of the tests (changed lines reported), the nightly and the release run the full set with the 95 % bar (see the [CI/CD guide](../../guides/CI-CD.md#tiers-in-the-ci))
 
 ## 2.3 Contractual Constraints
