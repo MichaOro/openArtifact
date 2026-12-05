@@ -18,13 +18,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.app import _create_app
 from openartifact.config import Settings
+from openartifact.engine import admission, quota, runner, slots, stop_switch
 from openartifact.engine import queue as run_queue
-from openartifact.engine import quota, runner, slots, stop_switch
 from openartifact.engine.history import utcnow
 from openartifact.engine.runner import RunEngine
 from openartifact.exceptions import ArtifactError
+from openartifact.models import NodeKind
 from openartifact.models.settings import AppSetting
+from tests import test_weighted_quota as weighted_tests
 from tests.helpers import build_pipeline, make_task, slow_pipeline, wait_for_run
+from tests.test_weighted_quota import (  # the fixture whose timers wait for the test's permits
+    HEAVY,
+    LIGHT,
+    PLAIN,
+    Gates,
+    gates,  # noqa: F401
+)
 
 TOKEN = "owner-token-" + "x" * 30
 HEADERS = {"Authorization": f"Bearer {TOKEN}", "Accept": "application/json, text/event-stream"}
@@ -1099,3 +1108,437 @@ def test_a_card_queued_while_the_queue_is_read_stays_and_a_card_gone_from_the_da
         mirror.queued.clear()
         mirror.waiting.clear()
         mirror.queuing.clear()
+
+
+# ── Admission: the decisions that read the four owners together ──────
+
+_LEAF_NAMES = ("_stop_gate", "_quota_gate", "_slots", "_queue_mirror")
+#: The methods of ``RunEngine`` that reach the four owners only through the admission.
+_ADMITTING = (
+    "check_can_start",
+    "_has_room",
+    "_must_wait",
+    "_standing",
+    "_admit_start",
+    "_admit",
+    "_wait_for_room",
+)
+BUSY = (409, "The artifact is already being processed", None)
+QUEUED = (409, "The artifact is already queued", "queued")
+STOPPED = (409, stop_switch.MESSAGE, stop_switch.CODE)
+
+
+def _admission(max_runs: int = 2) -> admission.Admission:
+    """An admission over four fresh owners, without an engine."""
+    return admission.Admission(
+        stop_switch.StopGate(), quota.QuotaGate(), slots.RunSlots(max_runs), run_queue.QueueMirror()
+    )
+
+
+def _refusal(owner: admission.Admission, task_id: str) -> tuple[int, str, str | None] | None:
+    """What ``check_can_start`` answers for the card: ``None`` when it lets it through."""
+    try:
+        owner.check_can_start(task_id)
+    except ArtifactError as refused:
+        return refused.status, refused.message, refused.code
+    return None
+
+
+def test_the_admission_alone_refuses_a_start_for_each_of_the_four_reasons() -> None:
+    answers = []
+    stopped = _admission()
+    stopped.stop_gate.remember(True)
+    answers.append(_refusal(stopped, "c"))
+    starting = _admission()
+    starting.slots.starting.add("c")
+    answers.append(_refusal(starting, "c"))
+    running = _admission()
+    running.slots.jobs["c"] = _fake_job()
+    answers.append(_refusal(running, "c"))
+    waiting = _admission()
+    waiting.queue_mirror.waiting["c"] = "e1"
+    answers.append(_refusal(waiting, "c"))
+    queued = _admission()
+    queued.queue_mirror.queued["c"] = "e1"
+    answers.append(_refusal(queued, "c"))
+    queuing = _admission()
+    queuing.queue_mirror.queuing.add("c")
+    answers.append(_refusal(queuing, "c"))
+    assert answers == [STOPPED, BUSY, BUSY, BUSY, QUEUED, QUEUED]
+    assert _refusal(_admission(), "c") is None  # nothing holds the card
+    assert _refusal(running, "other") is None  # only the card itself is refused
+
+
+def test_the_admission_checks_stop_before_busy_before_waiting_before_queued() -> None:
+    owner = _admission()
+    owner.stop_gate.remember(True)
+    owner.slots.jobs["c"] = _fake_job()
+    owner.queue_mirror.waiting["c"] = "e1"
+    owner.queue_mirror.queued["c"] = "e2"
+    answers = [_refusal(owner, "c")]
+    owner.stop_gate.remember(False)
+    answers.append(_refusal(owner, "c"))
+    del owner.slots.jobs["c"]
+    answers.append(
+        _refusal(owner, "c")
+    )  # both waiting and queued: it is being processed, not queued
+    del owner.queue_mirror.waiting["c"]
+    answers.append(_refusal(owner, "c"))
+    assert answers == [STOPPED, BUSY, BUSY, QUEUED]
+    assert admission.QUEUED_CODE == "queued"
+
+
+def test_the_admission_lets_a_start_go_only_with_a_free_place_and_nobody_waiting() -> None:
+    owner = _admission(max_runs=1)
+    assert (owner.has_room(), owner.must_wait()) == (True, False)
+    owner.queue_mirror.queued["q"] = "e1"
+    assert (owner.has_room(), owner.must_wait()) == (True, True)
+    owner.queue_mirror.queued.clear()
+    owner.queue_mirror.waiting["w"] = "e2"
+    assert (owner.has_room(), owner.must_wait()) == (True, True)
+    owner.queue_mirror.waiting.clear()
+    owner.queue_mirror.queuing.add("being-queued")
+    assert (owner.has_room(), owner.must_wait()) == (True, False)  # a start being queued: not
+    owner.slots.jobs["r"] = _fake_job()
+    assert (owner.has_room(), owner.must_wait()) == (False, True)  # no free place
+
+
+def test_the_standing_of_the_admission_is_what_the_quota_gate_holds() -> None:
+    owner = _admission()
+    owner.quota_gate.configure(_quota_settings(2.0, claude=0.75))
+    assert owner.quota_gate.reserve("a", "act-a", quota.CLAUDE_CODE, Decimal("0.75")) is True
+    assert owner.standing() == run_queue.Standing(
+        Decimal("2.0"), Decimal("0.75"), owner.quota_gate.weights
+    )
+    assert owner.standing().weights is owner.quota_gate.weights
+
+
+def _first_action(*runtimes: str) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """A frozen pipeline whose stage starts at an action running one agent per runtime: the snapshot, the stage (the entry) and the action."""
+    snapshot, action = _agent_snapshot(*runtimes)
+    stage = {"id": "s1", "kind": NodeKind.STAGE}
+    snapshot["nodes"] = [stage, action]
+    return snapshot, stage, action
+
+
+def test_the_first_place_of_a_start_is_needed_only_for_an_agent_with_a_weight() -> None:
+    owner = _admission()
+    snapshot, stage, _ = _first_action(quota.CLAUDE_CODE)
+    assert owner.first_place("c", snapshot, stage, "act") is None  # the quota is off
+    owner.quota_gate.configure(_quota_settings(1.0, claude=0.75))
+    trigger = {"id": "t1", "kind": NodeKind.ACTION}
+    assert owner.first_place("c", snapshot, trigger, "act") is None  # the entry is not a stage
+    assert owner.first_place("c", snapshot, stage, None) is None  # no first action
+    assert owner.first_place("c", snapshot, stage, "missing") is None  # not in the snapshot
+    plain, plain_stage, _ = _first_action()
+    assert owner.first_place("c", plain, plain_stage, "act") is None  # an action without an agent
+    owner.quota_gate.configure(_quota_settings(1.0, claude=0))
+    assert owner.first_place("c", snapshot, stage, "act") is None  # a weight of 0
+    assert owner.quota_gate.used() == Decimal(0)  # none of these took a place
+    assert owner.quota_gate.has("c") is False
+
+
+def test_the_first_place_of_a_start_is_taken_when_it_fits_and_named_when_not() -> None:
+    owner = _admission()
+    owner.quota_gate.configure(_quota_settings(1.0, claude=0.75))
+    snapshot, stage, _ = _first_action(quota.CLAUDE_CODE)
+    assert owner.first_place("c", snapshot, stage, "act") is None
+    assert owner.quota_gate.holds("c", "act") is True
+    assert owner.quota_gate.used() == Decimal("0.75")
+    assert owner.first_place("d", snapshot, stage, "act") == quota.CLAUDE_CODE  # 1.5 > 1
+    assert owner.quota_gate.has("d") is False
+    assert owner.quota_gate.used() == Decimal("0.75")  # a start that does not fit takes nothing
+
+
+def test_an_action_needs_no_place_without_a_counted_agent_with_a_weight() -> None:
+    owner = _admission()
+    snapshot, action = _agent_snapshot(quota.CLAUDE_CODE)
+    plain, plain_action = _agent_snapshot()
+    none = admission.Place.NONE
+    assert owner.place_for("c", "act", snapshot, action, counted=True) == (none, None)  # quota off
+    owner.quota_gate.configure(_quota_settings(1.0, claude=0.75))
+    assert owner.place_for("c", "act", snapshot, action, counted=False) == (
+        none,
+        None,
+    )  # a dry run or a run without an execution
+    assert owner.place_for("c", "act", plain, plain_action, counted=True) == (none, None)
+    assert owner.quota_gate.used() == Decimal(0)
+    owner.quota_gate.configure(_quota_settings(1.0, claude=0))
+    assert owner.place_for("c", "act", snapshot, action, counted=True) == (
+        none,
+        quota.CLAUDE_CODE,
+    )  # a weight of 0
+    assert owner.quota_gate.used() == Decimal(0)
+    owner.quota_gate.configure(_quota_settings(1.0, claude=0.75))
+    assert owner.quota_gate.reserve("c", "act", quota.CLAUDE_CODE, Decimal("0.75")) is True
+    owner.queue_mirror.waiting["w"] = "e-w"  # even with someone waiting
+    assert owner.place_for("c", "act", snapshot, action, counted=True) == (
+        none,
+        quota.CLAUDE_CODE,
+    )  # the run holds the place for this action already
+    assert owner.quota_gate.used() == Decimal("0.75")  # held once, not twice
+
+
+def test_an_action_takes_its_place_when_it_fits_and_nobody_waits() -> None:
+    owner = _admission()
+    owner.quota_gate.configure(_quota_settings(1.0, claude=0.75))
+    snapshot, action = _agent_snapshot(quota.CLAUDE_CODE)
+    owner.queue_mirror.queued["q"] = "e-q"  # a queued start does not hold back a run under way
+    assert owner.place_for("c", "act", snapshot, action, counted=True) == (
+        admission.Place.TAKEN,
+        quota.CLAUDE_CODE,
+    )
+    assert owner.quota_gate.holds("c", "act") is True
+    assert owner.place_for("d", "act", snapshot, action, counted=True) == (
+        admission.Place.WAIT,
+        quota.CLAUDE_CODE,
+    )  # the quota is full: 1.5 > 1
+    assert owner.quota_gate.has("d") is False
+    assert owner.quota_gate.used() == Decimal("0.75")
+
+
+def test_an_action_waits_behind_a_waiting_run_without_touching_the_ledger() -> None:
+    owner = _admission()
+    owner.quota_gate.configure(_quota_settings(1.0, internal=0.25))
+    snapshot, action = _agent_snapshot(quota.INTERNAL)
+    owner.queue_mirror.waiting["w"] = "e-w"
+    assert owner.quota_gate.ledger.fits(Decimal("0.25"), Decimal("1.0"))  # there would be room
+    assert owner.place_for("c", "act", snapshot, action, counted=True) == (
+        admission.Place.WAIT,
+        quota.INTERNAL,
+    )
+    assert owner.quota_gate.has("c") is False  # the reservation was not even tried
+    assert owner.quota_gate.used() == Decimal(0)
+
+
+def test_entering_and_leaving_the_wait_writes_the_waiting_run_and_its_parked_job() -> None:
+    owner = _admission()
+    owner.enter_wait("top", "e-top", None)
+    assert owner.queue_mirror.waiting == {"top": "e-top"}
+    assert owner.slots.parked == {}  # a run at the top of its pipeline parks nothing
+    parked = _fake_parked()
+    owner.enter_wait("inner", "e-inner", parked)
+    assert owner.queue_mirror.waiting == {"top": "e-top", "inner": "e-inner"}
+    assert owner.slots.parked == {"e-inner": parked}
+    assert owner.slots.parked["e-inner"] is parked
+    owner.leave_wait("inner", "e-inner")
+    assert owner.queue_mirror.waiting == {"top": "e-top"}
+    assert owner.slots.parked == {}
+    owner.leave_wait("top", "e-top")  # only the waiting entry was there
+    assert owner.queue_mirror.waiting == {}
+    owner.slots.parked["e-only"] = parked
+    owner.leave_wait("gone", "e-only")  # only the parked job was there
+    assert owner.slots.parked == {}
+    owner.slots.parked["e-done"] = parked
+    owner.queue_mirror.waiting["done"] = "e-done"
+    owner.unpark("e-done")
+    owner.unpark("e-done")  # once is enough, twice does no harm
+    assert owner.slots.parked == {}
+    assert owner.queue_mirror.waiting == {"done": "e-done"}  # the waiting entry is the wake-up's
+
+
+def test_the_admission_decides_synchronously() -> None:
+    assert inspect.iscoroutinefunction(admission.Admission.__init__) is False
+    assert inspect.iscoroutinefunction(admission.Admission.check_can_start) is False
+    assert inspect.iscoroutinefunction(admission.Admission.has_room) is False
+    assert inspect.iscoroutinefunction(admission.Admission.must_wait) is False
+    assert inspect.iscoroutinefunction(admission.Admission.standing) is False
+    assert inspect.iscoroutinefunction(admission.Admission.first_place) is False
+    assert inspect.iscoroutinefunction(admission.Admission.place_for) is False
+    assert inspect.iscoroutinefunction(admission.Admission.enter_wait) is False
+    assert inspect.iscoroutinefunction(admission.Admission.leave_wait) is False
+    assert inspect.iscoroutinefunction(admission.Admission.unpark) is False
+    methods = sorted(
+        name
+        for name, member in vars(admission.Admission).items()
+        if inspect.isfunction(member) and not name.startswith("__")
+    )
+    assert methods == [
+        "check_can_start",
+        "enter_wait",
+        "first_place",
+        "has_room",
+        "leave_wait",
+        "must_wait",
+        "place_for",
+        "standing",
+        "unpark",
+    ]  # no other method that could hide an await
+
+
+def test_the_engine_admission_holds_the_engines_own_four_owners(api: TestClient) -> None:
+    engine = _engine(api)
+    owner = engine._admission
+    assert isinstance(owner, admission.Admission)
+    assert owner.stop_gate is engine._stop_gate
+    assert owner.quota_gate is engine._quota_gate
+    assert owner.slots is engine._slots
+    assert owner.queue_mirror is engine._queue_mirror
+    assert "_admission" in vars(engine)
+
+
+def test_the_engine_answers_what_its_admission_answers_after_a_leaf_changed(
+    api: TestClient,
+) -> None:
+    engine = _engine(api)
+    owner = engine._admission
+
+    def answers() -> tuple[object, ...]:
+        refused: list[tuple[int, str, str | None] | None] = []
+        for decide in (engine.check_can_start, owner.check_can_start):
+            try:
+                decide("owner-test")
+                refused.append(None)
+            except ArtifactError as error:
+                refused.append((error.status, error.message, error.code))
+        return (
+            (engine._has_room(), owner.has_room()),
+            (engine._must_wait(), owner.must_wait()),
+            (engine._standing(), owner.standing()),
+            tuple(refused),
+        )
+
+    standing = owner.standing()
+    seen = [answers()]
+    engine._queue_mirror.queued["owner-test"] = "e1"
+    seen.append(answers())
+    engine._queue_mirror.queued.clear()
+    engine._slots.parallel_limit = 0
+    seen.append(answers())
+    engine._slots.parallel_limit = None
+    engine._stop_gate.remember(True)
+    try:
+        seen.append(answers())
+    finally:
+        engine._stop_gate.remember(False)
+    assert seen == [
+        ((True, True), (False, False), (standing, standing), (None, None)),
+        ((True, True), (True, True), (standing, standing), (QUEUED, QUEUED)),
+        ((False, False), (True, True), (standing, standing), (None, None)),
+        ((True, True), (False, False), (standing, standing), (STOPPED, STOPPED)),
+    ]
+
+
+def test_the_run_engine_reaches_the_four_owners_only_through_its_admission_where_it_decides() -> (
+    None
+):
+    cls = _class_named(_module_tree(), "RunEngine")
+    methods = {
+        node.name: node
+        for node in cls.body
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name in _ADMITTING
+    }
+    assert sorted(methods) == sorted(_ADMITTING)
+    touched = {
+        name: [
+            (node.attr, node.lineno)
+            for leaf in _LEAF_NAMES
+            for node in _self_attribute_nodes(method, leaf)
+        ]
+        for name, method in methods.items()
+    }
+    assert touched == {name: [] for name in _ADMITTING}
+    asks = {
+        name: bool(_self_attribute_nodes(method, "_admission")) for name, method in methods.items()
+    }
+    assert asks == {name: True for name in _ADMITTING}
+    init = next(
+        node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "__init__"
+    )
+    built = [
+        node.value
+        for node in ast.walk(init)
+        if isinstance(node, ast.Assign)
+        and [ast.unparse(target) for target in node.targets] == ["self._admission"]
+    ]
+    assert len(built) == 1 and isinstance(built[0], ast.Call)
+    assert ast.unparse(built[0].func) == "admission.Admission"
+    assert [ast.unparse(arg) for arg in built[0].args] == [
+        "self._stop_gate",
+        "self._quota_gate",
+        "self._slots",
+        "self._queue_mirror",
+    ]
+    assert built[0].keywords == []
+    assert runner.QUEUED_CODE == "queued"
+    assert runner.QUEUED_CODE == admission.QUEUED_CODE
+
+
+_LEAF_MODULES = ("queue", "quota", "slots", "stop_switch")
+
+
+def _imports(module: object) -> list[str]:
+    """The modules a module imports, in full (``from openartifact.engine import quota`` is ``openartifact.engine.quota``)."""
+    tree = ast.parse(Path(inspect.getfile(cast(Any, module))).read_text(encoding="utf-8"))
+    found: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0, "a relative import"
+            if node.module == "openartifact.engine":
+                found.extend(f"openartifact.engine.{alias.name}" for alias in node.names)
+            else:
+                found.append(node.module or "")
+    return found
+
+
+def test_the_admission_module_awaits_nothing_and_imports_only_the_owners_it_holds() -> None:
+    tree = ast.parse(Path(inspect.getfile(admission)).read_text(encoding="utf-8"))
+    found = [
+        type(node).__name__
+        for node in ast.walk(tree)
+        if isinstance(
+            node, ast.Await | ast.AsyncFunctionDef | ast.AsyncWith | ast.AsyncFor | ast.Yield
+        )
+    ]
+    assert found == []
+    allowed = {f"openartifact.engine.{name}" for name in _LEAF_MODULES} | {
+        "openartifact.exceptions",
+        "openartifact.models",
+    }
+    imported = _imports(admission)
+    assert "openartifact.engine.quota" in imported  # the walk found the imports
+    outside = [
+        name
+        for name in imported
+        if name not in allowed and name.split(".")[0] not in sys.stdlib_module_names
+    ]
+    assert outside == []
+    for leaf in (run_queue, quota, slots, stop_switch):
+        assert [name for name in _imports(leaf) if "admission" in name] == [], leaf.__name__
+
+
+def test_a_run_moving_on_waits_behind_a_waiting_run_although_the_quota_has_room(
+    api: TestClient,
+    gates: Gates,  # noqa: F811 (the fixture of the weighted quota tests, imported above)
+) -> None:
+    """The quota is 1: a holder holds 0.75, a run waits for 0.75 more; a run that moves on to an action of 0.25 would fit and still waits behind
+    it, without taking a place. When the holder ends, both go on in their order."""
+    weighted_tests._quota(api, 1.0, claude=0.75, internal=0.25)
+    holder, waiter, mover = make_task(api), make_task(api), make_task(api)
+    tasks = (holder, waiter, mover)
+    try:
+        assert weighted_tests._go(api, holder, weighted_tests._flow(api, HEAVY)).status_code == 201
+        flow = weighted_tests._flow(api, PLAIN, HEAVY)
+        assert weighted_tests._go(api, waiter, flow).status_code == 201
+        flow = weighted_tests._flow(api, PLAIN, LIGHT)
+        assert weighted_tests._go(api, mover, flow).status_code == 201
+        gates.release(waiter)
+        weighted_tests._until(api, waiter, "waiting")
+        gates.release(mover)
+        waits = weighted_tests._until(api, mover, "waiting")
+        assert waits["note"].startswith("Waiting: position 2")
+        assert weighted_tests._used(api) == "0.75"  # only the holder's place: the mover took none
+        gates.release(holder)
+        weighted_tests._until(api, waiter, "running")
+        weighted_tests._until(api, mover, "running")
+        assert weighted_tests._used(api) == "1"  # 0.75 + 0.25, in their order
+        gates.release(waiter)
+        gates.release(mover)
+        for task in tasks:
+            weighted_tests._until(api, task, "done")
+        assert weighted_tests._used(api) == "0"
+    finally:
+        for task in tasks:
+            weighted_tests._stop(api, task)
