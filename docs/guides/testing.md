@@ -240,7 +240,7 @@ What changed means: the working tree against the base, so committed, staged and 
 | `tools/*` | the tests that name the tool |
 
 Always, whatever changed: `ruff check`, `ruff format --check`, `mypy` (not with `--no-types`), `tools/check_i18n.py`,
-`tools/check_links.py`, `tools/check_quarantine.py` and all JavaScript unit tests (20 s).
+`tools/check_links.py`, `tools/check_quarantine.py`, `tools/check_adr_links.py` and all JavaScript unit tests (20 s).
 
 **The map.** `tests/coverage_map.json` says, per source file and function, which Python test files ran it. It is written by
 `tools/test_map.py --build`: every test file runs once under coverage, and a line counts only inside a function body (what
@@ -530,11 +530,11 @@ ruff format --check .    # formatting (ruff format . fixes it)
 mypy .                   # strict type checking
 ```
 
-CI runs a `static` job (JavaScript syntax, relative links in the Markdown files, the quarantine file, translations),
+CI runs a `static` job (JavaScript syntax, relative links in the Markdown files, the quarantine file, the ADR relations, translations),
 `lint` (Ruff lint and format check), `type-check` (mypy) and the rule tests beside each other as the gate, then the
 blocks of `test` (pytest under coverage) and `e2e` (Playwright) beside each other; see the [CI/CD guide](CI-CD.md). Locally, the three commands above and `pytest`
 cover the same ground except for the static checks (`python tools/check_links.py`,
-`python tools/check_quarantine.py`, and the JavaScript unit tests: `node --test 'tests/js/*.test.mjs'`,
+`python tools/check_quarantine.py`, `python tools/check_adr_links.py`, and the JavaScript unit tests: `node --test 'tests/js/*.test.mjs'`,
 quote the glob; they take a few seconds and need no npm packages).
 
 `tools/test_audit.sh` runs all of it in one go and reports start, end, duration and result per section (about
