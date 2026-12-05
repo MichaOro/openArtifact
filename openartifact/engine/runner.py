@@ -521,9 +521,7 @@ class RunEngine:
         self._parked: dict[str, asyncio.Future[None]] = {}
         #: What the running actions with an agent hold of the weighted quota (ADR-128), the quota (``None``: off) and the weights as this process
         #: last saw them in the personal settings.
-        self._ledger = quota.Ledger()
-        self._quota: Decimal | None = None
-        self._weights: dict[str, Decimal] = dict(quota.DEFAULT_WEIGHTS)
+        self._quota_gate = quota.QuotaGate()
         #: One wake-up at a time takes a place for a queued start; the check of the room and the registration of the start are one step.
         self._wake_lock = asyncio.Lock()
         #: The application is shutting down: no more wake-ups are asked for (the runs that are cancelled then must not start what waits).
@@ -841,7 +839,9 @@ class RunEngine:
 
     def _standing(self) -> run_queue.Standing:
         """What the notes of the entries say about the quota: the quota, what is held and the weights."""
-        return run_queue.Standing(self._quota, self._ledger.used(), self._weights)
+        return run_queue.Standing(
+            self._quota_gate.total, self._quota_gate.used(), self._quota_gate.weights
+        )
 
     async def _renumber(self, session: AsyncSession) -> list[ExecutionRead]:
         """Write the places (and what each waits for) into the notes after the queue changed; the executions that moved, for the events."""
@@ -981,10 +981,10 @@ class RunEngine:
         place for a job: nobody behind it goes on), ``gone`` (it was ended meanwhile) or ``kept`` (it stays, the database did not answer)."""
         kind, task_id = entry.kind, entry.task_id
         action_id = str(entry.request.get("action_id") or "")
-        weight = self._weights.get(kind or "", Decimal(0))
+        weight = self._quota_gate.weights.get(kind or "", Decimal(0))
         taken = False
         if self._quota_on() and kind is not None and weight > 0:
-            if not self._ledger.reserve(task_id, action_id, kind, weight, self._quota):
+            if not self._quota_gate.reserve(task_id, action_id, kind, weight):
                 return "blocked"  # the weights may have changed since: the entry says the kind, not the weight
             taken = True
         try:
@@ -994,17 +994,17 @@ class RunEngine:
                 await self._resume(entry)
         except _QueueEntryGoneError:
             if taken:
-                self._ledger.release(task_id)
+                self._quota_gate.release(task_id)
             await self._end_lost(entry)
             return "gone"
         except ArtifactError:  # the emergency stop came on meanwhile: it stays and the stop ends it
             if taken:
-                self._ledger.release(task_id)
+                self._quota_gate.release(task_id)
             return "kept"
         except Exception:
             logger.exception("The run of artifact %s could not go on after its wait", task_id)
             if taken:
-                self._ledger.release(task_id)
+                self._quota_gate.release(task_id)
             return "kept"
         return "started"
 
@@ -1219,13 +1219,18 @@ class RunEngine:
 
     # ── the weighted quota (ADR-128) ──────────────────────────────────
 
+    @property
+    def _ledger(self) -> quota.Ledger:
+        """The gate's own ledger (kept for the tests that read it; the engine uses the gate)."""
+        return self._quota_gate.ledger
+
     def _quota_on(self) -> bool:
-        return self._quota is not None and self._quota > 0
+        return self._quota_gate.on()
 
     def set_quota(self, values: Mapping[str, Any]) -> None:
         """Remember the quota and the weights of the personal settings (``execution_quota``, ``quota_weight_*``); the queue is looked at again at
         once, a changed quota or weight may let what waits go on."""
-        self._quota, self._weights = quota.from_settings(values)
+        self._quota_gate.configure(values)
         self.wake_soon()
 
     async def refresh_quota(self) -> None:
@@ -1235,7 +1240,7 @@ class RunEngine:
 
     def _agent_kind(self, snapshot: Mapping[str, Any], node: Mapping[str, Any]) -> str | None:
         """The kind of the agent the action takes its weight from: the heaviest of its agents; ``None`` for an action without one (never checked)."""
-        return quota.heaviest(quota.kinds_of_action(snapshot, node), self._weights)
+        return self._quota_gate.kind_of(snapshot, node)
 
     def _admit_start(
         self,
@@ -1251,9 +1256,9 @@ class RunEngine:
             return
         node = next((n for n in snapshot.get("nodes", []) if n["id"] == first_action), None)
         kind = self._agent_kind(snapshot, node) if node is not None else None
-        if kind is None or self._weights[kind] <= 0:
+        if kind is None or self._quota_gate.weights[kind] <= 0:
             return
-        if self._ledger.reserve(task_id, first_action, kind, self._weights[kind], self._quota):
+        if self._quota_gate.reserve(task_id, first_action, kind, self._quota_gate.weights[kind]):
             return
         raise _QuotaFullError(kind) if queued else _NeedsQueueError(kind)
 
@@ -1278,7 +1283,7 @@ class RunEngine:
             return await self._start_run(task_id, *args, **kwargs)
         except BaseException:
             if task_id not in self._jobs:
-                self._ledger.release(task_id)
+                self._quota_gate.release(task_id)
             raise
 
     async def _start_run(
@@ -1722,7 +1727,7 @@ class RunEngine:
         finally:
             self._stopping.discard(task_id)
         self._waiting.pop(task_id, None)
-        self._ledger.release(task_id)
+        self._quota_gate.release(task_id)
         if waiting:
             self.wake_soon()  # what was behind it may go on now
         self._bus.publish("run.updated", result.model_dump(mode="json"))
@@ -1856,7 +1861,7 @@ class RunEngine:
         """
         killed = await asyncio.to_thread(code_registry.cleanup_leftovers)
         logger.info("Cleaned up %d leftover code process(es)", killed)
-        self._ledger.clear()  # nothing holds a place after a restart: what ran was interrupted, what waits is looked at again
+        self._quota_gate.clear()  # nothing holds a place after a restart: what ran was interrupted, what waits is looked at again
         async with self._session() as session:
             # a run that waited in the middle of its pipeline (ADR-128) survives: its snapshot, context and place are in the database and the first
             # wake-up goes on with it; one that waited inside a called pipeline had its job parked in this process, which is gone
@@ -2170,7 +2175,7 @@ class RunEngine:
                 walk.limits = RunLimits.of_snapshot(walk.snapshot)
                 walk.steps, walk.seq = steps, seq
                 walk.elapsed_before, walk.began = elapsed, time.monotonic()
-                walk.holding = self._ledger.has(
+                walk.holding = self._quota_gate.has(
                     task_id
                 )  # the place of the first action was taken before the job was made
                 walk.storage = StorageLimits.of_snapshot(walk.snapshot)
@@ -2256,7 +2261,7 @@ class RunEngine:
             if (
                 walk is None or walk.holding
             ):  # what this run holds goes back (never what a run that replaced it holds)
-                self._ledger.release(task_id)
+                self._quota_gate.release(task_id)
             self._release(task_id)
             self.wake_soon()  # a place is free: what waits in the queue may begin (ADR-129, ADR-128)
             if (
@@ -2427,7 +2432,7 @@ class RunEngine:
             finally:
                 if walk.holding:  # the place ends with the action, not with the execution (ADR-128)
                     walk.holding = False
-                    walk.wake_pending = self._ledger.release(walk.task_id)
+                    walk.wake_pending = self._quota_gate.release(walk.task_id)
             if earlier and not passed:
                 reason = (
                     f"{reason} (after {len(earlier) + 1} tries)"
@@ -2466,13 +2471,17 @@ class RunEngine:
         kind = None
         if self._quota_on() and not walk.dry_run and walk.execution_id is not None:
             kind = self._agent_kind(walk.snapshot, node)
-        if kind is None or self._weights[kind] <= 0 or self._ledger.holds(walk.task_id, action):
+        if (
+            kind is None
+            or self._quota_gate.weights[kind] <= 0
+            or self._quota_gate.holds(walk.task_id, action)
+        ):
             if pending:
                 self.wake_soon()
             return
         # the check and the reservation have no await between them: two runs on the last place cannot both get it
-        if not self._waiting and self._ledger.reserve(
-            walk.task_id, action, kind, self._weights[kind], self._quota
+        if not self._waiting and self._quota_gate.reserve(
+            walk.task_id, action, kind, self._quota_gate.weights[kind]
         ):
             walk.holding = True
             if pending:
