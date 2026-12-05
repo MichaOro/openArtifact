@@ -2255,7 +2255,6 @@ class RunEngine:
         and the numbering of the recorded steps goes on."""
         walk: _Walk | None = None
         suspended = False
-        aborted = False  # the shutdown cancelled this job: the run is interrupted and does not apply its end action
         try:
             async with self._session() as session:
                 run = await self._run_of(session, task_id)
@@ -2315,7 +2314,6 @@ class RunEngine:
             interrupt = walk.interrupt if walk else None
             current = asyncio.current_task()
             if interrupt is None or current is None:
-                aborted = self._state.closing  # the waker is closed before the jobs are cancelled; a stop or a guard does not close it
                 raise
             current.uncancel()  # an interval guard stopped the running node: the run ends as it decided
             if interrupt.kind == "pause":
@@ -2364,7 +2362,9 @@ class RunEngine:
             if not suspended and not self._slots.took_job(
                 task_id
             ):  # a stop that took this job does it after it has closed the run
-                if aborted:
+                if self._state.closing and not (
+                    walk is not None and walk.job is not None and self._slots.end_is_saved(walk.job)
+                ):  # the shutdown began and this run never saved its end: it is interrupted, the card is left as it is
                     self._ends.forget(task_id, execution_id)
                 else:
                     await self._apply_end(task_id, execution_id)
