@@ -1,0 +1,49 @@
+"""The places of the run engine: the starts on their way, the running jobs, the jobs that wait inside a called pipeline, the cards being
+stopped, the operator's cap and the user's limit. No database and no engine.
+
+Everything here is synchronous. The engine runs in one event loop, and a start is safe against a second start of the same card because
+the check of these values and the registration that follows it have no ``await`` between them, not because of a lock.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+
+class RunSlots:
+    """The registry of what runs in this process, and the only place that holds it.
+
+    Only :attr:`parallel_limit` mirrors the database (the operator's personal setting ``max_parallel_executions``); the rest lives in the
+    process only. The engine uses the containers directly: they are the same objects that its old private names return.
+    """
+
+    def __init__(self, max_runs: int) -> None:
+        #: The operator's cap of executions at the same time (``max_concurrent_runs``).
+        self.max_runs = max_runs
+        #: The user's limit of executions at the same time (ADR-100), as this process last saw it; ``None``: no limit of the user.
+        self.parallel_limit: int | None = None
+        #: The cards whose start is between its check and the registration of its job, or whose queue entry a wake-up is working on.
+        self.starting: set[str] = set()
+        #: The running jobs, by task id.
+        self.jobs: dict[str, asyncio.Task[None]] = {}
+        #: The runs that wait inside a called pipeline (the job stays, it cannot be started again there), by execution id: the wake-up lets
+        #: them go.
+        self.parked: dict[str, asyncio.Future[None]] = {}
+        #: The cards whose run is being stopped by hand: the stop does their end action after the run is closed, not the run's own ending.
+        self.stopping: set[str] = set()
+
+    def has_room(self) -> bool:
+        """Whether one more execution fits under the operator's cap and the user's limit. A run that waits inside a called pipeline keeps
+        its job alive, but does not count."""
+        active = len(self.starting) + len(self.jobs) - len(self.parked)
+        limit = self.parallel_limit
+        return active < self.max_runs and (limit is None or active < limit)
+
+    def busy(self, task_id: str) -> bool:
+        """Whether the card has a start on its way or a job."""
+        return task_id in self.starting or task_id in self.jobs
+
+    def release_own(self, task_id: str) -> None:
+        """Forget the card's job if the task that calls this is that job (a run that replaced it keeps its entry)."""
+        if self.jobs.get(task_id) is asyncio.current_task():
+            del self.jobs[task_id]
