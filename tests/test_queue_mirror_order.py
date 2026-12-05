@@ -328,7 +328,7 @@ def test_a_start_after_a_restart_is_refused_for_a_card_that_waited_in_the_queue_
     async def begin(task_id: str, *args: Any, **kwargs: Any) -> Any:
         began.append(task_id)
 
-    restarted._start = begin  # type: ignore[method-assign,assignment]
+    restarted._start = begin  # type: ignore[method-assign]
 
     async def early_start() -> tuple[int, str, str | None] | None:
         await restarted.recover()
