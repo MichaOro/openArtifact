@@ -823,6 +823,110 @@ def test_a_wake_up_that_stopped_at_a_card_being_stopped_goes_on_when_the_stop_en
     assert _newest(api, card)["status"] == "running"
 
 
+def _stop_held_at_its_read(
+    engine: Any, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Any, asyncio.Event, asyncio.Event]:
+    """Hold a stop at its read of the run row (after it took and cancelled the job). Returns a starter, the event that says it is held and
+    the one that lets it go on; the starter begins the stop and returns its task."""
+    real_run_of = engine._run_of
+    in_read, stop_on = asyncio.Event(), asyncio.Event()
+    stopper: list[asyncio.Future[Any]] = []
+
+    async def held_run_of(session: Any, task_id: str) -> Any:
+        if stopper and asyncio.current_task() is stopper[0] and not in_read.is_set():
+            in_read.set()
+            await stop_on.wait()
+        return await real_run_of(session, task_id)
+
+    monkeypatch.setattr(engine, "_run_of", held_run_of)
+
+    def begin(task_id: str) -> asyncio.Future[Any]:
+        stopper.append(asyncio.ensure_future(engine.stop(task_id)))
+        return stopper[0]
+
+    return begin, in_read, stop_on
+
+
+def test_a_job_cancelled_right_after_it_stored_its_wait_is_not_begun_again_while_its_stop_reads_the_run(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stop cancels the job just after it wrote its waiting entry, and the job's end wakes the queue: the wake-up does not begin the card
+    being stopped, even with room in the quota, and the stop ends the run for good."""
+    holder, runner, engine = _a_waiting_run(api)
+    real_store = engine._store_waiting
+    stored, store_on = asyncio.Event(), asyncio.Event()
+
+    async def held_store(*args: Any, **kwargs: Any) -> None:
+        await real_store(*args, **kwargs)
+        stored.set()  # the waiting entry is committed, the job has not ended yet
+        await store_on.wait()
+
+    monkeypatch.setattr(engine, "_store_waiting", held_store)
+    begin, in_read, stop_on = _stop_held_at_its_read(engine, monkeypatch)
+    gates.release(runner)  # its plain action ends, its Heavy action must wait
+
+    async def race() -> tuple[int, int, bool]:
+        await stored.wait()
+        job = engine._slots.jobs[runner["id"]]
+        stopper = begin(runner["id"])
+        await in_read.wait()  # the job was taken and cancelled; its end asked for a wake-up
+        holder_job = engine._slots.jobs[holder["id"]]
+        gates.release(holder)
+        await asyncio.gather(holder_job)  # room in the quota
+        began = await engine.wake()
+        stop_on.set()
+        code = 200
+        try:
+            await stopper
+        except ArtifactError as error:
+            code = error.status
+        return code, began, job.cancelled()
+
+    code, began, cancelled = _race(api, race, store_on, stop_on)
+    assert (code, began, cancelled) == (200, 0, True)
+    assert _settled(api, gates, runner) == ("stopped", "stopped")
+    assert _newest(api, runner)["note"] == "Cancelled while waiting"
+    assert gates.entered[runner["id"]] == 1  # nothing of it ran on
+    _nothing_left(api, runner)
+
+
+def test_a_parked_run_whose_job_the_stop_cancelled_is_not_let_go_while_its_stop_reads_the_run(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run that waits inside a called pipeline keeps its job: the stop takes and cancels it, and a wake-up meanwhile does not let the parked
+    entry go (it would find its job gone and end the run as lost); the stop ends the run as stopped while waiting."""
+    _quota(api, 1.0)
+    holder, runner = make_task(api), make_task(api)
+    assert _go(api, holder, _flow(api, HEAVY)).status_code == 201
+    assert _go(api, runner, _calling(api, HEAVY)).status_code == 201
+    gates.release(runner)
+    _until(api, runner, "waiting")
+    engine = _engine(api)
+    begin, in_read, stop_on = _stop_held_at_its_read(engine, monkeypatch)
+
+    async def race() -> tuple[int, int]:
+        stopper = begin(runner["id"])
+        await in_read.wait()  # the parked job was taken and cancelled
+        holder_job = engine._slots.jobs[holder["id"]]
+        gates.release(holder)
+        await asyncio.gather(holder_job)  # room in the quota
+        began = await engine.wake()
+        stop_on.set()
+        code = 200
+        try:
+            await stopper
+        except ArtifactError as error:
+            code = error.status
+        return code, began
+
+    assert _race(api, race, stop_on) == (200, 0)
+    ended = _newest(api, runner)
+    assert (ended["status"], ended["note"]) == ("stopped", "Cancelled while waiting")
+    assert run_of(api, runner)["status"] == "stopped"
+    wait_until(lambda: len(engine._parked), lambda n: n == 0)
+    _nothing_left(api, runner)
+
+
 def test_a_waiting_run_that_is_lost_when_it_is_its_turn_applies_its_end_action_once(
     api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
 ) -> None:
