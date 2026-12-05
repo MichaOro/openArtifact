@@ -2804,6 +2804,9 @@ class RunEngine:
         #: monitor cuts it and says so; ``reason`` stays the short tail it always was, and a failure is told with that.
         answer = ""
         own_steps = 0
+        #: The error kind of the node of a guard's own action that failed last: the run's ``walk.last_error_kind`` is the job's, a guard's action
+        #: runs next to it and does not write it.
+        own_error_kind = ""
         while True:
             if record:
                 walk.step()
@@ -2836,7 +2839,7 @@ class RunEngine:
                             for e in definition["edges"]
                             if e["source_id"] == current["id"]
                         ),
-                        error_kind=walk.last_error_kind,
+                        error_kind=walk.last_error_kind if record else own_error_kind,
                     ),
                 )
             if current["kind"] == NodeKind.OUTPUT and edge is not None:
@@ -2965,8 +2968,10 @@ class RunEngine:
             reason = result.reason or (result.output or "").strip()[-200:]
             if not record and result.outcome == "pass":
                 answer = (result.output or "").strip() or (result.reason or "").strip() or answer
-            walk.last_error_kind = result.error_kind
+            if not record:
+                own_error_kind = result.error_kind
             if record:
+                walk.last_error_kind = result.error_kind
                 await self._record(
                     walk, definition_id, current, result.outcome, port, result, started
                 )
@@ -2984,7 +2989,9 @@ class RunEngine:
                     monitor.node_ended(current["id"], inside, result.outcome == "pass")
                 )
                 await self._guarded(monitor.leave("node", current["id"], inside))
-            if walk.waiting:
+            if (
+                record and walk.waiting
+            ):  # the question is the job's: a guard's action does not end the run with it
                 raise _RunWaitingError(
                     f'Waiting for the answer to the question asked by "{current["name"]}"'
                 )
