@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-021](021-execution-nodes-as-executors.md), [ADR-025](025-execution-history-and-retention.md)  
-**Amended by:** —  
+**Amended by:** [ADR-035](035-artifact-types-and-card-parameters.md), [ADR-037](037-agent-harness.md), [ADR-039](039-edit-fields-switch-rules-and-run-limits.md), [ADR-044](044-artifact-fields.md), [ADR-072](072-result-contract.md), [ADR-082](082-references-by-id-and-the-publish-check.md), [ADR-083](083-inputs-and-outputs-of-actions.md)  
 **Implemented in:** migration 0028 (`executions.context`); `engine/context.py`, `engine/runner.py` (`_record`), `engine/executors.py`, `engine/http_runner.py`, `engine/code_runner.py`, `engine/schemas.py`, `graph/node_types.py`, `graph/repository.py`; `static/js/tasks/context-block.js`  
 **Affected chapters:** [05.01](../arc42/05-building-block-view/05.01-domain-model.md), [05.06](../arc42/05-building-block-view/05.06-execution-engine-internals.md), [06.06](../arc42/06-runtime-view/06.06-start-of-an-execution.md), [12](../arc42/12-glossary.md); guides [execution nodes](../../guides/execution-nodes.md), [execution history](../../guides/execution-history.md), [security](../../guides/security.md), [concepts](../../guides/concepts.md), [integration](../../guides/integration.md), [API reference](../../guides/api-reference.md)
 
