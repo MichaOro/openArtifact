@@ -1671,6 +1671,10 @@ class RunEngine:
             )  # a start that waits in the queue (ADR-129)
             if cancelled is not None:
                 return cancelled
+            # a start or a wake-up of the card may have begun during that await: the same answer as a stop a moment later; a job
+            # registered meanwhile is taken below, with no await in between
+            if task_id in self._slots.starting:
+                raise ArtifactError(409, "The artifact is just being started")
         self._slots.stopping.add(task_id)
         try:
             job = self._slots.jobs.pop(task_id, None)
