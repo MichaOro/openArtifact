@@ -505,6 +505,6 @@ def test_a_stop_of_a_running_card_applies_the_end_action_once(
     client.portal.call(defer)
     stopped = client.post(f"/api/tasks/{task['id']}/run/stop")
     assert (stopped.status_code, stopped.json()["status"]) == (200, "stopped")
-    wait_until(lambda: task["id"] in engine._jobs, lambda held: not held)
+    wait_until(lambda: task["id"] in engine._slots.jobs, lambda held: not held)
     assert applied == [(task["id"], "archive")]
     assert engine.deferred(task["id"]) is None

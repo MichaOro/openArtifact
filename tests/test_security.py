@@ -509,10 +509,10 @@ def test_two_simultaneous_starts_make_one_run(client: TestClient) -> None:
     errors = [r for r in results if isinstance(r, ArtifactError)]
     assert [e.status for e in errors] == [409]
     assert len(reached_the_database) == 1  # the loser is refused by the in-process guard
-    assert len(engine._jobs) == 1
+    assert len(engine._slots.jobs) == 1
     stopped = client.post(f"/api/tasks/{task['id']}/run/stop")
     assert stopped.status_code == 200
-    assert not engine._jobs
+    assert not engine._slots.jobs
     assert wait_for_run(client, task, "stopped")["note"] == "stopped"  # nothing orphaned writes on
 
 
@@ -523,13 +523,15 @@ def test_the_database_refuses_a_second_start_even_without_the_in_process_guard(
     task = make_task(client)
     engine = client.app.state.engine  # type: ignore[attr-defined]
     post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
-    jobs = dict(engine._jobs)
-    engine._jobs.clear()  # as if another server process held the run
+    jobs = dict(engine._slots.jobs)
+    engine._slots.jobs.clear()  # as if another server process held the run
     refused = client.post(f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]})
-    engine._jobs.update(jobs)  # the first run is still ours: stop it, or it outlives the engine
+    engine._slots.jobs.update(
+        jobs
+    )  # the first run is still ours: stop it, or it outlives the engine
     assert refused.status_code == 409
     assert client.post(f"/api/tasks/{task['id']}/run/stop").status_code == 200
-    assert not engine._jobs
+    assert not engine._slots.jobs
     assert wait_for_run(client, task, "stopped")["note"] == "stopped"
 
 
@@ -541,7 +543,7 @@ def test_a_stopped_run_does_not_take_the_bookkeeping_of_its_successor(client: Te
     post(client, url, pipeline_id=pipeline["id"])
     assert client.post(f"{url}/stop").status_code == 200
     post(client, url, pipeline_id=pipeline["id"])
-    assert task["id"] in engine._jobs
+    assert task["id"] in engine._slots.jobs
     assert client.post(f"{url}/stop").status_code == 200  # and can be stopped, nothing is orphaned
 
 

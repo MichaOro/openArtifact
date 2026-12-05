@@ -85,7 +85,7 @@ def api(migrated_settings: Settings, hold: Hold) -> Generator[TestClient, None, 
         hold.finish.set()
         for task in client.get("/api/tasks").json():
             client.post(f"/api/tasks/{task['id']}/run/stop")
-        wait_until(lambda: len(engine._jobs), lambda n: n == 0, timeout=15)
+        wait_until(lambda: len(engine._slots.jobs), lambda n: n == 0, timeout=15)
 
 
 def _engine(client: TestClient) -> Any:
@@ -225,7 +225,12 @@ def test_a_start_cancelled_after_its_commit_still_gets_its_job_and_the_run_goes_
             event = events.get_nowait()
             if event is not None and event.type == "execution.updated":
                 seen.append(event.data["execution"]["status"])
-        return starter.cancelled(), task["id"] in engine._slots.jobs, set(engine._starting), seen
+        return (
+            starter.cancelled(),
+            task["id"] in engine._slots.jobs,
+            set(engine._slots.starting),
+            seen,
+        )
 
     cancelled, has_job, starting, seen = _on_loop(api, race, hold.release)
     assert cancelled is True
@@ -235,7 +240,7 @@ def test_a_start_cancelled_after_its_commit_still_gets_its_job_and_the_run_goes_
     assert "running" in seen  # the execution that was committed was announced
     assert engine._quota_gate.has(task["id"])  # the place of its first action is held by the job
     hold.finish.set()
-    wait_until(lambda: task["id"] in engine._jobs, lambda held: not held)
+    wait_until(lambda: task["id"] in engine._slots.jobs, lambda held: not held)
     ended = _rows(api, task)
     assert [status for status, _ in ended] == ["done"]
     assert _executions(api, task) == ["done"]
@@ -291,7 +296,7 @@ def test_a_start_cancelled_before_its_commit_leaves_nothing_behind(
         return (
             starter.cancelled(),
             task["id"] in engine._slots.jobs,
-            set(engine._starting),
+            set(engine._slots.starting),
             engine._quota_gate.has(task["id"]),
         )
 
@@ -412,7 +417,7 @@ def test_a_new_run_of_a_card_keeps_its_place_while_the_failed_run_before_it_is_s
     holds_place, used, weight = _on_loop(api, race, old_may_close)
     assert (holds_place, used) == (True, weight), "the old run's end took the place of the new run"
     hold.finish.set()
-    wait_until(lambda: task["id"] in engine._jobs, lambda held: not held)
+    wait_until(lambda: task["id"] in engine._slots.jobs, lambda held: not held)
     assert [status for status, _ in _rows(api, task)] == [
         "done"
     ]  # the card has one row, the second run took it

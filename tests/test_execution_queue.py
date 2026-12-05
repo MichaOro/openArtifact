@@ -151,7 +151,7 @@ def test_a_start_above_the_operators_limit_is_queued_not_refused_with_429(
         assert _run(client, tasks[1], pipeline).status_code == 201
         queued = _run(client, tasks[2], pipeline)
         assert queued.status_code == 202 and queued.json()["status"] == "queued"
-        assert len(_engine(client)._jobs) == 2  # the waiting one is not counted as running
+        assert len(_engine(client)._slots.jobs) == 2  # the waiting one is not counted as running
         _stop(client, tasks[0])
         _wait_execution(client, tasks[2], "running")
         _stop_all(client, tasks)
@@ -223,11 +223,13 @@ def test_a_running_dry_run_counts_as_an_execution_for_the_starts_that_wait(
     engine = _engine(api)
     _limit(api, 1)
     assert engine._has_room() is True
-    engine._jobs["a-running-dry-run"] = object()  # what a running job is to the count: one entry
+    engine._slots.jobs["a-running-dry-run"] = (
+        object()
+    )  # what a running job is to the count: one entry
     try:
         assert engine._has_room() is False and engine._must_wait() is True
     finally:
-        del engine._jobs["a-running-dry-run"]
+        del engine._slots.jobs["a-running-dry-run"]
 
 
 # ── order and waking ─────────────────────────────────────────────────
@@ -309,7 +311,7 @@ def test_the_safety_check_begins_what_a_missed_wake_up_left(api: TestClient) -> 
     assert _run(api, second, pipeline).status_code == 202
     engine = _engine(api)
     time.sleep(0.3)  # the wake-up the queueing asked for has run and found no place
-    engine._parallel_limit = 2  # no wake-up
+    engine._slots.set_parallel_limit(2)  # no wake-up
     time.sleep(0.3)
     assert _newest(api, second)["status"] == "queued"
     assert run_queue.CHECK_SECONDS == 30.0
@@ -343,7 +345,7 @@ def test_two_starts_on_the_last_place_one_runs_and_one_waits(api: TestClient) ->
 
     results = _call(api, race)
     assert sorted(r.status for r in results) == ["queued", "running"]
-    assert len(engine._jobs) == 2
+    assert len(engine._slots.jobs) == 2
     _stop_all(api, tasks)
 
 
@@ -356,14 +358,14 @@ def test_many_wake_ups_at_once_never_give_a_place_twice(api: TestClient) -> None
         _run(api, task, pipeline)
     engine = _engine(api)
     time.sleep(0.3)  # the wake-ups the queueing asked for have run and found no place
-    engine._parallel_limit = 2  # one place is free and nobody woke the queue
+    engine._slots.set_parallel_limit(2)  # one place is free and nobody woke the queue
 
     async def wake_all() -> list[int]:
         return list(await asyncio.gather(*(engine.wake() for _ in range(6))))
 
     started = _call(api, wake_all)
     assert sum(started) == 1
-    assert len(engine._jobs) == 2
+    assert len(engine._slots.jobs) == 2
     assert _queue_rows(api) == [tasks[2]["id"], tasks[3]["id"]]
     _stop_all(api, tasks)
 
@@ -383,7 +385,7 @@ def test_an_end_and_a_wake_up_at_the_same_time_start_only_one(api: TestClient) -
     _call(api, both)
     _wait_execution(api, tasks[1], "running")
     time.sleep(0.3)
-    assert len(engine._jobs) == 1
+    assert len(engine._slots.jobs) == 1
     assert _newest(api, tasks[2])["status"] == "queued"
     _stop_all(api, tasks)
 
@@ -578,7 +580,7 @@ def test_the_time_limit_of_a_run_counts_from_the_start_of_its_processing(
         "The execution took longer than its time limit of 1 minutes (Settings > Personal > Execution)"
     )
     # the end of the run still cleans up in the background: wait for it, or the engine is torn down under it on a loaded machine
-    wait_until(lambda: len(_engine(api)._jobs), lambda n: n == 0)
+    wait_until(lambda: len(_engine(api)._slots.jobs), lambda n: n == 0)
 
 
 def test_a_queued_start_that_cannot_begin_ends_failed_with_the_reason_and_the_queue_goes_on(
