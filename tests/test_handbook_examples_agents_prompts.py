@@ -823,3 +823,88 @@ def test_the_short_answer_of_the_page_has_no_file_and_the_reason_is_the_one_the_
     assert "an agent leaves output.md only when its answer is longer than 4 KiB" in PAGE.read_text(
         encoding="utf-8"
     )
+
+
+# ── an agent checks another agent: the prompts as files ──────────────
+
+
+def _block(**attrs: str) -> Block:
+    (found,) = [b for b in BLOCKS if all(b.attrs.get(k) == v for k, v in attrs.items())]
+    return found
+
+
+def test_the_script_of_the_page_cuts_the_sections_it_names_out_of_the_prompt() -> None:
+    from tests.handbook_examples import Example, check_example
+
+    code = _block(example="agent-cut")
+    example = Example(
+        "agent-cut",
+        PAGE,
+        code.text,
+        0,
+        inputs=[("system_prompt.md", _block(input="agent-cut").text)],
+        output=_block(expected="agent-cut"),
+    )
+    assert check_example(example).output.startswith("## Output\n")
+
+
+def test_the_checker_of_the_page_gets_the_answer_the_rules_and_the_prompt_of_the_other_agent(
+    api: TestClient, llm: FakeLlm, tmp_path: Path
+) -> None:
+    from tests.script_support import HostRuntime, chain, use_runtime
+
+    make_provider(api, llm)
+    use_runtime(api, HostRuntime(tmp_path))
+    refiner = make_agent(
+        api,
+        "Refiner",
+        system_prompt_enabled=True,
+        system_prompt=setting("agent-checks.Refiner", "system_prompt"),
+        user_prompt=setting("agent-checks.Refiner", "user_prompt"),
+        inputs=[],
+    )
+    checker = make_agent(
+        api,
+        "Checker",
+        user_prompt=setting("agent-checks.Checker", "user_prompt"),
+        inputs=[{"name": n, "required": True} for n in ("answer", "rules", "task")],
+    )
+
+    def named(text: str, made: list[dict[str, Any]]) -> str:
+        for name, item in zip(("Refiner", "Cut"), made, strict=False):
+            text = text.replace(f"${{node:{name}.", f"${{node:{item['id']}.")
+        return text
+
+    pipeline, action, nodes = chain(
+        api,
+        [
+            ("agent", {"agent_id": refiner["id"], "inputs": ""}),
+            (
+                "script",
+                lambda made: {
+                    "code": _block(example="agent-cut").text,
+                    "input_files": named(setting("agent-checks.Cut", "input_files"), made),
+                },
+            ),
+            (
+                "agent",
+                lambda made: {
+                    "agent_id": checker["id"],
+                    "inputs": named(setting("agent-checks.Checker", "inputs"), made),
+                },
+            ),
+        ],
+    )
+    for item, name in zip(nodes, ("Refiner", "Cut", "Checker"), strict=True):
+        api.patch(f"/api/actions/{action['id']}/nodes/{item['id']}", json={"name": name})
+    llm.script = [(200, completion("Login times out after a pause.")), (200, completion("kept"))]
+    task = card(api)
+    post(api, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+    run = wait_for_run(api, task, "done", timeout=30)
+    refine, check = llm.completions()
+    assert refine["json"]["messages"][0]["content"] == setting(
+        "agent-checks.Refiner", "system_prompt"
+    )
+    assert check["json"]["messages"][-1]["content"] == expected("agent-checks-sent")
+    step = next(s for s in run["node_results"] if s["node_id"] == nodes[0]["id"])
+    assert [f["path"] for f in step["data"]["files"]] == ["system_prompt.md", "user_prompt.md"]

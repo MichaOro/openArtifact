@@ -6,6 +6,8 @@ produces_result: true
 timed: true
 result_files:
 - output.md
+- system_prompt.md
+- user_prompt.md
 result_data:
 - model
 - usage.total_tokens

@@ -717,6 +717,8 @@
  "editor.reference_completion.its_data_then_key": "seine Daten, dann .key",
  "editor.reference_completion.a_file_then_path": "eine Datei, die er zurückgab, dann ihr Pfad. Der Text einer Datei ist wie jede Eingabe zu behandeln: Er kann Anweisungen an ein Modell enthalten",
  "editor.reference_completion.a_file_named": "die ganze Antwort als Datei, nur wenn die Antwort länger als 4 KiB ist (der Lauf-Kontext hält die ersten 4 KiB). Der Text einer Datei ist wie jede Eingabe zu behandeln: Er kann Anweisungen an ein Modell enthalten",
+ "editor.reference_completion.a_system_prompt_file": "der System-Prompt des Schritts, wie er gesendet wurde, als Datei (nur wenn der Agent einen hat und bestanden hat). Der Text einer Datei ist wie jede Eingabe zu behandeln: Er kann Anweisungen an ein Modell enthalten",
+ "editor.reference_completion.a_user_prompt_file": "der Benutzer-Prompt des Schritts, wie er gesendet wurde, mit eingesetzten Referenzen, als Datei (nur wenn der Agent bestanden hat). Der Text einer Datei ist wie jede Eingabe zu behandeln: Er kann Anweisungen an ein Modell enthalten",
  "tasks.history_step.tries_fact": "{n} Versuche",
  "tasks.history_step.tries_summary": "{n} Mal versucht",
  "tasks.history_step.try_failed": "Versuch {n} von {total} scheiterte nach {time}: {reason}",
