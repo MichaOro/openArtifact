@@ -427,6 +427,7 @@ def test_the_quota_gate_decides_synchronously() -> None:
     assert inspect.iscoroutinefunction(quota.QuotaGate.holds) is False
     assert inspect.iscoroutinefunction(quota.QuotaGate.used) is False
     assert inspect.iscoroutinefunction(quota.QuotaGate.clear) is False
+    assert inspect.iscoroutinefunction(quota.QuotaGate.weight_for) is False
 
 
 def test_the_engine_reads_its_old_ledger_name_through_the_gate(api: TestClient) -> None:
@@ -676,14 +677,21 @@ def test_the_run_slots_decide_synchronously() -> None:
         if inspect.isfunction(member) and not name.startswith("__")
     )
     assert methods == [
+        "begin_start",
         "being_stopped",
         "busy",
+        "end_start",
         "end_stop",
+        "has_job",
         "has_room",
+        "parked_future",
+        "register_job",
         "release_own",
         "take_job",
         "took_job",
     ]  # no other method that could hide an await
+    for name in ("begin_start", "end_start", "has_job", "register_job", "parked_future"):
+        assert inspect.iscoroutinefunction(getattr(slots.RunSlots, name)) is False, name
 
 
 def test_the_marks_of_a_stop_are_synchronous() -> None:
@@ -1003,7 +1011,20 @@ def test_the_queue_mirror_is_synchronous() -> None:
         for name, member in vars(run_queue.QueueMirror).items()
         if inspect.isfunction(member) and not name.startswith("__")
     )
-    assert methods == ["anyone_waits", "is_queued", "is_waiting", "keys", "reconcile"]
+    assert methods == [
+        "anyone_waits",
+        "begin_queuing",
+        "drop_queued",
+        "drop_waiting",
+        "end_queuing",
+        "is_queued",
+        "is_waiting",
+        "keys",
+        "note_queued",
+        "reconcile",
+    ]
+    for name in ("begin_queuing", "end_queuing", "note_queued", "drop_queued", "drop_waiting"):
+        assert inspect.iscoroutinefunction(getattr(run_queue.QueueMirror, name)) is False, name
 
 
 def test_the_queue_mirror_opens_no_session_and_awaits_nothing() -> None:
@@ -2067,3 +2088,136 @@ def test_the_waker_module_imports_neither_the_engine_nor_the_application() -> No
     assert forbidden == []
     for module in (admission, run_queue, quota, slots, stop_switch):
         assert [name for name in _imports(module) if "waker" in name] == [], module.__name__
+
+
+# ── the start path calls named operations of the owners ──────────────
+
+
+def test_the_slots_mark_a_start_on_its_way_and_let_it_go_again() -> None:
+    owner = slots.RunSlots(3)
+    owner.begin_start("card")
+    assert owner.starting == {"card"} and owner.busy("card") is True
+    owner.begin_start("card")  # a second mark of the same card is the same mark
+    assert owner.starting == {"card"}
+    owner.end_start("card")
+    assert owner.starting == set() and owner.busy("card") is False
+    owner.end_start("card")  # a mark that is gone is not an error
+    owner.end_start("never-marked")
+    assert owner.starting == set()
+
+
+def test_the_slots_register_a_job_the_engine_made_and_tell_whether_a_card_has_one() -> None:
+    async def scenario() -> None:
+        owner = slots.RunSlots(3)
+        job_a = asyncio.create_task(asyncio.sleep(0))
+        job_b = asyncio.create_task(asyncio.sleep(0))
+        assert owner.has_job("card") is False
+        owner.register_job("card", job_a)
+        assert owner.has_job("card") is True and owner.jobs == {"card": job_a}
+        assert owner.has_job("other") is False
+        owner.register_job("card", job_b)  # an assignment: the new job replaces the old
+        assert owner.jobs == {"card": job_b}
+        assert owner.jobs["card"] is job_b
+        await asyncio.gather(job_a, job_b)
+
+    asyncio.run(scenario())
+
+
+def test_the_slots_return_the_future_of_a_parked_run_or_none() -> None:
+    async def scenario() -> None:
+        owner = slots.RunSlots(3)
+        assert owner.parked_future("e1") is None
+        future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        owner.parked["e1"] = future
+        assert owner.parked_future("e1") is future  # the very object, not a copy
+        assert owner.parked_future("e2") is None
+        del owner.parked["e1"]
+        assert (
+            owner.parked_future("e1") is None
+        )  # a read only: what was read stays valid for its caller
+        assert future.done() is False
+
+    asyncio.run(scenario())
+
+
+def test_the_slots_register_and_mark_on_the_container_the_tests_hold() -> None:
+    async def scenario() -> None:
+        owner = slots.RunSlots(3)
+        jobs, starting = owner.jobs, owner.starting
+        job = asyncio.create_task(asyncio.sleep(0))
+        owner.begin_start("card")
+        owner.register_job("card", job)
+        assert jobs is owner.jobs and starting is owner.starting
+        assert jobs == {"card": job} and starting == {"card"}
+        await job
+
+    asyncio.run(scenario())
+
+
+def test_the_queue_mirror_marks_a_start_that_is_being_queued_until_its_row_is_committed() -> None:
+    mirror = run_queue.QueueMirror()
+    mirror.begin_queuing("card")
+    assert mirror.queuing == {"card"} and mirror.is_queued("card") is True
+    assert (
+        mirror.anyone_waits() is False
+    )  # a start being queued is not counted among those that wait
+    mirror.end_queuing("card")
+    assert mirror.queuing == set() and mirror.is_queued("card") is False
+    mirror.end_queuing("card")  # a mark that is gone is not an error
+    assert mirror.queuing == set()
+
+
+def test_the_queue_mirror_notes_a_queued_card_and_drops_it_with_the_answer_whether_it_was_there() -> (
+    None
+):
+    mirror = run_queue.QueueMirror()
+    queued = mirror.queued
+    mirror.note_queued("card", "e1")
+    assert queued is mirror.queued and queued == {"card": "e1"}
+    mirror.note_queued("card", "e2")  # a second note of the card is the newer execution
+    assert mirror.queued == {"card": "e2"}
+    mirror.note_queued("other", "e3")
+    assert mirror.drop_queued("card") is True
+    assert mirror.queued == {"other": "e3"}
+    assert mirror.drop_queued("card") is False  # it was not there
+    assert mirror.drop_queued("never") is False
+    assert mirror.queued == {"other": "e3"}
+
+
+def test_the_queue_mirror_drops_a_waiting_run_with_the_answer_whether_it_was_there() -> None:
+    mirror = run_queue.QueueMirror()
+    mirror.waiting.update({"card": "e1", "other": "e2"})
+    mirror.queued["card"] = "e9"  # the other copy is not touched
+    assert mirror.drop_waiting("card") is True
+    assert mirror.waiting == {"other": "e2"} and mirror.queued == {"card": "e9"}
+    assert mirror.drop_waiting("card") is False
+    assert mirror.drop_waiting("never") is False
+    assert mirror.waiting == {"other": "e2"}
+
+
+def test_the_queue_mirror_answers_true_for_a_card_whose_noted_execution_is_an_empty_text() -> None:
+    mirror = run_queue.QueueMirror()
+    mirror.queued["card"] = ""
+    mirror.waiting["card"] = ""
+    assert (
+        mirror.drop_queued("card") is True
+    )  # whether the card was noted, not whether its value is
+    assert mirror.drop_waiting("card") is True
+
+
+def test_the_quota_gate_gives_the_weight_of_a_kind_and_zero_for_an_unknown_one() -> None:
+    gate = quota.QuotaGate()
+    assert gate.weight_for(quota.CLAUDE_CODE) == Decimal("1.0")
+    assert gate.weight_for(quota.OPENCODE) == Decimal("0.9")
+    assert gate.weight_for(quota.INTERNAL) == Decimal("0.2")
+    assert gate.weight_for(None) == Decimal(0)  # a run whose kind is not known yet
+    assert gate.weight_for("") == Decimal(0)
+    assert gate.weight_for("no-such-kind") == Decimal(0)
+    assert type(gate.weight_for(None)) is Decimal
+    gate.configure(_quota_settings(2.0, opencode=0.5, internal=0))
+    assert gate.weight_for(quota.OPENCODE) == Decimal("0.5")
+    assert gate.weight_for(quota.INTERNAL) == Decimal(0)
+    assert gate.reserve("card", "a", quota.OPENCODE, gate.weight_for(quota.OPENCODE)) is True
+    assert (
+        gate.weights is gate.weights
+    )  # the weights are read, never copied or changed by the lookup
