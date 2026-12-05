@@ -22,7 +22,7 @@ from openartifact.engine import quota
 from openartifact.engine.executors import EXECUTORS, Registered
 from openartifact.engine.results import NodeResult
 from openartifact.exceptions import ArtifactError
-from openartifact.guards.monitor import Monitor
+from openartifact.guards.monitor import Monitor, Verdict
 from openartifact.models import NodeKind
 from tests.agent_support import HEADERS, SECURE
 from tests.helpers import (
@@ -419,3 +419,59 @@ def test_a_new_run_of_a_card_keeps_its_place_while_the_failed_run_before_it_is_s
     assert sorted(_executions(api, task)) == ["done", "failed"]
     assert engine._quota_gate.has(task["id"]) is False
     assert engine._quota_gate.used() == 0
+
+
+@pytest.mark.parametrize(
+    ("verdict", "ended"), [("pause", "stopped"), ("abort", "failed")], ids=["pause", "abort"]
+)
+def test_a_stop_in_the_same_turn_as_the_interrupt_of_a_guard_leaves_the_run_ended_and_nothing_held(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch, verdict: str, ended: str
+) -> None:
+    """A guard stops the run and the stop of the card cancels its job in the same turn of the loop: the job takes both for the guard's, ends the
+    run as the guard decided and the stop answers that the artifact is not being processed. What is left is consistent: the row and the
+    execution are ended, there is no job, no mark of a stop, no place in the quota, and the end action is done once."""
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+    in_action, done = asyncio.Event(), []
+
+    async def timer(node: dict[str, Any], limits: Any, view: Any = None) -> NodeResult:
+        in_action.set()
+        await hold.finish.wait()
+        return NodeResult("pass")
+
+    async def on_run_end(task_id: str, action: str, actor: Any) -> None:
+        done.append((task_id, action))
+
+    monkeypatch.setitem(EXECUTORS, NodeKind.TIMER, Registered(timer, False))
+    engine.on_run_end = on_run_end
+
+    async def race() -> tuple[int, str]:
+        started = await engine.start(task["id"], pipeline["id"])
+        engine.defer_to_end(task["id"], started.execution_id, "archive")
+        await in_action.wait()
+        hooks = engine.monitors[started.execution_id][1].hooks
+        stopping = asyncio.ensure_future(
+            engine.stop(task["id"])
+        )  # its first step comes before the job's
+        await hooks.interrupt(Verdict(verdict, "the guard ends it"))
+        with pytest.raises(ArtifactError, match="not being processed") as refused:
+            await stopping
+        return refused.value.status, started.execution_id
+
+    status, execution_id = _on_loop(api, race, hold.finish)
+    assert status == 409
+    assert [s for s, _ in _rows(api, task)] == [ended]
+    assert _executions(api, task) == [ended]
+    slots = engine._slots
+    assert (slots.jobs, slots.stopping, slots.taken, slots.held_back, slots.starting) == (
+        {},
+        set(),
+        set(),
+        set(),
+        set(),
+    )
+    assert engine._quota_gate.has(task["id"]) is False
+    assert engine._quota_gate.used() == 0
+    assert done == [(task["id"], "archive")]
+    assert execution_id not in engine.monitors
+    started = api.post(f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]})
+    assert started.status_code == 201  # the card can be started again
