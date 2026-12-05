@@ -465,3 +465,25 @@ def test_migration_0061_renames_only_the_old_note_of_runs_and_executions_and_goe
         assert conn.execute("SELECT note FROM executions WHERE id = 'e1'").fetchone() == (
             "STOP switch",
         )
+
+
+def test_a_stop_that_fails_for_good_logs_one_error_that_names_the_card(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The closing write never goes through: the run stays as it is (a second stop closes it) and the log says which card it is."""
+    _, task = _long_run(api)
+    monkeypatch.setattr(runner_module, "_STOP_WRITE_PAUSE_SECONDS", 0)
+    engine: RunEngine = api.app.state.engine  # type: ignore[attr-defined]
+
+    async def failing(session: Any, run: Any) -> Any:
+        raise _locked()
+
+    monkeypatch.setattr(engine, "_close_execution", failing)
+    with caplog.at_level("WARNING", logger=runner_module.logger.name):
+        with pytest.raises(OperationalError, match="database is locked"):
+            api.portal.call(engine.stop, task["id"])  # type: ignore[union-attr]
+    errors = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert len(errors) == 1
+    assert task["id"] in errors[0].getMessage()
+    assert "could not be stopped" in errors[0].getMessage()
+    assert run_of(api, task)["status"] == "running"
