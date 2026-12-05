@@ -250,3 +250,59 @@ def from_settings(values: Mapping[str, Any]) -> tuple[Decimal | None, dict[str, 
         if number >= 0:
             weights[kind] = number
     return total, weights
+
+
+class QuotaGate:
+    """The weighted quota of this process: the quota and the weights as it last saw them in the operator's personal settings, and the
+    :class:`Ledger` of what the running actions hold. It is the only place that holds them; :meth:`configure` is the only place that writes the
+    quota and the weights. Every method is synchronous: a check and the reservation that follows it have no ``await`` between them."""
+
+    def __init__(self) -> None:
+        self._total: Decimal | None = None
+        self._weights: dict[str, Decimal] = dict(DEFAULT_WEIGHTS)
+        self._ledger = Ledger()
+
+    @property
+    def total(self) -> Decimal | None:
+        """The quota (``None``: off)."""
+        return self._total
+
+    @property
+    def weights(self) -> dict[str, Decimal]:
+        """The weight of each kind."""
+        return self._weights
+
+    @property
+    def ledger(self) -> Ledger:
+        """What the running actions hold, by card (in memory: a restart empties it)."""
+        return self._ledger
+
+    def configure(self, values: Mapping[str, Any]) -> None:
+        """Take the quota and the weights of the personal settings (``execution_quota``, ``quota_weight_*``)."""
+        self._total, self._weights = from_settings(values)
+
+    def on(self) -> bool:
+        return self._total is not None and self._total > 0
+
+    def kind_of(self, snapshot: Mapping[str, Any], node: Mapping[str, Any]) -> str | None:
+        """The kind the action ``node`` takes its weight from: the heaviest of its agents; ``None`` for an action without one."""
+        return heaviest(kinds_of_action(snapshot, node), self._weights)
+
+    def reserve(self, key: str, action_id: str, kind: str, weight: Decimal) -> bool:
+        """Take the place in the ledger against the gate's own quota (see :meth:`Ledger.reserve`)."""
+        return self._ledger.reserve(key, action_id, kind, weight, self._total)
+
+    def release(self, key: str) -> bool:
+        return self._ledger.release(key)
+
+    def has(self, key: str) -> bool:
+        return self._ledger.has(key)
+
+    def holds(self, key: str, action_id: str) -> bool:
+        return self._ledger.holds(key, action_id)
+
+    def used(self) -> Decimal:
+        return self._ledger.used()
+
+    def clear(self) -> None:
+        self._ledger.clear()

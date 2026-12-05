@@ -6,7 +6,9 @@ from __future__ import annotations
 import ast
 import asyncio
 import inspect
+import sys
 from collections.abc import Generator
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
 
@@ -16,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from openartifact.engine import runner, stop_switch
+from openartifact.engine import quota, runner, stop_switch
 from openartifact.engine.history import utcnow
 from openartifact.engine.runner import RunEngine
 from openartifact.models.settings import AppSetting
@@ -257,3 +259,227 @@ def test_set_stop_writes_the_database_and_the_gate_remembers_it(api: TestClient)
     assert api.portal.call(engine.set_stop, False) == 0
     assert engine._stop_gate.active is False
     assert api.portal.call(stored) is False
+
+
+# ── QuotaGate: the weighted quota, its weights and what the running actions hold ──
+
+
+def _quota_settings(
+    total: object, claude: object = None, opencode: object = None, internal: object = None
+) -> dict[str, object]:
+    """The personal settings of the quota under their real names (``None``: the field is empty)."""
+    return {
+        quota.SETTING_QUOTA: total,
+        quota.SETTING_WEIGHT[quota.CLAUDE_CODE]: claude,
+        quota.SETTING_WEIGHT[quota.OPENCODE]: opencode,
+        quota.SETTING_WEIGHT[quota.INTERNAL]: internal,
+    }
+
+
+def _agent_snapshot(*runtimes: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A frozen snapshot whose action runs one agent per runtime, and that action."""
+    agents = [
+        {"kind": "agent", "id": f"n{i}", "agent": {"id": f"a{i}", "runtime": runtime}}
+        for i, runtime in enumerate(runtimes)
+    ]
+    snapshot = {"definitions": {"d1": {"nodes": [{"kind": "timer", "id": "t"}, *agents]}}}
+    return snapshot, {"id": "act", "kind": "action", "definition_id": "d1"}
+
+
+def test_the_quota_gate_alone_starts_off_with_the_default_weights_and_holds_nothing() -> None:
+    gate = quota.QuotaGate()
+    assert gate.total is None
+    assert gate.on() is False
+    assert gate.weights == {
+        quota.CLAUDE_CODE: Decimal("1.0"),
+        quota.OPENCODE: Decimal("0.9"),
+        quota.INTERNAL: Decimal("0.2"),
+    }
+    assert (
+        gate.weights is not quota.DEFAULT_WEIGHTS
+    )  # its own copy: a change of the mirror never reaches the defaults
+    assert isinstance(gate.ledger, quota.Ledger)
+    assert gate.used() == Decimal(0)
+    assert gate.has("card") is False
+
+
+def test_configure_takes_the_quota_and_the_weights_of_the_personal_settings() -> None:
+    gate = quota.QuotaGate()
+    gate.configure(_quota_settings(2.0, claude=0.75, opencode=0.5, internal=0.25))
+    assert gate.on() is True
+    assert gate.total == Decimal("2.0")
+    assert gate.weights == {
+        quota.CLAUDE_CODE: Decimal("0.75"),
+        quota.OPENCODE: Decimal("0.5"),
+        quota.INTERNAL: Decimal("0.25"),
+    }
+    gate.configure(
+        _quota_settings(None)
+    )  # an empty field: off, and the weights fall back to the defaults
+    assert gate.on() is False
+    assert gate.total is None
+    assert gate.weights == quota.DEFAULT_WEIGHTS
+    gate.configure(_quota_settings(0))  # 0 is no quota either
+    assert gate.on() is False
+    assert gate.total is None
+
+
+def test_the_quota_gate_reserves_with_its_own_quota_and_gives_back_once() -> None:
+    gate = quota.QuotaGate()
+    gate.configure(_quota_settings(1.5))
+    assert gate.reserve("a", "act-a", quota.CLAUDE_CODE, Decimal("1.0")) is True
+    assert gate.used() == Decimal("1.0")
+    assert gate.reserve("b", "act-b", quota.OPENCODE, Decimal("0.9")) is False  # 1.9 > 1.5
+    assert gate.used() == Decimal("1.0")  # a refusal changes nothing
+    assert gate.has("b") is False
+    assert (
+        gate.reserve("b", "act-b", quota.INTERNAL, Decimal("0.5")) is True
+    )  # exactly at the quota fits
+    assert gate.used() == Decimal("1.5")
+    assert gate.holds("a", "act-a") is True
+    assert gate.holds("a", "act-b") is False
+    assert gate.has("a") is True
+    assert gate.release("a") is True
+    assert gate.release("a") is False  # given back once only
+    assert gate.has("a") is False
+    assert gate.used() == Decimal("0.5")
+    gate.configure(_quota_settings(0.75))  # a lower quota is used by the next reservation at once
+    assert gate.reserve("c", "act-c", quota.INTERNAL, Decimal("0.5")) is False
+    assert gate.used() == Decimal("0.5")
+    gate.clear()
+    assert gate.used() == Decimal(0)
+    assert gate.has("b") is False
+    gate.configure(_quota_settings(None))  # off: everything fits
+    assert gate.reserve("d", "act-d", quota.CLAUDE_CODE, Decimal("5")) is True
+    assert gate.used() == Decimal("5")
+
+
+def test_the_quota_gate_picks_the_heaviest_kind_under_its_configured_weights() -> None:
+    gate = quota.QuotaGate()
+    snapshot, action = _agent_snapshot(quota.INTERNAL, quota.OPENCODE)
+    assert gate.kind_of(snapshot, action) == quota.OPENCODE  # 0.9 over 0.2 by default
+    gate.configure(_quota_settings(2.0, opencode=0.5, internal=1.5))
+    assert gate.kind_of(snapshot, action) == quota.INTERNAL
+    plain, plain_action = _agent_snapshot()
+    assert gate.kind_of(plain, plain_action) is None  # an action without an agent has no kind
+
+
+def test_the_quota_gate_decides_synchronously() -> None:
+    assert inspect.iscoroutinefunction(quota.QuotaGate.configure) is False
+    assert inspect.iscoroutinefunction(quota.QuotaGate.on) is False
+    assert inspect.iscoroutinefunction(quota.QuotaGate.kind_of) is False
+    assert inspect.iscoroutinefunction(quota.QuotaGate.reserve) is False
+    assert inspect.iscoroutinefunction(quota.QuotaGate.release) is False
+    assert inspect.iscoroutinefunction(quota.QuotaGate.has) is False
+    assert inspect.iscoroutinefunction(quota.QuotaGate.holds) is False
+    assert inspect.iscoroutinefunction(quota.QuotaGate.used) is False
+    assert inspect.iscoroutinefunction(quota.QuotaGate.clear) is False
+
+
+def test_the_engine_reads_its_old_ledger_name_through_the_gate(api: TestClient) -> None:
+    engine = _engine(api)
+    gate = engine._quota_gate
+    assert isinstance(gate, quota.QuotaGate)
+    assert engine._ledger is gate.ledger  # the gate's own ledger, not a copy
+    assert gate.reserve("owner-test", "act", quota.CLAUDE_CODE, Decimal("1.0")) is True
+    assert engine._ledger.used() == Decimal(
+        "1.0"
+    )  # a reservation at the gate is seen through the old name
+    assert engine._ledger.release("owner-test") is True
+    assert gate.used() == Decimal(0)  # a release through the old name is seen at the gate
+    assert "_ledger" not in vars(engine)
+    assert "_quota" not in vars(engine)
+    assert "_weights" not in vars(engine)
+
+
+def test_set_quota_arrives_at_the_gate_before_the_wake_up(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = _engine(api)
+    gate = engine._quota_gate
+    seen: list[tuple[Decimal | None, dict[str, Decimal]]] = []
+    monkeypatch.setattr(engine, "wake_soon", lambda: seen.append((gate.total, dict(gate.weights))))
+    assert api.portal is not None
+    api.portal.call(
+        engine.set_quota, _quota_settings(2.0, claude=0.75, opencode=0.5, internal=0.25)
+    )
+    assert seen == [
+        (
+            Decimal("2.0"),
+            {
+                quota.CLAUDE_CODE: Decimal("0.75"),
+                quota.OPENCODE: Decimal("0.5"),
+                quota.INTERNAL: Decimal("0.25"),
+            },
+        )
+    ]  # one wake-up, and it already sees the new numbers
+    assert gate.on() is True
+
+
+def test_the_run_engine_holds_the_quota_only_through_its_gate() -> None:
+    cls = _runner_class()
+    init = next(
+        node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "__init__"
+    )
+    assigned = [
+        target.attr
+        for node in ast.walk(init)
+        if isinstance(node, ast.Assign | ast.AnnAssign)
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        if isinstance(target, ast.Attribute)
+        and target.attr in {"_ledger", "_quota", "_weights"}
+        and isinstance(target.value, ast.Name)
+        and target.value.id == "self"
+    ]
+    assert assigned == []
+    assert [node.lineno for node in _self_attribute_nodes(cls, "_quota")] == []
+    assert [node.lineno for node in _self_attribute_nodes(cls, "_weights")] == []
+    forwarding = _forwarding_property_nodes(cls, "_ledger")
+    assert len(forwarding) == 1  # the getter only: no test assigns the ledger
+    inside = {id(node) for function in forwarding for node in ast.walk(function)}
+    outside = [
+        node.lineno for node in _self_attribute_nodes(cls, "_ledger") if id(node) not in inside
+    ]
+    assert outside == []
+    prop = inspect.getattr_static(RunEngine, "_ledger")
+    assert isinstance(prop, property)
+    assert prop.fget is not None and prop.fset is None
+
+
+def test_the_quota_module_imports_only_the_standard_library() -> None:
+    tree = ast.parse(Path(inspect.getfile(quota)).read_text(encoding="utf-8"))
+    modules: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0, "a relative import reaches into the application"
+            modules.append(node.module or "")
+    assert modules  # the walk found the imports
+    assert [name for name in modules if name.split(".")[0] not in sys.stdlib_module_names] == []
+
+
+def test_refresh_quota_reads_the_operators_settings_into_the_gate(api: TestClient) -> None:
+    engine = _engine(api)
+    gate = engine._quota_gate
+    saved = api.put(
+        "/api/settings/personal",
+        json={
+            quota.SETTING_QUOTA: 2.5,
+            quota.SETTING_WEIGHT[quota.CLAUDE_CODE]: 0.75,
+            quota.SETTING_WEIGHT[quota.OPENCODE]: 0.5,
+            quota.SETTING_WEIGHT[quota.INTERNAL]: 0.25,
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    gate.configure({})  # forget them: only the database still has them
+    assert gate.total is None
+    assert gate.weights == quota.DEFAULT_WEIGHTS
+    assert api.portal is not None
+    api.portal.call(engine.refresh_quota)
+    assert gate.total == Decimal("2.5")
+    assert gate.weights == {
+        quota.CLAUDE_CODE: Decimal("0.75"),
+        quota.OPENCODE: Decimal("0.5"),
+        quota.INTERNAL: Decimal("0.25"),
+    }
