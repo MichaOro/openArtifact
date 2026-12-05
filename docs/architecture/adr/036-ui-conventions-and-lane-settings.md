@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-011](011-board-interactions-sse-and-pointer-dnd.md), [ADR-029](029-dialog-system.md)  
-**Amended by:** —  
+**Amended by:** [ADR-044](044-artifact-fields.md), [ADR-059](059-one-catalog-of-ui-building-blocks.md), [ADR-071](071-card-rules.md), [ADR-090](090-lane-ids-and-names.md)  
 **Implemented in:** migration 0032 (`lanes.style`); `tasks/lanes.py` (`update_lane`, `LANE_STYLES`), `tasks/schemas.py` (`LaneRead.style`, `LaneUpdate`), `api/lanes.py`, `api/v1.py`, `mcp_server.py` (`list_lanes`); `static/css/{tokens,base,forms,components,task-dialog}.css`; `static/js/tasks/{lane-settings,lanes,board}.js`, `components/action-menu.js`; `templates/components/{lane_settings_modal,lane,header,modal}.html`, `templates/index.html`  
 **Affected chapters:** [05.01](../arc42/05-building-block-view/05.01-domain-model.md), [05.04](../arc42/05-building-block-view/05.04-frontend-components.md), [05.05](../arc42/05-building-block-view/05.05-interfaces.md), [08.04](../arc42/08-cross-cutting-concepts/08.04-board-concepts.md), [12](../arc42/12-glossary.md); guides [concepts](../../guides/concepts.md), [API reference](../../guides/api-reference.md), [integration](../../guides/integration.md)
 
