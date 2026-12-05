@@ -102,7 +102,7 @@ The owner's remarks on the pages as built (cards jumped when an entry was select
 - **A card has no picture of its graph.** The picture made the grid restless and turned vertical on a small screen for a long graph, which looked
   odd. The graph is shown in the panel only (tab *Graph*, `GraphPreview`, horizontal or vertical by the room it has). A card shows the name, the
   chips, the description when one is kept, the number of nodes and the date of the change; the grid is denser (cards from 15 rem).
-  `lazyPreview` is not used any more and is in `quarantine.json` (14 days) in case a page wants a picture again.
+  The helper that drew a picture only when its card came into view (`lazyPreview`) was removed with it.
 
 ## 8. Addendum (2026-11-26): the Versions tab of pipelines and actions is built
 
