@@ -123,13 +123,15 @@ class QueueMirror:
         self, before: tuple[frozenset[str], frozenset[str]], found: Mapping[str, tuple[str, str]]
     ) -> None:
         """Bring both copies in step with ``found`` (what :func:`states` read): a card noted in ``before`` and not found in that state goes,
-        everything found is written, and a card added while the database was read stays."""
+        everything found is written, and a card added while the database was read stays. A card that was noted in ``before`` and was taken out
+        of the copy while the database was read is not written back: what was read may be older than its removal."""
         copies = ((self.queued, RunStatus.QUEUED), (self.waiting, RunStatus.WAITING))
         for (copy, state), earlier in zip(copies, before, strict=True):
             now = {task_id: found[task_id][0] for task_id in found if found[task_id][1] == state}
+            removed = earlier - copy.keys()
             for task_id in earlier - set(now):
                 copy.pop(task_id, None)
-            copy.update(now)
+            copy.update({task_id: now[task_id] for task_id in now if task_id not in removed})
 
 
 def note_of(position: int, state: str = "queued") -> str:

@@ -92,8 +92,12 @@ class Waker:
         return started
 
     async def sync_queued(self) -> None:
-        """Read the queue from the database into the copy in memory (what is gone from the database goes; what was added meanwhile stays)."""
-        before = self.admission.queue_mirror.keys()
+        """Read the queue from the database into the copy in memory (what is gone from the database goes; what was added meanwhile stays; what
+        was removed meanwhile is not written back). A run that waits and still has its job is not noted: its wait may be written just now, and
+        its row is not committed yet."""
+        queued, waiting = self.admission.queue_mirror.keys()
+        jobs = self.admission.slots.jobs
+        before = (queued, frozenset(task_id for task_id in waiting if task_id not in jobs))
         async with self._open_session() as session:
             found = await run_queue.states(session)
         self.admission.queue_mirror.reconcile(before, found)
