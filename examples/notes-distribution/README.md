@@ -10,7 +10,7 @@ It is **not** part of the OpenArtifact wheel, the Docker image or the default in
 
 - an entry point in the group `openartifact.distributions` (`notes = openartifact_notes_example:distribution`), see `pyproject.toml`;
 - imports of distribution 0 only from its public module `openartifact.extension`, and of the core only its public names (`openartifact_core`);
-- the versions it works with: `openartifact>=0.3,<0.4` in `pyproject.toml` (one minor version of the application) and
+- the versions it works with: `openartifact~=X.Y.Z` in `pyproject.toml` (one minor version of the application) and
   `core=">=1.1,<2"` in its `Distribution` (the range of the core's contract);
 - a `Distribution("notes", "0.1.0", register, core=">=1.1,<2", needs=("openartifact",))` whose hook fills 27 slots:
   - slots of the core:
@@ -55,8 +55,9 @@ openartifact registry        # the tree shows the entries "from notes"
 The sidebar then reads Board, Pipeline, Notes, Executions, Settings (German: "Notizen"), `/notes` answers and Settings > Personal has a Notes tab.
 Remove it with `uv pip uninstall openartifact-notes-example`.
 
-The requirement `openartifact>=0.3,<0.4` names one minor version of the application (`0.3`), so a later minor version needs the range
-raised; `tests/test_extension_facade.py` reminds of it.
+The requirement `openartifact~=X.Y.Z` names one minor version of the application: `X.Y.Z` and the later patch versions of `X.Y`. The
+number is in `pyproject.toml` only; the release of the application writes its version there, and `tests/test_extension_facade.py`
+checks it.
 
 ## The layout file
 

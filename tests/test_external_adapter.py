@@ -249,6 +249,16 @@ def test_a_run_without_a_result_event_is_an_error_whatever_the_exit_code_says() 
     assert result.cli_version == "2.1.332"
 
 
+def test_a_job_killed_for_its_memory_says_so_and_names_where_the_limit_is_set() -> None:
+    init = TRANSCRIPT.read_text().splitlines()[0]
+    result = ClaudeCodeAdapter().parse(_outcome(init + "\n", exit_code=-9, out_of_memory=True))
+    assert result.is_error is True and result.error_kind == "no_result"
+    assert result.error is not None
+    assert "ran out of memory" in result.error
+    assert "OPENARTIFACT_CODE_MEMORY_LIMIT_MB" in result.error
+    assert "OPENARTIFACT_RUNNER_MEMORY_MAX_MB" in result.error
+
+
 def test_the_last_line_survives_a_cut_in_the_middle_of_a_long_run() -> None:
     lines = TRANSCRIPT.read_text().splitlines()
     result_line = json.loads(lines[-1])

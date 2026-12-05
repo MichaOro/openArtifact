@@ -79,7 +79,7 @@ PROFILES: dict[str, Profile] = {
         900,
         max_timeout=3600,
         job_kind="agent",
-        floor_memory_mb=1536,
+        floor_memory_mb=2048,
         floor_processes=256,
         floor_file_mb=256,
         floor_open_files=1024,

@@ -108,6 +108,8 @@ services:
       OPENARTIFACT_RUNNER_TOOLS_VOLUME: ${OPENARTIFACT_AGENT_TOOLS_VOLUME:-openartifact-agent-tools}
       OPENARTIFACT_RUNNER_AGENT_NETWORK: ${OPENARTIFACT_AGENT_NETWORK:-openartifact-agents}
       OPENARTIFACT_RUNNER_AGENT_TIMEOUT_MAX_SECONDS: ${OPENARTIFACT_RUNNER_AGENT_TIMEOUT_MAX_SECONDS:-1800}
+      # the ceiling of a job's memory: an agent job gets at least 2048 MiB (ADR-138), so a lower ceiling would cut it
+      OPENARTIFACT_RUNNER_MEMORY_MAX_MB: ${OPENARTIFACT_RUNNER_MEMORY_MAX_MB:-2048}
     volumes:
       - ${OPENARTIFACT_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
       - runner-socket:/run/openartifact-runner

@@ -7,7 +7,11 @@ docs/guides/CI-CD.md; what a file can prove, these tests do.
   is ``core`` unless a caller says ``full``, the tests are chosen by tier, the 95 % bar is the full run's, a pull request has the
   coverage of its changed lines instead, and a push with an open pull request steps aside;
 * ``release.yml`` runs the full tier; ``full.yml`` runs by ``schedule`` and by hand, only reads, plans first and calls ``ci.yml``
-  for each branch.
+  for each branch;
+* caches: a run that tests a passed ref (the nightly run) restores caches and writes none, and the image that is published is built
+  without any cache;
+* ``codeql.yml`` analyses the workflows, the JavaScript and the Python for every pull request, every push to ``main`` and weekly,
+  and leaves out the tests and the documentation and nothing else.
 """
 
 from __future__ import annotations
@@ -244,4 +248,147 @@ def test_the_job_name_of_the_nightly_run_is_the_one_the_planner_parses() -> None
         "feat/x",
         "0123456789ab",
         "pytest (Python 3.12)",
+    )
+
+
+# --- caches: a run that tests a passed ref reads them and writes none; the published image is built without any ---------------
+
+NO_CACHE_WRITE_FOR_A_PASSED_REF = "${{ inputs.ref == '' }}"
+
+
+def steps_of(name: str) -> list[tuple[str, dict[str, Any]]]:
+    """Every step of a workflow file as (job id, step)."""
+    return [
+        (job_id, step)
+        for job_id, job in load(name)["jobs"].items()
+        for step in job.get("steps", [])
+    ]
+
+
+def steps_using(name: str, action: str) -> list[dict[str, Any]]:
+    return [
+        step for _, step in steps_of(name) if str(step.get("uses", "")).startswith(f"{action}@")
+    ]
+
+
+def test_a_run_that_tests_a_passed_ref_restores_the_uv_cache_but_saves_none() -> None:
+    steps = steps_using("ci.yml", "astral-sh/setup-uv")
+    # counted in the text too: a step that the loader does not see as such must not slip past
+    in_text = re.findall(r"^\s*(?:-\s+)?uses:\s*astral-sh/setup-uv@", text("ci.yml"), flags=re.M)
+    assert len(steps) == len(in_text) >= 1
+    for step in steps:
+        assert step.get("with", {}).get("save-cache") == NO_CACHE_WRITE_FOR_A_PASSED_REF, step
+
+
+def test_a_run_that_tests_a_passed_ref_exports_no_layer_cache_of_the_docker_builds() -> None:
+    steps = steps_using("ci.yml", "docker/build-push-action")
+    in_text = re.findall(
+        r"^\s*(?:-\s+)?uses:\s*docker/build-push-action@", text("ci.yml"), flags=re.M
+    )
+    assert len(steps) == len(in_text) >= 2  # the image and the agent image
+    for step in steps:
+        inputs = step["with"]
+        # reading stays: a nightly run is fast because it restores what main wrote
+        assert str(inputs.get("cache-from", "")).startswith("type=gha"), step["name"]
+        export = inputs.get("cache-to")
+        if export is None:
+            continue
+        # the export is the cache of the source of the build and is written only when no ref was passed (empty: no export)
+        match = re.fullmatch(r"\$\{\{ inputs\.ref == '' && '(type=gha[^']*)' \|\| '' \}\}", export)
+        assert match, f"{step['name']}: the cache is exported unconditionally: {export!r}"
+        read_scope = re.search(r"scope=[\w\-]+", inputs["cache-from"])
+        write_scope = re.search(r"scope=[\w\-]+", match.group(1))
+        assert (read_scope and read_scope.group(0)) == (write_scope and write_scope.group(0)), (
+            f"{step['name']}: reads another scope than it writes"
+        )
+
+
+def test_the_image_that_is_published_is_built_without_any_cache() -> None:
+    builds = steps_using("release.yml", "docker/build-push-action")
+    pushes = [s for s in builds if s["with"].get("push") is True]
+    assert len(pushes) == 1  # the one step that publishes the image
+    for step in builds:
+        assert "cache-from" not in step["with"], step["name"]
+        assert "cache-to" not in step["with"], step["name"]
+    assert "cache-from" not in text("release.yml") and "cache-to" not in text("release.yml")
+
+
+def test_ci_checks_out_the_ref_it_is_given_in_every_job_that_runs_that_code() -> None:
+    # the reason of the rules above: ci.yml runs the code of the commit that a caller names (the nightly run names
+    # branches), so what a branch can write to a cache must not be read by a release
+    checkouts = [
+        (job_id, step)
+        for job_id, step in steps_of("ci.yml")
+        if "actions/checkout@" in step.get("uses", "")
+    ]
+    assert checkouts
+    without_ref = {
+        job_id
+        for job_id, step in checkouts
+        if step.get("with", {}).get("ref") != "${{ inputs.ref }}"
+    }
+    # the job "trigger" decides from the commit that started the run and runs a tool of it, not of a passed ref
+    assert without_ref == {"trigger"}
+
+
+def test_the_nightly_run_is_the_only_workflow_that_passes_a_ref_to_ci() -> None:
+    callers: dict[str, set[str]] = {}
+    for name in all_workflows():
+        for job in load(name)["jobs"].values():
+            if job.get("uses") == "./.github/workflows/ci.yml":
+                callers.setdefault(name, set()).update(job.get("with", {}))
+    assert "full.yml" in callers and "ref" in callers["full.yml"]
+    assert {name for name, passed in callers.items() if "ref" in passed} == {"full.yml"}
+    assert (
+        "release.yml" in callers
+    )  # the release calls ci.yml too, and passes no ref: its caches are main's
+
+
+# ── code scanning ──────────────────────────────────────────────────────────────
+
+CODEQL_CONFIG = WORKFLOWS.parent / "codeql" / "codeql-config.yml"
+
+
+def test_code_scanning_runs_for_every_pull_request_every_push_to_main_and_weekly() -> None:
+    on = triggers(load("codeql.yml"))
+    assert set(on) == {"push", "pull_request", "schedule"}
+    assert on["push"] == {"branches": ["main"]}
+    # no path filter: a pull request that changes nothing scanned still gets the result of the check
+    assert on["pull_request"] == {"branches": ["main", "integration/**"]}
+    assert len(on["schedule"]) == 1
+
+
+def test_code_scanning_analyses_the_workflows_the_javascript_and_the_python() -> None:
+    job = load("codeql.yml")["jobs"]["analyze"]
+    assert job["strategy"]["matrix"]["language"] == ["actions", "javascript-typescript", "python"]
+    assert job["strategy"]["fail-fast"] is False
+    steps = {step.get("name"): step for step in job["steps"]}
+    assert steps["Initialize CodeQL"]["with"]["languages"] == "${{ matrix.language }}"
+    assert steps["Analyze"]["with"]["category"] == "/language:${{ matrix.language }}"
+
+
+def test_code_scanning_may_write_its_results_and_nothing_else() -> None:
+    doc = load("codeql.yml")
+    assert doc["permissions"] == {"contents": "read"}
+    assert doc["jobs"]["analyze"]["permissions"] == {
+        "contents": "read",
+        "actions": "read",
+        "security-events": "write",
+    }
+    assert "secrets." not in text("codeql.yml")
+
+
+def test_code_scanning_leaves_out_the_tests_and_the_documentation_and_nothing_else() -> None:
+    steps = load("codeql.yml")["jobs"]["analyze"]["steps"]
+    named = [step["with"]["config-file"] for step in steps if "config-file" in step.get("with", {})]
+    assert named == ["./.github/codeql/codeql-config.yml"]
+    config = yaml.safe_load(CODEQL_CONFIG.read_text(encoding="utf-8"))
+    assert config["paths-ignore"] == ["tests/**", "docs/**"]
+    # no list of paths to analyse: everything that is not left out is analysed, also a package that is added later
+    assert "paths" not in config
+    # the queries are the default ones: the bar of the analysis is not lowered in the configuration
+    assert (
+        "queries" not in config
+        and "query-filters" not in config
+        and "disable-default-queries" not in config
     )

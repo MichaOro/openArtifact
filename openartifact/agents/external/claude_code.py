@@ -27,6 +27,7 @@ from openartifact.agents.external.adapter import (
     BRANCH_PREFIX,
     GIT_TOKEN_ENV,
     MODEL_KEY_ENV,
+    OUT_OF_MEMORY,
     REPOSITORY_DIRECTORY,
     TOOLS_ROOT,
     WORKSPACE_DIRECTORY,
@@ -259,7 +260,7 @@ def _no_verdict(outcome: JobOutcome, steps: list[dict[str, Any]]) -> str:
         name = str(failed.get("step") or "step")
         return f"The {name} step failed: {str(failed.get('error') or 'no reason given')[:300]}"
     if outcome.out_of_memory:
-        return "The job ran out of memory"
+        return OUT_OF_MEMORY
     quoted = outcome.stderr.tail.strip()[-STDERR_QUOTE:]
     return f"The CLI printed no result event (exit status {outcome.exit_code})" + (
         f": {quoted}" if quoted else ""

@@ -192,5 +192,96 @@ def test_taking_a_card_out_of_the_archive_moves_its_row_to_the_first_block_at_on
     expect(modal.locator('[data-children-count="archived"]')).to_have_text("1")
 
 
+def _epic_with_a_package(board: Board, tasks: int, archived: int = 0) -> dict[str, Any]:
+    """An epic with three plain children and a package, and `tasks` tasks (`archived` more archived ones) under the package."""
+    epic = board.create("Epic", "in_progress")
+    for i in range(3):
+        board.create(f"Plain {i + 1}", "backlog", parent_id=epic["id"])
+    package = board.create("Package", "backlog", parent_id=epic["id"])
+    for i in range(tasks):
+        board.create(f"Task {i + 1}", "backlog", parent_id=package["id"])
+    for i in range(archived):
+        old = board.create(f"Old {i + 1}", "backlog", parent_id=package["id"])
+        board.api.post(f"/api/tasks/{old['id']}/archive").raise_for_status()
+    return package
+
+
+def test_a_child_with_children_of_its_own_has_its_counter_and_its_accordion_in_the_window(
+    grouped: Board,
+) -> None:
+    _epic_with_a_package(grouped, tasks=2)
+    card = _open_accordion(grouped)
+    on_the_card = card.locator("li.group-nest")
+    expect(on_the_card.locator(".group-nest__progress")).to_have_text("0 of 2")
+    card.locator(
+        "[data-group-expand]"
+    ).click()  # the window of the epic: its direct children, the package among them
+    modal = grouped.page.locator(MODAL)
+    expect(modal).to_be_visible()
+    expect(modal.locator('[data-children-count="active"]')).to_have_text(
+        "4"
+    )  # the epic's direct children: the grandchildren are not added
+    nest = modal.locator("li.group-nest")
+    expect(nest).to_have_count(1)  # the plain children have none
+    expect(nest.locator(".group-nest__progress")).to_have_text("0 of 2")
+    expect(nest.locator("[data-nest-count]")).to_have_text(
+        "2"
+    )  # the same numbers as the accordion on the card
+    expect(nest.locator(".long-row")).to_have_count(0)  # closed: only the head
+    expect(modal.locator('[data-children-list="active"] > li.long-row')).to_have_count(
+        4
+    )  # the three plain children and the package are rows of the window
+
+    nest.locator("[data-nest-toggle]").click()
+    expect(nest.locator(".long-row .mg-card__name")).to_have_text(["Task 1", "Task 2"])
+    nest.locator("[data-nest-toggle]").click()
+    expect(nest.locator(".long-row")).to_have_count(0)
+    nest.locator("[data-nest-toggle]").click()
+    nest.locator(".long-row__open").first.click()  # a grandchild opens its card like any row
+    expect(modal).to_be_hidden()
+    expect(grouped.page.locator("#create-task-modal")).to_contain_text("Task 1")
+
+
+def test_an_archived_child_of_a_child_is_the_last_row_of_its_accordion_in_the_window(
+    grouped: Board,
+) -> None:
+    package = _epic_with_a_package(grouped, tasks=1, archived=2)
+    card = _open_accordion(grouped)
+    card.locator("[data-group-expand]").click()
+    modal = grouped.page.locator(MODAL)
+    expect(modal).to_be_visible()
+    nest = modal.locator("li.group-nest")
+    expect(nest.locator("[data-nest-count]")).to_have_text("1")
+    nest.locator("[data-nest-toggle]").click()
+    expect(nest.locator(".long-row")).to_have_count(2)  # the task and the "+2 archived" row
+    nest.locator("[data-archived-row]").click()
+    expect(modal.locator(".modal__title")).to_contain_text(
+        f"Sub-artifacts of #{package['number']} Package"
+    )  # the window now lists the package's children, at its archived block
+    archived = modal.locator('[data-children-list="archived"] .long-row')
+    expect(archived).to_have_count(2)
+    expect(archived.first.locator(".long-row__open")).to_be_focused()
+
+
+def test_the_window_the_accordion_on_the_card_and_the_classic_view_say_the_same_counts(
+    grouped: Board,
+) -> None:
+    _epic_with_a_package(grouped, tasks=2)
+    card = _open_accordion(grouped)
+    on_the_card = card.locator("li.group-nest .group-nest__progress").inner_text()
+    card.locator("[data-group-expand]").click()
+    modal = grouped.page.locator(MODAL)
+    in_the_window = modal.locator("li.group-nest .group-nest__progress").inner_text()
+    grouped.page.keyboard.press("Escape")
+    grouped.api.put(URL, json={"board_view": "classic"}).raise_for_status()
+    grouped.page.reload()
+    classic = grouped.card("Package").locator("[data-progress-text]")
+    expect(classic).to_have_text("0 of 2")  # the direct children of the package
+    assert on_the_card == in_the_window == "0 of 2"
+    expect(grouped.card("Epic").locator("[data-progress-text]")).to_have_text(
+        "0 of 4"
+    )  # the epic counts its four direct children, not the two tasks below the package
+
+
 def _has(name: str) -> re.Pattern[str]:
     return re.compile(rf"(^|\s){re.escape(name)}(\s|$)")

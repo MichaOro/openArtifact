@@ -13,6 +13,10 @@
         {
           "type": "generic",
           "path": "openartifact/version.py"
+        },
+        {
+          "type": "generic",
+          "path": "examples/notes-distribution/pyproject.toml"
         }
       ],
       "changelog-sections": [

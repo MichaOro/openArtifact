@@ -126,7 +126,7 @@ def test_two_persons_have_separate_settings_and_the_engine_keeps_the_operators(
         "personal.bob.max_parallel_executions",
     }
     # the engine reads the operator's settings: neither ann nor bob moved its limit
-    assert client.app.state.engine._parallel_limit is None  # type: ignore[attr-defined]
+    assert client.app.state.engine._slots.parallel_limit is None  # type: ignore[attr-defined]
 
 
 def test_a_request_without_a_person_may_read_but_not_write_personal_settings(

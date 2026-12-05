@@ -112,6 +112,7 @@ estimates with the real times.
 | `.github/workflows/release-please.yml` | On push to main: the release PR and the entry of the new version in the page of releases; after its merge calls `release.yml` |
 | `.github/workflows/pr-build.yml` | PR preview build (no push, no `packages` permission) |
 | `.github/workflows/audit.yml` | `pip-audit` of the locked runtime dependencies (exported from `uv.lock`, as the image installs them); weekly, on dependency changes and by hand |
+| `.github/workflows/codeql.yml` | Code scanning with CodeQL (workflows, JavaScript, Python) for every pull request, every push to `main` and weekly; `.github/codeql/codeql-config.yml` leaves out `tests/` and `docs/` |
 | `.github/dependabot.yml` | Weekly update pull requests for uv (`uv.lock` and `pyproject.toml` at the root), the Dockerfile base images (tag and digest) and GitHub Actions |
 | `.github/workflows/quarantine.yml` | Weekly: fails when quarantined code (`quarantine.json`) has been unused for 14 days, as a reminder to remove it (`tools/check_quarantine.py`, ADR-014 §3.6) |
 
@@ -179,6 +180,35 @@ it is merged into `main`**; GitHub also disables scheduled workflows of a reposi
 How it fits the daily work: a push to a branch starts nothing; the pull request shows whether the core is green, and the nightly full run reports
 the state of the branches (and every defect in an extended test) the next morning. A branch that was red stays quiet until it gets a new commit. A release always runs the full tier first.
 
+### Caches
+
+A run that tests a passed `ref` (the nightly full run, which tests branches) **restores caches and writes none**. In `ci.yml` the
+`save-cache` of every `astral-sh/setup-uv` step and the `cache-to` of the two Docker builds are bound to `inputs.ref == ''`: with a
+`ref` the uv cache and the layer cache are read, never saved. A pull request, a push to `main` and the release pass no `ref` and save
+their caches as before. The image that is published is built **without any cache**: the step that pushes it in `release.yml` has neither
+`cache-from` nor `cache-to`, so it is built from the tagged commit only. The reason: a scheduled run writes into the cache of the default
+branch, and a later run on `main` (a release) restores from it. Code of a branch must not be able to leave anything behind that a release
+reads. `pr-build.yml` keeps its layer cache; it runs for pull requests only, and its entries belong to the pull request.
+
+### Code scanning
+
+`codeql.yml` runs CodeQL for three languages, one job each: the workflows (`actions`), the JavaScript (`javascript-typescript`) and the
+Python (`python`). It runs for every pull request, for every push to `main` and once a week, because a new query can find something in
+code that did not change. The queries are the default ones.
+
+The configuration (`.github/codeql/codeql-config.yml`) leaves out `tests/` and `docs/`. Security tests contain the patterns the analysis
+looks for (a host name compared as text, a header written by hand, a socket bound for a test), and a finding there says nothing about the
+application. The application, the core, the tools and the workflows are analysed.
+
+**A new finding** is handled in one of two ways, never left open:
+
+1. **Fix it**, with a test where one is possible. Do this also when the finding cannot be exploited today but the safety depends on the
+   caller: the check moves to the place the finding names.
+2. **Dismiss it with a reason** in the code scanning view of GitHub (`false positive`, `used in tests` or `won't fix`, each with a
+   comment that says why). A finding is dismissed after it was read, not in bulk.
+
+The bar is not lowered to get a green check: no query is switched off in the configuration, and no path of the application is left out.
+
 ### What only the first real run on GitHub can show
 
 These cannot be checked on a machine; look at them at the first scheduled run and the first run by hand (after the merge into `main`):
@@ -194,6 +224,8 @@ These cannot be checked on a machine; look at them at the first scheduled run an
   picks the data of one branch only.
 - **The concurrency group** of a called workflow (`ci-full-<run id>-<commit>`), that `cancel-in-progress` cancels only stale pull request and push runs, and the behaviour of a push plus a pull request for the same commit (the job `trigger`).
 - **Cron and time zone:** `schedule` is always UTC and may start minutes late under load.
+- **The caches of a run with a `ref`:** that the post step of `Set up uv` logs `save-cache is false. Skipping save cache step.` and the Docker steps export no layer cache in the nightly run, and that a pull request and a push to `main` still save (the cache list of the repository shows the new entries).
+- **Code scanning:** that the three jobs `Analyze (<language>)` upload their results (GitHub refuses them while the default setup is on, see the repository settings below), that the check `CodeQL` reports on a pull request, and that findings in `tests/` and `docs/` are closed by GitHub once these paths are no longer analysed.
 - **`DIFF_FAIL_UNDER`:** `vars` in the workflow `env`, and the annotation of the diff coverage in the summary.
 
 ## Docker Build
@@ -278,7 +310,8 @@ find no starting point and list the whole history in the first changelog.
 
 1. Merge work into main as usual, with commit subjects as described in "Commit messages".
 2. release-please keeps one pull request, "chore(main): release X.Y.Z", up to date. It changes
-   `openartifact/version.py` (the line with the `x-release-please-version` marker), `.release-please-manifest.json`,
+   `openartifact/version.py` and `examples/notes-distribution/pyproject.toml` (in each the line with the
+   `x-release-please-version` marker: the version, and the version the example distribution requires), `.release-please-manifest.json`,
    `version.txt` (written by the strategy, not read by anything) and `CHANGELOG.md`. A step of `release-please.yml` then adds the
    entry of the new version to the page of releases (`docs/handbook/releases.md`, read by the assistant with `check_updates`) with
    `tools/releases_page.py`: it turns the sections of the changelog into the lists of the page (Features: New, Bug Fixes: Changed,
@@ -308,7 +341,8 @@ Follow [Semantic Versioning](https://semver.org/):
 
 The version is written in one place, `openartifact/version.py`; the package build, `/health`,
 `/api/info`, Swagger and the sidebar read it. Change that file in the release commit and keep
-`.release-please-manifest.json` equal to it.
+`.release-please-manifest.json` equal to it. The example distribution requires that version
+(`examples/notes-distribution/pyproject.toml`); the release pull request writes it there too.
 
 For OpenArtifact (pre-1.0), use `0.MINOR.PATCH` for breaking changes as MINOR.
 
@@ -386,6 +420,12 @@ The following GitHub repository settings must be configured for CI/CD to work:
 
 **Settings → Packages:**
 - Ensure `packages: write` is granted to Actions (configured in workflow YAML)
+
+### Code Scanning
+
+**Settings → Code security → Code scanning → CodeQL analysis:**
+- The **default setup is off**. The analysis is `codeql.yml` (an advanced setup), because the default setup cannot leave paths out.
+  Both cannot be on at the same time: with the default setup on, GitHub refuses the results the workflow uploads.
 
 ### Branch Protection (Recommended)
 

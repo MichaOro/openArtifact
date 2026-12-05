@@ -25,7 +25,15 @@ from tests.agent_support import (
     make_agent,
     make_provider,
 )
-from tests.helpers import alembic_config, graph_url, make_task, post, wait_for_run, wait_until
+from tests.helpers import (
+    alembic_config,
+    graph_url,
+    make_task,
+    post,
+    slow_pipeline,
+    wait_for_run,
+    wait_until,
+)
 from tests.test_agent_tools_run import snapshot_agent, tool_answer, tool_flow
 
 MCP_HEADERS = {**HEADERS, "Accept": "application/json, text/event-stream"}
@@ -183,6 +191,55 @@ def test_the_agent_may_change_the_card_its_own_run_is_on_and_archiving_it_waits_
     moved = next(e for e in entries if e["kind"] == "lane")
     execution = api.get(f"/api/tasks/{task['id']}/executions").json()["items"][0]
     assert (moved["actor_kind"], moved["execution_id"]) == ("run", execution["id"])
+
+
+def _marks(api: TestClient) -> tuple[set[str], set[str], set[str]]:
+    slots = api.app.state.engine._slots  # type: ignore[attr-defined]
+    return set(slots.stopping), set(slots.taken), set(slots.jobs)
+
+
+def test_a_run_cannot_stop_its_own_card_the_tool_answers_with_the_refusal_and_the_run_goes_on(
+    api: TestClient,
+    llm: FakeLlm,
+) -> None:
+    pipeline = _flow(api, llm, allow_write=True)
+    task = make_task(api, "Itself")
+    llm.script = [
+        (200, tool_answer(("c1", "stop_processing", {"artifact": str(task["number"])}))),
+        (200, completion("still here")),
+    ]
+    step, read = _run(api, pipeline, task)
+    (call,) = _calls(read)
+    assert call["error"] is True
+    assert "A run cannot stop its own card" in call["result"]
+    assert step["output"] == "still here"
+    # the refusal came before anything was marked: nothing is held, and the card has no job once the run is over
+    assert wait_until(lambda: _marks(api), lambda m: m == (set(), set(), set()))
+    # a later stop is answered as for any card that is not running, not as "already being stopped"
+    later = api.post(f"/api/tasks/{task['id']}/run/stop")
+    assert (later.status_code, later.json()["detail"]) == (
+        409,
+        "The artifact is not being processed",
+    )
+
+
+def test_a_run_can_stop_another_card_from_inside_its_run(api: TestClient, llm: FakeLlm) -> None:
+    pipeline = _flow(api, llm, allow_write=True)
+    other = make_task(api, "Other")
+    post(api, f"/api/tasks/{other['id']}/run", pipeline_id=slow_pipeline(api, seconds=30)["id"])
+    wait_for_run(api, other, "running")
+    task = make_task(api, "Stopper")
+    llm.script = [
+        (200, tool_answer(("c1", "stop_processing", {"artifact": str(other["number"])}))),
+        (200, completion("stopped it")),
+    ]
+    step, read = _run(api, pipeline, task)
+    (call,) = _calls(read)
+    assert call["error"] is False
+    assert json.loads(call["result"])["status"] == "stopped"
+    assert step["output"] == "stopped it"
+    assert wait_for_run(api, other, "stopped")["status"] == "stopped"
+    assert wait_until(lambda: _marks(api), lambda m: m == (set(), set(), set()))
 
 
 def _user_prompt(llm: FakeLlm, index: int) -> str:
