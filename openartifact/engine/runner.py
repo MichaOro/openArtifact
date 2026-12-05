@@ -967,6 +967,11 @@ class RunEngine:
             if taken:
                 self._quota_gate.release(task_id)
             return "kept"
+        except BaseException:
+            # cancelled (the wake-ups are closed): the run did not go on, so it holds nothing
+            if taken:
+                self._quota_gate.release(task_id)
+            raise
         return "started"
 
     async def _end_lost(self, entry: run_queue.Entry) -> None:
