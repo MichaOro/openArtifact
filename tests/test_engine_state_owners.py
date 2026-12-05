@@ -18,11 +18,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from openartifact.engine import quota, runner, stop_switch
+from openartifact.engine import quota, runner, slots, stop_switch
 from openartifact.engine.history import utcnow
 from openartifact.engine.runner import RunEngine
 from openartifact.models.settings import AppSetting
-from tests.helpers import make_task, slow_pipeline
+from tests.helpers import build_pipeline, make_task, slow_pipeline, wait_for_run
 
 TOKEN = "owner-token-" + "x" * 30
 HEADERS = {"Authorization": f"Bearer {TOKEN}", "Accept": "application/json, text/event-stream"}
@@ -483,3 +483,328 @@ def test_refresh_quota_reads_the_operators_settings_into_the_gate(api: TestClien
         quota.OPENCODE: Decimal("0.5"),
         quota.INTERNAL: Decimal("0.25"),
     }
+
+
+# ── RunSlots: the places, the jobs and the user's limit ──────────────
+
+_SLOT_NAMES = ("_jobs", "_starting", "_parked", "_parallel_limit", "_stopping", "_max_runs")
+
+
+def _fake_job() -> asyncio.Task[None]:
+    """What a running job is to the count: one entry (never run, never awaited)."""
+    return cast("asyncio.Task[None]", object())
+
+
+def _fake_parked() -> asyncio.Future[None]:
+    return cast("asyncio.Future[None]", object())
+
+
+def test_the_run_slots_alone_start_empty_without_a_limit_of_the_user() -> None:
+    owner = slots.RunSlots(3)
+    assert owner.max_runs == 3
+    assert owner.parallel_limit is None
+    assert owner.starting == set()
+    assert owner.jobs == {}
+    assert owner.parked == {}
+    assert owner.stopping == set()
+    assert owner.has_room() is True
+
+
+def test_has_room_counts_starts_and_jobs_under_the_operators_cap() -> None:
+    owner = slots.RunSlots(3)
+    owner.starting.add("s1")
+    owner.jobs["j1"] = _fake_job()
+    assert owner.has_room() is True  # 2 < 3
+    owner.jobs["j2"] = _fake_job()
+    assert owner.has_room() is False  # 3 == 3: full
+    del owner.jobs["j2"]
+    owner.starting.add("s2")
+    assert owner.has_room() is False  # a start on its way takes a place like a job
+    owner.starting.discard("s2")
+    assert owner.has_room() is True
+
+
+def test_has_room_counts_under_the_users_limit_alone() -> None:
+    owner = slots.RunSlots(100)
+    owner.parallel_limit = 2
+    owner.jobs["j1"] = _fake_job()
+    assert owner.has_room() is True  # 1 < 2
+    owner.starting.add("s1")
+    assert owner.has_room() is False  # 2 == 2: the user's limit is reached far below the cap
+    owner.parallel_limit = None
+    assert owner.has_room() is True  # no limit of the user: only the cap counts
+
+
+def test_has_room_takes_the_lower_of_the_cap_and_the_users_limit() -> None:
+    owner = slots.RunSlots(2)
+    owner.parallel_limit = 5
+    owner.jobs["j1"] = _fake_job()
+    owner.jobs["j2"] = _fake_job()
+    assert owner.has_room() is False  # 2 == cap 2, the limit 5 does not help
+    owner.max_runs = 5
+    owner.parallel_limit = 1
+    assert owner.has_room() is False  # 2 > limit 1
+    owner.parallel_limit = 3
+    assert owner.has_room() is True  # 2 < 3 and 2 < 5
+
+
+def test_a_parked_job_keeps_its_job_but_is_not_counted() -> None:
+    owner = slots.RunSlots(2)
+    owner.jobs["j1"] = _fake_job()
+    owner.jobs["j2"] = _fake_job()
+    assert owner.has_room() is False  # 2 == 2
+    owner.parked["e2"] = _fake_parked()
+    assert owner.has_room() is True  # 2 + 0 - 1 == 1 < 2
+    assert "j2" in owner.jobs  # the job stays
+    owner.starting.add("s1")
+    assert owner.has_room() is False  # 1 + 2 - 1 == 2
+    owner.parallel_limit = 3
+    owner.max_runs = 3
+    assert owner.has_room() is True  # 2 < 3
+
+
+def test_busy_is_a_start_on_its_way_or_a_job() -> None:
+    owner = slots.RunSlots(8)
+    owner.starting.add("starting")
+    owner.jobs["running"] = _fake_job()
+    owner.parked["running-execution"] = _fake_parked()
+    owner.stopping.add("stopping")
+    assert owner.busy("starting") is True
+    assert owner.busy("running") is True
+    assert owner.busy("idle") is False
+    assert (
+        owner.busy("running-execution") is False
+    )  # the parked futures are by execution, not by card
+    assert owner.busy("stopping") is False  # a card being stopped is busy only while it has its job
+
+
+def test_release_own_removes_the_job_only_from_inside_that_job() -> None:
+    owner = slots.RunSlots(8)
+
+    async def scenario() -> None:
+        registered = asyncio.Event()
+        go = asyncio.Event()
+
+        async def own() -> None:
+            me = asyncio.current_task()
+            assert me is not None
+            owner.jobs["card"] = cast("asyncio.Task[None]", me)
+            registered.set()
+            await go.wait()
+            owner.release_own("card")
+
+        async def foreign() -> None:
+            owner.release_own("card")
+
+        job = asyncio.create_task(own())
+        await registered.wait()
+        await asyncio.create_task(foreign())  # another task: the entry stays
+        assert owner.jobs["card"] is job
+        owner.release_own("card")  # the test's own task is not the job either
+        assert owner.jobs["card"] is job
+        go.set()
+        await job
+        assert "card" not in owner.jobs  # the job itself let go of its entry
+        before = dict(owner.jobs)
+        owner.release_own("nobody")  # an unknown card: nothing happens
+        assert owner.jobs == before
+
+    asyncio.run(scenario())
+
+
+def test_the_run_slots_decide_synchronously() -> None:
+    assert inspect.iscoroutinefunction(slots.RunSlots.__init__) is False
+    assert inspect.iscoroutinefunction(slots.RunSlots.has_room) is False
+    assert inspect.iscoroutinefunction(slots.RunSlots.busy) is False
+    assert inspect.iscoroutinefunction(slots.RunSlots.release_own) is False
+    methods = sorted(
+        name
+        for name, member in vars(slots.RunSlots).items()
+        if inspect.isfunction(member) and not name.startswith("__")
+    )
+    assert methods == [
+        "busy",
+        "has_room",
+        "release_own",
+    ]  # no other method that could hide an await
+
+
+def test_the_run_slots_module_imports_only_the_standard_library() -> None:
+    tree = ast.parse(Path(inspect.getfile(slots)).read_text(encoding="utf-8"))
+    modules: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0, "a relative import reaches into the application"
+            modules.append(node.module or "")
+    assert modules  # the walk found the imports
+    assert [name for name in modules if name.split(".")[0] not in sys.stdlib_module_names] == []
+
+
+def test_the_engine_reads_its_old_slot_names_as_the_owners_own_objects(api: TestClient) -> None:
+    engine = _engine(api)
+    owner = engine._slots
+    assert isinstance(owner, slots.RunSlots)
+    assert owner.max_runs == api.app.state.settings.max_concurrent_runs  # type: ignore[attr-defined]
+    assert engine._jobs is owner.jobs
+    assert engine._starting is owner.starting
+    assert engine._parked is owner.parked
+    owner.starting.add("owner-test")
+    assert "owner-test" in engine._starting  # a change at the owner is seen through the old name
+    owner.starting.discard("owner-test")
+    owner.parked["owner-execution"] = _fake_parked()
+    assert "owner-execution" in engine._parked
+    del owner.parked["owner-execution"]
+    for name in _SLOT_NAMES:
+        assert name not in vars(engine)  # no instance attribute shadows the owner
+
+
+def test_a_job_put_in_through_the_old_name_changes_the_room(api: TestClient) -> None:
+    engine = _engine(api)
+    owner = engine._slots
+    owner.parallel_limit = 2
+    assert engine._has_room() is True
+    engine._jobs["one"] = _fake_job()
+    engine._jobs["two"] = _fake_job()
+    try:
+        assert owner.jobs["two"] is engine._jobs["two"]
+        assert owner.has_room() is False  # 2 == the user's limit
+        assert engine._has_room() is False
+        assert engine._must_wait() is True
+        del engine._jobs["two"]
+        assert owner.has_room() is True
+        assert engine._has_room() is True
+    finally:
+        engine._jobs.pop("one", None)
+        engine._jobs.pop("two", None)
+
+
+def test_assigning_the_old_limit_name_stores_it_without_a_wake_up(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = _engine(api)
+    owner = engine._slots
+    woken: list[int | None] = []
+    monkeypatch.setattr(engine, "wake_soon", lambda: woken.append(owner.parallel_limit))
+    engine._parallel_limit = 2
+    assert owner.parallel_limit == 2
+    assert engine._parallel_limit == 2
+    assert woken == []  # the old name only stores
+    engine._parallel_limit = None
+    assert owner.parallel_limit is None
+    assert woken == []
+    engine.set_parallel_limit(3)
+    assert owner.parallel_limit == 3
+    assert woken == [3]  # stored first, then one wake-up that already sees it
+
+
+def test_refresh_parallel_limit_reads_the_operators_setting_into_the_owner(api: TestClient) -> None:
+    engine = _engine(api)
+    owner = engine._slots
+    saved = api.put("/api/settings/personal", json={"max_parallel_executions": 2})
+    assert saved.status_code == 200, saved.text
+    assert owner.parallel_limit == 2  # saving the settings tells the engine
+    owner.parallel_limit = None  # forget it: only the database still has it
+    assert api.portal is not None
+    assert api.portal.call(engine.refresh_parallel_limit) == 2
+    assert owner.parallel_limit == 2
+
+
+def _module_tree() -> ast.Module:
+    return ast.parse(Path(inspect.getfile(runner)).read_text(encoding="utf-8"))
+
+
+def _class_named(tree: ast.Module, name: str) -> ast.ClassDef:
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == name:
+            return node
+    raise AssertionError(f"{name} is not in runner.py")
+
+
+def test_the_run_engine_holds_the_slots_only_through_their_owner() -> None:
+    tree = _module_tree()
+    cls = _class_named(tree, "RunEngine")
+    hooks = _class_named(tree, "_GuardHooks")
+    init = next(
+        node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "__init__"
+    )
+    assigned = [
+        target.attr
+        for node in ast.walk(init)
+        if isinstance(node, ast.Assign | ast.AnnAssign)
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        if isinstance(target, ast.Attribute)
+        and target.attr in _SLOT_NAMES
+        and isinstance(target.value, ast.Name)
+        and target.value.id == "self"
+    ]
+    assert assigned == []
+    getters = {name: _forwarding_property_nodes(cls, name) for name in _SLOT_NAMES}
+    assert {name: len(found) for name, found in getters.items()} == {
+        "_jobs": 1,
+        "_starting": 1,
+        "_parked": 1,
+        "_parallel_limit": 2,  # the getter and the setter: tests assign the limit
+        "_stopping": 0,
+        "_max_runs": 0,
+    }
+    inside = {id(node) for found in getters.values() for f in found for node in ast.walk(f)}
+    for scope in (cls, hooks):
+        touched = [
+            (node.attr, node.lineno)
+            for node in ast.walk(scope)
+            if isinstance(node, ast.Attribute)
+            and node.attr in _SLOT_NAMES
+            and id(node) not in inside
+            and (
+                (isinstance(node.value, ast.Name) and node.value.id == "self")
+                or (
+                    isinstance(node.value, ast.Attribute)
+                    and node.value.attr == "_engine"
+                    and isinstance(node.value.value, ast.Name)
+                    and node.value.value.id == "self"
+                )
+            )
+        ]
+        assert touched == [], scope.name
+    for name in ("_jobs", "_starting", "_parked"):
+        prop = inspect.getattr_static(RunEngine, name)
+        assert isinstance(prop, property), name
+        assert prop.fget is not None and prop.fset is None, name
+    limit = inspect.getattr_static(RunEngine, "_parallel_limit")
+    assert isinstance(limit, property)
+    assert limit.fget is not None and limit.fset is not None
+    assert not hasattr(RunEngine, "_stopping")
+    assert not hasattr(RunEngine, "_max_runs")
+
+
+def test_a_job_is_registered_before_its_first_step(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The job is put into the registry in the same step that creates it: when its first statement opens a session, it is there."""
+    engine = _engine(api)
+    pipeline, task = build_pipeline(api, stages=1), make_task(api)
+    real_session, real_publish = engine._session, engine._publish
+    opened: list[tuple[asyncio.Task[Any] | None, asyncio.Task[None] | None]] = []
+    publishers: list[asyncio.Task[Any] | None] = []
+
+    def watching_session() -> Any:
+        opened.append((asyncio.current_task(), engine._slots.jobs.get(task["id"])))
+        return real_session()
+
+    async def watching_publish(task_id: str) -> None:
+        publishers.append(asyncio.current_task())
+        await real_publish(task_id)
+
+    monkeypatch.setattr(engine, "_session", watching_session)
+    monkeypatch.setattr(engine, "_publish", watching_publish)
+    started = api.post(f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]})
+    assert started.status_code == 201, started.text
+    wait_for_run(api, task, "done")
+    jobs = {publisher for publisher in publishers if publisher is not None}
+    assert len(jobs) == 1  # the run's own events go out from its job
+    job = jobs.pop()
+    first = next(registered for current, registered in opened if current is job)
+    assert first is job  # its first step already finds itself in the registry
+    assert task["id"] not in engine._slots.jobs  # and a finished run is gone from it
