@@ -676,10 +676,47 @@ def test_the_run_slots_decide_synchronously() -> None:
         if inspect.isfunction(member) and not name.startswith("__")
     )
     assert methods == [
+        "being_stopped",
         "busy",
+        "end_stop",
         "has_room",
         "release_own",
     ]  # no other method that could hide an await
+
+
+def test_the_marks_of_a_stop_are_synchronous() -> None:
+    assert inspect.iscoroutinefunction(slots.RunSlots.being_stopped) is False
+    assert inspect.iscoroutinefunction(slots.RunSlots.end_stop) is False
+
+
+def test_a_card_being_stopped_is_marked_until_its_stop_ends_and_takes_no_place() -> None:
+    owner = slots.RunSlots(1)
+    owner.stopping.add("c")
+    assert (owner.being_stopped("c"), owner.being_stopped("other")) == (True, False)
+    assert owner.busy("c") is False and owner.has_room() is True  # the mark is not a place
+    assert owner.end_stop("c") is False  # no wake-up stopped at it
+    assert owner.being_stopped("c") is False and owner.stopping == set()
+
+
+def test_the_end_of_a_stop_says_whether_a_wake_up_stopped_at_the_card() -> None:
+    owner = slots.RunSlots(1)
+    owner.stopping.update({"c", "d"})
+    owner.held_back.update({"c", "d"})
+    assert owner.end_stop("c") is True
+    assert (owner.stopping, owner.held_back) == ({"d"}, {"d"})  # the other card keeps its marks
+    assert owner.end_stop("c") is False  # once only
+
+
+def test_the_admission_refuses_a_start_of_a_card_being_stopped_as_already_being_processed() -> None:
+    owner = _admission()
+    owner.slots.stopping.add("c")
+    assert _refusal(owner, "c") == BUSY
+    assert _refusal(owner, "other") is None
+    owner.stop_gate.remember(True)
+    assert _refusal(owner, "c") == STOPPED  # the emergency stop is still asked first
+    owner.stop_gate.remember(False)
+    owner.slots.end_stop("c")
+    assert _refusal(owner, "c") is None
 
 
 def test_the_run_slots_module_imports_only_the_standard_library() -> None:
