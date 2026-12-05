@@ -2625,5 +2625,9 @@
  "tasks.activity.rule_move_skipped_refused": "could not move the card to {to}",
  "findings.headline_rule_loop": "Card rules moved {subject} in a loop",
  "findings.headline_distribution_refused": "Distribution {subject} was refused and is not active",
- "findings.headline_distribution_start_failed": "Distribution {subject} did not start completely"
+ "findings.headline_distribution_start_failed": "Distribution {subject} did not start completely",
+ "editor.view_functions.no_field_yet": "no field yet",
+ "editor.view_functions.json_no_key_yet": "JSON: no key yet",
+ "editor.view_functions.json_not_valid_yet": "JSON: not valid yet",
+ "editor.view_functions.markdown_no_name_yet": "Markdown: no name yet"
 }

@@ -159,7 +159,9 @@ _ID_REFERENCE = re.compile(
 )
 #: The text of one file a node returned (ADR-119): ``node:<uuid>.file:<path>``; the path is checked by ``runtime/file_paths.py`` when it is parsed.
 _FILE_REFERENCE = re.compile(rf"node:(?P<id>{_UUID})\.file:(?P<file>[^}}\r\n]{{1,200}})")
-_VAR_REFERENCE = re.compile(r"var\.(?P<name>[a-z][a-z0-9_]{0,63})")
+_VAR_REFERENCE = re.compile(
+    r"var\.(?P<name>[a-z][a-z0-9_]{0,63})(?P<path>(?:\.[A-Za-z0-9_-]{1,64}){0,8})"
+)
 _CARD_REFERENCE = re.compile(r"card\.(?P<name>[a-z][a-z0-9_]{0,31})")
 #: An input of the action or pipeline that is running (ADR-083): ``input.name``.
 _INPUT_REFERENCE = re.compile(r"input\.(?P<name>[a-z][a-z0-9_]{0,31})")
@@ -247,6 +249,12 @@ def check_vars(raw: Any) -> dict[str, Any]:
         raise ContextError("'vars' must be an object of name: value")
     if len(raw) > MAX_VARS:
         raise ContextError(f"at most {MAX_VARS} variables per node")
+    return check_values(raw)
+
+
+def check_values(raw: dict[str, Any]) -> dict[str, Any]:
+    """The names and values of variables checked as :func:`check_vars` does, without the rule of how many a node may set (a node that
+    sets more than that leaves them in a file, ADR-140). Raises :class:`ContextError` with the first problem found."""
     for name, value in raw.items():
         if not isinstance(name, str) or not VAR_NAME.fullmatch(name):
             shown = str(name)[:40]
@@ -259,6 +267,13 @@ def check_vars(raw: Any) -> dict[str, Any]:
         except ContextError as error:
             raise ContextError(f"variable '{name}': {error}") from error
     return raw
+
+
+def fits_variables(current: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
+    """Whether ``new`` can be set as variables on top of ``current`` (ADR-140): the node sets at most ``MAX_VARS`` and the variables of the run
+    together, ``new`` over ``current``, are at most ``VARS_LIMIT_BYTES`` as compact JSON in UTF-8 (what :meth:`RunContext.set_vars` counts).
+    A node whose content does not fit leaves it in a file instead; the one place that decides."""
+    return len(new) <= MAX_VARS and _size({**current, **new}) <= VARS_LIMIT_BYTES
 
 
 # ── the context ──────────────────────────────────────────────────────
@@ -576,7 +591,10 @@ def unresolved_references(text: str, *, secrets: bool = True) -> list[str]:
 def parse(body: str) -> Reference:
     """The reference that ``body`` (the text inside ``${...}``) spells; :class:`ContextError` if malformed."""
     if match := _VAR_REFERENCE.fullmatch(body):
-        return Reference("var", match["name"])
+        var_path = tuple(match["path"].split(".")[1:]) if match["path"] else ()
+        return Reference(
+            "var", match["name"], "", var_path
+        )  # `${var.config.key}` reads into an object or a list (ADR-140)
     if match := _CARD_REFERENCE.fullmatch(body):
         return Reference("card", match["name"])
     if match := _INPUT_REFERENCE.fullmatch(body):
@@ -688,7 +706,7 @@ def resolve(ref: Reference, context: RunContext, index: NodeIndex) -> Any:
     if ref.kind == "var":
         if ref.name not in context.vars:
             raise ContextError(f"variable '{ref.name}' is not set")
-        return context.vars[ref.name]
+        return _walk(context.vars[ref.name], ref.path, f"the variable '{ref.name}'")
     if ref.kind == "input":
         if ref.name not in context.inputs:
             known = ", ".join(context.inputs) or "none"
@@ -856,6 +874,9 @@ class RunView:
                 f" (an agent leaves {AGENT_OUTPUT_FILE} only when its answer is longer than {NODE_OUTPUT_LIMIT_BYTES // 1024} KiB: "
                 "a shorter answer is the output of the node)"
                 if found.kind == "agent" and ref.file == AGENT_OUTPUT_FILE
+                else " (an Edit Fields node leaves a file only when its content does not fit the variables of the run: otherwise "
+                "the content is the variable)"
+                if found.kind == "set"
                 else ""
             )
             raise ContextError(

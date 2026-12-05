@@ -23,7 +23,13 @@ from openartifact.credentials.refs import (
     parse_name_lines,
 )
 from openartifact.engine.context import VAR_NAME, ContextError, check_url_placement, parse
-from openartifact.engine.fields import FieldsError, parse_fields
+from openartifact.engine.fields import (
+    FieldsError,
+    check_json_text,
+    check_markdown_name,
+    check_markdown_text,
+    parse_fields,
+)
 from openartifact.runtime import file_paths
 
 MAX_DECLARED_VARIABLES = 100
@@ -164,6 +170,18 @@ def _edit_fields(value: str) -> None:
         raise SettingError(str(error)) from error
 
 
+def _edit_fields_rule(check: Callable[[str], object]) -> Callable[[str], None]:
+    """A rule of ``engine/fields.py`` for one setting of the Edit Fields node as a setting check."""
+
+    def rule(value: str) -> None:
+        try:
+            check(value)
+        except FieldsError as error:
+            raise SettingError(str(error)) from error
+
+    return rule
+
+
 def _tool_rule(check: Callable[[str], object]) -> Callable[[str], None]:
     """A rule of ``agents/tool_config.py`` as a setting check."""
 
@@ -302,6 +320,9 @@ VALIDATORS: dict[str, Callable[[str], None]] = {
     "agent_prompt": _agent_prompt,
     "input_files": _input_files,
     "edit_fields": _edit_fields,
+    "edit_fields_json": _edit_fields_rule(check_json_text),
+    "edit_fields_name": _edit_fields_rule(check_markdown_name),
+    "edit_fields_text": _edit_fields_rule(check_markdown_text),
     "not_secret": _not_secret,
     "repository": _repository,
     "github_number": _github_number,

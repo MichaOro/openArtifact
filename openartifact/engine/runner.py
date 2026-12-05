@@ -3059,9 +3059,10 @@ class RunEngine:
         if result.files:
             if walk.file_users is None:
                 walk.file_users = run_files.file_users(run_files.graphs_of_snapshot(walk.snapshot))
-            if (
-                not walk.file_users.get(str(node["id"])) and str(node["kind"]) != NodeKind.AGENT
-            ):  # an agent's note names its file
+            if not walk.file_users.get(str(node["id"])) and str(node["kind"]) not in (
+                NodeKind.AGENT,
+                NodeKind.SET,
+            ):  # the note of an agent and of an Edit Fields node names its file
                 result.reason = run_files.unused_note(result.files)
         return result
 

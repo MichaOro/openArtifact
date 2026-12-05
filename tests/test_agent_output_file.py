@@ -370,7 +370,10 @@ def _codes(api: TestClient, action: dict[str, Any]) -> list[dict[str, Any]]:
 def test_the_manifest_of_an_agent_names_its_file_and_no_other_kind_does(api: TestClient) -> None:
     kinds = {k["kind"]: k for k in api.get("/api/node-types").json()}
     assert kinds["agent"]["result_files"] == ["output.md"]
-    assert [k for k, v in kinds.items() if v["result_files"]] == ["agent"]
+    assert [k for k, v in kinds.items() if v["result_files"]] == [
+        "agent",
+        "set",
+    ]  # the Edit Fields node, ADR-140
 
 
 def test_a_reference_to_the_file_of_an_agent_is_accepted_by_the_check(api: TestClient) -> None:

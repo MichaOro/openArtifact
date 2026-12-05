@@ -4,6 +4,8 @@
 import { overridesOf } from "../agents/model.js";
 import { short } from "./caption.js";
 import { DEFAULT_TREE, countConditions, firstCondition } from "./conditions-model.js";
+import { modeOf } from "./edit-fields-model.js";
+import { fieldNames, variableNames } from "./reference-completion.js";
 import { DEFAULT_SOURCES, summarize } from "./sources-model.js";
 import { t } from "../i18n.js";
 
@@ -44,6 +46,20 @@ export const FUNCTIONS = {
     context_summary(node) {
       const say = { empty: t("editor.view_functions.no_source_yet"), more: (n) => t("editor.view_functions.sources_more", { n }) };
       return short(summarize(node.config?.sources ?? DEFAULT_SOURCES, (key) => t(`editor.sources.source.${key}.label`), say));
+    },
+    /** What an Edit Fields node sets, by its mode: the names of its fields, "JSON: a, b" or "Markdown: name". */
+    set_summary(node) {
+      const config = node.config;
+      const mode = modeOf(config);
+      if (mode === "mapping") return short(fieldNames(config?.fields).join(", ")) || t("editor.view_functions.no_field_yet");
+      if (mode === "json") {
+        const text = String(config?.json ?? "").trim();
+        if (!text) return t("editor.view_functions.json_no_key_yet");
+        const names = variableNames(config);
+        return names.length ? short(`JSON: ${names.join(", ")}`) : t("editor.view_functions.json_not_valid_yet");
+      }
+      const [name] = variableNames(config);
+      return name ? `Markdown: ${name}` : t("editor.view_functions.markdown_no_name_yet");
     },
     /** The agent's name and how many settings the node overrides. */
     agent_summary(node, view) {

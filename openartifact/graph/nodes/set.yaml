@@ -13,6 +13,11 @@ addable: true
 chain: true
 reference_keys:
 - fields
+- json
+- markdown
+result_files:
+- json.json
+- text.md
 menu:
   group: Data
   order: 1
@@ -34,8 +39,23 @@ ui:
   color: set
   icon: pencil
   caption:
-    template: '{fields|field_names|short|default:no field yet}'
+    fn: set_summary
 settings:
+- key: mode
+  label: Mode
+  type: select
+  default: mapping
+  options:
+  - mapping
+  - json
+  - markdown
+  option_labels:
+    mapping: Mapping
+    json: JSON
+    markdown: Markdown
+  help: 'Mapping: one ''name = value'' per line. JSON: one JSON object, each key of the top level is a variable. Markdown: one text
+    that is one variable with a name you choose. Only the fields of the chosen mode are used; the others stay as they are.'
+  stored_in: config
 - key: fields
   label: Fields
   type: lines
@@ -47,6 +67,52 @@ settings:
   stored_in: config
   check: edit_fields
   references: context
+  shown_when:
+    setting: mode
+    values:
+    - mapping
+- key: json
+  label: JSON
+  type: code
+  default: ''
+  max_length: 100000
+  placeholder: '{"priority": "${node.Classify.output}", "config": {"limit": 5}}'
+  help: 'One JSON object. Each key of the top level is a variable (${var.my_key}); a nested object or list stays one (${var.config.key}).
+    A key must be a variable name (lowercase letters, digits, _). ${...} in a text value is filled in. Content that does not fit the
+    variables of the run (32 KiB for all of them) is the file json.json of this node and sets no variable.'
+  stored_in: config
+  check: edit_fields_json
+  references: context
+  shown_when:
+    setting: mode
+    values:
+    - json
+- key: markdown_name
+  label: Variable name
+  type: text
+  default: ''
+  placeholder: report
+  help: 'The name of the variable the text becomes (lowercase letters, digits, _): ${var.name}.'
+  stored_in: config
+  check: edit_fields_name
+  shown_when:
+    setting: mode
+    values:
+    - markdown
+- key: markdown
+  label: Text
+  type: lines
+  default: ''
+  max_length: 100000
+  help: 'One text (Markdown or plain), shown as written. ${...} is filled in. Text that does not fit the variables of the run (32 KiB for
+    all of them) is the file text.md of this node and sets no variable.'
+  stored_in: config
+  check: edit_fields_text
+  references: context
+  shown_when:
+    setting: mode
+    values:
+    - markdown
 - key: value_types
   label: Value types
   type: select
@@ -54,7 +120,7 @@ settings:
   options:
   - text
   - detect
-  help: 'text: every value is stored as text. detect: a value that is a number, true, false, null, a JSON object
+  help: 'Mapping only. text: every value is stored as text. detect: a value that is a number, true, false, null, a JSON object
     or a JSON list is stored as that.'
   stored_in: config
 - use: on_failure
