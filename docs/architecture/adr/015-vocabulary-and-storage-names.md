@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-012](012-workflow-definition-editor.md), [ADR-013](013-execution-engine-and-runs.md)  
-**Amended by:** [ADR-016](016-access-protection-integration-api-and-mcp.md) (resolves §6)
+**Amended by:** [ADR-016](016-access-protection-integration-api-and-mcp.md) (resolves §6), [ADR-070](070-versions-of-actions-and-pipelines.md)
 
 ## 1. Title
 
