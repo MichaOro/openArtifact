@@ -61,8 +61,19 @@ ORIGINS = {
     "ARTIFACT_FIELD_TYPES_SLOT": ("openartifact.ui.regions.artifact_dialog", "FIELD_TYPES_SLOT"),
 }
 
-#: What the example states it works with: the application (its package requirement) and the core (``Distribution(core=...)``).
-APPLICATION_REQUIREMENT = "openartifact>=0.3,<0.4"
+#: The release configuration: it names the files the release of the application writes its version into.
+RELEASE_CONFIG = Path(__file__).parent.parent / "release-please-config.json"
+#: The mark on a line whose version number the release replaces (release-please, the generic updater).
+RELEASE_MARK = "x-release-please-version"
+
+
+def example_requirements() -> list[str]:
+    """What the example requires of the application, as its ``pyproject.toml`` says it: the one place that holds the number."""
+    project = tomllib.loads((EXAMPLE / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    return [d for d in project["dependencies"] if d.startswith("openartifact")]
+
+
+#: What the example states it works with: the core (``Distribution(core=...)``). The application's version is in its package requirement.
 CORE_REQUIREMENT = ">=1.1,<2"
 
 
@@ -270,30 +281,19 @@ def test_the_facade_and_the_public_core_are_allowed() -> None:
 # ── versions: the example states what it works with ─────────────────────
 
 
-def test_the_example_pins_a_range_of_the_application() -> None:
-    project = tomllib.loads((EXAMPLE / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    requirements = [d for d in project["dependencies"] if d.startswith("openartifact")]
-    assert requirements == [APPLICATION_REQUIREMENT]
-
-
-def test_the_range_of_the_application_is_one_minor_version() -> None:
-    """Before 1.0 a minor version may break the surface: the range is bounded and covers exactly one minor version."""
-    window = APPLICATION_REQUIREMENT.removeprefix("openartifact")
-    lower = window.split(",")[0].lstrip(">=")
-    major, minor = (int(n) for n in lower.split("."))
-    assert window == f">={major}.{minor},<{major}.{minor + 1}"
-    assert major == 0
-    assert accepts_core(window, f"0.{minor}.0")
-    assert accepts_core(window, f"0.{minor}.9")
-    assert not accepts_core(window, f"0.{minor - 1}.9")
-    assert not accepts_core(window, f"0.{minor + 1}.0")
+def test_the_example_pins_one_minor_version_of_the_application() -> None:
+    """Before 1.0 a minor version may break the surface. ``~=X.Y.Z`` with three parts accepts ``X.Y.Z`` and every later patch version of
+    ``X.Y``, and no other minor version (``~=X.Y`` with two parts would accept the whole major version)."""
+    (requirement,) = example_requirements()
+    found = re.fullmatch(r"openartifact~=(\d+)\.(\d+)\.(\d+)", requirement)
+    assert found is not None, f"the example requires {requirement!r}, not openartifact~=X.Y.Z"
+    assert int(found.group(1)) == 0
 
 
 def range_fits_application(window: str, application: str) -> bool:
-    """Whether the range ``window`` (``>=X.Y,<...``) names the minor version of ``application`` or the one directly after it: the
+    """Whether the range ``window`` (``~=X.Y.Z``) names the minor version of ``application`` or the one directly after it: the
     running version, or the next release, which is the one the surface ships with."""
-    lower = window.split(",")[0].removeprefix(">=")
-    major, minor = (int(n) for n in lower.split(".")[:2])
+    major, minor = (int(n) for n in window.removeprefix("~=").split(".")[:2])
     app_major, app_minor = (int(n) for n in application.split(".")[:2])
     return major == app_major and minor in (app_minor, app_minor + 1)
 
@@ -301,11 +301,11 @@ def range_fits_application(window: str, application: str) -> bool:
 @pytest.mark.parametrize(
     ("window", "application", "fits"),
     [
-        (">=0.3,<0.4", "0.3.2", True),  # the running minor version
-        (">=0.3,<0.4", "0.2.0", True),  # the one directly after it
-        (">=0.4,<0.5", "0.2.0", False),  # two minor versions away: stale
-        (">=0.2,<0.3", "0.4.1", False),  # behind the application
-        (">=1.3,<1.4", "0.2.0", False),  # another major version
+        ("~=0.3.0", "0.3.2", True),  # the running minor version
+        ("~=0.3.0", "0.2.0", True),  # the one directly after it
+        ("~=0.4.0", "0.2.0", False),  # two minor versions away: stale
+        ("~=0.2.0", "0.4.1", False),  # behind the application
+        ("~=1.3.0", "0.2.0", False),  # another major version
     ],
 )
 def test_a_range_fits_the_application_only_at_its_minor_version_or_the_next(
@@ -315,12 +315,45 @@ def test_a_range_fits_the_application_only_at_its_minor_version_or_the_next(
 
 
 def test_the_range_of_the_example_follows_the_version_of_the_application() -> None:
-    """The range cannot go stale silently: when the application moves on by a minor version, this fails until the example moves too."""
-    window = APPLICATION_REQUIREMENT.removeprefix("openartifact")
+    """The range cannot go stale silently: when the application moves on by a minor version, this fails until the example moves too.
+    The release moves it (see the next two tests), so this fails only when that is broken or the version was changed by hand."""
+    (requirement,) = example_requirements()
+    window = requirement.removeprefix("openartifact")
     assert range_fits_application(window, version.__version__), (
-        f"the example pins openartifact{window}, but the application is {version.__version__}: "
-        "pin its minor version (or the next one) in examples/notes-distribution/pyproject.toml"
+        f"the example pins openartifact{window}, but the application is {version.__version__}: the release writes the version into "
+        "examples/notes-distribution/pyproject.toml (release-please-config.json); pin its minor version (or the next one) there"
     )
+
+
+def test_the_release_writes_the_version_into_the_requirement_of_the_example() -> None:
+    """The release replaces the version number on every marked line of the files its configuration names with the generic updater. The
+    example's ``pyproject.toml`` is one of them, and the mark is on the line of the requirement and on no other line."""
+    files = json.loads(RELEASE_CONFIG.read_text(encoding="utf-8"))["packages"]["."]["extra-files"]
+    assert {"type": "generic", "path": "examples/notes-distribution/pyproject.toml"} in files
+    lines = (EXAMPLE / "pyproject.toml").read_text(encoding="utf-8").splitlines()
+    marked = [line for line in lines if RELEASE_MARK in line]
+    assert len(marked) == 1, marked
+    assert re.fullmatch(rf'\s*"openartifact~=\d+\.\d+\.\d+",\s*# {RELEASE_MARK}', marked[0]), (
+        marked[0]
+    )
+
+
+def test_the_file_is_still_read_as_toml_after_the_release_wrote_a_version() -> None:
+    """What the generic updater does to a marked line: the first ``X.Y.Z`` on it becomes the new version. After that the file states the
+    new version as the example's requirement and nothing else changed."""
+    text = (EXAMPLE / "pyproject.toml").read_text(encoding="utf-8")
+    written = "\n".join(
+        re.sub(r"\d+\.\d+\.\d+", "9.8.7", line, count=1) if RELEASE_MARK in line else line
+        for line in text.splitlines()
+    )
+    before, after = tomllib.loads(text)["project"], tomllib.loads(written)["project"]
+    assert [d for d in after["dependencies"] if d.startswith("openartifact")] == [
+        "openartifact~=9.8.7"
+    ]
+    assert {k: v for k, v in after.items() if k != "dependencies"} == {
+        k: v for k, v in before.items() if k != "dependencies"
+    }
+    assert range_fits_application("~=9.8.7", "9.8.7")
 
 
 def test_the_example_states_the_range_of_the_core_and_it_accepts_this_core(
@@ -417,10 +450,12 @@ DOCUMENTS = (GUIDE, EXAMPLE / "README.md")
 def test_the_guide_and_the_readme_write_the_ranges_the_example_states(document: Path) -> None:
     text = document.read_text(encoding="utf-8")
     cores = re.findall(r'core="([^"]*)"', text)
-    applications = re.findall(r"openartifact(>=[0-9.]+,<[0-9.]+)", text)
     assert cores, f"{document.name} shows no range of the core"
     assert set(cores) == {CORE_REQUIREMENT}, f"{document.name} writes core={sorted(set(cores))}"
-    assert applications, f"{document.name} shows no range of the application"
-    assert set(applications) == {APPLICATION_REQUIREMENT.removeprefix("openartifact")}, (
-        f"{document.name} writes openartifact{sorted(set(applications))}"
+    # the number of the application's version is in the example's pyproject.toml only (the release writes it there): a document shows the
+    # form and names no version, so it cannot go stale with a release
+    assert "`openartifact~=X.Y.Z`" in text, (
+        f"{document.name} does not show the form of the requirement"
     )
+    numbered = re.findall(r"openartifact\s*(?:~=|==|>=|<=|>|<)\s*[0-9][0-9.]*", text)
+    assert numbered == [], f"{document.name} names a version of the application: {numbered}"
