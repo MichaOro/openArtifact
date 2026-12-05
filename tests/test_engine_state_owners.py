@@ -2045,6 +2045,7 @@ def test_the_waker_registers_a_start_with_no_await_after_the_head_of_the_queue_w
         "entry is None",
         "not (waiting and entry.parked) and (not self.admission.has_room())",
         "not (waiting and entry.parked) and self.admission.slots.busy(entry.task_id)",
+        "self.admission.slots.being_stopped(entry.task_id)",
     ]
     guarded = loop.body[tries[0]]
     assert isinstance(guarded, ast.Try)
