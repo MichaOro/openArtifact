@@ -753,7 +753,7 @@ class RunEngine:
         except _NeedsQueueError:
             self._queue_mirror.begin_queuing(
                 task_id
-            )  # before ``_starting`` is let go: no second start of the card can slip in between
+            )  # before the mark of the start is let go: no second start of the card can slip in between
         finally:
             self._slots.end_start(task_id)
         # the first action with an agent finds no room in the weighted quota (ADR-128): the start waits in the queue like one at a limit
@@ -898,11 +898,6 @@ class RunEngine:
         so no place is given twice."""
         return await self._waker.wake()
 
-    @property
-    def _wake_lock(self) -> asyncio.Lock:
-        """The waker's own lock (kept for the tests that hold it; the engine uses the waker)."""
-        return self._waker.lock
-
     async def _publish_places(self) -> None:
         """Make the notes of the queued executions say their places (a card deleted from the queue, or a missed change, moved them)."""
         async with self._session() as session:
@@ -910,10 +905,6 @@ class RunEngine:
             changes.updated.extend(await self._renumber(session))
             await session.commit()
         self.history.publish(changes)
-
-    async def _sync_queued(self) -> None:
-        """Read the queue from the database into the copy in memory (what is gone from the database goes; what was added meanwhile stays)."""
-        await self._waker.sync_queued()
 
     async def _start_entry(self, entry: run_queue.Entry) -> str:
         """Begin one queued start: ``started``, ``gone`` (cancelled meanwhile, or failed and ended with its reason), ``kept`` (it stays queued:
@@ -1191,48 +1182,12 @@ class RunEngine:
         so the limits are not asked here."""
         self._admission.check_can_start(task_id)
 
-    @property
-    def _jobs(self) -> dict[str, asyncio.Task[None]]:
-        """The owner's own registry of the running jobs (kept for the tests that read or change it; the engine uses the owner)."""
-        return self._slots.jobs
-
-    @property
-    def _starting(self) -> set[str]:
-        """The owner's own set of the starts on their way (kept for the tests that read it; the engine uses the owner)."""
-        return self._slots.starting
-
-    @property
-    def _parked(self) -> dict[str, asyncio.Future[None]]:
-        """The owner's own registry of the parked jobs (kept for the tests that read it; the engine uses the owner)."""
-        return self._slots.parked
-
-    @property
-    def _queued(self) -> dict[str, str]:
-        """The mirror's own copy of the cards that wait in the queue (kept for the tests that read it; the engine uses the mirror)."""
-        return self._queue_mirror.queued
-
-    @property
-    def _waiting(self) -> dict[str, str]:
-        """The mirror's own copy of the runs that wait mid-pipeline for the weighted quota (kept for the tests that read it; the engine uses the
-        mirror)."""
-        return self._queue_mirror.waiting
-
-    def _has_room(self) -> bool:
-        """Whether one more execution fits under the operator's ``max_concurrent_runs`` and the user's limit. Queued executions and runs that wait
-        for the weighted quota do not count (they hold no job); a run that waits inside a called pipeline keeps its job alive, but does not count."""
-        return self._admission.has_room()
-
     def _must_wait(self) -> bool:
         """Whether a new real start has to queue: no place is free, or others wait already (the queue is read in its order, and a run that
         waits mid-pipeline goes before every new start; a start that is being written into the queue does not count yet)."""
         return self._admission.must_wait()
 
     # ── the weighted quota (ADR-128) ──────────────────────────────────
-
-    @property
-    def _ledger(self) -> quota.Ledger:
-        """The gate's own ledger (kept for the tests that read it; the engine uses the gate)."""
-        return self._quota_gate.ledger
 
     def _quota_on(self) -> bool:
         return self._quota_gate.on()
@@ -1249,10 +1204,6 @@ class RunEngine:
         async with self._session() as session:
             self._quota_gate.configure(await personal_settings.load(session, identity.OPERATOR))
 
-    def _agent_kind(self, snapshot: Mapping[str, Any], node: Mapping[str, Any]) -> str | None:
-        """The kind of the agent the action takes its weight from: the heaviest of its agents; ``None`` for an action without one (never checked)."""
-        return self._quota_gate.kind_of(snapshot, node)
-
     def _admit_start(
         self,
         task_id: str,
@@ -1267,15 +1218,6 @@ class RunEngine:
         if kind is None:
             return
         raise _QuotaFullError(kind) if queued else _NeedsQueueError(kind)
-
-    @property
-    def _parallel_limit(self) -> int | None:
-        """The user's limit as the owner holds it (kept for the tests that read or set it; setting it only stores, nothing is woken)."""
-        return self._slots.parallel_limit
-
-    @_parallel_limit.setter
-    def _parallel_limit(self, limit: int | None) -> None:
-        self._slots.set_parallel_limit(limit)
 
     def set_parallel_limit(self, limit: int | None) -> None:
         """Remember the user's limit of executions at the same time (``None``: none); a start that is on its way is not touched."""
@@ -1846,15 +1788,6 @@ class RunEngine:
             )
 
     # ── the emergency stop (ADR-076) ─────────────────────────────────────
-
-    @property
-    def _stopped(self) -> bool:
-        """What the gate remembers of the emergency stop (kept for the tests that read or set it; the engine uses the gate)."""
-        return self._stop_gate.active
-
-    @_stopped.setter
-    def _stopped(self, active: bool) -> None:
-        self._stop_gate.remember(active)
 
     async def stop_active(self) -> bool:
         """Whether the emergency stop is on (read from the database; this also refreshes what the process remembers)."""
