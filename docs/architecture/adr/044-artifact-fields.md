@@ -5,6 +5,7 @@
 **Supersedes:** [ADR-035](035-artifact-types-and-card-parameters.md) (artifact types and their parameters)  
 **Superseded by:** —  
 **Amends:** [ADR-033](033-run-context.md) (`card`), [ADR-036](036-ui-conventions-and-lane-settings.md) (board header, artifact rail)  
+**Amended by:** [ADR-050](050-artifact-field-editor-and-multi-select.md), [ADR-064](064-the-card-is-a-source-of-the-run.md)  
 **Implemented in:** migration 0038; `artifact_fields/` (`rules.py`, `schemas.py`, `service.py`), `tasks/`, `api/artifact_fields.py`, `api/v1.py`, `api/mcp.py`, `engine/runner.py`; `static/js/artifact-fields/`, `static/js/tasks/`  
 **Affected chapters:** guides [concepts](../../guides/concepts.md), [execution nodes](../../guides/execution-nodes.md), [API reference](../../guides/api-reference.md), [integration](../../guides/integration.md)
 
