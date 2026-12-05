@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import enum
 import gc
 import inspect
 import sys
@@ -678,6 +679,7 @@ def test_the_run_slots_decide_synchronously() -> None:
     )
     assert methods == [
         "begin_start",
+        "begin_stop",
         "being_stopped",
         "busy",
         "end_start",
@@ -690,7 +692,14 @@ def test_the_run_slots_decide_synchronously() -> None:
         "take_job",
         "took_job",
     ]  # no other method that could hide an await
-    for name in ("begin_start", "end_start", "has_job", "register_job", "parked_future"):
+    for name in (
+        "begin_start",
+        "begin_stop",
+        "end_start",
+        "has_job",
+        "register_job",
+        "parked_future",
+    ):
         assert inspect.iscoroutinefunction(getattr(slots.RunSlots, name)) is False, name
 
 
@@ -1014,6 +1023,7 @@ def test_the_queue_mirror_is_synchronous() -> None:
     assert methods == [
         "anyone_waits",
         "begin_queuing",
+        "drop_all_queued",
         "drop_queued",
         "drop_waiting",
         "end_queuing",
@@ -1023,7 +1033,14 @@ def test_the_queue_mirror_is_synchronous() -> None:
         "note_queued",
         "reconcile",
     ]
-    for name in ("begin_queuing", "end_queuing", "note_queued", "drop_queued", "drop_waiting"):
+    for name in (
+        "begin_queuing",
+        "end_queuing",
+        "note_queued",
+        "drop_queued",
+        "drop_waiting",
+        "drop_all_queued",
+    ):
         assert inspect.iscoroutinefunction(getattr(run_queue.QueueMirror, name)) is False, name
 
 
@@ -2485,3 +2502,217 @@ def test_the_memory_follows_the_database_in_the_queue_methods_of_the_start_path(
         if ast.unparse(cast(ast.expr, handler.type)) == "_QueueEntryGoneError"
     )
     assert _lines(gone.body) == ["self._queue_mirror.drop_queued(entry.task_id)", "return 'gone'"]
+
+
+# ── stop and cancel: the operations ──────────────────────────────────
+
+
+def test_a_stop_is_refused_in_the_order_start_on_its_way_then_stop_on_its_way_then_own_job() -> (
+    None
+):
+    """``begin_stop`` is one synchronous step: the first refusal that applies is the answer and nothing is marked then."""
+    assert issubclass(slots.StopRefusal, enum.Enum)
+    assert [member.name for member in slots.StopRefusal] == ["STARTING", "STOPPING", "OWN_JOB"]
+
+    async def scenario() -> None:
+        owner = slots.RunSlots(8)
+        me = asyncio.current_task()
+        assert me is not None
+        owner.jobs["c"] = cast("asyncio.Task[None]", me)  # the caller is the card's own job
+        owner.stopping.add("c")
+        owner.starting.add("c")
+        assert owner.begin_stop("c") is slots.StopRefusal.STARTING
+        owner.starting.discard("c")
+        assert owner.begin_stop("c") is slots.StopRefusal.STOPPING
+        owner.stopping.discard("c")
+        assert owner.begin_stop("c") is slots.StopRefusal.OWN_JOB
+        assert owner.stopping == set()  # a refusal marks nothing
+
+    asyncio.run(scenario())
+
+
+def test_a_stop_that_is_let_through_marks_the_card_in_the_same_step() -> None:
+    async def scenario() -> None:
+        owner = slots.RunSlots(8)
+        assert owner.begin_stop("c") is None  # no start, no stop, no job
+        assert owner.stopping == {"c"}
+        assert owner.being_stopped("c") is True
+        assert owner.begin_stop("c") is slots.StopRefusal.STOPPING  # the mark refuses a second stop
+        assert owner.stopping == {"c"}
+        # the job of the card is another task than the caller: the stop of it goes on
+        job = asyncio.create_task(asyncio.sleep(10))
+        owner.jobs["d"] = job
+        assert owner.begin_stop("d") is None
+        assert owner.stopping == {"c", "d"}
+        assert owner.jobs == {"d": job}  # taking the job is a later step (take_job)
+        job.cancel()
+        await asyncio.gather(job, return_exceptions=True)
+
+    asyncio.run(scenario())
+
+
+def test_the_queue_mirror_drops_every_queued_card_in_place_and_nothing_else() -> None:
+    mirror = run_queue.QueueMirror()
+    queued = mirror.queued
+    mirror.queued.update({"a": "e1", "b": "e2"})
+    mirror.queuing.add("c")
+    mirror.waiting["d"] = "e3"
+    mirror.drop_all_queued()
+    assert mirror.queued is queued and queued == {}  # the same container, emptied
+    assert mirror.queuing == {"c"} and mirror.waiting == {"d": "e3"}
+    mirror.drop_all_queued()  # nothing queued: nothing happens
+    assert queued == {}
+
+
+def test_forgetting_a_deleted_card_wakes_the_queue_only_when_it_was_queued(api: TestClient) -> None:
+    engine = _engine(api)
+    woken: list[str] = []
+    engine.wake_soon = lambda: woken.append("wake")  # type: ignore[method-assign]
+    engine.forget_queued("unknown")
+    assert woken == []
+    engine._queue_mirror.queued["card"] = "execution"
+    engine.forget_queued("card")
+    assert woken == ["wake"] and engine._queue_mirror.queued == {}
+
+
+# ── stop and cancel: structure ───────────────────────────────────────
+
+#: The methods of ``RunEngine`` that stop a run, cancel a queued start or forget one: none of them writes or reads a container of an owner.
+_STOP_PATH = ("stop", "cancel_queued", "_cancel_all_queued", "forget_queued", "stop_active")
+
+
+#: Reads of one scalar of an owner that stay as they are, each with its reason (a read of a number or a flag is no container).
+_SCALAR_READS = {
+    "self._stop_gate.active": "the emergency stop as the gate remembers it: one flag, read",
+    "self._slots.parallel_limit": "the user's limit: one number, read",
+}
+
+
+def _owner_touches(names: tuple[str, ...]) -> list[str]:
+    """Every attribute of an owner (``self._slots`` and the others) in these methods of ``RunEngine`` that is not a call of a public plain
+    function of the owner's class."""
+    forbidden: list[str] = []
+    for name in names:
+        method = _engine_method(name)
+        parents = {
+            id(child): node for node in ast.walk(method) for child in ast.iter_child_nodes(node)
+        }
+        for node in ast.walk(method):
+            if not (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Attribute)
+                and isinstance(node.value.value, ast.Name)
+                and node.value.value.id == "self"
+                and node.value.attr in _OWNERS
+            ):
+                continue
+            if isinstance(node.ctx, ast.Load) and ast.unparse(node) in _SCALAR_READS:
+                continue
+            call = parents[id(node)]
+            operation = vars(_OWNERS[node.value.attr]).get(node.attr)
+            if not (
+                inspect.isfunction(operation)
+                and not node.attr.startswith("_")
+                and isinstance(call, ast.Call)
+                and call.func is node
+            ):
+                forbidden.append(f"{name}: {ast.unparse(node)}")
+    return forbidden
+
+
+def test_the_methods_that_stop_and_cancel_touch_the_owners_only_by_calling_their_operations() -> (
+    None
+):
+    assert _owner_touches(_STOP_PATH) == []
+
+
+def test_the_methods_that_stop_and_cancel_name_the_operations_they_call() -> None:
+    calls = {
+        name: [
+            ast.unparse(node.func)
+            for node in ast.walk(_engine_method(name))
+            if isinstance(node, ast.Call)
+        ]
+        for name in _STOP_PATH
+    }
+    assert {
+        "self._slots.begin_stop",
+        "self._slots.has_job",
+        "self._slots.take_job",
+        "self._slots.end_stop",
+        "self._queue_mirror.drop_waiting",
+        "self._quota_gate.release",
+    } <= set(calls["stop"])
+    assert "self._queue_mirror.drop_queued" in calls["cancel_queued"]
+    assert "self._queue_mirror.drop_all_queued" in calls["_cancel_all_queued"]
+    assert "self._queue_mirror.drop_queued" in calls["forget_queued"]
+    assert "self._stop_gate.refresh" in calls["stop_active"]
+
+
+def test_a_stop_marks_the_card_before_its_first_await_and_raises_the_refusal_it_was_given() -> None:
+    body = _engine_method("stop").body
+    mark = next(
+        i for i, step in enumerate(body) if ast.unparse(step).startswith("refusal = self._slots")
+    )
+    assert _lines(body[mark : mark + 2]) == [
+        "refusal = self._slots.begin_stop(task_id)",
+        "if refusal is not None:\n    raise ArtifactError(409, _STOP_REFUSED[refusal])",
+    ]
+    assert _awaits(body[: mark + 2]) == []  # check and mark are one step: no await before them
+    first_await = next(
+        i
+        for i, step in enumerate(body)
+        if any(isinstance(node, ast.Await) for node in ast.walk(step))
+    )
+    assert first_await > mark + 1
+    assert isinstance(body[first_await], ast.Try)
+
+
+def test_a_refused_stop_says_what_it_said_before() -> None:
+    from openartifact.engine.runner import _STOP_REFUSED
+
+    assert _STOP_REFUSED == {
+        slots.StopRefusal.STARTING: "The artifact is just being started",
+        slots.StopRefusal.STOPPING: "The artifact is already being stopped",
+        slots.StopRefusal.OWN_JOB: "A run cannot stop its own card",
+    }
+
+
+def test_the_end_of_a_stop_keeps_its_order_and_its_conditions() -> None:
+    body = _engine_method("stop").body
+    (guarded,) = [step for step in body if isinstance(step, ast.Try)]
+    assert _lines(guarded.finalbody) == [
+        "if self._slots.end_stop(task_id) and (not wakes_itself):\n    self.wake_soon()",
+        "if owed is not None:\n    await self._apply_end(task_id, owed)",
+    ]
+    after = body[body.index(guarded) + 1 :]
+    # skipped when the try raises: the memory of a run that waited is dropped only for a stop that went through
+    assert _lines(after[:3]) == [
+        "self._queue_mirror.drop_waiting(task_id)",
+        "self._quota_gate.release(task_id)",
+        "if waiting:\n    self.wake_soon()",
+    ]
+    cancel = _engine_method("stop").body
+    (inner,) = [step for step in cancel if isinstance(step, ast.Try)]
+    assert ast.unparse(inner.body[0]).startswith("if not self._slots.has_job(task_id):")
+
+
+def test_the_cancel_methods_drop_the_queued_copy_after_the_commit_and_before_they_publish() -> None:
+    single = _engine_method("cancel_queued").body
+    (block,) = [step for step in single if isinstance(step, ast.AsyncWith)]
+    assert _lines(single[single.index(block) + 1 :]) == [
+        "self._queue_mirror.drop_queued(task_id)",
+        "self.history.publish(changes)",
+        "return result",
+    ]
+    every = _engine_method("_cancel_all_queued").body
+    (block,) = [step for step in every if isinstance(step, ast.AsyncWith)]
+    assert _lines(every[every.index(block) + 1 :]) == [
+        "self._queue_mirror.drop_all_queued()",
+        "self.history.publish(changes)",
+        "return len(ids)",
+    ]
+    forget = _engine_method("forget_queued").body
+    assert _lines(forget[-1:]) == [
+        "if self._queue_mirror.drop_queued(task_id):\n    self.wake_soon()"
+    ]
