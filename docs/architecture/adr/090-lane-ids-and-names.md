@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-011](011-board-interactions-sse-and-pointer-dnd.md) (lanes are rows; the key stays the storage value), [ADR-036](036-ui-conventions-and-lane-settings.md) (MCP `list_lanes`)  
+**Amended by:** [ADR-092](092-reorder-the-lanes.md), [ADR-097](097-card-state.md), [ADR-098](098-card-labels.md)  
 **Implemented in:** migration 0069 (`lanes.uuid`), `tasks/lanes.py` (`pick_lane`, `resolve_lane`, `require_lane`), `tasks/service.py` (`lane`, `lane_name`/`lane_id` on a card), `api/board_tools.py` (the board tools of MCP), `tasks/schemas.py`  
 **Affected chapters:** guides [API reference](../../guides/api-reference.md), [integration](../../guides/integration.md)
 
