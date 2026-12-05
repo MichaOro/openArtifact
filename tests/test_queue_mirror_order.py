@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Generator
-from decimal import Decimal
 from contextlib import asynccontextmanager
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -307,3 +307,41 @@ def test_a_queued_head_does_not_take_the_place_of_a_run_whose_wait_is_being_writ
     assert owner.queue_mirror.waiting == {"w": "e-w"}
     assert owner.first_place("head", snapshot, stage, "act") == quota.CLAUDE_CODE
     assert owner.quota_gate.used() == Decimal(0)
+
+
+# ── the mirror after a restart ────────────────────────────────────────
+
+
+def test_a_start_after_a_restart_is_refused_for_a_card_that_waited_in_the_queue_before_any_wake_up(
+    api: TestClient,
+) -> None:
+    engine = _engine(api)
+    pipeline = slow_pipeline(api)
+    task = make_task(api)
+    engine._slots.parallel_limit = 0  # no place: the start is queued, nothing begins it
+    queued = api.post(f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]})
+    assert queued.status_code == 202
+    # the application that restarts: its engine has an empty mirror and has not woken the queue yet
+    restarted = RunEngine(engine._bus, engine._session)
+    began: list[str] = []
+
+    async def begin(task_id: str, *args: Any, **kwargs: Any) -> Any:
+        began.append(task_id)
+
+    restarted._start = begin  # type: ignore[method-assign,assignment]
+
+    async def early_start() -> tuple[int, str, str | None] | None:
+        await restarted.recover()
+        try:
+            await restarted.start(task["id"], pipeline["id"])
+        except ArtifactError as refused:
+            return refused.status, refused.message, refused.code
+        return None
+
+    try:
+        assert api.portal is not None
+        assert api.portal.call(early_start) == (409, "The artifact is already queued", "queued")
+        assert began == []
+        assert restarted._queued == {task["id"]: queued.json()["id"]}
+    finally:
+        api.post(f"/api/tasks/{task['id']}/run/stop")
