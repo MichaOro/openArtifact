@@ -479,9 +479,11 @@ def test_a_stop_that_fails_for_good_logs_one_error_that_names_the_card(
         raise _locked()
 
     monkeypatch.setattr(engine, "_close_execution", failing)
-    with caplog.at_level("WARNING", logger=runner_module.logger.name):
-        with pytest.raises(OperationalError, match="database is locked"):
-            api.portal.call(engine.stop, task["id"])  # type: ignore[union-attr]
+    with (
+        caplog.at_level("WARNING", logger=runner_module.logger.name),
+        pytest.raises(OperationalError, match="database is locked"),
+    ):
+        api.portal.call(engine.stop, task["id"])  # type: ignore[union-attr]
     errors = [r for r in caplog.records if r.levelname == "ERROR"]
     assert len(errors) == 1
     assert task["id"] in errors[0].getMessage()
