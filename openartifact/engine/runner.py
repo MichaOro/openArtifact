@@ -1960,6 +1960,7 @@ class RunEngine:
             if swept:
                 logger.info("Removed %d file(s) left by executions that had ended", swept)
             await session.commit()
+        await self._waker.sync_queued()  # the entries that survived the restart are in the copies before the first request is served
         if uncontrolled:
             # the system ended executions nobody stopped: an open page shows them at once (ADR-106)
             self._bus.publish("executions.uncontrolled", {"ids": uncontrolled})
