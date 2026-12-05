@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-28
+- **Amended by:** [ADR-117](117-web-research-tools-and-a-read-only-http-tool.md)
 - **Relates to:** [ADR-060](060-guards.md) (guards, §2.5 consequences), [ADR-103](103-questions-to-the-user.md) (questions to the user),
   [ADR-105](105-yes-no-question-resumes-the-pipeline.md) (the yes/no question and the block that carries on), [ADR-040](040-agent-tools.md)
   (tools of an agent), [ADR-079](079-openartifact-mcp-tool.md) (the board tools of an agent)
