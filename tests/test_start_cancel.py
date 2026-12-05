@@ -1,0 +1,301 @@
+"""A start whose caller is cancelled (the time limit of an agent tool, the stop of the assistant, the shutdown of a wake-up).
+
+Once the start has committed, the run row says ``running`` and the start is complete: its job is made and registered whatever happens to the
+caller, so a cancel there behaves like a cancel a moment later. Before the commit nothing is written, so a cancel leaves nothing behind: no run,
+no job, no start on its way and no place in the weighted quota. The calls are held with an ``asyncio.Event`` at the place under test.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import sqlite3
+from collections.abc import Callable, Generator, Mapping
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from openartifact.app import _create_app
+from openartifact.config import Settings
+from openartifact.engine import quota
+from openartifact.engine.executors import EXECUTORS, Registered
+from openartifact.engine.results import NodeResult
+from openartifact.exceptions import ArtifactError
+from openartifact.models import NodeKind
+from tests.agent_support import HEADERS, SECURE
+from tests.helpers import (
+    build_definition,
+    build_pipeline,
+    link,
+    make_task,
+    run_of,
+    wait_until,
+)
+
+HEAVY = "Heavy"
+
+
+class Hold:
+    """The action of the run waits for ``finish``; a start's await waits for ``release`` once the test has seen it ``reached``."""
+
+    def __init__(self) -> None:
+        self.finish = asyncio.Event()
+        self.reached = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def timer(self, node: dict[str, Any], limits: Any, view: Any = None) -> NodeResult:
+        await self.finish.wait()
+        return NodeResult("pass")
+
+
+@pytest.fixture
+def hold(monkeypatch: pytest.MonkeyPatch) -> Hold:
+    found = Hold()
+    monkeypatch.setitem(EXECUTORS, NodeKind.TIMER, Registered(found.timer, False))
+
+    def kinds_of_action(snapshot: Mapping[str, Any], node: Mapping[str, Any]) -> set[str]:
+        definition = (snapshot.get("definitions") or {}).get(node.get("definition_id") or "")
+        return {quota.CLAUDE_CODE} if definition and definition["name"] == HEAVY else set()
+
+    monkeypatch.setattr(quota, "kinds_of_action", kinds_of_action)
+    return found
+
+
+@pytest.fixture
+def api(migrated_settings: Settings, hold: Hold) -> Generator[TestClient, None, None]:
+    with TestClient(
+        _create_app(migrated_settings.model_copy(update=SECURE)), headers=HEADERS
+    ) as client:
+        assert (
+            client.put(
+                "/api/settings/personal",
+                json={
+                    "execution_quota": 2.0,
+                    "quota_weight_claude_code": 0.75,
+                    "quota_weight_opencode": 0.75,
+                    "quota_weight_internal": 0.25,
+                },
+            ).status_code
+            == 200
+        )
+        yield client
+        engine = _engine(client)
+        hold.finish.set()
+        for task in client.get("/api/tasks").json():
+            client.post(f"/api/tasks/{task['id']}/run/stop")
+        wait_until(lambda: len(engine._jobs), lambda n: n == 0, timeout=15)
+
+
+def _engine(client: TestClient) -> Any:
+    return client.app.state.engine  # type: ignore[attr-defined]
+
+
+def _flow(client: TestClient) -> dict[str, Any]:
+    """A pipeline with one action that runs a Heavy definition: its first action takes a place in the weighted quota."""
+    pipeline = build_pipeline(client, stages=1, stage_name="Stage {}")
+    link(client, pipeline, pipeline["stages"][0][1], build_definition(client, HEAVY, seconds=1))
+    return pipeline
+
+
+def _on_loop(client: TestClient, race: Callable[[], Any], *held: asyncio.Event) -> Any:
+    """Run ``race`` in the loop of the application; every held coroutine is let go afterwards, also when an assertion failed."""
+
+    async def guarded() -> Any:
+        try:
+            return await race()
+        finally:
+            for event in held:
+                event.set()
+
+    assert client.portal is not None
+    return client.portal.call(guarded)
+
+
+def _rows(client: TestClient, task: dict[str, Any]) -> list[tuple[str, str | None]]:
+    """The run rows of the card (status, execution) and nothing else is read from the database."""
+    settings = client.app.state.settings  # type: ignore[attr-defined]
+    with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
+        return [
+            (r[0], r[1])
+            for r in db.execute(
+                "SELECT status, execution_id FROM pipeline_runs WHERE task_id = ?", (task["id"],)
+            )
+        ]
+
+
+def _executions(client: TestClient, task: dict[str, Any]) -> list[str]:
+    settings = client.app.state.settings  # type: ignore[attr-defined]
+    with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
+        return [
+            r[0]
+            for r in db.execute("SELECT status FROM executions WHERE task_id = ?", (task["id"],))
+        ]
+
+
+def _held_read(
+    engine: Any, hold: Hold, monkeypatch: pytest.MonkeyPatch, starter: Callable[[], Any]
+) -> None:
+    """The read of the answer, which follows the commit, waits for the test (for the task that started only)."""
+    real = engine.read
+
+    async def read(session: Any, run: Any) -> Any:
+        if asyncio.current_task() is starter():
+            hold.reached.set()
+            await hold.release.wait()
+        return await real(session, run)
+
+    monkeypatch.setattr(engine, "read", read)
+
+
+def _held_close(
+    engine: Any, hold: Hold, monkeypatch: pytest.MonkeyPatch, starter: Callable[[], Any]
+) -> None:
+    """The close of the session, which follows the read, waits for the test (for the task that started only)."""
+    real_read, real_session = engine.read, engine._session
+    answered = False
+
+    async def read(session: Any, run: Any) -> Any:
+        nonlocal answered
+        found = await real_read(session, run)
+        answered = asyncio.current_task() is starter()
+        return found
+
+    class Held:
+        def __init__(self) -> None:
+            self.inner = real_session()
+
+        async def __aenter__(self) -> Any:
+            return await self.inner.__aenter__()
+
+        async def __aexit__(self, *error: Any) -> Any:
+            if answered and asyncio.current_task() is starter():
+                hold.reached.set()
+                try:
+                    await hold.release.wait()
+                except asyncio.CancelledError:
+                    await self.inner.__aexit__(
+                        *error
+                    )  # what the cancelled close left open is closed
+                    raise
+            return await self.inner.__aexit__(*error)
+
+    monkeypatch.setattr(engine, "read", read)
+    monkeypatch.setattr(engine, "_session", lambda: Held())
+
+
+HOLDS = pytest.mark.parametrize(
+    "where",
+    [_held_read, _held_close],
+    ids=["at the read of the answer", "at the close of the session"],
+)
+
+
+async def _cancelled_start(
+    engine: Any,
+    hold: Hold,
+    task: dict[str, Any],
+    pipeline: dict[str, Any],
+    where: Any,
+    patch: pytest.MonkeyPatch,
+) -> asyncio.Future[Any]:
+    """Start the card, cancel the caller where ``where`` holds it, and wait until the cancelled caller is done."""
+    starter: asyncio.Future[Any] | None = None
+    where(engine, hold, patch, lambda: starter)
+    starter = asyncio.ensure_future(engine.start(task["id"], pipeline["id"]))
+    await hold.reached.wait()
+    starter.cancel()
+    hold.release.set()
+    await asyncio.wait([starter])
+    return starter
+
+
+@HOLDS
+def test_a_start_cancelled_after_its_commit_still_gets_its_job_and_the_run_goes_on_to_its_end(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch, where: Any
+) -> None:
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+    events = api.app.state.event_bus.subscribe()  # type: ignore[attr-defined]
+
+    async def race() -> tuple[bool, bool, set[str], list[str]]:
+        starter = await _cancelled_start(engine, hold, task, pipeline, where, monkeypatch)
+        seen = []
+        while not events.empty():
+            event = events.get_nowait()
+            if event is not None and event.type == "execution.updated":
+                seen.append(event.data["execution"]["status"])
+        return starter.cancelled(), task["id"] in engine._slots.jobs, set(engine._starting), seen
+
+    cancelled, has_job, starting, seen = _on_loop(api, race, hold.release)
+    assert cancelled is True
+    assert _rows(api, task)[0][0] == "running"
+    assert has_job, "the run row says running and no job is registered"
+    assert starting == set()
+    assert "running" in seen  # the execution that was committed was announced
+    assert engine._quota_gate.has(task["id"])  # the place of its first action is held by the job
+    hold.finish.set()
+    wait_until(lambda: task["id"] in engine._jobs, lambda held: not held)
+    ended = _rows(api, task)
+    assert [status for status, _ in ended] == ["done"]
+    assert _executions(api, task) == ["done"]
+    assert run_of(api, task)["execution_id"] == ended[0][1]
+    assert engine._quota_gate.has(task["id"]) is False  # the place goes back when the run ends
+
+
+@HOLDS
+def test_a_run_whose_start_was_cancelled_is_refused_a_second_start_and_can_be_stopped(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch, where: Any
+) -> None:
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+
+    async def race() -> tuple[bool, int, str, bool]:
+        await _cancelled_start(engine, hold, task, pipeline, where, monkeypatch)
+        had_job = task["id"] in engine._slots.jobs
+        with pytest.raises(ArtifactError, match="already being processed") as refused:
+            await engine.start(task["id"], pipeline["id"])
+        stopped = await engine.stop(task["id"])
+        return had_job, refused.value.status, str(stopped.status), task["id"] in engine._slots.jobs
+
+    had_job, code, status, has_job = _on_loop(api, race, hold.release)
+    assert had_job, "the run row says running and no job is registered"
+    assert (code, status, has_job) == (409, "stopped", False)
+    assert [s for s, _ in _rows(api, task)] == ["stopped"]
+    assert _executions(api, task) == ["stopped"]
+    assert engine._quota_gate.has(task["id"]) is False
+
+
+def test_a_start_cancelled_before_its_commit_leaves_nothing_behind(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The last word before the commit is the read of the emergency stop; a cancel held there rolls the transaction back."""
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+    real = engine._stop_gate.blocks
+    starter: asyncio.Future[Any] | None = None
+
+    async def blocks(session: Any) -> bool:
+        if asyncio.current_task() is starter:
+            hold.reached.set()
+            await hold.release.wait()
+        return bool(await real(session))
+
+    monkeypatch.setattr(engine._stop_gate, "blocks", blocks)
+
+    async def race() -> tuple[bool, bool, set[str], bool]:
+        nonlocal starter
+        starter = asyncio.ensure_future(engine.start(task["id"], pipeline["id"]))
+        await hold.reached.wait()
+        assert engine._quota_gate.has(task["id"])  # the place was taken before anything was written
+        starter.cancel()
+        await asyncio.wait([starter])
+        return (
+            starter.cancelled(),
+            task["id"] in engine._slots.jobs,
+            set(engine._starting),
+            engine._quota_gate.has(task["id"]),
+        )
+
+    cancelled, has_job, starting, has_place = _on_loop(api, race, hold.release)
+    assert (cancelled, has_job, starting, has_place) == (True, False, set(), False)
+    assert _rows(api, task) == []
+    assert _executions(api, task) == []
+    started = api.post(f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]})
+    assert started.status_code == 201  # the card can be started at once
