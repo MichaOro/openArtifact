@@ -2956,13 +2956,24 @@ def test_take_gives_the_entry_of_the_run_once_and_leaves_the_entry_of_another_ru
     assert owner.take("never", "run-2") is None
 
 
+def test_forget_clears_the_entry_of_the_run_and_says_whether_it_was_there() -> None:
+    owner = end_actions.EndActions()
+    owner.defer("card", "run-2", "delete", "who")
+    assert owner.forget("card", "run-1") is False
+    assert owner.deferred("card") == "delete"  # the entry of another run stays
+    assert owner.forget("card", "run-2") is True
+    assert owner.deferred("card") is None
+    assert owner.forget("card", "run-2") is False
+    assert owner.forget("never", "run-2") is False
+
+
 def test_the_end_actions_decide_synchronously() -> None:
     methods = sorted(
         name
         for name, member in vars(end_actions.EndActions).items()
         if inspect.isfunction(member) and not name.startswith("__")
     )
-    assert methods == ["defer", "deferred", "take"]
+    assert methods == ["defer", "deferred", "forget", "take"]
     for name in ("__init__", *methods):
         assert inspect.iscoroutinefunction(getattr(end_actions.EndActions, name)) is False, name
 
