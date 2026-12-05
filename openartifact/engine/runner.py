@@ -984,6 +984,9 @@ class RunEngine:
                 await self._fail(
                     entry.task_id, "The run was lost while it waited", None, end_cause=END_LOST
                 )
+                await self._apply_end(
+                    entry.task_id, entry.execution_id
+                )  # like any failed run: its job is gone, so it is applied here
         except Exception:
             logger.exception("The waiting run of artifact %s could not be ended", entry.task_id)
 
@@ -1668,6 +1671,7 @@ class RunEngine:
         # no await before the mark: until the stop is over, a wake-up does not begin the card and a start is refused
         self._slots.stopping.add(task_id)
         wakes_itself = False  # the stop took a waiting entry and wakes the queue itself
+        owed: str | None = None  # the end action of a job the stop took after its run had ended
         try:
             if task_id not in self._slots.jobs:
                 cancelled = await self.cancel_queued(
@@ -1675,13 +1679,15 @@ class RunEngine:
                 )  # a start that waits in the queue (ADR-129)
                 if cancelled is not None:
                     return cancelled
-            job = self._slots.jobs.pop(task_id, None)
+            job = self._slots.take_job(task_id)
             if job is not None:
                 job.cancel()
                 await asyncio.gather(job, return_exceptions=True)
             async with self._session() as session:
                 run = await self._run_of(session, task_id)
                 if run is None or run.status != RunStatus.RUNNING:
+                    if job is not None and run is not None:
+                        owed = run.execution_id  # who took the job owes its end action
                     raise ArtifactError(409, "The artifact is not being processed")
                 waiting = False
                 if (
@@ -1710,6 +1716,8 @@ class RunEngine:
         finally:
             if self._slots.end_stop(task_id) and not wakes_itself:
                 self.wake_soon()  # a wake-up stopped at the card being stopped: what it held back may begin now
+            if owed is not None:
+                await self._apply_end(task_id, owed)
         self._queue_mirror.waiting.pop(task_id, None)
         self._quota_gate.release(task_id)
         if waiting:
@@ -2243,9 +2251,9 @@ class RunEngine:
                 self._quota_gate.release(task_id)
             self._release(task_id)
             self.wake_soon()  # a place is free: what waits in the queue may begin (ADR-129, ADR-128)
-            if (
-                not suspended and task_id not in self._slots.stopping
-            ):  # stop() does it after it has closed the run
+            if not suspended and not self._slots.took_job(
+                task_id
+            ):  # a stop that took this job does it after it has closed the run
                 await self._apply_end(task_id, execution_id)
 
     async def _drop_files(self, execution_id: str) -> None:
