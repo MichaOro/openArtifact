@@ -24,10 +24,18 @@ from openartifact.engine.executors import EXECUTORS, Registered
 from openartifact.engine.results import NodeResult, failed
 from openartifact.engine.runner import _GuardHooks, _RunWaitingError, _Walk
 from openartifact.graph.node_types import Ports
-from openartifact.guards.monitor import GuardSettings
+from openartifact.guards.monitor import GuardSettings, Verdict
 from openartifact.models import NodeKind
 from tests.agent_support import HEADERS, SECURE
-from tests.helpers import build_definition, build_pipeline, link, make_task, post, wait_until
+from tests.helpers import (
+    build_definition,
+    build_pipeline,
+    link,
+    make_task,
+    post,
+    wait_for_run,
+    wait_until,
+)
 
 
 @pytest.fixture
@@ -258,3 +266,25 @@ def test_a_firing_does_not_write_a_state_older_than_a_heartbeat_that_came_after_
     _on_loop(api, race, hold.release)
 
     assert (_state_of(api, execution_id)["heartbeat"] or {}).get("note") == "after"
+
+
+def test_the_guard_of_an_old_run_does_not_cancel_the_job_of_the_next_run_of_the_card(
+    api: TestClient, hold: Hold
+) -> None:
+    """The run was stopped; a check of its interval guard is still on its way and ends with a verdict that stops, after the next run of the same
+    card has its job. The verdict reaches the old run's walk only: the new job goes on and the new run ends as done."""
+    task, first = _running(api)
+    engine = _engine(api)
+    old = engine.monitors[first["execution_id"]][1].hooks
+    assert api.post(f"/api/tasks/{task['id']}/run/stop").status_code == 200
+    wait_until(lambda: len(engine._jobs), lambda n: n == 0, timeout=15)
+    second = post(api, f"/api/tasks/{task['id']}/run", pipeline_id=first["pipeline_id"])
+    wait_until(lambda: second["execution_id"] in engine.monitors, bool)
+    job = engine._jobs[task["id"]]
+
+    _on_loop(api, lambda: old.interrupt(Verdict("pause", "the old guard stops it")))
+
+    assert job.cancelling() == 0
+    hold.finish.set()
+    run = wait_for_run(api, task, "done")
+    assert run["execution_id"] == second["execution_id"]
