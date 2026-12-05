@@ -489,7 +489,7 @@ def test_a_waiting_run_holds_no_job_and_no_place_of_the_limits(
     wait_until(
         lambda: runner["id"] in engine._slots.jobs, lambda held: not held
     )  # its job ended: nothing of it runs
-    assert len(engine._slots.jobs) == 1 and engine._has_room() is True
+    assert len(engine._slots.jobs) == 1 and engine._admission.has_room() is True
     assert _card(api, runner)["id"] == runner["id"]
     assert (
         api.delete(f"/api/tasks/{runner['id']}").status_code == 409
@@ -1307,7 +1307,8 @@ def test_a_run_inside_a_called_pipeline_waits_with_its_job_parked_and_goes_on_as
         runner["id"] in engine._slots.jobs and len(engine._slots.parked) == 1
     )  # the job is alive ...
     assert (
-        engine._has_room() is True and len(engine._slots.jobs) - len(engine._slots.parked) == 1
+        engine._admission.has_room() is True
+        and len(engine._slots.jobs) - len(engine._slots.parked) == 1
     )  # ... and counts for no place
     assert run_of(api, runner)["status"] == "waiting"
     _stays(api, runner, "waiting", 0.3)

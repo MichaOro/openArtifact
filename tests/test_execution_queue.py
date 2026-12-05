@@ -222,12 +222,12 @@ def test_a_running_dry_run_counts_as_an_execution_for_the_starts_that_wait(
     """A dry run holds a place like any run (it is never blocked itself): with one running, the place is not free for a real start."""
     engine = _engine(api)
     _limit(api, 1)
-    assert engine._has_room() is True
+    assert engine._admission.has_room() is True
     engine._slots.jobs["a-running-dry-run"] = (
         object()
     )  # what a running job is to the count: one entry
     try:
-        assert engine._has_room() is False and engine._must_wait() is True
+        assert engine._admission.has_room() is False and engine._must_wait() is True
     finally:
         del engine._slots.jobs["a-running-dry-run"]
 

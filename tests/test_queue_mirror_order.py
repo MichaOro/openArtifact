@@ -236,7 +236,7 @@ def test_a_queued_card_cancelled_while_the_queue_is_read_can_start_again_at_once
             return found
 
         monkeypatch.setattr(run_queue, "states", held)
-        reading = asyncio.create_task(engine._sync_queued())
+        reading = asyncio.create_task(engine._waker.sync_queued())
         await read_done.wait()
         assert (await engine.cancel_queued(second["id"])) is not None
         let_go.set()
