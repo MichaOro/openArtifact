@@ -278,6 +278,8 @@ class _Walk:
     path: str = ""
     #: What an interval guard decided while the flow ran (the job was cancelled for it).
     interrupt: Verdict | None = None
+    #: The task that walks this run (the job); an interval guard cancels this one, not whatever job the card has when it decides.
+    job: asyncio.Task[None] | None = None
     #: The outputs the Output node of the action definition that just ended handed back (ADR-083); ``None`` when it declares none.
     outputs: dict[str, Any] | None = None
     #: The run is a dry run (ADR-086): what writes is skipped, a timer does not wait, the tools of an agent that change something answer
@@ -457,15 +459,24 @@ class _GuardHooks:
 
     async def interrupt(self, verdict: Verdict) -> None:
         self._walk.interrupt = verdict
-        job = self._engine._slots.jobs.get(self._walk.task_id)
+        job = self._walk.job
         if job is not None and not job.done():
             job.cancel()
+
+    def _latest(self, state: str) -> str:
+        """The state of the monitor as it is now. ``state`` was dumped before the awaits that came after it; it is what is stored only when there
+        is no monitor to ask."""
+        monitor = self._walk.monitor
+        return monitor.dump() if monitor is not None else state
 
     async def fired(self, firing: Mapping[str, Any], state: str) -> None:
         """An activity entry of the artifact (kind ``guard``, the guard as the actor, the facts) and the state."""
         walk = self._walk
         data = {k: v for k, v in firing.items() if k not in ("at", "scope_id")}
-        async with self._engine._session() as session:
+        async with (
+            self._engine._guard_state_lock(walk.execution_id),
+            self._engine._session() as session,
+        ):
             entry = await activity.record(
                 session,
                 walk.task_id,
@@ -478,7 +489,7 @@ class _GuardHooks:
                 await session.execute(
                     update(Execution)
                     .where(Execution.id == walk.execution_id)
-                    .values(guard_state=state)
+                    .values(guard_state=self._latest(state))
                 )
             await session.commit()
         self._engine._bus.publish("activity.created", entry.model_dump(mode="json"))
@@ -487,7 +498,7 @@ class _GuardHooks:
         )
 
     async def persist(self, state: str) -> None:
-        await self._engine._store_guard_state(self._walk.execution_id, state)
+        await self._engine._store_guard_state(self._walk.execution_id, lambda: self._latest(state))
 
 
 class RunEngine:
@@ -537,6 +548,8 @@ class RunEngine:
         self.guard_settings = guards or GuardSettings()
         #: The guard monitor of every execution that runs, by execution id (heartbeats, previews).
         self.monitors: dict[str, tuple[str, Monitor]] = {}
+        #: One write of ``executions.guard_state`` at a time per execution (see :meth:`_guard_state_lock`).
+        self._guard_state_locks: dict[str, asyncio.Lock] = {}
         #: What a run asked to be done to its own card when it ends (ADR-111), by task id: ``(execution id, "archive" | "delete", who
         #: asked)``. Kept in memory: a restart interrupts the run, and the card stays as it was.
         self._end_actions: dict[str, tuple[str, str, Any]] = {}
@@ -2132,16 +2145,23 @@ class RunEngine:
         if last and (utcnow() - datetime.fromisoformat(last)).total_seconds() < spacing:
             raise ArtifactError(429, f"At most one heartbeat per {spacing:g} s")
         monitor.progress(note, heartbeat=True)
-        await self._store_guard_state(execution_id, monitor.dump())
+        await self._store_guard_state(execution_id, monitor.dump)
         heartbeat = monitor.heartbeat or {}
         return {"execution_id": execution_id, "at": heartbeat["at"], "count": heartbeat["count"]}
 
-    async def _store_guard_state(self, execution_id: str | None, state: str) -> None:
+    def _guard_state_lock(self, execution_id: str | None) -> asyncio.Lock:
+        """The lock of the writes of ``executions.guard_state`` of one execution. Two writes that overlap would end in the order the database
+        gets them, not in the order the states were taken; one at a time, each takes its state when it is its turn."""
+        return self._guard_state_locks.setdefault(execution_id or "", asyncio.Lock())
+
+    async def _store_guard_state(self, execution_id: str | None, state: Callable[[], str]) -> None:
+        """Store the guard state of an execution; ``state`` is asked for it once the write is at its turn, so it is never older than a write
+        that was stored before it."""
         if execution_id is None:
             return
-        async with self._session() as session:
+        async with self._guard_state_lock(execution_id), self._session() as session:
             await session.execute(
-                update(Execution).where(Execution.id == execution_id).values(guard_state=state)
+                update(Execution).where(Execution.id == execution_id).values(guard_state=state())
             )
             await session.commit()
 
@@ -2193,6 +2213,7 @@ class RunEngine:
                 walk = _Walk(
                     task_id, execution_id, json.loads(run.snapshot), pipeline_id=run.pipeline_id
                 )
+                walk.job = asyncio.current_task()
                 walk.limits = RunLimits.of_snapshot(walk.snapshot)
                 walk.steps, walk.seq = steps, seq
                 walk.elapsed_before, walk.began = elapsed, time.monotonic()
@@ -2270,6 +2291,7 @@ class RunEngine:
             if walk is not None and walk.monitor is not None:
                 await walk.monitor.close()
             self.monitors.pop(execution_id, None)
+            self._guard_state_locks.pop(execution_id, None)
             self._agent_questions.pop(
                 execution_id, None
             )  # a question of a node that did not end well is not asked
@@ -2804,6 +2826,9 @@ class RunEngine:
         #: monitor cuts it and says so; ``reason`` stays the short tail it always was, and a failure is told with that.
         answer = ""
         own_steps = 0
+        #: The error kind of the node of a guard's own action that failed last: the run's ``walk.last_error_kind`` is the job's, a guard's action
+        #: runs next to it and does not write it.
+        own_error_kind = ""
         while True:
             if record:
                 walk.step()
@@ -2836,7 +2861,7 @@ class RunEngine:
                             for e in definition["edges"]
                             if e["source_id"] == current["id"]
                         ),
-                        error_kind=walk.last_error_kind,
+                        error_kind=walk.last_error_kind if record else own_error_kind,
                     ),
                 )
             if current["kind"] == NodeKind.OUTPUT and edge is not None:
@@ -2965,8 +2990,10 @@ class RunEngine:
             reason = result.reason or (result.output or "").strip()[-200:]
             if not record and result.outcome == "pass":
                 answer = (result.output or "").strip() or (result.reason or "").strip() or answer
-            walk.last_error_kind = result.error_kind
+            if not record:
+                own_error_kind = result.error_kind
             if record:
+                walk.last_error_kind = result.error_kind
                 await self._record(
                     walk, definition_id, current, result.outcome, port, result, started
                 )
@@ -2984,7 +3011,9 @@ class RunEngine:
                     monitor.node_ended(current["id"], inside, result.outcome == "pass")
                 )
                 await self._guarded(monitor.leave("node", current["id"], inside))
-            if walk.waiting:
+            if (
+                record and walk.waiting
+            ):  # the question is the job's: a guard's action does not end the run with it
                 raise _RunWaitingError(
                     f'Waiting for the answer to the question asked by "{current["name"]}"'
                 )
