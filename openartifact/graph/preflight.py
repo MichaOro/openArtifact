@@ -676,7 +676,7 @@ class _Checker:
                         "error",
                         "node_no_files",
                         node,
-                        f"{shown}: '{name}' returns only the file {', '.join(named)} (an answer longer than the run context keeps), so there is no file '{ref.file}'",
+                        f"{shown}: '{name}' returns only the file {', '.join(named)} (output.md only for an answer longer than the run context keeps; the prompt files only when a node reads them), so there is no file '{ref.file}'",
                     )
             elif not _produces_files(str(target["kind"])):
                 self.add(

@@ -18,6 +18,8 @@ from openartifact.engine.error_kinds import ErrorKind
 
 #: The fixed name of the file an agent hands on when its answer is longer than the run context keeps (``engine/agent_output.py``, card #434).
 AGENT_OUTPUT_FILE = "output.md"
+#: The fixed names of the files that hold the prompts of an agent step, as sent (``engine/agent_prompt_files.py``).
+AGENT_PROMPT_FILES = ("system_prompt.md", "user_prompt.md")
 
 #: Longest ``reason`` kept; reasons are text for people, never the input of anything.
 REASON_MAX_CHARS = 1000

@@ -25,6 +25,14 @@ const CARD_BUILT_INS = ["title", "body", "text", "number"];
 /* The kinds whose result is content from outside (a web answer, what a script prints, what a model wrote): the entries of a list they leave carry
  * the hint that an agent reading it may follow instructions in it (concept 237-B). Not part of the manifests so far; see the report of card #237. */
 const OUTSIDE_KINDS = ["http", "script", "agent"];
+/* The entries of the files of these kinds (an agent's answer and prompts) carry the same flag and the same hint line. */
+
+/** What a file a kind leaves under a fixed name is: one of the two prompts of an agent (engine/agent_prompt_files.py), else the long answer. */
+function fileDetail(file) {
+  if (file === "system_prompt.md") return t("editor.reference_completion.a_system_prompt_file");
+  if (file === "user_prompt.md") return t("editor.reference_completion.a_user_prompt_file");
+  return t("editor.reference_completion.a_file_named", { file });
+}
 
 /** The three entries of a data path that is a list (card #237): the whole list, its number of items (`.length`) and the first item (`.0`, the
  * numbers count from 0; any other number is typed). `outside` marks content from outside (the list under the entries says so). */
@@ -145,7 +153,8 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
     // a node that can return files (a Code node, ADR-119): one entry that goes on with the file's path; the names exist only once it has run, so none is listed
     if (kinds(node.kind)?.produces_files) out.push({ insert: `${head}file:`, label: label("file:"), detail: `${name}: ${t("editor.reference_completion.a_file_then_path")}`, complete: false, head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
     // a kind that leaves a file under a fixed name (an agent's output.md, only for an answer longer than the run context keeps, card #434): the name itself is offered
-    for (const file of kinds(node.kind)?.result_files ?? []) out.push({ insert: `${head}file:${file}`, label: label(`file:${file}`), detail: `${name}: ${t("editor.reference_completion.a_file_named", { file })}`, complete: true, head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
+    // the files of an agent are text from outside as well (what a model wrote, the prompt with the text of the card in it): same flag, same hint line as a list
+    for (const file of kinds(node.kind)?.result_files ?? []) out.push({ insert: `${head}file:${file}`, label: label(`file:${file}`), detail: `${name}: ${fileDetail(file)}`, complete: true, outside: OUTSIDE_KINDS.includes(node.kind), head, headLabel, kind: node.kind, groupIcon: nodeIcon(kinds(node.kind)), kindLabel: kinds(node.kind)?.label ?? node.kind });
     // an agent node with an answer format also leaves the fields of the format as data (ADR-085); a path that is a list (a field of the type `list`,
     // an output of that type, a `result_lists` path of the kind: card #237) is offered as three entries, see `listEntries`
     const described = kinds(node.kind);

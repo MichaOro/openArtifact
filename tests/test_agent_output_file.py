@@ -369,7 +369,7 @@ def _codes(api: TestClient, action: dict[str, Any]) -> list[dict[str, Any]]:
 
 def test_the_manifest_of_an_agent_names_its_file_and_no_other_kind_does(api: TestClient) -> None:
     kinds = {k["kind"]: k for k in api.get("/api/node-types").json()}
-    assert kinds["agent"]["result_files"] == ["output.md"]
+    assert kinds["agent"]["result_files"] == ["output.md", "system_prompt.md", "user_prompt.md"]
     assert [k for k, v in kinds.items() if v["result_files"]] == ["agent"]
 
 

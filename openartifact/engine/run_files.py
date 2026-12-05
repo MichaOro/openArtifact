@@ -165,6 +165,16 @@ def file_users(graphs: Iterable[Mapping[str, Any]]) -> dict[str, set[str]]:
     return users
 
 
+def paths_read(graphs: Iterable[Mapping[str, Any]]) -> dict[str, set[str]]:
+    """Which files of which node a setting refers to: ``{owner node id: {paths}}`` (``${node:ID.file:PATH}``); a static answer like :func:`file_users`."""
+    paths: dict[str, set[str]] = {}
+    for graph in graphs:
+        for node in graph.get("nodes", []):
+            for owner, path in file_references(node.get("config")):
+                paths.setdefault(owner, set()).add(path)
+    return paths
+
+
 def graphs_of_snapshot(snapshot: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """Every graph of a frozen pipeline: the pipeline, the pipelines it calls and the action definitions."""
     return [

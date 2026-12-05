@@ -81,7 +81,7 @@ from openartifact.engine.limits import (
     LOOP_MAX_ROUNDS_DEFAULT,
     WorkbenchLimits,
 )
-from openartifact.engine.results import AGENT_OUTPUT_FILE
+from openartifact.engine.results import AGENT_OUTPUT_FILE, AGENT_PROMPT_FILES
 from openartifact.graph import field_schema
 from openartifact.runtime import file_paths
 
@@ -856,6 +856,8 @@ class RunView:
                 f" (an agent leaves {AGENT_OUTPUT_FILE} only when its answer is longer than {NODE_OUTPUT_LIMIT_BYTES // 1024} KiB: "
                 "a shorter answer is the output of the node)"
                 if found.kind == "agent" and ref.file == AGENT_OUTPUT_FILE
+                else " (an agent leaves its prompts as files only when it passed; an external agent leaves none)"
+                if found.kind == "agent" and ref.file in AGENT_PROMPT_FILES
                 else ""
             )
             raise ContextError(

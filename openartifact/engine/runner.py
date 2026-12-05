@@ -48,6 +48,7 @@ from openartifact.engine import (
 )
 from openartifact.engine import queue as run_queue
 from openartifact.engine import resume as resume_block
+from openartifact.engine.agent_prompt_files import attach_prompt_files, prompt_files_wanted
 from openartifact.engine.chain import edge_from, locate, pipeline_chain
 from openartifact.engine.context import (
     ContextError,
@@ -312,6 +313,8 @@ class _Walk:
     last_error_kind: str = ""
     #: Which nodes of the frozen pipeline read files of which (``run_files.file_users``), worked out when the first node made files.
     file_users: dict[str, set[str]] | None = None
+    #: Which files of which node a setting refers to (``run_files.paths_read``), worked out when the first agent step ended.
+    file_paths: dict[str, set[str]] | None = None
     #: An action with an agent ended and gave its place back: the queue is looked at again at the next action (a run that goes on takes the next
     #: place before a start that waits), or when the run ends.
     wake_pending: bool = False
@@ -3041,6 +3044,16 @@ class RunEngine:
         and say in the step when nothing in the action uses them (ADR-119). A result that would pass the execution's limit fails."""
         if walk.execution_id is None or result.outcome != "pass":
             return result
+        if (
+            node["kind"] == NodeKind.AGENT
+        ):  # the prompts of the step, when a node of the pipeline reads them (ADR-139)
+            if walk.file_paths is None:
+                walk.file_paths = run_files.paths_read(run_files.graphs_of_snapshot(walk.snapshot))
+            result = attach_prompt_files(
+                result,
+                prompt_files_wanted(node, walk.file_paths),
+                min(walk.storage.step_output_chars, RESULT_OUTPUT_LIMIT_CHARS),
+            )
         if not result.files and str(node["kind"]) != NodeKind.SCRIPT:
             return result
         try:
