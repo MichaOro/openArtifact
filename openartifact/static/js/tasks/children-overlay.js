@@ -2,11 +2,14 @@
  * classic view. Two blocks of long rows (components/long-row.js): the children on the board, in the order of the numbers, and, after a small gap, the
  * archived ones, the newest archived first, in the quiet style of the "+N archived" row. A block with nothing in it is left out. A click on a row
  * hands the card to the page: a card of the board is opened, an archived one is shown in the archive. The menu of an archived row offers what can
- * be done with it: open it, or take it out of the archive (it goes back where it came from). The window keeps itself current while it is open. */
+ * be done with it: open it, or take it out of the archive (it goes back where it came from). A child that has children of its own is followed by the
+ * nested accordion of the card's list (group-nodes.js: its count, its progress, its rows, the "+N archived" row), closed until it is opened; its expand
+ * control and its archived row show the window of that child. The window keeps itself current while it is open. */
 import { longRow } from "../components/long-row.js";
 import { t } from "../i18n.js";
 import { formatDay } from "./history-format.js";
-import { overlayBlocks, rowLabel } from "./grouping-model.js";
+import { nestItem } from "./group-nodes.js";
+import { childTree, hasAccordion, isOpen, overlayBlocks, rowLabel } from "./grouping-model.js";
 import { listArchivedChildren, unarchiveTask } from "./api.js";
 
 export class ChildrenOverlay {
@@ -36,6 +39,8 @@ export class ChildrenOverlay {
     this.archived = [];
     this.refresh = 0;
     this.token = 0;
+    this.nests = new Map(); // the nested accordions the user opened or closed in this window, by card
+    this.tree = new Map(); // the children on the board of the card and of the children below it, by card, drawn last
     const root = modal.dialog;
     this.title = root.querySelector(".modal__title");
     this.scroller = root.querySelector("[data-children-scroll]");
@@ -44,8 +49,10 @@ export class ChildrenOverlay {
     this.counts = { active: root.querySelector('[data-children-count="active"]'), archived: root.querySelector('[data-children-count="archived"]') };
     this.empty = root.querySelector("[data-children-empty]");
     this.error = root.querySelector("[data-children-error]");
+    this.lists.active.addEventListener("click", (event) => this.#click(event));
     root.addEventListener("close", () => {
       this.parent = null;
+      this.nests.clear();
       clearTimeout(this.refresh);
     });
   }
@@ -101,15 +108,33 @@ export class ChildrenOverlay {
   #render(keys = ["active", "archived"]) {
     const parent = this.parent;
     if (!parent) return;
+    this.tree = childTree(parent, (task) => this.activeChildren(task));
     const { active, archived } = overlayBlocks(this.activeChildren(parent), this.archived);
     const drawn = { active, archived };
     for (const key of keys) {
       const tasks = drawn[key];
       this.blocks[key].hidden = !tasks;
       this.counts[key].textContent = tasks ? String(tasks.length) : "";
-      this.lists[key].replaceChildren(...(tasks ?? []).map((task) => (key === "active" ? this.#activeRow(task) : this.#archivedRow(task))));
+      this.lists[key].replaceChildren(...(tasks ?? []).flatMap((task) => (key === "active" ? this.#activeNodes(task) : [this.#archivedRow(task)])));
     }
     this.empty.hidden = Boolean(active || archived);
+  }
+
+  /** What a click on the nested accordions does: open or close one, show the window of its card, or of its archived children. */
+  #click(event) {
+    const toggle = event.target.closest("[data-nest-toggle]");
+    const expand = event.target.closest("[data-nest-expand]");
+    const archived = event.target.closest("[data-archived-row]");
+    const id = toggle?.dataset.nestToggle ?? expand?.dataset.nestExpand ?? archived?.dataset.archivedRow;
+    if (!id) return;
+    if (toggle) {
+      this.nests.set(id, !isOpen(this.nests, id, false, 0, false));
+      this.#render(["active"]);
+      this.lists.active.querySelector(`[data-nest-toggle="${CSS.escape(id)}"]`)?.focus(); // the control that was used is drawn again: the focus stays on it
+      return;
+    }
+    const task = [...this.tree.values()].flat().find((candidate) => candidate.id === id);
+    if (task) this.open(task, { focus: archived ? "archived" : "active" });
   }
 
   #focusArchived() {
@@ -117,6 +142,36 @@ export class ChildrenOverlay {
     if (!first) return;
     this.blocks.archived.scrollIntoView({ block: "start" });
     first.focus({ preventScroll: true });
+  }
+
+  /** The row of a child on the board and, when it has children of its own, their nested accordion under it. */
+  #activeNodes(task) {
+    const row = this.#activeRow(task);
+    const kids = this.tree.get(task.id) ?? [];
+    return hasAccordion(task, kids) ? [row, nestItem(task, kids, this.#view())] : [row];
+  }
+
+  /** What the nested accordions draw their rows from (group-nodes.js): the tree of this window, closed until a click, no search. */
+  #view() {
+    return {
+      searching: false,
+      kidsOf: (id) => this.tree.get(id) ?? [],
+      rowsOf: (id) => this.tree.get(id) ?? [],
+      isOpen: (id) => isOpen(this.nests, id, false, 0, false),
+      row: (task) => this.#activeRow(task),
+      archivedRow: (task, count) => this.#nestArchivedRow(task, count),
+    };
+  }
+
+  /** The last row of a nested accordion: "+N archived", which shows the window of that card at its archived block. */
+  #nestArchivedRow(task, count) {
+    return longRow({
+      title: t("tasks.board.group_archived", { count }),
+      label: t("tasks.board.group_archived_label", { count }),
+      muted: true,
+      bordered: true,
+      data: { archivedRow: task.id },
+    });
   }
 
   #activeRow(task) {

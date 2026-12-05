@@ -7,6 +7,7 @@ import {
   accordionRows,
   archivedCount,
   childCount,
+  childTree,
   childrenByParent,
   MAX_DEPTH,
   buildTree,
@@ -275,4 +276,22 @@ test("the header number of an accordion counts the direct children only, on ever
   const { children } = plan(DEEP);
   assert.equal(childCount(DEEP[0], children.get("id252")), 1, "the epic has one child; its grandchildren are counted by their parent");
   assert.equal(childCount(DEEP[1], children.get("id281")), 4);
+});
+
+// The window with all the children of a card draws the nested accordion of a child that has children of its own, from what is on the board.
+test("the tree of the window holds the children of the card and of each child below it, by number, and nothing below the limit", () => {
+  const on = (task) => TREE.filter((other) => other.parent_id === task.id);
+  const tree = childTree(TREE[0], (task) => on(task).reverse()); // whatever order the board hands them over in
+  assert.deepEqual(tree.get("id1").map((c) => c.number), [6, 7]);
+  assert.deepEqual(tree.get("id6").map((c) => c.number), [100, 200, 300], "the grandchildren, by their parent");
+  assert.deepEqual(tree.get("id7"), [], "a child without children has an empty list");
+  assert.equal(childCount(TREE[1], tree.get("id6")), 3, "the counter of the child is its direct children");
+  assert.deepEqual([...childTree(TREE[0], on, 1).get("id6")], [], "below the limit the children are not listed");
+});
+
+test("a card that links back to one above it is listed once in the tree of the window", () => {
+  const loop = [card(1, "A", "a", 2), card(2, "B", "a", 1)];
+  const tree = childTree(loop[0], (task) => loop.filter((other) => other.parent_id === task.id));
+  assert.deepEqual(tree.get("id1").map((c) => c.number), [2]);
+  assert.deepEqual(tree.get("id2"), [], "#1 is the card of the window: it is not listed again below #2");
 });

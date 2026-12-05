@@ -459,7 +459,7 @@
         "tests/e2e/test_graph_versions_panel.py": {"tests": 3, "seconds": 7.6, "basis": "estimate", "block": 1},
         "tests/e2e/test_grouped_archived.py": {"tests": 11, "seconds": 27.8, "basis": "estimate", "block": 2},
         "tests/e2e/test_grouped_nested.py": {"tests": 6, "seconds": 15.2, "basis": "estimate", "block": 4},
-        "tests/e2e/test_grouped_overlay.py": {"tests": 6, "seconds": 15.2, "basis": "estimate", "block": 4},
+        "tests/e2e/test_grouped_overlay.py": {"tests": 9, "seconds": 15.2, "basis": "estimate", "block": 4},
         "tests/e2e/test_grouped_view.py": {"tests": 3, "seconds": 7.6, "basis": "estimate", "block": 2},
         "tests/e2e/test_guard_forms.py": {"tests": 11, "seconds": 27.8, "basis": "estimate", "block": 3},
         "tests/e2e/test_guard_handover.py": {"tests": 3, "seconds": 7.6, "basis": "estimate", "block": 3},
