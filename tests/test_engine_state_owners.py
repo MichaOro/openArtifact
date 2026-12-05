@@ -18,9 +18,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.app import _create_app
 from openartifact.config import Settings
+from openartifact.engine import queue as run_queue
 from openartifact.engine import quota, runner, slots, stop_switch
 from openartifact.engine.history import utcnow
 from openartifact.engine.runner import RunEngine
+from openartifact.exceptions import ArtifactError
 from openartifact.models.settings import AppSetting
 from tests.helpers import build_pipeline, make_task, slow_pipeline, wait_for_run
 
@@ -808,3 +810,292 @@ def test_a_job_is_registered_before_its_first_step(
     first = next(registered for current, registered in opened if current is job)
     assert first is job  # its first step already finds itself in the registry
     assert task["id"] not in engine._slots.jobs  # and a finished run is gone from it
+
+
+# ── QueueMirror: the copies of the queue in memory ───────────────────
+
+_QUEUE_NAMES = ("_queued", "_queuing", "_waiting")
+
+
+def test_anyone_waits_looks_at_the_queued_and_the_waiting_cards_only() -> None:
+    mirror = run_queue.QueueMirror()
+    assert mirror.queued == {} and mirror.queuing == set() and mirror.waiting == {}
+    assert mirror.anyone_waits() is False
+    mirror.queuing.add("being-queued")
+    assert (
+        mirror.anyone_waits() is False
+    )  # a start that is being written into the queue is not counted
+    mirror.queuing.discard("being-queued")
+    mirror.queued["queued"] = "e-queued"
+    assert mirror.anyone_waits() is True
+    del mirror.queued["queued"]
+    mirror.waiting["waiting"] = "e-waiting"
+    assert mirror.anyone_waits() is True
+    del mirror.waiting["waiting"]
+    assert mirror.anyone_waits() is False
+
+
+def test_is_waiting_and_is_queued_name_the_container_a_card_is_in() -> None:
+    mirror = run_queue.QueueMirror()
+    mirror.queued["queued"] = "e1"
+    mirror.queuing.add("being-queued")
+    mirror.waiting["waiting"] = "e2"
+    assert [mirror.is_waiting(card) for card in ("queued", "being-queued", "waiting", "none")] == [
+        False,
+        False,
+        True,
+        False,
+    ]
+    assert [mirror.is_queued(card) for card in ("queued", "being-queued", "waiting", "none")] == [
+        True,
+        True,
+        False,
+        False,
+    ]
+
+
+def test_reconcile_takes_the_database_and_keeps_what_was_added_after_the_note() -> None:
+    mirror = run_queue.QueueMirror()
+    mirror.queued.update({"gone": "e-gone", "moved": "e-moved", "kept": "e-old"})
+    mirror.waiting.update({"gone-waiting": "e-gw"})
+    mirror.queuing.add("being-queued")
+    before = mirror.keys()
+    mirror.queued["late"] = "e-late"  # added while the database was read
+    mirror.waiting["late-waiting"] = "e-late-waiting"
+    found = {
+        "kept": ("e-new", "queued"),  # found again, with another execution
+        "moved": ("e-moved", "waiting"),  # the database has it waiting now
+        "fresh": ("e-fresh", "queued"),  # in the database only
+    }
+    mirror.reconcile(before, found)
+    assert mirror.queued == {"kept": "e-new", "late": "e-late", "fresh": "e-fresh"}
+    assert mirror.waiting == {"late-waiting": "e-late-waiting", "moved": "e-moved"}
+    assert mirror.queuing == {"being-queued"}  # never touched
+
+
+def test_the_note_of_the_mirror_is_a_snapshot() -> None:
+    mirror = run_queue.QueueMirror()
+    mirror.queued["a"] = "e-a"
+    mirror.waiting["w"] = "e-w"
+    before = mirror.keys()
+    mirror.queued["b"] = "e-b"
+    del mirror.queued["a"]
+    mirror.waiting.clear()
+    assert [set(keys) for keys in before] == [{"a"}, {"w"}]  # not a view of the containers
+
+
+def test_the_queue_mirror_is_synchronous() -> None:
+    assert inspect.iscoroutinefunction(run_queue.QueueMirror.__init__) is False
+    assert inspect.iscoroutinefunction(run_queue.QueueMirror.anyone_waits) is False
+    assert inspect.iscoroutinefunction(run_queue.QueueMirror.is_waiting) is False
+    assert inspect.iscoroutinefunction(run_queue.QueueMirror.is_queued) is False
+    assert inspect.iscoroutinefunction(run_queue.QueueMirror.keys) is False
+    assert inspect.iscoroutinefunction(run_queue.QueueMirror.reconcile) is False
+    methods = sorted(
+        name
+        for name, member in vars(run_queue.QueueMirror).items()
+        if inspect.isfunction(member) and not name.startswith("__")
+    )
+    assert methods == ["anyone_waits", "is_queued", "is_waiting", "keys", "reconcile"]
+
+
+def test_the_queue_mirror_opens_no_session_and_awaits_nothing() -> None:
+    tree = ast.parse(Path(inspect.getfile(run_queue)).read_text(encoding="utf-8"))
+    mirror = next(
+        node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "QueueMirror"
+    )
+    found = [
+        type(node).__name__
+        for node in ast.walk(mirror)
+        if isinstance(
+            node, ast.Await | ast.AsyncFunctionDef | ast.AsyncWith | ast.AsyncFor | ast.Yield
+        )
+    ]
+    assert found == []
+    names = {node.id for node in ast.walk(mirror) if isinstance(node, ast.Name)}
+    assert "session" not in names and "AsyncSession" not in names
+
+
+def test_the_engine_reads_its_old_queue_names_as_the_mirrors_own_objects(api: TestClient) -> None:
+    engine = _engine(api)
+    mirror = engine._queue_mirror
+    assert isinstance(mirror, run_queue.QueueMirror)
+    assert engine._queued is mirror.queued
+    assert engine._waiting is mirror.waiting
+    mirror.queued["owner-test"] = "e1"
+    assert (
+        engine._queued["owner-test"] == "e1"
+    )  # a change at the owner is seen through the old name
+    del mirror.queued["owner-test"]
+    for name in _QUEUE_NAMES:
+        assert name not in vars(engine)  # no instance attribute shadows the owner
+
+
+@pytest.mark.parametrize("container", ["queued", "waiting"])
+def test_a_card_in_the_mirror_makes_a_new_start_wait(api: TestClient, container: str) -> None:
+    engine = _engine(api)
+    mirror = engine._queue_mirror
+    assert engine._has_room() is True
+    assert engine._must_wait() is False
+    getattr(mirror, container)["owner-test"] = "e1"
+    try:
+        assert engine._has_room() is True  # the places are free
+        assert engine._must_wait() is True  # but somebody waits already
+    finally:
+        getattr(mirror, container).pop("owner-test", None)
+    assert engine._must_wait() is False
+    mirror.queuing.add("owner-test")
+    try:
+        assert engine._must_wait() is False  # a start being queued does not make others wait
+    finally:
+        mirror.queuing.discard("owner-test")
+
+
+def test_check_can_start_refuses_a_card_the_mirror_holds(api: TestClient) -> None:
+    engine = _engine(api)
+    mirror = engine._queue_mirror
+    engine.check_can_start("owner-test")  # in no container: no answer
+    answers: list[tuple[int, str, str | None]] = []
+
+    def refusal() -> tuple[int, str, str | None]:
+        with pytest.raises(ArtifactError) as refused:
+            engine.check_can_start("owner-test")
+        return refused.value.status, refused.value.message, refused.value.code
+
+    mirror.waiting["owner-test"] = "e1"
+    try:
+        answers.append(refusal())
+    finally:
+        mirror.waiting.clear()
+    mirror.queued["owner-test"] = "e1"
+    try:
+        answers.append(refusal())
+    finally:
+        mirror.queued.clear()
+    mirror.queuing.add("owner-test")
+    try:
+        answers.append(refusal())
+    finally:
+        mirror.queuing.clear()
+    assert answers == [
+        (409, "The artifact is already being processed", None),
+        (409, "The artifact is already queued", runner.QUEUED_CODE),
+        (409, "The artifact is already queued", runner.QUEUED_CODE),
+    ]
+    engine.check_can_start("owner-test")
+
+
+def test_the_run_engine_holds_the_queue_only_through_its_mirror() -> None:
+    tree = _module_tree()
+    cls = _class_named(tree, "RunEngine")
+    init = next(
+        node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "__init__"
+    )
+    assigned = [
+        target.attr
+        for node in ast.walk(init)
+        if isinstance(node, ast.Assign | ast.AnnAssign)
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        if isinstance(target, ast.Attribute)
+        and target.attr in _QUEUE_NAMES
+        and isinstance(target.value, ast.Name)
+        and target.value.id == "self"
+    ]
+    assert assigned == []
+    getters = {name: _forwarding_property_nodes(cls, name) for name in _QUEUE_NAMES}
+    assert {name: len(found) for name, found in getters.items()} == {
+        "_queued": 1,  # the getter only: no test assigns it
+        "_waiting": 1,
+        "_queuing": 0,  # no test uses it
+    }
+    inside = {id(node) for found in getters.values() for f in found for node in ast.walk(f)}
+    classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
+    assert "_GuardHooks" in {
+        scope.name for scope in classes
+    }  # the walk sees the helper classes too
+    for scope in classes:
+        touched = [
+            (node.attr, node.lineno)
+            for node in ast.walk(scope)
+            if isinstance(node, ast.Attribute)
+            and node.attr in _QUEUE_NAMES
+            and id(node) not in inside
+            and (
+                (isinstance(node.value, ast.Name) and node.value.id == "self")
+                or (
+                    isinstance(node.value, ast.Attribute)
+                    and node.value.attr == "_engine"
+                    and isinstance(node.value.value, ast.Name)
+                    and node.value.value.id == "self"
+                )
+            )
+        ]
+        assert touched == [], scope.name
+    for name in ("_queued", "_waiting"):
+        prop = inspect.getattr_static(RunEngine, name)
+        assert isinstance(prop, property), name
+        assert prop.fget is not None and prop.fset is None, name
+    assert not hasattr(RunEngine, "_queuing")
+
+
+class _ReadingSession:
+    """A session of the engine whose reads run ``meanwhile`` after the database answered, before the caller sees the answer."""
+
+    def __init__(self, inner: AsyncSession, meanwhile: Any) -> None:
+        self._inner = inner
+        self._meanwhile = meanwhile
+
+    async def __aenter__(self) -> Any:
+        session = await self._inner.__aenter__()
+        execute = session.execute
+
+        async def reading(*args: Any, **kwargs: Any) -> Any:
+            result = await execute(*args, **kwargs)
+            self._meanwhile()
+            return result
+
+        session.execute = reading  # type: ignore[method-assign]
+        return session
+
+    async def __aexit__(self, *exc: Any) -> Any:
+        return await self._inner.__aexit__(*exc)
+
+
+def test_a_card_queued_while_the_queue_is_read_stays_and_a_card_gone_from_the_database_goes(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = _engine(api)
+    mirror = engine._queue_mirror
+    real_session = engine._session
+    reads: list[dict[str, str]] = []
+    mine: list[asyncio.Task[Any] | None] = []
+
+    def meanwhile() -> None:
+        if asyncio.current_task() not in mine:
+            return  # a read of another task of the application
+        reads.append(dict(mirror.queued))
+        mirror.queued["late"] = (
+            "e-late"  # a start committed its queue row while the read was in flight
+        )
+
+    monkeypatch.setattr(engine, "_session", lambda: _ReadingSession(real_session(), meanwhile))
+
+    async def sync() -> None:
+        mine.append(asyncio.current_task())
+        async with engine._wake_lock:  # no wake-up of the application runs its own read meanwhile
+            mirror.queued["gone"] = "e-gone"
+            mirror.waiting["gone-waiting"] = "e-gone-waiting"
+            mirror.queuing.add("being-queued")
+            await engine._sync_queued()
+
+    assert api.portal is not None
+    try:
+        api.portal.call(sync)
+        assert reads == [{"gone": "e-gone"}]  # the hook ran once, inside the read
+        assert mirror.queued == {"late": "e-late"}  # noted before: gone; added meanwhile: stays
+        assert mirror.waiting == {}
+        assert mirror.queuing == {"being-queued"}
+    finally:
+        mirror.queued.clear()
+        mirror.waiting.clear()
+        mirror.queuing.clear()
