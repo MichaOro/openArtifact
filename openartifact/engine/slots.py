@@ -160,7 +160,8 @@ class RunSlots:
     def has_room(self) -> bool:
         """Whether one more execution fits under the operator's cap and the user's limit. A run that waits inside a called pipeline keeps
         its job alive, but does not count; once a stop took that job out of the registry, its entry does not count either (it goes in the
-        job's own finally, after the cancel, and until then the registry has one job fewer already)."""
+        job's own finally, after the cancel, and until then the registry has one job fewer already). A task that only finishes (``tails``: its end is
+        saved, the registry no longer holds it) takes no place."""
         parked = sum(
             1
             for execution_id in self.parked

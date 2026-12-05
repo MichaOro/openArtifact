@@ -1846,10 +1846,13 @@ class RunEngine:
             )
 
     async def set_stop(self, active: bool, not_stopped: list[str] | None = None) -> int:
-        """Switch the emergency stop on or off; on: abort every execution that runs. Returns how many were aborted.
+        """Switch the emergency stop on or off; on: cancel what waits in the queue and stop every run that has a job or is ``running``. Returns
+        how many were aborted (the cancelled queue entries and the stopped runs). A run whose end is saved and whose job only finishes is
+        over already: its card is free and nothing is stopped there (the shutdown, not this, waits for such a task).
 
         A stop that fails (a database that stays locked, any other error) is logged and does not end the loop: the other runs are stopped
-        all the same, and the cards whose stop failed are appended to ``not_stopped`` when the caller gives a list.
+        all the same, and the cards whose stop failed are appended to ``not_stopped`` when the caller gives a list. Such a run stays as it is
+        (still ``running``); a second stop closes it.
 
         Order matters for the race with a start that is on its way: the state is written first, then the process
         remembers it, then the starts that have not finished are waited for (each of them either refuses itself or
