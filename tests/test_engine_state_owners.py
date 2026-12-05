@@ -680,6 +680,25 @@ def test_only_a_job_the_stop_took_leaves_its_end_action_to_the_stop() -> None:
     assert owner.took_job("c") is False and owner.taken == set()
 
 
+def test_a_stop_that_took_a_parked_job_does_not_free_a_place_before_the_parked_entry_goes() -> None:
+    """The entry of a parked run goes in the finally of its own job, after the stop cancelled it. Until then the job is taken out of the
+    registry while the entry still stands: the count must not take one running job for that."""
+    owner = _admission(max_runs=3)
+    owner.slots.set_parallel_limit(1)
+    owner.slots.jobs["running"] = _fake_job()
+    owner.slots.jobs["inner"] = _fake_job()
+    owner.enter_wait("inner", "e-inner", _fake_parked())
+    assert owner.has_room() is False  # 2 jobs - 1 parked == 1 == the user's limit
+    assert owner.slots.take_job("inner") is not None
+    assert owner.has_room() is False  # one job runs: the taken job's entry must not count in its place
+    owner.unpark("e-inner")  # the cancelled job's finally
+    assert owner.has_room() is False  # 1 job, nothing parked
+    owner.slots.end_stop("inner")
+    assert owner.has_room() is False
+    owner.slots.jobs.pop("running")
+    assert owner.has_room() is True
+
+
 def test_the_admission_refuses_a_start_of_a_card_being_stopped_as_already_being_processed() -> None:
     owner = _admission()
     owner.slots.stopping.add("c")
