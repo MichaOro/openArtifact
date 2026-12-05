@@ -1,8 +1,9 @@
 """The wake-ups of the queue of executions (ADR-129, ADR-128): a wake-up reads the queue from the database into the copies in memory, makes
 the notes say their places and begins what waits, oldest first, as far as places are free.
 
-The waker holds the lock that lets one wake-up at a time work on the queue, the wake-ups that were asked for without waiting for them, and
-whether the application is shutting down. None of it mirrors the database. It asks :class:`~openartifact.engine.admission.Admission` and the
+The waker holds the lock that lets one wake-up at a time work on the queue, and the wake-ups that were asked for without waiting for them.
+Whether the application is shutting down is not its own: it reads and sets the :class:`~openartifact.engine.state.EngineState`. None of it
+mirrors the database. It asks :class:`~openartifact.engine.admission.Admission` and the
 four owners it holds. What it needs of the engine (a session, publishing the places, beginning a queued start, letting a waiting run go on,
 the wake-up nobody waits for) it gets as callables that look the engine's attribute up when they are called, so that what is put on the engine
 later is what runs. A place is never given twice because the check of the room and the registration of the start have no ``await`` between
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.engine import queue as run_queue
 from openartifact.engine.admission import Admission
+from openartifact.engine.state import EngineState
 from openartifact.models import RunStatus
 
 
@@ -34,6 +36,7 @@ class Waker:
         start_entry: Callable[[run_queue.Entry], Awaitable[str]],
         wake_waiting: Callable[[run_queue.Entry], Awaitable[str]],
         quiet_wake: Callable[[], Coroutine[Any, Any, None]],
+        state: EngineState | None = None,
     ) -> None:
         self.admission = admission
         self._open_session = open_session
@@ -43,14 +46,15 @@ class Waker:
         self._quiet_wake = quiet_wake
         #: One wake-up at a time takes a place for a queued start; the check of the room and the registration of the start are one step.
         self.lock = asyncio.Lock()
-        #: The application is shutting down: no more wake-ups are asked for (the runs that are cancelled then must not start what waits).
-        self.closing = False
+        #: Whether the application is shutting down is read from here and set by :meth:`close`: no more wake-ups are asked for and none
+        #: begins anything (the runs that are cancelled then must not start what waits). The engine reads the same object.
+        self.state = state if state is not None else EngineState()
         #: The wake-ups that were asked for without waiting for them (kept so they are not collected before they ran).
         self.wakes: set[asyncio.Task[Any]] = set()
 
     def wake_soon(self) -> None:
         """Ask for a wake-up without waiting for it; nothing happens while closing or without a running loop."""
-        if self.closing:
+        if self.state.closing:
             return
         try:
             task = asyncio.get_running_loop().create_task(self._quiet_wake())
@@ -60,12 +64,17 @@ class Waker:
         task.add_done_callback(self.wakes.discard)
 
     async def wake(self) -> int:
-        """Start what waits as far as places are free, oldest first; returns how many began."""
+        """Start what waits as far as places are free, oldest first; returns how many began. Once the application is shutting down
+        nothing more begins: a wake-up that is asked for after :meth:`close` returns 0, and one that is working stops at its next turn."""
         started = 0
+        if self.state.closing:
+            return started
         async with self.lock:
             await self.sync_queued()
             await self._publish_places()
             while not self.admission.stop_gate.active:
+                if self.state.closing:
+                    break  # the application shut down while this wake-up was working: what waits stays in the queue
                 async with self._open_session() as session:
                     entry = await run_queue.head(session)
                 if entry is None:
@@ -104,7 +113,7 @@ class Waker:
 
     async def close(self) -> None:
         """The application shuts down: no more wake-ups are asked for, and those on their way are cancelled and waited for."""
-        self.closing = True
+        self.state.closing = True
         wakes = list(self.wakes)
         for wake in wakes:
             wake.cancel()

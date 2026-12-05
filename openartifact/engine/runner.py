@@ -117,7 +117,9 @@ RUN_READ_RESULTS = 200
 #: How a time limit in minutes becomes seconds (one place, so a test can make a minute short).
 SECONDS_PER_MINUTE = 60
 _UNSET: Any = object()
-#: How long ``set_stop`` waits for starts that are on their way (they take milliseconds).
+#: How long ``set_stop`` waits for starts that are on their way (they take milliseconds), and how long ``shutdown`` waits for starts, for jobs
+#: and for the tasks that are finishing (close the monitor, remove the files, apply the end action: database writes of milliseconds each).
+#: One value for both: what is not over within it is not going to be, and the shutdown must end.
 _START_WAIT_SECONDS = 10.0
 #: How often ``stop`` tries its closing write when the database is locked (the connection already waited for its own timeout), and how long
 #: it pauses between the tries.
@@ -556,6 +558,8 @@ class RunEngine:
             wake_waiting=lambda entry: self._wake_waiting(entry),
             quiet_wake=lambda: self._wake_quietly(),
         )
+        #: What the engine, the waker and the walk of a run share about the life of the application (it is shutting down); the waker holds it.
+        self._state = self._waker.state
         self.guard_settings = guards or GuardSettings()
         #: The guard monitor of every execution that runs, by execution id (heartbeats, previews).
         self.monitors: dict[str, tuple[str, Monitor]] = {}
@@ -727,7 +731,7 @@ class RunEngine:
             raise ArtifactError(422, "version is draft or published")
         # Everything up to the registration of the background task happens for one artifact at a time:
         # the check below runs before the first await, so a second start cannot slip in.
-        if self._waker.closing:
+        if self._state.closing:
             raise ArtifactError(409, "The application is shutting down")
         self.check_can_start(task_id, dry_run=dry_run)
         request = {
@@ -2007,19 +2011,40 @@ class RunEngine:
         )
 
     async def shutdown(self) -> None:
-        """Cancel the running background tasks (and the wake-ups of the queue that are on their way). A start that is on its way is waited for
-        (at most ``_START_WAIT_SECONDS``): the job it makes is cancelled too, so no job is left when this returns."""
+        """Close the waker (the wake-ups of the queue that are on their way are cancelled), cancel the jobs whose run has not saved its end, and
+        wait for starts, jobs and the tasks that are finishing until none is left. A start that is on its way is waited for: the job it makes
+        is cancelled too. A run whose end is saved (it ended by itself, or a guard paused it) is not cancelled: its last steps run on and its
+        end action is applied. The wait has one deadline, ``_START_WAIT_SECONDS``; when it is reached one warning names how many tasks were
+        not waited for, and this returns, so a task that does not end (it ignores the cancel, or hangs in its last steps) cannot hold up the
+        application. Otherwise no job and no tail is left when this returns."""
         await self._waker.close()
         deadline = time.monotonic() + _START_WAIT_SECONDS
+        cancelled: set[asyncio.Task[None]] = (
+            set()
+        )  # a task is cancelled once: a second cancel would break the steps it is doing
         while self._slots.anything_runs():
             jobs = self._slots.jobs_snapshot()
-            if not jobs:
-                if time.monotonic() >= deadline:
-                    break
-                await asyncio.sleep(0.02)
-                continue
             for job in jobs.values():
-                job.cancel()
+                if job not in cancelled and not self._slots.end_is_saved(job):
+                    cancelled.add(job)
+                    job.cancel()
+            waiting = {
+                task for task in (*jobs.values(), *self._slots.tails_snapshot()) if not task.done()
+            }
+            if (
+                waiting or not jobs
+            ):  # the turn's tasks are not over (or only starts are on their way): look again soon
+                if time.monotonic() >= deadline:
+                    logger.warning(
+                        "The shutdown did not wait for %d task(s) that were still running",
+                        len(waiting) + self._slots.starting_count(),
+                    )
+                    return
+                if waiting:
+                    await asyncio.wait(waiting, timeout=0.02, return_when=asyncio.FIRST_COMPLETED)
+                else:
+                    await asyncio.sleep(0.02)
+                continue
             await asyncio.gather(*jobs.values(), return_exceptions=True)
             for task_id, job in jobs.items():
                 self._slots.forget_job(task_id, job)
@@ -2063,6 +2088,10 @@ class RunEngine:
                 )
             changes = await self._close_execution(session, run) if status is not None else None
             await session.commit()
+            if status is not None:
+                self._slots.mark_end_saved(
+                    task_id
+                )  # no await since the commit: the shutdown does not cancel a run that has ended
         if status in (RunStatus.DONE, RunStatus.FAILED):
             self._release(
                 task_id
@@ -2140,6 +2169,9 @@ class RunEngine:
             await self._pause_running_stages(session, run.id)
             changes = await self._close_execution(session, run)
             await session.commit()
+            self._slots.mark_end_saved(
+                task_id
+            )  # no await since the commit: the job keeps its place until its last steps, but is not cancelled
         await self._publish(task_id)
         self.history.publish(changes)
 
@@ -2283,7 +2315,7 @@ class RunEngine:
             interrupt = walk.interrupt if walk else None
             current = asyncio.current_task()
             if interrupt is None or current is None:
-                aborted = self._waker.closing  # the waker is closed before the jobs are cancelled; a stop or a guard does not close it
+                aborted = self._state.closing  # the waker is closed before the jobs are cancelled; a stop or a guard does not close it
                 raise
             current.uncancel()  # an interval guard stopped the running node: the run ends as it decided
             if interrupt.kind == "pause":

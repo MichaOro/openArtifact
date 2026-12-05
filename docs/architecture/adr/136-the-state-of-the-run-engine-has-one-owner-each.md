@@ -6,7 +6,7 @@
 **Superseded by:** —  
 **Amends:** —  
 **Amended by:** —  
-**Implemented in:** `openartifact/engine/stop_switch.py` (`StopGate`), `openartifact/engine/quota.py` (`QuotaGate`), `openartifact/engine/slots.py` (`RunSlots`), `openartifact/engine/queue.py` (`QueueMirror`), `openartifact/engine/admission.py` (`Admission`), `openartifact/engine/waker.py` (`Waker`), `openartifact/engine/end_actions.py` (`EndActions`), `openartifact/engine/runner.py` (`RunEngine` holds them), `tests/test_engine_state_owners.py`  
+**Implemented in:** `openartifact/engine/stop_switch.py` (`StopGate`), `openartifact/engine/quota.py` (`QuotaGate`), `openartifact/engine/slots.py` (`RunSlots`), `openartifact/engine/queue.py` (`QueueMirror`), `openartifact/engine/admission.py` (`Admission`), `openartifact/engine/waker.py` (`Waker`), `openartifact/engine/state.py` (`EngineState`), `openartifact/engine/end_actions.py` (`EndActions`), `openartifact/engine/runner.py` (`RunEngine` holds them), `tests/test_engine_state_owners.py`  
 **Affected chapters:** [building block view 5.6](../arc42/05-building-block-view/05.06-execution-engine-internals.md#who-owns-which-state), [5.3](../arc42/05-building-block-view/05.03-backend-components.md)
 
 ## 1. Context
@@ -34,10 +34,10 @@ interface and reaches that state only through the owner.**
 |---|---|---|---|
 | `StopGate` | `stop_switch.py` | the emergency stop as this process last saw it | yes: read at startup and when it is asked, written when it is set |
 | `QuotaGate` | `quota.py` | the weighted quota, the weights, the ledger of what running actions hold | the quota and the weights (personal settings); the ledger lives in the process |
-| `RunSlots` | `slots.py` | the starts on their way, the jobs, the parked jobs, the cards being stopped, the operator's cap, the user's limit | only the user's limit (a personal setting) |
+| `RunSlots` | `slots.py` | the starts on their way, the jobs, the tasks still finishing (`tails`), the parked jobs, the cards being stopped, the operator's cap, the user's limit | only the user's limit (a personal setting) |
 | `QueueMirror` | `queue.py` | the cards that wait in the queue, the starts being written into it, the runs that wait mid-pipeline | yes: `execution_queue` with the state of the execution, brought in step at every wake-up |
 | `Admission` | `admission.py` | no container; the four owners above | — |
-| `Waker` | `waker.py` | the lock of the wake-ups, the wake-ups on their way, whether the application shuts down | no |
+| `Waker` | `waker.py` | the lock of the wake-ups, the wake-ups on their way (whether the application shuts down is the `EngineState` it sets, see the update of 2026-12-06) | no |
 | `EndActions` | `end_actions.py` | what each run asked to be done to its own card when it ends (archive or delete), by card | no: lives in the process only |
 
 The rules that hold for all of them:
@@ -102,3 +102,24 @@ One limit that the decision always had is now written down: the owners are objec
 shared, so a second process on the same data directory would not see it; that is why the application takes a lock on the
 data directory ([ADR-094](094-one-process-per-data-directory-lock.md)). Moving a decision of the admission to another
 process would need the state in the database first.
+
+## Update (2026-12-06): the tasks that are still finishing, and the signal that the application shuts down
+
+Two additions to the state of the engine, both in the process only, neither mirrors the database:
+
+- **`RunSlots.tails`** holds the tasks that left `jobs` while they still run: the end of their run is saved and their card is free, but their
+  last steps (close the monitor, remove the files, apply the end action) are not done. A task moves there in the step in which it leaves `jobs`
+  (`release_own`, `take_job`, `forget_job`) and a done callback removes it (`tails_snapshot` gives a copy of those still running). `has_room`
+  and `busy` do not count `tails`: the card is free on purpose. `RunSlots` also notes the jobs whose run has saved its end while they are still
+  registered (`mark_end_saved`, `end_is_saved`), so that the shutdown cancels only the others. `starting_count` gives the number of starts on
+  their way. All of it is synchronous, like every other operation of the owner.
+- **`EngineState`** (`engine/state.py`) is a small object with one field, `closing`: the application is shutting down. It replaces the flag
+  that the `Waker` held. `Waker.close` sets it, and the engine (`RunEngine.start`, the walk that tells an aborted run), the `Waker.wake_soon`
+  and `Waker.wake` read it; `wake` starts nothing once it is set. The `Waker` creates the object when it is not given one, and the engine
+  takes it from the waker (`engine._state is engine._waker.state`), so the construction call of the waker is unchanged.
+
+Relations: `state.py` imports only the standard library and uses no other owner; `waker.py` imports it, as it imports `admission.py`; the four
+leaves do not import it. `RunEngine.shutdown` uses `RunSlots` (through its operations), `Waker.close` and the deadline `_START_WAIT_SECONDS`,
+and does not touch a container. The text of the decision above stays: there are seven owners of state in the sense of the table, and
+`EngineState` is the shared signal beside them, not an eighth owner of admission state. What the shutdown does with `tails` is in
+[ADR-137](137-a-run-aborted-by-the-shutdown-does-not-apply-its-end-action.md#6-the-shutdown-waits-for-the-tail-of-a-run-that-ended-by-itself).

@@ -609,6 +609,7 @@ def test_the_run_slots_decide_synchronously() -> None:
         "begin_stop",
         "being_stopped",
         "busy",
+        "end_is_saved",
         "end_start",
         "end_stop",
         "forget_job",
@@ -616,10 +617,13 @@ def test_the_run_slots_decide_synchronously() -> None:
         "has_room",
         "job_ids",
         "jobs_snapshot",
+        "mark_end_saved",
         "parked_future",
         "register_job",
         "release_own",
         "set_parallel_limit",
+        "starting_count",
+        "tails_snapshot",
         "take_job",
         "took_job",
     ]  # no other method that could hide an await
@@ -1602,7 +1606,7 @@ def test_wake_soon_keeps_its_wake_up_while_it_runs_and_drops_it_when_it_is_done(
 def test_wake_soon_while_closing_does_not_call_the_quiet_wake_up() -> None:
     quiet = _QuietWakes()
     owner = _waker(quiet)
-    owner.closing = True
+    owner.state.closing = True
 
     async def scenario() -> None:
         owner.wake_soon()
@@ -1637,7 +1641,7 @@ def test_close_sets_closing_first_cancels_the_held_wake_up_and_waits_for_it() ->
         (task,) = owner.wakes
         await began.wait()
         await owner.close()
-        assert owner.closing is True
+        assert owner.state.closing is True
         assert task.cancelled() is True and quiet.ended is False
         assert owner.wakes == set()
         owner.wake_soon()
@@ -1677,7 +1681,7 @@ def test_after_shutdown_the_waker_is_closing_and_no_wake_up_is_scheduled(api: Te
     async def scenario() -> tuple[bool, set[asyncio.Task[Any]]]:
         await engine.shutdown()
         engine.wake_soon()
-        return engine._waker.closing, set(engine._waker.wakes)
+        return engine._state.closing, set(engine._waker.wakes)
 
     assert api.portal is not None
     assert api.portal.call(scenario) == (True, set())
@@ -2838,7 +2842,7 @@ _NAMED_EXCEPTIONS = {
 }
 _NAMED_SCALARS = {
     **_SCALAR_READS,
-    "self._waker.closing": "one flag: the application shuts down",
+    "self._state.closing": "one flag: the application shuts down",
 }
 
 
