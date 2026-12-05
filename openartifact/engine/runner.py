@@ -1668,6 +1668,8 @@ class RunEngine:
         """
         if task_id in self._slots.starting:
             raise ArtifactError(409, "The artifact is just being started")
+        if self._slots.being_stopped(task_id):  # the stop on its way answers for the card
+            raise ArtifactError(409, "The artifact is already being stopped")
         # no await before the mark: until the stop is over, a wake-up does not begin the card and a start is refused
         self._slots.stopping.add(task_id)
         wakes_itself = False  # the stop took a waiting entry and wakes the queue itself
