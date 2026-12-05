@@ -52,6 +52,8 @@ filter in the `INPUT` chain; do not rely on such a firewall to protect a `0.0.0.
 Inside the container the application listens on `0.0.0.0` (the image sets `OPENARTIFACT_HOST` itself, or the published port would not
 arrive); what reaches the outside is decided by `OPENARTIFACT_BIND`. A **native start** (`openartifact`) listens on `127.0.0.1` by default;
 if it must be reachable from the network, set `OPENARTIFACT_HOST` explicitly, set a token first and put a proxy with TLS in front.
+The application does not start on an address other than loopback without a token (the container image included), unless
+`OPENARTIFACT_ALLOW_OPEN_NETWORK=true` says that open access is meant; the message names both.
 
 ## Start messages
 
