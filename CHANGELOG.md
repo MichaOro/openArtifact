@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.4.0](https://github.com/MichaOro/openArtifact/compare/v0.3.0...v0.4.0) (2026-12-05)
+
+
+### Features
+
+* **ci:** the page of releases is filled from the changelog on the release pull request ([d574759](https://github.com/MichaOro/openArtifact/commit/d57475965ca38baa9f37de789e183f100354bf4a))
+* **core:** the application is a core and a distribution 0 that registers into it ([7bea325](https://github.com/MichaOro/openArtifact/commit/7bea325d603d5881603a9931094875c81c651d49))
+
+
+### Bug Fixes
+
+* **core:** a page-region template that cannot be read refuses its distribution; review fixes ([9d7269d](https://github.com/MichaOro/openArtifact/commit/9d7269db1434b972e89dec7e37c16c37baac6fc3))
+* **core:** alembic check names distribution 0 as the host when it works out the foreign tables ([69c43f7](https://github.com/MichaOro/openArtifact/commit/69c43f7238acbaeb88e481475929b97a033954c4))
+* **core:** draw a foreign part that fails while a page is drawn empty, with one finding ([86e3ef1](https://github.com/MichaOro/openArtifact/commit/86e3ef12ea925af5b2003bcb0b59ba456fcee811))
+* **core:** the board tools of the MCP server are a private attribute of the application, not an attribute of app.state ([3ec3376](https://github.com/MichaOro/openArtifact/commit/3ec3376ba6730dd4d609f8fb61552cfe3a620c3e))
+* **core:** the board tools of the MCP server live on the application, not in a weak cache that keeps every finished application alive ([a726758](https://github.com/MichaOro/openArtifact/commit/a726758b63a4cacaac56faf936ecd04c2e776369))
+* **core:** the layout file arranges only arrangeable slots ([e5cf78a](https://github.com/MichaOro/openArtifact/commit/e5cf78af3c28541077b61bb22cd7caf62dce187f))
+* **core:** the migration run and the start check name the host, and a broken foreign chain is one sentence ([7067528](https://github.com/MichaOro/openArtifact/commit/7067528d9aaabe7a8187f04de0ad37b3c0535a02))
+* **core:** the parts' guard objects are private attributes of the application, not entries of app.state ([eac2ab5](https://github.com/MichaOro/openArtifact/commit/eac2ab5813eaf927584d9338cf741d46b7fd9ac5))
+* **image:** the start ends with exit code 2 when the migration stops with its sentence ([c5321d6](https://github.com/MichaOro/openArtifact/commit/c5321d64274d99f826f67c8e781110c6564a810c))
+
 ## [0.3.0](https://github.com/MichaOro/openArtifact/compare/v0.2.0...v0.3.0) (2026-12-04)
 
 

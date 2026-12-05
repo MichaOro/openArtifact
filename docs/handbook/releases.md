@@ -36,6 +36,23 @@ Every version has **one section**. Its heading is a level-2 heading with the ver
 
 The heading must be exactly `## <version> (<yyyy-mm-dd>)` with a version such as `1.2.0` (no `-rc1` or other suffix). A list has one `- ` line for each item; a long item goes on in an indented line. The newest entry comes first. A test reads this page and fails when a hand edit breaks the shape, because a heading that does not parse is not found by the assistant.
 
+## 0.4.0 (2026-12-05)
+
+### New
+- ci: the page of releases is filled from the changelog on the release pull request
+- core: the application is a core and a distribution 0 that registers into it
+
+### Changed
+- core: a page-region template that cannot be read refuses its distribution; review fixes
+- core: alembic check names distribution 0 as the host when it works out the foreign tables
+- core: draw a foreign part that fails while a page is drawn empty, with one finding
+- core: the board tools of the MCP server are a private attribute of the application, not an attribute of app.state
+- core: the board tools of the MCP server live on the application, not in a weak cache that keeps every finished application alive
+- core: the layout file arranges only arrangeable slots
+- core: the migration run and the start check name the host, and a broken foreign chain is one sentence
+- core: the parts' guard objects are private attributes of the application, not entries of app.state
+- image: the start ends with exit code 2 when the migration stops with its sentence
+
 ## 0.3.0 (2026-12-04)
 
 ### New
