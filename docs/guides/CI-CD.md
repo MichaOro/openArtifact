@@ -179,6 +179,16 @@ it is merged into `main`**; GitHub also disables scheduled workflows of a reposi
 How it fits the daily work: a push to a branch starts nothing; the pull request shows whether the core is green, and the nightly full run reports
 the state of the branches (and every defect in an extended test) the next morning. A branch that was red stays quiet until it gets a new commit. A release always runs the full tier first.
 
+### Caches
+
+A run that tests a passed `ref` (the nightly full run, which tests branches) **restores caches and writes none**. In `ci.yml` the
+`save-cache` of every `astral-sh/setup-uv` step and the `cache-to` of the two Docker builds are bound to `inputs.ref == ''`: with a
+`ref` the uv cache and the layer cache are read, never saved. A pull request, a push to `main` and the release pass no `ref` and save
+their caches as before. The image that is published is built **without any cache**: the step that pushes it in `release.yml` has neither
+`cache-from` nor `cache-to`, so it is built from the tagged commit only. The reason: a scheduled run writes into the cache of the default
+branch, and a later run on `main` (a release) restores from it. Code of a branch must not be able to leave anything behind that a release
+reads. `pr-build.yml` keeps its layer cache; it runs for pull requests only, and its entries belong to the pull request.
+
 ### What only the first real run on GitHub can show
 
 These cannot be checked on a machine; look at them at the first scheduled run and the first run by hand (after the merge into `main`):
@@ -194,6 +204,7 @@ These cannot be checked on a machine; look at them at the first scheduled run an
   picks the data of one branch only.
 - **The concurrency group** of a called workflow (`ci-full-<run id>-<commit>`), that `cancel-in-progress` cancels only stale pull request and push runs, and the behaviour of a push plus a pull request for the same commit (the job `trigger`).
 - **Cron and time zone:** `schedule` is always UTC and may start minutes late under load.
+- **The caches of a run with a `ref`:** that the post step of `Set up uv` logs `save-cache is false. Skipping save cache step.` and the Docker steps export no layer cache in the nightly run, and that a pull request and a push to `main` still save (the cache list of the repository shows the new entries).
 - **`DIFF_FAIL_UNDER`:** `vars` in the workflow `env`, and the annotation of the diff coverage in the summary.
 
 ## Docker Build
