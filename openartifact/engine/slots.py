@@ -11,6 +11,13 @@ import asyncio
 import enum
 
 
+def _keep_as_tail(tails: set[asyncio.Task[None]], job: asyncio.Task[None]) -> None:
+    """A job that leaves the registry while it still runs is kept in ``tails`` until it ends (a done callback takes it out)."""
+    if asyncio.isfuture(job) and not job.done():
+        tails.add(job)
+        job.add_done_callback(tails.discard)
+
+
 class StopRefusal(enum.Enum):
     """Why a stop of a card is not let through (see :meth:`RunSlots.begin_stop`)."""
 
@@ -39,6 +46,13 @@ class RunSlots:
         self.starting: set[str] = set()
         #: The running jobs, by task id.
         self.jobs: dict[str, asyncio.Task[None]] = {}
+        #: The tasks that left :attr:`jobs` while they still run: the end of their run is saved and its card is free, but the last steps (close
+        #: the monitor, remove the files, apply the end action) are not done. They take no place (:meth:`has_room` does not count them) and a
+        #: new start of their card is let through; the shutdown waits for them and does not cancel them. A done callback removes a task.
+        self.tails: set[asyncio.Task[None]] = set()
+        #: The jobs whose run has saved its end, while they are still registered (a paused run keeps its job until its last steps): the
+        #: shutdown does not cancel them, it waits for them like for the tails. A done callback removes a job.
+        self.saved: set[asyncio.Task[None]] = set()
         #: The runs that wait inside a called pipeline (the job stays, it cannot be started again there), by execution id: the wake-up lets
         #: them go.
         self.parked: dict[str, asyncio.Future[None]] = {}
@@ -94,9 +108,13 @@ class RunSlots:
         """Whether a start is on its way. Read again at each turn of a loop that waits for the starts: the answer is of this moment."""
         return bool(self.starting)
 
+    def starting_count(self) -> int:
+        """How many starts are on their way now."""
+        return len(self.starting)
+
     def anything_runs(self) -> bool:
-        """Whether a start is on its way or a job is registered (the shutdown goes on while this holds)."""
-        return bool(self.jobs or self.starting)
+        """Whether a start is on its way, a job is registered or a task is still finishing (the shutdown goes on while this holds)."""
+        return bool(self.jobs or self.starting or any(not task.done() for task in self.tails))
 
     def job_ids(self) -> set[str]:
         """The cards that have a job now, as a copy: a later change of the registry does not reach it."""
@@ -107,10 +125,30 @@ class RunSlots:
         registry."""
         return dict(self.jobs)
 
+    def tails_snapshot(self) -> set[asyncio.Task[None]]:
+        """The tasks that are still finishing now, as a copy."""
+        return {task for task in self.tails if not task.done()}
+
+    def mark_end_saved(self, task_id: str) -> None:
+        """The end of the run is saved (the commit that closes it has returned): the shutdown must not cancel its job any more, wherever the job
+        is registered. Only the card's own job marks itself; the engine calls this with no ``await`` after the commit, so a cancel that
+        arrives inside the commit leaves the job unmarked, which is the safe direction (its end action is forgotten, never applied for an end
+        nobody saw)."""
+        job, current = self.jobs.get(task_id), asyncio.current_task()
+        if current is not None and job is current:
+            self.saved.add(job)
+            job.add_done_callback(self.saved.discard)
+
+    def end_is_saved(self, job: asyncio.Task[None]) -> bool:
+        """Whether the job marked its run's end as saved."""
+        return job in self.saved
+
     def forget_job(self, task_id: str, job: asyncio.Task[None]) -> bool:
-        """Take the card's entry out of the registry if it still is ``job`` (a run that replaced the job keeps its entry). Whether it did."""
+        """Take the card's entry out of the registry if it still is ``job`` (a run that replaced the job keeps its entry). Whether it did. A job
+        that still runs goes to ``tails`` in the same step."""
         if self.jobs.get(task_id) is job:
             del self.jobs[task_id]
+            _keep_as_tail(self.tails, job)
             return True
         return False
 
@@ -141,10 +179,12 @@ class RunSlots:
         return task_id in self.stopping
 
     def take_job(self, task_id: str) -> asyncio.Task[None] | None:
-        """A stop takes the card's job out of the registry, and notes that it took it (one step: no await in between)."""
+        """A stop takes the card's job out of the registry, and notes that it took it (one step: no await in between). The job, which the stop
+        cancels and awaits, goes to ``tails`` while it ends."""
         job = self.jobs.pop(task_id, None)
         if job is not None:
             self.taken.add(task_id)
+            _keep_as_tail(self.tails, job)
         return job
 
     def took_job(self, task_id: str) -> bool:
@@ -161,6 +201,9 @@ class RunSlots:
         return False
 
     def release_own(self, task_id: str) -> None:
-        """Forget the card's job if the task that calls this is that job (a run that replaced it keeps its entry)."""
-        if self.jobs.get(task_id) is asyncio.current_task():
+        """Forget the card's job if the task that calls this is that job (a run that replaced it keeps its entry). The task goes on, so it moves
+        to ``tails`` in the same step: the card is free, the last steps of the old run are not over."""
+        job, current = self.jobs.get(task_id), asyncio.current_task()
+        if current is not None and job is current:
             del self.jobs[task_id]
+            _keep_as_tail(self.tails, job)
