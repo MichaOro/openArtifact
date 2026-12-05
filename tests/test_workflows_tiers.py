@@ -16,7 +16,9 @@ docs/guides/CI-CD.md; what a file can prove, these tests do.
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -391,4 +393,135 @@ def test_code_scanning_leaves_out_the_tests_and_the_documentation_and_nothing_el
         "queries" not in config
         and "query-filters" not in config
         and "disable-default-queries" not in config
+    )
+
+
+# --- values that a person controls never become part of a shell script ---------------------------------------------------------
+
+# An expression in a `run` script is replaced by its value before the shell reads the script: a tag name with shell characters
+# would then run as commands in a job that may write contents and packages. A value reaches a script through `env:` and is read
+# there as a quoted variable. The allowlist holds the expressions that no outsider can shape; every entry says why it is safe.
+SAFE_EXPRESSIONS_IN_SCRIPTS: dict[str, str] = {}
+
+
+def run_scripts() -> list[tuple[str, str, str]]:
+    """(file, step, script) of every `run` of every workflow, and the `script` of a github-script step."""
+    found: list[tuple[str, str, str]] = []
+    for name in all_workflows():
+        for job_id, job in load(name)["jobs"].items():
+            for number, step in enumerate(job.get("steps", []) or []):
+                label = f"{name}:{job_id}:{step.get('name', number)}"
+                if "run" in step:
+                    found.append((name, label, step["run"]))
+                script = (step.get("with") or {}).get("script")
+                if isinstance(script, str):
+                    found.append((name, label, script))
+    return found
+
+
+def test_no_script_of_a_workflow_holds_an_expression_of_a_tag_a_version_or_an_event() -> None:
+    scripts = run_scripts()
+    assert any(name == "release.yml" for name, _, _ in scripts)  # the scan sees the release
+    for _, label, script in scripts:
+        for expression in re.findall(r"\$\{\{(.*?)\}\}", script, flags=re.S):
+            assert expression.strip() in SAFE_EXPRESSIONS_IN_SCRIPTS, (
+                f"{label}: `${{{{{expression}}}}}` in a script; pass it through `env:` and read the variable quoted"
+            )
+
+
+def release_step(name: str) -> dict[str, Any]:
+    steps = load("release.yml")["jobs"]["release"]["steps"]
+    return next(step for step in steps if step.get("name") == name)
+
+
+def run_step(
+    step: dict[str, Any], tmp_path: Path, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Runs the `run` of a step as GitHub does (bash -e) with only the variables given and the step's own `env` names."""
+    output = tmp_path / "github_output"
+    output.touch()
+    script = tmp_path / "step.sh"
+    script.write_text(step["run"], encoding="utf-8")
+    base = {
+        "PATH": os.environ["PATH"],
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_SHA": "0123456789abcdef",
+    }
+    return subprocess.run(
+        ["bash", "-e", str(script)],
+        cwd=tmp_path,
+        env={**base, **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        'v1.0.0"; touch injected; "',
+        "v1.0.0$(touch injected)",
+        "v1.0.0`touch injected`",
+        "v1.0.0\nv2.0.0",
+        "v1.0",
+        "v1.0.0-rc1",
+        "1.0.0",
+    ],
+)
+def test_the_release_refuses_a_tag_that_is_not_a_plain_version(tag: str, tmp_path: Path) -> None:
+    step = release_step("Extract version from tag")
+    for env in ({"INPUT_TAG": tag}, {"GITHUB_REF": f"refs/tags/{tag}"}):
+        result = run_step(step, tmp_path, {**env, "GITHUB_REPOSITORY": "Owner/Repo"})
+        assert result.returncode != 0, f"{tag!r} was accepted from {sorted(env)}"
+        assert not (tmp_path / "injected").exists()
+
+
+def test_the_release_takes_a_plain_version_tag_from_the_input_or_from_the_pushed_ref(
+    tmp_path: Path,
+) -> None:
+    step = release_step("Extract version from tag")
+    for env in ({"INPUT_TAG": "v12.3.45"}, {"GITHUB_REF": "refs/tags/v12.3.45"}):
+        result = run_step(step, tmp_path, {**env, "GITHUB_REPOSITORY": "Owner/Repo"})
+        assert result.returncode == 0, result.stderr
+        written = (tmp_path / "github_output").read_text(encoding="utf-8")
+        assert "tag=v12.3.45\n" in written and "version=12.3.45\n" in written
+        assert "image=ghcr.io/owner/repo\n" in written  # lower case, as an image reference must be
+
+
+def test_the_comparison_with_the_application_version_reads_the_values_as_variables(
+    tmp_path: Path,
+) -> None:
+    step = release_step("Tag must equal the application version")
+    (tmp_path / "openartifact").mkdir()
+    (tmp_path / "openartifact" / "version.py").write_text(
+        '__version__ = "1.2.3"\n', encoding="utf-8"
+    )
+    same = run_step(step, tmp_path, {"RELEASE_VERSION": "1.2.3", "RELEASE_TAG": "v1.2.3"})
+    assert same.returncode == 0, same.stderr
+    hostile = 'v9"; touch injected; "'
+    different = run_step(step, tmp_path, {"RELEASE_VERSION": hostile[1:], "RELEASE_TAG": hostile})
+    assert different.returncode != 0
+    assert not (tmp_path / "injected").exists()
+
+
+def test_one_uv_release_is_pinned_in_the_image_the_ci_and_the_audit() -> None:
+    """The three places cannot read one value; this test is what keeps them equal. The Dockerfile is the one that ships and the
+    one that Dependabot bumps (docker): a bump of the image fails here until the other two follow."""
+    root = WORKFLOWS.parents[1]
+    image = re.search(
+        r"^FROM ghcr\.io/astral-sh/uv:(\d+\.\d+\.\d+)@sha256:[0-9a-f]{64}\b",
+        (root / "Dockerfile").read_text(encoding="utf-8"),
+        flags=re.M,
+    )
+    assert image, "the uv image of the Dockerfile is not pinned by release and digest"
+    ci = load("ci.yml")["env"]["UV_VERSION"]
+    audit = [
+        (step.get("with") or {}).get("version")
+        for step in load("audit.yml")["jobs"]["pip-audit"]["steps"]
+        if str(step.get("uses", "")).startswith("astral-sh/setup-uv@")
+    ]
+    assert audit, "audit.yml does not set up uv"
+    assert {image.group(1), ci, *audit} == {image.group(1)}, (
+        f"uv: Dockerfile {image.group(1)}, ci.yml {ci}, audit.yml {audit}"
     )

@@ -70,13 +70,18 @@ jobs:
         env:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
-          # Strip leading 'v' if present; the input is set when called by release-please, else the pushed tag
+          # The input is set when called by release-please, else the pushed tag. Only a plain version (vX.Y.Z) goes on: the
+          # name of a tag is chosen by whoever may push one, and it is written into files and image tags below.
           TAG="${INPUT_TAG:-${GITHUB_REF#refs/tags/}}"
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-          echo "version=${TAG#v}" >> $GITHUB_OUTPUT
-          echo "short_sha=${GITHUB_SHA::8}" >> $GITHUB_OUTPUT
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The tag is not a plain version (vX.Y.Z)"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
           # Image references must be lower case; the repository name may not be.
-          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> $GITHUB_OUTPUT
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
           echo "Extracted version: ${TAG#v}"
 
       - name: The tagged commit is on main
@@ -85,10 +90,13 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::The tag is not on main"; exit 1; }
 
       - name: Tag must equal the application version
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
           VERSION="$(python3 -c "import re,pathlib; print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', pathlib.Path('openartifact/version.py').read_text()).group(1))")"
-          if [ "${{ steps.version.outputs.version }}" != "$VERSION" ]; then
-            echo "::error::Tag ${{ steps.version.outputs.tag }} does not match __version__ $VERSION in openartifact/version.py"
+          if [ "$RELEASE_VERSION" != "$VERSION" ]; then
+            echo "::error::Tag $RELEASE_TAG does not match __version__ $VERSION in openartifact/version.py"
             exit 1
           fi
           echo "Tag matches version $VERSION"
