@@ -1285,8 +1285,9 @@ class ArtifactService:
             except IntegrityError as error:  # the lane was deleted in the meantime
                 raise ArtifactError(409, LANE_GONE) from error
             updated = await self._read_after_save(session, task)
-        if payload.archive and not archive_now and run is not None:
-            self._engine.defer_to_end(updated.id, run, "archive", actor)
+        deferred = payload.archive and not archive_now and run is not None
+        if deferred:
+            self._engine.defer_to_end(updated.id, str(run), "archive", actor)
             updated.warnings.append("The artifact is archived when the run ends")
         # lane/position only -> "moved"; anything touching the content -> "updated"
         moved_only = result.changed <= {"status", "position"} and not archive_now
@@ -1299,6 +1300,8 @@ class ArtifactService:
             self._bus.publish("board.updated", {"archived": 1, "deleted": 0})
         if result.renumbered or archive_now:
             self._bus.publish("board.resync", {})  # the other cards of the lane moved
+        if deferred:
+            await self._settle_end(updated.id, str(run))
         if not chain:
             return updated
         return await self._after_save(updated, {before["status"], updated.status})
@@ -1316,6 +1319,7 @@ class ArtifactService:
             self._forbid_deleted(task)
             if run is not None and await self._forbid_while_processing(session, task.id, run):
                 self._engine.defer_to_end(task.id, run, "delete")
+                await self._settle_end(task.id, run)
                 return task.id
             await self._forbid_while_processing(session, task.id)
             task_id = task.id
@@ -1923,6 +1927,23 @@ class ArtifactService:
         if run is not None and running[1] == run:
             return True
         raise ArtifactError(409, "The artifact is being processed")
+
+    async def _settle_end(self, task_id: str, run: str) -> None:
+        """After the entry of an end action is made: look again whether the run ``run`` still works on the card. The run may have ended
+        between the check that let the request through and the entry (awaits lie between them), after its own end had applied and cleared
+        its entries, and then nobody would apply this one and the card would stay locked. If it has ended, the entry is applied now, through
+        the engine (whoever takes the entry applies it, so it is done once even when the run's end takes it first). While the run still
+        works, its end takes the entry."""
+        async with self._session() as session:
+            working = await session.scalar(
+                select(PipelineRun.id).where(
+                    PipelineRun.task_id == task_id,
+                    PipelineRun.status == RunStatus.RUNNING,
+                    PipelineRun.execution_id == run,
+                )
+            )
+        if working is None:
+            await self._engine.apply_end(task_id, run)
 
     def agent_asks(self, execution_id: str, text: str, agent: str) -> str | None:
         """An agent of the execution asks its one yes/no question (ADR-111); the refusal in words for the agent, or ``None``."""

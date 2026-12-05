@@ -15,6 +15,7 @@ from openartifact.engine.artifact_runner import CREATE, run_artifact
 from openartifact.engine.context import NodeIndex, RunContext, RunView
 from openartifact.exceptions import ArtifactError
 from openartifact.models import RunStatus
+from openartifact.tasks.schemas import TaskUpdate
 from tests.helpers import (
     build_pipeline,
     connect,
@@ -508,3 +509,95 @@ def test_a_stop_of_a_running_card_applies_the_end_action_once(
     wait_until(lambda: task["id"] in engine._slots.jobs, lambda held: not held)
     assert applied == [(task["id"], "archive")]
     assert engine.deferred(task["id"]) is None
+
+
+# ── the run asks for its end action while it ends (ADR-111) ───────────
+
+
+def _recorded_end_actions_with_actor(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> list[tuple[str, str, Any]]:
+    """The end actions the engine applies with who asked for them, recorded instead of done (the card stays)."""
+    applied: list[tuple[str, str, Any]] = []
+
+    async def recorded(task_id: str, action: str, actor: Any) -> None:
+        applied.append((task_id, action, actor))
+
+    monkeypatch.setattr(client.app.state.engine, "on_run_end", recorded)  # type: ignore[attr-defined]
+    return applied
+
+
+def _ask_at_the_end(
+    service: Any, task_id: str, action: str, execution_id: str, actor: Author
+) -> Any:
+    """What the Artifact node's Archive and Delete do: the run asks the service for its end action."""
+    if action == "archive":
+        return service.update(task_id, TaskUpdate(archive=True), actor, execution_id)
+    return service.delete(task_id, run=execution_id)
+
+
+@pytest.mark.parametrize("action", ["archive", "delete"])
+def test_a_run_that_ends_while_the_service_is_between_its_check_and_the_entry_still_gets_its_end_action(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    """The service has seen the run working and is held there; the run is stopped and its end applied nothing (no entry yet). When the service
+    goes on it makes the entry after the end: it is applied at once, exactly once, as the one who asked, and no entry stays."""
+    service = client.app.state.artifacts  # type: ignore[attr-defined]
+    engine = client.app.state.engine  # type: ignore[attr-defined]
+    applied = _recorded_end_actions_with_actor(client, monkeypatch)
+    pipeline, task = slow_pipeline(client), make_task(client)
+    _start(client, pipeline, task)
+    execution_id = wait_for_run(client, task, "running")["execution_id"]
+    actor = Author("run", "Node", execution_id)
+    real_check = service._forbid_while_processing
+    held, release = asyncio.Event(), asyncio.Event()
+
+    async def held_check(session: Any, task_id: str, run: str | None = None) -> bool:
+        answer = await real_check(session, task_id, run)
+        if answer and not held.is_set():
+            held.set()  # the run is seen working
+            await release.wait()
+        return bool(answer)
+
+    monkeypatch.setattr(service, "_forbid_while_processing", held_check)
+
+    async def race() -> bool:
+        asking = asyncio.ensure_future(
+            _ask_at_the_end(service, task["id"], action, execution_id, actor)
+        )
+        await held.wait()
+        await engine.stop(task["id"])  # the run ends meanwhile; it has no entry to apply
+        assert applied == []
+        release.set()
+        await asking
+        return bool(engine.deferred(task["id"]))
+
+    assert _race(client, race, release) is False
+    assert applied == [(task["id"], action, actor if action == "archive" else None)]
+
+
+def test_a_run_that_is_still_working_defers_and_a_delete_wins_over_an_archive(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The normal case: the entry is made and nothing is done while the run works; the end applies one action, the delete."""
+    service = client.app.state.artifacts  # type: ignore[attr-defined]
+    engine = client.app.state.engine  # type: ignore[attr-defined]
+    applied = _recorded_end_actions_with_actor(client, monkeypatch)
+    pipeline, task = slow_pipeline(client), make_task(client)
+    _start(client, pipeline, task)
+    execution_id = wait_for_run(client, task, "running")["execution_id"]
+    actor = Author("run", "Node", execution_id)
+
+    async def asks() -> tuple[str | None, str | None]:
+        await _ask_at_the_end(service, task["id"], "archive", execution_id, actor)
+        asked_archive = engine.deferred(task["id"])
+        await _ask_at_the_end(service, task["id"], "delete", execution_id, actor)
+        return asked_archive, engine.deferred(task["id"])
+
+    assert client.portal is not None
+    assert client.portal.call(asks) == ("archive", "delete")
+    assert applied == []  # nothing is done while the run works
+    stopped = client.post(f"/api/tasks/{task['id']}/run/stop")
+    assert (stopped.status_code, stopped.json()["status"]) == (200, "stopped")
+    wait_until(lambda: engine.deferred(task["id"]), lambda left: left is None)
+    assert applied == [(task["id"], "delete", None)]
