@@ -98,6 +98,40 @@ async def test_a_final_failure_is_tried_once_and_names_the_host_and_the_kind(
     assert "nowhere.example.org" in record.getMessage()
 
 
+async def test_a_host_with_an_at_sign_is_not_written_out(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A password with an ``@`` in a connection URL is cut at the first one; the rest of it ends up in the host."""
+    lookups(monkeypatch, NONAME)
+    with (
+        caplog.at_level(logging.WARNING, logger="openartifact.engine.http_runner"),
+        pytest.raises(AddressRefusedError) as raised,
+    ):
+        await vetted_addresses("xyzzy42@db.example.org", 5432, False)
+    assert (
+        str(raised.value)
+        == "The host name (not shown: it contains '@') could not be resolved (getaddrinfo: EAI_NONAME, Name or service not known)"
+    )
+    (record,) = caplog.records
+    assert record.levelno == logging.WARNING and record.exc_info is not None
+    assert "xyzzy42" not in caplog.text and "db.example.org" not in caplog.text
+
+
+async def test_the_password_of_a_connection_url_is_not_in_the_failure_of_its_host(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from openartifact.engine.postgres_runner import PostgresError, run_query
+
+    lookups(monkeypatch, NONAME)
+    with (
+        caplog.at_level(logging.WARNING, logger="openartifact.engine.http_runner"),
+        pytest.raises(PostgresError) as raised,
+    ):
+        await run_query("postgresql://app:first@xyzzy42@db.example.org/tickets", "SELECT 1")
+    assert "xyzzy42" not in str(raised.value) and "xyzzy42" not in caplog.text
+    assert "'@'" in str(raised.value)
+
+
 async def test_a_name_the_resolver_cannot_take_is_named_by_its_exception_type(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -106,6 +106,12 @@ async def _resolve(host: str, port: int) -> list[IPAddress]:
     return found
 
 
+def _host_name(host: str) -> str:
+    """The host as a message names it. A password with an ``@`` in a connection URL is cut at the first one and the rest of it
+    ends up in the host: a host with an ``@`` is never written out."""
+    return f"'{host}'" if "@" not in host else "(not shown: it contains '@')"
+
+
 def _resolution_failure(host: str, error: BaseException) -> str:
     """What the answer says about a failed lookup: the host and the kind of failure, nothing else."""
     if isinstance(error, socket.gaierror) and error.errno is not None:
@@ -117,7 +123,7 @@ def _resolution_failure(host: str, error: BaseException) -> str:
         detail = f"{name or 'error ' + str(code)}, {error.strerror}"
     else:
         detail = f"{type(error).__name__}, {error}"[:200]
-    return f"The host name '{host}' could not be resolved (getaddrinfo: {detail})"
+    return f"The host name {_host_name(host)} could not be resolved (getaddrinfo: {detail})"
 
 
 async def vetted_addresses(host: str, port: int, allow_private: bool) -> list[IPAddress]:
@@ -143,7 +149,9 @@ async def vetted_addresses(host: str, port: int, allow_private: bool) -> list[IP
             logger.warning("%s (attempt %d)", message, attempt, exc_info=error)
             raise AddressRefusedError(message) from error
     if not addresses:
-        raise AddressRefusedError(f"The host name '{host}' could not be resolved (no address)")
+        raise AddressRefusedError(
+            f"The host name {_host_name(host)} could not be resolved (no address)"
+        )
     for address in addresses:
         problem = address_problem(address, allow_private)
         if problem:
