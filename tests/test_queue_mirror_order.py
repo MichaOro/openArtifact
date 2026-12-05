@@ -14,11 +14,11 @@ from fastapi.testclient import TestClient
 
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from openartifact.engine import admission, quota, slots, stop_switch, waker
+from openartifact.engine import admission, guard_views, quota, slots, stop_switch, waker
 from openartifact.engine import queue as run_queue
 from openartifact.engine.runner import RunEngine
 from openartifact.exceptions import ArtifactError
-from tests.helpers import make_task, slow_pipeline
+from tests.helpers import make_task, slow_pipeline, wait_until
 from tests.test_engine_state_owners import _first_action, _quota_settings
 from tests.test_integration import HEADERS, TOKEN
 
@@ -345,3 +345,47 @@ def test_a_start_after_a_restart_is_refused_for_a_card_that_waited_in_the_queue_
         assert restarted._queued == {task["id"]: queued.json()["id"]}
     finally:
         api.post(f"/api/tasks/{task['id']}/run/stop")
+
+
+# ── the first wake-up of the application ──────────────────────────────
+
+
+def test_reading_the_quota_at_start_does_not_ask_for_a_wake_up_but_changing_it_does(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = _engine(api)
+    asked: list[str] = []
+    monkeypatch.setattr(engine, "wake_soon", lambda: asked.append("wake"))
+    assert api.portal is not None
+    api.portal.call(engine.refresh_quota)
+    assert (
+        asked == []
+    )  # the first wake-up is the first pass of the queue watch, after the views are made
+    engine.set_quota({})
+    assert asked == ["wake"]
+
+
+def test_the_first_wake_up_after_the_start_comes_after_the_views_of_the_guards_are_made(
+    migrated_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = migrated_settings.model_copy(update={"api_token": TOKEN, "secret_key": "k" * 40})
+    app = _create_app(settings)
+    calls: list[str] = []
+    real_install = guard_views.install
+    real_wake = app.state.engine.wake
+
+    def install(*args: Any, **kwargs: Any) -> Any:
+        result = real_install(*args, **kwargs)
+        calls.append("views made")
+        return result
+
+    async def wake() -> int:
+        calls.append("wake")
+        return int(await real_wake())
+
+    monkeypatch.setattr(guard_views, "install", install)
+    monkeypatch.setattr(app.state.engine, "wake", wake)
+    with TestClient(app, headers=HEADERS) as client:
+        wait_until(lambda: list(calls), lambda seen: "wake" in seen)
+        assert client.get("/health").status_code == 200
+    assert calls[:2] == ["views made", "wake"]
