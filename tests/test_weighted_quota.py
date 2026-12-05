@@ -278,6 +278,42 @@ def test_the_places_end_with_the_action_and_not_with_the_execution(
     assert _used(api) == "0"
 
 
+def test_a_question_an_agent_asked_before_its_run_waits_for_the_quota_is_kept_for_the_run(
+    api: TestClient, gates: Gates
+) -> None:
+    """The question is kept until the node of the agent that asked it ends. A run that waits for the quota ends its job but goes on as the
+    same execution, so what it was asked before the wait is still there after it, and the one question of the run is still used."""
+    _quota(api)
+    first, second, runner = (make_task(api) for _ in range(3))
+    assert _go(api, first, _flow(api, MID)).status_code == 201
+    assert _go(api, second, _flow(api, MID)).status_code == 201
+    assert _go(api, runner, _flow(api, PLAIN, HEAVY)).status_code == 201  # 1.5 + 0.75 = 2.25
+    engine, execution_id = _engine(api), _newest(api, runner)["id"]
+    assert api.portal is not None
+    assert api.portal.call(engine.agent_asks, execution_id, "May it go on?", "Agent") is None
+    gates.release(runner)  # the plain action ends: the Heavy one is next and does not fit
+    _until(api, runner, "waiting")
+    kept = api.portal.call(
+        lambda: (
+            engine._agent_questions.get(execution_id),
+            execution_id in engine._asked_executions,
+        )
+    )
+    assert kept == (("May it go on?", "Agent"), True)
+    gates.release(first)
+    _until(api, first, "done")
+    _until(api, runner, "running")
+    gates.release(runner)
+    gates.release(second)
+    _until(api, runner, "done")
+    assert api.portal.call(
+        lambda: (dict(engine._agent_questions), set(engine._asked_executions))
+    ) == (
+        {},
+        set(),
+    )  # the end of the execution forgets it
+
+
 # ── a weight more than the whole quota ───────────────────────────────
 
 
