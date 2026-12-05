@@ -194,3 +194,18 @@ def test_the_command_line_exits_with_1_and_names_the_fault(tmp_path: Path) -> No
         check=False,
     )
     assert (run.returncode, run.stdout) == (0, "")
+
+
+def test_the_adrs_of_the_repository_pass() -> None:
+    assert tool.check() == []
+
+
+def test_every_unchecked_relation_has_a_reason() -> None:
+    assert tool.UNCHECKED
+    assert all(reason.strip() for reason in tool.UNCHECKED.values())
+
+
+def test_the_static_job_of_ci_runs_the_check() -> None:
+    ci = (_TOOL.parents[1] / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    static_job = ci.split("\n  static:\n", 1)[1].split("\n  type-check:\n", 1)[0]
+    assert "run: python tools/check_adr_links.py" in static_job
