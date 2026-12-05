@@ -41,6 +41,7 @@ from openartifact.engine import (
     needed_fields,
     quota,
     run_files,
+    slots,
     stop_switch,
 )
 from openartifact.engine import queue as run_queue
@@ -454,7 +455,7 @@ class _GuardHooks:
 
     async def interrupt(self, verdict: Verdict) -> None:
         self._walk.interrupt = verdict
-        job = self._engine._jobs.get(self._walk.task_id)
+        job = self._engine._slots.jobs.get(self._walk.task_id)
         if job is not None and not job.done():
             job.cancel()
 
@@ -505,11 +506,10 @@ class RunEngine:
         self._telemetry = telemetry
         self.history = ExecutionHistory(bus, history_default_keep)
         self._session = session
-        self._max_runs = max_runs
         self._limits = limits or Limits()
-        # artifacts whose start has not reached its background task
-        self._starting: set[str] = set()
-        self._jobs: dict[str, asyncio.Task[None]] = {}
+        #: The places: the starts on their way, the running jobs, the jobs parked inside a called pipeline, the cards being stopped, the
+        #: operator's cap (``max_runs``) and the user's limit (ADR-100).
+        self._slots = slots.RunSlots(max_runs)
         #: The cards that wait in the queue (ADR-129), task id -> execution id: a copy of ``execution_queue`` kept in step by this process (the
         #: database has the truth; :meth:`wake` reads it again). Starts that are being queued are in ``_queuing`` until their commit.
         self._queued: dict[str, str] = {}
@@ -517,8 +517,6 @@ class RunEngine:
         #: The cards whose run waits in the middle of its pipeline for the weighted quota (ADR-128), task id -> execution id; kept in step like
         #: ``_queued``. They hold no job and no place, but the card is in processing, and nobody who comes later goes before them.
         self._waiting: dict[str, str] = {}
-        #: The runs that wait inside a called pipeline (the job stays, it cannot be started again there), by execution id: the wake-up lets them go.
-        self._parked: dict[str, asyncio.Future[None]] = {}
         #: What the running actions with an agent hold of the weighted quota (ADR-128), the quota (``None``: off) and the weights as this process
         #: last saw them in the personal settings.
         self._quota_gate = quota.QuotaGate()
@@ -530,16 +528,12 @@ class RunEngine:
         self._wakes: set[asyncio.Task[Any]] = set()
         #: The emergency stop (ADR-076) as this process last saw it: no execution starts while it is on.
         self._stop_gate = stop_switch.StopGate()
-        #: The user's limit of executions at the same time (ADR-100), as this process last saw it; ``None``: no limit of the user.
-        self._parallel_limit: int | None = None
         self.guard_settings = guards or GuardSettings()
         #: The guard monitor of every execution that runs, by execution id (heartbeats, previews).
         self.monitors: dict[str, tuple[str, Monitor]] = {}
         #: What a run asked to be done to its own card when it ends (ADR-111), by task id: ``(execution id, "archive" | "delete", who
         #: asked)``. Kept in memory: a restart interrupts the run, and the card stays as it was.
         self._end_actions: dict[str, tuple[str, str, Any]] = {}
-        #: The cards whose run is being stopped by hand: :meth:`stop` does their end action after the run is closed, not the run's own ending.
-        self._stopping: set[str] = set()
         #: Does an end action (``(task id, action, who asked)``); the artifact service sets it, the engine does not know how to archive or delete.
         self.on_run_end: Callable[[str, str, Any], Awaitable[None]] | None = None
         #: The yes/no question an agent asked through its board tools (ADR-111), by execution: ``(text, agent)``, written when its node ends;
@@ -712,7 +706,7 @@ class RunEngine:
         }
         if not dry_run and self._must_wait():
             return await self._enqueue_guarded(task_id, request)
-        self._starting.add(task_id)
+        self._slots.starting.add(task_id)
         try:
             return await self._start(
                 task_id,
@@ -732,7 +726,7 @@ class RunEngine:
                 task_id
             )  # before ``_starting`` is let go: no second start of the card can slip in between
         finally:
-            self._starting.discard(task_id)
+            self._slots.starting.discard(task_id)
         # the first action with an agent finds no room in the weighted quota (ADR-128): the start waits in the queue like one at a limit
         try:
             return await self._enqueue(task_id, request)
@@ -894,17 +888,15 @@ class RunEngine:
                 waiting = entry.state == RunStatus.WAITING
                 if not (waiting and entry.parked) and not self._has_room():
                     break  # a run that waits inside a called pipeline still has its job, the others need a place for one
-                if not (waiting and entry.parked) and (
-                    entry.task_id in self._starting or entry.task_id in self._jobs
-                ):
+                if not (waiting and entry.parked) and self._slots.busy(entry.task_id):
                     break  # a run that has just waited: its job is ending (it wakes the queue when it is gone), never start one card twice
-                self._starting.add(entry.task_id)
+                self._slots.starting.add(entry.task_id)
                 try:
                     outcome = await (
                         self._wake_waiting(entry) if waiting else self._start_entry(entry)
                     )
                 finally:
-                    self._starting.discard(entry.task_id)
+                    self._slots.starting.discard(entry.task_id)
                 if outcome in ("kept", "blocked"):
                     break  # first in first out: nobody goes before the entry that cannot go on
                 if outcome == "started":
@@ -1060,7 +1052,7 @@ class RunEngine:
         self._waiting.pop(task_id, None)
         self._bus.publish("run.updated", result.model_dump(mode="json"))
         self.history.publish(changes)
-        self._jobs[task_id] = asyncio.create_task(
+        self._slots.jobs[task_id] = asyncio.create_task(
             self._execute(
                 task_id,
                 execution_id,
@@ -1073,7 +1065,7 @@ class RunEngine:
     async def _unpark(self, entry: run_queue.Entry) -> None:
         """Let go a run that waited inside a called pipeline: its job is still there, waiting for this."""
         execution_id = entry.execution_id
-        parked = self._parked.get(execution_id)
+        parked = self._slots.parked.get(execution_id)
         async with self._session() as session:
             if not await run_queue.take(session, execution_id):
                 raise _QueueEntryGoneError
@@ -1196,7 +1188,7 @@ class RunEngine:
         so the limits are not asked here."""
         if self._stop_gate.active:
             raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
-        if task_id in self._starting or task_id in self._jobs:
+        if self._slots.busy(task_id):
             raise ArtifactError(409, "The artifact is already being processed")
         if task_id in self._waiting:
             raise ArtifactError(
@@ -1205,12 +1197,25 @@ class RunEngine:
         if task_id in self._queued or task_id in self._queuing:
             raise ArtifactError(409, "The artifact is already queued", QUEUED_CODE)
 
+    @property
+    def _jobs(self) -> dict[str, asyncio.Task[None]]:
+        """The owner's own registry of the running jobs (kept for the tests that read or change it; the engine uses the owner)."""
+        return self._slots.jobs
+
+    @property
+    def _starting(self) -> set[str]:
+        """The owner's own set of the starts on their way (kept for the tests that read it; the engine uses the owner)."""
+        return self._slots.starting
+
+    @property
+    def _parked(self) -> dict[str, asyncio.Future[None]]:
+        """The owner's own registry of the parked jobs (kept for the tests that read it; the engine uses the owner)."""
+        return self._slots.parked
+
     def _has_room(self) -> bool:
         """Whether one more execution fits under the operator's ``max_concurrent_runs`` and the user's limit. Queued executions and runs that wait
         for the weighted quota do not count (they hold no job); a run that waits inside a called pipeline keeps its job alive, but does not count."""
-        active = len(self._starting) + len(self._jobs) - len(self._parked)
-        limit = self._parallel_limit
-        return active < self._max_runs and (limit is None or active < limit)
+        return self._slots.has_room()
 
     def _must_wait(self) -> bool:
         """Whether a new real start has to queue: no place is free, or others wait already (first in, first out: nobody goes ahead; a run that
@@ -1262,9 +1267,18 @@ class RunEngine:
             return
         raise _QuotaFullError(kind) if queued else _NeedsQueueError(kind)
 
+    @property
+    def _parallel_limit(self) -> int | None:
+        """The user's limit as the owner holds it (kept for the tests that read or set it; setting it only stores, nothing is woken)."""
+        return self._slots.parallel_limit
+
+    @_parallel_limit.setter
+    def _parallel_limit(self, limit: int | None) -> None:
+        self._slots.parallel_limit = limit
+
     def set_parallel_limit(self, limit: int | None) -> None:
         """Remember the user's limit of executions at the same time (``None``: none); a start that is on its way is not touched."""
-        self._parallel_limit = limit
+        self._slots.parallel_limit = limit
         self.wake_soon()  # a higher limit (or none) may let queued starts begin (ADR-129)
 
     async def refresh_parallel_limit(self) -> int | None:
@@ -1273,8 +1287,8 @@ class RunEngine:
             value = (await personal_settings.load(session, identity.OPERATOR))[
                 "max_parallel_executions"
             ]
-        self._parallel_limit = value if isinstance(value, int) else None
-        return self._parallel_limit
+        self._slots.parallel_limit = value if isinstance(value, int) else None
+        return self._slots.parallel_limit
 
     async def _start(self, task_id: str, *args: Any, **kwargs: Any) -> RunRead:
         """Begin the processing (see :meth:`_start_run`). The place in the weighted quota that the first action took (ADR-128) is given back when
@@ -1282,7 +1296,7 @@ class RunEngine:
         try:
             return await self._start_run(task_id, *args, **kwargs)
         except BaseException:
-            if task_id not in self._jobs:
+            if task_id not in self._slots.jobs:
                 self._quota_gate.release(task_id)
             raise
 
@@ -1515,7 +1529,7 @@ class RunEngine:
             execution_id = execution.id
         self._bus.publish("run.updated", result.model_dump(mode="json"))
         self.history.publish(changes)
-        self._jobs[task_id] = asyncio.create_task(self._execute(task_id, execution_id))
+        self._slots.jobs[task_id] = asyncio.create_task(self._execute(task_id, execution_id))
         self._queued.pop(task_id, None)
         return result
 
@@ -1683,17 +1697,17 @@ class RunEngine:
         ``note`` is what the run and its execution say about the end (the emergency stop gives its own). What the run asked to be done to its
         card at its end (ADR-111) is done after the run is closed.
         """
-        if task_id in self._starting:
+        if task_id in self._slots.starting:
             raise ArtifactError(409, "The artifact is just being started")
-        if task_id not in self._jobs:
+        if task_id not in self._slots.jobs:
             cancelled = await self.cancel_queued(
                 task_id
             )  # a start that waits in the queue (ADR-129)
             if cancelled is not None:
                 return cancelled
-        self._stopping.add(task_id)
+        self._slots.stopping.add(task_id)
         try:
-            job = self._jobs.pop(task_id, None)
+            job = self._slots.jobs.pop(task_id, None)
             if job is not None:
                 job.cancel()
                 await asyncio.gather(job, return_exceptions=True)
@@ -1725,7 +1739,7 @@ class RunEngine:
                 await session.commit()
                 result = await self.read(session, run)
         finally:
-            self._stopping.discard(task_id)
+            self._slots.stopping.discard(task_id)
         self._waiting.pop(task_id, None)
         self._quota_gate.release(task_id)
         if waiting:
@@ -1832,7 +1846,7 @@ class RunEngine:
         if not active:
             return 0
         deadline = time.monotonic() + _START_WAIT_SECONDS
-        while self._starting and time.monotonic() < deadline:
+        while self._slots.starting and time.monotonic() < deadline:
             await asyncio.sleep(0.02)
         queued = await self._cancel_all_queued(
             stop_switch.NOTE
@@ -1846,7 +1860,7 @@ class RunEngine:
                 ).scalars()
             )
         aborted = queued
-        for task_id in sorted(running | set(self._jobs)):
+        for task_id in sorted(running | set(self._slots.jobs)):
             try:
                 await self.stop(task_id, note=stop_switch.NOTE)
                 aborted += 1
@@ -1965,11 +1979,11 @@ class RunEngine:
         for wake in wakes:
             wake.cancel()
         await asyncio.gather(*wakes, return_exceptions=True)
-        jobs = list(self._jobs.values())
+        jobs = list(self._slots.jobs.values())
         for job in jobs:
             job.cancel()
         await asyncio.gather(*jobs, return_exceptions=True)
-        self._jobs.clear()
+        self._slots.jobs.clear()
 
     # ── executing ─────────────────────────────────────────────────────
 
@@ -2025,8 +2039,7 @@ class RunEngine:
         milliseconds that publishing the final events takes, although its status already says
         done or failed. A stopped run is removed by :meth:`stop`, not here.
         """
-        if self._jobs.get(task_id) is asyncio.current_task():
-            del self._jobs[task_id]
+        self._slots.release_own(task_id)
 
     # ── guards (ADR-060) ──────────────────────────────────────────────
 
@@ -2265,7 +2278,7 @@ class RunEngine:
             self._release(task_id)
             self.wake_soon()  # a place is free: what waits in the queue may begin (ADR-129, ADR-128)
             if (
-                not suspended and task_id not in self._stopping
+                not suspended and task_id not in self._slots.stopping
             ):  # stop() does it after it has closed the run
                 await self._apply_end(task_id, execution_id)
 
@@ -2501,12 +2514,12 @@ class RunEngine:
         parked: asyncio.Future[None] | None = None
         if not top:
             parked = loop.create_future()
-            self._parked[execution_id] = parked
+            self._slots.parked[execution_id] = parked
         try:
             await self._store_waiting(walk, action, kind, parked=not top)
         except BaseException:
             self._waiting.pop(task_id, None)
-            self._parked.pop(execution_id, None)
+            self._slots.parked.pop(execution_id, None)
             raise
         self.wake_soon()  # the place may have been freed while this was written
         if parked is None:
@@ -2518,7 +2531,7 @@ class RunEngine:
         try:
             await parked
         finally:
-            self._parked.pop(execution_id, None)
+            self._slots.parked.pop(execution_id, None)
             if deadline is not None and left is not None:
                 deadline.reschedule(loop.time() + max(left, 0.0))
 
