@@ -5,7 +5,8 @@ interrupts the run, and the card stays as it was. The engine does the action (``
 
 The rule that holds for every end of a run: whoever takes the job of a run owes its end action, and every end of the run clears its entry. The
 job applies it when it ends by itself, a stop applies it when it took the job (``RunSlots.took_job``), and the wake-up that ends a waiting run
-as lost applies it. Taking an entry removes it, so an action is applied once, and only by the run it was asked for.
+as lost applies it. Taking an entry removes it, so an action is applied once, and only by the run it was asked for. A run that the shutdown
+aborts applies nothing: its entry is forgotten (:meth:`forget`).
 
 Everything here is synchronous: it takes part in decisions of the engine that must have no ``await`` between a check and what follows it.
 """
@@ -43,3 +44,7 @@ class EndActions:
             return None
         del self._entries[task_id]
         return found[1], found[2]
+
+    def forget(self, task_id: str, execution_id: str) -> bool:
+        """Remove the entry of the card without handing it out, but only if it belongs to the execution. Whether an entry was removed."""
+        return self.take(task_id, execution_id) is not None

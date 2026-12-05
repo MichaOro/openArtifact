@@ -2254,6 +2254,7 @@ class RunEngine:
         and the numbering of the recorded steps goes on."""
         walk: _Walk | None = None
         suspended = False
+        aborted = False  # the shutdown cancelled this job: the run is interrupted and does not apply its end action
         try:
             async with self._session() as session:
                 run = await self._run_of(session, task_id)
@@ -2313,6 +2314,7 @@ class RunEngine:
             interrupt = walk.interrupt if walk else None
             current = asyncio.current_task()
             if interrupt is None or current is None:
+                aborted = self._waker.closing  # the waker is closed before the jobs are cancelled; a stop or a guard does not close it
                 raise
             current.uncancel()  # an interval guard stopped the running node: the run ends as it decided
             if interrupt.kind == "pause":
@@ -2361,7 +2363,10 @@ class RunEngine:
             if not suspended and not self._slots.took_job(
                 task_id
             ):  # a stop that took this job does it after it has closed the run
-                await self._apply_end(task_id, execution_id)
+                if aborted:
+                    self._ends.forget(task_id, execution_id)
+                else:
+                    await self._apply_end(task_id, execution_id)
 
     async def _drop_files(self, execution_id: str) -> None:
         """Remove the files of an execution that has ended. Closing the execution does it already (``ExecutionHistory.close``); this is the second
