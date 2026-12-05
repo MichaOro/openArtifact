@@ -97,12 +97,12 @@ def _walk_with(*steps: tuple[str, str, str]) -> _Walk:
 def test_a_guard_action_leaves_the_error_kind_of_the_run_alone(
     api: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The job failed a node with ``timeout``; the guard action's own node fails with ``network``. The run's error kind stays what the job
+    """The job failed a node with ``timeout``; the guard action's own node fails with ``unavailable``. The run's error kind stays what the job
     wrote, and a loop node of the guard action still reads the kind of the guard's own failure."""
     seen: list[str] = []
 
     async def probe(node: dict[str, Any], limits: Any, view: Any = None) -> NodeResult:
-        return failed("the probe failed", kind="network")
+        return failed("the probe failed", kind="unavailable")
 
     async def each(node: dict[str, Any], limits: Any, view: Any = None) -> NodeResult:
         seen.append(view.arrival.error_kind)
@@ -116,7 +116,7 @@ def test_a_guard_action_leaves_the_error_kind_of_the_run_alone(
     passed, _reason = _on_loop(api, lambda: _GuardHooks(_engine(api), walk).run_body(GUARD, {}))
 
     assert passed is True
-    assert seen == ["network"]
+    assert seen == ["unavailable"]
     assert walk.last_error_kind == "timeout"
 
 
