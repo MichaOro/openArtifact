@@ -503,3 +503,25 @@ def test_the_comparison_with_the_application_version_reads_the_values_as_variabl
     different = run_step(step, tmp_path, {"RELEASE_VERSION": hostile[1:], "RELEASE_TAG": hostile})
     assert different.returncode != 0
     assert not (tmp_path / "injected").exists()
+
+
+def test_one_uv_release_is_pinned_in_the_image_the_ci_and_the_audit() -> None:
+    """The three places cannot read one value; this test is what keeps them equal. The Dockerfile is the one that ships and the
+    one that Dependabot bumps (docker): a bump of the image fails here until the other two follow."""
+    root = WORKFLOWS.parents[1]
+    image = re.search(
+        r"^FROM ghcr\.io/astral-sh/uv:(\d+\.\d+\.\d+)@sha256:[0-9a-f]{64}\b",
+        (root / "Dockerfile").read_text(encoding="utf-8"),
+        flags=re.M,
+    )
+    assert image, "the uv image of the Dockerfile is not pinned by release and digest"
+    ci = load("ci.yml")["env"]["UV_VERSION"]
+    audit = [
+        (step.get("with") or {}).get("version")
+        for step in load("audit.yml")["jobs"]["pip-audit"]["steps"]
+        if str(step.get("uses", "")).startswith("astral-sh/setup-uv@")
+    ]
+    assert audit, "audit.yml does not set up uv"
+    assert {image.group(1), ci, *audit} == {image.group(1)}, (
+        f"uv: Dockerfile {image.group(1)}, ci.yml {ci}, audit.yml {audit}"
+    )
