@@ -475,3 +475,104 @@ def test_a_stop_in_the_same_turn_as_the_interrupt_of_a_guard_leaves_the_run_ende
     assert execution_id not in engine.monitors
     started = api.post(f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]})
     assert started.status_code == 201  # the card can be started again
+
+
+# ── the end action of a run whose job is cancelled ───────────────────
+
+
+def _held_action(
+    hold: Hold, monkeypatch: pytest.MonkeyPatch, outcome: str = "pass"
+) -> asyncio.Event:
+    """The action of the run waits for ``hold.finish``, then ends as ``outcome`` says (``pass`` or ``raise``). The event says it is running."""
+    in_action = asyncio.Event()
+
+    async def timer(node: dict[str, Any], limits: Any, view: Any = None) -> NodeResult:
+        in_action.set()
+        await hold.finish.wait()
+        if outcome == "raise":
+            raise RuntimeError("the action broke")
+        return NodeResult("pass")
+
+    monkeypatch.setitem(EXECUTORS, NodeKind.TIMER, Registered(timer, False))
+    return in_action
+
+
+def _recorded_ends(engine: Any) -> list[tuple[str, str]]:
+    applied: list[tuple[str, str]] = []
+
+    async def on_run_end(task_id: str, action: str, actor: Any) -> None:
+        applied.append((task_id, action))
+
+    engine.on_run_end = on_run_end
+    return applied
+
+
+@pytest.mark.parametrize("action", ["archive", "delete"])
+def test_a_run_aborted_by_the_shutdown_does_not_apply_its_end_action(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    """The shutdown cancels the job of a run that asked to archive or delete its card: the run is interrupted, the card is left as it is
+    (the next start ends the run as interrupted) and the entry is forgotten, so nothing is applied later either."""
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+    in_action = _held_action(hold, monkeypatch)
+    applied = _recorded_ends(engine)
+
+    async def race() -> str:
+        started = await engine.start(task["id"], pipeline["id"])
+        engine.defer_to_end(task["id"], started.execution_id, action)
+        await in_action.wait()
+        await engine.shutdown()
+        return str(started.execution_id)
+
+    execution_id = _on_loop(api, race, hold.finish)
+    assert applied == []
+    assert engine.deferred(task["id"]) is None
+    assert engine._ends.take(task["id"], execution_id) is None
+    assert _rows(api, task) == [("running", execution_id)]
+    assert engine._slots.jobs == {}
+    assert engine._quota_gate.has(task["id"]) is False
+
+
+@pytest.mark.parametrize(
+    ("outcome", "ended"), [("pass", "done"), ("raise", "failed")], ids=["done", "failed"]
+)
+def test_a_run_that_ends_by_itself_applies_its_end_action(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch, outcome: str, ended: str
+) -> None:
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+    in_action = _held_action(hold, monkeypatch, outcome)
+    applied = _recorded_ends(engine)
+
+    async def race() -> None:
+        started = await engine.start(task["id"], pipeline["id"])
+        engine.defer_to_end(task["id"], started.execution_id, "delete")
+        await in_action.wait()
+        job = engine._slots.jobs[task["id"]]
+        hold.finish.set()
+        await asyncio.gather(job)
+
+    _on_loop(api, race, hold.finish)
+    assert [status for status, _ in _rows(api, task)] == [ended]
+    assert applied == [(task["id"], "delete")]
+    assert engine.deferred(task["id"]) is None
+
+
+def test_a_stop_of_a_run_applies_its_end_action_although_the_shutdown_follows(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stop took the job and ended the run: it applies the end action, once; a shutdown after it has nothing to apply or forget."""
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+    in_action = _held_action(hold, monkeypatch)
+    applied = _recorded_ends(engine)
+
+    async def race() -> None:
+        started = await engine.start(task["id"], pipeline["id"])
+        engine.defer_to_end(task["id"], started.execution_id, "archive")
+        await in_action.wait()
+        await engine.stop(task["id"])
+        await engine.shutdown()
+
+    _on_loop(api, race, hold.finish)
+    assert [status for status, _ in _rows(api, task)] == ["stopped"]
+    assert applied == [(task["id"], "archive")]
+    assert engine.deferred(task["id"]) is None

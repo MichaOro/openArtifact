@@ -38,6 +38,7 @@ from openartifact.engine import (
     code_registry,
     decimal_separator,
     dry_run,
+    end_actions,
     needed_fields,
     quota,
     run_files,
@@ -556,9 +557,9 @@ class RunEngine:
         self.monitors: dict[str, tuple[str, Monitor]] = {}
         #: One write of ``executions.guard_state`` at a time per execution (see :meth:`_guard_state_lock`).
         self._guard_state_locks: dict[str, asyncio.Lock] = {}
-        #: What a run asked to be done to its own card when it ends (ADR-111), by task id: ``(execution id, "archive" | "delete", who
-        #: asked)``. Kept in memory: a restart interrupts the run, and the card stays as it was.
-        self._end_actions: dict[str, tuple[str, str, Any]] = {}
+        #: What a run asked to be done to its own card when it ends (ADR-111). Kept in memory: a restart interrupts the run, and the card
+        #: stays as it was.
+        self._ends = end_actions.EndActions()
         #: Does an end action (``(task id, action, who asked)``); the artifact service sets it, the engine does not know how to archive or delete.
         self.on_run_end: Callable[[str, str, Any], Awaitable[None]] | None = None
         #: The yes/no question an agent asked through its board tools (ADR-111), by execution: ``(text, agent)``, written when its node ends;
@@ -1797,29 +1798,25 @@ class RunEngine:
     def defer_to_end(self, task_id: str, execution_id: str, action: str, actor: Any = None) -> None:
         """Remember that the run ``execution_id`` asked (as ``actor``) to archive or delete its own card when it ends; a delete wins over an
         archive."""
-        found = self._end_actions.get(task_id)
-        if found is not None and found[0] == execution_id and found[1] == "delete":
-            return
-        self._end_actions[task_id] = (execution_id, action, actor)
+        self._ends.defer(task_id, execution_id, action, actor)
 
     def deferred(self, task_id: str) -> str | None:
         """``"archive"`` or ``"delete"`` when the run that works on the card asked for it at its end, else ``None``."""
-        found = self._end_actions.get(task_id)
-        return found[1] if found else None
+        return self._ends.deferred(task_id)
 
     async def _apply_end(self, task_id: str, execution_id: str) -> None:
         """Do the end action of the run ``execution_id`` (if it asked for one); a failure is logged, the run is over either way."""
-        found = self._end_actions.get(task_id)
-        if found is None or found[0] != execution_id:
+        found = self._ends.take(task_id, execution_id)
+        if found is None:
             return
-        del self._end_actions[task_id]
+        action, actor = found
         if self.on_run_end is None:
             return
         try:
-            await self.on_run_end(task_id, found[1], found[2])
+            await self.on_run_end(task_id, action, actor)
         except Exception as error:
-            logger.exception("The end action %s of artifact %s failed", found[1], task_id)
-            await self._note_failed_end(task_id, execution_id, found[1], error)
+            logger.exception("The end action %s of artifact %s failed", action, task_id)
+            await self._note_failed_end(task_id, execution_id, action, error)
 
     async def _note_failed_end(
         self, task_id: str, execution_id: str, action: str, error: Exception
@@ -2257,6 +2254,7 @@ class RunEngine:
         and the numbering of the recorded steps goes on."""
         walk: _Walk | None = None
         suspended = False
+        aborted = False  # the shutdown cancelled this job: the run is interrupted and does not apply its end action
         try:
             async with self._session() as session:
                 run = await self._run_of(session, task_id)
@@ -2316,6 +2314,7 @@ class RunEngine:
             interrupt = walk.interrupt if walk else None
             current = asyncio.current_task()
             if interrupt is None or current is None:
+                aborted = self._waker.closing  # the waker is closed before the jobs are cancelled; a stop or a guard does not close it
                 raise
             current.uncancel()  # an interval guard stopped the running node: the run ends as it decided
             if interrupt.kind == "pause":
@@ -2364,7 +2363,10 @@ class RunEngine:
             if not suspended and not self._slots.took_job(
                 task_id
             ):  # a stop that took this job does it after it has closed the run
-                await self._apply_end(task_id, execution_id)
+                if aborted:
+                    self._ends.forget(task_id, execution_id)
+                else:
+                    await self._apply_end(task_id, execution_id)
 
     async def _drop_files(self, execution_id: str) -> None:
         """Remove the files of an execution that has ended. Closing the execution does it already (``ExecutionHistory.close``); this is the second

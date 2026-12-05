@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact.app import _create_app
 from openartifact.config import Settings
-from openartifact.engine import admission, quota, runner, slots, stop_switch, waker
+from openartifact.engine import admission, end_actions, quota, runner, slots, stop_switch, waker
 from openartifact.engine import queue as run_queue
 from openartifact.engine.history import utcnow
 from openartifact.engine.runner import RunEngine
@@ -2911,11 +2911,136 @@ def test_the_steps_of_recover_hold_the_awaits_it_had_and_no_container_of_an_owne
     ]
 
 
+# ── EndActions: what a run asked to do to its own card when it ends ──
+
+
+def test_the_end_actions_alone_hold_nothing_and_remember_what_a_run_asked() -> None:
+    owner = end_actions.EndActions()
+    assert owner.deferred("card") is None
+    owner.defer("card", "run-1", "archive", "who")
+    assert owner.deferred("card") == "archive"
+    assert owner.deferred("other") is None
+
+
+def test_a_delete_of_the_same_run_wins_over_an_archive_in_either_order() -> None:
+    owner = end_actions.EndActions()
+    owner.defer("card", "run-1", "archive", "a")
+    owner.defer("card", "run-1", "delete", "d")
+    assert owner.deferred("card") == "delete"
+    owner.defer("card", "run-1", "archive", "a2")
+    assert (
+        owner.deferred("card") == "delete"
+    )  # an archive after a delete of the same run changes nothing
+    assert owner.take("card", "run-1") == (
+        "delete",
+        "d",
+    )  # and it kept the one who asked for the delete
+
+
+def test_a_later_run_of_the_card_replaces_the_entry_of_an_earlier_one_even_over_a_delete() -> None:
+    owner = end_actions.EndActions()
+    owner.defer("card", "run-1", "delete", "d")
+    owner.defer("card", "run-2", "archive", "a")
+    assert owner.deferred("card") == "archive"
+    assert owner.take("card", "run-1") is None  # the first run no longer has an entry
+
+
+def test_take_gives_the_entry_of_the_run_once_and_leaves_the_entry_of_another_run() -> None:
+    owner = end_actions.EndActions()
+    owner.defer("card", "run-2", "archive", "who")
+    assert owner.take("card", "run-1") is None
+    assert owner.deferred("card") == "archive"  # not the entry of run-1: it stays
+    assert owner.take("card", "run-2") == ("archive", "who")
+    assert owner.deferred("card") is None
+    assert owner.take("card", "run-2") is None  # taken once
+    assert owner.take("never", "run-2") is None
+
+
+def test_forget_clears_the_entry_of_the_run_and_says_whether_it_was_there() -> None:
+    owner = end_actions.EndActions()
+    owner.defer("card", "run-2", "delete", "who")
+    assert owner.forget("card", "run-1") is False
+    assert owner.deferred("card") == "delete"  # the entry of another run stays
+    assert owner.forget("card", "run-2") is True
+    assert owner.deferred("card") is None
+    assert owner.forget("card", "run-2") is False
+    assert owner.forget("never", "run-2") is False
+
+
+def test_the_end_actions_decide_synchronously() -> None:
+    methods = sorted(
+        name
+        for name, member in vars(end_actions.EndActions).items()
+        if inspect.isfunction(member) and not name.startswith("__")
+    )
+    assert methods == ["defer", "deferred", "forget", "take"]
+    for name in ("__init__", *methods):
+        assert inspect.iscoroutinefunction(getattr(end_actions.EndActions, name)) is False, name
+
+
+def test_the_end_actions_module_imports_only_the_standard_library() -> None:
+    tree = ast.parse(Path(inspect.getfile(end_actions)).read_text(encoding="utf-8"))
+    modules: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0, "a relative import reaches into the application"
+            modules.append(node.module or "")
+    assert modules  # the walk found the imports
+    assert [name for name in modules if name.split(".")[0] not in sys.stdlib_module_names] == []
+
+
+def test_the_engine_hands_the_end_actions_to_its_owner(api: TestClient) -> None:
+    engine = _engine(api)
+    assert isinstance(engine._ends, end_actions.EndActions)
+    assert not hasattr(engine, "_end_actions")  # the old container is gone, there is no second copy
+    engine.defer_to_end("card", "run-1", "archive", "who")
+    assert engine._ends.deferred("card") == "archive"
+    assert engine.deferred("card") == "archive"
+    engine._ends.defer(
+        "card", "run-1", "delete", None
+    )  # a change through the owner is seen through the engine
+    assert engine.deferred("card") == "delete"
+
+
+def test_applying_an_end_action_takes_it_from_the_owner_and_hands_it_to_on_run_end(
+    api: TestClient,
+) -> None:
+    engine = _engine(api)
+    applied: list[tuple[str, str, Any]] = []
+
+    async def on_run_end(task_id: str, action: str, actor: Any) -> None:
+        applied.append((task_id, action, actor))
+
+    engine.on_run_end = on_run_end
+    engine._ends.defer("card", "run-1", "archive", "who")
+    assert api.portal is not None
+    api.portal.call(engine._apply_end, "card", "run-2")  # another run's end: nothing
+    assert applied == [] and engine.deferred("card") == "archive"
+    api.portal.call(engine._apply_end, "card", "run-1")
+    assert applied == [("card", "archive", "who")]
+    assert engine._ends.deferred("card") is None
+
+
+def test_the_run_engine_holds_the_end_actions_only_through_its_owner() -> None:
+    cls = _runner_class()
+    assert _self_attribute_nodes(cls, "_end_actions") == []
+    assert [ast.unparse(node) for node in _self_attribute_nodes(cls, "_ends")][:1] == ["self._ends"]
+    (assign,) = [
+        node
+        for node in ast.walk(_engine_method("__init__"))
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "self._ends"
+    ]
+    assert ast.unparse(assign.value) == "end_actions.EndActions()"
+
+
 # ── the whole class ──────────────────────────────────────────────────
 
 #: The owners that ``runner.py`` reaches through ``self`` (or ``self._engine``), with their classes.
 _WHOLE_CLASS_OWNERS = {
     **_OWNERS,
+    "_ends": end_actions.EndActions,
     "_waker": waker.Waker,
     "_admission": admission.Admission,
 }
