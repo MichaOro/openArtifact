@@ -4,7 +4,8 @@ together. Who may start, whether a start must queue, and whether the next action
 It holds no state of its own: it holds the four owners (:class:`~openartifact.engine.stop_switch.StopGate`,
 :class:`~openartifact.engine.quota.QuotaGate`, :class:`~openartifact.engine.slots.RunSlots`, :class:`~openartifact.engine.queue.QueueMirror`),
 which do not know each other. Everything here is synchronous. The engine runs in one event loop, and a place is never given twice because a
-decision and the registration that follows it have no ``await`` between them, not because of a lock. The wake-ups stay in the engine.
+decision and the registration that follows it have no ``await`` between them, not because of a lock. The wake-ups are in
+:class:`~openartifact.engine.waker.Waker`, which holds the admission.
 """
 
 from __future__ import annotations

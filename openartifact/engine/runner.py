@@ -44,6 +44,7 @@ from openartifact.engine import (
     run_files,
     slots,
     stop_switch,
+    waker,
 )
 from openartifact.engine import queue as run_queue
 from openartifact.engine import resume as resume_block
@@ -517,17 +518,21 @@ class RunEngine:
         #: What the running actions with an agent hold of the weighted quota (ADR-128), the quota (``None``: off) and the weights as this process
         #: last saw them in the personal settings.
         self._quota_gate = quota.QuotaGate()
-        #: One wake-up at a time takes a place for a queued start; the check of the room and the registration of the start are one step.
-        self._wake_lock = asyncio.Lock()
-        #: The application is shutting down: no more wake-ups are asked for (the runs that are cancelled then must not start what waits).
-        self._closing = False
-        #: The wake-ups that were asked for without waiting for them (kept so they are not collected before they ran).
-        self._wakes: set[asyncio.Task[Any]] = set()
         #: The emergency stop (ADR-076) as this process last saw it: no execution starts while it is on.
         self._stop_gate = stop_switch.StopGate()
         #: The decisions that read the four owners above together: who may start, whether a start must queue, the place of an action.
         self._admission = admission.Admission(
             self._stop_gate, self._quota_gate, self._slots, self._queue_mirror
+        )
+        #: The wake-ups of the queue: one at a time, none once the application shuts down. It calls back into the engine through lambdas that
+        #: look the attribute up when they are called (tests put their own ``_session`` and ``_start`` on the engine).
+        self._waker = waker.Waker(
+            self._admission,
+            open_session=lambda: self._session(),
+            publish_places=lambda: self._publish_places(),
+            start_entry=lambda entry: self._start_entry(entry),
+            wake_waiting=lambda entry: self._wake_waiting(entry),
+            quiet_wake=lambda: self._wake_quietly(),
         )
         self.guard_settings = guards or GuardSettings()
         #: The guard monitor of every execution that runs, by execution id (heartbeats, previews).
@@ -853,14 +858,7 @@ class RunEngine:
     def wake_soon(self) -> None:
         """Ask for :meth:`wake` without waiting for it (the end of an execution, a changed limit, a new entry); without a running loop nothing
         happens."""
-        if self._closing:
-            return
-        try:
-            task = asyncio.get_running_loop().create_task(self._wake_quietly())
-        except RuntimeError:
-            return
-        self._wakes.add(task)
-        task.add_done_callback(self._wakes.discard)
+        self._waker.wake_soon()
 
     async def _wake_quietly(self) -> None:
         """A wake-up nobody waits for: a failure is logged (the check every 30 seconds tries again), it never ends as a lost task exception."""
@@ -875,32 +873,12 @@ class RunEngine:
         """Start what waits as far as places are free, oldest first; returns how many began. Safe to call at any time and from many places at
         once: one wake-up works at a time, and the check of the room and the registration of the start happen without an await between them,
         so no place is given twice."""
-        started = 0
-        async with self._wake_lock:
-            await self._sync_queued()
-            await self._publish_places()
-            while not self._stop_gate.active:
-                async with self._session() as session:
-                    entry = await run_queue.head(session)
-                if entry is None:
-                    break
-                waiting = entry.state == RunStatus.WAITING
-                if not (waiting and entry.parked) and not self._has_room():
-                    break  # a run that waits inside a called pipeline still has its job, the others need a place for one
-                if not (waiting and entry.parked) and self._slots.busy(entry.task_id):
-                    break  # a run that has just waited: its job is ending (it wakes the queue when it is gone), never start one card twice
-                self._slots.starting.add(entry.task_id)
-                try:
-                    outcome = await (
-                        self._wake_waiting(entry) if waiting else self._start_entry(entry)
-                    )
-                finally:
-                    self._slots.starting.discard(entry.task_id)
-                if outcome in ("kept", "blocked"):
-                    break  # first in first out: nobody goes before the entry that cannot go on
-                if outcome == "started":
-                    started += 1
-        return started
+        return await self._waker.wake()
+
+    @property
+    def _wake_lock(self) -> asyncio.Lock:
+        """The waker's own lock (kept for the tests that hold it; the engine uses the waker)."""
+        return self._waker.lock
 
     async def _publish_places(self) -> None:
         """Make the notes of the queued executions say their places (a card deleted from the queue, or a missed change, moved them)."""
@@ -912,10 +890,7 @@ class RunEngine:
 
     async def _sync_queued(self) -> None:
         """Read the queue from the database into the copy in memory (what is gone from the database goes; what was added meanwhile stays)."""
-        before = self._queue_mirror.keys()
-        async with self._session() as session:
-            found = await run_queue.states(session)
-        self._queue_mirror.reconcile(before, found)
+        await self._waker.sync_queued()
 
     async def _start_entry(self, entry: run_queue.Entry) -> str:
         """Begin one queued start: ``started``, ``gone`` (cancelled meanwhile, or failed and ended with its reason), ``kept`` (it stays queued:
@@ -1965,11 +1940,7 @@ class RunEngine:
 
     async def shutdown(self) -> None:
         """Cancel the running background tasks (and the wake-ups of the queue that are on their way)."""
-        self._closing = True
-        wakes = list(self._wakes)
-        for wake in wakes:
-            wake.cancel()
-        await asyncio.gather(*wakes, return_exceptions=True)
+        await self._waker.close()
         jobs = list(self._slots.jobs.values())
         for job in jobs:
             job.cancel()
