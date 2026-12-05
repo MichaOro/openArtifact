@@ -47,6 +47,8 @@ def install(merged: Mapping[str, dict[str, str]]) -> None:
 def _load(code: str) -> dict[str, str]:
     if _installed is not None:
         return _installed.get(code, {})
+    if not _CODE.fullmatch(code):  # not a language code: no path is built from it
+        return {}
     path = LOCALES_DIR / f"{code}.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not all(
