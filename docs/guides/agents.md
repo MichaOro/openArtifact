@@ -187,6 +187,11 @@ Add an **Agent** node to an action definition and choose the agent.
 - The node leaves by *On Pass* with the answer. A failure follows *If the node fails*: *Stop the run* (default), *Continue* through On Pass, or *Error output* (*On Fail*, shown only then).
 - Later nodes read `${(Agent name).output}` and `${(Agent name).data.model}`, `.data.usage.total_tokens`,
   `.data.finish_reason`, `.data.iterations`.
+- The prompts of the step, as they were sent, are files of the node: `${node:NAME.file:system_prompt.md}` (only when the agent has a system
+  prompt) and `${node:NAME.file:user_prompt.md}`. They are made only when a setting of another node reads them, and only by a step that
+  passed. An agent that reads one gets it marked as data; a Code node reads it through its Input files and may cut a section out
+  ([ADR-139](../architecture/adr/139-the-prompts-of-an-agent-step-are-files-of-its-node.md); [handbook](../handbook/agents-and-prompts.md)).
+  Claude Code and OpenCode leave no such files.
 
 ### Where an agent is used
 
