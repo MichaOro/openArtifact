@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Generator
+from decimal import Decimal
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -18,6 +19,7 @@ from openartifact.engine import queue as run_queue
 from openartifact.engine.runner import RunEngine
 from openartifact.exceptions import ArtifactError
 from tests.helpers import make_task, slow_pipeline
+from tests.test_engine_state_owners import _first_action, _quota_settings
 from tests.test_integration import HEADERS, TOKEN
 
 
@@ -106,7 +108,9 @@ def test_a_queued_card_removed_while_the_queue_is_read_does_not_come_back(
     async def scenario() -> None:
         reading = asyncio.create_task(sync())
         await held.read.wait()
-        mirror.queued.pop("gone")  # cancel_queued or a start that began took it, the read has it still
+        mirror.queued.pop(
+            "gone"
+        )  # cancel_queued or a start that began took it, the read has it still
         held.release.set()
         await reading
 
@@ -211,9 +215,7 @@ def test_a_queued_card_cancelled_while_the_queue_is_read_can_start_again_at_once
     engine = _engine(api)
     pipeline = slow_pipeline(api)
     first, second = make_task(api), make_task(api)
-    assert (
-        api.put("/api/settings/personal", json={"max_parallel_executions": 1}).status_code == 200
-    )
+    assert api.put("/api/settings/personal", json={"max_parallel_executions": 1}).status_code == 200
 
     def run(task: dict[str, Any]) -> Any:
         return api.post(f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]})
@@ -247,3 +249,61 @@ def test_a_queued_card_cancelled_while_the_queue_is_read_can_start_again_at_once
         assert seen == [{}, None]
     finally:
         api.post(f"/api/tasks/{first['id']}/run/stop")
+
+
+# ── the order in which the starts are let through ─────────────────────
+
+
+def test_a_start_whose_first_place_is_asked_after_a_run_began_to_wait_does_not_take_the_place() -> (
+    None
+):
+    owner = _admission()
+    owner.quota_gate.configure(_quota_settings(1.0, claude=0.75))
+    snapshot, stage, _ = _first_action(quota.CLAUDE_CODE)
+    assert owner.must_wait() is False  # the start was let through: nobody waited
+    owner.enter_wait("w", "e-w", None)  # while it read its pipeline, a run began to wait
+    assert (
+        owner.first_place("c", snapshot, stage, "act") == quota.CLAUDE_CODE
+    )  # it fits, but goes after
+    assert owner.quota_gate.has("c") is False
+    assert owner.quota_gate.used() == Decimal(
+        0
+    )  # nothing was taken: the place stays for the run that waits
+
+
+def test_the_first_place_of_a_start_goes_on_when_only_starts_wait_in_the_queue() -> None:
+    owner = _admission()
+    owner.quota_gate.configure(_quota_settings(1.0, claude=0.75))
+    snapshot, stage, _ = _first_action(quota.CLAUDE_CODE)
+    owner.queue_mirror.queued["q"] = (
+        "e-q"  # the head of the queue is asked for its place, as the others are behind it
+    )
+    assert owner.first_place("q", snapshot, stage, "act") is None
+    assert owner.quota_gate.holds("q", "act") is True
+
+
+def test_a_queued_head_does_not_take_the_place_of_a_run_whose_wait_is_being_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = _admission()
+    owner.quota_gate.configure(_quota_settings(1.0, claude=0.75))
+    snapshot, stage, _ = _first_action(quota.CLAUDE_CODE)
+    held = _HeldRead(
+        {"head": ("e-head", "queued")}
+    )  # the database has the queued head and not the wait
+    monkeypatch.setattr(run_queue, "states", held)
+    owner.queue_mirror.queued["head"] = "e-head"
+    owner.slots.jobs["w"] = _fake_job()
+    owner.enter_wait("w", "e-w", None)
+    sync = _waker(owner).sync_queued
+
+    async def scenario() -> None:
+        reading = asyncio.create_task(sync())
+        await held.read.wait()
+        held.release.set()
+        await reading
+
+    asyncio.run(scenario())
+    assert owner.queue_mirror.waiting == {"w": "e-w"}
+    assert owner.first_place("head", snapshot, stage, "act") == quota.CLAUDE_CODE
+    assert owner.quota_gate.used() == Decimal(0)
