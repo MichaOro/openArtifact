@@ -2629,6 +2629,11 @@ class RunEngine:
             current = run.stage_id if run else None
             execution_id = run.execution_id if run else None
         top = (walk.top_entry if walk else None) or current
+        if walk is not None and walk.holding:
+            # the card is free for a new start once the failure is saved, and the ledger knows a place by card: what this run holds goes back
+            # while its job still keeps the card, so that no later release can take the place of a run that follows it
+            walk.holding = False
+            self._quota_gate.release(task_id)
         await self._save(
             task_id,
             status=RunStatus.FAILED,
