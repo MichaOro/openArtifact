@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-062](062-configuration-windows-as-data.md) (from "may be" to "is"), [ADR-059](059-one-catalog-of-ui-building-blocks.md) (a binding rule)  
+**Amended by:** [ADR-069](069-management-pages.md)  
 **Implemented in:** `ui/forms/credential.yaml`, `static/js/components/credential-dialog.js` (the first window moved after the pilot), `tests/test_window_rule.py`  
 **Affected chapters:** guide [ui-catalog](../../guides/ui-catalog.md) (*Binding rules for every contributor*), guide [extending](../../guides/extending.md) (*A configuration window is a manifest*), [CONTRIBUTING](../../../.github/CONTRIBUTING.md)
 
