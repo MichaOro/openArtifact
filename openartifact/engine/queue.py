@@ -1,10 +1,11 @@
-"""The queue of executions that wait for a place (ADR-129, ADR-128): the database side of it.
+"""The queue of executions that wait for a place (ADR-129, ADR-128): the database side of it, and its copies in memory (``QueueMirror``).
 
 A start that meets a limit is kept as an execution with the status ``queued`` and one row in ``execution_queue`` (first in, first out by ``seq``).
 A run that has to wait in the middle of its pipeline for the weighted quota is an execution with the status ``waiting`` and a row of its own, whose
 ``request`` says where it goes on and of which kind its next agent is. The ``waiting`` rows come before every ``queued`` one (a run that is under
 way goes before a new start), each group first in, first out by ``seq``. This module reads and writes those rows; the decisions (who may start,
-when to wake the queue) are the engine's (``engine/runner.py``).
+whether a start must queue) are made by ``Admission`` (``engine/admission.py``), the wake-ups are held by ``Waker`` (``engine/waker.py``), and what
+a wake-up does with the engine is in ``engine/runner.py``.
 
 ``note`` of an entry says where it stands, ``Queued: position N`` or ``Waiting: position N`` (1 is next), and for the first places what it waits
 for (its weight, the quota and what is in use). Only the places up to ``NOTE_PLACES`` are told; a change of the queue costs one ``UPDATE`` for all

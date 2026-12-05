@@ -26,8 +26,8 @@ class RunSlots:
     """The registry of what runs in this process, and the only place that holds it.
 
     Only :attr:`parallel_limit` mirrors the database (the operator's personal setting ``max_parallel_executions``); the rest lives in the
-    process only. The engine calls the operations below; the containers are
-    the same objects that the engine's old private names return.
+    process only. The engine calls the operations below and writes none of the
+    containers itself.
     """
 
     def __init__(self, max_runs: int) -> None:

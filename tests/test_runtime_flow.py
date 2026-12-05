@@ -618,6 +618,35 @@ async def test_the_sweep_of_every_half_minute_survives_a_daemon_that_is_not_ther
     sweeper.cancel()
 
 
+async def test_a_ceiling_below_what_an_agent_job_needs_is_warned_about_once_at_the_start(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    runner = _runner(FakeDocker(), socket=tmp_path / "r.sock", memory_max_mb=1024)
+    with caplog.at_level("INFO", logger="openartifact.runner"):
+        await runner.start()
+    await runner.stop()
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    # both settings are named: the ceiling that cuts and the operator's limit that it cuts, with the memory the kind needs
+    assert "OPENARTIFACT_RUNNER_MEMORY_MAX_MB=1024" in warnings[0].getMessage()
+    assert "OPENARTIFACT_CODE_MEMORY_LIMIT_MB" in warnings[0].getMessage()
+    assert "2048" in warnings[0].getMessage()
+
+
+@pytest.mark.parametrize("ceiling", [None, 2048, 4096])
+async def test_a_ceiling_that_holds_what_an_agent_job_needs_is_not_warned_about(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, ceiling: int | None
+) -> None:
+    changes = (
+        {} if ceiling is None else {"memory_max_mb": ceiling}
+    )  # None: the default configuration
+    runner = _runner(FakeDocker(), socket=tmp_path / "r.sock", **changes)
+    with caplog.at_level("INFO", logger="openartifact.runner"):
+        await runner.start()
+    await runner.stop()
+    assert [r for r in caplog.records if r.levelname == "WARNING"] == []
+
+
 async def test_the_start_says_so_when_an_image_is_missing_and_lists_the_agent_setup(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

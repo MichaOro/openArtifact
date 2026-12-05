@@ -6,7 +6,7 @@
 **Superseded by:** —  
 **Amends:** —  
 **Amended by:** —  
-**Implemented in:** `openartifact/engine/stop_switch.py` (`StopGate`), `openartifact/engine/quota.py` (`QuotaGate`), `openartifact/engine/slots.py` (`RunSlots`), `openartifact/engine/queue.py` (`QueueMirror`), `openartifact/engine/admission.py` (`Admission`), `openartifact/engine/waker.py` (`Waker`), `openartifact/engine/runner.py` (`RunEngine` holds them), `tests/test_engine_state_owners.py`  
+**Implemented in:** `openartifact/engine/stop_switch.py` (`StopGate`), `openartifact/engine/quota.py` (`QuotaGate`), `openartifact/engine/slots.py` (`RunSlots`), `openartifact/engine/queue.py` (`QueueMirror`), `openartifact/engine/admission.py` (`Admission`), `openartifact/engine/waker.py` (`Waker`), `openartifact/engine/end_actions.py` (`EndActions`), `openartifact/engine/runner.py` (`RunEngine` holds them), `tests/test_engine_state_owners.py`  
 **Affected chapters:** [building block view 5.6](../arc42/05-building-block-view/05.06-execution-engine-internals.md#who-owns-which-state), [5.3](../arc42/05-building-block-view/05.03-backend-components.md)
 
 ## 1. Context
@@ -38,12 +38,14 @@ interface and reaches that state only through the owner.**
 | `QueueMirror` | `queue.py` | the cards that wait in the queue, the starts being written into it, the runs that wait mid-pipeline | yes: `execution_queue` with the state of the execution, brought in step at every wake-up |
 | `Admission` | `admission.py` | no container; the four owners above | — |
 | `Waker` | `waker.py` | the lock of the wake-ups, the wake-ups on their way, whether the application shuts down | no |
+| `EndActions` | `end_actions.py` | what each run asked to be done to its own card when it ends (archive or delete), by card | no: lives in the process only |
 
 The rules that hold for all of them:
 
 1. **One place.** An attribute exists in its owner and nowhere else. `RunEngine` has no attribute of the same meaning.
-2. **The four leaves do not know each other.** `StopGate`, `QuotaGate`, `RunSlots` and `QueueMirror` import neither each
-   other nor the engine. What connects them is in `Admission`: who may start, whether a start must queue, whether the next
+2. **The four leaves do not know each other.** `StopGate`, `QuotaGate`, `RunSlots` and `QueueMirror` do not use each other
+   and do not import the engine. (The module `queue.py` imports `quota.py` for the text of a note; the class `QueueMirror`
+   uses nothing of it.) What connects them is in `Admission`: who may start, whether a start must queue, whether the next
    action of a run gets its place in the weighted quota or waits.
 3. **Decisions are synchronous.** Every method of a leaf and of `Admission` that takes part in a decision is a plain
    function: no `await`, no lock, no session. `admission.py` contains no `async` at all. The engine decides and registers
@@ -61,23 +63,42 @@ The rules that hold for all of them:
 
 Not decided here, and unchanged: the public methods of `RunEngine` and their behaviour, the attributes of `app.state`, what is
 stored in the database and when, the events and their order. The code that starts, resumes, stops and recovers a run stays
-in `RunEngine` and writes the owners' containers where it did before; so do the end actions, the guard monitors and the
-walk.
+in `RunEngine` and calls the operations of the owners; so do the end actions (which the engine applies, `EndActions` only
+holds the entries), the guard monitors and the walk.
 
 ## 3. Consequences
 
 - A change to the queue, the quota, a limit or the emergency stop has one module to start from, and the rule that keeps a
   place from being given twice is stated where the decision is made.
 - `tests/test_engine_state_owners.py` holds the structure: each owner works without an engine, the decision methods are
-  not coroutines, `RunEngine` creates none of the moved attributes and touches the old names only inside a forwarding
-  property, `Admission` and `Waker` hold the very objects the engine holds, and the modules import only what the rules
+  not coroutines, `RunEngine` creates none of the moved attributes and has no property under the old names, `Admission` and `Waker` hold the very objects the engine holds, and the modules import only what the rules
   above allow.
-- **Old private names stay as properties of `RunEngine`** (`_jobs`, `_starting`, `_parked`, `_parallel_limit`, `_queued`,
-  `_waiting`, `_ledger`, `_stopped`, `_wake_lock`) because existing tests read them, change them in place or assign them.
-  Each returns the owner's own object, never a copy. The engine's own code does not use them. They are a debt: they can go
-  once those tests reach the owners.
+- `RunEngine` has no second name for the state of an owner: the old private names (`_jobs`, `_starting`, `_parked`,
+  `_parallel_limit`, `_queued`, `_waiting`, `_ledger`, `_stopped`, `_wake_lock`) are gone, and a test that reads or changes
+  the state does so through the owner (`engine._slots.jobs`, `engine._queue_mirror.queued`).
 - `runner.py` did not become smaller. The aim was who owns the state, not the size of the file. The methods that start,
-  resume, stop and recover a run still write the owners' containers directly; the walk, the end actions and the guard
-  monitors still live in `RunEngine`.
-- More objects are built when the engine is built (six), and a call from the engine to a decision passes through one more
+  resume, stop and recover a run call named operations of the owners and write none of their containers; the walk, the
+  application of the end actions and the guard monitors still live in `RunEngine`.
+- More objects are built when the engine is built (seven), and a call from the engine to a decision passes through one more
   method.
+
+## Update (2026-12-05): what the code does now
+
+The text above is kept as the decision. Four statements in it did not match the code as it was merged, and are corrected in
+place:
+
+- The engine has **no forwarding properties**. The first version of this decision kept the old private names as properties
+  that returned the owner's own object, so that existing tests could go on reading them. Those tests now go through the
+  owners, and the properties were removed; a test checks that `RunEngine` has none. The debt that the first version named
+  is paid.
+- The start, resume, stop and recovery code **writes none of the owners' containers**; it calls named operations of the
+  owner (`begin_start`, `begin_stop`, `take_job`, ...). A test scans `runner.py` for this.
+- There are **seven owners**, not six: `EndActions` holds what a run asked to be done to its own card when it ends
+  (ADR-111, ADR-137). It is synchronous and imports only the standard library.
+- Rule 2 is about the classes: no leaf uses another. The module `queue.py` imports `quota.py` only to write the numbers of
+  a note.
+
+One limit that the decision always had is now written down: the owners are objects of **one process**. The state is not
+shared, so a second process on the same data directory would not see it; that is why the application takes a lock on the
+data directory ([ADR-094](094-one-process-per-data-directory-lock.md)). Moving a decision of the admission to another
+process would need the state in the database first.
