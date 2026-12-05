@@ -22,6 +22,7 @@ from openartifact.agents.external.adapter import (
     GitTarget,
 )
 from openartifact.agents.external.opencode import DEFAULT_MODEL, OpenCodeAdapter
+from openartifact.runtime.policy import PROFILES
 from openartifact.runtime.protocol import JobOutcome, StreamOutput
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -114,6 +115,16 @@ def test_the_cli_never_updates_itself_and_never_shares() -> None:
     env = order["cli"]["env"]
     assert env["OPENCODE_DISABLE_AUTOUPDATE"] == "1"
     assert json.loads(env["OPENCODE_CONFIG_CONTENT"]) == {"share": "disabled", "autoupdate": False}
+
+
+def test_the_cli_is_told_how_much_memory_it_may_use_at_most_half_of_what_the_job_gets() -> None:
+    # OpenCode is a Bun program: it sizes its heap by the host's memory and not by the limit of the job, and in some runs
+    # (an unreachable model server) it grew until the sandbox killed it. Half of the smallest limit of an agent job holds it.
+    order, _ = _order(AgentTask(PROMPT))
+    assert int(order["cli"]["env"]["BUN_JSC_forceRAMSize"]) <= (
+        PROFILES["external_agent"].floor_memory_mb * 1024 * 1024 // 2
+    )
+    assert int(order["cli"]["env"]["BUN_JSC_forceRAMSize"]) >= 512 * 1024 * 1024
 
 
 def test_a_gateway_is_the_base_url_of_the_provider_of_the_model_and_a_plain_address() -> None:
@@ -235,6 +246,16 @@ def test_the_answer_is_the_text_of_the_last_step_not_of_the_steps_before() -> No
 def test_a_run_without_a_step_finish_is_an_error_whatever_the_exit_code_says() -> None:
     result = OpenCodeAdapter().parse(_outcome(PONG.splitlines()[0] + "\n", exit_code=0))
     assert result.is_error is True and result.error is not None and "step_finish" in result.error
+
+
+def test_a_job_killed_for_its_memory_says_so_and_names_where_the_limit_is_set() -> None:
+    steps = VERSION_STEP + 'OA-STEP {"step":"cli","ok":true,"seconds":72.95,"exit_code":-9}\n'
+    result = OpenCodeAdapter().parse(_outcome(steps, exit_code=-9, out_of_memory=True))
+    assert result.is_error is True and result.error_kind == "no_result"
+    assert result.error is not None
+    assert "ran out of memory" in result.error
+    assert "OPENARTIFACT_CODE_MEMORY_LIMIT_MB" in result.error  # what the operator can do
+    assert "OPENARTIFACT_RUNNER_MEMORY_MAX_MB" in result.error
 
 
 def test_the_last_step_survives_a_cut_in_the_middle_of_a_long_run() -> None:

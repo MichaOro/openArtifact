@@ -183,6 +183,16 @@ def test_a_request_still_cannot_carry_an_image_a_mount_or_an_option() -> None:
 # ── the policy of the new kinds ──────────────────────────────────────
 
 
+def test_the_memory_of_an_agent_job_is_what_the_cli_needs_with_room_and_fits_the_runners_ceiling() -> (
+    None
+):
+    # OpenCode 1.19.6 measured in a job container: up to 1.4 GiB with a model server that cannot be reached and in a long run, with
+    # 0.2 GiB of its own dependencies in the job's tmpfs (ADR-138); a limit of 1.5 GiB killed it now and then
+    assert policy_for("external_agent", {}, OperatorLimits()).limits.memory_mb == 2048
+    assert policy_for("external_agent", {}, OperatorLimits(memory_mb=4096)).limits.memory_mb == 4096
+    assert RunnerSettings().memory_max_mb >= 2048  # the default ceiling does not cut the floor
+
+
 def test_the_agent_policy_is_a_python_job_with_a_hard_timeout_and_limits_that_fit_the_cli() -> None:
     policy = policy_for("external_agent", {}, OperatorLimits())
     assert (policy.job_kind, policy.language, policy.network) == ("agent", "python", False)

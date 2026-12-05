@@ -18,6 +18,9 @@ Choices, each from a real run (OpenCode 1.19.6, 2026-11-30; the questions and an
   provider needs a key, which goes into the variable of that provider (:data:`KEY_VARIABLES`) in the CLI's environment only.
 * ``base_url`` (a gateway) becomes ``provider.<name>.options.baseURL`` of the config the job passes (checked against a stand-in of
   the Anthropic API with the provider ``anthropic``).
+* ``BUN_JSC_forceRAMSize``: OpenCode is a Bun program, and its engine sizes its heap by the memory of the host, not by the limit of the
+  job's container. With an unreachable model server its memory sometimes grew until the sandbox killed it; told to size itself by
+  :data:`HEAP_SIZE_BYTES` it stayed near 1.2 GiB in every measured run (ADR-138).
 * OpenCode has no limit of turns: ``max_turns`` is not used; the job's time limit is the guard.
 """
 
@@ -30,6 +33,7 @@ from typing import Any
 from openartifact.agents.external.adapter import (
     GIT_TOKEN_ENV,
     MODEL_KEY_ENV,
+    OUT_OF_MEMORY,
     REPOSITORY_DIRECTORY,
     TOOLS_ROOT,
     WORKSPACE_DIRECTORY,
@@ -62,6 +66,8 @@ KEY_VARIABLES = {
     "openai": "OPENAI_API_KEY",
 }
 MODEL = re.compile(r"[a-z0-9][a-z0-9._-]{0,40}/[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,100}")
+#: The memory OpenCode's engine believes the machine has (1 GiB): half of the least an agent job gets (``floor_memory_mb`` of its profile).
+HEAP_SIZE_BYTES = 1024 * 1024 * 1024
 #: What OpenCode is told in every run, as the config it reads from the environment.
 CONFIG = {"share": "disabled", "autoupdate": False}
 
@@ -104,6 +110,7 @@ class OpenCodeAdapter:
             raise AdapterError("A repository run that pushes needs a git token")
         env = {
             "OPENCODE_DISABLE_AUTOUPDATE": "1",
+            "BUN_JSC_forceRAMSize": str(HEAP_SIZE_BYTES),
         }
         config: dict[str, Any] = dict(CONFIG)
         if task.base_url:  # the model server (a gateway) of the model's provider
@@ -239,7 +246,7 @@ def _no_verdict(outcome: JobOutcome, steps: list[dict[str, Any]]) -> str:
         name = str(failed.get("step") or "step")
         return f"The {name} step failed: {str(failed.get('error') or 'no reason given')[:300]}"
     if outcome.out_of_memory:
-        return "The job ran out of memory"
+        return OUT_OF_MEMORY
     quoted = outcome.stderr.tail.strip()[-STDERR_QUOTE:]
     return f"OpenCode printed no step_finish event (exit status {outcome.exit_code})" + (
         f": {quoted}" if quoted else ""

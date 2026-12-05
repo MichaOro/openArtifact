@@ -126,6 +126,14 @@ class CliAdapter(Protocol):
     def parse(self, outcome: JobOutcome) -> AgentResult: ...
 
 
+#: What an agent job that the sandbox killed for its memory is told to have been: the reason, and where the operator sets the limit
+#: (the job gets at least what its kind needs, a higher limit of the operator wins, the runner's ceiling cuts it).
+OUT_OF_MEMORY = (
+    "The job ran out of memory and was stopped: the agent used more than its memory limit "
+    "(raise OPENARTIFACT_CODE_MEMORY_LIMIT_MB; the runner's ceiling is OPENARTIFACT_RUNNER_MEMORY_MAX_MB)"
+)
+
+
 def check_url(url: str, what: str) -> str:
     """``url`` as it is when it is a plain address without credentials; :class:`AdapterError` otherwise."""
     if URL_PATTERN.fullmatch(url) is None or "@" in url:
