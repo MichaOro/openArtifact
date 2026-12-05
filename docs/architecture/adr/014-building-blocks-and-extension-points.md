@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-012](012-workflow-definition-editor.md) (routing select)  
-**Amended by:** [ADR-019](019-module-boundaries-and-single-sources.md) (module boundaries, registry-derived settings), [ADR-021](021-execution-nodes-as-executors.md) (executors), [ADR-022](022-node-settings-as-json-config.md) (settings as JSON), [ADR-030](030-accessibility-scope.md) (accessibility)
+**Amended by:** [ADR-019](019-module-boundaries-and-single-sources.md) (module boundaries, registry-derived settings), [ADR-021](021-execution-nodes-as-executors.md) (executors), [ADR-022](022-node-settings-as-json-config.md) (settings as JSON), [ADR-030](030-accessibility-scope.md) (accessibility), [ADR-054](054-node-kinds-as-yaml-manifests.md)
 
 ## 1. Title
 
