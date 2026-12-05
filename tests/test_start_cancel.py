@@ -299,3 +299,53 @@ def test_a_start_cancelled_before_its_commit_leaves_nothing_behind(
     assert _executions(api, task) == []
     started = api.post(f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]})
     assert started.status_code == 201  # the card can be started at once
+
+
+def test_a_start_that_has_committed_when_the_engine_shuts_down_does_not_leave_a_job_running(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A start is held after its commit (it has no job yet) while the engine shuts down: the shutdown waits for it, and the job it makes is
+    cancelled and waited for as well, so no job is left when the shutdown is over."""
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+    made: list[asyncio.Task[None]] = []
+    real_begin = engine._begin_job
+
+    def begin_job(*args: Any) -> None:
+        real_begin(*args)
+        made.append(engine._slots.jobs[task["id"]])
+
+    monkeypatch.setattr(engine, "_begin_job", begin_job)
+    starter: asyncio.Future[Any] | None = None
+    _held_read(engine, hold, monkeypatch, lambda: starter)
+
+    async def race() -> tuple[bool, bool]:
+        nonlocal starter
+        starter = asyncio.ensure_future(engine.start(task["id"], pipeline["id"]))
+        await hold.reached.wait()
+        closing = asyncio.ensure_future(engine.shutdown())
+        for _ in range(20):  # the shutdown runs as far as it goes while the start is held
+            await asyncio.sleep(0)
+        hold.release.set()
+        await asyncio.wait([starter, closing], timeout=15)
+        assert closing.done(), "the shutdown did not end"
+        await asyncio.gather(starter, closing, return_exceptions=True)
+        return bool(made) and all(job.done() for job in made), bool(engine._slots.jobs)
+
+    all_ended, has_jobs = _on_loop(api, race, hold.release)
+    assert made, "the start did not make its job"
+    assert (all_ended, has_jobs) == (True, False)
+
+
+def test_a_start_is_refused_once_the_engine_shuts_down(api: TestClient) -> None:
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+
+    async def race() -> int:
+        await engine.shutdown()
+        with pytest.raises(ArtifactError, match="shutting down") as refused:
+            await engine.start(task["id"], pipeline["id"])
+        return int(refused.value.status)
+
+    assert _on_loop(api, race) == 409
+    assert _rows(api, task) == []
+    assert _executions(api, task) == []
+    assert engine._slots.jobs == {}
