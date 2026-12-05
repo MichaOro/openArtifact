@@ -1665,18 +1665,16 @@ class RunEngine:
         """
         if task_id in self._slots.starting:
             raise ArtifactError(409, "The artifact is just being started")
-        if task_id not in self._slots.jobs:
-            cancelled = await self.cancel_queued(
-                task_id
-            )  # a start that waits in the queue (ADR-129)
-            if cancelled is not None:
-                return cancelled
-            # a start or a wake-up of the card may have begun during that await: the same answer as a stop a moment later; a job
-            # registered meanwhile is taken below, with no await in between
-            if task_id in self._slots.starting:
-                raise ArtifactError(409, "The artifact is just being started")
+        # no await before the mark: until the stop is over, a wake-up does not begin the card and a start is refused
         self._slots.stopping.add(task_id)
+        wakes_itself = False  # the stop took a waiting entry and wakes the queue itself
         try:
+            if task_id not in self._slots.jobs:
+                cancelled = await self.cancel_queued(
+                    task_id
+                )  # a start that waits in the queue (ADR-129)
+                if cancelled is not None:
+                    return cancelled
             job = self._slots.jobs.pop(task_id, None)
             if job is not None:
                 job.cancel()
@@ -1707,9 +1705,11 @@ class RunEngine:
                         await self._renumber(session)
                     )  # the places behind it move up
                 await session.commit()
+                wakes_itself = waiting
                 result = await self.read(session, run)
         finally:
-            self._slots.stopping.discard(task_id)
+            if self._slots.end_stop(task_id) and not wakes_itself:
+                self.wake_soon()  # a wake-up stopped at the card being stopped: what it held back may begin now
         self._queue_mirror.waiting.pop(task_id, None)
         self._quota_gate.release(task_id)
         if waiting:

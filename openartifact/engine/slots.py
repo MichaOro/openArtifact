@@ -30,7 +30,10 @@ class RunSlots:
         #: them go.
         self.parked: dict[str, asyncio.Future[None]] = {}
         #: The cards whose run is being stopped by hand: the stop does their end action after the run is closed, not the run's own ending.
+        #: Such a card is not begun until its stop is over: a wake-up stops at it and a start is refused.
         self.stopping: set[str] = set()
+        #: The cards being stopped at which a wake-up stopped: their stop asks for a wake-up when it is over.
+        self.held_back: set[str] = set()
 
     def has_room(self) -> bool:
         """Whether one more execution fits under the operator's cap and the user's limit. A run that waits inside a called pipeline keeps
@@ -42,6 +45,18 @@ class RunSlots:
     def busy(self, task_id: str) -> bool:
         """Whether the card has a start on its way or a job."""
         return task_id in self.starting or task_id in self.jobs
+
+    def being_stopped(self, task_id: str) -> bool:
+        """Whether the card is being stopped: it is not begun until the stop is over."""
+        return task_id in self.stopping
+
+    def end_stop(self, task_id: str) -> bool:
+        """The stop of the card is over: its marks go. Whether a wake-up stopped at the card meanwhile."""
+        self.stopping.discard(task_id)
+        if task_id in self.held_back:
+            self.held_back.discard(task_id)
+            return True
+        return False
 
     def release_own(self, task_id: str) -> None:
         """Forget the card's job if the task that calls this is that job (a run that replaced it keeps its entry)."""
