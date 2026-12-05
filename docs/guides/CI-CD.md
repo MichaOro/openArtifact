@@ -287,6 +287,25 @@ The subjects git writes itself (`Merge pull request ...`, `Merge branch ...`, `R
 Merge pull requests with "Squash and merge" or "Rebase" only if the resulting subject has this form; with a merge commit the
 subjects of the branch's own commits are read.
 
+## Rules for a pull request
+
+- **One topic per pull request.** A pull request that mixes an owner change, defect fixes and a hardening cannot be read as a whole;
+  split it, and let each part stand on its own commits. A refactoring that changes no behaviour goes in a pull request of its own.
+- **An independent review before the merge** for every change under `openartifact/engine/`, `.github/` or `deploy/`: the
+  engine decides what runs and when, the workflows hold the publishing rights and the deployment files decide what is exposed.
+  The review comes from a person other than the author or, for a project with one maintainer, from an automatic review
+  (`/code-review`) that is documented in the pull request: its result and what was done about each point stands in the description or in
+  a comment. A review that was not run is not replaced by the green checks.
+- **The CodeQL result is read before the merge.** The check `CodeQL` and the three `Analyze (...)` jobs are green or each finding is
+  fixed or dismissed with a reason (see "Code scanning"); the bar is never lowered to get a green check.
+- **Values that a person controls** (a tag, a branch name, the title of a pull request, an input) never stand in a `run` script as
+  `${{ ... }}`. They go through `env:` and are read as a quoted variable; `tests/test_workflows_tiers.py` fails otherwise.
+- **One `uv` release** in the `Dockerfile` (the image that ships), `UV_VERSION` of `ci.yml` and the `version` of `setup-uv` in `audit.yml`.
+  A Dependabot update of the image fails `tests/test_workflows_tiers.py` until the other two places follow.
+
+These are rules of the project, not settings of the repository; which checks the ruleset of `main` requires is listed under
+"Required Repository Settings".
+
 ## Release Procedure
 
 ### The first release (v0.1.0), by hand, once
