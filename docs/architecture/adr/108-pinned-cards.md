@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-28
+- **Amended by:** [ADR-114](114-nested-references-suggestions-and-artifact-navigation.md)
 - **Relates to:** [ADR-107](107-sort-rules-of-the-lanes.md) (sort rules), [ADR-097](097-card-state.md), [ADR-071](071-card-rules.md) (archived cards are read only)
 
 ## 1. Context
