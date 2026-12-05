@@ -1741,6 +1741,11 @@ class RunEngine:
                     # a write that found the database locked after its own wait is tried again (the session rolled back, the run row is read afresh);
                     # any other error, and the last try, go on as they are
                     if attempt == _STOP_WRITE_TRIES or "database is locked" not in str(error):
+                        logger.error(
+                            "The run of artifact %s could not be stopped: the closing write failed (%s); the run stays as it is and a second stop closes it",
+                            task_id,
+                            error,
+                        )
                         raise
                     logger.warning(
                         "The stop of artifact %s found the database locked (try %d of %d)",
