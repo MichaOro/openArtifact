@@ -30,6 +30,7 @@ from openartifact.engine import runner as runner_module
 from openartifact.engine import snapshot as snapshot_module
 from openartifact.engine.executors import EXECUTORS, Registered
 from openartifact.engine.results import NodeResult
+from openartifact.exceptions import ArtifactError
 from openartifact.models import NodeKind
 from tests.agent_support import HEADERS, SECURE, completion, fake_llm, make_agent, make_provider
 from tests.helpers import (
@@ -547,6 +548,542 @@ def test_the_emergency_stop_ends_the_waiting_runs_too(api: TestClient, gates: Ga
     assert (ended["status"], ended["note"]) == ("stopped", "EMERGENCY STOP")
     assert _queue_tasks(api) == [] and _used(api) == "0"
     api.put("/api/settings/stop", json={"active": False})
+
+
+def _race(client: TestClient, race: Callable[[], Any], *held: asyncio.Event) -> Any:
+    """Run ``race`` in the application's loop; afterwards every held coroutine is let go, also when an assertion failed in between."""
+
+    async def guarded() -> Any:
+        try:
+            return await race()
+        finally:
+            for event in held:
+                event.set()
+
+    assert client.portal is not None
+    return client.portal.call(guarded)
+
+
+def _a_waiting_run(client: TestClient) -> tuple[dict[str, Any], dict[str, Any], Any]:
+    """A holder fills the quota of 1 with a Heavy action; the runner's Heavy action after a plain one waits for it, and its job has ended."""
+    _quota(client, 1.0)
+    holder, runner = make_task(client), make_task(client)
+    assert _go(client, holder, _flow(client, HEAVY)).status_code == 201
+    assert _go(client, runner, _flow(client, PLAIN, HEAVY)).status_code == 201
+    return holder, runner, _engine(client)
+
+
+def _until_it_waits(client: TestClient, gates: Gates, runner: dict[str, Any]) -> None:
+    gates.release(runner)
+    _until(client, runner, "waiting")
+    engine = _engine(client)
+    wait_until(lambda: runner["id"] in engine._jobs, lambda held: not held)
+
+
+def _settled(client: TestClient, gates: Gates, task: dict[str, Any]) -> tuple[str, str]:
+    """Let the card's run end if it goes on; then the status of its run row and of its execution."""
+    gates.release(task)
+    engine = _engine(client)
+    wait_until(lambda: task["id"] in engine._jobs, lambda held: not held)
+    return run_of(client, task)["status"], _newest(client, task)["status"]
+
+
+def _nothing_left(client: TestClient, task: dict[str, Any]) -> None:
+    """No place in the quota, no entry in the queue table and none in the copies of the queue is left of the card."""
+    engine = _engine(client)
+    assert engine._quota_gate.has(task["id"]) is False
+    assert task["id"] not in _queue_tasks(client)
+    assert task["id"] not in engine._waiting and task["id"] not in engine._queued
+
+
+@pytest.mark.parametrize(
+    "wake_first", [True, False], ids=["wake-up-before-the-stop", "wake-up-while-the-stop-looks"]
+)
+def test_a_waiting_run_that_goes_on_while_its_stop_looks_for_a_queued_start_is_refused_or_stopped_for_good(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch, wake_first: bool
+) -> None:
+    """A stop of a waiting run and a wake-up that lets the run go on come together. A wake-up that began first wins: the stop answers 409 at its
+    entry and changes nothing, the run goes on and ends normally. A wake-up that comes while the stop looks for a queued start does not begin
+    the card being stopped (nobody goes before it), and the stop ends the run for good. Never "stopped" with a job that goes on."""
+    holder, runner, engine = _a_waiting_run(api)
+    _until_it_waits(api, gates, runner)
+    real_cancel, real_read = engine.cancel_queued, engine.read
+    in_cancel, stop_on, in_resume, resume_on = (asyncio.Event() for _ in range(4))
+    hold_read = wake_first
+
+    async def held_cancel(task_id: str, *args: Any, **kwargs: Any) -> Any:
+        in_cancel.set()
+        await stop_on.wait()
+        return await real_cancel(task_id, *args, **kwargs)
+
+    async def held_read(session: Any, run: Any) -> Any:
+        nonlocal hold_read
+        if hold_read and run.task_id == runner["id"]:
+            hold_read = (
+                False  # the read of the resume: after its commit, before its job is registered
+            )
+            in_resume.set()
+            await resume_on.wait()
+        return await real_read(session, run)
+
+    monkeypatch.setattr(engine, "cancel_queued", held_cancel)
+    monkeypatch.setattr(engine, "read", held_read)
+
+    async def race() -> tuple[int, str, int | None]:
+        holder_job = engine._slots.jobs[holder["id"]]
+        began = None
+        if wake_first:
+            gates.release(holder)
+            await asyncio.gather(holder_job)  # the quota has room for the waiting run now
+            waking = asyncio.ensure_future(engine.wake())
+            await (
+                in_resume.wait()
+            )  # the resume has committed "running" and not registered its job yet
+            stopping = asyncio.ensure_future(engine.stop(runner["id"]))
+        else:
+            stopping = asyncio.ensure_future(engine.stop(runner["id"]))
+            await in_cancel.wait()  # past its checks: the card is being stopped
+            gates.release(holder)
+            await asyncio.gather(holder_job)  # the quota has room for the waiting run now
+            waking = asyncio.ensure_future(engine.wake())
+            began = await waking
+            assert runner["id"] not in engine._slots.starting
+            assert runner["id"] not in engine._slots.jobs
+            assert runner["id"] in _queue_tasks(api)  # it still waits, first in the queue
+            stop_on.set()
+        try:
+            await stopping
+            code = 200
+        except ArtifactError as error:
+            code = error.status
+            assert error.message == "The artifact is just being started"
+        async with engine._session() as session:
+            row = await engine._run_of(session, runner["id"])
+            status_after_stop = str(row.status)
+        resume_on.set()
+        await waking
+        return code, status_after_stop, began
+
+    code, status_after_stop, began = _race(api, race, stop_on, resume_on)
+    ended = _settled(api, gates, runner)
+    if wake_first:
+        assert (code, status_after_stop, *ended) == (409, "running", "done", "done")
+    else:
+        assert (code, status_after_stop, *ended, began) == (200, "stopped", "stopped", "stopped", 0)
+        assert gates.entered[runner["id"]] == 1  # no job of it ran on after the wait
+    _nothing_left(api, runner)
+
+
+def test_a_waiting_run_is_not_begun_while_its_stop_reads_the_run_and_the_stop_ends_it_for_good(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stop has passed its look for a queued start and reads the run row when the quota gets room: the wake-up does not begin the card
+    being stopped, and the stop ends the waiting run for good. The end action the run asked for is applied once, by the stop."""
+    holder, runner, engine = _a_waiting_run(api)
+    _until_it_waits(api, gates, runner)
+    applied: list[tuple[str, str]] = []
+
+    async def recorded(task_id: str, action: str, actor: Any) -> None:
+        applied.append((task_id, action))
+
+    monkeypatch.setattr(engine, "on_run_end", recorded)
+    engine.defer_to_end(runner["id"], _newest(api, runner)["id"], "archive")
+    real_run_of = engine._run_of
+    in_read, stop_on = asyncio.Event(), asyncio.Event()
+    stopper: asyncio.Future[Any] | None = None
+
+    async def held_run_of(session: Any, task_id: str) -> Any:
+        if asyncio.current_task() is stopper and not in_read.is_set():
+            in_read.set()  # the stop's read of the run row, after it looked for a queued start
+            await stop_on.wait()
+        return await real_run_of(session, task_id)
+
+    monkeypatch.setattr(engine, "_run_of", held_run_of)
+
+    async def race() -> tuple[int, str, int]:
+        nonlocal stopper
+        stopper = asyncio.ensure_future(engine.stop(runner["id"]))
+        await in_read.wait()
+        holder_job = engine._slots.jobs[holder["id"]]
+        gates.release(holder)
+        await asyncio.gather(holder_job)  # the quota has room for the waiting run now
+        began = await engine.wake()
+        stop_on.set()
+        try:
+            await stopper
+            code = 200
+        except ArtifactError as error:
+            code = error.status
+        async with engine._session() as session:
+            row = await real_run_of(session, runner["id"])
+            return code, str(row.status), began
+
+    code, status_after_stop, began = _race(api, race, stop_on)
+    ended = _settled(api, gates, runner)
+    assert (code, status_after_stop, *ended, began) == (200, "stopped", "stopped", "stopped", 0)
+    assert gates.entered[runner["id"]] == 1  # no job of it ran on after the wait
+    assert applied == [(runner["id"], "archive")] and engine.deferred(runner["id"]) is None
+    _nothing_left(api, runner)
+
+
+def test_a_start_of_a_card_while_its_stop_is_on_its_way_is_refused_and_no_run_is_made(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, pipeline = make_task(api), _flow(api, PLAIN)
+    engine = _engine(api)
+    real_cancel = engine.cancel_queued
+    in_cancel, stop_on = asyncio.Event(), asyncio.Event()
+
+    async def held_cancel(task_id: str, *args: Any, **kwargs: Any) -> Any:
+        in_cancel.set()
+        await stop_on.wait()
+        return await real_cancel(task_id, *args, **kwargs)
+
+    monkeypatch.setattr(engine, "cancel_queued", held_cancel)
+
+    async def answer(call: Any) -> tuple[int, str]:
+        try:
+            await call
+        except ArtifactError as error:
+            return error.status, error.message
+        return 200, ""
+
+    async def race() -> tuple[tuple[int, str], tuple[int, str]]:
+        stopping = asyncio.ensure_future(answer(engine.stop(task["id"])))
+        await in_cancel.wait()  # the card is being stopped
+        started = await answer(engine.start(task["id"], pipeline["id"]))
+        stop_on.set()
+        return started, await stopping
+
+    started, stopped = _race(api, race, stop_on)
+    assert started == (409, "The artifact is already being processed")
+    assert stopped == (409, "The artifact is not being processed")
+    assert _executions(api, task) == []
+    assert [r for r in api.get("/api/runs").json() if r["task_id"] == task["id"]] == []
+    assert task["id"] not in engine._jobs and gates.entered[task["id"]] == 0
+
+
+def test_a_wake_up_that_stopped_at_a_card_being_stopped_goes_on_when_the_stop_ends_in_a_409(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A start of the card is being written into the queue while its stop looks and finds nothing to stop (409). A wake-up that came in
+    between stopped at the card being stopped; when the stop is over the queue is woken again, and the card's own entry begins."""
+    _settings(api, max_parallel_executions=1)
+    first, card = make_task(api), make_task(api)
+    assert _go(api, first, _flow(api, PLAIN)).status_code == 201
+    pipeline = _flow(api, PLAIN)
+    engine = _engine(api)
+    real_enqueue, real_run_of = engine._enqueue, engine._run_of
+    in_enqueue, enqueue_on, in_read, stop_on = (asyncio.Event() for _ in range(4))
+    stopper: asyncio.Future[Any] | None = None
+
+    async def held_enqueue(task_id: str, request: dict[str, Any]) -> Any:
+        in_enqueue.set()
+        await enqueue_on.wait()
+        return await real_enqueue(task_id, request)
+
+    async def held_run_of(session: Any, task_id: str) -> Any:
+        if asyncio.current_task() is stopper and not in_read.is_set():
+            in_read.set()  # the stop found no queued start and reads the run row
+            await stop_on.wait()
+        return await real_run_of(session, task_id)
+
+    monkeypatch.setattr(engine, "_enqueue", held_enqueue)
+    monkeypatch.setattr(engine, "_run_of", held_run_of)
+
+    async def race() -> tuple[str, int, tuple[int, str], bool]:
+        nonlocal stopper
+        starting = asyncio.ensure_future(engine.start(card["id"], pipeline["id"]))
+        await (
+            in_enqueue.wait()
+        )  # the start has passed its checks and writes the card into the queue
+        stopper = asyncio.ensure_future(engine.stop(card["id"]))
+        await in_read.wait()
+        enqueue_on.set()
+        queued = await starting
+        first_job = engine._slots.jobs[first["id"]]
+        gates.release(first)
+        await asyncio.gather(first_job)  # a place is free
+        held = await engine.wake()  # it stops at the card being stopped
+        stop_on.set()
+        try:
+            await stopper
+            stopped = (200, "")
+        except ArtifactError as error:
+            stopped = (error.status, error.message)
+        await asyncio.gather(*list(engine._waker.wakes))
+        return str(queued.status), held, stopped, card["id"] in engine._slots.jobs
+
+    assert _race(api, race, enqueue_on, stop_on) == (
+        "queued",
+        0,
+        (409, "The artifact is not being processed"),
+        True,
+    )
+    assert _newest(api, card)["status"] == "running"
+
+
+def _stop_held_at_its_read(
+    engine: Any, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Any, asyncio.Event, asyncio.Event]:
+    """Hold a stop at its read of the run row (after it took and cancelled the job). Returns a starter, the event that says it is held and
+    the one that lets it go on; the starter begins the stop and returns its task."""
+    real_run_of = engine._run_of
+    in_read, stop_on = asyncio.Event(), asyncio.Event()
+    stopper: list[asyncio.Future[Any]] = []
+
+    async def held_run_of(session: Any, task_id: str) -> Any:
+        if stopper and asyncio.current_task() is stopper[0] and not in_read.is_set():
+            in_read.set()
+            await stop_on.wait()
+        return await real_run_of(session, task_id)
+
+    monkeypatch.setattr(engine, "_run_of", held_run_of)
+
+    def begin(task_id: str) -> asyncio.Future[Any]:
+        stopper.append(asyncio.ensure_future(engine.stop(task_id)))
+        return stopper[0]
+
+    return begin, in_read, stop_on
+
+
+def test_a_job_cancelled_right_after_it_stored_its_wait_is_not_begun_again_while_its_stop_reads_the_run(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stop cancels the job just after it wrote its waiting entry, and the job's end wakes the queue: the wake-up does not begin the card
+    being stopped, even with room in the quota, and the stop ends the run for good."""
+    holder, runner, engine = _a_waiting_run(api)
+    real_store = engine._store_waiting
+    stored, store_on = asyncio.Event(), asyncio.Event()
+
+    async def held_store(*args: Any, **kwargs: Any) -> None:
+        await real_store(*args, **kwargs)
+        stored.set()  # the waiting entry is committed, the job has not ended yet
+        await store_on.wait()
+
+    monkeypatch.setattr(engine, "_store_waiting", held_store)
+    begin, in_read, stop_on = _stop_held_at_its_read(engine, monkeypatch)
+    gates.release(runner)  # its plain action ends, its Heavy action must wait
+
+    async def race() -> tuple[int, int, bool]:
+        await stored.wait()
+        job = engine._slots.jobs[runner["id"]]
+        stopper = begin(runner["id"])
+        await in_read.wait()  # the job was taken and cancelled; its end asked for a wake-up
+        holder_job = engine._slots.jobs[holder["id"]]
+        gates.release(holder)
+        await asyncio.gather(holder_job)  # room in the quota
+        began = await engine.wake()
+        stop_on.set()
+        code = 200
+        try:
+            await stopper
+        except ArtifactError as error:
+            code = error.status
+        return code, began, job.cancelled()
+
+    code, began, cancelled = _race(api, race, store_on, stop_on)
+    assert (code, began, cancelled) == (200, 0, True)
+    assert _settled(api, gates, runner) == ("stopped", "stopped")
+    assert _newest(api, runner)["note"] == "Cancelled while waiting"
+    assert gates.entered[runner["id"]] == 1  # nothing of it ran on
+    _nothing_left(api, runner)
+
+
+def test_a_parked_run_whose_job_the_stop_cancelled_is_not_let_go_while_its_stop_reads_the_run(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run that waits inside a called pipeline keeps its job: the stop takes and cancels it, and a wake-up meanwhile does not let the parked
+    entry go (it would find its job gone and end the run as lost); the stop ends the run as stopped while waiting."""
+    _quota(api, 1.0)
+    holder, runner = make_task(api), make_task(api)
+    assert _go(api, holder, _flow(api, HEAVY)).status_code == 201
+    assert _go(api, runner, _calling(api, HEAVY)).status_code == 201
+    gates.release(runner)
+    _until(api, runner, "waiting")
+    engine = _engine(api)
+    begin, in_read, stop_on = _stop_held_at_its_read(engine, monkeypatch)
+
+    async def race() -> tuple[int, int]:
+        stopper = begin(runner["id"])
+        await in_read.wait()  # the parked job was taken and cancelled
+        holder_job = engine._slots.jobs[holder["id"]]
+        gates.release(holder)
+        await asyncio.gather(holder_job)  # room in the quota
+        began = await engine.wake()
+        stop_on.set()
+        code = 200
+        try:
+            await stopper
+        except ArtifactError as error:
+            code = error.status
+        return code, began
+
+    assert _race(api, race, stop_on) == (200, 0)
+    ended = _newest(api, runner)
+    assert (ended["status"], ended["note"]) == ("stopped", "Cancelled while waiting")
+    assert run_of(api, runner)["status"] == "stopped"
+    wait_until(lambda: len(engine._parked), lambda n: n == 0)
+    _nothing_left(api, runner)
+
+
+def _stop_held_after_its_read(
+    engine: Any, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Any, asyncio.Event, asyncio.Event]:
+    """Hold a stop just after it read the run row (it has seen it running). Returns a starter of that stop, the event that says it is held
+    and the one that lets it go on."""
+    real_run_of = engine._run_of
+    in_read, stop_on = asyncio.Event(), asyncio.Event()
+    stopper: list[asyncio.Future[Any]] = []
+
+    async def held_run_of(session: Any, task_id: str) -> Any:
+        row = await real_run_of(session, task_id)
+        if stopper and asyncio.current_task() is stopper[0] and not in_read.is_set():
+            in_read.set()
+            await stop_on.wait()
+        return row
+
+    monkeypatch.setattr(engine, "_run_of", held_run_of)
+
+    def begin(task_id: str, note: str = runner_module.STOPPED_NOTE) -> asyncio.Future[Any]:
+        stopper.append(asyncio.ensure_future(_answer(engine.stop(task_id, note=note))))
+        return stopper[0]
+
+    return begin, in_read, stop_on
+
+
+async def _answer(call: Any) -> tuple[int, str]:
+    """What a call of the engine answers: 200 and the status of the run, or the status and message of its refusal."""
+    try:
+        result = await call
+    except ArtifactError as error:
+        return error.status, error.message
+    return 200, str(result.status)
+
+
+def test_a_second_stop_of_a_card_being_stopped_is_refused_and_the_first_keeps_the_card_until_it_ends(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two stops of one card: the second is refused at its entry and changes nothing; the first keeps the card marked until it ends, so a start
+    meanwhile is refused and no new run is written over. After both, a start works and its run is untouched."""
+    task, pipeline = make_task(api), _flow(api, PLAIN)
+    assert _go(api, task, pipeline).status_code == 201
+    engine = _engine(api)
+    begin, in_read, first_on = _stop_held_after_its_read(engine, monkeypatch)
+
+    async def execution_of() -> tuple[str, str]:
+        async with engine._session() as session:
+            row = await engine._run_of(session, task["id"])
+            return str(row.status), str(row.execution_id)
+
+    async def race() -> dict[str, Any]:
+        _, before = await execution_of()
+        first = begin(task["id"])
+        await in_read.wait()  # the first stop has read the run as running
+        second = await _answer(engine.stop(task["id"]))
+        marked = engine._slots.being_stopped(task["id"])
+        during = await _answer(engine.start(task["id"], pipeline["id"]))
+        first_on.set()
+        answered = await first
+        status, execution = await execution_of()
+        marked_after = engine._slots.being_stopped(task["id"])
+        after = await _answer(engine.start(task["id"], pipeline["id"]))
+        return {
+            "second": second,
+            "marked": marked,
+            "during": during,
+            "first": answered,
+            "row after the first": (status, execution == before),
+            "marked after": marked_after,
+            "after": after,
+        }
+
+    assert _race(api, race, first_on) == {
+        "second": (409, "The artifact is already being stopped"),
+        "marked": True,
+        "during": (409, "The artifact is already being processed"),
+        "first": (200, "stopped"),
+        "row after the first": ("stopped", True),
+        "marked after": False,
+        "after": (200, "running"),
+    }
+    assert _settled(api, gates, task) == (
+        "done",
+        "done",
+    )  # the run started after both stops is untouched
+    assert [e["status"] for e in _executions(api, task)] == ["done", "stopped"]
+
+
+def test_the_emergency_stop_goes_on_past_a_card_a_user_is_stopping_and_does_not_count_it(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, other = make_task(api), make_task(api)
+    assert _go(api, task, _flow(api, PLAIN)).status_code == 201
+    assert _go(api, other, _flow(api, PLAIN)).status_code == 201
+    engine = _engine(api)
+    begin, in_read, stop_on = _stop_held_after_its_read(engine, monkeypatch)
+
+    async def race() -> tuple[int, tuple[int, str]]:
+        users = begin(task["id"])
+        await in_read.wait()  # the user's stop is on its way
+        try:
+            aborted = await engine.set_stop(True)
+        finally:
+            stop_on.set()
+        answered = await users
+        await engine.set_stop(False)
+        return aborted, answered
+
+    assert _race(api, race, stop_on) == (1, (200, "stopped"))  # only the other card is counted
+    ended, aborted = _newest(api, task), _newest(api, other)
+    assert (ended["status"], ended["note"]) == ("stopped", "stopped")  # ended by the user's stop
+    assert (aborted["status"], aborted["note"]) == ("stopped", "EMERGENCY STOP")
+    wait_until(lambda: len(engine._jobs), lambda n: n == 0)
+
+
+def test_a_waiting_run_that_is_lost_when_it_is_its_turn_applies_its_end_action_once(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A waiting run whose run row no longer runs when it is its turn is ended as failed ("lost"): like any failed run it applies the end
+    action it asked for, once, and leaves no entry behind."""
+    holder, runner, engine = _a_waiting_run(api)
+    _until_it_waits(api, gates, runner)
+    applied: list[tuple[str, str]] = []
+
+    async def recorded(task_id: str, action: str, actor: Any) -> None:
+        applied.append((task_id, action))
+
+    monkeypatch.setattr(engine, "on_run_end", recorded)
+    engine.defer_to_end(runner["id"], _newest(api, runner)["id"], "archive")
+    settings = api.app.state.settings  # type: ignore[attr-defined]
+    with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
+        db.execute("UPDATE pipeline_runs SET status = 'stopped' WHERE task_id = ?", (runner["id"],))
+    gates.release(holder)  # the quota gets room: the wake-up finds the run lost
+    failed = _until(api, runner, "failed")
+    wait_until(lambda: len(engine._waker.wakes), lambda left: left == 0)
+    assert failed["note"] == "The run was lost while it waited"
+    assert (applied, engine.deferred(runner["id"])) == ([(runner["id"], "archive")], None)
+    _nothing_left(api, runner)
+
+
+def test_a_stop_of_a_card_that_neither_starts_nor_runs_nor_waits_is_refused_as_before(
+    api: TestClient, gates: Gates
+) -> None:
+    never, finished = make_task(api), make_task(api)
+    assert _go(api, finished, _flow(api, PLAIN)).status_code == 201
+    gates.release(finished)
+    done = _until(api, finished, "done")
+    engine = _engine(api)
+    wait_until(lambda: finished["id"] in engine._jobs, lambda held: not held)
+    for task in (never, finished):
+        refused = _stop(api, task)
+        assert (refused.status_code, refused.json()["detail"]) == (
+            409,
+            "The artifact is not being processed",
+        )
+    assert _executions(api, never) == []
+    assert [(e["id"], e["status"]) for e in _executions(api, finished)] == [(done["id"], "done")]
+    assert run_of(api, finished)["status"] == "done"
 
 
 # ── restart ───────────────────────────────────────────────────────────

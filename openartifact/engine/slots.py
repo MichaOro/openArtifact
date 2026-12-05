@@ -29,8 +29,13 @@ class RunSlots:
         #: The runs that wait inside a called pipeline (the job stays, it cannot be started again there), by execution id: the wake-up lets
         #: them go.
         self.parked: dict[str, asyncio.Future[None]] = {}
-        #: The cards whose run is being stopped by hand: the stop does their end action after the run is closed, not the run's own ending.
+        #: The cards whose run is being stopped by hand: such a card is not begun until its stop is over (a wake-up stops at it and a start
+        #: is refused).
         self.stopping: set[str] = set()
+        #: The cards whose job the stop took (popped from :attr:`jobs` and cancelled): that job leaves its end action to the stop.
+        self.taken: set[str] = set()
+        #: The cards being stopped at which a wake-up stopped: their stop asks for a wake-up when it is over.
+        self.held_back: set[str] = set()
 
     def has_room(self) -> bool:
         """Whether one more execution fits under the operator's cap and the user's limit. A run that waits inside a called pipeline keeps
@@ -42,6 +47,30 @@ class RunSlots:
     def busy(self, task_id: str) -> bool:
         """Whether the card has a start on its way or a job."""
         return task_id in self.starting or task_id in self.jobs
+
+    def being_stopped(self, task_id: str) -> bool:
+        """Whether the card is being stopped: it is not begun until the stop is over."""
+        return task_id in self.stopping
+
+    def take_job(self, task_id: str) -> asyncio.Task[None] | None:
+        """A stop takes the card's job out of the registry, and notes that it took it (one step: no await in between)."""
+        job = self.jobs.pop(task_id, None)
+        if job is not None:
+            self.taken.add(task_id)
+        return job
+
+    def took_job(self, task_id: str) -> bool:
+        """Whether a stop took the card's job: then the stop applies the end action, not the job."""
+        return task_id in self.taken
+
+    def end_stop(self, task_id: str) -> bool:
+        """The stop of the card is over: its marks go. Whether a wake-up stopped at the card meanwhile."""
+        self.stopping.discard(task_id)
+        self.taken.discard(task_id)
+        if task_id in self.held_back:
+            self.held_back.discard(task_id)
+            return True
+        return False
 
     def release_own(self, task_id: str) -> None:
         """Forget the card's job if the task that calls this is that job (a run that replaced it keeps its entry)."""

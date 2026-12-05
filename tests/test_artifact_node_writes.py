@@ -7,11 +7,14 @@ import asyncio
 from collections.abc import Callable
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from openartifact.comments.schemas import Author
 from openartifact.engine.artifact_runner import CREATE, run_artifact
 from openartifact.engine.context import NodeIndex, RunContext, RunView
+from openartifact.exceptions import ArtifactError
+from openartifact.models import RunStatus
 from tests.helpers import (
     build_pipeline,
     connect,
@@ -19,10 +22,12 @@ from tests.helpers import (
     make_task,
     node,
     post,
+    slow_pipeline,
     wait_for_run,
     wait_until,
 )
 from tests.test_execution_nodes import _definition, _start, _use
+from tests.test_weighted_quota import _race
 
 
 def _labels(client: TestClient, *names: str) -> None:
@@ -336,3 +341,170 @@ async def test_a_retry_in_the_same_run_uses_the_same_key_and_a_later_visit_a_new
     later = await once(RunContext({"nodes": {"n1": {"data": first.data}}}))
     assert keys == ["run:exec-1:n1:1", "run:exec-1:n1:1", "run:exec-1:n1:2"]
     assert later.data["visit"] == 2
+
+
+# ── who applies the end action (ADR-111) when a stop comes ─────────────
+
+
+def _recorded_end_actions(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> list[tuple[str, str]]:
+    """The end actions the engine applies, recorded instead of done (the card stays)."""
+    applied: list[tuple[str, str]] = []
+
+    async def recorded(task_id: str, action: str, actor: Any) -> None:
+        applied.append((task_id, action))
+
+    monkeypatch.setattr(client.app.state.engine, "on_run_end", recorded)  # type: ignore[attr-defined]
+    return applied
+
+
+async def _answer(call: Any) -> tuple[int, str]:
+    try:
+        await call
+    except ArtifactError as error:
+        return error.status, error.message
+    return 200, ""
+
+
+async def _row(engine: Any, task_id: str) -> tuple[str, str]:
+    """The status of the card's run row and its execution."""
+    async with engine._session() as session:
+        run = await engine._run_of(session, task_id)
+        return str(run.status), str(run.execution_id)
+
+
+def test_a_run_that_ended_by_itself_applies_its_end_action_once_when_a_stop_comes_meanwhile(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run has committed "done" and left the registry, and its job still publishes when a stop comes: the stop finds no job and answers
+    409, and the run applies the end action it asked for itself, exactly once; no entry is left."""
+    engine = client.app.state.engine  # type: ignore[attr-defined]
+    applied = _recorded_end_actions(client, monkeypatch)
+    pipeline, task = build_pipeline(client, stages=1), make_task(client)
+    real_save, real_publish, real_run_of = engine._save, engine._publish, engine._run_of
+    in_publish, publish_on, in_read, stop_on = (asyncio.Event() for _ in range(4))
+    ended = False
+    stopper: asyncio.Future[Any] | None = None
+
+    async def held_save(task_id: str, **kwargs: Any) -> None:
+        nonlocal ended
+        if task_id == task["id"] and kwargs.get("status") == RunStatus.DONE:
+            ended = True
+        await real_save(task_id, **kwargs)
+
+    async def held_publish(task_id: str) -> None:
+        nonlocal ended
+        if ended and task_id == task["id"]:
+            ended = False
+            in_publish.set()  # "done" is committed and the job has left the registry
+            await publish_on.wait()
+        await real_publish(task_id)
+
+    async def held_run_of(session: Any, task_id: str) -> Any:
+        if asyncio.current_task() is stopper and not in_read.is_set():
+            in_read.set()  # the card is being stopped
+            await stop_on.wait()
+        return await real_run_of(session, task_id)
+
+    monkeypatch.setattr(engine, "_save", held_save)
+    monkeypatch.setattr(engine, "_publish", held_publish)
+    monkeypatch.setattr(engine, "_run_of", held_run_of)
+
+    async def race() -> tuple[str, bool, tuple[int, str]]:
+        nonlocal stopper
+        await engine.start(task["id"], pipeline["id"])
+        job = engine._slots.jobs[task["id"]]
+        await in_publish.wait()
+        status, execution_id = await _row(engine, task["id"])
+        engine.defer_to_end(task["id"], execution_id, "delete")
+        stopper = asyncio.ensure_future(_answer(engine.stop(task["id"])))
+        await in_read.wait()
+        publish_on.set()
+        await asyncio.gather(job)  # the job's own end, while the stop is on its way
+        stop_on.set()
+        return status, task["id"] in engine._slots.jobs, await stopper
+
+    status, registered, stopped = _race(client, race, publish_on, stop_on)
+    assert (status, registered) == ("done", False)
+    assert stopped == (409, "The artifact is not being processed")
+    assert applied == [(task["id"], "delete")]
+    assert engine.deferred(task["id"]) is None
+
+
+def test_a_stop_that_took_a_job_whose_run_had_already_ended_applies_its_end_action_once(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The job has committed "done" but not yet left the registry when a stop takes and cancels it: the stop answers 409 (the run is not
+    being processed any more) and, as the one who took the job, applies its end action exactly once; no entry is left."""
+    engine = client.app.state.engine  # type: ignore[attr-defined]
+    applied = _recorded_end_actions(client, monkeypatch)
+    pipeline, task = build_pipeline(client, stages=1), make_task(client)
+    real_save, real_session = engine._save, engine._session
+    in_gap, gap_on = asyncio.Event(), asyncio.Event()
+    job: asyncio.Task[None] | None = None
+    ending = False
+
+    async def held_save(task_id: str, **kwargs: Any) -> None:
+        nonlocal ending
+        if kwargs.get("status") == RunStatus.DONE and asyncio.current_task() is job:
+            ending = True
+        await real_save(task_id, **kwargs)
+
+    class HeldSession:
+        """The engine's session; the one in which the job commits "done" holds after its commit, before the job leaves the registry."""
+
+        def __init__(self) -> None:
+            self.inner = real_session()
+
+        async def __aenter__(self) -> Any:
+            return await self.inner.__aenter__()
+
+        async def __aexit__(self, *exc: Any) -> None:
+            nonlocal ending
+            await self.inner.__aexit__(*exc)
+            if ending and asyncio.current_task() is job:
+                ending = False
+                in_gap.set()
+                await gap_on.wait()
+
+    monkeypatch.setattr(engine, "_save", held_save)
+    monkeypatch.setattr(engine, "_session", HeldSession)
+
+    async def race() -> tuple[str, bool, tuple[int, str], bool]:
+        nonlocal job
+        await engine.start(task["id"], pipeline["id"])
+        job = engine._slots.jobs[task["id"]]
+        await in_gap.wait()
+        status, execution_id = await _row(engine, task["id"])
+        engine.defer_to_end(task["id"], execution_id, "delete")
+        registered = task["id"] in engine._slots.jobs
+        stopped = await _answer(engine.stop(task["id"]))
+        return status, registered, stopped, job.cancelled()
+
+    status, registered, stopped, cancelled = _race(client, race, gap_on)
+    assert (status, registered, cancelled) == ("done", True, True)
+    assert stopped == (409, "The artifact is not being processed")
+    assert applied == [(task["id"], "delete")]
+    assert engine.deferred(task["id"]) is None
+
+
+def test_a_stop_of_a_running_card_applies_the_end_action_once(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = client.app.state.engine  # type: ignore[attr-defined]
+    applied = _recorded_end_actions(client, monkeypatch)
+    pipeline, task = slow_pipeline(client), make_task(client)
+    _start(client, pipeline, task)
+    execution_id = wait_for_run(client, task, "running")["execution_id"]
+
+    async def defer() -> None:
+        engine.defer_to_end(task["id"], execution_id, "archive")
+
+    assert client.portal is not None
+    client.portal.call(defer)
+    stopped = client.post(f"/api/tasks/{task['id']}/run/stop")
+    assert (stopped.status_code, stopped.json()["status"]) == (200, "stopped")
+    wait_until(lambda: task["id"] in engine._jobs, lambda held: not held)
+    assert applied == [(task["id"], "archive")]
+    assert engine.deferred(task["id"]) is None

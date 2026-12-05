@@ -75,6 +75,9 @@ class Waker:
                     break  # a run that waits inside a called pipeline still has its job, the others need a place for one
                 if not (waiting and entry.parked) and self.admission.slots.busy(entry.task_id):
                     break  # a run that has just waited: its job is ending (it wakes the queue when it is gone), never start one card twice
+                if self.admission.slots.being_stopped(entry.task_id):
+                    self.admission.slots.held_back.add(entry.task_id)
+                    break  # not begun while its stop is on its way, and nobody goes before it: the stop wakes the queue when it is over
                 self.admission.slots.starting.add(entry.task_id)
                 try:
                     outcome = await (

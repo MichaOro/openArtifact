@@ -676,10 +676,66 @@ def test_the_run_slots_decide_synchronously() -> None:
         if inspect.isfunction(member) and not name.startswith("__")
     )
     assert methods == [
+        "being_stopped",
         "busy",
+        "end_stop",
         "has_room",
         "release_own",
+        "take_job",
+        "took_job",
     ]  # no other method that could hide an await
+
+
+def test_the_marks_of_a_stop_are_synchronous() -> None:
+    assert inspect.iscoroutinefunction(slots.RunSlots.being_stopped) is False
+    assert inspect.iscoroutinefunction(slots.RunSlots.end_stop) is False
+
+
+def test_a_card_being_stopped_is_marked_until_its_stop_ends_and_takes_no_place() -> None:
+    owner = slots.RunSlots(1)
+    owner.stopping.add("c")
+    assert (owner.being_stopped("c"), owner.being_stopped("other")) == (True, False)
+    assert owner.busy("c") is False and owner.has_room() is True  # the mark is not a place
+    assert owner.end_stop("c") is False  # no wake-up stopped at it
+    assert owner.being_stopped("c") is False and owner.stopping == set()
+
+
+def test_the_end_of_a_stop_says_whether_a_wake_up_stopped_at_the_card() -> None:
+    owner = slots.RunSlots(1)
+    owner.stopping.update({"c", "d"})
+    owner.held_back.update({"c", "d"})
+    assert owner.end_stop("c") is True
+    assert (owner.stopping, owner.held_back) == ({"d"}, {"d"})  # the other card keeps its marks
+    assert owner.end_stop("c") is False  # once only
+
+
+def test_only_a_job_the_stop_took_leaves_its_end_action_to_the_stop() -> None:
+    assert inspect.iscoroutinefunction(slots.RunSlots.take_job) is False
+    assert inspect.iscoroutinefunction(slots.RunSlots.took_job) is False
+    owner = slots.RunSlots(2)
+    job = _fake_job()
+    owner.jobs["c"] = job
+    owner.stopping.add("c")
+    assert owner.took_job("c") is False  # being stopped is not having its job taken
+    assert owner.take_job("c") is job
+    assert "c" not in owner.jobs and owner.took_job("c") is True
+    assert (
+        owner.take_job("idle") is None and owner.took_job("idle") is False
+    )  # no job: nothing taken
+    owner.end_stop("c")
+    assert owner.took_job("c") is False and owner.taken == set()
+
+
+def test_the_admission_refuses_a_start_of_a_card_being_stopped_as_already_being_processed() -> None:
+    owner = _admission()
+    owner.slots.stopping.add("c")
+    assert _refusal(owner, "c") == BUSY
+    assert _refusal(owner, "other") is None
+    owner.stop_gate.remember(True)
+    assert _refusal(owner, "c") == STOPPED  # the emergency stop is still asked first
+    owner.stop_gate.remember(False)
+    owner.slots.end_stop("c")
+    assert _refusal(owner, "c") is None
 
 
 def test_the_run_slots_module_imports_only_the_standard_library() -> None:
@@ -1989,6 +2045,7 @@ def test_the_waker_registers_a_start_with_no_await_after_the_head_of_the_queue_w
         "entry is None",
         "not (waiting and entry.parked) and (not self.admission.has_room())",
         "not (waiting and entry.parked) and self.admission.slots.busy(entry.task_id)",
+        "self.admission.slots.being_stopped(entry.task_id)",
     ]
     guarded = loop.body[tries[0]]
     assert isinstance(guarded, ast.Try)

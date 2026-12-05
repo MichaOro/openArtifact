@@ -58,7 +58,7 @@ class Admission:
         that waits in the queue or is being written into it. Reads memory only."""
         if self.stop_gate.active:
             raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
-        if self.slots.busy(task_id):
+        if self.slots.busy(task_id) or self.slots.being_stopped(task_id):
             raise ArtifactError(409, "The artifact is already being processed")
         if self.queue_mirror.is_waiting(task_id):
             raise ArtifactError(
