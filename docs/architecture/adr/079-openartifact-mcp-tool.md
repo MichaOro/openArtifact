@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-040](040-agent-tools.md) (a tool node that is not an MCP connection), [ADR-054](054-node-kinds-as-yaml-manifests.md) (a kind and its migration), [ADR-071](071-card-rules.md) (archiving through MCP)  
+**Amended by:** [ADR-093](093-kinds-of-connection-are-data.md), [ADR-111](111-artifact-node-changes-cards.md), [ADR-117](117-web-research-tools-and-a-read-only-http-tool.md), [ADR-124](124-the-handbook-in-the-image-and-its-read-tools.md)  
 **Implemented in:** `api/board_tools.py` (`BoardTools`), `api/board_tool_names.py`, `api/mcp.py`, `agents/board_toolbox.py`, `agents/tools.py` (`open_toolbox`), `engine/executors.py` (`Limits.board`), `app.py`, `graph/nodes/openartifact_tool.yaml`, `graph/validators.py` (`board_tool_names`), `models/enums.py`, migration `0060`, `tasks/service.py` (`processing_ids`), `tests/test_board_tools.py`, `tests/test_openartifact_tool.py`  
 **Affected chapters:** guides [api reference](../../guides/api-reference.md), [integration](../../guides/integration.md), [agents](../../guides/agents.md)
 
