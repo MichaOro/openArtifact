@@ -174,8 +174,25 @@ def test_the_conversation_the_typed_text_and_the_scroll_position_stay_when_toggl
     expect(marker).to_have_attribute("data-same", "yes")
     # the conversation goes on in the window
     _undock(page)
+    # the page drops a send while it thinks the first run is still active: wait until it knows the run is over
+    expect(page.get_by_role("button", name="Send")).to_be_enabled(timeout=SLOW)
+    seen: list[str] = []
+    page.on(
+        "response",
+        lambda response: (
+            seen.append(f"{response.request.method} {response.url} {response.status}")
+            if "/api/assistant/" in response.url
+            else None
+        ),
+    )
     _say(page, "More")
-    expect(page.locator(LOG).locator(".assistant-msg--assistant")).to_have_count(2, timeout=SLOW)
+    try:
+        expect(page.locator(LOG).locator(".assistant-msg--assistant")).to_have_count(
+            2, timeout=SLOW
+        )
+    except AssertionError:
+        # say what the page asked the server and what it answered, so that a failure explains itself
+        raise AssertionError(f"the second answer did not come; requests: {seen}") from None
 
 
 def test_dragging_the_title_bar_moves_the_window_and_keeps_it_inside_the_viewport(
