@@ -510,13 +510,9 @@ class RunEngine:
         #: The places: the starts on their way, the running jobs, the jobs parked inside a called pipeline, the cards being stopped, the
         #: operator's cap (``max_runs``) and the user's limit (ADR-100).
         self._slots = slots.RunSlots(max_runs)
-        #: The cards that wait in the queue (ADR-129), task id -> execution id: a copy of ``execution_queue`` kept in step by this process (the
-        #: database has the truth; :meth:`wake` reads it again). Starts that are being queued are in ``_queuing`` until their commit.
-        self._queued: dict[str, str] = {}
-        self._queuing: set[str] = set()
-        #: The cards whose run waits in the middle of its pipeline for the weighted quota (ADR-128), task id -> execution id; kept in step like
-        #: ``_queued``. They hold no job and no place, but the card is in processing, and nobody who comes later goes before them.
-        self._waiting: dict[str, str] = {}
+        #: The copies of the queue (ADR-129, ADR-128): the cards that wait in it, the starts being written into it and the runs that wait in the
+        #: middle of their pipeline for the weighted quota (the database has the truth; :meth:`wake` reads it again).
+        self._queue_mirror = run_queue.QueueMirror()
         #: What the running actions with an agent hold of the weighted quota (ADR-128), the quota (``None``: off) and the weights as this process
         #: last saw them in the personal settings.
         self._quota_gate = quota.QuotaGate()
@@ -722,7 +718,7 @@ class RunEngine:
                 resume,
             )
         except _NeedsQueueError:
-            self._queuing.add(
+            self._queue_mirror.queuing.add(
                 task_id
             )  # before ``_starting`` is let go: no second start of the card can slip in between
         finally:
@@ -731,15 +727,15 @@ class RunEngine:
         try:
             return await self._enqueue(task_id, request)
         finally:
-            self._queuing.discard(task_id)
+            self._queue_mirror.queuing.discard(task_id)
 
     async def _enqueue_guarded(self, task_id: str, request: dict[str, Any]) -> RunRead:
         """Queue a start (a limit is reached or others wait) with the card marked as being queued meanwhile."""
-        self._queuing.add(task_id)
+        self._queue_mirror.queuing.add(task_id)
         try:
             return await self._enqueue(task_id, request)
         finally:
-            self._queuing.discard(task_id)
+            self._queue_mirror.queuing.discard(task_id)
 
     # ── the queue (ADR-129) ───────────────────────────────────────────
 
@@ -799,7 +795,7 @@ class RunEngine:
                 raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
             await session.commit()
             result = self._queued_read(execution, position)
-        self._queued[task_id] = execution.id
+        self._queue_mirror.queued[task_id] = execution.id
         self.history.publish(changes)
         self.wake_soon()
         return result
@@ -913,15 +909,10 @@ class RunEngine:
 
     async def _sync_queued(self) -> None:
         """Read the queue from the database into the copy in memory (what is gone from the database goes; what was added meanwhile stays)."""
-        copies = ((self._queued, RunStatus.QUEUED), (self._waiting, RunStatus.WAITING))
-        before = [set(copy) for copy, _state in copies]
+        before = self._queue_mirror.keys()
         async with self._session() as session:
             found = await run_queue.states(session)
-        for (copy, state), earlier in zip(copies, before, strict=True):
-            now = {task_id: found[task_id][0] for task_id in found if found[task_id][1] == state}
-            for task_id in earlier - set(now):
-                copy.pop(task_id, None)
-            copy.update(now)
+        self._queue_mirror.reconcile(before, found)
 
     async def _start_entry(self, entry: run_queue.Entry) -> str:
         """Begin one queued start: ``started``, ``gone`` (cancelled meanwhile, or failed and ended with its reason), ``kept`` (it stays queued:
@@ -939,7 +930,7 @@ class RunEngine:
                 queued_execution_id=entry.execution_id,
             )
         except _QueueEntryGoneError:
-            self._queued.pop(entry.task_id, None)
+            self._queue_mirror.queued.pop(entry.task_id, None)
             return "gone"
         except _QuotaFullError as full:
             await self._note_blocked(entry, full.kind)
@@ -1003,7 +994,7 @@ class RunEngine:
     async def _end_lost(self, entry: run_queue.Entry) -> None:
         """A waiting entry that cannot go on although nobody cancelled it (its run row or its job is gone): its row is removed and the execution
         ends as failed, so the queue behind it moves. A run that was cancelled meanwhile is already ended: nothing is done."""
-        self._waiting.pop(entry.task_id, None)
+        self._queue_mirror.waiting.pop(entry.task_id, None)
         try:
             async with self._session() as session:
                 await run_queue.take(session, entry.execution_id)
@@ -1049,7 +1040,7 @@ class RunEngine:
                 raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
             await session.commit()
             result = await self.read(session, run)
-        self._waiting.pop(task_id, None)
+        self._queue_mirror.waiting.pop(task_id, None)
         self._bus.publish("run.updated", result.model_dump(mode="json"))
         self.history.publish(changes)
         self._slots.jobs[task_id] = asyncio.create_task(
@@ -1078,7 +1069,7 @@ class RunEngine:
             changes.updated.extend(await self._renumber(session))
             changes.updated.append(ExecutionRead.of(execution))
             await session.commit()
-        self._waiting.pop(entry.task_id, None)
+        self._queue_mirror.waiting.pop(entry.task_id, None)
         self.history.publish(changes)
         await self._publish(entry.task_id)
         if not parked.done():
@@ -1103,7 +1094,7 @@ class RunEngine:
         except Exception:
             logger.exception("The queued start of artifact %s could not be ended", entry.task_id)
             return "kept"
-        self._queued.pop(entry.task_id, None)
+        self._queue_mirror.queued.pop(entry.task_id, None)
         self.history.publish(changes)
         return "gone"
 
@@ -1135,7 +1126,7 @@ class RunEngine:
                 result = self._queued_read(execution, None)
             changes.updated.extend(await self._renumber(session))
             await session.commit()
-        self._queued.pop(task_id, None)
+        self._queue_mirror.queued.pop(task_id, None)
         self.history.publish(changes)
         return result
 
@@ -1161,13 +1152,13 @@ class RunEngine:
                 ).scalars()
                 changes.updated.extend(ExecutionRead.of(row) for row in rows)
             await session.commit()
-        self._queued.clear()
+        self._queue_mirror.queued.clear()
         self.history.publish(changes)
         return len(ids)
 
     def forget_queued(self, task_id: str) -> None:
         """The card was deleted: its queue entry went with it (the foreign key); forget it in memory and let the places behind it move up."""
-        if self._queued.pop(task_id, None) is not None:
+        if self._queue_mirror.queued.pop(task_id, None) is not None:
             self.wake_soon()
 
     async def watch_queue(self, interval: float = run_queue.CHECK_SECONDS) -> None:
@@ -1190,11 +1181,11 @@ class RunEngine:
             raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
         if self._slots.busy(task_id):
             raise ArtifactError(409, "The artifact is already being processed")
-        if task_id in self._waiting:
+        if self._queue_mirror.is_waiting(task_id):
             raise ArtifactError(
                 409, "The artifact is already being processed"
             )  # mid-pipeline, waiting for its next action (ADR-128)
-        if task_id in self._queued or task_id in self._queuing:
+        if self._queue_mirror.is_queued(task_id):
             raise ArtifactError(409, "The artifact is already queued", QUEUED_CODE)
 
     @property
@@ -1212,6 +1203,17 @@ class RunEngine:
         """The owner's own registry of the parked jobs (kept for the tests that read it; the engine uses the owner)."""
         return self._slots.parked
 
+    @property
+    def _queued(self) -> dict[str, str]:
+        """The mirror's own copy of the cards that wait in the queue (kept for the tests that read it; the engine uses the mirror)."""
+        return self._queue_mirror.queued
+
+    @property
+    def _waiting(self) -> dict[str, str]:
+        """The mirror's own copy of the runs that wait mid-pipeline for the weighted quota (kept for the tests that read it; the engine uses the
+        mirror)."""
+        return self._queue_mirror.waiting
+
     def _has_room(self) -> bool:
         """Whether one more execution fits under the operator's ``max_concurrent_runs`` and the user's limit. Queued executions and runs that wait
         for the weighted quota do not count (they hold no job); a run that waits inside a called pipeline keeps its job alive, but does not count."""
@@ -1220,7 +1222,7 @@ class RunEngine:
     def _must_wait(self) -> bool:
         """Whether a new real start has to queue: no place is free, or others wait already (first in, first out: nobody goes ahead; a run that
         waits mid-pipeline goes before every new start)."""
-        return bool(self._queued) or bool(self._waiting) or not self._has_room()
+        return self._queue_mirror.anyone_waits() or not self._has_room()
 
     # ── the weighted quota (ADR-128) ──────────────────────────────────
 
@@ -1530,7 +1532,7 @@ class RunEngine:
         self._bus.publish("run.updated", result.model_dump(mode="json"))
         self.history.publish(changes)
         self._slots.jobs[task_id] = asyncio.create_task(self._execute(task_id, execution_id))
-        self._queued.pop(task_id, None)
+        self._queue_mirror.queued.pop(task_id, None)
         return result
 
     async def check_start(
@@ -1740,7 +1742,7 @@ class RunEngine:
                 result = await self.read(session, run)
         finally:
             self._slots.stopping.discard(task_id)
-        self._waiting.pop(task_id, None)
+        self._queue_mirror.waiting.pop(task_id, None)
         self._quota_gate.release(task_id)
         if waiting:
             self.wake_soon()  # what was behind it may go on now
@@ -2493,7 +2495,7 @@ class RunEngine:
                 self.wake_soon()
             return
         # the check and the reservation have no await between them: two runs on the last place cannot both get it
-        if not self._waiting and self._quota_gate.reserve(
+        if not self._queue_mirror.waiting and self._quota_gate.reserve(
             walk.task_id, action, kind, self._quota_gate.weights[kind]
         ):
             walk.holding = True
@@ -2510,7 +2512,9 @@ class RunEngine:
         task_id, execution_id = walk.task_id, str(walk.execution_id)
         top = walk.depth == 0 and not walk.path
         loop = asyncio.get_running_loop()
-        self._waiting[task_id] = execution_id  # at once: whoever comes after this goes after it
+        self._queue_mirror.waiting[task_id] = (
+            execution_id  # at once: whoever comes after this goes after it
+        )
         parked: asyncio.Future[None] | None = None
         if not top:
             parked = loop.create_future()
@@ -2518,7 +2522,7 @@ class RunEngine:
         try:
             await self._store_waiting(walk, action, kind, parked=not top)
         except BaseException:
-            self._waiting.pop(task_id, None)
+            self._queue_mirror.waiting.pop(task_id, None)
             self._slots.parked.pop(execution_id, None)
             raise
         self.wake_soon()  # the place may have been freed while this was written

@@ -86,6 +86,52 @@ _ORDER = (case((Execution.status == RunStatus.WAITING.value, 0), else_=1), Execu
 _ORDER_SQL = "(e.status <> 'waiting'), q.seq"
 
 
+class QueueMirror:
+    """The copies of the queue in the engine's memory, and the only place that holds them.
+
+    ``queued`` and ``waiting`` mirror the rows of ``execution_queue`` by the state of their execution; the database has the truth, and every
+    wake-up brings them in step (:meth:`keys` before the read, :meth:`reconcile` after it). ``queuing`` lives in the process only. Nothing here
+    opens a session or awaits: the engine decides with these values and registers what follows with no ``await`` in between.
+    """
+
+    def __init__(self) -> None:
+        #: The cards that wait in the queue for a place, task id -> execution id (the executions that are ``queued``).
+        self.queued: dict[str, str] = {}
+        #: The starts that are being written into the queue, until their commit.
+        self.queuing: set[str] = set()
+        #: The cards whose run waits in the middle of its pipeline for the weighted quota, task id -> execution id (the executions that are
+        #: ``waiting``). They hold no job and no place, but the card is in processing, and nobody who comes later goes before them.
+        self.waiting: dict[str, str] = {}
+
+    def anyone_waits(self) -> bool:
+        """Whether a card waits in the queue or mid-pipeline (a start that is being queued is not counted)."""
+        return bool(self.queued) or bool(self.waiting)
+
+    def is_waiting(self, task_id: str) -> bool:
+        """Whether the card's run waits mid-pipeline for the weighted quota."""
+        return task_id in self.waiting
+
+    def is_queued(self, task_id: str) -> bool:
+        """Whether the card waits in the queue or its start is being written into it."""
+        return task_id in self.queued or task_id in self.queuing
+
+    def keys(self) -> tuple[frozenset[str], frozenset[str]]:
+        """The cards of ``queued`` and of ``waiting`` now, as a snapshot: the note :meth:`reconcile` needs, taken before the database is read."""
+        return frozenset(self.queued), frozenset(self.waiting)
+
+    def reconcile(
+        self, before: tuple[frozenset[str], frozenset[str]], found: Mapping[str, tuple[str, str]]
+    ) -> None:
+        """Bring both copies in step with ``found`` (what :func:`states` read): a card noted in ``before`` and not found in that state goes,
+        everything found is written, and a card added while the database was read stays."""
+        copies = ((self.queued, RunStatus.QUEUED), (self.waiting, RunStatus.WAITING))
+        for (copy, state), earlier in zip(copies, before, strict=True):
+            now = {task_id: found[task_id][0] for task_id in found if found[task_id][1] == state}
+            for task_id in earlier - set(now):
+                copy.pop(task_id, None)
+            copy.update(now)
+
+
 def note_of(position: int, state: str = "queued") -> str:
     """The note of the execution at ``position`` (1 is next): the place for the first ``NOTE_PLACES``, else the fixed text."""
     if state == RunStatus.WAITING.value:
