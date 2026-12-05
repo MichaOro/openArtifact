@@ -23,7 +23,10 @@ docker compose -f deploy/docker-compose.yml ps
 Set `OPENARTIFACT_API_TOKEN` (at least 32 characters, `openssl rand -hex 32`) and a secret key of your own in `deploy/.env`.
 With a token the whole application asks for it: browsers get a sign-in page, scripts and agents send
 `Authorization: Bearer <token>` (also for `/api/v1` and `/mcp`). Without a token the application is open, `/api/v1` and
-`/mcp` are closed, and Execute Command nodes and credentials are unavailable. The application refuses to start with a short token, or with a token
+`/mcp` are closed, and Execute Command nodes and credentials are unavailable. **The container listens on `0.0.0.0`, so it does not start
+without a token**: it stops with a message that names the two ways out, `OPENARTIFACT_API_TOKEN` or, for open access on a network you
+trust, `OPENARTIFACT_ALLOW_OPEN_NETWORK=true` (the start then logs a warning). A copy of `deploy/.env.example` with an empty token
+therefore fails at once until one of the two is set. The application refuses to start with a short token, or with a token
 and a secret key that is missing, the default or shorter than 32 characters. Do not change the secret key later: it encrypts the stored
 credentials, which become unreadable. See [Security](../docs/guides/security.md), [Credentials](../docs/guides/credentials.md),
 ADR-016, ADR-017, [SECURITY.md](../SECURITY.md) and the [guide](../docs/guides/integration.md).

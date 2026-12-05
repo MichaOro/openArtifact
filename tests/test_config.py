@@ -143,6 +143,45 @@ def test_security_problems_name_what_is_wrong(token: str, secret: str, problems:
         assert expected in message
 
 
+@pytest.mark.parametrize(
+    "host", ["127.0.0.1", "127.0.0.2", "::1", "[::1]", "localhost", "LOCALHOST", "::ffff:127.0.0.1"]
+)
+def test_loopback_without_a_token_starts_as_before(host: str) -> None:
+    settings = bare_settings(host=host, api_token="")
+    assert settings.listens_on_loopback is True
+    assert settings.security_problems() == []
+
+
+@pytest.mark.parametrize(
+    "host", ["0.0.0.0", "::", "192.168.1.20", "10.0.0.5", "fe80::1", "box.lan", ""]
+)
+def test_a_bind_off_loopback_without_a_token_is_refused_and_names_both_ways_out(host: str) -> None:
+    settings = bare_settings(host=host, api_token="")
+    assert settings.listens_on_loopback is False
+    [message] = settings.security_problems()
+    assert "OPENARTIFACT_API_TOKEN" in message
+    assert "OPENARTIFACT_ALLOW_OPEN_NETWORK=true" in message
+    assert repr(host) in message or host == ""
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.20"])
+def test_a_bind_off_loopback_with_a_token_starts(host: str) -> None:
+    settings = bare_settings(host=host, api_token="x" * 32, secret_key="k" * 40)
+    assert settings.security_problems() == []
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.20"])
+def test_the_switch_lets_a_bind_off_loopback_start_without_a_token(host: str) -> None:
+    settings = bare_settings(host=host, api_token="", allow_open_network=True)
+    assert settings.security_problems() == []
+
+
+def test_the_open_network_switch_is_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert bare_settings().allow_open_network is False
+    monkeypatch.setenv("OPENARTIFACT_ALLOW_OPEN_NETWORK", "true")
+    assert bare_settings().allow_open_network is True
+
+
 def test_code_nodes_without_a_token_are_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
     assert bare_settings().code_nodes_without_token is False
     monkeypatch.setenv("OPENARTIFACT_CODE_NODES_WITHOUT_TOKEN", "true")

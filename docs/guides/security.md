@@ -76,7 +76,9 @@ runs in a sandbox (section 5). The remaining risks are listed in arc42 chapter 1
   everything. Open mode is for a local, single-user try-out on a loopback address. In open mode **Execute Command nodes are
   refused** (unless `OPENARTIFACT_CODE_NODES_WITHOUT_TOKEN=true`, a switch for local development) and
   **credentials cannot be stored**, because anyone who can reach the port could otherwise run code or read the
-  secrets. The application logs a warning at start.
+  secrets. The application logs a warning at start. Open mode is only for loopback: **without a token the application refuses to start
+  when it does not listen on loopback** (`OPENARTIFACT_HOST` is `0.0.0.0`, `::` or another address, as in the container image); the message names
+  the two ways out, a token or `OPENARTIFACT_ALLOW_OPEN_NETWORK=true` (open access on a network you trust, logged as a warning).
 - Start-up refuses a token with a missing, default or shorter-than-32-character `OPENARTIFACT_SECRET_KEY`.
   The same key encrypts the credential store.
 

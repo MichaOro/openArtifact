@@ -131,6 +131,22 @@ def test_the_command_exits_with_2_and_writes_the_message(
     assert "OpenArtifact cannot start: the database is not up to date" in capsys.readouterr().err
 
 
+def test_the_command_says_why_it_will_not_listen_open_on_the_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = Settings(data_dir=tmp_path, host="0.0.0.0", port=_free_port(), api_token="")
+    assert problem(settings) is not None
+    assert "OPENARTIFACT_ALLOW_OPEN_NETWORK" in (problem(settings) or "")
+    monkeypatch.setattr(cli, "get_settings", lambda: settings)
+    with pytest.raises(SystemExit) as stopped:
+        cli.main()
+    assert stopped.value.code == 2
+    error = capsys.readouterr().err
+    assert "OpenArtifact cannot start:" in error
+    assert "OPENARTIFACT_API_TOKEN" in error
+    assert problem(settings.model_copy(update={"allow_open_network": True})) is None
+
+
 def test_the_application_listens_on_this_machine_only_unless_told_otherwise(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
