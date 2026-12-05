@@ -802,17 +802,17 @@ def test_a_job_put_in_through_the_old_name_changes_the_room(api: TestClient) -> 
     engine = _engine(api)
     owner = engine._slots
     owner.parallel_limit = 2
-    assert engine._has_room() is True
+    assert engine._admission.has_room() is True
     engine._jobs["one"] = _fake_job()
     engine._jobs["two"] = _fake_job()
     try:
         assert owner.jobs["two"] is engine._jobs["two"]
         assert owner.has_room() is False  # 2 == the user's limit
-        assert engine._has_room() is False
+        assert engine._admission.has_room() is False
         assert engine._must_wait() is True
         del engine._jobs["two"]
         assert owner.has_room() is True
-        assert engine._has_room() is True
+        assert engine._admission.has_room() is True
     finally:
         engine._jobs.pop("one", None)
         engine._jobs.pop("two", None)
@@ -1092,11 +1092,11 @@ def test_the_engine_reads_its_old_queue_names_as_the_mirrors_own_objects(api: Te
 def test_a_card_in_the_mirror_makes_a_new_start_wait(api: TestClient, container: str) -> None:
     engine = _engine(api)
     mirror = engine._queue_mirror
-    assert engine._has_room() is True
+    assert engine._admission.has_room() is True
     assert engine._must_wait() is False
     getattr(mirror, container)["owner-test"] = "e1"
     try:
-        assert engine._has_room() is True  # the places are free
+        assert engine._admission.has_room() is True  # the places are free
         assert engine._must_wait() is True  # but somebody waits already
     finally:
         getattr(mirror, container).pop("owner-test", None)
@@ -1239,11 +1239,11 @@ def test_a_card_queued_while_the_queue_is_read_stays_and_a_card_gone_from_the_da
 
     async def sync() -> None:
         mine.append(asyncio.current_task())
-        async with engine._wake_lock:  # no wake-up of the application runs its own read meanwhile
+        async with engine._waker.lock:  # no wake-up of the application runs its own read meanwhile
             mirror.queued["gone"] = "e-gone"
             mirror.waiting["gone-waiting"] = "e-gone-waiting"
             mirror.queuing.add("being-queued")
-            await engine._sync_queued()
+            await engine._waker.sync_queued()
 
     assert api.portal is not None
     try:
@@ -1540,7 +1540,7 @@ def test_the_engine_answers_what_its_admission_answers_after_a_leaf_changed(
             except ArtifactError as error:
                 refused.append((error.status, error.message, error.code))
         return (
-            (engine._has_room(), owner.has_room()),
+            (engine._admission.has_room(), owner.has_room()),
             (engine._must_wait(), owner.must_wait()),
             (engine._standing(), owner.standing()),
             tuple(refused),
@@ -1969,7 +1969,7 @@ def test_a_second_wake_up_waits_for_the_first_before_it_reads_anything(
         two = asyncio.create_task(second())
         await events["second began"].wait()
         seen = dict(entries)
-        locked = engine._wake_lock.locked()
+        locked = engine._waker.lock.locked()
         events["release"].set()
         results = list(await asyncio.gather(one, two))
         return seen, locked, results, dict(entries)
