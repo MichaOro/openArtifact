@@ -133,7 +133,7 @@ def test_the_page_carries_the_manifest_as_a_data_block_and_no_inline_script(
     )
     assert page.index('id="i18n"') < page.index('id="page-modules"')
     # the content security policy: every script of the page is a module file or a data block, none is inline code
-    for tag in re.findall(r"<script\b([^>]*)>", page):
+    for tag in re.findall(r"<script\b([^>]*)>", page, re.IGNORECASE):
         assert 'src="' in tag or 'type="application/json"' in tag, tag
     # only this page has it
     for other in ("/", "/pipelines", "/executions", "/settings/providers"):

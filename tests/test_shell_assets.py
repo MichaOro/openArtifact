@@ -30,7 +30,7 @@ from openartifact_core.shell import (
 from tests.test_window_rule import unknown_windows
 
 LINK = re.compile(r'<link rel="stylesheet" href="([^"]+)">')
-SCRIPT = re.compile(r"<script\b([^>]*)>")
+SCRIPT = re.compile(r"<script\b([^>]*)>", re.IGNORECASE)
 
 
 def notes(root: Path, *, window: str = "extra-modal") -> Distribution:
