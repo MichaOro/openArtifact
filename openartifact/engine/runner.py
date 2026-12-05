@@ -703,7 +703,9 @@ class RunEngine:
 
         A real start that meets a limit (the operator's ``max_concurrent_runs``, the user's parallel executions) or finds others waiting is not
         refused but queued (ADR-129): an execution with the status ``queued`` is stored and the answer is a :class:`RunRead` with that status and its
-        ``queue_position``; it starts, first in first out, when a place is free. A dry run is interactive: it always starts at once, never
+        ``queue_position``; the queued starts begin in the order they were queued, one wake-up of the queue at a time, and a wake-up looks at the
+        head only. A start that finds nobody waiting and a free place begins at once; one that is still being written into the queue is not
+        counted among those that wait. A dry run is interactive: it always starts at once, never
         queued and never refused at a limit, but while it runs it counts as an execution for the starts that wait.
         """
         if not dry_run and (inputs is not None or version is not None):
@@ -1205,8 +1207,8 @@ class RunEngine:
         return self._admission.has_room()
 
     def _must_wait(self) -> bool:
-        """Whether a new real start has to queue: no place is free, or others wait already (first in, first out: nobody goes ahead; a run that
-        waits mid-pipeline goes before every new start)."""
+        """Whether a new real start has to queue: no place is free, or others wait already (the queue is read in its order, and a run that
+        waits mid-pipeline goes before every new start; a start that is being written into the queue does not count yet)."""
         return self._admission.must_wait()
 
     # ── the weighted quota (ADR-128) ──────────────────────────────────
@@ -1226,9 +1228,10 @@ class RunEngine:
         self.wake_soon()
 
     async def refresh_quota(self) -> None:
-        """Read the quota and the weights from the personal settings (at startup) and remember them."""
+        """Read the quota and the weights from the personal settings (at startup) and remember them. It does not wake the queue: the first
+        wake-up of the application is the first pass of :meth:`watch_queue`, after the views of the guards are made."""
         async with self._session() as session:
-            self.set_quota(await personal_settings.load(session, identity.OPERATOR))
+            self._quota_gate.configure(await personal_settings.load(session, identity.OPERATOR))
 
     def _agent_kind(self, snapshot: Mapping[str, Any], node: Mapping[str, Any]) -> str | None:
         """The kind of the agent the action takes its weight from: the heaviest of its agents; ``None`` for an action without one (never checked)."""
@@ -1971,6 +1974,7 @@ class RunEngine:
             if swept:
                 logger.info("Removed %d file(s) left by executions that had ended", swept)
             await session.commit()
+        await self._waker.sync_queued()  # the entries that survived the restart are in the copies before the first request is served
         if uncontrolled:
             # the system ended executions nobody stopped: an open page shows them at once (ADR-106)
             self._bus.publish("executions.uncontrolled", {"ids": uncontrolled})
