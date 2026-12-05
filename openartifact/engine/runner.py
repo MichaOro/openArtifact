@@ -278,6 +278,8 @@ class _Walk:
     path: str = ""
     #: What an interval guard decided while the flow ran (the job was cancelled for it).
     interrupt: Verdict | None = None
+    #: The task that walks this run (the job); an interval guard cancels this one, not whatever job the card has when it decides.
+    job: asyncio.Task[None] | None = None
     #: The outputs the Output node of the action definition that just ended handed back (ADR-083); ``None`` when it declares none.
     outputs: dict[str, Any] | None = None
     #: The run is a dry run (ADR-086): what writes is skipped, a timer does not wait, the tools of an agent that change something answer
@@ -457,7 +459,7 @@ class _GuardHooks:
 
     async def interrupt(self, verdict: Verdict) -> None:
         self._walk.interrupt = verdict
-        job = self._engine._slots.jobs.get(self._walk.task_id)
+        job = self._walk.job
         if job is not None and not job.done():
             job.cancel()
 
@@ -2211,6 +2213,7 @@ class RunEngine:
                 walk = _Walk(
                     task_id, execution_id, json.loads(run.snapshot), pipeline_id=run.pipeline_id
                 )
+                walk.job = asyncio.current_task()
                 walk.limits = RunLimits.of_snapshot(walk.snapshot)
                 walk.steps, walk.seq = steps, seq
                 walk.elapsed_before, walk.began = elapsed, time.monotonic()
