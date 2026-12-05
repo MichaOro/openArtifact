@@ -204,7 +204,7 @@ The assistant's conversation ([ADR-127](../architecture/adr/127-assistant-sessio
 
 
 | GET | `/api/v1/settings/stop` | The emergency stop (ADR-076): `active`, `since`, `available` (the personal setting `show_stop_switch`), `running` (executions running now), `aborted` | |
-| PUT | `/api/v1/settings/stop` | Body `{"active": true\|false}`. On: aborts every running execution (their note is `EMERGENCY STOP`; `aborted` counts them) and refuses every start from any source until it is switched off; the state is kept across restarts. Off is always allowed. Publishes `settings.changed` with `stop` | 409 `stop_unavailable`, 422 |
+| PUT | `/api/v1/settings/stop` | Body `{"active": true\|false}`. On: aborts every running execution (their note is `EMERGENCY STOP`; `aborted` counts them; `not_stopped` lists the cards whose stop failed, only when there are some) and refuses every start from any source until it is switched off; the state is kept across restarts. Off is always allowed. Publishes `settings.changed` with `stop` | 409 `stop_unavailable`, 422 |
 
 While the emergency stop is on, `POST .../run` is `409` with `{"detail": "...", "code": "stopped"}`; cards, pipelines and the history keep working. Switching on
 needs the personal setting `show_stop_switch` (`GET`/`PUT /api/settings/personal`), which cannot be switched off while the emergency stop is on (`409` `stop_active`).

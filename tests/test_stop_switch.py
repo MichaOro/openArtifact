@@ -223,6 +223,7 @@ def test_a_stop_gets_through_a_write_that_finds_the_database_locked_once(
     api: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, task = _long_run(api)
+    monkeypatch.setattr(runner_module, "_STOP_WRITE_PAUSE_SECONDS", 0)
     engine: RunEngine = api.app.state.engine  # type: ignore[attr-defined]
     real_close = engine._close_execution
     calls = 0
@@ -246,6 +247,7 @@ def test_a_stop_gives_up_after_a_few_tries_and_does_not_retry_another_error(
     api: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, task = _long_run(api)
+    monkeypatch.setattr(runner_module, "_STOP_WRITE_PAUSE_SECONDS", 0)
     engine: RunEngine = api.app.state.engine  # type: ignore[attr-defined]
     calls: list[int] = []
     error: list[OperationalError] = [_locked()]
@@ -263,7 +265,7 @@ def test_a_stop_gives_up_after_a_few_tries_and_does_not_retry_another_error(
         "UPDATE pipeline_runs", {}, sqlite3.OperationalError("disk I/O error")
     )
     with pytest.raises(OperationalError, match="disk I/O error"):
-        api.portal.call(engine.stop, task["id"])
+        api.portal.call(engine.stop, task["id"])  # type: ignore[union-attr]
     assert len(calls) == 1  # only a locked database is tried again
     monkeypatch.undo()
     assert (
