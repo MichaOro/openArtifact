@@ -1,14 +1,5 @@
 {
   "about": "Code that is no longer used but not removed yet. Nothing here moves: an entry only notes it. tools/check_quarantine.py fails once an entry is 14 days old and `usage` (a regular expression for calls, not the definition) still finds nothing; then the code is removed together with its entry. If `usage` finds calls again, the entry is dropped.",
   "days": 14,
-  "entries": [
-    {
-      "name": "The old lane settings dialog (its switch \"Cards look finished\")",
-      "file": "openartifact/static/js/tasks/lane-settings.js",
-      "symbol": "export class LaneSettingsDialog",
-      "since": "2026-11-25",
-      "usage": "new LaneSettingsDialog\\(",
-      "why": "The settings of a lane are now its card rules (ADR-071, addendum on the rules editor): the old switch became the rule \"Set card as done\" and the window is the rules editor (card-rules-dialog.js). The old dialog and its template markup stay one more cycle in case the owner wants a quick appearance switch back."
-    }
-  ]
+  "entries": []
 }

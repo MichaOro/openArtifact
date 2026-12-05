@@ -46,7 +46,8 @@ Lanes could only be renamed, although a lane such as "Done" should make its card
   below (today only "Appearance": the switch "Cards look finished" and a preview of two sample cards copied from the card
   template), footer Cancel and Save (Save is disabled until something changed). Escape, Cancel and the backdrop discard.
   The size follows from the content and does not change when the switch is toggled; a second section is one more
-  `settings-section` (or a tab) and is measured once like the artifact dialog.
+  `settings-section` (or a tab) and is measured once like the artifact dialog. The dialog is gone: the settings of a lane are its
+  card rules now ([ADR-071](071-card-rules.md)).
 
 ## 4. Consequences
 
