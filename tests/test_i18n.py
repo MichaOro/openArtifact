@@ -77,6 +77,44 @@ def test_the_languages_are_the_files_that_exist_english_first(locales: Path) -> 
     assert i18n.language_name("de") == "Deutsch" and i18n.language_name("en") == "en"
 
 
+def test_a_code_that_is_not_a_language_code_reads_no_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inside = tmp_path / "locales"
+    inside.mkdir()
+    (inside / "en.json").write_text(json.dumps({"hello": "Hello"}))
+    (tmp_path / "outside.json").write_text(json.dumps({"leak": "read"}))
+    monkeypatch.setattr(i18n, "LOCALES_DIR", inside)
+    i18n.reload()
+    reads: list[Path] = []
+    original = Path.read_text
+
+    def spy(self: Path, *args: Any, **kwargs: Any) -> str:
+        reads.append(self)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", spy)
+    try:
+        for code in (
+            "../outside",
+            "en/../../outside",
+            "",
+            str(tmp_path / "outside"),
+            "EN",
+            "en.json",
+            "e",
+            "en-",
+        ):
+            assert i18n._load(code) == {}, code
+        assert reads == []
+        assert i18n._load("en") == {"hello": "Hello"}  # a valid code still loads
+        assert reads == [inside / "en.json"]
+        with pytest.raises(FileNotFoundError):  # a valid code without a file is still an error
+            i18n._load("fr")
+    finally:
+        i18n.reload()
+
+
 def test_t_interpolates_and_falls_back_to_english_then_to_the_key(locales: Path) -> None:
     assert i18n.t("hello", "de", name="Ann") == "Hallo Ann"
     assert i18n.t("hello", "en", name="Ann") == "Hello Ann"

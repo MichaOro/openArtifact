@@ -81,6 +81,18 @@ def test_a_refused_url_never_repeats_the_password() -> None:
     assert "hunter2" not in str(caught.value)
 
 
+def test_a_password_with_an_unencoded_at_sign_is_refused_and_no_part_of_it_is_repeated() -> None:
+    """The URL is cut at the first ``@``: the rest of the password would be taken for the host and travel on as one."""
+    with pytest.raises(PostgresError, match="%40") as caught:
+        parse_connection("postgresql://app:first@xyzzy42@db.example.org/tickets")
+    assert "xyzzy42" not in str(caught.value) and "first" not in str(caught.value)
+
+
+def test_a_password_with_an_encoded_at_sign_is_read_whole() -> None:
+    target = parse_connection("postgresql://app:first%40xyzzy42@db.example.org/tickets")
+    assert (target.host, target.password) == ("db.example.org", "first@xyzzy42")
+
+
 # ── bind parameters ──────────────────────────────────────────────────
 
 

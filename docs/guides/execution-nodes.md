@@ -838,7 +838,7 @@ can be offered to an [agent](agents.md) as a *Postgres Tool*.
 
 | Setting | Values | Default |
 |---------|--------|---------|
-| Secret with the connection URL | the *name* of a stored secret that holds `postgresql://user:password@host:5432/db` | empty (fails with "No secret with the connection URL is set") |
+| Secret with the connection URL | the *name* of a stored secret that holds `postgresql://user:password@host:5432/db` (an `@` in the user name or the password is written as `%40`; a URL with more than one `@` is refused) | empty (fails with "No secret with the connection URL is set") |
 | Query | one SQL statement, up to 20000 characters, stored in plain text | empty |
 | Values | one value per line: the first is `$1`, the second `$2`, ...; may hold `${node...}` and `${var...}`, no secrets | none |
 | Allow changes | off: the database refuses every change; on: the statement may change data | off |
