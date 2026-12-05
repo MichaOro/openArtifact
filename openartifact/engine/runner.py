@@ -531,7 +531,7 @@ class RunEngine:
         #: The wake-ups that were asked for without waiting for them (kept so they are not collected before they ran).
         self._wakes: set[asyncio.Task[Any]] = set()
         #: The emergency stop (ADR-076) as this process last saw it: no execution starts while it is on.
-        self._stopped = False
+        self._stop_gate = stop_switch.StopGate()
         #: The user's limit of executions at the same time (ADR-100), as this process last saw it; ``None``: no limit of the user.
         self._parallel_limit: int | None = None
         self.guard_settings = guards or GuardSettings()
@@ -803,7 +803,7 @@ class RunEngine:
             changes = Changes()
             changes.updated.append(ExecutionRead.of(execution))
             await self.history.prune(session, task, changes)
-            if self._stopped or (await stop_switch.load(session))[0]:
+            if await self._stop_gate.blocks(session):
                 raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
             await session.commit()
             result = self._queued_read(execution, position)
@@ -886,7 +886,7 @@ class RunEngine:
         async with self._wake_lock:
             await self._sync_queued()
             await self._publish_places()
-            while not self._stopped:
+            while not self._stop_gate.active:
                 async with self._session() as session:
                     entry = await run_queue.head(session)
                 if entry is None:
@@ -1053,7 +1053,7 @@ class RunEngine:
                     execution, current=await self._published_now(session, execution.pipeline_id)
                 )
             )
-            if self._stopped or (await stop_switch.load(session))[0]:
+            if await self._stop_gate.blocks(session):
                 raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
             await session.commit()
             result = await self.read(session, run)
@@ -1194,7 +1194,7 @@ class RunEngine:
         runs these checks first, so a caller that must not store anything before a start would be refused (the answer to a question, ADR-103)
         can ask here beforehand. A real start that meets a limit is queued, not refused, and a dry run is never held back by a limit (ADR-129),
         so the limits are not asked here."""
-        if self._stopped:
+        if self._stop_gate.active:
             raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
         if task_id in self._starting or task_id in self._jobs:
             raise ArtifactError(409, "The artifact is already being processed")
@@ -1503,7 +1503,7 @@ class RunEngine:
             # The last word before the run is real: STOP (ADR-076) is read in this very transaction, so a start that is
             # on its way when the switch goes on either sees it here (nothing is written) or is a run that the switch
             # aborts, because ``set_stop`` waits for the starts on their way before it looks for runs.
-            if self._stopped or (await stop_switch.load(session))[0]:
+            if await self._stop_gate.blocks(session):
                 raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
             await session.commit()
             result = await self.read(session, run)
@@ -1786,11 +1786,20 @@ class RunEngine:
 
     # ── the emergency stop (ADR-076) ─────────────────────────────────────
 
+    @property
+    def _stopped(self) -> bool:
+        """What the gate remembers of the emergency stop (kept for the tests that read or set it; the engine uses the gate)."""
+        return self._stop_gate.active
+
+    @_stopped.setter
+    def _stopped(self, active: bool) -> None:
+        self._stop_gate.remember(active)
+
     async def stop_active(self) -> bool:
         """Whether the emergency stop is on (read from the database; this also refreshes what the process remembers)."""
         async with self._session() as session:
-            self._stopped = (await stop_switch.load(session))[0]
-        return self._stopped
+            await self._stop_gate.refresh(session)
+        return self._stop_gate.active
 
     async def running_count(self) -> int:
         """How many executions run now."""
@@ -1814,7 +1823,7 @@ class RunEngine:
         async with self._session() as session:
             await stop_switch.store(session, active, utcnow())
             await session.commit()
-        self._stopped = active
+        self._stop_gate.remember(active)
         if not active:
             return 0
         deadline = time.monotonic() + _START_WAIT_SECONDS

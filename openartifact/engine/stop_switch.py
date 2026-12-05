@@ -66,3 +66,31 @@ async def store(session: AsyncSession, active: bool, now: datetime) -> None:
         session.add(AppSetting(key=KEY, value=value))
     else:
         row.value = value
+
+
+class StopGate:
+    """The emergency stop as this process last saw it, and the only place that holds it.
+
+    It mirrors the row ``execution.stop``: :meth:`refresh` reads the row and remembers it, :meth:`remember` takes a value
+    that was just committed. Reading :attr:`active` and :meth:`remember` are synchronous, so a check of the memory and
+    what follows it have no await between them. :meth:`blocks` is the last word before a start is committed: the memory,
+    and only while it says off, the row in the caller's transaction (that read is not remembered). The gate opens no
+    session; the caller hands it one.
+    """
+
+    def __init__(self) -> None:
+        #: Whether the emergency stop is on, as this process last saw it.
+        self.active = False
+
+    def remember(self, active: bool) -> None:
+        """Take the state that was just written to the database."""
+        self.active = active
+
+    async def refresh(self, session: AsyncSession) -> bool:
+        """Read the state from the database, remember it and return it."""
+        self.active = (await load(session))[0]
+        return self.active
+
+    async def blocks(self, session: AsyncSession) -> bool:
+        """Whether a start must be refused: the memory says on, or (only then read) the row in this session says on."""
+        return self.active or (await load(session))[0]
