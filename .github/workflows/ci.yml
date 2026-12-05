@@ -104,9 +104,9 @@ concurrency:
 
 # The uv release every job installs with (uv.lock is written by it). The same release is pinned in two more places
 # that cannot read this value: audit.yml (setup-uv `version`) and the Dockerfile (the ghcr.io/astral-sh/uv image).
-# Change all three together; Dependabot (docker) bumps only the Dockerfile.
+# Change all three together; Dependabot (docker) bumps only the Dockerfile, and a test fails until the other two follow.
 env:
-  UV_VERSION: "0.13.9"
+  UV_VERSION: "0.13.10"
   # core (a pull request, a push) or full (the release, the nightly run), see the header
   TIER: ${{ inputs.tier || 'core' }}
   # The least share of the changed lines that tests must run in a pull request. 0 (the default) is off: the run only reports it,
