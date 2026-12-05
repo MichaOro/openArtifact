@@ -678,17 +678,23 @@ def test_the_run_slots_decide_synchronously() -> None:
         if inspect.isfunction(member) and not name.startswith("__")
     )
     assert methods == [
+        "any_starting",
+        "anything_runs",
         "begin_start",
         "begin_stop",
         "being_stopped",
         "busy",
         "end_start",
         "end_stop",
+        "forget_job",
         "has_job",
         "has_room",
+        "job_ids",
+        "jobs_snapshot",
         "parked_future",
         "register_job",
         "release_own",
+        "set_parallel_limit",
         "take_job",
         "took_job",
     ]  # no other method that could hide an await
@@ -699,6 +705,12 @@ def test_the_run_slots_decide_synchronously() -> None:
         "has_job",
         "register_job",
         "parked_future",
+        "any_starting",
+        "job_ids",
+        "anything_runs",
+        "jobs_snapshot",
+        "forget_job",
+        "set_parallel_limit",
     ):
         assert inspect.iscoroutinefunction(getattr(slots.RunSlots, name)) is False, name
 
@@ -2716,3 +2728,268 @@ def test_the_cancel_methods_drop_the_queued_copy_after_the_commit_and_before_the
     assert _lines(forget[-1:]) == [
         "if self._queue_mirror.drop_queued(task_id):\n    self.wake_soon()"
     ]
+
+
+# ── the emergency stop, the shutdown and the limits: the operations ──
+
+
+def test_the_slots_say_whether_a_start_is_on_its_way_or_anything_runs() -> None:
+    owner = slots.RunSlots(4)
+    assert (owner.any_starting(), owner.anything_runs()) == (False, False)
+    owner.starting.add("a")
+    assert (owner.any_starting(), owner.anything_runs()) == (True, True)
+    owner.starting.clear()
+    owner.jobs["b"] = cast("asyncio.Task[None]", object())
+    assert (owner.any_starting(), owner.anything_runs()) == (False, True)
+    owner.jobs.clear()
+    assert (owner.any_starting(), owner.anything_runs()) == (False, False)
+    owner.stopping.add("c")
+    owner.parked["e"] = cast("asyncio.Future[None]", object())
+    assert (
+        owner.anything_runs() is False
+    )  # a mark of a stop and a parked future are no start and no job
+
+
+def test_the_slots_give_the_jobs_as_copies_that_do_not_follow_later_changes() -> None:
+    owner = slots.RunSlots(4)
+    first = cast("asyncio.Task[None]", object())
+    owner.jobs["a"] = first
+    ids = owner.job_ids()
+    snapshot = owner.jobs_snapshot()
+    assert ids == {"a"} and snapshot == {"a": first}
+    assert snapshot is not owner.jobs and ids is not owner.job_ids()
+    owner.jobs["b"] = cast("asyncio.Task[None]", object())
+    assert ids == {"a"} and snapshot == {"a": first}  # copies: the registry changed after them
+    snapshot["z"] = first
+    assert "z" not in owner.jobs  # and a change of the copy does not reach the registry
+
+
+def test_a_job_is_forgotten_only_when_it_is_the_one_that_was_asked_for() -> None:
+    owner = slots.RunSlots(4)
+    job = cast("asyncio.Task[None]", object())
+    other = cast("asyncio.Task[None]", object())
+    owner.jobs["a"] = job
+    assert owner.forget_job("a", other) is False  # a run that replaced the job keeps its entry
+    assert owner.jobs == {"a": job}
+    assert owner.forget_job("missing", job) is False  # nothing to forget
+    assert owner.forget_job("a", job) is True
+    assert owner.jobs == {}
+    assert owner.forget_job("a", job) is False  # already gone: no error
+
+
+def test_the_slots_store_the_users_limit_and_a_limit_of_none_removes_it() -> None:
+    owner = slots.RunSlots(4)
+    owner.set_parallel_limit(2)
+    assert owner.parallel_limit == 2
+    owner.starting.update({"a", "b"})
+    assert owner.has_room() is False  # the limit is the one has_room reads
+    owner.set_parallel_limit(None)
+    assert owner.parallel_limit is None and owner.has_room() is True
+
+
+def test_the_old_name_of_the_limit_stores_in_the_owner_and_wakes_nothing(api: TestClient) -> None:
+    engine = _engine(api)
+    engine._slots.set_parallel_limit(3)
+    assert engine._parallel_limit == 3
+    woken: list[str] = []
+    engine.wake_soon = lambda: woken.append("wake")  # type: ignore[method-assign]
+    engine._parallel_limit = 5  # the old name still stores in the owner, and does not wake
+    assert engine._slots.parallel_limit == 5 and woken == []
+
+
+# ── the emergency stop, the shutdown and the limits, and recover: structure ──
+
+_LIFECYCLE = ("set_stop", "shutdown", "set_parallel_limit", "refresh_parallel_limit")
+
+
+def _engine_methods_named(name: str) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    cls = _class_named(_module_tree(), "RunEngine")
+    found = [
+        node
+        for node in cls.body
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == name
+    ]
+    assert found, f"RunEngine.{name} is not in runner.py"
+    return found
+
+
+def test_the_emergency_stop_the_shutdown_and_the_limits_touch_the_owners_only_by_calling_operations() -> (
+    None
+):
+    assert _owner_touches(_LIFECYCLE) == []
+    setter = _engine_methods_named("_parallel_limit")[1]  # the getter is first
+    assert [ast.unparse(d) for d in setter.decorator_list] == ["_parallel_limit.setter"]
+    assert _lines(setter.body[-1:]) == ["self._slots.set_parallel_limit(limit)"]
+
+
+def test_the_emergency_stop_re_reads_the_starts_each_turn_and_takes_the_jobs_after_the_database() -> (
+    None
+):
+    body = _engine_method("set_stop").body
+    (loop,) = [step for step in body if isinstance(step, ast.While)]
+    assert ast.unparse(loop.test) == "self._slots.any_starting() and time.monotonic() < deadline"
+    (read,) = [step for step in body if isinstance(step, ast.AsyncFor | ast.For)]
+    assert ast.unparse(read.iter) == "sorted(running | self._slots.job_ids())"
+    # the jobs are read after the last await that reads the database, in the loop's header: once, when the loop begins
+    block = [step for step in body if isinstance(step, ast.AsyncWith)][-1]
+    assert body.index(block) < body.index(read)
+    assert _awaits(body[body.index(block) + 1 : body.index(read)]) == []
+
+
+def test_the_shutdown_reads_the_registry_afresh_each_turn_and_forgets_a_job_in_a_step_without_await() -> (
+    None
+):
+    body = _engine_method("shutdown").body
+    (loop,) = [step for step in body if isinstance(step, ast.While)]
+    assert ast.unparse(loop.test) == "self._slots.anything_runs()"
+    assert _lines(loop.body[:1]) == ["jobs = self._slots.jobs_snapshot()"]
+    forget = loop.body[-1]
+    assert isinstance(forget, ast.For)
+    assert _lines(forget.body) == ["self._slots.forget_job(task_id, job)"]
+    assert _awaits([forget]) == []
+    assert _lines(loop.body[-2:-1]) == [
+        "await asyncio.gather(*jobs.values(), return_exceptions=True)"
+    ]
+
+
+def test_the_limit_is_stored_by_the_owner_and_a_raise_wakes_the_queue_after_it() -> None:
+    body = _engine_method("set_parallel_limit").body
+    assert _lines(body[-2:]) == ["self._slots.set_parallel_limit(limit)", "self.wake_soon()"]
+    refresh = _engine_method("refresh_parallel_limit").body
+    block = next(step for step in refresh if isinstance(step, ast.AsyncWith))
+    assert _lines(refresh[refresh.index(block) + 1 :]) == [
+        "self._slots.set_parallel_limit(value if isinstance(value, int) else None)",
+        "return self._slots.parallel_limit",
+    ]
+
+
+#: What ``recover`` restores, by owner, in this order. Each is a call or a step in the body of ``recover``.
+_RECOVER_STEPS = (
+    "await asyncio.to_thread(code_registry.cleanup_leftovers)",
+    "self._quota_gate.clear()",
+    "self._recover_waiting_entries(session)",
+    "self._recover_runs(session, kept)",
+    "self._recover_orphans(session)",
+    "run_files.sweep(session)",
+    "session.commit()",
+    "self._waker.sync_queued()",
+    "self._bus.publish('executions.uncontrolled', {'ids': uncontrolled})",
+    "self.stop_active()",
+)
+
+
+def test_recover_reads_as_the_steps_in_which_each_owner_restores_its_part() -> None:
+    method = _engine_method("recover")
+    doc = ast.get_docstring(method)
+    assert doc is not None and "Each owner restores its part, in this order" in doc
+    source = ast.unparse(method)
+    where = [source.find(step) for step in _RECOVER_STEPS]
+    assert all(place >= 0 for place in where), dict(zip(_RECOVER_STEPS, where, strict=True))
+    assert where == sorted(where)  # the steps stand in the body in the order of the list
+
+
+def test_the_steps_of_recover_hold_the_awaits_it_had_and_no_container_of_an_owner() -> None:
+    assert _owner_touches(("recover",)) == []
+    helpers = ("_recover_waiting_entries", "_recover_runs", "_recover_orphans")
+    assert _owner_touches(helpers) == []
+    body = _engine_method("recover").body
+    (block,) = [step for step in body if isinstance(step, ast.AsyncWith)]
+    assert _awaits(block.body) == [
+        "await self._recover_waiting_entries(session)",
+        "await self._recover_runs(session, kept)",
+        "await self._recover_orphans(session)",
+        "await run_files.sweep(session)",
+        "await session.commit()",
+    ]  # a step that is awaited adds no turn of the loop that the body did not have
+    assert _awaits(body[body.index(block) + 1 :]) == [
+        "await self._waker.sync_queued()",
+        "await self.stop_active()",
+    ]
+    assert _awaits(_engine_method("_recover_waiting_entries").body) == [
+        "await session.execute(select(ExecutionQueue.execution_id, ExecutionQueue.request).join(Execution, Execution.id == ExecutionQueue.execution_id).where(Execution.status == RunStatus.WAITING))",
+        "await session.execute(delete(ExecutionQueue).where(ExecutionQueue.execution_id.in_(lost)))",
+    ]
+
+
+# ── the whole class ──────────────────────────────────────────────────
+
+#: The owners that ``runner.py`` reaches through ``self`` (or ``self._engine``), with their classes.
+_WHOLE_CLASS_OWNERS = {
+    **_OWNERS,
+    "_waker": waker.Waker,
+    "_admission": admission.Admission,
+}
+#: Attributes that are read, not called, and why. Everything else of an owner must be a call of a public plain function of its class.
+_NAMED_EXCEPTIONS = {
+    "__init__": "construction of the owners",
+    "_jobs": "forwarding view: the owner's own container, for the tests",
+    "_starting": "forwarding view: the owner's own container, for the tests",
+    "_parked": "forwarding view: the owner's own container, for the tests",
+    "_queued": "forwarding view: the owner's own container, for the tests",
+    "_waiting": "forwarding view: the owner's own container, for the tests",
+    "_ledger": "forwarding view: the owner's own ledger, for the tests",
+    "_parallel_limit": "forwarding view: the owner's limit, for the tests (getter and setter)",
+    "_stopped": "forwarding view: the gate's flag, for the tests (getter and setter)",
+    "_wake_lock": "forwarding view: the waker's lock, for the tests",
+}
+_NAMED_SCALARS = {
+    **_SCALAR_READS,
+    "self._waker.closing": "one flag: the application shuts down",
+}
+
+
+def test_runner_reaches_no_owner_except_by_calling_a_public_operation_or_in_a_named_place() -> None:
+    """In every class of ``runner.py`` an attribute of ``self._slots``, ``self._queue_mirror``, ``self._quota_gate``, ``self._stop_gate``
+    (and the waker and admission, also through ``self._engine``) is the function of a call of a public plain function of the owner's class,
+    or it is one of the named places: the construction of the owners, the forwarding views, and the reads of one scalar."""
+    forbidden: list[str] = []
+    named_places = set(_NAMED_EXCEPTIONS)
+    for cls in [n for n in _module_tree().body if isinstance(n, ast.ClassDef)]:
+        for method in [
+            m for m in cls.body if isinstance(m, ast.FunctionDef | ast.AsyncFunctionDef)
+        ]:
+            if cls.name == "RunEngine" and method.name in named_places:
+                continue
+            parents = {
+                id(child): node for node in ast.walk(method) for child in ast.iter_child_nodes(node)
+            }
+            for node in ast.walk(method):
+                if not (
+                    isinstance(node, ast.Attribute)
+                    and isinstance(node.value, ast.Attribute)
+                    and node.value.attr in _WHOLE_CLASS_OWNERS
+                    and (
+                        (isinstance(node.value.value, ast.Name) and node.value.value.id == "self")
+                        or ast.unparse(node.value.value) == "self._engine"
+                    )
+                ):
+                    continue
+                if isinstance(node.ctx, ast.Load) and ast.unparse(node) in _NAMED_SCALARS:
+                    continue
+                operation = vars(_WHOLE_CLASS_OWNERS[node.value.attr]).get(node.attr)
+                call = parents[id(node)]
+                if not (
+                    inspect.isfunction(operation)
+                    and not node.attr.startswith("_")
+                    and isinstance(call, ast.Call)
+                    and call.func is node
+                ):
+                    forbidden.append(f"{cls.name}.{method.name}: {ast.unparse(node)}")
+    assert forbidden == []
+
+
+def test_the_named_places_are_the_forwarding_views_and_no_method_that_decides() -> None:
+    """The exceptions are exactly the forwarding views and the construction: a method that decides is not among them."""
+    cls = _class_named(_module_tree(), "RunEngine")
+    properties = {
+        node.name
+        for node in cls.body
+        if isinstance(node, ast.FunctionDef)
+        and any(
+            ast.unparse(d) == "property" or ast.unparse(d).endswith(".setter")
+            for d in node.decorator_list
+        )
+    }
+    assert set(_NAMED_EXCEPTIONS) - {"__init__"} <= properties
+    assert all(_NAMED_EXCEPTIONS.values())
+    assert all(reason for reason in _NAMED_SCALARS.values())
