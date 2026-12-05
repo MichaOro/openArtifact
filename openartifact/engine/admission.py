@@ -89,7 +89,7 @@ class Admission:
         first_action: str | None,
     ) -> str | None:
         """The place for the first action of a start (ADR-128): ``None`` when it needs none or it was taken now, else the kind that does not
-        fit (nothing is taken then)."""
+        fit (nothing is taken then). A run that waits mid-pipeline goes before every start: while one waits, nothing fits."""
         gate = self.quota_gate
         if not gate.on() or entry["kind"] != NodeKind.STAGE or first_action is None:
             return None
@@ -97,7 +97,9 @@ class Admission:
         kind = gate.kind_of(snapshot, node) if node is not None else None
         if kind is None or gate.weights[kind] <= 0:
             return None
-        if gate.reserve(task_id, first_action, kind, gate.weights[kind]):
+        if not self.queue_mirror.waiting and gate.reserve(
+            task_id, first_action, kind, gate.weights[kind]
+        ):
             return None
         return kind
 
