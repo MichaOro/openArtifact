@@ -35,6 +35,7 @@ from openartifact.artifact_fields.service import card_of
 from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
 from openartifact.engine import (
+    admission,
     code_registry,
     decimal_separator,
     dry_run,
@@ -119,7 +120,7 @@ _UNSET: Any = object()
 _START_WAIT_SECONDS = 10.0
 
 #: The ``code`` of the 409 a start of a card that waits in the queue gets (ADR-129), like a card that is being processed.
-QUEUED_CODE = "queued"
+QUEUED_CODE = admission.QUEUED_CODE
 #: The note of a run that was stopped by hand (``stop`` without a reason of its own).
 STOPPED_NOTE = "stopped"
 
@@ -524,6 +525,10 @@ class RunEngine:
         self._wakes: set[asyncio.Task[Any]] = set()
         #: The emergency stop (ADR-076) as this process last saw it: no execution starts while it is on.
         self._stop_gate = stop_switch.StopGate()
+        #: The decisions that read the four owners above together: who may start, whether a start must queue, the place of an action.
+        self._admission = admission.Admission(
+            self._stop_gate, self._quota_gate, self._slots, self._queue_mirror
+        )
         self.guard_settings = guards or GuardSettings()
         #: The guard monitor of every execution that runs, by execution id (heartbeats, previews).
         self.monitors: dict[str, tuple[str, Monitor]] = {}
@@ -829,9 +834,7 @@ class RunEngine:
 
     def _standing(self) -> run_queue.Standing:
         """What the notes of the entries say about the quota: the quota, what is held and the weights."""
-        return run_queue.Standing(
-            self._quota_gate.total, self._quota_gate.used(), self._quota_gate.weights
-        )
+        return self._admission.standing()
 
     async def _renumber(self, session: AsyncSession) -> list[ExecutionRead]:
         """Write the places (and what each waits for) into the notes after the queue changed; the executions that moved, for the events."""
@@ -1177,16 +1180,7 @@ class RunEngine:
         runs these checks first, so a caller that must not store anything before a start would be refused (the answer to a question, ADR-103)
         can ask here beforehand. A real start that meets a limit is queued, not refused, and a dry run is never held back by a limit (ADR-129),
         so the limits are not asked here."""
-        if self._stop_gate.active:
-            raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
-        if self._slots.busy(task_id):
-            raise ArtifactError(409, "The artifact is already being processed")
-        if self._queue_mirror.is_waiting(task_id):
-            raise ArtifactError(
-                409, "The artifact is already being processed"
-            )  # mid-pipeline, waiting for its next action (ADR-128)
-        if self._queue_mirror.is_queued(task_id):
-            raise ArtifactError(409, "The artifact is already queued", QUEUED_CODE)
+        self._admission.check_can_start(task_id)
 
     @property
     def _jobs(self) -> dict[str, asyncio.Task[None]]:
@@ -1217,12 +1211,12 @@ class RunEngine:
     def _has_room(self) -> bool:
         """Whether one more execution fits under the operator's ``max_concurrent_runs`` and the user's limit. Queued executions and runs that wait
         for the weighted quota do not count (they hold no job); a run that waits inside a called pipeline keeps its job alive, but does not count."""
-        return self._slots.has_room()
+        return self._admission.has_room()
 
     def _must_wait(self) -> bool:
         """Whether a new real start has to queue: no place is free, or others wait already (first in, first out: nobody goes ahead; a run that
         waits mid-pipeline goes before every new start)."""
-        return self._queue_mirror.anyone_waits() or not self._has_room()
+        return self._admission.must_wait()
 
     # ── the weighted quota (ADR-128) ──────────────────────────────────
 
@@ -1259,13 +1253,8 @@ class RunEngine:
     ) -> None:
         """The place for the first action of a start, taken before the run is made real (ADR-128): a start whose first action has no agent, or
         a quota that is off, takes none. When it does not fit the start is queued (a new start) or stays queued (the head of the queue)."""
-        if not self._quota_on() or entry["kind"] != NodeKind.STAGE or first_action is None:
-            return
-        node = next((n for n in snapshot.get("nodes", []) if n["id"] == first_action), None)
-        kind = self._agent_kind(snapshot, node) if node is not None else None
-        if kind is None or self._quota_gate.weights[kind] <= 0:
-            return
-        if self._quota_gate.reserve(task_id, first_action, kind, self._quota_gate.weights[kind]):
+        kind = self._admission.first_place(task_id, snapshot, entry, first_action)
+        if kind is None:
             return
         raise _QuotaFullError(kind) if queued else _NeedsQueueError(kind)
 
@@ -2483,26 +2472,24 @@ class RunEngine:
         place is taken at once when it fits and nobody waits already; if not, the run waits (first in first out, nobody goes before it). The place
         ends with the action (:meth:`_run_actions`)."""
         pending, walk.wake_pending = walk.wake_pending, False
-        kind = None
-        if self._quota_on() and not walk.dry_run and walk.execution_id is not None:
-            kind = self._agent_kind(walk.snapshot, node)
-        if (
-            kind is None
-            or self._quota_gate.weights[kind] <= 0
-            or self._quota_gate.holds(walk.task_id, action)
-        ):
+        # the check and the reservation have no await between them: two runs on the last place cannot both get it
+        place, kind = self._admission.place_for(
+            walk.task_id,
+            action,
+            walk.snapshot,
+            node,
+            counted=not walk.dry_run and walk.execution_id is not None,
+        )
+        if place is admission.Place.NONE:
             if pending:
                 self.wake_soon()
             return
-        # the check and the reservation have no await between them: two runs on the last place cannot both get it
-        if not self._queue_mirror.waiting and self._quota_gate.reserve(
-            walk.task_id, action, kind, self._quota_gate.weights[kind]
-        ):
+        if place is admission.Place.TAKEN:
             walk.holding = True
             if pending:
                 self.wake_soon()
             return
-        await self._wait_for_room(walk, action, kind)
+        await self._wait_for_room(walk, action, cast(str, kind))
         walk.holding = True
 
     async def _wait_for_room(self, walk: _Walk, action: str, kind: str) -> None:
@@ -2512,18 +2499,16 @@ class RunEngine:
         task_id, execution_id = walk.task_id, str(walk.execution_id)
         top = walk.depth == 0 and not walk.path
         loop = asyncio.get_running_loop()
-        self._queue_mirror.waiting[task_id] = (
-            execution_id  # at once: whoever comes after this goes after it
-        )
         parked: asyncio.Future[None] | None = None
         if not top:
             parked = loop.create_future()
-            self._slots.parked[execution_id] = parked
+        self._admission.enter_wait(
+            task_id, execution_id, parked
+        )  # at once: whoever comes after this goes after it
         try:
             await self._store_waiting(walk, action, kind, parked=not top)
         except BaseException:
-            self._queue_mirror.waiting.pop(task_id, None)
-            self._slots.parked.pop(execution_id, None)
+            self._admission.leave_wait(task_id, execution_id)
             raise
         self.wake_soon()  # the place may have been freed while this was written
         if parked is None:
@@ -2535,7 +2520,7 @@ class RunEngine:
         try:
             await parked
         finally:
-            self._slots.parked.pop(execution_id, None)
+            self._admission.unpark(execution_id)
             if deadline is not None and left is not None:
                 deadline.reschedule(loop.time() + max(left, 0.0))
 
