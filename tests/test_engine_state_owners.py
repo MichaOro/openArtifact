@@ -427,6 +427,7 @@ def test_the_quota_gate_decides_synchronously() -> None:
     assert inspect.iscoroutinefunction(quota.QuotaGate.holds) is False
     assert inspect.iscoroutinefunction(quota.QuotaGate.used) is False
     assert inspect.iscoroutinefunction(quota.QuotaGate.clear) is False
+    assert inspect.iscoroutinefunction(quota.QuotaGate.weight_for) is False
 
 
 def test_the_engine_reads_its_old_ledger_name_through_the_gate(api: TestClient) -> None:
@@ -676,14 +677,21 @@ def test_the_run_slots_decide_synchronously() -> None:
         if inspect.isfunction(member) and not name.startswith("__")
     )
     assert methods == [
+        "begin_start",
         "being_stopped",
         "busy",
+        "end_start",
         "end_stop",
+        "has_job",
         "has_room",
+        "parked_future",
+        "register_job",
         "release_own",
         "take_job",
         "took_job",
     ]  # no other method that could hide an await
+    for name in ("begin_start", "end_start", "has_job", "register_job", "parked_future"):
+        assert inspect.iscoroutinefunction(getattr(slots.RunSlots, name)) is False, name
 
 
 def test_the_marks_of_a_stop_are_synchronous() -> None:
@@ -1003,7 +1011,20 @@ def test_the_queue_mirror_is_synchronous() -> None:
         for name, member in vars(run_queue.QueueMirror).items()
         if inspect.isfunction(member) and not name.startswith("__")
     )
-    assert methods == ["anyone_waits", "is_queued", "is_waiting", "keys", "reconcile"]
+    assert methods == [
+        "anyone_waits",
+        "begin_queuing",
+        "drop_queued",
+        "drop_waiting",
+        "end_queuing",
+        "is_queued",
+        "is_waiting",
+        "keys",
+        "note_queued",
+        "reconcile",
+    ]
+    for name in ("begin_queuing", "end_queuing", "note_queued", "drop_queued", "drop_waiting"):
+        assert inspect.iscoroutinefunction(getattr(run_queue.QueueMirror, name)) is False, name
 
 
 def test_the_queue_mirror_opens_no_session_and_awaits_nothing() -> None:
@@ -2067,3 +2088,400 @@ def test_the_waker_module_imports_neither_the_engine_nor_the_application() -> No
     assert forbidden == []
     for module in (admission, run_queue, quota, slots, stop_switch):
         assert [name for name in _imports(module) if "waker" in name] == [], module.__name__
+
+
+# ── the start path calls named operations of the owners ──────────────
+
+
+def test_the_slots_mark_a_start_on_its_way_and_let_it_go_again() -> None:
+    owner = slots.RunSlots(3)
+    owner.begin_start("card")
+    assert owner.starting == {"card"} and owner.busy("card") is True
+    owner.begin_start("card")  # a second mark of the same card is the same mark
+    assert owner.starting == {"card"}
+    owner.end_start("card")
+    assert owner.starting == set() and owner.busy("card") is False
+    owner.end_start("card")  # a mark that is gone is not an error
+    owner.end_start("never-marked")
+    assert owner.starting == set()
+
+
+def test_the_slots_register_a_job_the_engine_made_and_tell_whether_a_card_has_one() -> None:
+    async def scenario() -> None:
+        owner = slots.RunSlots(3)
+        job_a = asyncio.create_task(asyncio.sleep(0))
+        job_b = asyncio.create_task(asyncio.sleep(0))
+        assert owner.has_job("card") is False
+        owner.register_job("card", job_a)
+        assert owner.has_job("card") is True and owner.jobs == {"card": job_a}
+        assert owner.has_job("other") is False
+        owner.register_job("card", job_b)  # an assignment: the new job replaces the old
+        assert owner.jobs == {"card": job_b}
+        assert owner.jobs["card"] is job_b
+        await asyncio.gather(job_a, job_b)
+
+    asyncio.run(scenario())
+
+
+def test_the_slots_return_the_future_of_a_parked_run_or_none() -> None:
+    async def scenario() -> None:
+        owner = slots.RunSlots(3)
+        assert owner.parked_future("e1") is None
+        future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        owner.parked["e1"] = future
+        assert owner.parked_future("e1") is future  # the very object, not a copy
+        assert owner.parked_future("e2") is None
+        del owner.parked["e1"]
+        assert (
+            owner.parked_future("e1") is None
+        )  # a read only: what was read stays valid for its caller
+        assert future.done() is False
+
+    asyncio.run(scenario())
+
+
+def test_the_slots_register_and_mark_on_the_container_the_tests_hold() -> None:
+    async def scenario() -> None:
+        owner = slots.RunSlots(3)
+        jobs, starting = owner.jobs, owner.starting
+        job = asyncio.create_task(asyncio.sleep(0))
+        owner.begin_start("card")
+        owner.register_job("card", job)
+        assert jobs is owner.jobs and starting is owner.starting
+        assert jobs == {"card": job} and starting == {"card"}
+        await job
+
+    asyncio.run(scenario())
+
+
+def test_the_queue_mirror_marks_a_start_that_is_being_queued_until_its_row_is_committed() -> None:
+    mirror = run_queue.QueueMirror()
+    mirror.begin_queuing("card")
+    assert mirror.queuing == {"card"} and mirror.is_queued("card") is True
+    assert (
+        mirror.anyone_waits() is False
+    )  # a start being queued is not counted among those that wait
+    mirror.end_queuing("card")
+    assert mirror.queuing == set() and mirror.is_queued("card") is False
+    mirror.end_queuing("card")  # a mark that is gone is not an error
+    assert mirror.queuing == set()
+
+
+def test_the_queue_mirror_notes_a_queued_card_and_drops_it_with_the_answer_whether_it_was_there() -> (
+    None
+):
+    mirror = run_queue.QueueMirror()
+    queued = mirror.queued
+    mirror.note_queued("card", "e1")
+    assert queued is mirror.queued and queued == {"card": "e1"}
+    mirror.note_queued("card", "e2")  # a second note of the card is the newer execution
+    assert mirror.queued == {"card": "e2"}
+    mirror.note_queued("other", "e3")
+    assert mirror.drop_queued("card") is True
+    assert mirror.queued == {"other": "e3"}
+    assert mirror.drop_queued("card") is False  # it was not there
+    assert mirror.drop_queued("never") is False
+    assert mirror.queued == {"other": "e3"}
+
+
+def test_the_queue_mirror_drops_a_waiting_run_with_the_answer_whether_it_was_there() -> None:
+    mirror = run_queue.QueueMirror()
+    mirror.waiting.update({"card": "e1", "other": "e2"})
+    mirror.queued["card"] = "e9"  # the other copy is not touched
+    assert mirror.drop_waiting("card") is True
+    assert mirror.waiting == {"other": "e2"} and mirror.queued == {"card": "e9"}
+    assert mirror.drop_waiting("card") is False
+    assert mirror.drop_waiting("never") is False
+    assert mirror.waiting == {"other": "e2"}
+
+
+def test_the_queue_mirror_answers_true_for_a_card_whose_noted_execution_is_an_empty_text() -> None:
+    mirror = run_queue.QueueMirror()
+    mirror.queued["card"] = ""
+    mirror.waiting["card"] = ""
+    assert (
+        mirror.drop_queued("card") is True
+    )  # whether the card was noted, not whether its value is
+    assert mirror.drop_waiting("card") is True
+
+
+def test_the_quota_gate_gives_the_weight_of_a_kind_and_zero_for_an_unknown_one() -> None:
+    gate = quota.QuotaGate()
+    assert gate.weight_for(quota.CLAUDE_CODE) == Decimal("1.0")
+    assert gate.weight_for(quota.OPENCODE) == Decimal("0.9")
+    assert gate.weight_for(quota.INTERNAL) == Decimal("0.2")
+    assert gate.weight_for(None) == Decimal(0)  # a run whose kind is not known yet
+    assert gate.weight_for("") == Decimal(0)
+    assert gate.weight_for("no-such-kind") == Decimal(0)
+    assert type(gate.weight_for(None)) is Decimal
+    gate.configure(_quota_settings(2.0, opencode=0.5, internal=0))
+    assert gate.weight_for(quota.OPENCODE) == Decimal("0.5")
+    assert gate.weight_for(quota.INTERNAL) == Decimal(0)
+    assert gate.reserve("card", "a", quota.OPENCODE, gate.weight_for(quota.OPENCODE)) is True
+    assert (
+        gate.weights is gate.weights
+    )  # the weights are read, never copied or changed by the lookup
+
+
+# ── the start path: structure ────────────────────────────────────────
+
+#: The methods of ``RunEngine`` that start a run, queue a start, let a waiting run go on or end an entry of the queue. None of them writes
+#: or reads a container of an owner (``RunSlots``, ``QueueMirror``, ``QuotaGate``, ``StopGate``): each calls a named operation.
+_START_PATH = (
+    "start",
+    "_enqueue_guarded",
+    "_enqueue",
+    "_start_entry",
+    "_wake_waiting",
+    "_end_lost",
+    "_end_unstarted",
+    "_start",
+    "_start_run",
+    "_begin_job",
+    "_resume",
+    "_unpark",
+)
+_OWNERS = {
+    "_slots": slots.RunSlots,
+    "_queue_mirror": run_queue.QueueMirror,
+    "_quota_gate": quota.QuotaGate,
+    "_stop_gate": stop_switch.StopGate,
+}
+
+
+def _engine_method(name: str) -> ast.FunctionDef | ast.AsyncFunctionDef:
+    cls = _class_named(_module_tree(), "RunEngine")
+    for node in cls.body:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == name:
+            return node
+    raise AssertionError(f"RunEngine.{name} is not in runner.py")
+
+
+def _awaits(nodes: list[ast.stmt]) -> list[str]:
+    return [
+        ast.unparse(node)
+        for step in nodes
+        for node in ast.walk(step)
+        if isinstance(node, ast.Await)
+    ]
+
+
+def _lines(nodes: list[ast.stmt]) -> list[str]:
+    return [ast.unparse(node) for node in nodes]
+
+
+def _index_of(body: list[ast.stmt], text: str) -> int:
+    found = [i for i, node in enumerate(body) if ast.unparse(node) == text]
+    assert len(found) == 1, (text, [ast.unparse(node)[:60] for node in body])
+    return found[0]
+
+
+def test_the_methods_of_the_start_path_touch_the_owners_only_by_calling_their_operations() -> None:
+    """A statement such as ``self._slots.jobs[task_id] = ...`` or ``self._queue_mirror.queued.pop(...)`` reaches into a container of an owner.
+    Allowed is an attribute of an owner that is called and names a public plain function of the owner's class."""
+    forbidden: list[str] = []
+    for name in _START_PATH:
+        method = _engine_method(name)
+        parents = {
+            id(child): node for node in ast.walk(method) for child in ast.iter_child_nodes(node)
+        }
+        for node in ast.walk(method):
+            if not (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Attribute)
+                and isinstance(node.value.value, ast.Name)
+                and node.value.value.id == "self"
+                and node.value.attr in _OWNERS
+            ):
+                continue
+            owner = _OWNERS[node.value.attr]
+            call = parents[id(node)]
+            operation = vars(owner).get(node.attr)
+            if not (
+                inspect.isfunction(operation)
+                and not node.attr.startswith("_")
+                and isinstance(call, ast.Call)
+                and call.func is node
+            ):
+                forbidden.append(f"{name}: {ast.unparse(node)}")
+    assert forbidden == []
+
+
+def test_the_start_path_names_the_operations_it_calls() -> None:
+    """The scan above would also pass for a method that did nothing: the operations are called where the statements were."""
+    calls = {
+        name: {
+            ast.unparse(node.func)
+            for node in ast.walk(_engine_method(name))
+            if isinstance(node, ast.Call)
+        }
+        for name in _START_PATH
+    }
+    assert {
+        "self._slots.begin_start",
+        "self._slots.end_start",
+        "self._queue_mirror.begin_queuing",
+        "self._queue_mirror.end_queuing",
+    } <= calls["start"]
+    assert {"self._queue_mirror.begin_queuing", "self._queue_mirror.end_queuing"} <= calls[
+        "_enqueue_guarded"
+    ]
+    assert "self._queue_mirror.note_queued" in calls["_enqueue"]
+    assert "self._queue_mirror.drop_queued" in calls["_start_entry"]
+    assert "self._quota_gate.weight_for" in calls["_wake_waiting"]
+    assert "self._queue_mirror.drop_waiting" in calls["_end_lost"]
+    assert "self._queue_mirror.drop_queued" in calls["_end_unstarted"]
+    assert "self._slots.has_job" in calls["_start"]
+    assert "self._slots.has_job" in calls["_start_run"]
+    assert {"self._slots.register_job", "self._queue_mirror.drop_queued"} <= calls["_begin_job"]
+    assert {"self._slots.register_job", "self._queue_mirror.drop_waiting"} <= calls["_resume"]
+    assert {"self._slots.parked_future", "self._queue_mirror.drop_waiting"} <= calls["_unpark"]
+
+
+def test_a_start_marks_the_card_in_the_step_that_checked_it() -> None:
+    body = _engine_method("start").body
+    check = _index_of(body, "self.check_can_start(task_id, dry_run=dry_run)")
+    mark = _index_of(body, "self._slots.begin_start(task_id)")
+    assert check < mark
+    between = body[check : mark + 1]
+    # the only await on the way is the answer of a start that must queue: that path returns and never reaches the mark
+    assert _awaits(between) == ["await self._enqueue_guarded(task_id, request)"]
+    (queue_guard,) = [step for step in between if isinstance(step, ast.If)]
+    assert ast.unparse(queue_guard.test) == "not dry_run and self._must_wait()"
+    assert isinstance(queue_guard.body[-1], ast.Return)
+    assert isinstance(
+        body[mark + 1], ast.Try
+    )  # the start goes on at once, inside the try that lets the mark go
+
+
+def test_a_start_that_must_queue_enters_the_queuing_mark_before_it_lets_go_of_the_start_mark() -> (
+    None
+):
+    body = _engine_method("start").body
+    guarded = body[_index_of(body, "self._slots.begin_start(task_id)") + 1]
+    assert isinstance(guarded, ast.Try)
+    (handler,) = guarded.handlers
+    assert ast.unparse(cast(ast.expr, handler.type)) == "_NeedsQueueError"
+    assert _lines(handler.body) == ["self._queue_mirror.begin_queuing(task_id)"]
+    assert _lines(guarded.finalbody) == ["self._slots.end_start(task_id)"]
+    assert _awaits(handler.body) == []
+    queued = body[body.index(guarded) + 1]
+    assert isinstance(queued, ast.Try)
+    assert _lines(queued.body) == ["return await self._enqueue(task_id, request)"]
+    assert _lines(queued.finalbody) == ["self._queue_mirror.end_queuing(task_id)"]
+    guard = _engine_method("_enqueue_guarded").body
+    assert _lines(guard[1:2]) == ["self._queue_mirror.begin_queuing(task_id)"]
+    (guard_try,) = [step for step in guard if isinstance(step, ast.Try)]
+    assert _lines(guard_try.body) == ["return await self._enqueue(task_id, request)"]
+    assert _lines(guard_try.finalbody) == ["self._queue_mirror.end_queuing(task_id)"]
+
+
+def test_a_start_that_committed_registers_its_job_and_drops_the_queued_copy_in_that_order() -> None:
+    method = _engine_method("_begin_job")
+    assert isinstance(method, ast.FunctionDef)  # a plain function: no await anywhere in it
+    (guarded,) = [step for step in method.body if isinstance(step, ast.Try)]
+    assert _lines(guarded.finalbody) == [
+        "self._slots.register_job(task_id, asyncio.create_task(self._execute(task_id, execution_id)))",
+        "self._queue_mirror.drop_queued(task_id)",
+    ]
+    assert _awaits(method.body) == []
+    run = _engine_method("_start_run")
+    guards = [
+        node
+        for node in ast.walk(run)
+        if isinstance(node, ast.If) and ast.unparse(node.test).startswith("execution_id and")
+    ]
+    assert [ast.unparse(node.test) for node in guards] == [
+        "execution_id and (not self._slots.has_job(task_id))"
+    ]
+    assert _lines(guards[0].body) == ["self._begin_job(task_id, execution_id, changes, result)"]
+    outer = _engine_method("_start")
+    (try_node,) = [step for step in outer.body if isinstance(step, ast.Try)]
+    (handler,) = try_node.handlers
+    assert ast.unparse(cast(ast.expr, handler.type)) == "BaseException"
+    assert _lines(handler.body) == [
+        "if not self._slots.has_job(task_id):\n    self._quota_gate.release(task_id)",
+        "raise",
+    ]
+
+
+def test_a_waiting_run_that_goes_on_leaves_the_queue_copy_then_registers_its_job_last_without_an_await() -> (
+    None
+):
+    body = _engine_method("_resume").body
+    (block,) = [step for step in body if isinstance(step, ast.AsyncWith)]
+    after = body[body.index(block) + 1 :]
+    assert _lines(after) == [
+        "self._queue_mirror.drop_waiting(task_id)",
+        "self._bus.publish('run.updated', result.model_dump(mode='json'))",
+        "self.history.publish(changes)",
+        "self._slots.register_job(task_id, asyncio.create_task(self._execute(task_id, execution_id, elapsed=float(request.get('elapsed') or 0.0), steps=int(request.get('steps') or 0), seq=int(request.get('seq') or 0))))",
+    ]
+    assert _awaits(after) == []  # the memory follows the database in one step
+
+
+def test_a_run_that_waits_in_a_called_pipeline_captures_its_future_before_its_session_awaits() -> (
+    None
+):
+    body = _engine_method("_unpark").body
+    (block,) = [step for step in body if isinstance(step, ast.AsyncWith)]
+    capture = _index_of(body, "parked = self._slots.parked_future(execution_id)")
+    assert capture < body.index(block)
+    assert _awaits(body[: body.index(block)]) == []
+    after = body[body.index(block) + 1 :]
+    assert _lines(after[:3]) == [
+        "self._queue_mirror.drop_waiting(entry.task_id)",
+        "self.history.publish(changes)",
+        "await self._publish(entry.task_id)",
+    ]
+
+
+def test_a_waiting_run_reads_its_weight_and_reserves_it_with_no_await_between() -> None:
+    body = _engine_method("_wake_waiting").body
+    weight = _index_of(body, "weight = self._quota_gate.weight_for(kind)")
+    guard = next(
+        i
+        for i, step in enumerate(body)
+        if isinstance(step, ast.If) and ast.unparse(step.test).startswith("self._quota_on()")
+    )
+    assert weight < guard
+    assert _awaits(body[weight : guard + 1]) == []
+    reserve = [
+        ast.unparse(node)
+        for node in ast.walk(body[guard])
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "self._quota_gate.reserve"
+    ]
+    assert reserve == ["self._quota_gate.reserve(task_id, action_id, kind, weight)"]
+
+
+def test_the_memory_follows_the_database_in_the_queue_methods_of_the_start_path() -> None:
+    enqueue = _engine_method("_enqueue").body
+    (block,) = [step for step in enqueue if isinstance(step, ast.AsyncWith)]
+    assert _lines(enqueue[enqueue.index(block) + 1 :]) == [
+        "self._queue_mirror.note_queued(task_id, execution.id)",
+        "self.history.publish(changes)",
+        "self.wake_soon()",
+        "return result",
+    ]
+    unstarted = _engine_method("_end_unstarted").body
+    (guarded,) = [step for step in unstarted if isinstance(step, ast.Try)]
+    assert _lines(unstarted[unstarted.index(guarded) + 1 :]) == [
+        "self._queue_mirror.drop_queued(entry.task_id)",
+        "self.history.publish(changes)",
+        "return 'gone'",
+    ]
+    assert (
+        _lines(guarded.handlers[0].body)[-1] == "return 'kept'"
+    )  # the path that keeps the entry never reaches the drop
+    lost = _engine_method("_end_lost").body
+    assert _lines(lost[1:2]) == [
+        "self._queue_mirror.drop_waiting(entry.task_id)"
+    ]  # after the docstring: before every await
+    entry = _engine_method("_start_entry").body
+    (guarded_start,) = [step for step in entry if isinstance(step, ast.Try)]
+    gone = next(
+        handler
+        for handler in guarded_start.handlers
+        if ast.unparse(cast(ast.expr, handler.type)) == "_QueueEntryGoneError"
+    )
+    assert _lines(gone.body) == ["self._queue_mirror.drop_queued(entry.task_id)", "return 'gone'"]

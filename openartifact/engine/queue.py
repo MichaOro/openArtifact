@@ -103,6 +103,33 @@ class QueueMirror:
         #: ``waiting``). They hold no job and no place, but the card is in processing, and nobody who comes later goes before them.
         self.waiting: dict[str, str] = {}
 
+    def begin_queuing(self, task_id: str) -> None:
+        """The card's start is being written into the queue: it is not let go of again until :meth:`end_queuing`. The engine calls it before it
+        lets go of the card's start mark, with no ``await`` in between, so no second start of the card slips into the gap."""
+        self.queuing.add(task_id)
+
+    def end_queuing(self, task_id: str) -> None:
+        """The queue row of the card is committed (or the start failed): the mark goes."""
+        self.queuing.discard(task_id)
+
+    def note_queued(self, task_id: str, execution_id: str) -> None:
+        """The card waits in the queue with this execution (noted after its row is committed)."""
+        self.queued[task_id] = execution_id
+
+    def drop_queued(self, task_id: str) -> bool:
+        """The card does not wait in the queue any more. Whether it was noted."""
+        if task_id not in self.queued:
+            return False
+        del self.queued[task_id]
+        return True
+
+    def drop_waiting(self, task_id: str) -> bool:
+        """The card's run does not wait mid-pipeline any more. Whether it was noted."""
+        if task_id not in self.waiting:
+            return False
+        del self.waiting[task_id]
+        return True
+
     def anyone_waits(self) -> bool:
         """Whether a card waits in the queue or mid-pipeline (a start that is being queued is not counted)."""
         return bool(self.queued) or bool(self.waiting)

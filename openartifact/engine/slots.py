@@ -14,7 +14,8 @@ class RunSlots:
     """The registry of what runs in this process, and the only place that holds it.
 
     Only :attr:`parallel_limit` mirrors the database (the operator's personal setting ``max_parallel_executions``); the rest lives in the
-    process only. The engine uses the containers directly: they are the same objects that its old private names return.
+    process only. The start path of the engine calls the operations below; its other methods still use the containers directly. The containers are
+    the same objects that the engine's old private names return.
     """
 
     def __init__(self, max_runs: int) -> None:
@@ -36,6 +37,29 @@ class RunSlots:
         self.taken: set[str] = set()
         #: The cards being stopped at which a wake-up stopped: their stop asks for a wake-up when it is over.
         self.held_back: set[str] = set()
+
+    def begin_start(self, task_id: str) -> None:
+        """Mark the card as having a start on its way. The engine calls it with no ``await`` after the check that let the start through, and
+        the mark stays across the awaits of the start until :meth:`end_start`: that is what keeps a second start of the card out."""
+        self.starting.add(task_id)
+
+    def end_start(self, task_id: str) -> None:
+        """The start of the card is over (it has its job, it was queued or it failed): the mark goes."""
+        self.starting.discard(task_id)
+
+    def has_job(self, task_id: str) -> bool:
+        """Whether the card has a registered job."""
+        return task_id in self.jobs
+
+    def register_job(self, task_id: str, job: asyncio.Task[None]) -> None:
+        """Register the job of the card (the engine makes the task: this owner never does). A job that is already registered under the id is
+        replaced, as an assignment does."""
+        self.jobs[task_id] = job
+
+    def parked_future(self, execution_id: str) -> asyncio.Future[None] | None:
+        """The future a parked run waits on, or ``None`` when the execution is not parked. The caller reads it where it needs the value to stay
+        the one it saw, before its own awaits."""
+        return self.parked.get(execution_id)
 
     def has_room(self) -> bool:
         """Whether one more execution fits under the operator's cap and the user's limit. A run that waits inside a called pipeline keeps

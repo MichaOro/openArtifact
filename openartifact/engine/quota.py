@@ -288,6 +288,10 @@ class QuotaGate:
         """The kind the action ``node`` takes its weight from: the heaviest of its agents; ``None`` for an action without one."""
         return heaviest(kinds_of_action(snapshot, node), self._weights)
 
+    def weight_for(self, kind: str | None) -> Decimal:
+        """The weight a waiting run takes when it goes on: that of its kind, ``0`` when the kind is not known (``None``) or has no weight."""
+        return self._weights.get(kind or "", Decimal(0))
+
     def reserve(self, key: str, action_id: str, kind: str, weight: Decimal) -> bool:
         """Take the place in the ledger against the gate's own quota (see :meth:`Ledger.reserve`)."""
         return self._ledger.reserve(key, action_id, kind, weight, self._total)
