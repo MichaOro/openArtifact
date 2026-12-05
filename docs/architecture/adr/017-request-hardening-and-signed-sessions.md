@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-016](016-access-protection-integration-api-and-mcp.md), [ADR-008](008-security-operations.md)  
-**Amended by:** [ADR-023](023-safety-model-of-execution-nodes.md) (code nodes), [ADR-024](024-credential-store.md) (secret key)
+**Amended by:** [ADR-023](023-safety-model-of-execution-nodes.md) (code nodes), [ADR-024](024-credential-store.md) (secret key), [ADR-043](043-single-sign-on-oidc.md)
 
 ## 1. Title
 
