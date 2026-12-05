@@ -375,9 +375,10 @@ Additive slots with keys and numbers are the contract.
   `Finding`, the page-region ids such as `SETTINGS_TABS_SLOT`, ...) and the names of `openartifact_core.__all__`. A name of `openartifact`
   is public only if it is in `openartifact.extension.__all__`; everything else under `openartifact.*` is internal and may change.
   The surface follows the application's version: before 1.0 a minor version may change it, so a distribution pins one minor version
-  of the application in its package requirements (`openartifact>=0.3,<0.4`) and states the range of the contract (`core=">=1.1,<2"`),
+  of the application in its package requirements (`openartifact~=X.Y.Z`) and states the range of the contract (`core=">=1.1,<2"`),
   as the example does. `tests/test_extension_facade.py` checks that the example and the code blocks of this guide import nothing
-  else, and that the example's range names the running minor version of the application or the one after it. It reads the import
+  else, and that the example's range names the running minor version of the application or the one after it (the release writes the
+  application's version into the example's `pyproject.toml`, so it follows by itself). It reads the import
   statements: an import made at run time by name (`importlib`) or a slot id written as a string is not seen.
 - **The forms slot.** `openartifact.forms` takes form manifests: a contribution is a directory of `<name>.yaml` files, a `FormManifest`
   or an iterable of them (`ctx.contribute("openartifact.forms", "notes", Path(__file__).parent / "forms", order=500)`, with
@@ -650,10 +651,10 @@ Two rules for every author of a distribution; the reasons and the tests are in
 (the slot `cli.commands`), parts of the personal settings, providers, credentials, executions, graph editor, agents list, board and artifact
 dialog pages and a module on every page, a page of the handbook, a check of the startup findings, its texts in English and German, and a layout
 file. Its [README](../../examples/notes-distribution/README.md) lists every slot it fills (`tests/test_example_distribution.py` compares the list
-with what it registers). It imports only `openartifact.extension` and public names of `openartifact_core` and states `openartifact>=0.3,<0.4` and
+with what it registers). It imports only `openartifact.extension` and public names of `openartifact_core` and states `openartifact~=X.Y.Z` and
 `core=">=1.1,<2"`. Install it into the environment the application runs in, `uv pip install ./examples/notes-distribution`, and restart. Its
-requirement names one minor version of the application (`0.3`), so a later minor version needs the range raised, which
-`tests/test_extension_facade.py` reminds of. `openartifact registry` then shows what it contributes and that it comes from `notes`.
+requirement names one minor version of the application; the number is in its `pyproject.toml`, and the release of the application
+writes its version there, which `tests/test_extension_facade.py` checks. `openartifact registry` then shows what it contributes and that it comes from `notes`.
 It is not part of the wheel or the image. Tests: `tests/test_example_distribution.py`, `tests/test_extension_facade.py`.
 
 Names: a distribution is called `[a-z][a-z0-9-]{0,31}` and not like a key group of distribution 0 (`personal`, `run`, `board`, ...); the

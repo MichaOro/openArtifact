@@ -8,8 +8,11 @@ version = "0.1.0"
 description = "Example distribution for OpenArtifact: a navigation entry, a route, a tool, a command and parts of the pages, through openartifact.extension."
 requires-python = ">=3.12"
 # Before 1.0 a minor version of the application may change what a distribution uses (``openartifact.extension``): pin one minor version.
-# 0.3 is the minor version this example is written for; a later one needs the range raised (tests/test_extension_facade.py).
-dependencies = ["openartifact>=0.3,<0.4"]
+# ``~=X.Y.Z`` accepts X.Y.Z and the later patch versions of X.Y. The release of the application writes its version into the marked line
+# (release-please-config.json), so the example follows every release; tests/test_extension_facade.py checks it.
+dependencies = [
+    "openartifact~=0.3.0", # x-release-please-version
+]
 
 # The distribution is announced in the entry-point group the host reads at start.
 [project.entry-points."openartifact.distributions"]

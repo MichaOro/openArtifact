@@ -6,8 +6,8 @@ It is not part of the OpenArtifact wheel or image. Install it into the environme
 
     uv pip install ./examples/notes-distribution
 
-Its requirement names one minor version of the application (``openartifact>=0.3,<0.4``), so a later minor version needs the range
-raised, which ``tests/test_extension_facade.py`` reminds of.
+Its requirement names one minor version of the application (``openartifact~=X.Y.Z`` in ``pyproject.toml``); the release of the
+application writes its version there, which ``tests/test_extension_facade.py`` checks.
 """
 
 from __future__ import annotations
