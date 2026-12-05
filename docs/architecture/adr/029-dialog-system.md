@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-010](010-frontend-without-htmx.md) §6  
-**Amended by:** —  
+**Amended by:** [ADR-036](036-ui-conventions-and-lane-settings.md)  
 **Implemented in:** `static/js/components/{modal,action-dialog,confirm-dialog,form-dialog,tabs}.js`, `static/js/tasks/artifact-dialog.js`, `templates/components/form_modal.html`, `static/css/modal.css`; no migration  
 **Affected chapters:** [05.07](../arc42/05-building-block-view/05.07-frontend-dialogs-tabs-and-flow-viewer.md), [05.04](../arc42/05-building-block-view/05.04-frontend-components.md)
 
