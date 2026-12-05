@@ -7,7 +7,9 @@ docs/guides/CI-CD.md; what a file can prove, these tests do.
   is ``core`` unless a caller says ``full``, the tests are chosen by tier, the 95 % bar is the full run's, a pull request has the
   coverage of its changed lines instead, and a push with an open pull request steps aside;
 * ``release.yml`` runs the full tier; ``full.yml`` runs by ``schedule`` and by hand, only reads, plans first and calls ``ci.yml``
-  for each branch.
+  for each branch;
+* caches: a run that tests a passed ref (the nightly run) restores caches and writes none, and the image that is published is built
+  without any cache.
 """
 
 from __future__ import annotations
@@ -245,3 +247,96 @@ def test_the_job_name_of_the_nightly_run_is_the_one_the_planner_parses() -> None
         "0123456789ab",
         "pytest (Python 3.12)",
     )
+
+
+# --- caches: a run that tests a passed ref reads them and writes none; the published image is built without any ---------------
+
+NO_CACHE_WRITE_FOR_A_PASSED_REF = "${{ inputs.ref == '' }}"
+
+
+def steps_of(name: str) -> list[tuple[str, dict[str, Any]]]:
+    """Every step of a workflow file as (job id, step)."""
+    return [
+        (job_id, step)
+        for job_id, job in load(name)["jobs"].items()
+        for step in job.get("steps", [])
+    ]
+
+
+def steps_using(name: str, action: str) -> list[dict[str, Any]]:
+    return [
+        step for _, step in steps_of(name) if str(step.get("uses", "")).startswith(f"{action}@")
+    ]
+
+
+def test_a_run_that_tests_a_passed_ref_restores_the_uv_cache_but_saves_none() -> None:
+    steps = steps_using("ci.yml", "astral-sh/setup-uv")
+    # counted in the text too: a step that the loader does not see as such must not slip past
+    in_text = re.findall(r"^\s*(?:-\s+)?uses:\s*astral-sh/setup-uv@", text("ci.yml"), flags=re.M)
+    assert len(steps) == len(in_text) >= 1
+    for step in steps:
+        assert step.get("with", {}).get("save-cache") == NO_CACHE_WRITE_FOR_A_PASSED_REF, step
+
+
+def test_a_run_that_tests_a_passed_ref_exports_no_layer_cache_of_the_docker_builds() -> None:
+    steps = steps_using("ci.yml", "docker/build-push-action")
+    in_text = re.findall(
+        r"^\s*(?:-\s+)?uses:\s*docker/build-push-action@", text("ci.yml"), flags=re.M
+    )
+    assert len(steps) == len(in_text) >= 2  # the image and the agent image
+    for step in steps:
+        inputs = step["with"]
+        # reading stays: a nightly run is fast because it restores what main wrote
+        assert str(inputs.get("cache-from", "")).startswith("type=gha"), step["name"]
+        export = inputs.get("cache-to")
+        if export is None:
+            continue
+        # the export is the cache of the source of the build and is written only when no ref was passed (empty: no export)
+        match = re.fullmatch(r"\$\{\{ inputs\.ref == '' && '(type=gha[^']*)' \|\| '' \}\}", export)
+        assert match, f"{step['name']}: the cache is exported unconditionally: {export!r}"
+        read_scope = re.search(r"scope=[\w\-]+", inputs["cache-from"])
+        write_scope = re.search(r"scope=[\w\-]+", match.group(1))
+        assert (read_scope and read_scope.group(0)) == (write_scope and write_scope.group(0)), (
+            f"{step['name']}: reads another scope than it writes"
+        )
+
+
+def test_the_image_that_is_published_is_built_without_any_cache() -> None:
+    builds = steps_using("release.yml", "docker/build-push-action")
+    pushes = [s for s in builds if s["with"].get("push") is True]
+    assert len(pushes) == 1  # the one step that publishes the image
+    for step in builds:
+        assert "cache-from" not in step["with"], step["name"]
+        assert "cache-to" not in step["with"], step["name"]
+    assert "cache-from" not in text("release.yml") and "cache-to" not in text("release.yml")
+
+
+def test_ci_checks_out_the_ref_it_is_given_in_every_job_that_runs_that_code() -> None:
+    # the reason of the rules above: ci.yml runs the code of the commit that a caller names (the nightly run names
+    # branches), so what a branch can write to a cache must not be read by a release
+    checkouts = [
+        (job_id, step)
+        for job_id, step in steps_of("ci.yml")
+        if "actions/checkout@" in step.get("uses", "")
+    ]
+    assert checkouts
+    without_ref = {
+        job_id
+        for job_id, step in checkouts
+        if step.get("with", {}).get("ref") != "${{ inputs.ref }}"
+    }
+    # the job "trigger" decides from the commit that started the run and runs a tool of it, not of a passed ref
+    assert without_ref == {"trigger"}
+
+
+def test_the_nightly_run_is_the_only_workflow_that_passes_a_ref_to_ci() -> None:
+    callers: dict[str, set[str]] = {}
+    for name in all_workflows():
+        for job in load(name)["jobs"].values():
+            if job.get("uses") == "./.github/workflows/ci.yml":
+                callers.setdefault(name, set()).update(job.get("with", {}))
+    assert "full.yml" in callers and "ref" in callers["full.yml"]
+    assert {name for name, passed in callers.items() if "ref" in passed} == {"full.yml"}
+    assert (
+        "release.yml" in callers
+    )  # the release calls ci.yml too, and passes no ref: its caches are main's
