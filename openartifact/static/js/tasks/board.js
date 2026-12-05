@@ -16,7 +16,8 @@ import { longRow } from "../components/long-row.js";
 import { matches } from "./board-search-model.js";
 import { comparator, describe as describeRule, effectiveCriteria } from "./sort-model.js";
 import { KEYS, readStorage, writeStorage } from "../storage.js";
-import { accordionRows, archivedCount, childCount, hasAccordion, isOpen, laneGrouped, listHeight, plan as groupPlan, readOpen, rowLabel, showGroupExpand, writeOpen } from "./grouping-model.js";
+import { archivedCount, childCount, hasAccordion, isOpen, laneGrouped, listHeight, plan as groupPlan, readOpen, rowLabel, showGroupExpand, writeOpen } from "./grouping-model.js";
+import { groupNodes } from "./group-nodes.js";
 import { isScrollable } from "../components/copy-model.js";
 import { IconList } from "../components/icon-list.js";
 import { layoutOf } from "../components/card-id-model.js";
@@ -1000,68 +1001,17 @@ export class Board {
     this.#syncExpand(list);
   }
 
-  /** The nodes of one accordion level: a row per child (with the nested accordion of that child under it when it has children), the archive row last. */
+  /** The nodes of one accordion level: a row per child (with the nested accordion of that child under it when it has children), the archive row last
+   * (drawn by group-nodes.js, which the window with all the children of a card uses as well, ADR-095 add.6). */
   #groupNodes(parent, rows) {
-    const nodes = [];
-    for (const row of accordionRows(parent, rows, Boolean(this.filter))) {
-      if (row.kind === "archived") {
-        nodes.push(this.#archivedRow(parent, row.count));
-        continue;
-      }
-      nodes.push(this.#groupRow(row.task));
-      const kids = this.grouping.children.get(row.task.id) ?? [];
-      if (hasAccordion(row.task, kids)) nodes.push(this.#nest(row.task, kids));
-    }
-    return nodes;
-  }
-
-  /** The accordion of a row that is a parent itself (ADR-095 add.6): its count and progress, the way to the window with all its children, and, open, its rows
-   * (the same level again). Open or closed is kept per card like the accordions of the cards in the lanes. */
-  #nest(task, kids) {
-    const rows = this.grouping.rows.get(task.id) ?? [];
-    const open = isOpen(this.openGroups, task.id, Boolean(this.filter), rows.length, this.groupsOpen);
-    const item = document.createElement("li");
-    item.className = "group-nest";
-    item.dataset.groupNest = task.id;
-    const head = document.createElement("div");
-    head.className = "group-nest__head";
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = "task-card__group-toggle";
-    toggle.dataset.nestToggle = task.id;
-    toggle.setAttribute("aria-expanded", String(open));
-    const total = childCount(task, kids);
-    const label = `#${task.number} ${t("tasks.board.group_toggle", { count: total })}`;
-    toggle.setAttribute("aria-label", label);
-    toggle.title = label;
-    const count = document.createElement("span");
-    count.dataset.nestCount = "";
-    count.textContent = this.filter ? `${rows.length}/${total}` : String(total);
-    toggle.append(icon("chevron-down"), count);
-    head.append(toggle);
-    const progress = progressOf(task); // the bar of a card in a lane is the card's own; a row says the same in words
-    if (progress) {
-      const done = document.createElement("span");
-      done.className = "group-nest__progress";
-      done.textContent = t("tasks.board.progress", { done: progress.done, total: progress.total });
-      head.append(done);
-    }
-    const expand = document.createElement("button");
-    expand.type = "button";
-    expand.className = "icon-button icon-button--quiet icon-button--xs group-nest__expand";
-    expand.dataset.nestExpand = task.id;
-    expand.title = t("tasks.board.group_expand");
-    expand.setAttribute("aria-label", `#${task.number} ${t("tasks.board.group_expand")}`);
-    expand.append(icon("expand"));
-    head.append(expand);
-    item.append(head);
-    if (open) {
-      const list = document.createElement("ul");
-      list.className = "group-nest__list";
-      list.append(...this.#groupNodes(task, rows));
-      item.append(list);
-    }
-    return item;
+    return groupNodes(parent, rows, {
+      searching: Boolean(this.filter),
+      kidsOf: (id) => this.grouping.children.get(id) ?? [],
+      rowsOf: (id) => this.grouping.rows.get(id) ?? [],
+      isOpen: (id, rowCount) => isOpen(this.openGroups, id, Boolean(this.filter), rowCount, this.groupsOpen), // open or closed is kept per card like the accordions of the cards in the lanes
+      row: (task) => this.#groupRow(task),
+      archivedRow: (task, count) => this.#archivedRow(task, count),
+    });
   }
 
   /** The head row of an accordion has its icon list (made once): the expand control that opens the window with all the children. */

@@ -140,10 +140,10 @@ through `tools/tier_tests.py` (read only). What was not checked is listed under 
 | `test_github_postgres.py` | 3 | 7.6* | extended | partly browser | GitHub/Postgres node settings in inspector; tool attached below agent | `github-postgres.test.mjs` (7), `test_github_node.py` (35), `test_postgres_node.py` (22) |
 | `test_graph_interaction.py` | 12 | 27.7 | core | browser only | canvas: right-button pan, frame selection, double click, bars, copy/cut/paste, menu search | `graph-model.test.mjs` (7), `selection.test.mjs` (4) |
 | `test_graph_versions_panel.py` | 3 | 7.6* | core | partly browser | versions panel: publish, change, publish again; fold; findings dialog | `test_graph_versions.py` (17), `versions-model.test.mjs` (4), `findings-model.test.mjs` (8) |
-| `test_grouped_archived.py` | 11 | 27.8* | extended | partly browser | archived children rows, accordion setting, header icon list, row outlines | `grouping-model.test.mjs` (26), `archive-model.test.mjs` (10) |
-| `test_grouped_nested.py` | 6 | 15.2* | extended | partly browser | nested accordions: grandchild rows, deep search, depth limit, progress counts | `grouping-model.test.mjs` (26) |
-| `test_grouped_overlay.py` | 6 | 15.2* | extended | partly browser | expand control from the fourth row, list height, window with two blocks, focus return | `grouping-model.test.mjs` (26) |
-| `test_grouped_view.py` | 3 | 7.6* | extended | partly browser | personal setting for grouped view; child shown as row; search through parent | `grouping-model.test.mjs` (26), `test_personal_settings.py` (15) |
+| `test_grouped_archived.py` | 11 | 27.8* | extended | partly browser | archived children rows, accordion setting, header icon list, row outlines | `grouping-model.test.mjs` (28), `archive-model.test.mjs` (10) |
+| `test_grouped_nested.py` | 6 | 15.2* | extended | partly browser | nested accordions: grandchild rows, deep search, depth limit, progress counts | `grouping-model.test.mjs` (28) |
+| `test_grouped_overlay.py` | 9 | 15.2* | extended | partly browser | expand control from the fourth row, list height, window with two blocks, focus return, nested accordion of a child in the window | `grouping-model.test.mjs` (28) |
+| `test_grouped_view.py` | 3 | 7.6* | extended | partly browser | personal setting for grouped view; child shown as row; search through parent | `grouping-model.test.mjs` (28), `test_personal_settings.py` (15) |
 | `test_guard_forms.py` | 11 | 27.8* | extended | partly browser | guard attach dialog narrowing, editor columns, folded advanced fields, trigger kinds, German | `guards-model.test.mjs` (15), `form-plan.test.mjs` (8), `test_guards.py` (28) |
 | `test_guard_handover.py` | 3 | 7.6* | extended | partly browser | guard consequence ask-the-user: question on card, approve goes on, reject starts nothing | `test_guard_handover.py` (18), `test_approval.py` (17) |
 | `test_guard_inner_note.py` | 3 | 7.6* | extended | partly browser | popup explains why an inner guard cannot be detached; link | `guards-model.test.mjs` (15), `test_guards.py` (28) |
@@ -266,7 +266,7 @@ These files have a JS model test for the same logic, but the browser test proves
 model, so the proposal is not to move them. They are the pool to look at when the owner wants more: `test_stage_geometry.py` (27
 tests; `geometry.test.mjs` 45 tests has the same cases: snap, clamp, grips, loop path; the browser tests measure the painted ports
 after a real drag), `test_connect_menu.py` (16; `connect-plan.test.mjs` 14), `test_grouped_archived.py`, `_nested.py`, `_overlay.py`,
-`_view.py` (26 together; `grouping-model.test.mjs` 26), `test_if_conditions_dialog.py` (16; `conditions-schema` and `expression-model`),
+`_view.py` (29 together; `grouping-model.test.mjs` 28), `test_if_conditions_dialog.py` (16; `conditions-schema` and `expression-model`),
 `test_lane_sorting.py` (7; `sort-model.test.mjs` 15), `test_pinned_cards.py` (8; `pin-model.test.mjs` 7), `test_persist_policy.py`
 (7; `persist-policy.test.mjs` 8), `test_page_size.py` (7; `page-size.test.mjs` 9), and the rest of `test_lane_meaning.py`,
 `test_markdown.py`, `test_board_search.py`, `test_parent_picker_search.py`. About 155 tests (12 %). A saving would need a per-test

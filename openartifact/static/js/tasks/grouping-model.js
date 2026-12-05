@@ -195,6 +195,25 @@ export function overlayBlocks(active, archived) {
   return { active: live.length ? live : null, archived: old.length ? old : null };
 }
 
+/**
+ * The children of a card and of every child below it, as far as accordions stand in one another (`maxDepth` levels): `Map<id, task[]>`, each list in the
+ * order of the numbers, a card listed once (a link back to a card above it is not followed). The window with all the children of a card draws its nested
+ * accordions from it; the cards it gets its children from are the ones on the board.
+ * @param {object} parent @param {(task: object) => object[]} childrenOf the children on the board of a card
+ */
+export function childTree(parent, childrenOf, maxDepth = MAX_DEPTH) {
+  const tree = new Map();
+  const seen = new Set([parent.id]);
+  const walk = (task, depth) => {
+    const kids = depth < maxDepth ? [...childrenOf(task)].filter((kid) => !seen.has(kid.id)).sort((a, b) => a.number - b.number) : [];
+    for (const kid of kids) seen.add(kid.id);
+    tree.set(task.id, kids);
+    for (const kid of kids) walk(kid, depth + 1);
+  };
+  walk(parent, 0);
+  return tree;
+}
+
 /** The expand control of an accordion is shown while the accordion is open and its list scrolls (the same rule as the text expand, ADR-096). */
 export function showGroupExpand({ open, scrolls }) {
   return Boolean(open && scrolls);
