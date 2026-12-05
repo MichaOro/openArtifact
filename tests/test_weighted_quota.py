@@ -108,7 +108,10 @@ def api(migrated_settings: Settings) -> Generator[TestClient, None, None]:
             for task in client.get("/api/tasks").json():
                 client.post(f"/api/tasks/{task['id']}/run/stop")
             if not (
-                engine._slots.jobs or engine._waiting or engine._slots.starting or engine._queued
+                engine._slots.jobs
+                or engine._queue_mirror.waiting
+                or engine._slots.starting
+                or engine._queue_mirror.queued
             ):
                 break
             time.sleep(0.1)
@@ -190,7 +193,7 @@ def _queue_tasks(client: TestClient) -> list[str]:
 
 def _used(client: TestClient) -> str:
     assert client.portal is not None
-    return quota.show(client.portal.call(_engine(client)._ledger.used))
+    return quota.show(client.portal.call(_engine(client)._quota_gate.ledger.used))
 
 
 def _card(client: TestClient, task: dict[str, Any]) -> dict[str, Any]:
@@ -631,7 +634,10 @@ def _nothing_left(client: TestClient, task: dict[str, Any]) -> None:
     engine = _engine(client)
     assert engine._quota_gate.has(task["id"]) is False
     assert task["id"] not in _queue_tasks(client)
-    assert task["id"] not in engine._waiting and task["id"] not in engine._queued
+    assert (
+        task["id"] not in engine._queue_mirror.waiting
+        and task["id"] not in engine._queue_mirror.queued
+    )
 
 
 @pytest.mark.parametrize(
@@ -1327,7 +1333,7 @@ def test_stopping_a_run_that_waits_inside_a_called_pipeline_ends_it(
     assert (ended["status"], ended["note"]) == ("stopped", "Cancelled while waiting")
     engine = _engine(api)
     wait_until(lambda: len(engine._slots.parked), lambda n: n == 0)
-    assert _queue_tasks(api) == [] and runner["id"] not in engine._waiting
+    assert _queue_tasks(api) == [] and runner["id"] not in engine._queue_mirror.waiting
 
 
 def test_a_run_that_waited_inside_a_called_pipeline_is_interrupted_by_a_restart(
