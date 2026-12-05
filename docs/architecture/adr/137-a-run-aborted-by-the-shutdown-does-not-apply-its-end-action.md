@@ -173,7 +173,7 @@ end is saved has left `jobs` (done, failed) but is still running its last steps,
 runs, and the lifecycle closes the event bus and the database after that. The docstring ("no job is left when this returns") is not true
 for such a task.
 
-**From this change on**, and with the owner's decision that a run that ended by itself applies its action also at the shutdown:
+**From this change on**, and with the decision that a run that ended by itself applies its action also at the shutdown:
 
 - `RunSlots` holds the finishing tasks apart from the jobs (`tails`): a task that leaves `jobs` while it still runs moves to `tails` in one
   step, and a done callback removes it. `has_room` does not count `tails`.
