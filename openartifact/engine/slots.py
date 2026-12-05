@@ -87,6 +87,35 @@ class RunSlots:
         self.stopping.add(task_id)
         return None
 
+    def any_starting(self) -> bool:
+        """Whether a start is on its way. Read again at each turn of a loop that waits for the starts: the answer is of this moment."""
+        return bool(self.starting)
+
+    def anything_runs(self) -> bool:
+        """Whether a start is on its way or a job is registered (the shutdown goes on while this holds)."""
+        return bool(self.jobs or self.starting)
+
+    def job_ids(self) -> set[str]:
+        """The cards that have a job now, as a copy: a later change of the registry does not reach it."""
+        return set(self.jobs)
+
+    def jobs_snapshot(self) -> dict[str, asyncio.Task[None]]:
+        """The registered jobs now, as a copy: a later change of the registry does not reach it, a change of the copy does not reach the
+        registry."""
+        return dict(self.jobs)
+
+    def forget_job(self, task_id: str, job: asyncio.Task[None]) -> bool:
+        """Take the card's entry out of the registry if it still is ``job`` (a run that replaced the job keeps its entry). Whether it did."""
+        if self.jobs.get(task_id) is job:
+            del self.jobs[task_id]
+            return True
+        return False
+
+    def set_parallel_limit(self, limit: int | None) -> None:
+        """Remember the user's limit of executions at the same time (``None``: none). A start that is on its way is not touched, and nothing
+        is woken here: the engine does that."""
+        self.parallel_limit = limit
+
     def has_room(self) -> bool:
         """Whether one more execution fits under the operator's cap and the user's limit. A run that waits inside a called pipeline keeps
         its job alive, but does not count."""

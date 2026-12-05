@@ -1275,11 +1275,11 @@ class RunEngine:
 
     @_parallel_limit.setter
     def _parallel_limit(self, limit: int | None) -> None:
-        self._slots.parallel_limit = limit
+        self._slots.set_parallel_limit(limit)
 
     def set_parallel_limit(self, limit: int | None) -> None:
         """Remember the user's limit of executions at the same time (``None``: none); a start that is on its way is not touched."""
-        self._slots.parallel_limit = limit
+        self._slots.set_parallel_limit(limit)
         self.wake_soon()  # a higher limit (or none) may let queued starts begin (ADR-129)
 
     async def refresh_parallel_limit(self) -> int | None:
@@ -1288,7 +1288,7 @@ class RunEngine:
             value = (await personal_settings.load(session, identity.OPERATOR))[
                 "max_parallel_executions"
             ]
-        self._slots.parallel_limit = value if isinstance(value, int) else None
+        self._slots.set_parallel_limit(value if isinstance(value, int) else None)
         return self._slots.parallel_limit
 
     async def _start(self, task_id: str, *args: Any, **kwargs: Any) -> RunRead:
@@ -1888,7 +1888,7 @@ class RunEngine:
         if not active:
             return 0
         deadline = time.monotonic() + _START_WAIT_SECONDS
-        while self._slots.starting and time.monotonic() < deadline:
+        while self._slots.any_starting() and time.monotonic() < deadline:
             await asyncio.sleep(0.02)
         queued = await self._cancel_all_queued(
             stop_switch.NOTE
@@ -1902,7 +1902,7 @@ class RunEngine:
                 ).scalars()
             )
         aborted = queued
-        for task_id in sorted(running | set(self._slots.jobs)):
+        for task_id in sorted(running | self._slots.job_ids()):
             try:
                 await self.stop(task_id, note=stop_switch.NOTE)
                 aborted += 1
@@ -1911,78 +1911,27 @@ class RunEngine:
         return aborted
 
     async def recover(self) -> None:
-        """After a restart no run is running any more; the ones that were are stopped.
+        """After a restart no run is running any more; the ones that were are stopped. Each owner restores its part, in this order:
 
-        Code processes an earlier, hard-killed application left behind are ended first.
+        1. the code processes an earlier, hard-killed application left behind are ended (not an owner's state);
+        2. ``QuotaGate``: its ledger is emptied, because nothing holds a place after a restart (what ran was interrupted, what waits is
+           looked at again);
+        3. the database is brought in line in one session: the runs that waited inside a called pipeline lose their entry (their job was
+           parked in this process), the runs that ran are stopped as interrupted (a run that waits for the weighted quota is kept), the
+           executions no run points to are closed, the files of ended executions are swept, and everything is committed;
+        4. ``QueueMirror``: the copies of the queue are read from the database (``sync_queued``), so the entries that survived the restart
+           are in them before the first request is served; ``RunSlots`` has nothing to restore, its registry is empty in a new process;
+        5. what the system ended is published, and ``StopGate`` reads the switch again (STOP survives a restart until somebody switches it
+           off).
         """
         killed = await asyncio.to_thread(code_registry.cleanup_leftovers)
         logger.info("Cleaned up %d leftover code process(es)", killed)
         self._quota_gate.clear()  # nothing holds a place after a restart: what ran was interrupted, what waits is looked at again
         async with self._session() as session:
-            # a run that waited in the middle of its pipeline (ADR-128) survives: its snapshot, context and place are in the database and the first
-            # wake-up goes on with it; one that waited inside a called pipeline had its job parked in this process, which is gone
-            kept: set[str] = set()
-            lost: list[str] = []
-            for execution_id, request in (
-                await session.execute(
-                    select(ExecutionQueue.execution_id, ExecutionQueue.request)
-                    .join(Execution, Execution.id == ExecutionQueue.execution_id)
-                    .where(Execution.status == RunStatus.WAITING)
-                )
-            ).all():
-                if json.loads(request).get("parked"):
-                    lost.append(execution_id)
-                else:
-                    kept.add(execution_id)
-            if lost:
-                await session.execute(
-                    delete(ExecutionQueue).where(ExecutionQueue.execution_id.in_(lost))
-                )
-            runs = (
-                (
-                    await session.execute(
-                        select(PipelineRun).where(PipelineRun.status == RunStatus.RUNNING)
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            uncontrolled: list[str] = []
-            for run in runs:
-                if run.execution_id in kept:
-                    continue
-                run.status = RunStatus.STOPPED
-                run.note = INTERRUPTED_NOTE
-                await self._pause_running_stages(session, run.id)
-                if run.execution_id is not None:
-                    await session.execute(
-                        update(Execution)
-                        .where(Execution.id == run.execution_id)
-                        .values(end_cause=END_RESTART)
-                    )
-                    uncontrolled.append(run.execution_id)
-                await self._close_execution(session, run)
+            kept = await self._recover_waiting_entries(session)
+            uncontrolled = await self._recover_runs(session, kept)
             # executions that no run points to any more (a crash in between) are closed the same way
-            orphans = (
-                (
-                    await session.execute(
-                        select(Execution.id).where(Execution.status == RunStatus.RUNNING)
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            await session.execute(
-                update(Execution)
-                .where(Execution.status == RunStatus.RUNNING)
-                .values(
-                    status=RunStatus.STOPPED,
-                    note=INTERRUPTED_NOTE,
-                    finished_at=utcnow(),
-                    end_cause=END_LOST,
-                )
-            )
-            uncontrolled.extend(orphans)
+            uncontrolled.extend(await self._recover_orphans(session))
             # the files of executions that ended without the application removing them (ADR-119): a crash in between, an older version
             swept = await run_files.sweep(session)
             if swept:
@@ -1995,6 +1944,82 @@ class RunEngine:
         await (
             self.stop_active()
         )  # STOP survives the restart: the switch stays on until somebody switches it off
+
+    async def _recover_waiting_entries(self, session: AsyncSession) -> set[str]:
+        """A run that waited in the middle of its pipeline (ADR-128) survives: its snapshot, context and place are in the database and the first
+        wake-up goes on with it; one that waited inside a called pipeline had its job parked in this process, which is gone, and its entry is
+        removed. Returns the executions that are kept."""
+        kept: set[str] = set()
+        lost: list[str] = []
+        for execution_id, request in (
+            await session.execute(
+                select(ExecutionQueue.execution_id, ExecutionQueue.request)
+                .join(Execution, Execution.id == ExecutionQueue.execution_id)
+                .where(Execution.status == RunStatus.WAITING)
+            )
+        ).all():
+            if json.loads(request).get("parked"):
+                lost.append(execution_id)
+            else:
+                kept.add(execution_id)
+        if lost:
+            await session.execute(
+                delete(ExecutionQueue).where(ExecutionQueue.execution_id.in_(lost))
+            )
+        return kept
+
+    async def _recover_runs(self, session: AsyncSession, kept: set[str]) -> list[str]:
+        """Stop the runs that were running (but not the ones in ``kept``, which wait for the quota): interrupted by the restart. Returns the
+        executions that ended this way."""
+        runs = (
+            (
+                await session.execute(
+                    select(PipelineRun).where(PipelineRun.status == RunStatus.RUNNING)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        uncontrolled: list[str] = []
+        for run in runs:
+            if run.execution_id in kept:
+                continue
+            run.status = RunStatus.STOPPED
+            run.note = INTERRUPTED_NOTE
+            await self._pause_running_stages(session, run.id)
+            if run.execution_id is not None:
+                await session.execute(
+                    update(Execution)
+                    .where(Execution.id == run.execution_id)
+                    .values(end_cause=END_RESTART)
+                )
+                uncontrolled.append(run.execution_id)
+            await self._close_execution(session, run)
+        return uncontrolled
+
+    @staticmethod
+    async def _recover_orphans(session: AsyncSession) -> list[str]:
+        """Close the executions that are still running and that no run points to any more. Returns their ids."""
+        orphans = (
+            (
+                await session.execute(
+                    select(Execution.id).where(Execution.status == RunStatus.RUNNING)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        await session.execute(
+            update(Execution)
+            .where(Execution.status == RunStatus.RUNNING)
+            .values(
+                status=RunStatus.STOPPED,
+                note=INTERRUPTED_NOTE,
+                finished_at=utcnow(),
+                end_cause=END_LOST,
+            )
+        )
+        return list(orphans)
 
     async def _close_execution(self, session: AsyncSession, run: PipelineRun) -> Changes:
         """Bring the run's execution in line with the run, then apply the retention policy."""
@@ -2020,8 +2045,8 @@ class RunEngine:
         (at most ``_START_WAIT_SECONDS``): the job it makes is cancelled too, so no job is left when this returns."""
         await self._waker.close()
         deadline = time.monotonic() + _START_WAIT_SECONDS
-        while self._slots.jobs or self._slots.starting:
-            jobs = dict(self._slots.jobs)
+        while self._slots.anything_runs():
+            jobs = self._slots.jobs_snapshot()
             if not jobs:
                 if time.monotonic() >= deadline:
                     break
@@ -2031,8 +2056,7 @@ class RunEngine:
                 job.cancel()
             await asyncio.gather(*jobs.values(), return_exceptions=True)
             for task_id, job in jobs.items():
-                if self._slots.jobs.get(task_id) is job:
-                    del self._slots.jobs[task_id]
+                self._slots.forget_job(task_id, job)
 
     # ── executing ─────────────────────────────────────────────────────
 
