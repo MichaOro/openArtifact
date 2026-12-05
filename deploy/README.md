@@ -93,6 +93,8 @@ Compose brings everything it needs; the user wires nothing:
 | network `agents` | the one network agent jobs may join, with `com.docker.network.bridge.enable_icc: "false"`: two jobs cannot reach each other by address. Named by `OPENARTIFACT_AGENT_NETWORK` (default `openartifact-agents`). It needs a free address pool: on a host that already has many Docker networks the creation can fail |
 | `runner` settings | `OPENARTIFACT_RUNNER_AGENT_IMAGE`, `_TOOLS_VOLUME`, `_AGENT_NETWORK` point at those; `OPENARTIFACT_RUNNER_AGENT_TIMEOUT_MAX_SECONDS` (default 1800) is the hard time limit of an agent job; an agent job gets **2048 MiB** of memory at least (OpenCode was measured at up to 1.4 GiB, see [ADR-138](../docs/architecture/adr/138-an-agent-job-gets-2048-mib-of-memory.md)), a higher `OPENARTIFACT_CODE_MEMORY_LIMIT_MB` wins up to the ceiling `OPENARTIFACT_RUNNER_MEMORY_MAX_MB` (default 2048) |
 
+The ceiling `OPENARTIFACT_RUNNER_MEMORY_MAX_MB` cuts what an agent job gets, so set it to 2048 or more; the runner warns at its start when it is lower. With the default `OPENARTIFACT_RUNNER_MAX_PARALLEL=4`, four agent jobs at the same time need 8 GiB of memory on the host (4 x 2048 MiB), more when you raise `OPENARTIFACT_CODE_MEMORY_LIMIT_MB`.
+
 A job gets the agent network only when its request asks **and** the operator allows it with
 `OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED=true` in `deploy/.env` (a switch of its own: `OPENARTIFACT_CODE_NETWORK_ALLOWED`
 does not open it) **and** the runner offers the network. The model server and the CLI's download need it.

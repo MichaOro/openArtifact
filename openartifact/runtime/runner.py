@@ -36,6 +36,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from openartifact.runtime import installer
 from openartifact.runtime.docker_api import DockerClient, DockerError
+from openartifact.runtime.policy import PROFILES
 from openartifact.runtime.protocol import (
     ENV_NAME,
     MAX_REQUEST_BYTES,
@@ -662,6 +663,16 @@ class Runner:
 
     async def start(self) -> None:
         path = self.settings.socket
+        needed = max(profile.floor_memory_mb for profile in PROFILES.values())
+        if self.settings.memory_max_mb < needed:
+            # the ceiling wins over the floor of a kind (it protects the host), so say at the start what an operator would otherwise find out
+            # from a job that the kernel killed
+            logger.warning(
+                "The memory ceiling OPENARTIFACT_RUNNER_MEMORY_MAX_MB=%d is below the %d MiB that an agent job needs at least: "
+                "such a job gets only the ceiling, whatever OPENARTIFACT_CODE_MEMORY_LIMIT_MB asks for, and may be stopped for its memory",
+                self.settings.memory_max_mb,
+                needed,
+            )
         await self.sweep(
             everything=True
         )  # a runner before this one may have left containers behind
