@@ -237,7 +237,7 @@
       "reason": "guards watch executions and can stop them: a protective function",
       "patterns": [
         "tests/test_guards.py", "tests/test_guard_monitor.py", "tests/test_guard_versions.py",
-        "tests/test_guard_handover.py", "tests/test_guard_lanes.py"
+        "tests/test_guard_handover.py", "tests/test_guard_lanes.py", "tests/test_guard_poll.py"
       ]
     },
     {

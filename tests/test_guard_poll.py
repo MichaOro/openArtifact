@@ -1,0 +1,144 @@
+"""The poll task of an interval guard runs next to the job of its run and must not touch what the job owns.
+
+A guard action walks a definition of its own on a copy of the run's context, and its steps are not recorded; what it cannot do is write the
+state of the run that is walking at the same time (the error kind of the last failed node, the question the run waits for). The persisted
+state of a guard is written by whoever asks last, so an older dump never replaces a newer one. A guard that interrupts cancels the job of
+its own run, not the job that a later run of the same card has registered. Each interleaving is held with an ``asyncio.Event``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import itertools
+import json
+import sqlite3
+from collections.abc import Callable, Generator
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from openartifact.app import _create_app
+from openartifact.config import Settings
+from openartifact.engine.executors import EXECUTORS, Registered
+from openartifact.engine.results import NodeResult, failed
+from openartifact.engine.runner import _GuardHooks, _RunWaitingError, _Walk
+from openartifact.graph.node_types import Ports
+from openartifact.models import NodeKind
+from tests.agent_support import HEADERS, SECURE
+
+
+@pytest.fixture
+def api(migrated_settings: Settings) -> Generator[TestClient, None, None]:
+    with TestClient(_create_app(migrated_settings.model_copy(update=SECURE)), headers=HEADERS) as c:
+        yield c
+
+
+def _engine(client: TestClient) -> Any:
+    return client.app.state.engine  # type: ignore[attr-defined]
+
+
+def _on_loop(client: TestClient, race: Callable[[], Any], *held: asyncio.Event) -> Any:
+    """Run ``race`` in the loop of the application; every held coroutine is let go afterwards, also when an assertion failed."""
+
+    async def guarded() -> Any:
+        try:
+            return await race()
+        finally:
+            for event in held:
+                event.set()
+
+    assert client.portal is not None
+    return client.portal.call(guarded)
+
+
+def _edge(source: str, port: str, target: str, target_port: str) -> dict[str, str]:
+    return {
+        "id": f"{source}-{port}-{target}",
+        "source_id": source,
+        "source_port": port,
+        "target_id": target,
+        "target_port": target_port,
+    }
+
+
+def _node(ident: str, kind: str, name: str) -> dict[str, Any]:
+    return {"id": ident, "kind": kind, "name": name, "config": {}}
+
+
+GUARD = {"id": "g1", "name": "Watcher", "definition_id": "body"}
+
+
+def _walk_with(*steps: tuple[str, str, str]) -> _Walk:
+    """A walk whose snapshot holds the guard action ``body``: trigger, then the given nodes one after the other (kind, id, name), then the
+    output. A failing node leaves by its fail output, which is wired to the next node."""
+    nodes = [_node("trigger", NodeKind.TRIGGER, "Start")]
+    nodes += [_node(ident, kind, name) for kind, ident, name in steps]
+    nodes.append(_node("output", NodeKind.OUTPUT, "End"))
+    edges = []
+    for before, after in itertools.pairwise(nodes):
+        edges.append(_edge(before["id"], Ports.OUT, after["id"], Ports.IN))
+        edges.append(_edge(before["id"], Ports.PASS, after["id"], Ports.PASS))
+        edges.append(_edge(before["id"], Ports.FAIL, after["id"], Ports.NEXT))
+    definition = {"name": "Body", "nodes": nodes, "edges": edges}
+    return _Walk("card", None, {"id": "pipe", "guard_definitions": {"body": definition}})
+
+
+def test_a_guard_action_leaves_the_error_kind_of_the_run_alone(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The job failed a node with ``timeout``; the guard action's own node fails with ``network``. The run's error kind stays what the job
+    wrote, and a loop node of the guard action still reads the kind of the guard's own failure."""
+    seen: list[str] = []
+
+    async def probe(node: dict[str, Any], limits: Any, view: Any = None) -> NodeResult:
+        return failed("the probe failed", kind="network")
+
+    async def each(node: dict[str, Any], limits: Any, view: Any = None) -> NodeResult:
+        seen.append(view.arrival.error_kind)
+        return NodeResult("pass")
+
+    monkeypatch.setitem(EXECUTORS, NodeKind.TIMER, Registered(probe, True))
+    monkeypatch.setitem(EXECUTORS, NodeKind.FOR_EACH, Registered(each, True))
+    walk = _walk_with((NodeKind.TIMER, "probe", "Probe"), (NodeKind.FOR_EACH, "each", "Each"))
+    walk.last_error_kind = "timeout"  # what the job's own node wrote
+
+    passed, _reason = _on_loop(api, lambda: _GuardHooks(_engine(api), walk).run_body(GUARD, {}))
+
+    assert passed is True
+    assert seen == ["network"]
+    assert walk.last_error_kind == "timeout"
+
+
+def test_a_guard_action_does_not_end_the_run_that_waits_for_an_answer(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The job's node has asked its question and set ``waiting``; the run ends after the step it is in. A guard action that finishes a node in
+    that moment is not that step: it ends with its own result, and the run still waits."""
+
+    async def step(node: dict[str, Any], limits: Any, view: Any = None) -> NodeResult:
+        return NodeResult("pass", output="checked")
+
+    monkeypatch.setitem(EXECUTORS, NodeKind.TIMER, Registered(step, True))
+    walk = _walk_with((NodeKind.TIMER, "step", "Step"))
+    walk.waiting = True
+
+    async def body() -> tuple[bool, str]:
+        return await _GuardHooks(_engine(api), walk).run_body(GUARD, {})
+
+    try:
+        result = _on_loop(api, body)
+    except _RunWaitingError as error:
+        pytest.fail(f"the guard action ended with the question of the run: {error}")
+
+    assert result[0] is True
+    assert walk.waiting is True
+
+
+def _state_of(client: TestClient, execution_id: str) -> dict[str, Any]:
+    settings = client.app.state.settings  # type: ignore[attr-defined]
+    with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
+        row = db.execute(
+            "SELECT guard_state FROM executions WHERE id = ?", (execution_id,)
+        ).fetchone()
+    return json.loads(row[0]) if row and row[0] else {}
