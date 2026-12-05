@@ -13,6 +13,7 @@ _TOOL = Path(__file__).resolve().parents[1] / "tools" / "check_adr_links.py"
 _SPEC = importlib.util.spec_from_file_location("check_adr_links", _TOOL)
 assert _SPEC is not None and _SPEC.loader is not None
 tool = importlib.util.module_from_spec(_SPEC)
+sys.modules[_SPEC.name] = tool  # the dataclasses of the tool look their module up here
 _SPEC.loader.exec_module(tool)
 
 
