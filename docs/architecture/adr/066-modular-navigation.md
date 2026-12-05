@@ -4,6 +4,7 @@
 **Date:** 2026-11-25  
 **Supersedes:** —  
 **Superseded by:** —  
+**Amended by:** [ADR-084](084-data-storage.md), [ADR-131](131-core-distributions-slots-and-discovery.md)  
 **Implemented in:** `web/navigation.py` (`NavEntry`, `NavigationRegistry`, `build_registry`), `web/routes.py` (`_navigation_context`), `app.py` (`app.state.navigation`), `templates/components/nav.html`, `sidebar.html`, `create_task_modal.html`  
 **Affected chapters:** guides [UI catalog](../../guides/ui-catalog.md), [Extending](../../guides/extending.md); [CONTRIBUTING](../../../.github/CONTRIBUTING.md)
 
