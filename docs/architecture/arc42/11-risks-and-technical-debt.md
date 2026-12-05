@@ -49,7 +49,7 @@ No intentional technical debt has been introduced beyond the items below, which 
 | Access is one shared token; no scopes, no per-client tokens, no audit log beyond `created_by` / `started_by` and the execution history | Planned with the settings area (ADR-016 §3.5) |
 | `style-src` allows `'unsafe-inline'` (inline `style` attributes) | Tighten when the UI no longer sets them |
 | No credential UI for key rotation (`openartifact rekey` is a command) | See risks 12 and 18 |
-| The quarantine mechanism (`quarantine.json`, a weekly check, removal after 14 days without use; ADR-014 §3.6) | In use as a process; one entry since 2026-11-23 (`engine/context.py` `_FIELDS`, found by a review of unused names) |
+| The quarantine mechanism (`quarantine.json`, a weekly check, removal after 14 days without use; ADR-014 §3.6) | In use as a process; no entry at the moment |
 | Pushed `fix:` history from the bootstrap phase | Kept as is; no history rewrite on `main` |
 
 Closed since the previous version of this chapter: loop protection and a time limit per execution (*Settings > Run

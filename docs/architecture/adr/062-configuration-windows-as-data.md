@@ -63,8 +63,7 @@ that a third party can describe a window without writing layout code.
   candidates, not migrated (the owner schedules them): the list is in the guide.
 - Container queries do not work in a window that is as wide as its content (`container-type` removes the intrinsic
   width), so the two columns are decided by the width of the viewport (52 rem) and the form's own `width`.
-- **"Can watch"** (`scope_types`: the kinds of scope a guard may be attached to) is hidden in the editor, not removed:
-  the data, the API, the validation and the template metadata stay, existing definitions keep their value and a new one
-  has all three. The control is kept as `guards/scope-chips.js`, unused, with an entry in `quarantine.json` (14 days), so
-  that the owner can decide in one or two weeks whether it comes back.
+- **"Can watch"** (`scope_types`: the kinds of scope a guard may be attached to) is not in the editor: the data, the
+  API, the validation and the template metadata stay, existing definitions keep their value and a new one has all
+  three. The chips that edited it were removed.
 - A form that names a widget nobody registered draws a note in place of the field (and the test fails for a shipped one).

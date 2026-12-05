@@ -93,7 +93,7 @@ or how long nothing happened to it.
 - **A rule that deletes** starts switched off, must name at least one condition, and asks before it is saved on: Save shows how many
   archived cards it would delete, and only a second click on *Save and delete* saves. The board's window also has *Preview now* (a dry run
   of the pass: `POST /api/board/rules/sweep?dry_run=true`) and the log of what rules deleted.
-- The old `LaneSettingsDialog` stays in the quarantine (`quarantine.json`) for one cycle.
+- The old `LaneSettingsDialog` (the switch "Cards look finished") was removed; the rules window replaces it.
 
 ## Addendum 2: the archive in the board page
 

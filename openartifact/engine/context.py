@@ -179,7 +179,6 @@ _ANY = re.compile(
 )
 _NESTED_CARD = "${card."
 _CARD_ONLY = re.compile(r"\$\{card\.([a-z][a-z0-9_]{0,31})\}")
-_FIELDS = "output, exit_code, outcome, reason, success, attempts, duration_ms, error_kind, data"
 SYNTAX_HINT = (
     "use ${(Node name).output}, ${node:ID.output}, ${node.NAME.output}, ${node.NAME.exit_code}, ${node.NAME.outcome}, ${node.NAME.reason}, "
     "${node.NAME.success}, ${node.NAME.attempts}, ${node.NAME.duration_ms}, ${node.NAME.error_kind}, "
