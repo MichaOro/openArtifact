@@ -133,12 +133,15 @@ class Admission:
         self.queue_mirror.waiting[task_id] = execution_id
         if parked is not None:
             self.slots.parked[execution_id] = parked
+            self.slots.parked_cards[execution_id] = task_id
 
     def leave_wait(self, task_id: str, execution_id: str) -> None:
         """Undo :meth:`enter_wait` (the wait could not be stored)."""
         self.queue_mirror.waiting.pop(task_id, None)
         self.slots.parked.pop(execution_id, None)
+        self.slots.parked_cards.pop(execution_id, None)
 
     def unpark(self, execution_id: str) -> None:
         """The parked job goes on (or was cancelled): it counts again."""
         self.slots.parked.pop(execution_id, None)
+        self.slots.parked_cards.pop(execution_id, None)

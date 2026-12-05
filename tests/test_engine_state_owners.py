@@ -690,7 +690,9 @@ def test_a_stop_that_took_a_parked_job_does_not_free_a_place_before_the_parked_e
     owner.enter_wait("inner", "e-inner", _fake_parked())
     assert owner.has_room() is False  # 2 jobs - 1 parked == 1 == the user's limit
     assert owner.slots.take_job("inner") is not None
-    assert owner.has_room() is False  # one job runs: the taken job's entry must not count in its place
+    assert (
+        owner.has_room() is False
+    )  # one job runs: the taken job's entry must not count in its place
     owner.unpark("e-inner")  # the cancelled job's finally
     assert owner.has_room() is False  # 1 job, nothing parked
     owner.slots.end_stop("inner")

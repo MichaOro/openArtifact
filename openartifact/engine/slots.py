@@ -42,6 +42,9 @@ class RunSlots:
         #: The runs that wait inside a called pipeline (the job stays, it cannot be started again there), by execution id: the wake-up lets
         #: them go.
         self.parked: dict[str, asyncio.Future[None]] = {}
+        #: The card of each parked run, by execution id (written with :attr:`parked`): it tells which parked entries belong to a card whose job
+        #: a stop took.
+        self.parked_cards: dict[str, str] = {}
         #: The cards whose run is being stopped by hand: such a card is not begun until its stop is over (a wake-up stops at it and a start
         #: is refused).
         self.stopping: set[str] = set()
@@ -118,8 +121,14 @@ class RunSlots:
 
     def has_room(self) -> bool:
         """Whether one more execution fits under the operator's cap and the user's limit. A run that waits inside a called pipeline keeps
-        its job alive, but does not count."""
-        active = len(self.starting) + len(self.jobs) - len(self.parked)
+        its job alive, but does not count; once a stop took that job out of the registry, its entry does not count either (it goes in the
+        job's own finally, after the cancel, and until then the registry has one job fewer already)."""
+        parked = sum(
+            1
+            for execution_id in self.parked
+            if self.parked_cards.get(execution_id) not in self.taken
+        )
+        active = len(self.starting) + len(self.jobs) - parked
         limit = self.parallel_limit
         return active < self.max_runs and (limit is None or active < limit)
 
@@ -133,7 +142,6 @@ class RunSlots:
 
     def take_job(self, task_id: str) -> asyncio.Task[None] | None:
         """A stop takes the card's job out of the registry, and notes that it took it (one step: no await in between)."""
-        # a parked job's entry in ``parked`` goes in its own finally, one loop turn later: ``has_room`` counts one too few until then (left as it is)
         job = self.jobs.pop(task_id, None)
         if job is not None:
             self.taken.add(task_id)
