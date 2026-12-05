@@ -344,6 +344,7 @@
         "tests/test_sqlite_shadow.py": {"tests": 311, "seconds": 109.7, "basis": "measured", "block": 1},
         "tests/test_sso.py": {"tests": 42, "seconds": 17.4, "basis": "estimate", "block": 1},
         "tests/test_stable_test_ids.py": {"tests": 1, "seconds": 0.3, "basis": "estimate", "block": 1},
+        "tests/test_start_cancel.py": {"tests": 5, "seconds": 5.5, "basis": "estimate", "block": 4},
         "tests/test_start_check.py": {"tests": 9, "seconds": 2.7, "basis": "estimate", "block": 3},
         "tests/test_startup_findings.py": {"tests": 23, "seconds": 19.2, "basis": "estimate", "block": 1},
         "tests/test_stop_switch.py": {"tests": 15, "seconds": 19.2, "basis": "estimate", "block": 3},

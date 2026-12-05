@@ -1292,215 +1292,244 @@ class RunEngine:
         A real run whose first action has an agent takes its place in the weighted quota before anything is written (ADR-128): when there is no
         room a new start is queued (:class:`_NeedsQueueError`), the head of the queue stays (:class:`_QuotaFullError`).
         """
-        async with self._session() as session:
-            task = await session.get(Task, task_id)
-            if task is None:
-                raise ArtifactError(404, "Artifact not found")
-            if queued_execution_id is not None:
-                if not await run_queue.take(session, queued_execution_id):
-                    raise _QueueEntryGoneError  # cancelled or deleted while this start was on its way
-                if task.archived_at is not None:
-                    raise ArtifactError(
-                        409, "The card was archived while it was queued", "archived"
-                    )
-            run = await self._run_of(session, task_id)
-            if run is not None and run.status == RunStatus.RUNNING:
-                raise ArtifactError(409, "The artifact is already being processed")
-            try:
-                if (
-                    definition_id is not None
-                ):  # one action by itself: its own nodes up to its Output (ADR-089)
-                    pipeline_id = definition_id
-                    snapshot = await build_action_snapshot(
-                        session, await load_action(session, definition_id), draft=version == "draft"
-                    )
-                    stage_id = action_id = None
-                    if inputs is not None:
-                        action_id = snapshot["nodes"][2][
-                            "id"
-                        ]  # the wrapper's placement of the action
-                else:
-                    pipeline = await load_pipeline(session, pipeline_id)
-                    snapshot = await build_snapshot(session, pipeline, draft=version == "draft")
-                snapshot["limits"] = (await load_limits(session))[
-                    0
-                ].to_data()  # frozen for this run
-                snapshot["storage"] = (await load_policy(session)).limits().to_data()
-                snapshot[decimal_separator.SNAPSHOT_KEY] = decimal_separator.of_value(
-                    (await personal_settings.load(session, identity.OPERATOR))["decimal_separator"]
-                )  # frozen for this run (card #454)
-                chain = pipeline_chain(snapshot["nodes"], snapshot["edges"])
-                index, entry, first_action = pick_start(chain, stage_id, action_id)
-            except (TargetError, NestingError) as error:
-                raise ArtifactError(422, str(error)) from error
-            if (
-                resume is not None
-            ):  # the answer to a yes/no question: the published pipeline must still have the node that asked (ADR-105)
-                try:
-                    resume_block.check(snapshot, resume["block"])
-                except resume_block.ResumeError as error:
-                    raise ArtifactError(409, str(error), "resume_gone") from error
-                if resume["block"].get("node_id") is not None:
-                    snapshot["resume"] = {
-                        "kind": resume["block"].get("kind"),
-                        "node_id": resume["block"]["node_id"],
-                        "action_id": resume["block"]["action_id"],
-                        "definition_id": resume["block"]["definition_id"],
-                        "port": resume["block"].get("port"),
-                        "approved": bool(resume["approved"]),
-                        "text": str(resume.get("text") or ""),
-                        # an agent asked through its board tools (ADR-111): its node runs again, it is not answered in its place
-                        "rerun": bool(resume["block"].get("rerun")),
-                    }
-            start_inputs: dict[str, Any] | None = None
-            if inputs is not None:
-                start_inputs = self._entry_inputs(snapshot, inputs, action_id)
-
-            observed = False
-            if not dry_run:  # a start that is not a manual dry run is observed when the pipeline's published version says so (ADR-088)
-                graph = await session.get(Graph, pipeline_id)
-                if graph is not None:
-                    observed = await observe_state.admit(session, graph)
-            dry_run = dry_run or observed  # an observed run is a dry run nobody asked for by hand
-            if observed:
-                snapshot["observed"] = True
-            if not dry_run:  # a dry run is never held back and takes no place (ADR-128)
-                self._admit_start(
-                    task_id, snapshot, entry, first_action, queued_execution_id is not None
-                )
-
-            card = await card_of(session, task)
-            try:
-                check_card(card)  # a card too large for a run is refused here, not cut
-            except ContextError as error:
-                raise ArtifactError(422, str(error)) from error
-            needed = needed_fields.needed_fields(snapshot)
-            if not dry_run and (found := needed_fields.check(needed, card)):
-                # a run that would fail at its first node for a missing repository is not started (ADR-116, addendum 3); a dry run clones nothing
-                raise ArtifactError(
-                    422,
-                    "\n".join(message for _name, message in found),
-                    needed_fields.CODE,
-                    {"fields": [name for name, _message in found]},
-                )
-            if needed:  # read once, here: the run's card is a copy too, so every node of the run sees the same values
-                snapshot["needed_fields"] = needed_fields.values_of(needed, card)
-            start_context = (
-                RunContext({"card": dict(card), "inputs": start_inputs})
-                if start_inputs and action_id is None
-                else RunContext.initial(card)
-            )
-            if (
-                resume is not None
-            ):  # what the carried results and the answer make of the context of the new run
-                try:
-                    if resume["block"].get("kind") == resume_block.AFTER:
-                        resume_block.seed_after(
-                            start_context, resume["block"]
-                        )  # a guard's handover (ADR-110): no node is answered
-                    else:
-                        resume_block.seed(
-                            start_context,
-                            resume["block"],
-                            approved=bool(resume["approved"]),
-                            text=str(resume.get("text") or ""),
-                            now=datetime.now(UTC).isoformat(),
+        execution_id = (
+            ""  # set when the transaction is committed: the run row says ``running`` from then on
+        )
+        changes = Changes()
+        result: RunRead | None = None
+        try:
+            async with self._session() as session:
+                task = await session.get(Task, task_id)
+                if task is None:
+                    raise ArtifactError(404, "Artifact not found")
+                if queued_execution_id is not None:
+                    if not await run_queue.take(session, queued_execution_id):
+                        raise _QueueEntryGoneError  # cancelled or deleted while this start was on its way
+                    if task.archived_at is not None:
+                        raise ArtifactError(
+                            409, "The card was archived while it was queued", "archived"
                         )
+                run = await self._run_of(session, task_id)
+                if run is not None and run.status == RunStatus.RUNNING:
+                    raise ArtifactError(409, "The artifact is already being processed")
+                try:
+                    if (
+                        definition_id is not None
+                    ):  # one action by itself: its own nodes up to its Output (ADR-089)
+                        pipeline_id = definition_id
+                        snapshot = await build_action_snapshot(
+                            session,
+                            await load_action(session, definition_id),
+                            draft=version == "draft",
+                        )
+                        stage_id = action_id = None
+                        if inputs is not None:
+                            action_id = snapshot["nodes"][2][
+                                "id"
+                            ]  # the wrapper's placement of the action
+                    else:
+                        pipeline = await load_pipeline(session, pipeline_id)
+                        snapshot = await build_snapshot(session, pipeline, draft=version == "draft")
+                    snapshot["limits"] = (await load_limits(session))[
+                        0
+                    ].to_data()  # frozen for this run
+                    snapshot["storage"] = (await load_policy(session)).limits().to_data()
+                    snapshot[decimal_separator.SNAPSHOT_KEY] = decimal_separator.of_value(
+                        (await personal_settings.load(session, identity.OPERATOR))[
+                            "decimal_separator"
+                        ]
+                    )  # frozen for this run (card #454)
+                    chain = pipeline_chain(snapshot["nodes"], snapshot["edges"])
+                    index, entry, first_action = pick_start(chain, stage_id, action_id)
+                except (TargetError, NestingError) as error:
+                    raise ArtifactError(422, str(error)) from error
+                if (
+                    resume is not None
+                ):  # the answer to a yes/no question: the published pipeline must still have the node that asked (ADR-105)
+                    try:
+                        resume_block.check(snapshot, resume["block"])
+                    except resume_block.ResumeError as error:
+                        raise ArtifactError(409, str(error), "resume_gone") from error
+                    if resume["block"].get("node_id") is not None:
+                        snapshot["resume"] = {
+                            "kind": resume["block"].get("kind"),
+                            "node_id": resume["block"]["node_id"],
+                            "action_id": resume["block"]["action_id"],
+                            "definition_id": resume["block"]["definition_id"],
+                            "port": resume["block"].get("port"),
+                            "approved": bool(resume["approved"]),
+                            "text": str(resume.get("text") or ""),
+                            # an agent asked through its board tools (ADR-111): its node runs again, it is not answered in its place
+                            "rerun": bool(resume["block"].get("rerun")),
+                        }
+                start_inputs: dict[str, Any] | None = None
+                if inputs is not None:
+                    start_inputs = self._entry_inputs(snapshot, inputs, action_id)
+
+                observed = False
+                if not dry_run:  # a start that is not a manual dry run is observed when the pipeline's published version says so (ADR-088)
+                    graph = await session.get(Graph, pipeline_id)
+                    if graph is not None:
+                        observed = await observe_state.admit(session, graph)
+                dry_run = (
+                    dry_run or observed
+                )  # an observed run is a dry run nobody asked for by hand
+                if observed:
+                    snapshot["observed"] = True
+                if not dry_run:  # a dry run is never held back and takes no place (ADR-128)
+                    self._admit_start(
+                        task_id, snapshot, entry, first_action, queued_execution_id is not None
+                    )
+
+                card = await card_of(session, task)
+                try:
+                    check_card(card)  # a card too large for a run is refused here, not cut
                 except ContextError as error:
                     raise ArtifactError(422, str(error)) from error
+                needed = needed_fields.needed_fields(snapshot)
+                if not dry_run and (found := needed_fields.check(needed, card)):
+                    # a run that would fail at its first node for a missing repository is not started (ADR-116, addendum 3); a dry run clones nothing
+                    raise ArtifactError(
+                        422,
+                        "\n".join(message for _name, message in found),
+                        needed_fields.CODE,
+                        {"fields": [name for name, _message in found]},
+                    )
+                if needed:  # read once, here: the run's card is a copy too, so every node of the run sees the same values
+                    snapshot["needed_fields"] = needed_fields.values_of(needed, card)
+                start_context = (
+                    RunContext({"card": dict(card), "inputs": start_inputs})
+                    if start_inputs and action_id is None
+                    else RunContext.initial(card)
+                )
+                if (
+                    resume is not None
+                ):  # what the carried results and the answer make of the context of the new run
+                    try:
+                        if resume["block"].get("kind") == resume_block.AFTER:
+                            resume_block.seed_after(
+                                start_context, resume["block"]
+                            )  # a guard's handover (ADR-110): no node is answered
+                        else:
+                            resume_block.seed(
+                                start_context,
+                                resume["block"],
+                                approved=bool(resume["approved"]),
+                                text=str(resume.get("text") or ""),
+                                now=datetime.now(UTC).isoformat(),
+                            )
+                    except ContextError as error:
+                        raise ArtifactError(422, str(error)) from error
 
-            run, previous = await self._claim(session, task_id, run, pipeline_id, started_by)
-            if run.dry_run:
-                previous = {}  # the stage states of a dry run say nothing about what the artifact has passed
-            # the artifact keeps what it was started with, so the next start offers the same; a dry run leaves it as it is
-            at_action = first_action if entry["kind"] == NodeKind.STAGE else None
-            if not dry_run and retarget:
-                task.pipeline_id, task.stage_id, task.action_id = (
-                    pipeline_id,
-                    entry["id"],
-                    at_action,
-                )
-            root_version = await version_for_run(session, pipeline_id, draft=version == "draft")
-            run.dry_run = dry_run
-            run.observed = observed
-            run.pipeline_id = pipeline_id
-            run.created_at = datetime.now(UTC)  # the row is reused: this is when this run began
-            run.status = RunStatus.RUNNING
-            run.started_by = started_by
-            run.stage_id = entry["id"]
-            run.action_id = at_action
-            run.note = None
-            run.snapshot = json.dumps(snapshot)
-            await session.flush()
-            changes = Changes()
-            if queued_execution_id is None:
-                execution = await self.history.open(
-                    session,
-                    task,
-                    pipeline_id=pipeline_id,
-                    snapshot=snapshot,
-                    stage_id=entry["id"],
-                    action_id=at_action,
-                    started_by=started_by,
-                    context=start_context,
-                    dry_run=dry_run,
-                    observed=observed,
-                    pipeline_version=root_version,
-                )
-            else:
-                queued_row = await session.get(Execution, queued_execution_id)
-                if queued_row is None or queued_row.status != RunStatus.QUEUED:
-                    raise _QueueEntryGoneError
-                execution = queued_row
-                await self.history.begin(
-                    session,
-                    execution,
-                    pipeline_id=pipeline_id,
-                    snapshot=snapshot,
-                    stage_id=entry["id"],
-                    action_id=at_action,
-                    context=start_context,
-                    dry_run=dry_run,
-                    observed=observed,
-                    pipeline_version=root_version,
-                )
-                for changed in await self._renumber(session):  # the places behind it move up
-                    changes.updated.append(changed)
-            run.execution_id = execution.id
-            changes.updated.append(
-                ExecutionRead.of(execution, current=await self._published_now(session, pipeline_id))
-            )
-            for i, stage in enumerate(chain):
-                if i >= index:
-                    state = StageStatus.PENDING
-                elif previous.get(stage["id"]) == StageStatus.PASSED:
-                    state = StageStatus.PASSED
+                run, previous = await self._claim(session, task_id, run, pipeline_id, started_by)
+                if run.dry_run:
+                    previous = {}  # the stage states of a dry run say nothing about what the artifact has passed
+                # the artifact keeps what it was started with, so the next start offers the same; a dry run leaves it as it is
+                at_action = first_action if entry["kind"] == NodeKind.STAGE else None
+                if not dry_run and retarget:
+                    task.pipeline_id, task.stage_id, task.action_id = (
+                        pipeline_id,
+                        entry["id"],
+                        at_action,
+                    )
+                root_version = await version_for_run(session, pipeline_id, draft=version == "draft")
+                run.dry_run = dry_run
+                run.observed = observed
+                run.pipeline_id = pipeline_id
+                run.created_at = datetime.now(UTC)  # the row is reused: this is when this run began
+                run.status = RunStatus.RUNNING
+                run.started_by = started_by
+                run.stage_id = entry["id"]
+                run.action_id = at_action
+                run.note = None
+                run.snapshot = json.dumps(snapshot)
+                await session.flush()
+                if queued_execution_id is None:
+                    execution = await self.history.open(
+                        session,
+                        task,
+                        pipeline_id=pipeline_id,
+                        snapshot=snapshot,
+                        stage_id=entry["id"],
+                        action_id=at_action,
+                        started_by=started_by,
+                        context=start_context,
+                        dry_run=dry_run,
+                        observed=observed,
+                        pipeline_version=root_version,
+                    )
                 else:
-                    state = StageStatus.SKIPPED
-                session.add(
-                    RunStage(
-                        run_id=run.id,
-                        stage_id=stage["id"],
-                        name=stage["name"],
-                        position=i,
-                        status=state,
+                    queued_row = await session.get(Execution, queued_execution_id)
+                    if queued_row is None or queued_row.status != RunStatus.QUEUED:
+                        raise _QueueEntryGoneError
+                    execution = queued_row
+                    await self.history.begin(
+                        session,
+                        execution,
+                        pipeline_id=pipeline_id,
+                        snapshot=snapshot,
+                        stage_id=entry["id"],
+                        action_id=at_action,
+                        context=start_context,
+                        dry_run=dry_run,
+                        observed=observed,
+                        pipeline_version=root_version,
+                    )
+                    for changed in await self._renumber(session):  # the places behind it move up
+                        changes.updated.append(changed)
+                run.execution_id = execution.id
+                changes.updated.append(
+                    ExecutionRead.of(
+                        execution, current=await self._published_now(session, pipeline_id)
                     )
                 )
-            await self.history.prune(session, task, changes)
-            await self.history.apply_rules(session, changes)
-            # The last word before the run is real: STOP (ADR-076) is read in this very transaction, so a start that is
-            # on its way when the switch goes on either sees it here (nothing is written) or is a run that the switch
-            # aborts, because ``set_stop`` waits for the starts on their way before it looks for runs.
-            if await self._stop_gate.blocks(session):
-                raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
-            await session.commit()
-            result = await self.read(session, run)
-            execution_id = execution.id
-        self._bus.publish("run.updated", result.model_dump(mode="json"))
-        self.history.publish(changes)
-        self._slots.jobs[task_id] = asyncio.create_task(self._execute(task_id, execution_id))
-        self._queue_mirror.queued.pop(task_id, None)
+                for i, stage in enumerate(chain):
+                    if i >= index:
+                        state = StageStatus.PENDING
+                    elif previous.get(stage["id"]) == StageStatus.PASSED:
+                        state = StageStatus.PASSED
+                    else:
+                        state = StageStatus.SKIPPED
+                    session.add(
+                        RunStage(
+                            run_id=run.id,
+                            stage_id=stage["id"],
+                            name=stage["name"],
+                            position=i,
+                            status=state,
+                        )
+                    )
+                await self.history.prune(session, task, changes)
+                await self.history.apply_rules(session, changes)
+                # The last word before the run is real: STOP (ADR-076) is read in this very transaction, so a start that is
+                # on its way when the switch goes on either sees it here (nothing is written) or is a run that the switch
+                # aborts, because ``set_stop`` waits for the starts on their way before it looks for runs.
+                if await self._stop_gate.blocks(session):
+                    raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
+                await session.commit()
+                execution_id = execution.id  # the start is complete from here: its job is made, whatever happens to the caller
+                result = await self.read(session, run)
+        except BaseException:
+            # The start has committed, so it is complete: its job is made and registered also when the caller is cancelled (its time limit,
+            # the stop of the assistant) or the answer cannot be read. A cancel here then acts like one a moment after the registration.
+            if execution_id and task_id not in self._slots.jobs:
+                self._begin_job(task_id, execution_id, changes, result)
+            raise
+        self._begin_job(task_id, execution_id, changes, result)
         return result
+
+    def _begin_job(
+        self, task_id: str, execution_id: str, changes: Changes, result: RunRead | None
+    ) -> None:
+        """The end of a start that has committed, with no await: announce the run and the execution, then make and register the job (the job
+        is registered even when an announcement fails). ``result`` is ``None`` when the caller was cancelled before the answer was read."""
+        try:
+            if result is not None:
+                self._bus.publish("run.updated", result.model_dump(mode="json"))
+            self.history.publish(changes)
+        finally:
+            self._slots.jobs[task_id] = asyncio.create_task(self._execute(task_id, execution_id))
+            self._queue_mirror.queued.pop(task_id, None)
 
     async def check_start(
         self,
