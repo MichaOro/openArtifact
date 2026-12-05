@@ -716,6 +716,8 @@ class RunEngine:
             raise ArtifactError(422, "version is draft or published")
         # Everything up to the registration of the background task happens for one artifact at a time:
         # the check below runs before the first await, so a second start cannot slip in.
+        if self._waker.closing:
+            raise ArtifactError(409, "The application is shutting down")
         self.check_can_start(task_id, dry_run=dry_run)
         request = {
             "pipeline_id": pipeline_id,
@@ -982,6 +984,11 @@ class RunEngine:
             if taken:
                 self._quota_gate.release(task_id)
             return "kept"
+        except BaseException:
+            # cancelled (the wake-ups are closed): the run did not go on, so it holds nothing
+            if taken:
+                self._quota_gate.release(task_id)
+            raise
         return "started"
 
     async def _end_lost(self, entry: run_queue.Entry) -> None:
@@ -2002,13 +2009,23 @@ class RunEngine:
         )
 
     async def shutdown(self) -> None:
-        """Cancel the running background tasks (and the wake-ups of the queue that are on their way)."""
+        """Cancel the running background tasks (and the wake-ups of the queue that are on their way). A start that is on its way is waited for
+        (at most ``_START_WAIT_SECONDS``): the job it makes is cancelled too, so no job is left when this returns."""
         await self._waker.close()
-        jobs = list(self._slots.jobs.values())
-        for job in jobs:
-            job.cancel()
-        await asyncio.gather(*jobs, return_exceptions=True)
-        self._slots.jobs.clear()
+        deadline = time.monotonic() + _START_WAIT_SECONDS
+        while self._slots.jobs or self._slots.starting:
+            jobs = dict(self._slots.jobs)
+            if not jobs:
+                if time.monotonic() >= deadline:
+                    break
+                await asyncio.sleep(0.02)
+                continue
+            for job in jobs.values():
+                job.cancel()
+            await asyncio.gather(*jobs.values(), return_exceptions=True)
+            for task_id, job in jobs.items():
+                if self._slots.jobs.get(task_id) is job:
+                    del self._slots.jobs[task_id]
 
     # ── executing ─────────────────────────────────────────────────────
 

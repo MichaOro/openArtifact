@@ -1423,3 +1423,39 @@ def test_migration_0100_goes_down_ending_the_waiting_with_the_views_installed(
         assert conn.execute("SELECT status FROM pipeline_runs").fetchall() == [("stopped",)]
         assert conn.execute("SELECT count(*) FROM execution_queue").fetchone() == (0,)
     command.upgrade(alembic_config(), "0100")
+
+
+# ── a wake-up that is cancelled ──────────────────────────────────────
+
+
+def test_a_wake_up_that_is_cancelled_while_a_waiting_run_goes_on_gives_its_place_back(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The wake-up has taken the place for the next action of the waiting run and is held where the run goes on; the shutdown cancels it: the
+    place does not stay held in memory for a run that did not go on."""
+    holder, runner, engine = _a_waiting_run(api)
+    _until_it_waits(api, gates, runner)
+    real_resume = engine._resume
+    in_resume, go_on = threading.Event(), asyncio.Event()
+
+    async def held_resume(entry: Any) -> None:
+        if entry.task_id == runner["id"]:
+            in_resume.set()
+            await go_on.wait()
+        await real_resume(entry)
+
+    monkeypatch.setattr(engine, "_resume", held_resume)
+    # the quota gets room: the wake-up takes the place and is held in the resume
+    gates.release(holder)
+    wait_until(lambda: in_resume.is_set(), lambda held: held, timeout=10)
+    assert engine._quota_gate.has(runner["id"])
+
+    async def close() -> bool:
+        try:
+            await engine._waker.close()  # cancels the wake-up that is on its way
+        finally:
+            go_on.set()
+        return bool(engine._quota_gate.has(runner["id"]))
+
+    assert api.portal is not None
+    assert api.portal.call(close) is False
