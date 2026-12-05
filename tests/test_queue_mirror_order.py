@@ -1,0 +1,249 @@
+"""The mirror of the queue and the order in which the starts are let through: a wake-up that reads the queue keeps what a stop or a cancel removed
+meanwhile away, a start never takes the place of a run that waits, and the mirror is read from the database before the first request."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Generator
+from contextlib import asynccontextmanager
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from openartifact.app import _create_app
+from openartifact.config import Settings
+from openartifact.engine import admission, quota, slots, stop_switch, waker
+from openartifact.engine import queue as run_queue
+from openartifact.engine.runner import RunEngine
+from openartifact.exceptions import ArtifactError
+from tests.helpers import make_task, slow_pipeline
+from tests.test_integration import HEADERS, TOKEN
+
+
+@pytest.fixture
+def api(migrated_settings: Settings) -> Generator[TestClient, None, None]:
+    settings = migrated_settings.model_copy(update={"api_token": TOKEN, "secret_key": "k" * 40})
+    with TestClient(_create_app(settings), headers=HEADERS) as client:
+        yield client
+
+
+def _engine(client: TestClient) -> RunEngine:
+    return client.app.state.engine  # type: ignore[attr-defined,no-any-return]
+
+
+def _refusal(owner: admission.Admission, task_id: str) -> tuple[int, str, str | None] | None:
+    try:
+        owner.check_can_start(task_id)
+    except ArtifactError as refused:
+        return refused.status, refused.message, refused.code
+    return None
+
+
+class _Nothing:
+    """A session that the held read of the tests never uses."""
+
+
+@asynccontextmanager
+async def _session() -> Any:
+    yield _Nothing()
+
+
+async def _unused(*args: Any) -> Any:
+    raise AssertionError("the waker called back into the engine")
+
+
+def _waker(owner: admission.Admission) -> waker.Waker:
+    return waker.Waker(
+        owner,
+        open_session=_session,  # type: ignore[arg-type]
+        publish_places=_unused,
+        start_entry=_unused,
+        wake_waiting=_unused,
+        quiet_wake=_unused,
+    )
+
+
+def _admission(max_runs: int = 2) -> admission.Admission:
+    return admission.Admission(
+        stop_switch.StopGate(), quota.QuotaGate(), slots.RunSlots(max_runs), run_queue.QueueMirror()
+    )
+
+
+def _fake_job() -> Any:
+    """What a running job is to the owners here: one entry (never run, never awaited)."""
+    return object()
+
+
+class _HeldRead:
+    """``run_queue.states`` that reads what it is given at once, then waits until the test lets it return."""
+
+    def __init__(self, found: dict[str, tuple[str, str]]) -> None:
+        self.found = found
+        self.read = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def __call__(self, session: Any) -> dict[str, tuple[str, str]]:
+        found = dict(self.found)
+        self.read.set()
+        await self.release.wait()
+        return found
+
+
+# ── the read of the queue does not bring back what was removed meanwhile ──
+
+
+def test_a_queued_card_removed_while_the_queue_is_read_does_not_come_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = _admission()
+    mirror = owner.queue_mirror
+    held = _HeldRead({"gone": ("e-gone", "queued"), "stays": ("e-stays", "queued")})
+    monkeypatch.setattr(run_queue, "states", held)
+    mirror.queued.update({"gone": "e-gone", "stays": "e-stays"})
+    sync = _waker(owner).sync_queued
+
+    async def scenario() -> None:
+        reading = asyncio.create_task(sync())
+        await held.read.wait()
+        mirror.queued.pop("gone")  # cancel_queued or a start that began took it, the read has it still
+        held.release.set()
+        await reading
+
+    asyncio.run(scenario())
+    assert mirror.queued == {"stays": "e-stays"}
+    assert _refusal(owner, "gone") is None
+    assert _refusal(owner, "stays") == (409, "The artifact is already queued", "queued")
+    assert owner.must_wait() is True  # the card that stays queued: nobody goes before it
+
+
+def test_a_card_removed_by_the_emergency_stop_while_the_queue_is_read_does_not_come_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = _admission()
+    mirror = owner.queue_mirror
+    held = _HeldRead({"a": ("e-a", "queued"), "b": ("e-b", "queued")})
+    monkeypatch.setattr(run_queue, "states", held)
+    mirror.queued.update({"a": "e-a", "b": "e-b"})
+    sync = _waker(owner).sync_queued
+
+    async def scenario() -> None:
+        reading = asyncio.create_task(sync())
+        await held.read.wait()
+        mirror.queued.clear()  # what the emergency stop does once the rows are gone
+        held.release.set()
+        await reading
+
+    asyncio.run(scenario())
+    assert mirror.queued == {}
+    assert owner.must_wait() is False
+
+
+def test_a_waiting_run_that_ended_while_the_queue_is_read_does_not_come_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = _admission()
+    mirror = owner.queue_mirror
+    held = _HeldRead({"w": ("e-w", "waiting")})
+    monkeypatch.setattr(run_queue, "states", held)
+    mirror.waiting["w"] = "e-w"
+    sync = _waker(owner).sync_queued
+
+    async def scenario() -> None:
+        reading = asyncio.create_task(sync())
+        await held.read.wait()
+        mirror.waiting.pop("w")  # the run was stopped, its row is gone
+        held.release.set()
+        await reading
+
+    asyncio.run(scenario())
+    assert mirror.waiting == {}
+    assert _refusal(owner, "w") is None
+
+
+def test_a_card_found_in_the_database_and_added_to_the_mirror_meanwhile_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = _admission()
+    mirror = owner.queue_mirror
+    held = _HeldRead({"old": ("e-old", "queued")})
+    monkeypatch.setattr(run_queue, "states", held)
+    mirror.queued["old"] = "e-old"
+    sync = _waker(owner).sync_queued
+
+    async def scenario() -> None:
+        reading = asyncio.create_task(sync())
+        await held.read.wait()
+        mirror.queued["late"] = "e-late"  # committed while the read was on its way
+        held.release.set()
+        await reading
+
+    asyncio.run(scenario())
+    assert mirror.queued == {"old": "e-old", "late": "e-late"}
+
+
+def test_a_waiting_run_whose_row_is_still_written_stays_when_the_queue_is_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = _admission()
+    mirror = owner.queue_mirror
+    held = _HeldRead({})  # the read finds no row: the run's transaction has not committed yet
+    monkeypatch.setattr(run_queue, "states", held)
+    owner.slots.jobs["w"] = _fake_job()  # its job lives until the wait is stored
+    owner.enter_wait("w", "e-w", None)
+    mirror.waiting["ended"] = "e-ended"  # no job: its row is gone, it goes
+    sync = _waker(owner).sync_queued
+
+    async def scenario() -> None:
+        reading = asyncio.create_task(sync())
+        await held.read.wait()
+        held.release.set()
+        await reading
+
+    asyncio.run(scenario())
+    assert mirror.waiting == {"w": "e-w"}
+    assert owner.must_wait() is True  # whoever starts now goes after the run that waits
+
+
+def test_a_queued_card_cancelled_while_the_queue_is_read_can_start_again_at_once(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = _engine(api)
+    pipeline = slow_pipeline(api)
+    first, second = make_task(api), make_task(api)
+    assert (
+        api.put("/api/settings/personal", json={"max_parallel_executions": 1}).status_code == 200
+    )
+
+    def run(task: dict[str, Any]) -> Any:
+        return api.post(f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]})
+
+    assert run(first).status_code == 201
+    assert run(second).status_code == 202
+    real_states = run_queue.states
+    seen: list[Any] = []
+
+    async def scenario() -> None:
+        read_done, let_go = asyncio.Event(), asyncio.Event()
+
+        async def held(session: Any) -> Any:
+            found = await real_states(session)
+            if asyncio.current_task() is reading:  # the reads of the other wake-ups go through
+                read_done.set()
+                await let_go.wait()
+            return found
+
+        monkeypatch.setattr(run_queue, "states", held)
+        reading = asyncio.create_task(engine._sync_queued())
+        await read_done.wait()
+        assert (await engine.cancel_queued(second["id"])) is not None
+        let_go.set()
+        await reading
+        seen.extend([dict(engine._queued), _refusal(engine._admission, second["id"])])
+
+    assert api.portal is not None
+    try:
+        api.portal.call(scenario)
+        assert seen == [{}, None]
+    finally:
+        api.post(f"/api/tasks/{first['id']}/run/stop")

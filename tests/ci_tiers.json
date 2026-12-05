@@ -105,7 +105,7 @@
         "tests/test_errors_visible_on_card.py", "tests/test_error_kind_flow.py", "tests/test_error_kinds.py",
         "tests/test_now_variable.py", "tests/test_decimal_separator.py", "tests/test_mcp.py",
         "tests/test_trigger_input_in_agent_prompt.py", "tests/test_engine_state_owners.py",
-        "tests/test_start_cancel.py"
+        "tests/test_start_cancel.py", "tests/test_queue_mirror_order.py"
       ]
     },
     {
