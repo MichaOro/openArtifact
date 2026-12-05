@@ -2313,11 +2313,13 @@ class RunEngine:
                 await walk.monitor.close()
             self.monitors.pop(execution_id, None)
             self._guard_state_locks.pop(execution_id, None)
-            self._agent_questions.pop(
-                execution_id, None
-            )  # a question of a node that did not end well is not asked
-            self._asked_executions.discard(execution_id)
-            if not suspended:  # a run that waits goes on: its files and its end action stay
+            if (
+                not suspended
+            ):  # a run that waits goes on: its question, its files and its end action stay
+                self._agent_questions.pop(
+                    execution_id, None
+                )  # a question of a node that did not end well is not asked
+                self._asked_executions.discard(execution_id)
                 await self._drop_files(
                     execution_id
                 )  # the execution is over, however it ended (ADR-119)
