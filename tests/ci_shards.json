@@ -44,6 +44,7 @@
         "tests/test_agent_on_limit.py": {"tests": 8, "seconds": 2.4, "basis": "estimate", "block": 2},
         "tests/test_agent_options.py": {"tests": 13, "seconds": 16.3, "basis": "measured", "block": 3},
         "tests/test_agent_output_file.py": {"tests": 17, "seconds": 13.1, "basis": "estimate", "block": 1},
+        "tests/test_agent_prompt_files.py": {"tests": 17, "seconds": 11.5, "basis": "estimate", "block": 4},
         "tests/test_agent_render.py": {"tests": 86, "seconds": 25.8, "basis": "estimate", "block": 1},
         "tests/test_agent_request_split.py": {"tests": 16, "seconds": 4.8, "basis": "estimate", "block": 3},
         "tests/test_agent_runtime.py": {"tests": 71, "seconds": 21.3, "basis": "estimate", "block": 4},
