@@ -8,7 +8,7 @@ the run, a stall guard stops a sleeping Code node; the History shows each firing
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 import httpx
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Response, expect
 
 from tests.e2e.conftest import _serve
 from tests.e2e.helpers import Board, add_action, code_definition
@@ -85,6 +85,15 @@ def _counts(api: httpx.Client, pipeline: dict[str, Any]) -> tuple[int, int]:
 GUARD_LOAD = ("/api/guards", "/api/rules/schemas/guard", "/api/lanes")
 
 
+def _is_get_of(path: str) -> Callable[[Response], bool]:
+    """A matcher for the response to a GET of ``path`` (a function of its own: a lambda with a default argument is not typed)."""
+
+    def matches(response: Response) -> bool:
+        return urlsplit(response.url).path == path and response.request.method == "GET"
+
+    return matches
+
+
 def _open(page: Page, base_url: str, path: str) -> None:
     """Open an editor and wait until it has its guards.
 
@@ -93,14 +102,7 @@ def _open(page: Page, base_url: str, path: str) -> None:
     the screen shows that the load is done while no guard is attached, so the test waits for the three answers.
     """
     with ExitStack() as waiting:
-        loads = [
-            waiting.enter_context(
-                page.expect_response(
-                    lambda r, url=url: urlsplit(r.url).path == url and r.request.method == "GET"
-                )
-            )
-            for url in GUARD_LOAD
-        ]
+        loads = [waiting.enter_context(page.expect_response(_is_get_of(url))) for url in GUARD_LOAD]
         page.goto(f"{base_url}{path}")
     for load in loads:
         assert load.value.ok

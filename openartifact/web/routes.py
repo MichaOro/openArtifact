@@ -67,7 +67,7 @@ def _navigation_context(request: Request) -> dict[str, Any]:
     context = {"path": request.url.path}
     styles = core.contributions(STYLES_SLOT)
     # the parts of other distributions are drawn contained (a failure while drawn leaves the part empty)
-    contained = getattr(request.app.state, "contained_parts", None)
+    contained = getattr(request.app, "_contained_parts", None)
     return {
         "sidebar": registry.build_sidebar(context),
         "rail": registry.build_rail(context),

@@ -556,7 +556,7 @@ def _late_part(
 
 def drawn_findings(client: TestClient) -> list[dict[str, Any]]:
     """The findings once the ones the pages drawn so far raised are stored (they are written by a task of the event loop)."""
-    failures = getattr(client.app.state, "part_failures", None)  # type: ignore[attr-defined]
+    failures = getattr(client.app, "_part_failures", None)
     if failures is not None:
         client.portal.call(failures.settle)  # type: ignore[union-attr]
     return findings(client)

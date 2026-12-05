@@ -123,9 +123,13 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
     check_shell(app.state.core, web_templates.env)
     # what the build cannot see: a part of another distribution whose template fails only while a page is drawn is drawn empty and is a
     # finding, once; the parts of distribution 0 are included as they are
-    app.state.part_failures = PartFailures(app)
-    app.state.contained_parts = ContainedParts(
-        web_templates.env, (DIST_NAME, CORE_OWNER), app.state.part_failures
+    # private attributes of the application: app.state is the list of the services (a golden), these are no services
+    part_failures = PartFailures(app)
+    setattr(app, "_part_failures", part_failures)  # noqa: B010
+    setattr(  # noqa: B010
+        app,
+        "_contained_parts",
+        ContainedParts(web_templates.env, (DIST_NAME, CORE_OWNER), part_failures),
     )
     # the event types of other distributions are named after them (add. 22); a declaration that is not is refused as a whole
     catalogue_of(app.state.core)
