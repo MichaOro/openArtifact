@@ -164,8 +164,8 @@ def test_the_emergency_stop_keeps_its_precedence(api: TestClient) -> None:
     assert _limit(api, 1).status_code == 200
     assert _run(api, first, pipeline).status_code == 201
     engine = api.app.state.engine  # type: ignore[attr-defined]
-    engine._stopped = True
+    engine._stop_gate.remember(True)
     refused = _run(api, second, pipeline)
-    engine._stopped = False
+    engine._stop_gate.remember(False)
     assert refused.status_code == 409 and refused.json()["code"] == "stopped"  # not queued
     api.post(f"/api/tasks/{first['id']}/run/stop")
