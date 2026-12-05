@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-033](033-run-context.md) (a node can be named by its id), [ADR-070](070-versions-of-actions-and-pipelines.md) (publishing asks a check first)  
+**Amended by:** [ADR-088](088-observe-mode.md), [ADR-101](101-plaintext-secret-warning-and-start-messages.md), [ADR-102](102-secrets-only-through-credentials.md), [ADR-119](119-files-of-an-execution-and-input-files-for-the-code-node.md)  
 **Implemented in:** `engine/context.py` (the id form, `NodeIndex.by_id`, `RunContext.entry_of`), `graph/placements.py`, `graph/preflight.py`, `api/graphs.py` (`GET …/check`, the publish body), `graph/repository.py` (`_numbered`, `placement_numbers`), `static/js/editor/reference-completion.js`, `findings.js`, `publication-control.js`, `versions-tab.js`, `clipboard.js`  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [API reference](../../guides/api-reference.md), [concepts](../../guides/concepts.md)
 

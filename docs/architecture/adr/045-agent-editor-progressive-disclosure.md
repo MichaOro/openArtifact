@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-037](037-agent-harness.md) (the agent page, the configuration of an agent)  
+**Amended by:** [ADR-046](046-optional-model-and-limit-settings.md), [ADR-047](047-agent-versions-and-use.md), [ADR-048](048-identity-header-and-inline-editing.md), [ADR-064](064-the-card-is-a-source-of-the-run.md)  
 **Implemented in:** `agents/schemas.py` (`inputs_enabled`, `limits_enabled`, `effective()`), `agents/freeze.py`, `agents/service.py`; `templates/agent_editor.html`, `static/js/agents/editor-page.js`, `static/js/agents/model.js` (`optionsOf`), `static/js/components/` (`tabs.js` `setVisible`, `switch.js`, `options-panel.js`), `css/agents.css`, `css/components.css` (tabs)  
 **Affected chapters:** guide [agents](../../guides/agents.md)
 

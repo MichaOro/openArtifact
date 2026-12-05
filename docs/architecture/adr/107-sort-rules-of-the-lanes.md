@@ -5,6 +5,7 @@
 **Supersedes:** —
 **Superseded by:** —
 **Amends:** [ADR-071](071-card-rules.md) (the board's settings get a fourth area), [ADR-097](097-card-state.md) and [ADR-098](098-card-labels.md) (their values can be put in a custom order)
+**Amended by:** [ADR-115](115-flexible-lane-header-and-collapsible-lanes.md)
 **Implemented in:** `tasks/sorting.py`, `api/sort.py`, `tasks/card_rules.py` (`lane_since`), `tasks/service.py` (`sort_rules`, `replace_sort_rules`), `api/board_tools.py` (`get_sort_rules`), `static/js/tasks/sort-model.js`, `sort-pane.js`, `sort-api.js`, `board.js`, `dnd.js`
 **Affected chapters:** guides [API reference](../../guides/api-reference.md)
 

@@ -5,6 +5,9 @@ an accepted ADR are in [`TEMPLATE.md`](TEMPLATE.md) and [docs/README.md](../../R
 history: when reality changes, a dated `Update (YYYY-MM-DD): title` section and the relation lines on both ADRs
 record it. The index in [arc42 chapter 9](../arc42/09-architecture-decisions.md) follows this one.
 
+`python tools/check_adr_links.py` checks the relation lines, the statuses and the dates of the update sections of these files (CI
+and the nightly full run).
+
 **Status values:** *Proposed*; *Accepted*; *Superseded* (replaced entirely by a newer ADR); *Deprecated* (no longer
 relevant, nothing replaces it). **Relations** are written on both sides.
 

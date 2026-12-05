@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-025](025-execution-history-and-retention.md)  
-**Amended by:** —  
+**Amended by:** [ADR-076](076-stop-switch.md)  
 **Implemented in:** migration 0025 (indexes `ix_executions_started_at`, `ix_executions_status_started_at`); `engine/history_query.py`, `api/executions.py`, `/api/v1/executions`, MCP `list_all_executions`, page `/executions` (`static/js/executions/`)  
 **Affected chapters:** [05.05](../arc42/05-building-block-view/05.05-interfaces.md), [05.04](../arc42/05-building-block-view/05.04-frontend-components.md); guides [execution history](../../guides/execution-history.md), [API reference](../../guides/api-reference.md)
 

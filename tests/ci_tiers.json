@@ -19,7 +19,7 @@
       "name": "rules-gate", "tier": "core",
       "reason": "the fast rule tests of the gate (texts, manifests, translations, layout of the code); they run before anything heavy anyway",
       "patterns": [
-        "tests/test_e2e_fixture_imports.py", "tests/test_edge_kinds.py", "tests/test_handbook.py",
+        "tests/test_check_adr_links.py", "tests/test_e2e_fixture_imports.py", "tests/test_edge_kinds.py", "tests/test_handbook.py",
         "tests/test_help_docs.py", "tests/test_i18n.py", "tests/test_icon_registry.py",
         "tests/test_import_structure.py", "tests/test_manifest_models.py",
         "tests/test_node_kind_completeness.py", "tests/test_node_manifests.py", "tests/test_node_texts.py",

@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-086](086-dry-run.md) (a skipped node can have a mock instead of no result), [ADR-070](070-versions-of-actions-and-pipelines.md) (the draft holds what a version never does)  
-**Amended by:** —  
+**Amended by:** [ADR-089](089-card-less-dry-run-and-action-by-itself.md)  
 **Implemented in:** `graph/mock.py` (the rules of a mock and of test cases), `graph/content.py` (`graph_of(mocks=True)`), `graph/publishing.py` (`graph_for_run`), `graph/repository.py` (`update_node`: `mock`, `cases`), `graph/schemas.py` (`NodeUpdate`, `NodeRead`, `LastResult`), `graph/preflight.py` (the finding `mocks_not_published`), `api/graphs.py` (`.../nodes/{id}/last-result`), `engine/dry_run.py` (`mocked`), `engine/runner.py` (the choice between run, skip and mock), `static/js/editor/mock-model.js`, `mock-panel.js`, `mock-chrome.js`, `inspector.js` (`mockTabs`), `dry-run-panel.js` (test cases), `static/js/tasks/history-step.js` (*Keep as mock*)  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [concepts](../../guides/concepts.md), [api reference](../../guides/api-reference.md), [ui catalog](../../guides/ui-catalog.md)
 

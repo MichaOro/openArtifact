@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-059](059-one-catalog-of-ui-building-blocks.md) (components), [ADR-065](065-every-window-is-a-form-manifest.md) (the windows of the lists are manifests)  
+**Amended by:** [ADR-070](070-versions-of-actions-and-pipelines.md), [ADR-081](081-guard-versions.md)  
 **Implemented in:** `static/js/components/management-page.js`, `graph-preview.js`, `preview-layout.js`, `static/css/management.css`, `static/js/editor/list.js` (pipelines and actions), `templates/graph_list.html`, migration `0056`, `api/graphs.py` (`/uses`, `q`, `tag`), `ui/forms/action.yaml`, `ui/forms/pipeline.yaml`  
 **Affected chapters:** guides [UI catalog](../../guides/ui-catalog.md), [extending](../../guides/extending.md)
 

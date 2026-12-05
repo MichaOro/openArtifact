@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-011](011-board-interactions-sse-and-pointer-dnd.md) (the board's interactions: a filter hides cards, drag and drop and the keyboard keep working)  
+**Amended by:** [ADR-095](095-grouped-board-view.md), [ADR-106](106-uncontrolled-endings.md)  
 **Implemented in:** `static/js/tasks/board-search-model.js` (the matching), `static/js/tasks/board-search.js` (the field), `static/js/tasks/board.js` (`setFilter`, `keepVisible`, the lane badges), `static/js/tasks/main.js`, `templates/index.html`, `templates/components/lane.html`  
 **Affected chapters:** guides [concepts](../../guides/concepts.md), [UI catalog](../../guides/ui-catalog.md)
 

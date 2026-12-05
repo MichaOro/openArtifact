@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-088](088-observe-mode.md) (the publication that switches the observe mode on names the door it came through), [ADR-058](058-activity-log-of-artifacts.md) (an entry made through a channel without a named person reads as that channel), [ADR-070](070-versions-of-actions-and-pipelines.md) (a version says who published it)  
+**Amended by:** [ADR-106](106-uncontrolled-endings.md)  
 **Implemented in:** `static/js/components/origin.js` (the one label table), `tasks/service.py` (`rerun_execution`, `execution_id_of`), `api/executions.py` and `api/v1.py` (`POST …/executions/{id}/rerun`), `api/board_tools.py` (`rerun_execution`), `graph/observe_service.py` (the door of a publication), `static/js/tasks/rerun.js`, `rerun-model.js`, `history-tab.js`, `executions/page.js`, the `rerun` icon  
 **Affected chapters:** guides [API reference](../../guides/api-reference.md), [integration](../../guides/integration.md), [execution history](../../guides/execution-history.md), [UI catalog](../../guides/ui-catalog.md)
 

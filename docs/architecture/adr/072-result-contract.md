@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-033](033-run-context.md) (the shape of a node's entry in the run context), [ADR-054](054-node-kinds-as-yaml-manifests.md) (what a kind that produces a result must leave)  
+**Amended by:** [ADR-078](078-build-context-node.md), [ADR-080](080-hand-over-tool.md), [ADR-083](083-inputs-and-outputs-of-actions.md), [ADR-085](085-answer-format-of-an-agent.md), [ADR-120](120-lists-are-arrays-in-data.md), [ADR-121](121-for-each-as-a-branch-with-a-back-edge.md), [ADR-122](122-repeat-rounds-the-progress-rule-and-the-limit.md)  
 **Implemented in:** `engine/results.py` (`NodeResult.success`, `attempts`, `duration_ms`), `engine/context.py` (`record`, the reference fields), `engine/runner.py` (the time is measured by the engine), `engine/schemas.py` (`ContextNodeRead`), `engine/guard_views.py` (`success`), `static/js/editor/reference-completion.js`, `tests/test_result_contract.py`  
 **Affected chapters:** guide [execution-nodes](../../guides/execution-nodes.md#results)
 

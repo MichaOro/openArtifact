@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-020](020-sqlite-stays-postgres-as-data-source.md) (the "one process, one volume" consequence is enforced, not only documented)  
-**Amended by:** —  
+**Amended by:** [ADR-101](101-plaintext-secret-warning-and-start-messages.md), [ADR-106](106-uncontrolled-endings.md)  
 **Implemented in:** `openartifact/process_lock.py`, the lifespan in `openartifact/app.py`, `tests/test_process_lock.py`  
 **Affected chapters:** arc42 [7 Deployment](../arc42/07-deployment-view.md), [11 Risks](../arc42/11-risks-and-technical-debt.md) (risk 3), [operations guide](../../guides/operations.md#one-process-one-volume)
 

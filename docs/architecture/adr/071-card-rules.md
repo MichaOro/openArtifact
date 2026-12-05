@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-036](036-ui-conventions-and-lane-settings.md) (the lane style *finished* becomes a rule), [ADR-052](052-retention-rules-and-rule-builder.md) and [ADR-060](060-guards.md) (the same rule model, a third and fourth use)  
+**Amended by:** [ADR-079](079-openartifact-mcp-tool.md), [ADR-097](097-card-state.md), [ADR-098](098-card-labels.md), [ADR-107](107-sort-rules-of-the-lanes.md)  
 **Implemented in:** `tasks/card_rules.py`, `tasks/rule_moves.py` (the action *Move card to lane*, addendum 9), `tasks/card_sweeper.py`, `rules/catalog.py` (`lane`, `board`), `tasks/service.py`, `api/card_rules.py`, `models/board.py` (`Task.archived_at`), migration `0058`  
 **Affected chapters:** guides [api-reference](../../guides/api-reference.md), [concepts](../../guides/concepts.md)
 

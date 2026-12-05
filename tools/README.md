@@ -6,6 +6,12 @@ Development tooling, standard library only.
   removed; an empty `entries` list passes); run weekly by `.github/workflows/quarantine.yml`. The rule for contributors is in
   [CONTRIBUTING](../.github/CONTRIBUTING.md#unused-code-quarantine).
 
+- `check_adr_links.py` — checks the ADRs in `docs/architecture/adr`: a relation (`Amends`, `Amended by`, `Supersedes`, `Superseded by`)
+  that stands on one side only, a relation to an ADR that does not exist, a status other than Proposed, Accepted, Superseded or Deprecated,
+  and an `Update` section whose heading has no valid date; reads only; run by the `static` job in `.github/workflows/ci.yml` (so also by
+  the nightly full run). A relation that cannot be decided from the files is named with its reason in `UNCHECKED` in the tool.
+  `python tools/check_adr_links.py [--dir DIR]`.
+
 - `check_links.py` — checks the relative links and `#anchors` of every tracked Markdown file (GitHub's
   heading slugs; code blocks and external URLs are skipped); run by the `static` job in
   `.github/workflows/ci.yml`. `python tools/check_links.py [files...]`.

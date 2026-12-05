@@ -51,7 +51,7 @@ so CI, a local `uv sync` and the image use the same versions.
    - **static** — needs no Python dependencies: JavaScript syntax check of every file under `static/js`, the
      JavaScript unit tests, the relative links of all Markdown files (`python tools/check_links.py`), the quarantine file
      (`python tools/check_quarantine.py`; `quarantine.json` is empty at the moment, so any entry added to it
-     starts the 14-day clock), the translations (`python tools/check_i18n.py`) and the commit messages of a pull request.
+     starts the 14-day clock), the relations, statuses and update dates of the ADRs (`python tools/check_adr_links.py`), the translations (`python tools/check_i18n.py`) and the commit messages of a pull request.
    - **lint** — `uv lock --check` (fails when `pyproject.toml` changed without `uv lock`), then
      `ruff check .` and `ruff format --check .`
    - **type-check** — `mypy .` (strict mode); no longer waits for `lint`
@@ -445,6 +445,8 @@ The following GitHub repository settings must be configured for CI/CD to work:
 
 - Links: run `python tools/check_links.py` from the repository root; it names the file and the broken
   relative link or anchor.
+- ADRs: `python tools/check_adr_links.py` names the ADR file and the fault: a relation written on one side only (add the line on the
+  other ADR), an ADR that does not exist, an unknown status or an update section without a valid date.
 - Quarantine: `python tools/check_quarantine.py` names the entry that is stale or overdue; remove the code
   and the entry (see [CONTRIBUTING](../../.github/CONTRIBUTING.md)).
 - Commit messages: the job names the subjects that do not match `type(scope)!: text`; reword them

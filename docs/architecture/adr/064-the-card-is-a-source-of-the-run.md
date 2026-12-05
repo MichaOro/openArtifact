@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-044](044-artifact-fields.md) (custom field names), [ADR-045](045-agent-editor-progressive-disclosure.md) (inputs have a source: a value or the artifact; the prompt rule stays)  
+**Amended by:** [ADR-077](077-markdown-in-long-texts.md)  
 **Implemented in:** `engine/context.py` (`BUILT_IN_CARD`, `check_card`, `card_problems`, `preview_references`), `artifact_fields/service.py` (`card_of`), `api/previews.py` (`POST /api/previews/references`, also under `/api/v1`), `agents/schemas.py` (type `artifact`), migration `0051`, editor: `reference-completion.js`, `reference-preview*.js`, `agent-inspector.js`  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [agents](../../guides/agents.md), [concepts](../../guides/concepts.md), [API reference](../../guides/api-reference.md); arc42 [building blocks](../arc42/05-building-block-view/05.04-frontend-components.md)
 

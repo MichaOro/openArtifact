@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-008](008-security-operations.md) §5, [ADR-017](017-request-hardening-and-signed-sessions.md) §5.2  
-**Amended by:** —  
+**Amended by:** [ADR-037](037-agent-harness.md)  
 **Implemented in:** migration 0022 (table `secrets`); `secret_crypto.py`, `secret_store.py`, `secret_refs.py`, `api/secrets.py`, `/api/v1/secrets`, MCP tool `list_secrets`  
 **Affected chapters:** [05.06](../arc42/05-building-block-view/05.06-execution-engine-internals.md), [06.08](../arc42/06-runtime-view/06.08-credential-resolution.md), [08.06](../arc42/08-cross-cutting-concepts/08.06-credential-store.md); guide [credentials](../../guides/credentials.md)
 

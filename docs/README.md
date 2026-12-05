@@ -87,6 +87,8 @@ ADRs are in [`architecture/adr/`](architecture/adr/); the index with status and 
 - **Status:** *Proposed*, *Accepted*, *Superseded* (replaced entirely by a newer ADR) or *Deprecated* (no longer relevant, nothing replaces it).
 - **History is kept.** When reality changes, add a dated `Update (YYYY-MM-DD)` section at the end and the relation lines; correct
   the body only for a plain error (a wrong path or name).
+- **Checked:** `python tools/check_adr_links.py` (the `static` job of CI, also in the nightly full run) fails on a relation written on
+  one side only, an ADR that does not exist, a status outside the list above and an `Update` section without a valid date.
 - **Creating one:** copy the template to the next number, fill every section, add it to chapter 9, and link it from the
   chapter it affects.
 

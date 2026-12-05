@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-014](014-building-blocks-and-extension-points.md) (update of 2026-11-22), [ADR-019](019-module-boundaries-and-single-sources.md) §3.1  
-**Amended by:** —  
+**Amended by:** [ADR-034](034-branching-nodes-and-reference-suggestions.md), [ADR-035](035-artifact-types-and-card-parameters.md), [ADR-037](037-agent-harness.md), [ADR-053](053-canonical-node-configuration.md), [ADR-054](054-node-kinds-as-yaml-manifests.md)  
 **Implemented in:** migration 0021 (`graph_nodes.config`, JSON, default `{}`); `graph/node_types.py` (`Setting`), `graph/repository.py`, `static/js/editor/setting-controls.js`  
 **Affected chapters:** [05.01](../arc42/05-building-block-view/05.01-domain-model.md), [05.03](../arc42/05-building-block-view/05.03-backend-components.md), [05.04](../arc42/05-building-block-view/05.04-frontend-components.md); guide [extending](../../guides/extending.md)
 
