@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-014](014-building-blocks-and-extension-points.md)  
-**Amended by:** [ADR-022](022-node-settings-as-json-config.md) (settings), [ADR-032](032-removal-of-the-unused-workspace-model.md) (unused code removed)
+**Amended by:** [ADR-022](022-node-settings-as-json-config.md) (settings), [ADR-032](032-removal-of-the-unused-workspace-model.md) (unused code removed), [ADR-038](038-repository-layout.md)
 
 ## 1. Title
 
