@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.4.1](https://github.com/MichaOro/openArtifact/compare/v0.4.0...v0.4.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **artifacts:** the service applies the end action at once when the run ended before its entry was made ([996827c](https://github.com/MichaOro/openArtifact/commit/996827c651ecbe2f762b2cb18feef5da7da127b4))
+* **board:** the window with all the children of a card shows the accordion of a child that has children of its own ([6570aa6](https://github.com/MichaOro/openArtifact/commit/6570aa68a7d056fe832660ee98e66ecb92369ee6))
+* **docs:** the timeline page escapes a quotation mark in a title attribute too ([51b6d44](https://github.com/MichaOro/openArtifact/commit/51b6d44613b45e9333421d162dcf2ad98edff194))
+* **engine:** a card removed while the queue is read is not written back, a wait that is being written is not dropped ([e88a702](https://github.com/MichaOro/openArtifact/commit/e88a702a1b50340461be923b517d58b571c518d6))
+* **engine:** a failed run gives back its place in the quota before its card is free ([79b4cf4](https://github.com/MichaOro/openArtifact/commit/79b4cf4e8e4459d2f9bdd9f0b64f859ab2de358c))
+* **engine:** a guard action no longer writes the error kind of the run or ends with its question ([950f545](https://github.com/MichaOro/openArtifact/commit/950f54501a6b11140be0781c3424084c46093cf1))
+* **engine:** a host with an @ is not written to the log or the answer of a failed lookup ([26f4fe1](https://github.com/MichaOro/openArtifact/commit/26f4fe1a1511024faab4dc3a03c897a254f4939d))
+* **engine:** a job leaves its end action to a stop only when the stop took it, and a lost waiting run applies its own ([0477fd2](https://github.com/MichaOro/openArtifact/commit/0477fd278e3ec9d804d2eaaa96e8a6a6178bd168))
+* **engine:** a Postgres connection URL with an unencoded @ in the password is refused ([4729827](https://github.com/MichaOro/openArtifact/commit/4729827e7a143f04db8d0271e25fac51a2f27c6f))
+* **engine:** a run aborted by the shutdown forgets its end action instead of applying it ([ad6f114](https://github.com/MichaOro/openArtifact/commit/ad6f1148d2282a2b3429a2e06c8317b47af11ba5))
+* **engine:** a run that stops its own card is refused with 409 before anything is marked ([83fe6e2](https://github.com/MichaOro/openArtifact/commit/83fe6e22adc192139c80eec1ebd18b8feba91a25))
+* **engine:** a run that waits for the quota keeps the question its agent asked ([56b40db](https://github.com/MichaOro/openArtifact/commit/56b40dbfc47a1a301cc1073ba25e37880d7e762e))
+* **engine:** a start that has committed always gets its job, also when its caller is cancelled ([1f2ae67](https://github.com/MichaOro/openArtifact/commit/1f2ae676bf8f1b9eaa047ff25005c224832f6b82))
+* **engine:** a stop checks the starts on their way again after it looked for a queued start ([39e7ef0](https://github.com/MichaOro/openArtifact/commit/39e7ef0367dd948c7caae05711587ce0114a6488))
+* **engine:** a stop marks the card before its first await, and nothing begins the card until the stop is over ([5abccc8](https://github.com/MichaOro/openArtifact/commit/5abccc8da088093827a49b6f987ba0b39746c741))
+* **engine:** a stop of a card that is already being stopped answers 409 before it marks anything ([ccd64a9](https://github.com/MichaOro/openArtifact/commit/ccd64a97db09f78f6197986cbd7aef70599c8637))
+* **engine:** a wake-up that is cancelled while a waiting run goes on gives back the place it took ([9e0c156](https://github.com/MichaOro/openArtifact/commit/9e0c156133150de8a58a3a27d6822aeacc1a360b))
+* **engine:** an interval guard cancels the job that walks its own run, not the job the card has by then ([70e5f97](https://github.com/MichaOro/openArtifact/commit/70e5f97935d5a3ae95a74550113f85deeb515816))
+* **engine:** reading the quota at start does not wake the queue, the first wake-up is the queue watch ([5084c5b](https://github.com/MichaOro/openArtifact/commit/5084c5b9f941d7dd1c005c77500d21efbb5dceef))
+* **engine:** the first action of a start does not take the place of a run that waits mid-pipeline ([3b0b517](https://github.com/MichaOro/openArtifact/commit/3b0b517363a0962c77a0b25c847b9fc4db542b40))
+* **engine:** the guard state of an execution is written one at a time and taken when its write is at its turn ([d22b958](https://github.com/MichaOro/openArtifact/commit/d22b958787076d4213c5073d7949e582079dc508))
+* **engine:** the recovery at start reads the queue into the mirror before the first request is served ([3b6c593](https://github.com/MichaOro/openArtifact/commit/3b6c5930314f2ae1118cb6198fde660d772eb163))
+* **engine:** the shutdown also cancels the job of a start that committed meanwhile and refuses new starts ([011cf2b](https://github.com/MichaOro/openArtifact/commit/011cf2bdcd2f8670fc77a9ac338154379e5e7db6))
+* **engine:** the stop gate keeps a value it was told over an older read of the database ([4738610](https://github.com/MichaOro/openArtifact/commit/473861085d2dc7b6fbf5452fca49200865512d3e))
+* **examples:** the example distribution requires the released minor 0.4 ([21c54a9](https://github.com/MichaOro/openArtifact/commit/21c54a91750e605b3115f4d0f07f5ad189d6e5c4))
+* **i18n:** a language code that is not one reads no file ([e8a2714](https://github.com/MichaOro/openArtifact/commit/e8a27140c847be5d06bbe07187717cbc9cf182a6))
+* **runtime:** an agent job gets 2048 MiB of memory at least, OpenCode is told its heap, and a job killed for its memory names the settings ([d1546de](https://github.com/MichaOro/openArtifact/commit/d1546de0d359e1c1e4495c7c1a4c526bbc30d5f0))
+
 ## [0.4.0](https://github.com/MichaOro/openArtifact/compare/v0.3.0...v0.4.0) (2026-12-05)
 
 
