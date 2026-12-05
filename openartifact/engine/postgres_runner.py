@@ -103,6 +103,11 @@ def parse_connection(url: str) -> Target:
     port = str(found.get("port") or "5432")
     if not host:
         raise PostgresError("The connection URL has no host")
+    if "@" in host:
+        # the URL is cut at the first "@": the rest of a password that has one would be the host here, and travel on as one
+        raise PostgresError(
+            "The connection URL has more than one '@': write an '@' in the user name or the password as %40"
+        )
     if "," in host or "," in port:
         raise PostgresError("The connection URL names one host only")
     if host.startswith("/") or "/" in host:
