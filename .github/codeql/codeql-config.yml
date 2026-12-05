@@ -1,0 +1,8 @@
+# What CodeQL analyses (.github/workflows/codeql.yml). The tests and the documentation are left out: security tests contain
+# the patterns the analysis looks for (a host name compared as text, a header written by hand, a socket bound for a test),
+# and a finding there says nothing about the application. The application, the core, the tools and the workflows are analysed.
+name: OpenArtifact CodeQL configuration
+
+paths-ignore:
+  - tests/**
+  - docs/**

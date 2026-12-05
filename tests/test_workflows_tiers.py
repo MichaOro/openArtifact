@@ -9,7 +9,9 @@ docs/guides/CI-CD.md; what a file can prove, these tests do.
 * ``release.yml`` runs the full tier; ``full.yml`` runs by ``schedule`` and by hand, only reads, plans first and calls ``ci.yml``
   for each branch;
 * caches: a run that tests a passed ref (the nightly run) restores caches and writes none, and the image that is published is built
-  without any cache.
+  without any cache;
+* ``codeql.yml`` analyses the workflows, the JavaScript and the Python for every pull request, every push to ``main`` and weekly,
+  and leaves out the tests and the documentation and nothing else.
 """
 
 from __future__ import annotations
@@ -340,3 +342,53 @@ def test_the_nightly_run_is_the_only_workflow_that_passes_a_ref_to_ci() -> None:
     assert (
         "release.yml" in callers
     )  # the release calls ci.yml too, and passes no ref: its caches are main's
+
+
+# ── code scanning ──────────────────────────────────────────────────────────────
+
+CODEQL_CONFIG = WORKFLOWS.parent / "codeql" / "codeql-config.yml"
+
+
+def test_code_scanning_runs_for_every_pull_request_every_push_to_main_and_weekly() -> None:
+    on = triggers(load("codeql.yml"))
+    assert set(on) == {"push", "pull_request", "schedule"}
+    assert on["push"] == {"branches": ["main"]}
+    # no path filter: a pull request that changes nothing scanned still gets the result of the check
+    assert on["pull_request"] == {"branches": ["main", "integration/**"]}
+    assert len(on["schedule"]) == 1
+
+
+def test_code_scanning_analyses_the_workflows_the_javascript_and_the_python() -> None:
+    job = load("codeql.yml")["jobs"]["analyze"]
+    assert job["strategy"]["matrix"]["language"] == ["actions", "javascript-typescript", "python"]
+    assert job["strategy"]["fail-fast"] is False
+    steps = {step.get("name"): step for step in job["steps"]}
+    assert steps["Initialize CodeQL"]["with"]["languages"] == "${{ matrix.language }}"
+    assert steps["Analyze"]["with"]["category"] == "/language:${{ matrix.language }}"
+
+
+def test_code_scanning_may_write_its_results_and_nothing_else() -> None:
+    doc = load("codeql.yml")
+    assert doc["permissions"] == {"contents": "read"}
+    assert doc["jobs"]["analyze"]["permissions"] == {
+        "contents": "read",
+        "actions": "read",
+        "security-events": "write",
+    }
+    assert "secrets." not in text("codeql.yml")
+
+
+def test_code_scanning_leaves_out_the_tests_and_the_documentation_and_nothing_else() -> None:
+    steps = load("codeql.yml")["jobs"]["analyze"]["steps"]
+    named = [step["with"]["config-file"] for step in steps if "config-file" in step.get("with", {})]
+    assert named == ["./.github/codeql/codeql-config.yml"]
+    config = yaml.safe_load(CODEQL_CONFIG.read_text(encoding="utf-8"))
+    assert config["paths-ignore"] == ["tests/**", "docs/**"]
+    # no list of paths to analyse: everything that is not left out is analysed, also a package that is added later
+    assert "paths" not in config
+    # the queries are the default ones: the bar of the analysis is not lowered in the configuration
+    assert (
+        "queries" not in config
+        and "query-filters" not in config
+        and "disable-default-queries" not in config
+    )

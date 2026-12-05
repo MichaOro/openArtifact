@@ -112,6 +112,7 @@ estimates with the real times.
 | `.github/workflows/release-please.yml` | On push to main: the release PR and the entry of the new version in the page of releases; after its merge calls `release.yml` |
 | `.github/workflows/pr-build.yml` | PR preview build (no push, no `packages` permission) |
 | `.github/workflows/audit.yml` | `pip-audit` of the locked runtime dependencies (exported from `uv.lock`, as the image installs them); weekly, on dependency changes and by hand |
+| `.github/workflows/codeql.yml` | Code scanning with CodeQL (workflows, JavaScript, Python) for every pull request, every push to `main` and weekly; `.github/codeql/codeql-config.yml` leaves out `tests/` and `docs/` |
 | `.github/dependabot.yml` | Weekly update pull requests for uv (`uv.lock` and `pyproject.toml` at the root), the Dockerfile base images (tag and digest) and GitHub Actions |
 | `.github/workflows/quarantine.yml` | Weekly: fails when quarantined code (`quarantine.json`) has been unused for 14 days, as a reminder to remove it (`tools/check_quarantine.py`, ADR-014 §3.6) |
 
@@ -189,6 +190,25 @@ their caches as before. The image that is published is built **without any cache
 branch, and a later run on `main` (a release) restores from it. Code of a branch must not be able to leave anything behind that a release
 reads. `pr-build.yml` keeps its layer cache; it runs for pull requests only, and its entries belong to the pull request.
 
+### Code scanning
+
+`codeql.yml` runs CodeQL for three languages, one job each: the workflows (`actions`), the JavaScript (`javascript-typescript`) and the
+Python (`python`). It runs for every pull request, for every push to `main` and once a week, because a new query can find something in
+code that did not change. The queries are the default ones.
+
+The configuration (`.github/codeql/codeql-config.yml`) leaves out `tests/` and `docs/`. Security tests contain the patterns the analysis
+looks for (a host name compared as text, a header written by hand, a socket bound for a test), and a finding there says nothing about the
+application. The application, the core, the tools and the workflows are analysed.
+
+**A new finding** is handled in one of two ways, never left open:
+
+1. **Fix it**, with a test where one is possible. Do this also when the finding cannot be exploited today but the safety depends on the
+   caller: the check moves to the place the finding names.
+2. **Dismiss it with a reason** in the code scanning view of GitHub (`false positive`, `used in tests` or `won't fix`, each with a
+   comment that says why). A finding is dismissed after it was read, not in bulk.
+
+The bar is not lowered to get a green check: no query is switched off in the configuration, and no path of the application is left out.
+
 ### What only the first real run on GitHub can show
 
 These cannot be checked on a machine; look at them at the first scheduled run and the first run by hand (after the merge into `main`):
@@ -205,6 +225,7 @@ These cannot be checked on a machine; look at them at the first scheduled run an
 - **The concurrency group** of a called workflow (`ci-full-<run id>-<commit>`), that `cancel-in-progress` cancels only stale pull request and push runs, and the behaviour of a push plus a pull request for the same commit (the job `trigger`).
 - **Cron and time zone:** `schedule` is always UTC and may start minutes late under load.
 - **The caches of a run with a `ref`:** that the post step of `Set up uv` logs `save-cache is false. Skipping save cache step.` and the Docker steps export no layer cache in the nightly run, and that a pull request and a push to `main` still save (the cache list of the repository shows the new entries).
+- **Code scanning:** that the three jobs `Analyze (<language>)` upload their results (GitHub refuses them while the default setup is on, see the repository settings below), that the check `CodeQL` reports on a pull request, and that findings in `tests/` and `docs/` are closed by GitHub once these paths are no longer analysed.
 - **`DIFF_FAIL_UNDER`:** `vars` in the workflow `env`, and the annotation of the diff coverage in the summary.
 
 ## Docker Build
@@ -399,6 +420,12 @@ The following GitHub repository settings must be configured for CI/CD to work:
 
 **Settings → Packages:**
 - Ensure `packages: write` is granted to Actions (configured in workflow YAML)
+
+### Code Scanning
+
+**Settings → Code security → Code scanning → CodeQL analysis:**
+- The **default setup is off**. The analysis is `codeql.yml` (an advanced setup), because the default setup cannot leave paths out.
+  Both cannot be on at the same time: with the default setup on, GitHub refuses the results the workflow uploads.
 
 ### Branch Protection (Recommended)
 
