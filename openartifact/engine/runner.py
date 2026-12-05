@@ -1699,6 +1699,9 @@ class RunEngine:
             raise ArtifactError(409, "The artifact is just being started")
         if self._slots.being_stopped(task_id):  # the stop on its way answers for the card
             raise ArtifactError(409, "The artifact is already being stopped")
+        if self._slots.jobs.get(task_id) is asyncio.current_task():
+            # the run's own task would cancel and await itself (an agent of the run that stops its own card)
+            raise ArtifactError(409, "A run cannot stop its own card")
         # no await before the mark: until the stop is over, a wake-up does not begin the card and a start is refused
         self._slots.stopping.add(task_id)
         wakes_itself = False  # the stop took a waiting entry and wakes the queue itself
