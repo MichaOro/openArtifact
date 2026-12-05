@@ -3,6 +3,7 @@
  * completion put in. reference-suggest.js draws the popup. Hints only: nothing here validates a text
  * (the server does), and a name it does not know is simply not offered. */
 
+import { jsonKeys, modeOf } from "./edit-fields-model.js";
 import { t, tn } from "../i18n.js";
 /* Which kinds leave a result in the run context, which keys of `data` they always leave and which run variables they set is
  * DATA of the kind (its manifest: `produces_result`, `result_data`, `variables`, ADR-054), handed in as `kinds`; there is no
@@ -69,6 +70,16 @@ export function fieldNames(text) {
     .split("\n")
     .map((line) => (line.includes("=") ? line.slice(0, line.indexOf("=")).trim().replace(/^var\./, "") : ""))
     .filter((name) => /^[a-z][a-z0-9_]{0,63}$/.test(name));
+}
+
+/** The names an Edit Fields node sets by its mode (mirror of `variable_names` in engine/fields.py, ADR-140): the lines of Mapping, the top-level keys
+ * of JSON, the chosen name of Markdown; none for a text that is not valid yet. */
+export function variableNames(config) {
+  const mode = modeOf(config);
+  if (mode === "mapping") return fieldNames(config?.fields);
+  if (mode === "json") return jsonKeys(config?.json);
+  if (mode === "markdown") return /^[a-z][a-z0-9_]{0,63}$/.test(String(config?.markdown_name ?? "").trim()) ? [String(config.markdown_name).trim()] : [];
+  return [];
 }
 
 /** The key of a node in the run context (engine/context.py `node_key`): its name with other characters as `_`. */
@@ -161,7 +172,9 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
     const lists = new Set([...(described?.result_lists ?? []), ...(contract?.lists ?? [])]);
     const found = (answers(node) ?? []).map((a) => (typeof a === "string" ? { name: a } : a));
     for (const a of found) if (a.type === "list") lists.add(a.name);
-    const paths = [...(contract ? contract.outputs : (described?.result_data ?? [])), ...found.map((a) => a.name)];
+    // an Edit Fields node in the JSON or the Markdown mode leaves each variable it sets as data too (ADR-140)
+    const setNames = described?.variables?.format === "assignments" && modeOf(node.config) !== "mapping" ? variableNames(node.config) : [];
+    const paths = [...(contract ? contract.outputs : (described?.result_data ?? [])), ...found.map((a) => a.name), ...setNames];
     const look = { head, headLabel, kind: node.kind, groupIcon: nodeIcon(described), kindLabel: described?.label ?? node.kind };
     for (const path of paths) {
       if (lists.has(path)) {
@@ -175,7 +188,7 @@ export function candidatesFor(nodes, { exceptId = null, secrets = [], allowSecre
   for (const node of nodes) {
     const spec = kinds(node.kind)?.variables;
     const text = spec ? node.config?.[spec.setting] : "";
-    const declared = !spec ? [] : spec.format === "assignments" ? fieldNames(text) : String(text ?? "").split("\n");
+    const declared = !spec ? [] : spec.format === "assignments" ? variableNames(node.config) : String(text ?? "").split("\n");
     for (const line of declared) {
       const name = line.trim();
       if (name && !variables.has(name)) {

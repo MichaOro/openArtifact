@@ -75,7 +75,7 @@ class SettingControl {
     this.busy = false;
     this.again = false;
     // a text that takes references shows the names of the nodes where the value holds their ids (reference-names.js) and saves the ids
-    this.names = suggest && setting.references && this.constructor.suggests ? new ReferenceNames(() => suggest.nodes()) : null;
+    this.names = suggest && setting.references && this.takesReferences() ? new ReferenceNames(() => suggest.nodes()) : null;
     this.input = this.createInput(value);
     if (this.names && typeof this.input.value === "string") this.input.value = this.names.display(this.input.value);
     this.input.dataset.focusKey = `setting-${setting.key}`;
@@ -87,7 +87,7 @@ class SettingControl {
     this.baseline = this.read();
     this.input.addEventListener("input", () => this.markDirty());
     registerDirty({ isDirty: () => this.isDirty(), commit: () => this.commit(), element: this.input });
-    this.suggest = suggest && setting.references && this.constructor.suggests ? suggest : null;
+    this.suggest = suggest && setting.references && this.takesReferences() ? suggest : null;
     if (this.suggest) suggestReferences(this.input, this.suggest, { allowSecrets: setting.references === "all", scope: setting.references === "prompt" ? "prompt" : "all" });
     this.element = this.build();
   }
@@ -114,6 +114,12 @@ class SettingControl {
 
   /** Whether the control offers suggestions for ${...} references (text and lines, not code). */
   static suggests = false;
+
+  /** Whether this control offers suggestions for ${...} references: its class says (text and lines yes, code no), except that a code setting that
+   * declares `references` takes them (the JSON of an Edit Fields node holds references in its text values, ADR-140). */
+  takesReferences() {
+    return this.constructor.suggests;
+  }
 
   /** The element inside a composite control the label belongs to (null: the control itself). */
   labelTarget() {
@@ -531,6 +537,10 @@ class CodeControl extends LinesControl {
   static suggests = false; // the code text is never interpolated, so a reference in it means nothing
   static inputClass = "field__control--code";
   static rows = 10;
+
+  takesReferences() {
+    return Boolean(this.setting.references);
+  }
 
   createInput(value) {
     const area = super.createInput(value);

@@ -34,7 +34,7 @@ from openartifact.engine.context import (
     node_key,
     references_in,
 )
-from openartifact.engine.fields import FieldsError, parse_fields
+from openartifact.engine.fields import problem_of, variable_names
 from openartifact.engine.run_files import file_users
 from openartifact.graph.content import graph_of
 from openartifact.graph.contract import consumer_findings
@@ -204,10 +204,7 @@ def _variables_set(nodes: list[Mapping[str, Any]]) -> set[str] | None:
         if node["kind"] in _UNREADABLE_SETTERS:
             return None
         if node["kind"] == "set":
-            try:
-                names |= set(parse_fields(str((node.get("config") or {}).get("fields") or "")))
-            except FieldsError:
-                continue
+            names |= set(variable_names(node.get("config") or {}))
     return names
 
 
@@ -314,6 +311,12 @@ class _Checker:
             problem := http_tool_problem(node.get("config") or {})
         ):
             self.add("error", "http_tool_former_settings", node, problem)
+
+    def check_edit_fields(self, node: Mapping[str, Any]) -> None:
+        """An Edit Fields node in the JSON or the Markdown mode whose text the run would refuse (no name, a key that is not a variable name, not
+        valid JSON): an error that says what the run says. A Mapping node is checked as before (its text is checked when it is saved)."""
+        if node["kind"] == NodeKind.SET and (problem := problem_of(node.get("config") or {})):
+            self.add("error", "edit_fields_invalid", node, problem)
 
     def check_conditions(self, node: Mapping[str, Any]) -> None:
         """The conditions of an If node (card #450): a node of the old format and a tree that is not valid are errors (the second names the path of
@@ -676,7 +679,7 @@ class _Checker:
                         "error",
                         "node_no_files",
                         node,
-                        f"{shown}: '{name}' returns only the file {', '.join(named)} (output.md only for an answer longer than the run context keeps; the prompt files only when a node reads them), so there is no file '{ref.file}'",
+                        f"{shown}: '{name}' returns only the file {', '.join(named)} (output.md only for an answer longer than the run context keeps; the prompt files only when a node reads them; text.md or json.json of an Edit Fields node only when its content does not fit the variables), so there is no file '{ref.file}'",
                     )
             elif not _produces_files(str(target["kind"])):
                 self.add(
@@ -871,6 +874,7 @@ async def check(
         checker.check_workbench(node)
         checker.check_plaintext(node)
         checker.check_agent_tool(node)
+        checker.check_edit_fields(node)
         checker.check_conditions(node)
         checker.check_mapping(node)
         checker.check_unused_files(node)

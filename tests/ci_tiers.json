@@ -136,7 +136,7 @@
       "reason": "the functions of the nodes (If, loops, lists, Code, HTTP, SQLite, MCP, Workbench) in runs through the engine",
       "patterns": [
         "tests/test_execution_nodes.py", "tests/test_branching.py", "tests/test_if_node.py",
-        "tests/test_conditions.py", "tests/test_edit_fields.py", "tests/test_loops.py",
+        "tests/test_conditions.py", "tests/test_edit_fields.py", "tests/test_edit_fields_modes.py", "tests/test_loops.py",
         "tests/test_loop_mirror.py", "tests/test_for_each.py", "tests/test_repeat.py",
         "tests/test_list_nodes.py", "tests/test_lists.py", "tests/test_lists_and_files.py",
         "tests/test_script_node.py", "tests/test_script_input_files.py", "tests/test_code_registry.py",
@@ -252,7 +252,7 @@
       "name": "handbook-docs", "tier": "extended",
       "reason": "the handbook chapters' examples and the sync from the repository: documentation, no contract of the application",
       "patterns": [
-        "tests/test_handbook_examples_agents_prompts.py", "tests/test_handbook_examples_code_node.py",
+        "tests/test_handbook_examples_agents_prompts.py", "tests/test_handbook_examples_code_node.py", "tests/test_handbook_examples_edit_fields.py",
         "tests/test_handbook_examples_lazy_agent.py", "tests/test_handbook_examples_lists_loops.py",
         "tests/test_handbook_sync.py", "tests/test_handbook_sync_live.py"
       ]
@@ -354,7 +354,7 @@
         "tests/e2e/test_editor_draft_events.py", "tests/e2e/test_reverse_connect.py",
         "tests/e2e/test_tool_edges.py", "tests/e2e/test_node_reference_names.py",
         "tests/e2e/test_field_rows_and_names.py", "tests/e2e/test_repeat_editor.py",
-        "tests/e2e/test_data_nodes_and_limits.py", "tests/e2e/test_persist_policy.py",
+        "tests/e2e/test_data_nodes_and_limits.py", "tests/e2e/test_edit_fields_modes.py", "tests/e2e/test_persist_policy.py",
         "tests/e2e/test_on_failure.py", "tests/e2e/test_retry_setting.py", "tests/e2e/test_skip_marker.py",
         "tests/e2e/test_handover_tool.py", "tests/e2e/test_action_contract.py",
         "tests/e2e/test_action_purpose.py", "tests/e2e/test_workbench.py", "tests/e2e/test_workbench_upload.py",
