@@ -185,7 +185,7 @@ options**. A typical guard needs 850 × 746 px (it was 1024 × 1216). The help o
 
 | Part | What it says |
 |------|--------------|
-| Can watch | **Hidden on purpose** (the owner may want it back): the kinds of scope a definition may be attached to (`scope_types`) stay in the data, the API and the checks, a new definition may watch all five scopes (pipeline, stage, action, definition, node; definitions made before the action scopes were widened by migration 0049), and the control is kept unused in `guards/scope-chips.js` with an entry in `quarantine.json` until the owner decides |
+| Can watch | **Not in the editor**: the kinds of scope a definition may be attached to (`scope_types`) stay in the data, the API and the checks, a new definition may watch all five scopes (pipeline, stage, action, definition, node; definitions made before the action scopes were widened by migration 0049) |
 | Trigger | **On an event**: entered, an action passed, an action erred, left, the run fails. The flow **waits** for the guard and goes on as it decides. **Every few seconds**: check every N seconds while the scope runs (at least the minimum interval), fire once the condition has held for *held for* seconds, then stay quiet for *quiet after firing* seconds; the running action keeps running meanwhile and is stopped if the guard pauses or aborts |
 | Condition | The rule builder (the same one as the retention rules) over the facts below; an empty condition never fires |
 | Escalation steps | "From firing k on, every N rounds (or N seconds)": counted from the guard's last firing. Without steps it fires whenever the condition holds |

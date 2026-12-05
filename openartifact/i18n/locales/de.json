@@ -977,7 +977,6 @@
  "guards.attach_to_pipeline": "Hängt ihn an die Pipeline {name}.",
  "guards.attach_to_stage": "Hängt ihn an die Stage {name}.",
  "guards.attached_here": "Hier angehängt",
- "guards.can_watch": "Kann überwachen",
  "guards.change_failed": "Die Änderung konnte nicht gespeichert werden.",
  "guards.condition_incomplete": "Vervollständige jede Bedingung (ein Ergebnisfeld braucht einen Namen).",
  "guards.consequence.abort": "Lauf abbrechen",
