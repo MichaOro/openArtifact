@@ -129,6 +129,11 @@ A coding-agent CLI (Claude Code, OpenCode) runs in a job of the runner, never on
 | `OPENARTIFACT_EXTERNAL_CLAUDE_CODE_VERSION` | text | `2.1.326` | `N.N.N` | The fixed version of Claude Code that `openartifact external install claude-code` installs. Never a channel. |
 | `OPENARTIFACT_EXTERNAL_OPENCODE_VERSION` | text | `1.19.6` | `N.N.N`, one the installer pinned | The fixed version of OpenCode that `openartifact external install opencode` installs. Only a version whose archive's SHA256 is pinned in `openartifact/runtime/installer.py` is accepted. |
 
+The memory of an agent job is at least **2048 MiB** whatever `OPENARTIFACT_CODE_MEMORY_LIMIT_MB` says (the CLI needs it: measured up to 1.4 GiB,
+[ADR-138](../architecture/adr/138-an-agent-job-gets-2048-mib-of-memory.md)); a higher value of that setting wins, up to the runner's ceiling
+`OPENARTIFACT_RUNNER_MEMORY_MAX_MB` (default 2048, which compose passes on). What a job writes to its `/job` and `/tmp` counts against it.
+A run the sandbox stopped for its memory ends with the reason "The job ran out of memory and was stopped" and names both settings.
+
 The runner's own settings for agents (`OPENARTIFACT_RUNNER_AGENT_IMAGE`, `…_TOOLS_VOLUME`, `…_AGENT_NETWORK`, `…_AGENT_TIMEOUT_MAX_SECONDS`)
 are set by the compose file; the compose variables `OPENARTIFACT_AGENT_IMAGE`, `OPENARTIFACT_AGENT_TOOLS_VOLUME` and `OPENARTIFACT_AGENT_NETWORK` rename the parts.
 

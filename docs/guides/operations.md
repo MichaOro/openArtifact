@@ -303,7 +303,8 @@ interact:
   (`OPENARTIFACT_RUNNER_*_MAX*`) and runs at most `OPENARTIFACT_RUNNER_MAX_PARALLEL` (4) jobs at a time; a further one waits
   up to its timeout for a place.
 - The jobs' memory is not part of the application's `mem_limit`: size the host for the application plus
-  `MAX_PARALLEL × CODE_MEMORY_LIMIT_MB`.
+  `MAX_PARALLEL × CODE_MEMORY_LIMIT_MB`; an agent job (an external coding agent) gets 2048 MiB at least, so count `MAX_PARALLEL × 2048`
+  when agents run ([ADR-138](../architecture/adr/138-an-agent-job-gets-2048-mib-of-memory.md)).
 - Runtimes that reserve a lot of address space (Java, Node.js, Go) are not in the image.
 
 Safety switches, from strongest to weakest: `OPENARTIFACT_CODE_NODES_ENABLED` unset or `false`, the default (no Execute Command
