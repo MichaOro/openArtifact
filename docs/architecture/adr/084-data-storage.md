@@ -5,6 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-052](052-retention-rules-and-rule-builder.md) (the retention rules stay; limits and a pass are added around them), [ADR-066](066-modular-navigation.md) (the Personal settings page gets a section)  
+**Amended by:** [ADR-123](123-the-workbench-of-a-card.md), [ADR-126](126-change-log-of-definitions.md), [ADR-127](127-assistant-session-store.md)  
 **Implemented in:** `engine/storage.py` (policy, classification, plan, pass, shrink, `Cleaner`), `engine/runner.py` (the limits a step stores, frozen at the start), `engine/history.py` (`prune` reads the user's number), `api/settings.py` (`/settings/storage`), `api/mcp.py` (two read tools), `ui/forms/personal.yaml`, `static/js/settings/storage-panel.js`  
 **Affected chapters:** guides [operations](../../guides/operations.md), [execution history](../../guides/execution-history.md), [API reference](../../guides/api-reference.md)
 
