@@ -54,6 +54,7 @@ class RunSlots:
 
     def take_job(self, task_id: str) -> asyncio.Task[None] | None:
         """A stop takes the card's job out of the registry, and notes that it took it (one step: no await in between)."""
+        # a parked job's entry in ``parked`` goes in its own finally, one loop turn later: ``has_room`` counts one too few until then (left as it is)
         job = self.jobs.pop(task_id, None)
         if job is not None:
             self.taken.add(task_id)
