@@ -30,6 +30,7 @@ from openartifact.engine import runner as runner_module
 from openartifact.engine import snapshot as snapshot_module
 from openartifact.engine.executors import EXECUTORS, Registered
 from openartifact.engine.results import NodeResult
+from openartifact.exceptions import ArtifactError
 from openartifact.models import NodeKind
 from tests.agent_support import HEADERS, SECURE, completion, fake_llm, make_agent, make_provider
 from tests.helpers import (
@@ -547,6 +548,108 @@ def test_the_emergency_stop_ends_the_waiting_runs_too(api: TestClient, gates: Ga
     assert (ended["status"], ended["note"]) == ("stopped", "EMERGENCY STOP")
     assert _queue_tasks(api) == [] and _used(api) == "0"
     api.put("/api/settings/stop", json={"active": False})
+
+
+@pytest.mark.parametrize(
+    "registered", [False, True], ids=["resume-on-its-way", "resume-registered"]
+)
+def test_a_waiting_run_that_goes_on_while_its_stop_looks_for_a_queued_start_is_refused_or_stopped_for_good(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch, registered: bool
+) -> None:
+    """The stop of a waiting run has passed its checks and looks for a queued start, while a wake-up lets the run go on. Afterwards the stop
+    answers as a stop that came a moment later: 409 while the wake-up is still beginning the run (the run goes on untouched and ends normally),
+    or the job registered by then is cancelled and the run stays stopped. Never "stopped" with a job that goes on and overwrites the status."""
+    _quota(api, 1.0)
+    holder, runner = make_task(api), make_task(api)
+    assert _go(api, holder, _flow(api, HEAVY)).status_code == 201
+    assert _go(api, runner, _flow(api, PLAIN, HEAVY)).status_code == 201
+    gates.release(runner)
+    _until(api, runner, "waiting")
+    engine = _engine(api)
+    wait_until(lambda: runner["id"] in engine._jobs, lambda held: not held)
+    real_cancel, real_read = engine.cancel_queued, engine.read
+    in_cancel, stop_on, in_resume, resume_on = (asyncio.Event() for _ in range(4))
+    hold_read = not registered
+
+    async def held_cancel(task_id: str, *args: Any, **kwargs: Any) -> Any:
+        in_cancel.set()
+        await stop_on.wait()
+        return await real_cancel(task_id, *args, **kwargs)
+
+    async def held_read(session: Any, run: Any) -> Any:
+        nonlocal hold_read
+        if hold_read and run.task_id == runner["id"]:
+            hold_read = (
+                False  # the read of the resume: after its commit, before its job is registered
+            )
+            in_resume.set()
+            await resume_on.wait()
+        return await real_read(session, run)
+
+    monkeypatch.setattr(engine, "cancel_queued", held_cancel)
+    monkeypatch.setattr(engine, "read", held_read)
+
+    async def race() -> tuple[int, str, Any]:
+        stopping = asyncio.ensure_future(engine.stop(runner["id"]))
+        await in_cancel.wait()  # past its checks of the starts and the jobs
+        holder_job = engine._slots.jobs[holder["id"]]
+        gates.release(holder)
+        await asyncio.gather(holder_job)  # the quota has room for the waiting run now
+        waking = asyncio.ensure_future(engine.wake())
+        job = None
+        if registered:
+            await waking
+            job = engine._slots.jobs[runner["id"]]
+        else:
+            await in_resume.wait()
+            assert runner["id"] in engine._slots.starting and runner["id"] not in engine._slots.jobs
+        stop_on.set()
+        try:
+            await stopping
+            code = 200
+        except ArtifactError as error:
+            code = error.status
+            assert error.message == "The artifact is just being started"
+        async with engine._session() as session:
+            row = await engine._run_of(session, runner["id"])
+            status_after_stop = str(row.status)
+        resume_on.set()
+        await waking
+        return code, status_after_stop, job
+
+    assert api.portal is not None
+    code, status_after_stop, job = api.portal.call(race)
+    gates.release(runner)  # the run's Heavy action may end, if the run goes on
+    wait_until(lambda: runner["id"] in engine._jobs, lambda held: not held)
+    ended = (run_of(api, runner)["status"], _newest(api, runner)["status"])
+    if registered:
+        assert (code, status_after_stop, *ended) == (200, "stopped", "stopped", "stopped")
+        assert job is not None and job.cancelled()
+    else:
+        assert (code, status_after_stop, *ended) == (409, "running", "done", "done")
+    assert engine._quota_gate.has(runner["id"]) is False
+    assert runner["id"] not in _queue_tasks(api)
+    assert runner["id"] not in engine._waiting and runner["id"] not in engine._queued
+
+
+def test_a_stop_of_a_card_that_neither_starts_nor_runs_nor_waits_is_refused_as_before(
+    api: TestClient, gates: Gates
+) -> None:
+    never, finished = make_task(api), make_task(api)
+    assert _go(api, finished, _flow(api, PLAIN)).status_code == 201
+    gates.release(finished)
+    done = _until(api, finished, "done")
+    engine = _engine(api)
+    wait_until(lambda: finished["id"] in engine._jobs, lambda held: not held)
+    for task in (never, finished):
+        refused = _stop(api, task)
+        assert (refused.status_code, refused.json()["detail"]) == (
+            409,
+            "The artifact is not being processed",
+        )
+    assert _executions(api, never) == []
+    assert [(e["id"], e["status"]) for e in _executions(api, finished)] == [(done["id"], "done")]
+    assert run_of(api, finished)["status"] == "done"
 
 
 # ── restart ───────────────────────────────────────────────────────────
