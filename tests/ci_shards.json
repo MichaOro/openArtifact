@@ -4,6 +4,7 @@
     "rules": {
       "blocks": 1,
       "files": {
+        "tests/test_check_adr_links.py": {"tests": 25, "seconds": 1.5, "basis": "estimate", "block": 1},
         "tests/test_e2e_fixture_imports.py": {"tests": 1, "seconds": 0.8, "basis": "measured", "block": 1},
         "tests/test_edge_kinds.py": {"tests": 2, "seconds": 0.3, "basis": "measured", "block": 1},
         "tests/test_handbook.py": {"tests": 31, "seconds": 6.7, "basis": "measured", "block": 1},
