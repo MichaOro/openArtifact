@@ -236,12 +236,12 @@ def test_a_queued_card_cancelled_while_the_queue_is_read_can_start_again_at_once
             return found
 
         monkeypatch.setattr(run_queue, "states", held)
-        reading = asyncio.create_task(engine._sync_queued())
+        reading = asyncio.create_task(engine._waker.sync_queued())
         await read_done.wait()
         assert (await engine.cancel_queued(second["id"])) is not None
         let_go.set()
         await reading
-        seen.extend([dict(engine._queued), _refusal(engine._admission, second["id"])])
+        seen.extend([dict(engine._queue_mirror.queued), _refusal(engine._admission, second["id"])])
 
     assert api.portal is not None
     try:
@@ -342,7 +342,7 @@ def test_a_start_after_a_restart_is_refused_for_a_card_that_waited_in_the_queue_
         assert api.portal is not None
         assert api.portal.call(early_start) == (409, "The artifact is already queued", "queued")
         assert began == []
-        assert restarted._queued == {task["id"]: queued.json()["id"]}
+        assert restarted._queue_mirror.queued == {task["id"]: queued.json()["id"]}
     finally:
         api.post(f"/api/tasks/{task['id']}/run/stop")
 

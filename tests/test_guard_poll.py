@@ -175,7 +175,7 @@ def hold(api: TestClient, monkeypatch: pytest.MonkeyPatch) -> Generator[Hold, No
     found.finish.set()
     for task in api.get("/api/tasks").json():
         api.post(f"/api/tasks/{task['id']}/run/stop")
-    wait_until(lambda: len(_engine(api)._jobs), lambda n: n == 0, timeout=15)
+    wait_until(lambda: len(_engine(api)._slots.jobs), lambda n: n == 0, timeout=15)
 
 
 def _running(client: TestClient) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -277,10 +277,10 @@ def test_the_guard_of_an_old_run_does_not_cancel_the_job_of_the_next_run_of_the_
     engine = _engine(api)
     old = engine.monitors[first["execution_id"]][1].hooks
     assert api.post(f"/api/tasks/{task['id']}/run/stop").status_code == 200
-    wait_until(lambda: len(engine._jobs), lambda n: n == 0, timeout=15)
+    wait_until(lambda: len(engine._slots.jobs), lambda n: n == 0, timeout=15)
     second = post(api, f"/api/tasks/{task['id']}/run", pipeline_id=first["pipeline_id"])
     wait_until(lambda: second["execution_id"] in engine.monitors, bool)
-    job = engine._jobs[task["id"]]
+    job = engine._slots.jobs[task["id"]]
 
     _on_loop(api, lambda: old.interrupt(Verdict("pause", "the old guard stops it")))
 

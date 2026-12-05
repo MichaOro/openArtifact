@@ -121,7 +121,7 @@ def test_a_run_is_one_execution_whatever_its_stages_and_steps(api: TestClient) -
     assert _limit(api, 1).status_code == 200
     assert _run(api, task, pipeline).status_code == 201
     engine = api.app.state.engine  # type: ignore[attr-defined]
-    assert len(engine._jobs) + len(engine._starting) == 1
+    assert len(engine._slots.jobs) + len(engine._slots.starting) == 1
     api.post(f"/api/tasks/{task['id']}/run/stop")
 
 
@@ -143,7 +143,7 @@ def test_two_starts_at_the_limit_minus_one_do_not_both_get_in(api: TestClient) -
     assert api.portal is not None
     results = api.portal.call(race)
     assert sorted(r.status for r in results) == ["queued", "running"]
-    assert len(engine._jobs) == 2
+    assert len(engine._slots.jobs) == 2
     for task in tasks:
         api.post(f"/api/tasks/{task['id']}/run/stop")
 
@@ -154,7 +154,7 @@ def test_the_limit_is_read_again_when_the_application_starts(migrated_settings: 
     with TestClient(_create_app(settings), headers=HEADERS) as client:
         assert _limit(client, 2).status_code == 200
     with TestClient(_create_app(settings), headers=HEADERS) as client:
-        assert client.app.state.engine._parallel_limit == 2  # type: ignore[attr-defined]
+        assert client.app.state.engine._slots.parallel_limit == 2  # type: ignore[attr-defined]
 
 
 def test_the_emergency_stop_keeps_its_precedence(api: TestClient) -> None:
@@ -164,8 +164,8 @@ def test_the_emergency_stop_keeps_its_precedence(api: TestClient) -> None:
     assert _limit(api, 1).status_code == 200
     assert _run(api, first, pipeline).status_code == 201
     engine = api.app.state.engine  # type: ignore[attr-defined]
-    engine._stopped = True
+    engine._stop_gate.remember(True)
     refused = _run(api, second, pipeline)
-    engine._stopped = False
+    engine._stop_gate.remember(False)
     assert refused.status_code == 409 and refused.json()["code"] == "stopped"  # not queued
     api.post(f"/api/tasks/{first['id']}/run/stop")

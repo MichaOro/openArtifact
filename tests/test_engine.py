@@ -112,7 +112,7 @@ def test_an_artifact_can_start_again_the_moment_its_run_is_over(client: TestClie
     real_publish = engine._publish
 
     async def watching(task_id: str) -> None:
-        seen.append(task_id in engine._jobs)
+        seen.append(task_id in engine._slots.jobs)
         await real_publish(task_id)
 
     engine._publish = watching

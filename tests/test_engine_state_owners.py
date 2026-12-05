@@ -1,5 +1,5 @@
 """Who owns which state of the run engine: each state that mirrors the database has one owner, and ``RunEngine`` reaches
-it only through that owner. The engine keeps the old private name as a property for the tests that read or set it."""
+it only through that owner. The engine has no second name for the state: the tests reach it through the owner as well."""
 
 from __future__ import annotations
 
@@ -97,23 +97,6 @@ def _self_attribute_nodes(tree: ast.AST, name: str) -> list[ast.Attribute]:
     ]
 
 
-def _forwarding_property_nodes(cls: ast.ClassDef, name: str) -> list[ast.FunctionDef]:
-    """The getter and the setter of the property ``name`` in the class body."""
-    found: list[ast.FunctionDef] = []
-    for node in cls.body:
-        if not isinstance(node, ast.FunctionDef) or node.name != name:
-            continue
-        for decorator in node.decorator_list:
-            if (isinstance(decorator, ast.Name) and decorator.id == "property") or (
-                isinstance(decorator, ast.Attribute)
-                and decorator.attr == "setter"
-                and isinstance(decorator.value, ast.Name)
-                and decorator.value.id == name
-            ):
-                found.append(node)
-    return found
-
-
 # ── StopGate: the emergency stop as this process last saw it ─────────
 
 
@@ -186,62 +169,41 @@ def test_the_stop_gate_answers_from_memory_synchronously_and_reads_the_database_
     assert inspect.iscoroutinefunction(stop_switch.StopGate.blocks) is True
 
 
-def test_the_engine_reads_and_sets_its_old_stop_name_through_the_gate(api: TestClient) -> None:
+def test_the_engine_holds_one_stop_gate_and_the_admission_reads_the_same_one(
+    api: TestClient,
+) -> None:
     engine = _engine(api)
     gate = engine._stop_gate
     assert isinstance(gate, stop_switch.StopGate)
-    assert engine._stopped is False
+    assert gate.active is False
+    assert engine._admission.stop_gate is gate
     gate.remember(True)
-    assert engine._stopped is True  # a change at the gate is seen through the old name
-    engine._stopped = False
-    assert gate.active is False  # an assignment to the old name arrives at the gate
-    assert "_stopped" not in vars(engine)  # no instance attribute shadows the gate
+    try:
+        assert gate.active is True
+        assert (
+            _refusal(engine._admission, "owner-test") == STOPPED
+        )  # a change at the gate is seen by the decision
+    finally:
+        gate.remember(False)
+    assert _refusal(engine._admission, "owner-test") is None
 
 
-def test_setting_the_old_stop_name_refuses_a_start_and_clearing_it_lets_one_through(
+def test_remembering_the_stop_at_the_gate_refuses_a_start_and_clearing_it_lets_one_through(
     api: TestClient,
 ) -> None:
     engine = _engine(api)
     pipeline, task = slow_pipeline(api), make_task(api)
-    engine._stopped = True
+    engine._stop_gate.remember(True)
     assert engine._stop_gate.active is True
     refused = api.post(f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]})
     assert refused.status_code == 409
     assert refused.json()["code"] == stop_switch.CODE
     assert refused.json()["detail"] == stop_switch.MESSAGE
-    engine._stopped = False
+    engine._stop_gate.remember(False)
     assert engine._stop_gate.active is False
     started = api.post(f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]})
     assert started.status_code == 201, started.text
     assert api.post(f"/api/tasks/{task['id']}/run/stop").status_code == 200
-
-
-def test_the_run_engine_holds_the_stop_only_through_its_gate() -> None:
-    cls = _runner_class()
-    init = next(
-        node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "__init__"
-    )
-    assigned = [
-        target
-        for node in ast.walk(init)
-        if isinstance(node, ast.Assign | ast.AnnAssign)
-        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
-        if isinstance(target, ast.Attribute)
-        and target.attr == "_stopped"
-        and isinstance(target.value, ast.Name)
-        and target.value.id == "self"
-    ]
-    assert assigned == []
-    forwarding = _forwarding_property_nodes(cls, "_stopped")
-    assert len(forwarding) == 2  # the getter and the setter
-    inside = {id(node) for function in forwarding for node in ast.walk(function)}
-    outside = [
-        node.lineno for node in _self_attribute_nodes(cls, "_stopped") if id(node) not in inside
-    ]
-    assert outside == []
-    prop = inspect.getattr_static(RunEngine, "_stopped")
-    assert isinstance(prop, property)
-    assert prop.fget is not None and prop.fset is not None
 
 
 def test_stop_active_returns_what_the_database_says_and_the_gate_remembers_it(
@@ -431,20 +393,15 @@ def test_the_quota_gate_decides_synchronously() -> None:
     assert inspect.iscoroutinefunction(quota.QuotaGate.weight_for) is False
 
 
-def test_the_engine_reads_its_old_ledger_name_through_the_gate(api: TestClient) -> None:
+def test_the_engine_holds_its_ledger_in_the_gate(api: TestClient) -> None:
     engine = _engine(api)
     gate = engine._quota_gate
     assert isinstance(gate, quota.QuotaGate)
-    assert engine._ledger is gate.ledger  # the gate's own ledger, not a copy
+    assert engine._admission.quota_gate is gate
     assert gate.reserve("owner-test", "act", quota.CLAUDE_CODE, Decimal("1.0")) is True
-    assert engine._ledger.used() == Decimal(
-        "1.0"
-    )  # a reservation at the gate is seen through the old name
-    assert engine._ledger.release("owner-test") is True
-    assert gate.used() == Decimal(0)  # a release through the old name is seen at the gate
-    assert "_ledger" not in vars(engine)
-    assert "_quota" not in vars(engine)
-    assert "_weights" not in vars(engine)
+    assert gate.ledger.used() == Decimal("1.0")  # a reservation at the gate is in the gate's ledger
+    assert gate.ledger.release("owner-test") is True
+    assert gate.used() == Decimal(0)  # a release at the ledger is seen at the gate
 
 
 def test_set_quota_arrives_at_the_gate_before_the_wake_up(
@@ -469,36 +426,6 @@ def test_set_quota_arrives_at_the_gate_before_the_wake_up(
         )
     ]  # one wake-up, and it already sees the new numbers
     assert gate.on() is True
-
-
-def test_the_run_engine_holds_the_quota_only_through_its_gate() -> None:
-    cls = _runner_class()
-    init = next(
-        node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "__init__"
-    )
-    assigned = [
-        target.attr
-        for node in ast.walk(init)
-        if isinstance(node, ast.Assign | ast.AnnAssign)
-        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
-        if isinstance(target, ast.Attribute)
-        and target.attr in {"_ledger", "_quota", "_weights"}
-        and isinstance(target.value, ast.Name)
-        and target.value.id == "self"
-    ]
-    assert assigned == []
-    assert [node.lineno for node in _self_attribute_nodes(cls, "_quota")] == []
-    assert [node.lineno for node in _self_attribute_nodes(cls, "_weights")] == []
-    forwarding = _forwarding_property_nodes(cls, "_ledger")
-    assert len(forwarding) == 1  # the getter only: no test assigns the ledger
-    inside = {id(node) for function in forwarding for node in ast.walk(function)}
-    outside = [
-        node.lineno for node in _self_attribute_nodes(cls, "_ledger") if id(node) not in inside
-    ]
-    assert outside == []
-    prop = inspect.getattr_static(RunEngine, "_ledger")
-    assert isinstance(prop, property)
-    assert prop.fget is not None and prop.fset is None
 
 
 def test_the_quota_module_imports_only_the_standard_library() -> None:
@@ -541,8 +468,6 @@ def test_refresh_quota_reads_the_operators_settings_into_the_gate(api: TestClien
 
 
 # ── RunSlots: the places, the jobs and the user's limit ──────────────
-
-_SLOT_NAMES = ("_jobs", "_starting", "_parked", "_parallel_limit", "_stopping", "_max_runs")
 
 
 def _fake_job() -> asyncio.Task[None]:
@@ -780,56 +705,58 @@ def test_the_run_slots_module_imports_only_the_standard_library() -> None:
     assert [name for name in modules if name.split(".")[0] not in sys.stdlib_module_names] == []
 
 
-def test_the_engine_reads_its_old_slot_names_as_the_owners_own_objects(api: TestClient) -> None:
+def test_the_engine_holds_the_slots_through_its_owner_and_the_admission_reads_the_same_ones(
+    api: TestClient,
+) -> None:
     engine = _engine(api)
     owner = engine._slots
     assert isinstance(owner, slots.RunSlots)
     assert owner.max_runs == api.app.state.settings.max_concurrent_runs  # type: ignore[attr-defined]
-    assert engine._jobs is owner.jobs
-    assert engine._starting is owner.starting
-    assert engine._parked is owner.parked
+    assert engine._admission.slots is owner
+    assert engine._slots.jobs is engine._admission.slots.jobs
+    assert engine._slots.starting is engine._admission.slots.starting
+    assert engine._slots.parked is engine._admission.slots.parked
     owner.starting.add("owner-test")
-    assert "owner-test" in engine._starting  # a change at the owner is seen through the old name
+    assert (
+        "owner-test" in engine._admission.slots.starting
+    )  # a change at the owner is seen by the decisions
     owner.starting.discard("owner-test")
     owner.parked["owner-execution"] = _fake_parked()
-    assert "owner-execution" in engine._parked
+    assert "owner-execution" in engine._admission.slots.parked
     del owner.parked["owner-execution"]
-    for name in _SLOT_NAMES:
-        assert name not in vars(engine)  # no instance attribute shadows the owner
 
 
-def test_a_job_put_in_through_the_old_name_changes_the_room(api: TestClient) -> None:
+def test_a_job_put_in_the_slots_changes_the_room(api: TestClient) -> None:
     engine = _engine(api)
     owner = engine._slots
     owner.parallel_limit = 2
-    assert engine._has_room() is True
-    engine._jobs["one"] = _fake_job()
-    engine._jobs["two"] = _fake_job()
+    assert engine._admission.has_room() is True
+    engine._slots.jobs["one"] = _fake_job()
+    engine._slots.jobs["two"] = _fake_job()
     try:
-        assert owner.jobs["two"] is engine._jobs["two"]
+        assert owner.jobs["two"] is engine._admission.slots.jobs["two"]
         assert owner.has_room() is False  # 2 == the user's limit
-        assert engine._has_room() is False
+        assert engine._admission.has_room() is False
         assert engine._must_wait() is True
-        del engine._jobs["two"]
+        del engine._slots.jobs["two"]
         assert owner.has_room() is True
-        assert engine._has_room() is True
+        assert engine._admission.has_room() is True
     finally:
-        engine._jobs.pop("one", None)
-        engine._jobs.pop("two", None)
+        engine._slots.jobs.pop("one", None)
+        engine._slots.jobs.pop("two", None)
 
 
-def test_assigning_the_old_limit_name_stores_it_without_a_wake_up(
+def test_setting_the_limit_at_the_slots_stores_it_without_a_wake_up(
     api: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     engine = _engine(api)
     owner = engine._slots
     woken: list[int | None] = []
     monkeypatch.setattr(engine, "wake_soon", lambda: woken.append(owner.parallel_limit))
-    engine._parallel_limit = 2
+    owner.set_parallel_limit(2)
     assert owner.parallel_limit == 2
-    assert engine._parallel_limit == 2
-    assert woken == []  # the old name only stores
-    engine._parallel_limit = None
+    assert woken == []  # the owner only stores
+    owner.set_parallel_limit(None)
     assert owner.parallel_limit is None
     assert woken == []
     engine.set_parallel_limit(3)
@@ -858,63 +785,6 @@ def _class_named(tree: ast.Module, name: str) -> ast.ClassDef:
         if isinstance(node, ast.ClassDef) and node.name == name:
             return node
     raise AssertionError(f"{name} is not in runner.py")
-
-
-def test_the_run_engine_holds_the_slots_only_through_their_owner() -> None:
-    tree = _module_tree()
-    cls = _class_named(tree, "RunEngine")
-    hooks = _class_named(tree, "_GuardHooks")
-    init = next(
-        node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "__init__"
-    )
-    assigned = [
-        target.attr
-        for node in ast.walk(init)
-        if isinstance(node, ast.Assign | ast.AnnAssign)
-        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
-        if isinstance(target, ast.Attribute)
-        and target.attr in _SLOT_NAMES
-        and isinstance(target.value, ast.Name)
-        and target.value.id == "self"
-    ]
-    assert assigned == []
-    getters = {name: _forwarding_property_nodes(cls, name) for name in _SLOT_NAMES}
-    assert {name: len(found) for name, found in getters.items()} == {
-        "_jobs": 1,
-        "_starting": 1,
-        "_parked": 1,
-        "_parallel_limit": 2,  # the getter and the setter: tests assign the limit
-        "_stopping": 0,
-        "_max_runs": 0,
-    }
-    inside = {id(node) for found in getters.values() for f in found for node in ast.walk(f)}
-    for scope in (cls, hooks):
-        touched = [
-            (node.attr, node.lineno)
-            for node in ast.walk(scope)
-            if isinstance(node, ast.Attribute)
-            and node.attr in _SLOT_NAMES
-            and id(node) not in inside
-            and (
-                (isinstance(node.value, ast.Name) and node.value.id == "self")
-                or (
-                    isinstance(node.value, ast.Attribute)
-                    and node.value.attr == "_engine"
-                    and isinstance(node.value.value, ast.Name)
-                    and node.value.value.id == "self"
-                )
-            )
-        ]
-        assert touched == [], scope.name
-    for name in ("_jobs", "_starting", "_parked"):
-        prop = inspect.getattr_static(RunEngine, name)
-        assert isinstance(prop, property), name
-        assert prop.fget is not None and prop.fset is None, name
-    limit = inspect.getattr_static(RunEngine, "_parallel_limit")
-    assert isinstance(limit, property)
-    assert limit.fget is not None and limit.fset is not None
-    assert not hasattr(RunEngine, "_stopping")
-    assert not hasattr(RunEngine, "_max_runs")
 
 
 def test_a_job_is_registered_before_its_first_step(
@@ -949,8 +819,6 @@ def test_a_job_is_registered_before_its_first_step(
 
 
 # ── QueueMirror: the copies of the queue in memory ───────────────────
-
-_QUEUE_NAMES = ("_queued", "_queuing", "_waiting")
 
 
 def test_anyone_waits_looks_at_the_queued_and_the_waiting_cards_only() -> None:
@@ -1073,30 +941,31 @@ def test_the_queue_mirror_opens_no_session_and_awaits_nothing() -> None:
     assert "session" not in names and "AsyncSession" not in names
 
 
-def test_the_engine_reads_its_old_queue_names_as_the_mirrors_own_objects(api: TestClient) -> None:
+def test_the_engine_holds_the_queue_copies_in_its_mirror_and_the_admission_reads_the_same_ones(
+    api: TestClient,
+) -> None:
     engine = _engine(api)
     mirror = engine._queue_mirror
     assert isinstance(mirror, run_queue.QueueMirror)
-    assert engine._queued is mirror.queued
-    assert engine._waiting is mirror.waiting
+    assert engine._admission.queue_mirror is mirror
+    assert engine._queue_mirror.queued is engine._admission.queue_mirror.queued
+    assert engine._queue_mirror.waiting is engine._admission.queue_mirror.waiting
     mirror.queued["owner-test"] = "e1"
     assert (
-        engine._queued["owner-test"] == "e1"
-    )  # a change at the owner is seen through the old name
+        engine._admission.queue_mirror.queued["owner-test"] == "e1"
+    )  # a change at the owner is seen by the decisions
     del mirror.queued["owner-test"]
-    for name in _QUEUE_NAMES:
-        assert name not in vars(engine)  # no instance attribute shadows the owner
 
 
 @pytest.mark.parametrize("container", ["queued", "waiting"])
 def test_a_card_in_the_mirror_makes_a_new_start_wait(api: TestClient, container: str) -> None:
     engine = _engine(api)
     mirror = engine._queue_mirror
-    assert engine._has_room() is True
+    assert engine._admission.has_room() is True
     assert engine._must_wait() is False
     getattr(mirror, container)["owner-test"] = "e1"
     try:
-        assert engine._has_room() is True  # the places are free
+        assert engine._admission.has_room() is True  # the places are free
         assert engine._must_wait() is True  # but somebody waits already
     finally:
         getattr(mirror, container).pop("owner-test", None)
@@ -1140,59 +1009,6 @@ def test_check_can_start_refuses_a_card_the_mirror_holds(api: TestClient) -> Non
         (409, "The artifact is already queued", runner.QUEUED_CODE),
     ]
     engine.check_can_start("owner-test")
-
-
-def test_the_run_engine_holds_the_queue_only_through_its_mirror() -> None:
-    tree = _module_tree()
-    cls = _class_named(tree, "RunEngine")
-    init = next(
-        node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "__init__"
-    )
-    assigned = [
-        target.attr
-        for node in ast.walk(init)
-        if isinstance(node, ast.Assign | ast.AnnAssign)
-        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
-        if isinstance(target, ast.Attribute)
-        and target.attr in _QUEUE_NAMES
-        and isinstance(target.value, ast.Name)
-        and target.value.id == "self"
-    ]
-    assert assigned == []
-    getters = {name: _forwarding_property_nodes(cls, name) for name in _QUEUE_NAMES}
-    assert {name: len(found) for name, found in getters.items()} == {
-        "_queued": 1,  # the getter only: no test assigns it
-        "_waiting": 1,
-        "_queuing": 0,  # no test uses it
-    }
-    inside = {id(node) for found in getters.values() for f in found for node in ast.walk(f)}
-    classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
-    assert "_GuardHooks" in {
-        scope.name for scope in classes
-    }  # the walk sees the helper classes too
-    for scope in classes:
-        touched = [
-            (node.attr, node.lineno)
-            for node in ast.walk(scope)
-            if isinstance(node, ast.Attribute)
-            and node.attr in _QUEUE_NAMES
-            and id(node) not in inside
-            and (
-                (isinstance(node.value, ast.Name) and node.value.id == "self")
-                or (
-                    isinstance(node.value, ast.Attribute)
-                    and node.value.attr == "_engine"
-                    and isinstance(node.value.value, ast.Name)
-                    and node.value.value.id == "self"
-                )
-            )
-        ]
-        assert touched == [], scope.name
-    for name in ("_queued", "_waiting"):
-        prop = inspect.getattr_static(RunEngine, name)
-        assert isinstance(prop, property), name
-        assert prop.fget is not None and prop.fset is None, name
-    assert not hasattr(RunEngine, "_queuing")
 
 
 class _ReadingSession:
@@ -1239,11 +1055,11 @@ def test_a_card_queued_while_the_queue_is_read_stays_and_a_card_gone_from_the_da
 
     async def sync() -> None:
         mine.append(asyncio.current_task())
-        async with engine._wake_lock:  # no wake-up of the application runs its own read meanwhile
+        async with engine._waker.lock:  # no wake-up of the application runs its own read meanwhile
             mirror.queued["gone"] = "e-gone"
             mirror.waiting["gone-waiting"] = "e-gone-waiting"
             mirror.queuing.add("being-queued")
-            await engine._sync_queued()
+            await engine._waker.sync_queued()
 
     assert api.portal is not None
     try:
@@ -1264,7 +1080,6 @@ _LEAF_NAMES = ("_stop_gate", "_quota_gate", "_slots", "_queue_mirror")
 #: The methods of ``RunEngine`` that reach the four owners only through the admission.
 _ADMITTING = (
     "check_can_start",
-    "_has_room",
     "_must_wait",
     "_standing",
     "_admit_start",
@@ -1540,7 +1355,7 @@ def test_the_engine_answers_what_its_admission_answers_after_a_leaf_changed(
             except ArtifactError as error:
                 refused.append((error.status, error.message, error.code))
         return (
-            (engine._has_room(), owner.has_room()),
+            owner.has_room(),
             (engine._must_wait(), owner.must_wait()),
             (engine._standing(), owner.standing()),
             tuple(refused),
@@ -1560,10 +1375,10 @@ def test_the_engine_answers_what_its_admission_answers_after_a_leaf_changed(
     finally:
         engine._stop_gate.remember(False)
     assert seen == [
-        ((True, True), (False, False), (standing, standing), (None, None)),
-        ((True, True), (True, True), (standing, standing), (QUEUED, QUEUED)),
-        ((False, False), (True, True), (standing, standing), (None, None)),
-        ((True, True), (False, False), (standing, standing), (STOPPED, STOPPED)),
+        (True, (False, False), (standing, standing), (None, None)),
+        (True, (True, True), (standing, standing), (QUEUED, QUEUED)),
+        (False, (True, True), (standing, standing), (None, None)),
+        (True, (False, False), (standing, standing), (STOPPED, STOPPED)),
     ]
 
 
@@ -1693,8 +1508,6 @@ def test_a_run_moving_on_waits_behind_a_waiting_run_although_the_quota_has_room(
 
 
 # ── Waker: one wake-up at a time works on the queue ──────────────────
-
-_WAKE_NAMES = ("_wake_lock", "_wakes", "_closing")
 
 
 class _QuietWakes:
@@ -1835,13 +1648,6 @@ def test_the_engine_holds_the_wake_ups_only_through_its_waker(api: TestClient) -
     assert isinstance(owner, waker.Waker)
     assert owner.admission is engine._admission
     assert isinstance(owner.lock, asyncio.Lock)
-    assert engine._wake_lock is owner.lock
-    assert [name for name in _WAKE_NAMES if name in vars(engine)] == []
-    prop = inspect.getattr_static(RunEngine, "_wake_lock")
-    assert isinstance(prop, property)
-    assert prop.fget is not None and prop.fset is None
-    assert not hasattr(RunEngine, "_wakes")
-    assert not hasattr(RunEngine, "_closing")
 
 
 def test_after_shutdown_the_waker_is_closing_and_no_wake_up_is_scheduled(api: TestClient) -> None:
@@ -1969,7 +1775,7 @@ def test_a_second_wake_up_waits_for_the_first_before_it_reads_anything(
         two = asyncio.create_task(second())
         await events["second began"].wait()
         seen = dict(entries)
-        locked = engine._wake_lock.locked()
+        locked = engine._waker.lock.locked()
         events["release"].set()
         results = list(await asyncio.gather(one, two))
         return seen, locked, results, dict(entries)
@@ -1992,35 +1798,10 @@ def _waker_class() -> ast.ClassDef:
 
 
 def test_the_run_engine_holds_the_wake_ups_only_through_its_waker() -> None:
-    tree = _module_tree()
-    cls = _class_named(tree, "RunEngine")
+    cls = _class_named(_module_tree(), "RunEngine")
     init = next(
         node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == "__init__"
     )
-    assigned = [
-        target.attr
-        for node in ast.walk(init)
-        if isinstance(node, ast.Assign | ast.AnnAssign)
-        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
-        if isinstance(target, ast.Attribute) and target.attr in _WAKE_NAMES
-    ]
-    assert assigned == []
-    forwarding = _forwarding_property_nodes(cls, "_wake_lock")
-    assert len(forwarding) == 1  # the getter only: a test holds the lock, none assigns it
-    assert [ast.unparse(node) for node in forwarding[0].body if isinstance(node, ast.Return)] == [
-        "return self._waker.lock"
-    ]
-    assert _forwarding_property_nodes(cls, "_wakes") == []
-    assert _forwarding_property_nodes(cls, "_closing") == []
-    classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
-    assert "_GuardHooks" in {scope.name for scope in classes}
-    touched = [
-        (node.attr, node.lineno)
-        for scope in classes
-        for node in ast.walk(scope)
-        if isinstance(node, ast.Attribute) and node.attr in _WAKE_NAMES
-    ]
-    assert touched == []  # not on self, not on the engine of a helper class
     built = [
         node.value
         for node in ast.walk(init)
@@ -2044,14 +1825,13 @@ def test_the_run_engine_holds_the_wake_ups_only_through_its_waker() -> None:
         node.name: node
         for node in cls.body
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
-        and node.name in ("wake_soon", "wake", "_sync_queued", "shutdown")
+        and node.name in ("wake_soon", "wake", "shutdown")
     }
     assert {
         name: bool(_self_attribute_nodes(node, "_waker")) for name, node in methods.items()
     } == {
         "wake_soon": True,
         "wake": True,
-        "_sync_queued": True,
         "shutdown": True,
     }
     shutdown = methods["shutdown"]
@@ -2787,16 +2567,6 @@ def test_the_slots_store_the_users_limit_and_a_limit_of_none_removes_it() -> Non
     assert owner.parallel_limit is None and owner.has_room() is True
 
 
-def test_the_old_name_of_the_limit_stores_in_the_owner_and_wakes_nothing(api: TestClient) -> None:
-    engine = _engine(api)
-    engine._slots.set_parallel_limit(3)
-    assert engine._parallel_limit == 3
-    woken: list[str] = []
-    engine.wake_soon = lambda: woken.append("wake")  # type: ignore[method-assign]
-    engine._parallel_limit = 5  # the old name still stores in the owner, and does not wake
-    assert engine._slots.parallel_limit == 5 and woken == []
-
-
 # ── the emergency stop, the shutdown and the limits, and recover: structure ──
 
 _LIFECYCLE = ("set_stop", "shutdown", "set_parallel_limit", "refresh_parallel_limit")
@@ -2817,9 +2587,6 @@ def test_the_emergency_stop_the_shutdown_and_the_limits_touch_the_owners_only_by
     None
 ):
     assert _owner_touches(_LIFECYCLE) == []
-    setter = _engine_methods_named("_parallel_limit")[1]  # the getter is first
-    assert [ast.unparse(d) for d in setter.decorator_list] == ["_parallel_limit.setter"]
-    assert _lines(setter.body[-1:]) == ["self._slots.set_parallel_limit(limit)"]
 
 
 def test_the_emergency_stop_re_reads_the_starts_each_turn_and_takes_the_jobs_after_the_database() -> (
@@ -3047,15 +2814,6 @@ _WHOLE_CLASS_OWNERS = {
 #: Attributes that are read, not called, and why. Everything else of an owner must be a call of a public plain function of its class.
 _NAMED_EXCEPTIONS = {
     "__init__": "construction of the owners",
-    "_jobs": "forwarding view: the owner's own container, for the tests",
-    "_starting": "forwarding view: the owner's own container, for the tests",
-    "_parked": "forwarding view: the owner's own container, for the tests",
-    "_queued": "forwarding view: the owner's own container, for the tests",
-    "_waiting": "forwarding view: the owner's own container, for the tests",
-    "_ledger": "forwarding view: the owner's own ledger, for the tests",
-    "_parallel_limit": "forwarding view: the owner's limit, for the tests (getter and setter)",
-    "_stopped": "forwarding view: the gate's flag, for the tests (getter and setter)",
-    "_wake_lock": "forwarding view: the waker's lock, for the tests",
 }
 _NAMED_SCALARS = {
     **_SCALAR_READS,
@@ -3103,8 +2861,9 @@ def test_runner_reaches_no_owner_except_by_calling_a_public_operation_or_in_a_na
     assert forbidden == []
 
 
-def test_the_named_places_are_the_forwarding_views_and_no_method_that_decides() -> None:
-    """The exceptions are exactly the forwarding views and the construction: a method that decides is not among them."""
+def test_the_named_places_are_the_construction_only_and_the_engine_has_no_forwarding_view() -> None:
+    """The only named method is the construction of the owners: a method that decides is not among them, and no property of
+    ``RunEngine`` is left that could hand an owner's container to a caller."""
     cls = _class_named(_module_tree(), "RunEngine")
     properties = {
         node.name
@@ -3115,6 +2874,67 @@ def test_the_named_places_are_the_forwarding_views_and_no_method_that_decides() 
             for d in node.decorator_list
         )
     }
-    assert set(_NAMED_EXCEPTIONS) - {"__init__"} <= properties
+    assert properties == set()
+    assert set(_NAMED_EXCEPTIONS) == {"__init__"}
     assert all(_NAMED_EXCEPTIONS.values())
     assert all(reason for reason in _NAMED_SCALARS.values())
+
+
+#: The names the engine had for the state of its owners (forwarding views), and the delegations that only tests called.
+_REMOVED_NAMES = (
+    "_stopped",
+    "_ledger",
+    "_jobs",
+    "_starting",
+    "_parked",
+    "_parallel_limit",
+    "_queued",
+    "_waiting",
+    "_wake_lock",
+    "_has_room",
+    "_sync_queued",
+    "_agent_kind",
+)
+#: The attributes the owners took over earlier: the engine has none of them either.
+_MOVED_NAMES = (
+    "_quota",
+    "_weights",
+    "_stopping",
+    "_max_runs",
+    "_queuing",
+    "_wakes",
+    "_closing",
+)
+
+
+@pytest.mark.parametrize("name", _REMOVED_NAMES + _MOVED_NAMES)
+def test_the_run_engine_has_none_of_the_old_names_of_the_owners_state(name: str) -> None:
+    assert not hasattr(RunEngine, name)
+    assert name not in {
+        node.name
+        for node in _class_named(_module_tree(), "RunEngine").body
+        if hasattr(node, "name")
+    }
+
+
+def test_no_class_of_the_runner_names_an_old_attribute_of_the_owners_state() -> None:
+    """No attribute of that name is assigned or read on any object in ``runner.py``: not in ``__init__``, not by a helper class."""
+    tree = _module_tree()
+    classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
+    assert "_GuardHooks" in {
+        scope.name for scope in classes
+    }  # the walk sees the helper classes too
+    names = set(_REMOVED_NAMES + _MOVED_NAMES)
+    touched = [
+        (scope.name, node.attr, node.lineno)
+        for scope in classes
+        for node in ast.walk(scope)
+        if isinstance(node, ast.Attribute) and node.attr in names
+    ]
+    assert touched == []
+
+
+def test_the_live_engine_has_no_instance_attribute_of_the_old_names(api: TestClient) -> None:
+    engine = _engine(api)
+    assert [name for name in _REMOVED_NAMES + _MOVED_NAMES if name in vars(engine)] == []
+    assert [name for name in _REMOVED_NAMES + _MOVED_NAMES if hasattr(engine, name)] == []

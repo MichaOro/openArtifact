@@ -107,10 +107,15 @@ def api(migrated_settings: Settings) -> Generator[TestClient, None, None]:
         ):  # nothing must run on into the teardown (a stop that frees a place lets the next one go on: stop again)
             for task in client.get("/api/tasks").json():
                 client.post(f"/api/tasks/{task['id']}/run/stop")
-            if not (engine._jobs or engine._waiting or engine._starting or engine._queued):
+            if not (
+                engine._slots.jobs
+                or engine._queue_mirror.waiting
+                or engine._slots.starting
+                or engine._queue_mirror.queued
+            ):
                 break
             time.sleep(0.1)
-        wait_until(lambda: len(engine._jobs), lambda n: n == 0, timeout=15)
+        wait_until(lambda: len(engine._slots.jobs), lambda n: n == 0, timeout=15)
 
 
 def _engine(client: TestClient) -> Any:
@@ -188,7 +193,7 @@ def _queue_tasks(client: TestClient) -> list[str]:
 
 def _used(client: TestClient) -> str:
     assert client.portal is not None
-    return quota.show(client.portal.call(_engine(client)._ledger.used))
+    return quota.show(client.portal.call(_engine(client)._quota_gate.ledger.used))
 
 
 def _card(client: TestClient, task: dict[str, Any]) -> dict[str, Any]:
@@ -482,9 +487,9 @@ def test_a_waiting_run_holds_no_job_and_no_place_of_the_limits(
     _until(api, runner, "waiting")
     engine = _engine(api)
     wait_until(
-        lambda: runner["id"] in engine._jobs, lambda held: not held
+        lambda: runner["id"] in engine._slots.jobs, lambda held: not held
     )  # its job ended: nothing of it runs
-    assert len(engine._jobs) == 1 and engine._has_room() is True
+    assert len(engine._slots.jobs) == 1 and engine._admission.has_room() is True
     assert _card(api, runner)["id"] == runner["id"]
     assert (
         api.delete(f"/api/tasks/{runner['id']}").status_code == 409
@@ -613,14 +618,14 @@ def _until_it_waits(client: TestClient, gates: Gates, runner: dict[str, Any]) ->
     gates.release(runner)
     _until(client, runner, "waiting")
     engine = _engine(client)
-    wait_until(lambda: runner["id"] in engine._jobs, lambda held: not held)
+    wait_until(lambda: runner["id"] in engine._slots.jobs, lambda held: not held)
 
 
 def _settled(client: TestClient, gates: Gates, task: dict[str, Any]) -> tuple[str, str]:
     """Let the card's run end if it goes on; then the status of its run row and of its execution."""
     gates.release(task)
     engine = _engine(client)
-    wait_until(lambda: task["id"] in engine._jobs, lambda held: not held)
+    wait_until(lambda: task["id"] in engine._slots.jobs, lambda held: not held)
     return run_of(client, task)["status"], _newest(client, task)["status"]
 
 
@@ -629,7 +634,10 @@ def _nothing_left(client: TestClient, task: dict[str, Any]) -> None:
     engine = _engine(client)
     assert engine._quota_gate.has(task["id"]) is False
     assert task["id"] not in _queue_tasks(client)
-    assert task["id"] not in engine._waiting and task["id"] not in engine._queued
+    assert (
+        task["id"] not in engine._queue_mirror.waiting
+        and task["id"] not in engine._queue_mirror.queued
+    )
 
 
 @pytest.mark.parametrize(
@@ -796,7 +804,7 @@ def test_a_start_of_a_card_while_its_stop_is_on_its_way_is_refused_and_no_run_is
     assert stopped == (409, "The artifact is not being processed")
     assert _executions(api, task) == []
     assert [r for r in api.get("/api/runs").json() if r["task_id"] == task["id"]] == []
-    assert task["id"] not in engine._jobs and gates.entered[task["id"]] == 0
+    assert task["id"] not in engine._slots.jobs and gates.entered[task["id"]] == 0
 
 
 def test_a_wake_up_that_stopped_at_a_card_being_stopped_goes_on_when_the_stop_ends_in_a_409(
@@ -959,7 +967,7 @@ def test_a_parked_run_whose_job_the_stop_cancelled_is_not_let_go_while_its_stop_
     ended = _newest(api, runner)
     assert (ended["status"], ended["note"]) == ("stopped", "Cancelled while waiting")
     assert run_of(api, runner)["status"] == "stopped"
-    wait_until(lambda: len(engine._parked), lambda n: n == 0)
+    wait_until(lambda: len(engine._slots.parked), lambda n: n == 0)
     _nothing_left(api, runner)
 
 
@@ -1074,7 +1082,7 @@ def test_the_emergency_stop_goes_on_past_a_card_a_user_is_stopping_and_does_not_
     ended, aborted = _newest(api, task), _newest(api, other)
     assert (ended["status"], ended["note"]) == ("stopped", "stopped")  # ended by the user's stop
     assert (aborted["status"], aborted["note"]) == ("stopped", "EMERGENCY STOP")
-    wait_until(lambda: len(engine._jobs), lambda n: n == 0)
+    wait_until(lambda: len(engine._slots.jobs), lambda n: n == 0)
 
 
 def test_a_waiting_run_that_is_lost_when_it_is_its_turn_applies_its_end_action_once(
@@ -1110,7 +1118,7 @@ def test_a_stop_of_a_card_that_neither_starts_nor_runs_nor_waits_is_refused_as_b
     gates.release(finished)
     done = _until(api, finished, "done")
     engine = _engine(api)
-    wait_until(lambda: finished["id"] in engine._jobs, lambda held: not held)
+    wait_until(lambda: finished["id"] in engine._slots.jobs, lambda held: not held)
     for task in (never, finished):
         refused = _stop(api, task)
         assert (refused.status_code, refused.json()["detail"]) == (
@@ -1295,9 +1303,12 @@ def test_a_run_inside_a_called_pipeline_waits_with_its_job_parked_and_goes_on_as
     waiting = _until(api, runner, "waiting")
     assert waiting["note"] == "Waiting: position 1 · weight 0.75 of quota 1 (in use 0.75)"
     engine = _engine(api)
-    assert runner["id"] in engine._jobs and len(engine._parked) == 1  # the job is alive ...
     assert (
-        engine._has_room() is True and len(engine._jobs) - len(engine._parked) == 1
+        runner["id"] in engine._slots.jobs and len(engine._slots.parked) == 1
+    )  # the job is alive ...
+    assert (
+        engine._admission.has_room() is True
+        and len(engine._slots.jobs) - len(engine._slots.parked) == 1
     )  # ... and counts for no place
     assert run_of(api, runner)["status"] == "waiting"
     _stays(api, runner, "waiting", 0.3)
@@ -1306,7 +1317,7 @@ def test_a_run_inside_a_called_pipeline_waits_with_its_job_parked_and_goes_on_as
     assert resumed["id"] == waiting["id"]
     gates.release(runner)
     assert _until(api, runner, "done")["id"] == waiting["id"]
-    assert _queue_tasks(api) == [] and _used(api) == "0" and not engine._parked
+    assert _queue_tasks(api) == [] and _used(api) == "0" and not engine._slots.parked
 
 
 def test_stopping_a_run_that_waits_inside_a_called_pipeline_ends_it(
@@ -1322,8 +1333,8 @@ def test_stopping_a_run_that_waits_inside_a_called_pipeline_ends_it(
     ended = _newest(api, runner)
     assert (ended["status"], ended["note"]) == ("stopped", "Cancelled while waiting")
     engine = _engine(api)
-    wait_until(lambda: len(engine._parked), lambda n: n == 0)
-    assert _queue_tasks(api) == [] and runner["id"] not in engine._waiting
+    wait_until(lambda: len(engine._slots.parked), lambda n: n == 0)
+    assert _queue_tasks(api) == [] and runner["id"] not in engine._queue_mirror.waiting
 
 
 def test_a_run_that_waited_inside_a_called_pipeline_is_interrupted_by_a_restart(
