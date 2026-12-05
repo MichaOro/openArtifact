@@ -123,6 +123,13 @@ _START_WAIT_SECONDS = 10.0
 QUEUED_CODE = admission.QUEUED_CODE
 #: The note of a run that was stopped by hand (``stop`` without a reason of its own).
 STOPPED_NOTE = "stopped"
+#: What the 409 of a refused stop says, by the reason the owner gave: a start on its way, a stop on its way (it answers for the card) or the
+#: caller being the card's own job (an agent of the run that stops its own card would cancel and await itself).
+_STOP_REFUSED = {
+    slots.StopRefusal.STARTING: "The artifact is just being started",
+    slots.StopRefusal.STOPPING: "The artifact is already being stopped",
+    slots.StopRefusal.OWN_JOB: "A run cannot stop its own card",
+}
 
 
 def _declared(graph: Mapping[str, Any], kind: NodeKind, key: str) -> list[dict[str, Any]]:
@@ -1131,7 +1138,7 @@ class RunEngine:
                 result = self._queued_read(execution, None)
             changes.updated.extend(await self._renumber(session))
             await session.commit()
-        self._queue_mirror.queued.pop(task_id, None)
+        self._queue_mirror.drop_queued(task_id)
         self.history.publish(changes)
         return result
 
@@ -1157,13 +1164,13 @@ class RunEngine:
                 ).scalars()
                 changes.updated.extend(ExecutionRead.of(row) for row in rows)
             await session.commit()
-        self._queue_mirror.queued.clear()
+        self._queue_mirror.drop_all_queued()
         self.history.publish(changes)
         return len(ids)
 
     def forget_queued(self, task_id: str) -> None:
         """The card was deleted: its queue entry went with it (the foreign key); forget it in memory and let the places behind it move up."""
-        if self._queue_mirror.queued.pop(task_id, None) is not None:
+        if self._queue_mirror.drop_queued(task_id):
             self.wake_soon()
 
     async def watch_queue(self, interval: float = run_queue.CHECK_SECONDS) -> None:
@@ -1722,19 +1729,15 @@ class RunEngine:
         ``note`` is what the run and its execution say about the end (the emergency stop gives its own). What the run asked to be done to its
         card at its end (ADR-111) is done after the run is closed.
         """
-        if task_id in self._slots.starting:
-            raise ArtifactError(409, "The artifact is just being started")
-        if self._slots.being_stopped(task_id):  # the stop on its way answers for the card
-            raise ArtifactError(409, "The artifact is already being stopped")
-        if self._slots.jobs.get(task_id) is asyncio.current_task():
-            # the run's own task would cancel and await itself (an agent of the run that stops its own card)
-            raise ArtifactError(409, "A run cannot stop its own card")
-        # no await before the mark: until the stop is over, a wake-up does not begin the card and a start is refused
-        self._slots.stopping.add(task_id)
+        # the checks and the mark are one step of the owner, with no await before it: until the stop is over, a wake-up does not begin
+        # the card and a start is refused
+        refusal = self._slots.begin_stop(task_id)
+        if refusal is not None:
+            raise ArtifactError(409, _STOP_REFUSED[refusal])
         wakes_itself = False  # the stop took a waiting entry and wakes the queue itself
         owed: str | None = None  # the end action of a job the stop took after its run had ended
         try:
-            if task_id not in self._slots.jobs:
+            if not self._slots.has_job(task_id):
                 cancelled = await self.cancel_queued(
                     task_id
                 )  # a start that waits in the queue (ADR-129)
@@ -1779,7 +1782,7 @@ class RunEngine:
                 self.wake_soon()  # a wake-up stopped at the card being stopped: what it held back may begin now
             if owed is not None:
                 await self._apply_end(task_id, owed)
-        self._queue_mirror.waiting.pop(task_id, None)
+        self._queue_mirror.drop_waiting(task_id)
         self._quota_gate.release(task_id)
         if waiting:
             self.wake_soon()  # what was behind it may go on now

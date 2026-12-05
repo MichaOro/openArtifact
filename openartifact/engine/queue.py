@@ -123,6 +123,11 @@ class QueueMirror:
         del self.queued[task_id]
         return True
 
+    def drop_all_queued(self) -> None:
+        """No card waits in the queue any more (the emergency stop ended them all): ``queued`` is emptied in place, ``waiting`` and
+        ``queuing`` are left as they are."""
+        self.queued.clear()
+
     def drop_waiting(self, task_id: str) -> bool:
         """The card's run does not wait mid-pipeline any more. Whether it was noted."""
         if task_id not in self.waiting:

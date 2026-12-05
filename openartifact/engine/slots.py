@@ -8,13 +8,25 @@ the check of these values and the registration that follows it have no ``await``
 from __future__ import annotations
 
 import asyncio
+import enum
+
+
+class StopRefusal(enum.Enum):
+    """Why a stop of a card is not let through (see :meth:`RunSlots.begin_stop`)."""
+
+    #: The card has a start on its way.
+    STARTING = "starting"
+    #: Another stop of the card is on its way.
+    STOPPING = "stopping"
+    #: The caller is the card's own job (it would cancel and await itself).
+    OWN_JOB = "own_job"
 
 
 class RunSlots:
     """The registry of what runs in this process, and the only place that holds it.
 
     Only :attr:`parallel_limit` mirrors the database (the operator's personal setting ``max_parallel_executions``); the rest lives in the
-    process only. The start path of the engine calls the operations below; its other methods still use the containers directly. The containers are
+    process only. The engine calls the operations below; the containers are
     the same objects that the engine's old private names return.
     """
 
@@ -60,6 +72,20 @@ class RunSlots:
         """The future a parked run waits on, or ``None`` when the execution is not parked. The caller reads it where it needs the value to stay
         the one it saw, before its own awaits."""
         return self.parked.get(execution_id)
+
+    def begin_stop(self, task_id: str) -> StopRefusal | None:
+        """Check whether a stop of the card is let through and, if it is, mark the card as being stopped: one step, so no ``await`` can come
+        between the checks and the mark. The checks are made in this order: a start on its way, a stop on its way, the caller being the
+        card's own job (read here, with ``asyncio.current_task()``). The first that applies is returned and nothing is marked then; ``None``:
+        the card is marked and the stop goes on (the engine raises the errors; this owner raises none)."""
+        if task_id in self.starting:
+            return StopRefusal.STARTING
+        if self.being_stopped(task_id):
+            return StopRefusal.STOPPING
+        if self.jobs.get(task_id) is asyncio.current_task():
+            return StopRefusal.OWN_JOB
+        self.stopping.add(task_id)
+        return None
 
     def has_room(self) -> bool:
         """Whether one more execution fits under the operator's cap and the user's limit. A run that waits inside a called pipeline keeps
