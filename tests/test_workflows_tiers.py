@@ -726,3 +726,19 @@ def test_the_compose_file_recommends_a_fixed_version_and_keeps_its_default() -> 
     assert re.search(r"^#.*OPENARTIFACT_TAG=\d+\.\d+\.\d+", compose, flags=re.M)
     readme = (ROOT / "deploy" / "README.md").read_text(encoding="utf-8")
     assert re.search(r"OPENARTIFACT_TAG.*fixed version|fixed version.*OPENARTIFACT_TAG", readme)
+
+
+def test_the_workflow_that_calls_the_release_grants_every_permission_a_job_of_the_release_asks_for() -> (
+    None
+):
+    # a called workflow cannot have more permissions than its caller gives: when a job of release.yml asks for more than the calling job
+    # grants, the run of the caller does not start at all ("startup_failure", no job is shown)
+    levels = {"none": 0, "read": 1, "write": 2}
+    asked: dict[str, int] = {}
+    for job in load("release.yml")["jobs"].values():
+        for scope, level in (job.get("permissions") or {}).items():
+            asked[scope] = max(asked.get(scope, 0), levels[level])
+    caller = load("release-please.yml")["jobs"]["release"]
+    granted = {scope: levels[level] for scope, level in caller["permissions"].items()}
+    missing = {scope for scope, level in asked.items() if granted.get(scope, 0) < level}
+    assert not missing, f"the calling job does not grant {sorted(missing)}"
