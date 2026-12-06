@@ -280,9 +280,7 @@ def test_a_waiting_run_that_goes_on_leaves_the_queue_copy_then_registers_its_job
     after = body[body.index(block) + 1 :]
     assert _lines(after) == [
         "self._queue_mirror.drop_waiting(task_id)",
-        "self._bus.publish('run.updated', result.model_dump(mode='json'))",
-        "self.history.publish(changes)",
-        "self._slots.register_job(task_id, asyncio.create_task(self._execute(task_id, execution_id, elapsed=float(request.get('elapsed') or 0.0), steps=int(request.get('steps') or 0), seq=int(request.get('seq') or 0))))",
+        "try:\n    self._bus.publish('run.updated', result.model_dump(mode='json'))\n    self.history.publish(changes)\nfinally:\n    self._slots.register_job(task_id, asyncio.create_task(self._execute(task_id, execution_id, elapsed=float(request.get('elapsed') or 0.0), steps=int(request.get('steps') or 0), seq=int(request.get('seq') or 0))))",
     ]
     assert _awaits(after) == []  # the memory follows the database in one step
 
@@ -432,7 +430,7 @@ def test_the_end_of_a_stop_keeps_its_order_and_its_conditions() -> None:
     body = _engine_method("stop").body
     (guarded,) = [step for step in body if isinstance(step, ast.Try)]
     assert _lines(guarded.finalbody) == [
-        "if owed is not None:\n    self._quota_gate.release(task_id)",
+        "if owed is not None:\n    self._quota_gate.release(task_id)\n    self.wake_soon()",
         "if self._slots.end_stop(task_id) and (not wakes_itself):\n    self.wake_soon()",
         "if owed is not None:\n    await self._apply_end(task_id, owed)",
     ]
