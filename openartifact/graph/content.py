@@ -10,6 +10,7 @@ from openartifact.graph.mock import CASES_KEY, MOCK_KEY
 from openartifact.graph.node_types import node_type
 from openartifact.graph.observe import stored_observe
 from openartifact.graph.placements import KEY
+from openartifact.graph.readable_references import labels_of, resolve_config
 from openartifact.graph.repository import GraphRepository
 from openartifact.models import Graph, GraphEdge, GraphNode
 
@@ -67,6 +68,11 @@ async def graph_of(session: AsyncSession, graph_id: str, *, mocks: bool = False)
         ],
         "edges": [_edge(e) for e in edges],
     }
+    # a reference written with the name of a node (a draft saved by a client that did not convert it) reads with the node's id: what the check,
+    # a publication and a run see names the node (ADR-082, update of 2026-12-06)
+    labels = labels_of(content["nodes"])
+    for each in content["nodes"]:
+        each["config"] = resolve_config(each["config"], labels)
     if graph is not None and graph.kind == "pipeline":
         # the observe mode (ADR-088) is part of the publication: carried only when set, so a graph that never had one keeps its fingerprint
         trigger = next((n for n in nodes if n.kind == "trigger"), None)

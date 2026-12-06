@@ -43,6 +43,7 @@ from openartifact.graph.node_types import NODE_TYPES, Ports, kind_of
 from openartifact.graph.observe import describe, of_content
 from openartifact.graph.observe_state import published_setting
 from openartifact.graph.publishing import graph_for_run
+from openartifact.graph.readable_references import explain, labels_of
 from openartifact.graph.secret_scan import assigned, shapes
 from openartifact.models import Graph, NodeKind, Secret
 from openartifact.runtime import file_paths
@@ -222,6 +223,8 @@ class _Checker:
         self.nodes: list[Mapping[str, Any]] = list(graph["nodes"])
         self.edges: list[Mapping[str, Any]] = list(graph["edges"])
         self.by_id = {str(n["id"]): n for n in self.nodes}
+        #: The names the editor writes a node by inside a reference (what a reference written with a name that names no node, or two, is told by)
+        self.labels = labels_of(self.nodes)
         self.definitions = definitions
         self.card_fields = card_fields
         self.secrets = secrets
@@ -384,7 +387,10 @@ class _Checker:
                     self.add("error", "secret_missing", node, f"the secret '{name}' does not exist")
             for shown, ref, problem in references_in(text):
                 if ref is None:
-                    self.add("error", "reference_malformed", node, f"{shown}: {problem}")
+                    if (said := explain(shown, self.labels)) is not None:
+                        self.add("error", "reference_unknown_node", node, said)
+                    else:
+                        self.add("error", "reference_malformed", node, f"{shown}: {problem}")
                 else:
                     self.check_reference(node, shown, ref, before)
                     self.check_list_reference(node, shown, ref, whole=False)
