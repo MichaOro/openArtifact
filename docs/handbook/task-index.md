@@ -79,5 +79,6 @@ Find what you want to do in the left column; the right column names the page and
 
 | I want to ... | Chapter |
 |---------------|---------|
+| Build, publish and start a pipeline, test it with a dry run, and understand why a start or a run was refused | [Pipelines and the pipeline editor](pipelines.md) |
 | Add, move, copy and delete nodes, draw and remove connections, look up a shortcut, understand what is saved and what the check says before publishing | [Graph editor](graph-editor.md) |
 | Make an action definition, build it from nodes, give it inputs and outputs, publish it and catch a failure | [Actions and action definitions](actions.md) |

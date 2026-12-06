@@ -27,6 +27,18 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [Catching a lazy agent](lazy-agent.md): check that an agent got its input and did real work.
 - [Releases](releases.md): what each version brought and what to do when you update.
 
+## 5 Pipelines and the pipeline editor
+
+- [Pipelines and the pipeline editor](pipelines.md): the words of the chapter and where to look first.
+- [The pipelines page](pipelines-page.md): list, search, panel, create, rename and delete a pipeline.
+- [The pipeline editor](pipelines-editor.md): toolbar, canvas, node windows, saving and links.
+- [The nodes of a pipeline](pipelines-nodes.md): Trigger, Stage, Action, Pipeline and Complete.
+- [The way through a pipeline](pipelines-order.md): order of stages and actions, failures, limits.
+- [Draft, versions and publishing](pipelines-versions.md): publish, check, go back, what a run keeps.
+- [Starting a pipeline](pipelines-starting.md): ways to start, what happens, refusals, the queue.
+- [Dry run and observe mode](pipelines-dry-run.md): test without writing; observe a new pipeline.
+- [Pipeline messages and limits](pipelines-mistakes.md): messages with cures, and the limits.
+
 ## 6 Graph editor
 
 - [Graph editor](graph-editor.md): the canvas of pipelines and action definitions, and the pages about it.
