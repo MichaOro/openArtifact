@@ -1824,6 +1824,10 @@ class RunEngine:
                 else:
                     break
         finally:
+            if owed is not None:
+                # the job was cancelled in its last steps, before it gave its place back, and this stop ends in a refusal: who took the job
+                # gives the place back (before the mark ends: no start of the card can take a place in between)
+                self._quota_gate.release(task_id)
             if self._slots.end_stop(task_id) and not wakes_itself:
                 self.wake_soon()  # a wake-up stopped at the card being stopped: what it held back may begin now
             if owed is not None:

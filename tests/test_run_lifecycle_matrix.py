@@ -332,8 +332,6 @@ for _phase, _status in (
     MATRIX[_phase, "guard abort"] = _cell_of(_status)
     MATRIX[_phase, "guard pause"] = _cell_of(_status)
     MATRIX[_phase, "stop"] = _cell_of(_status, NOT_PROCESSED)
-# (A stop of a paused run in the removal of its files has no cell yet.)
-del MATRIX["in the removal of the files of a paused run", "stop"]
 
 CELLS = [
     pytest.param(phase, who, cell, id=f"{who} {phase}") for (phase, who), cell in MATRIX.items()
