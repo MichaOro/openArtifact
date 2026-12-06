@@ -47,8 +47,12 @@ class StopState(BaseModel):
     #: left out of the answer when it is empty.
     not_stopped: list[str] = []
 
+    # No return annotation on purpose: pydantic takes the serialization schema of the document from the annotation, and ``dict[str, Any]``
+    # (or ``Any``) would describe the answer as an object without fields. Without one, the schema is the model's own.
     @model_serializer(mode="wrap")
-    def _leave_out_an_empty_list(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+    def _leave_out_an_empty_list(  # type: ignore[no-untyped-def]
+        self, handler: SerializerFunctionWrapHandler
+    ):
         data: dict[str, Any] = handler(self)
         if not data.get("not_stopped"):
             data.pop("not_stopped", None)
