@@ -1217,3 +1217,51 @@ def test_the_emergency_stop_leaves_a_paused_run_whose_end_is_saved_to_finish_its
     assert rig.applied == [(rig.task["id"], _ARCHIVE)]
     assert [status for status, _ in _rows(api, rig.task)] == ["stopped"]
     assert _left_over(rig.engine, rig.task["id"], rig.execution_id) == {}
+
+
+def test_the_stop_of_a_new_run_does_not_take_the_end_action_of_the_earlier_run_of_the_card_that_is_still_finishing(
+    api: TestClient, hold: Hold, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+    applied = _recorded_ends(engine)
+    reached = [asyncio.Event(), asyncio.Event()]
+    release = [asyncio.Event(), asyncio.Event()]
+    calls: list[int] = []
+    real_drop = engine._drop_files
+
+    async def drop_files(execution_id: str) -> None:
+        number = len(calls)
+        calls.append(number)
+        if number < 2:  # the first call is the earlier run's, the second the cancelled new run's
+            reached[number].set()
+            await release[number].wait()
+        await real_drop(execution_id)
+
+    monkeypatch.setattr(engine, "_drop_files", drop_files)
+    seen: dict[str, Any] = {}
+
+    async def race() -> None:
+        earlier = await engine.start(task["id"], pipeline["id"])
+        engine.defer_to_end(task["id"], _id_of(earlier), _ARCHIVE)
+        await gates.entry(task, 1).wait()
+        gates.permit(
+            task
+        )  # the earlier run ends by itself: its end is saved, its card is free, its last steps wait
+        await reached[0].wait()
+        earlier_job = engine._slots.tails_snapshot()
+        await engine.start(task["id"], pipeline["id"])
+        await gates.entry(task, 2).wait()
+        stopping = asyncio.ensure_future(
+            engine.stop(task["id"])
+        )  # takes the new run's job, which waits in its last steps
+        await reached[1].wait()
+        release[0].set()  # the earlier run goes on while the stop of the new one is on its way
+        await asyncio.wait_for(asyncio.gather(*earlier_job), 10)
+        seen["applied while the stop is on its way"] = list(applied)
+        release[1].set()
+        await asyncio.wait_for(stopping, 10)
+
+    _on_loop(api, race, hold.finish, *release)
+    assert seen["applied while the stop is on its way"] == [(task["id"], _ARCHIVE)]
+    assert applied == [(task["id"], _ARCHIVE)]
+    assert _left_over(engine, task["id"]) == {}
