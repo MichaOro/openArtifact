@@ -279,9 +279,7 @@ def test_the_totals_of_a_session_grow_by_the_round_and_the_end_does_not_set_them
     # the end without numbers leaves them, one with smaller numbers does not lower them, one with bigger ones raises them
     done = _run(client, lambda db: store.finish_session(db, sid, "done"))
     assert (done.tokens_in, done.tokens_out) == (16, 10)
-    done = _run(
-        client, lambda db: store.finish_session(db, sid, "done", tokens_in=2, tokens_out=1)
-    )
+    done = _run(client, lambda db: store.finish_session(db, sid, "done", tokens_in=2, tokens_out=1))
     assert (done.tokens_in, done.tokens_out) == (16, 10)
     done = _run(
         client, lambda db: store.finish_session(db, sid, "done", tokens_in=20, tokens_out=12)
@@ -474,9 +472,7 @@ def test_migration_0105_adds_the_two_token_columns_and_keeps_every_old_row_with_
         assert conn.execute(
             "SELECT tokens, prompt_tokens, completion_tokens FROM assistant_messages"
         ).fetchall() == [(18, None, None)]  # no back-fill: an old message shows none
-        conn.execute(
-            "UPDATE assistant_messages SET prompt_tokens = 11, completion_tokens = 7"
-        )
+        conn.execute("UPDATE assistant_messages SET prompt_tokens = 11, completion_tokens = 7")
     command.downgrade(alembic_config(), "0104")
     with sqlite3.connect(db) as conn:
         columns = [r[1] for r in conn.execute("PRAGMA table_info(assistant_messages)")]

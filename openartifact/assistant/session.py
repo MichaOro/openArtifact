@@ -68,7 +68,17 @@ EMERGENCY = "Emergency stop"
 #: The tool node id every tool of the assistant carries, so the loop reports its calls as events.
 TOOL_NODE = "assistant"
 
-_TURN_KEYS = ("turn", "state", "finish_reason", "tokens", "total_tokens", "tool_calls", "wrap_up")
+_TURN_KEYS = (
+    "turn",
+    "state",
+    "finish_reason",
+    "tokens",
+    "prompt_tokens",
+    "completion_tokens",
+    "total_tokens",
+    "tool_calls",
+    "wrap_up",
+)
 _TOOL_KEYS = ("turn", "state", "tool", "ok", "duration_ms")
 
 

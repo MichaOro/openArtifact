@@ -65,8 +65,8 @@ async def stream_events(bus: EventBusDep) -> StreamingResponse:
       first 300 characters of the answer, the tokens of the request and in all, the number of tool calls it asked for,
       or ``error``); the flow page shows the rounds.
 
-    - ``assistant.turn`` (``{"session_id", "turn", "state", "finish_reason", "tokens", "total_tokens", "tool_calls", "wrap_up",
-      "error"}``) and ``assistant.tool_call`` (``{"session_id", "turn", "state", "tool", "ok", "duration_ms"}``): what a session of
+    - ``assistant.turn`` (``{"session_id", "turn", "state", "finish_reason", "tokens", "prompt_tokens", "completion_tokens",
+      "total_tokens", "tool_calls", "wrap_up", "error"}``) and ``assistant.tool_call`` (``{"session_id", "turn", "state", "tool", "ok", "duration_ms"}``): what a session of
       the assistant does (card #268, ADR-127), the same shape as ``agent.turn`` and ``agent.tool_call`` but with the session
       instead of the execution; ``error`` is only ``true``; never an argument, a result or a text. No page listens to them yet.
     - ``assistant.notice`` (``{"kind", "resets_at", "token"}``): a small fact the assistant window may show (card #290); ``kind`` is ``github_rate_limit``

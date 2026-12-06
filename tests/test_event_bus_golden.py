@@ -54,7 +54,7 @@ TYPES: list[tuple[str, int, bool]] = [
     ("task.questions", 4000, True),
     ("task.updated", 4100, True),
 ]
-SENTENCES_DIGEST = "65bd71d855936aab70c31ad1ed0ebbd1706b089efb92dfbf73e6c216e0abc3fd"
+SENTENCES_DIGEST = "6791202dfbafa0cafc571c28aa379a96ade139bc753c4a0fdd4a46ba6be82c81"
 
 
 def test_the_catalogue_of_distribution_0_is_unchanged_in_names_order_and_flags() -> None:
