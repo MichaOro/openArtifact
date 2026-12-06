@@ -26,7 +26,7 @@ from openartifact.engine import queue as run_queue
 from openartifact.engine.history import utcnow
 from openartifact.engine.runner import RunEngine
 from openartifact.exceptions import ArtifactError
-from openartifact.models import NodeKind
+from openartifact.models import NodeKind, RunStatus
 from openartifact.models.settings import AppSetting
 from tests import test_weighted_quota as weighted_tests
 from tests.helpers import build_pipeline, make_task, slow_pipeline, wait_for_run
@@ -95,6 +95,15 @@ def _self_attribute_nodes(tree: ast.AST, name: str) -> list[ast.Attribute]:
         and isinstance(node.value, ast.Name)
         and node.value.id == "self"
     ]
+
+
+def _asynchronous_methods(owner: type) -> list[str]:
+    """The functions defined in the class of an owner that are coroutine functions (an owner decides synchronously: there are none)."""
+    return sorted(
+        name
+        for name, member in vars(owner).items()
+        if inspect.isfunction(member) and inspect.iscoroutinefunction(member)
+    )
 
 
 # ── StopGate: the emergency stop as this process last saw it ─────────
@@ -597,36 +606,9 @@ def test_the_run_slots_decide_synchronously() -> None:
     assert inspect.iscoroutinefunction(slots.RunSlots.has_room) is False
     assert inspect.iscoroutinefunction(slots.RunSlots.busy) is False
     assert inspect.iscoroutinefunction(slots.RunSlots.release_own) is False
-    methods = sorted(
-        name
-        for name, member in vars(slots.RunSlots).items()
-        if inspect.isfunction(member) and not name.startswith("__")
-    )
-    assert methods == [
-        "any_starting",
-        "anything_runs",
-        "begin_start",
-        "begin_stop",
-        "being_stopped",
-        "busy",
-        "end_is_saved",
-        "end_start",
-        "end_stop",
-        "forget_job",
-        "has_job",
-        "has_room",
-        "job_ids",
-        "jobs_snapshot",
-        "mark_end_saved",
-        "parked_future",
-        "register_job",
-        "release_own",
-        "set_parallel_limit",
-        "starting_count",
-        "tails_snapshot",
-        "take_job",
-        "took_job",
-    ]  # no other method that could hide an await
+    assert (
+        _asynchronous_methods(slots.RunSlots) == []
+    )  # no method, new ones included, that could hide an await
     for name in (
         "begin_start",
         "begin_stop",
@@ -920,24 +902,9 @@ def test_the_queue_mirror_is_synchronous() -> None:
     assert inspect.iscoroutinefunction(run_queue.QueueMirror.is_queued) is False
     assert inspect.iscoroutinefunction(run_queue.QueueMirror.keys) is False
     assert inspect.iscoroutinefunction(run_queue.QueueMirror.reconcile) is False
-    methods = sorted(
-        name
-        for name, member in vars(run_queue.QueueMirror).items()
-        if inspect.isfunction(member) and not name.startswith("__")
-    )
-    assert methods == [
-        "anyone_waits",
-        "begin_queuing",
-        "drop_all_queued",
-        "drop_queued",
-        "drop_waiting",
-        "end_queuing",
-        "is_queued",
-        "is_waiting",
-        "keys",
-        "note_queued",
-        "reconcile",
-    ]
+    assert (
+        _asynchronous_methods(run_queue.QueueMirror) == []
+    )  # no method, new ones included, that could hide an await
     for name in (
         "begin_queuing",
         "end_queuing",
@@ -1336,22 +1303,9 @@ def test_the_admission_decides_synchronously() -> None:
     assert inspect.iscoroutinefunction(admission.Admission.enter_wait) is False
     assert inspect.iscoroutinefunction(admission.Admission.leave_wait) is False
     assert inspect.iscoroutinefunction(admission.Admission.unpark) is False
-    methods = sorted(
-        name
-        for name, member in vars(admission.Admission).items()
-        if inspect.isfunction(member) and not name.startswith("__")
-    )
-    assert methods == [
-        "check_can_start",
-        "enter_wait",
-        "first_place",
-        "has_room",
-        "leave_wait",
-        "must_wait",
-        "place_for",
-        "standing",
-        "unpark",
-    ]  # no other method that could hide an await
+    assert (
+        _asynchronous_methods(admission.Admission) == []
+    )  # no method, new ones included, that could hide an await
 
 
 def test_the_engine_admission_holds_the_engines_own_four_owners(api: TestClient) -> None:
@@ -1870,45 +1824,6 @@ def test_the_run_engine_holds_the_wake_ups_only_through_its_waker() -> None:
     )  # the wake-ups end before the jobs are cancelled
 
 
-def test_the_waker_registers_a_start_with_no_await_after_the_head_of_the_queue_was_read() -> None:
-    cls = _waker_class()
-    wake = next(
-        node for node in cls.body if isinstance(node, ast.AsyncFunctionDef) and node.name == "wake"
-    )
-    (locked,) = [node for node in wake.body if isinstance(node, ast.AsyncWith)]
-    assert ast.unparse(locked.items[0].context_expr) == "self.lock"
-    assert [ast.unparse(node) for node in locked.body[:2]] == [
-        "await self.sync_queued()",
-        "await self._publish_places()",
-    ]
-    (loop,) = [node for node in locked.body if isinstance(node, ast.While)]
-    assert ast.unparse(loop.test) == "not self.admission.stop_gate.active"  # read afresh every turn
-    reads = [index for index, node in enumerate(loop.body) if isinstance(node, ast.AsyncWith)]
-    tries = [index for index, node in enumerate(loop.body) if isinstance(node, ast.Try)]
-    assert len(reads) == 1 and len(tries) == 1
-    head = loop.body[reads[0]]
-    assert isinstance(head, ast.AsyncWith)
-    assert ast.unparse(head.items[0].context_expr) == "self._open_session()"
-    assert [ast.unparse(node) for node in head.body] == ["entry = await run_queue.head(session)"]
-    between = loop.body[reads[0] + 1 : tries[0]]
-    assert [
-        node for step in between for node in ast.walk(step) if isinstance(node, ast.Await)
-    ] == []
-    assert ast.unparse(between[-1]) == "self.admission.slots.starting.add(entry.task_id)"
-    checks = [ast.unparse(node.test) for node in between if isinstance(node, ast.If)]
-    assert checks == [
-        "entry is None",
-        "not (waiting and entry.parked) and (not self.admission.has_room())",
-        "not (waiting and entry.parked) and self.admission.slots.busy(entry.task_id)",
-        "self.admission.slots.being_stopped(entry.task_id)",
-    ]
-    guarded = loop.body[tries[0]]
-    assert isinstance(guarded, ast.Try)
-    assert [ast.unparse(node) for node in guarded.finalbody] == [
-        "self.admission.slots.starting.discard(entry.task_id)"
-    ]
-
-
 def test_the_waker_module_imports_neither_the_engine_nor_the_application() -> None:
     imported = _imports(waker)
     assert "openartifact.engine.admission" in imported  # the walk found the imports
@@ -2057,6 +1972,348 @@ def test_the_quota_gate_gives_the_weight_of_a_kind_and_zero_for_an_unknown_one()
     )  # the weights are read, never copied or changed by the lookup
 
 
+# ── the operations that make the admission one step ──────────────────
+
+
+def test_park_keeps_the_future_and_the_card_of_a_parked_run_and_unpark_takes_both_away() -> None:
+    owner = slots.RunSlots(3)
+    first, second = _fake_parked(), _fake_parked()
+    owner.park("e1", "c1", first)
+    owner.park("e2", "c2", second)
+    assert owner.parked == {"e1": first, "e2": second}
+    assert owner.parked_cards == {"e1": "c1", "e2": "c2"}
+    assert owner.parked_future("e1") is first
+    owner.unpark("e1")
+    assert owner.parked == {"e2": second} and owner.parked_cards == {"e2": "c2"}
+    owner.unpark("e1")  # once is enough, twice does no harm
+    owner.unpark("never-parked")
+    assert owner.parked == {"e2": second} and owner.parked_cards == {"e2": "c2"}
+    owner.unpark("e2")
+    assert owner.parked == {} and owner.parked_cards == {}
+
+
+def test_a_run_parked_by_the_owner_does_not_count_until_it_is_unparked() -> None:
+    owner = slots.RunSlots(1)
+    owner.register_job("c1", _fake_job())
+    assert owner.has_room() is False
+    owner.park("e1", "c1", _fake_parked())
+    assert owner.has_room() is True
+    owner.unpark("e1")
+    assert owner.has_room() is False
+
+
+def test_hold_back_notes_a_card_and_release_hold_says_whether_it_was_noted() -> None:
+    owner = slots.RunSlots(1)
+    assert owner.release_hold("c") is False
+    owner.hold_back("c")
+    owner.hold_back("c")  # noted once
+    assert owner.held_back == {"c"}
+    assert owner.release_hold("c") is True
+    assert owner.held_back == set()
+    assert owner.release_hold("c") is False
+
+
+def test_the_end_of_a_stop_releases_the_hold_of_the_card_and_of_no_other() -> None:
+    owner = slots.RunSlots(1)
+    owner.hold_back("c")
+    owner.hold_back("d")
+    assert owner.end_stop("c") is True
+    assert owner.held_back == {"d"}
+    assert owner.end_stop("c") is False
+
+
+def test_note_waiting_notes_the_run_of_the_card_and_drop_waiting_takes_it_away() -> None:
+    mirror = run_queue.QueueMirror()
+    mirror.note_waiting("c", "e1")
+    assert mirror.waiting == {"c": "e1"} and mirror.queued == {} and mirror.queuing == set()
+    assert mirror.is_waiting("c") is True and mirror.anyone_waits() is True
+    mirror.note_waiting("c", "e2")  # a later run of the card replaces the note
+    assert mirror.waiting == {"c": "e2"}
+    assert mirror.drop_waiting("c") is True
+    assert mirror.waiting == {} and mirror.anyone_waits() is False
+    assert mirror.drop_waiting("c") is False
+
+
+def _refusal_text(error: ArtifactError | None) -> tuple[int, str, str | None] | None:
+    return None if error is None else (error.status, error.message, error.code)
+
+
+def _checked(owner: admission.Admission, task_id: str) -> tuple[int, str, str | None] | None:
+    """What ``check_can_start`` raises for the card, as plain values."""
+    try:
+        owner.check_can_start(task_id)
+    except ArtifactError as error:
+        return _refusal_text(error)
+    return None
+
+
+def test_a_refusal_is_answered_with_the_error_it_always_was() -> None:
+    assert _refusal_text(admission.refusal_error(admission.StartRefusal.STOPPED)) == STOPPED
+    assert _refusal_text(admission.refusal_error(admission.StartRefusal.PROCESSING)) == BUSY
+    assert _refusal_text(admission.refusal_error(admission.StartRefusal.QUEUED)) == QUEUED
+    with pytest.raises(ValueError, match="must queue is not refused"):
+        admission.refusal_error(admission.StartRefusal.MUST_QUEUE)
+
+
+def test_try_begin_start_marks_the_card_as_having_a_start_on_its_way_and_a_second_start_is_refused() -> (
+    None
+):
+    owner = _admission()
+    assert owner.try_begin_start("c") is None
+    assert owner.slots.starting == {"c"} and owner.queue_mirror.queuing == set()
+    assert owner.try_begin_start("c") is admission.StartRefusal.PROCESSING
+    assert owner.slots.starting == {"c"}  # a refusal marks nothing more
+    assert owner.try_begin_start("d") is None
+    assert owner.slots.starting == {"c", "d"}
+    assert owner.try_begin_start("e") is admission.StartRefusal.MUST_QUEUE  # two places, both taken
+
+
+def _held(owner: admission.Admission, how: str, task_id: str = "c") -> None:
+    """Bring the owners into the state that refuses a start of the card for the reason ``how``."""
+    if how == "stopped":
+        owner.stop_gate.remember(True)
+    elif how == "job":
+        owner.slots.register_job(task_id, _fake_job())
+    elif how == "starting":
+        owner.slots.begin_start(task_id)
+    elif how == "being stopped":
+        owner.slots.stopping.add(task_id)
+    elif how == "waiting":
+        owner.queue_mirror.note_waiting(task_id, "e1")
+    elif how == "queued":
+        owner.queue_mirror.note_queued(task_id, "e1")
+    elif how == "queuing":
+        owner.queue_mirror.begin_queuing(task_id)
+    else:
+        raise AssertionError(how)
+
+
+@pytest.mark.parametrize(
+    ("how", "refusal", "error"),
+    [
+        ("stopped", admission.StartRefusal.STOPPED, STOPPED),
+        ("job", admission.StartRefusal.PROCESSING, BUSY),
+        ("starting", admission.StartRefusal.PROCESSING, BUSY),
+        ("being stopped", admission.StartRefusal.PROCESSING, BUSY),
+        ("waiting", admission.StartRefusal.PROCESSING, BUSY),
+        ("queued", admission.StartRefusal.QUEUED, QUEUED),
+        ("queuing", admission.StartRefusal.QUEUED, QUEUED),
+    ],
+)
+def test_try_begin_start_refuses_for_the_reasons_the_check_names_and_marks_nothing(
+    how: str, refusal: admission.StartRefusal, error: tuple[int, str, str | None]
+) -> None:
+    owner = _admission()
+    _held(owner, how)
+    before = (
+        set(owner.slots.starting),
+        set(owner.queue_mirror.queuing),
+        set(owner.slots.held_back),
+    )
+    assert owner.try_begin_start("c") is refusal
+    assert (
+        owner.try_begin_start("c", dry_run=True) is refusal
+    )  # a dry run is refused for the same reasons
+    assert _refusal_text(admission.refusal_error(refusal)) == error == _checked(owner, "c")
+    assert (
+        set(owner.slots.starting),
+        set(owner.queue_mirror.queuing),
+        set(owner.slots.held_back),
+    ) == before
+
+
+def test_try_begin_start_names_the_first_reason_in_the_order_stop_card_waiting_queued() -> None:
+    owner = _admission()
+    for how in ("queuing", "waiting", "job", "stopped"):
+        _held(owner, how)
+    assert owner.try_begin_start("c") is admission.StartRefusal.STOPPED
+    owner.stop_gate.remember(False)
+    assert owner.try_begin_start("c") is admission.StartRefusal.PROCESSING
+    owner.slots.jobs.clear()
+    assert owner.try_begin_start("c") is admission.StartRefusal.PROCESSING  # waiting before queued
+    owner.queue_mirror.drop_waiting("c")
+    assert owner.try_begin_start("c") is admission.StartRefusal.QUEUED
+
+
+def test_try_begin_start_queues_a_real_start_that_finds_no_place_and_marks_it_as_being_queued() -> (
+    None
+):
+    owner = _admission(max_runs=1)
+    owner.slots.register_job("other", _fake_job())
+    assert owner.try_begin_start("c") is admission.StartRefusal.MUST_QUEUE
+    assert owner.queue_mirror.queuing == {"c"} and owner.slots.starting == set()
+    assert owner.try_begin_start("c") is admission.StartRefusal.QUEUED  # now it is being queued
+
+
+def test_try_begin_start_queues_a_real_start_behind_a_card_that_waits_although_a_place_is_free() -> (
+    None
+):
+    owner = _admission(max_runs=3)
+    owner.queue_mirror.note_queued("first", "e1")
+    assert owner.try_begin_start("c") is admission.StartRefusal.MUST_QUEUE
+    assert owner.queue_mirror.queuing == {"c"} and owner.slots.starting == set()
+
+
+def test_try_begin_start_never_queues_a_dry_run() -> None:
+    owner = _admission(max_runs=1)
+    owner.slots.register_job("other", _fake_job())
+    owner.queue_mirror.note_queued("first", "e1")
+    assert owner.try_begin_start("c", dry_run=True) is None
+    assert owner.slots.starting == {"c"} and owner.queue_mirror.queuing == set()
+
+
+def _queued_entry(
+    task_id: str = "c", *, waiting: bool = False, parked: bool = False
+) -> run_queue.Entry:
+    return run_queue.Entry(
+        1,
+        f"e-{task_id}",
+        task_id,
+        {"parked": True} if parked else {},
+        RunStatus.WAITING.value if waiting else RunStatus.QUEUED.value,
+    )
+
+
+def test_try_begin_queued_marks_the_card_as_having_a_start_on_its_way_when_a_place_is_free() -> (
+    None
+):
+    owner = _admission()
+    assert owner.try_begin_queued(_queued_entry()) is None
+    assert owner.slots.starting == {"c"} and owner.slots.held_back == set()
+    owner.end_start("c")
+    assert owner.slots.starting == set()
+    owner.end_start("c")  # a mark that is gone is not an error
+    assert owner.slots.starting == set()
+
+
+def test_try_begin_queued_holds_the_entry_when_no_place_is_free_and_marks_nothing() -> None:
+    owner = _admission(max_runs=1)
+    owner.slots.register_job("other", _fake_job())
+    assert owner.try_begin_queued(_queued_entry()) is admission.WakeHold.NO_ROOM
+    assert owner.try_begin_queued(_queued_entry(waiting=True)) is admission.WakeHold.NO_ROOM
+    assert owner.slots.starting == set() and owner.slots.held_back == set()
+
+
+@pytest.mark.parametrize("how", ["job", "starting"])
+@pytest.mark.parametrize("waiting", [False, True])
+def test_try_begin_queued_holds_an_entry_whose_card_has_a_job_or_a_start_on_its_way(
+    how: str, waiting: bool
+) -> None:
+    owner = _admission()
+    _held(owner, how)
+    before = set(owner.slots.starting)
+    assert owner.try_begin_queued(_queued_entry(waiting=waiting)) is admission.WakeHold.BUSY
+    assert set(owner.slots.starting) == before and owner.slots.held_back == set()
+
+
+def test_try_begin_queued_holds_an_entry_whose_card_is_being_stopped_and_notes_the_hold() -> None:
+    owner = _admission()
+    _held(owner, "being stopped")
+    assert owner.try_begin_queued(_queued_entry()) is admission.WakeHold.STOPPING
+    assert owner.slots.starting == set() and owner.slots.held_back == {"c"}
+    assert owner.slots.end_stop("c") is True  # its stop asks for the next wake-up
+
+
+def test_try_begin_queued_asks_for_a_place_before_the_card_and_the_job_before_the_stop() -> None:
+    owner = _admission(max_runs=1)
+    _held(owner, "job")
+    _held(owner, "being stopped")
+    assert owner.try_begin_queued(_queued_entry()) is admission.WakeHold.NO_ROOM
+    owner.slots.max_runs = 2
+    assert owner.try_begin_queued(_queued_entry()) is admission.WakeHold.BUSY
+    assert owner.slots.held_back == set()  # the stop is noted only when nothing else held the entry
+    owner.slots.jobs.clear()
+    assert owner.try_begin_queued(_queued_entry()) is admission.WakeHold.STOPPING
+    assert owner.slots.held_back == {"c"}
+
+
+def test_try_begin_queued_lets_a_parked_run_go_on_without_a_place_and_with_its_job() -> None:
+    owner = _admission(max_runs=1)
+    owner.slots.register_job("c", _fake_job())
+    parked = _queued_entry(waiting=True, parked=True)
+    assert owner.try_begin_queued(parked) is None
+    assert owner.slots.starting == {"c"}
+
+
+def test_try_begin_queued_holds_a_parked_run_whose_card_is_being_stopped() -> None:
+    owner = _admission(max_runs=1)
+    owner.slots.register_job("c", _fake_job())
+    _held(owner, "being stopped")
+    assert owner.try_begin_queued(_queued_entry(waiting=True, parked=True)) is (
+        admission.WakeHold.STOPPING
+    )
+    assert owner.slots.starting == set() and owner.slots.held_back == {"c"}
+
+
+def test_a_waiting_entry_that_is_not_parked_needs_a_place_and_a_card_without_a_job() -> None:
+    owner = _admission(max_runs=1)
+    entry = _queued_entry(waiting=True)
+    owner.slots.register_job("c", _fake_job())
+    assert owner.try_begin_queued(entry) is admission.WakeHold.NO_ROOM
+    owner.slots.max_runs = 2
+    assert owner.try_begin_queued(entry) is admission.WakeHold.BUSY
+    owner.slots.jobs.clear()
+    assert owner.try_begin_queued(entry) is None
+
+
+def test_the_admission_says_whether_the_emergency_stop_is_on() -> None:
+    owner = _admission()
+    assert owner.stopped() is False
+    owner.stop_gate.remember(True)
+    assert owner.stopped() is True
+
+
+def test_the_snapshot_of_the_queue_leaves_out_a_waiting_run_that_still_has_its_job() -> None:
+    owner = _admission()
+    owner.queue_mirror.note_queued("q", "e-q")
+    owner.queue_mirror.note_waiting("w1", "e-w1")
+    owner.queue_mirror.note_waiting("w2", "e-w2")
+    owner.slots.register_job("w2", _fake_job())
+    assert owner.queue_snapshot() == (frozenset({"q"}), frozenset({"w1"}))
+    owner.slots.jobs.clear()
+    assert owner.queue_snapshot() == (frozenset({"q"}), frozenset({"w1", "w2"}))
+
+
+def test_reconciling_the_queue_through_the_admission_is_what_the_mirror_does() -> None:
+    owner = _admission()
+    owner.queue_mirror.note_queued("gone", "e-gone")
+    owner.queue_mirror.note_queued("stays", "e-stays")
+    owner.queue_mirror.note_waiting("w", "e-w")
+    before = owner.queue_snapshot()
+    owner.reconcile_queue(
+        before,
+        {
+            "stays": ("e-stays", RunStatus.QUEUED.value),
+            "new": ("e-new", RunStatus.QUEUED.value),
+        },
+    )
+    assert owner.queue_mirror.queued == {"stays": "e-stays", "new": "e-new"}
+    assert owner.queue_mirror.waiting == {}  # the wait is gone from the database and has no job
+
+
+def test_an_extra_rule_of_the_card_holds_back_an_api_start_and_a_queue_start_alike(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rule of the card is made once and both ways to begin ask it: a rule added there needs no second place."""
+    owner = _admission()
+    real = admission.Admission._card_hold
+
+    def extra_rule(
+        self: admission.Admission, task_id: str, *, own_job: bool = False
+    ) -> admission.WakeHold | None:
+        if task_id == "frozen":
+            return admission.WakeHold.BUSY
+        return real(self, task_id, own_job=own_job)
+
+    monkeypatch.setattr(admission.Admission, "_card_hold", extra_rule)
+    assert owner.try_begin_start("frozen") is admission.StartRefusal.PROCESSING
+    assert owner.try_begin_queued(_queued_entry("frozen")) is admission.WakeHold.BUSY
+    assert owner.slots.starting == set()
+    assert owner.try_begin_start("free") is None
+    assert owner.try_begin_queued(_queued_entry("other")) is None
+    assert owner.slots.starting == {"free", "other"}
+
+
 # ── the start path: structure ────────────────────────────────────────
 
 #: The methods of ``RunEngine`` that start a run, queue a start, let a waiting run go on or end an entry of the queue. None of them writes
@@ -2152,14 +2409,12 @@ def test_the_start_path_names_the_operations_it_calls() -> None:
         for name in _START_PATH
     }
     assert {
-        "self._slots.begin_start",
+        "self._admission.try_begin_start",
         "self._slots.end_start",
         "self._queue_mirror.begin_queuing",
         "self._queue_mirror.end_queuing",
     } <= calls["start"]
-    assert {"self._queue_mirror.begin_queuing", "self._queue_mirror.end_queuing"} <= calls[
-        "_enqueue_guarded"
-    ]
+    assert "self._queue_mirror.end_queuing" in calls["_enqueue_guarded"]
     assert "self._queue_mirror.note_queued" in calls["_enqueue"]
     assert "self._queue_mirror.drop_queued" in calls["_start_entry"]
     assert "self._quota_gate.weight_for" in calls["_wake_waiting"]
@@ -2170,44 +2425,6 @@ def test_the_start_path_names_the_operations_it_calls() -> None:
     assert {"self._slots.register_job", "self._queue_mirror.drop_queued"} <= calls["_begin_job"]
     assert {"self._slots.register_job", "self._queue_mirror.drop_waiting"} <= calls["_resume"]
     assert {"self._slots.parked_future", "self._queue_mirror.drop_waiting"} <= calls["_unpark"]
-
-
-def test_a_start_marks_the_card_in_the_step_that_checked_it() -> None:
-    body = _engine_method("start").body
-    check = _index_of(body, "self.check_can_start(task_id, dry_run=dry_run)")
-    mark = _index_of(body, "self._slots.begin_start(task_id)")
-    assert check < mark
-    between = body[check : mark + 1]
-    # the only await on the way is the answer of a start that must queue: that path returns and never reaches the mark
-    assert _awaits(between) == ["await self._enqueue_guarded(task_id, request)"]
-    (queue_guard,) = [step for step in between if isinstance(step, ast.If)]
-    assert ast.unparse(queue_guard.test) == "not dry_run and self._must_wait()"
-    assert isinstance(queue_guard.body[-1], ast.Return)
-    assert isinstance(
-        body[mark + 1], ast.Try
-    )  # the start goes on at once, inside the try that lets the mark go
-
-
-def test_a_start_that_must_queue_enters_the_queuing_mark_before_it_lets_go_of_the_start_mark() -> (
-    None
-):
-    body = _engine_method("start").body
-    guarded = body[_index_of(body, "self._slots.begin_start(task_id)") + 1]
-    assert isinstance(guarded, ast.Try)
-    (handler,) = guarded.handlers
-    assert ast.unparse(cast(ast.expr, handler.type)) == "_NeedsQueueError"
-    assert _lines(handler.body) == ["self._queue_mirror.begin_queuing(task_id)"]
-    assert _lines(guarded.finalbody) == ["self._slots.end_start(task_id)"]
-    assert _awaits(handler.body) == []
-    queued = body[body.index(guarded) + 1]
-    assert isinstance(queued, ast.Try)
-    assert _lines(queued.body) == ["return await self._enqueue(task_id, request)"]
-    assert _lines(queued.finalbody) == ["self._queue_mirror.end_queuing(task_id)"]
-    guard = _engine_method("_enqueue_guarded").body
-    assert _lines(guard[1:2]) == ["self._queue_mirror.begin_queuing(task_id)"]
-    (guard_try,) = [step for step in guard if isinstance(step, ast.Try)]
-    assert _lines(guard_try.body) == ["return await self._enqueue(task_id, request)"]
-    assert _lines(guard_try.finalbody) == ["self._queue_mirror.end_queuing(task_id)"]
 
 
 def test_a_start_that_committed_registers_its_job_and_drops_the_queued_copy_in_that_order() -> None:

@@ -76,6 +76,28 @@ class RunSlots:
         """The start of the card is over (it has its job, it was queued or it failed): the mark goes."""
         self.starting.discard(task_id)
 
+    def park(self, execution_id: str, task_id: str, future: asyncio.Future[None]) -> None:
+        """The run waits inside a called pipeline: its job stays, it does not count, and the wake-up lets it go on by completing ``future``. The
+        card is kept with it, so that a stop that takes the card's job is known to have taken this one."""
+        self.parked[execution_id] = future
+        self.parked_cards[execution_id] = task_id
+
+    def unpark(self, execution_id: str) -> None:
+        """The parked job goes on (or was cancelled): it counts again. An execution that is not parked is left alone."""
+        self.parked.pop(execution_id, None)
+        self.parked_cards.pop(execution_id, None)
+
+    def hold_back(self, task_id: str) -> None:
+        """A wake-up stopped at the card because its stop is on its way: its stop asks for the next wake-up when it is over (:meth:`end_stop`)."""
+        self.held_back.add(task_id)
+
+    def release_hold(self, task_id: str) -> bool:
+        """Forget that a wake-up stopped at the card. Whether one did."""
+        if task_id in self.held_back:
+            self.held_back.discard(task_id)
+            return True
+        return False
+
     def has_job(self, task_id: str) -> bool:
         """Whether the card has a registered job."""
         return task_id in self.jobs
@@ -196,10 +218,7 @@ class RunSlots:
         """The stop of the card is over: its marks go. Whether a wake-up stopped at the card meanwhile."""
         self.stopping.discard(task_id)
         self.taken.discard(task_id)
-        if task_id in self.held_back:
-            self.held_back.discard(task_id)
-            return True
-        return False
+        return self.release_hold(task_id)
 
     def release_own(self, task_id: str) -> None:
         """Forget the card's job if the task that calls this is that job (a run that replaced it keeps its entry). The task goes on, so it moves

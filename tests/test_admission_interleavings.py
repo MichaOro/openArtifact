@@ -308,6 +308,44 @@ def test_the_card_is_checked_after_the_head_of_the_queue_was_read(
     assert wake.started == []
 
 
+def test_a_wake_up_reads_the_queue_then_tells_the_places_and_only_then_reads_the_head(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = _owner()
+    steps: list[str] = []
+    wake = _Wake(monkeypatch, owner, _entry())
+
+    async def states(session: Any) -> dict[str, tuple[str, str]]:
+        steps.append("read the queue")
+        return {}
+
+    async def publish() -> None:
+        steps.append("tell the places")
+
+    async def head(session: Any) -> run_queue.Entry | None:
+        steps.append("read the head")
+        return None
+
+    monkeypatch.setattr(run_queue, "states", states)
+    monkeypatch.setattr(run_queue, "head", head)
+    wake.waker._publish_places = publish
+    assert asyncio.run(wake.waker.wake()) == 0
+    assert steps == ["read the queue", "tell the places", "read the head"]
+
+
+def test_the_emergency_stop_that_comes_on_while_an_entry_begins_ends_the_wake_up_before_the_next_head(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = _owner()
+
+    async def stop_comes_on(entry: run_queue.Entry) -> None:
+        owner.stop_gate.remember(True)
+
+    wake = _Wake(monkeypatch, owner, _entry("first"), _entry("second"), on_start=stop_comes_on)
+    assert asyncio.run(wake.waker.wake()) == 1
+    assert wake.started == ["first"] and wake.reads == 1  # the gate is read afresh at every turn
+
+
 def test_the_card_of_a_queued_start_is_marked_while_it_begins_and_refused_to_every_other_start(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -361,17 +399,11 @@ def test_the_mark_of_a_queued_start_goes_when_the_start_fails_or_is_cancelled(
 
 
 def _api_start(owner: admission.Admission, task_id: str) -> str:
-    """What the engine decides for a start through the API, in one synchronous step: ``refused``, ``queue`` or ``begin`` (and the mark that
-    goes with it)."""
-    try:
-        owner.check_can_start(task_id)
-    except ArtifactError:
-        return "refused"
-    if owner.must_wait():
-        owner.queue_mirror.begin_queuing(task_id)
+    """What the engine decides for a start through the API, in one synchronous step: ``refused``, ``queue`` or ``begin``."""
+    refusal = owner.try_begin_start(task_id)
+    if refusal is admission.StartRefusal.MUST_QUEUE:
         return "queue"
-    owner.slots.begin_start(task_id)
-    return "begin"
+    return "begin" if refusal is None else "refused"
 
 
 @pytest.mark.parametrize("api_first", [True, False])

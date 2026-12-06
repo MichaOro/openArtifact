@@ -129,6 +129,11 @@ class QueueMirror:
         ``queuing`` are left as they are."""
         self.queued.clear()
 
+    def note_waiting(self, task_id: str, execution_id: str) -> None:
+        """The card's run waits mid-pipeline with this execution (noted at once, before its wait is stored, so whoever comes after it goes after
+        it)."""
+        self.waiting[task_id] = execution_id
+
     def drop_waiting(self, task_id: str) -> bool:
         """The card's run does not wait mid-pipeline any more. Whether it was noted."""
         if task_id not in self.waiting:
