@@ -8,7 +8,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from openartifact.engine.context import NodeIndex, RunContext, RunView
-from openartifact.engine.fields import FieldsError, parse_fields, run_set
+from openartifact.engine.fields import (
+    FieldsError,
+    parse_fields,
+    parse_typed_fields,
+    run_set,
+    variable_names,
+)
 from openartifact.engine.results import NodeResult
 from openartifact.graph.node_types import SettingError, node_type
 from tests.helpers import (
@@ -70,8 +76,17 @@ def test_values_are_filled_from_the_run_and_become_variables() -> None:
     result = run_set({"fields": fields}, _view())
     assert result.outcome == "pass"
     assert result.variables == {"summary": "Login broken (gold)", "count": "3", "label": "plain"}
-    assert result.data == {"fields": ["summary", "count", "label"]}
+    assert result.data == {"summary": "Login broken (gold)", "count": "3", "label": "plain"}
     assert result.output == '{"summary":"Login broken (gold)","count":"3","label":"plain"}'
+
+
+def test_the_values_are_also_data_of_the_node_while_they_are_small() -> None:
+    small = run_set({"fields": "a = 1\nb: number = 2"}, _view())
+    assert small.data == {"a": "1", "b": 2} and small.reason is None
+    big = run_set({"fields": "\n".join(f"v{n} = {'x' * 3000}" for n in range(3))}, _view())
+    assert big.outcome == "pass" and big.data == {}, "the context does not hold a second copy"
+    assert big.variables is not None and len(big.variables) == 3
+    assert str(big.reason).startswith("Note: the values are over 8 KiB")
 
 
 def test_detect_stores_json_values_as_what_they_are() -> None:
@@ -136,6 +151,113 @@ def test_what_cannot_be_set_fails_the_node_and_sets_nothing(
 def test_a_secret_that_got_into_the_config_is_never_replaced() -> None:
     result = run_set({"fields": "a = ${secret:KEY}"}, _view())
     assert result.outcome == "fail" and "cannot be a field" in str(result.reason)
+
+
+# ── a type for each field ────────────────────────────────────────────
+
+
+def test_a_row_may_name_a_type_between_the_name_and_the_value() -> None:
+    assert parse_fields("a: number = 1\nvar.b :boolean= true\nc = x: y\nd: json = {\"k\": 1}") == {
+        "a": "1",
+        "b": "true",
+        "c": "x: y",
+        "d": '{"k": 1}',
+    }
+    assert parse_typed_fields("a: number = 1\nb = 2\nc:String=3") == {
+        "a": ("number", "1"),
+        "b": (None, "2"),
+        "c": ("string", "3"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("a: text = 1", "Line 1: 'text' is not a type"),
+        ("ok = 1\nb: = 2", "Line 2: '' is not a type"),
+        ("a: number: json = 1", "Line 1: 'number: json' is not a type"),
+        ("A: number = 1", "Line 1: 'A' is not a variable name"),
+        ("a: number = 1\na: string = 2", "Field 'a' is set twice"),
+    ],
+)
+def test_a_wrong_type_in_a_row_says_which_line_and_what_the_types_are(
+    text: str, message: str
+) -> None:
+    with pytest.raises(FieldsError, match=message) as caught:
+        parse_fields(text)
+    if "type" in message:
+        assert "string, number, boolean or json" in str(caught.value)
+    with pytest.raises(SettingError, match=message):  # the same rule when the node is saved
+        node_type("set").merge_config(None, {"fields": text})
+
+
+def test_a_typed_row_is_stored_as_its_type_whatever_value_types_says() -> None:
+    fields = "\n".join(
+        [
+            "s: string = 3",
+            "n: number = ${node.Fetch.data.n}",
+            "f: number = -1.5e3",
+            "t: boolean = true",
+            "u: boolean = FALSE",
+            'o: json = {"a": [1, 2]}',
+            'q: json = "x"',
+            "z: json = null",
+            "plain = 4",
+        ]
+    )
+    for value_types in ("text", "detect"):
+        result = run_set({"fields": fields, "value_types": value_types}, _view())
+        assert result.outcome == "pass", result.reason
+        assert result.variables == {
+            "s": "3",
+            "n": 3,
+            "f": -1500.0,
+            "t": True,
+            "u": False,
+            "o": {"a": [1, 2]},
+            "q": "x",
+            "z": None,
+            "plain": "4" if value_types == "text" else 4,  # a row without a type reads as before
+        }
+
+
+@pytest.mark.parametrize(
+    ("field", "reason"),
+    [
+        ("score: number = abc", "Field 'score' (number): 'abc' is not a number"),
+        ("score: number =", "Field 'score' (number): '' is not a number"),
+        ("score: number = NaN", "Field 'score' (number): 'NaN' is not a number"),
+        ("score: number = 1e999", "Field 'score' (number): '1e999' is not a number"),
+        ("score: number = true", "Field 'score' (number): 'true' is not a number"),
+        ("ok: boolean = yes", "Field 'ok' (boolean): 'yes' is not true or false"),
+        ("cfg: json = {oops", "Field 'cfg' (json): '{oops' is not valid JSON"),
+        ("cfg: json = NaN", "Field 'cfg' (json): 'NaN' is not valid JSON"),
+        (
+            "score: number = " + "9" * 60 + "x",
+            "Field 'score' (number): '" + "9" * 40 + "...' is not a number",
+        ),
+    ],
+)
+def test_a_value_that_does_not_fit_its_type_fails_the_step_naming_field_type_and_value(
+    field: str, reason: str
+) -> None:
+    result = run_set({"fields": f"fine = 1\n{field}"}, _view())
+    assert result.outcome == "fail" and result.error_kind == "invalid_input"
+    assert result.reason == reason and result.variables is None
+
+
+def test_the_value_in_the_message_is_the_one_the_references_filled_in() -> None:
+    result = run_set({"fields": "n: number = ${node.Fetch.output}"}, _view())
+    assert result.reason == "Field 'n' (number): 'Login broken' is not a number"
+
+
+def test_a_secret_is_still_no_source_in_a_typed_row() -> None:
+    with pytest.raises(FieldsError, match="cannot be a field"):
+        parse_fields("k: string = ${secret:KEY}")
+
+
+def test_the_variables_of_the_typed_rows_are_known_to_the_check() -> None:
+    assert variable_names({"fields": "a: number = 1\nb = 2"}) == ["a", "b"]
 
 
 # ── in a run ─────────────────────────────────────────────────────────
