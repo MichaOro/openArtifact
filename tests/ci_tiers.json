@@ -145,7 +145,8 @@
         "tests/test_http_runner.py", "tests/test_name_resolution.py", "tests/test_sqlite_node.py",
         "tests/test_mcp_tool.py", "tests/test_mcp_client_errors.py", "tests/test_openartifact_tool.py",
         "tests/test_local_tools.py", "tests/test_local_tool_words.py", "tests/test_http_request_tool.py",
-        "tests/test_agent_tools_graph.py", "tests/test_agent_tools_run.py"
+        "tests/test_agent_tools_graph.py", "tests/test_agent_tools_run.py",
+        "tests/test_syntax_checks.py", "tests/test_syntax_check_api.py", "tests/test_syntax_preflight.py"
       ]
     },
     {

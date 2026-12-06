@@ -375,6 +375,10 @@ class PublishCheck(BaseModel):
     findings: list[FindingRead]
     errors: int
     warnings: int
+    notes: list[str] = Field(
+        default_factory=list,
+        description="What could not be checked (the code of a node while the runner is not reachable): never a finding, so no acknowledgement is needed for it.",
+    )
 
 
 class GraphContract(BaseModel):

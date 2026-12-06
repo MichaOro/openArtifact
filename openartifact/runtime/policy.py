@@ -68,6 +68,8 @@ class Profile:
 PROFILES: dict[str, Profile] = {
     "code": Profile("code", "sh", 30, own_output_limit=True),
     "code_tool": Profile("code_tool", "python", 30),
+    # the syntax check of a code setting: the application's own program reads the text and never runs it; a short job of its own
+    "syntax_check": Profile("syntax_check", "python", 10, max_timeout=30),
     # the Code node (ADR-118): Python only, no network, no workspace, no secret; no shell, so a few processes are enough
     "script": Profile(
         "script", "python", 30, own_output_limit=True, job_kind="script", ceiling_processes=16
