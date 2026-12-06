@@ -74,3 +74,9 @@ Find what you want to do in the left column; the right column names the page and
 | I want to ... | Page and section |
 |---------------|------------------|
 | Know what a version brought and what to do when I update | [Releases](releases.md) |
+
+## By chapter
+
+| I want to ... | Chapter |
+|---------------|---------|
+| Make an action definition, build it from nodes, give it inputs and outputs, publish it and catch a failure | [Actions and action definitions](actions.md) |

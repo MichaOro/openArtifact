@@ -27,6 +27,17 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [Catching a lazy agent](lazy-agent.md): check that an agent got its input and did real work.
 - [Releases](releases.md): what each version brought and what to do when you update.
 
+## 7 Actions and action definitions
+
+- [Actions and action definitions](actions.md): what a definition and an action are, and the pages of this chapter.
+- [The list of actions](actions-list.md): make, find, rename, tag and delete a definition; see where it is used.
+- [The action editor](actions-editor.md): Trigger, Output, the order the nodes run in, what ends an action.
+- [When a node or an action fails](actions-failures.md): If the node fails, Retry on fail, the On Fail switch.
+- [Inputs and outputs of an action](actions-inputs-outputs.md): give a definition values and read what it hands back.
+- [Draft and published versions](actions-versions.md): Publish, Discard draft, Publish again, and what a run uses.
+- [Guard actions](actions-guard-actions.md): the purpose For guards, and what is special about it.
+- [Typical mistakes and limits of actions](actions-mistakes.md): the exact messages, their cures and the limits.
+
 ## How this handbook is organised
 
 Every page is one file in the folder `docs/handbook/` of the repository and starts with a short header: an `id` (the file name without `.md`), a `title`, a one-line `summary`, an `order` and the version `since` which the page describes. A page is complete in itself: it names the words it uses and does not need another page to be understood. Links to other pages are for further reading.
