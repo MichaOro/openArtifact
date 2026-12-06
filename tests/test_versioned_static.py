@@ -226,7 +226,7 @@ def test_the_urls_of_the_slots_and_the_manifest_carry_the_build(
     found = manifest(core, "board", url=urls)
     assert found is not None
     modules = [
-        entry["module"]  # type: ignore[index]
+        entry["module"]
         for slot in found["slots"].values()  # type: ignore[attr-defined]
         for entry in slot["entries"]
     ]

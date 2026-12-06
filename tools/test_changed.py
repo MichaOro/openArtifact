@@ -658,7 +658,9 @@ class Pages:
             holds[rel] = set(
                 re.findall(r"""\{%\s*(?:extends|include|import|from)\s+["']([^"']+)["']""", body)
             )
-            entries[rel] = set(re.findall(r"""src="/static/js/([^"]+\.js)\"""", body))
+            entries[rel] = set(
+                re.findall(r"""src="(?:/static/js/|\{\{\s*static_url\('js/)([^"']+\.js)""", body)
+            )
         # a route function that builds its template by a helper (``_page(request, "x.html", ...)``) is found by the constant
         return cls(routes, holds, entries)
 

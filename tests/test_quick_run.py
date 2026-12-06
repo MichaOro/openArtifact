@@ -609,6 +609,35 @@ def test_a_script_loaded_by_a_page_chooses_the_browser_tests_that_name_the_route
     assert not choice.e2e & set(tool.BROWSER_SMOKE)
 
 
+def test_a_script_a_page_names_through_the_static_url_helper_chooses_the_browser_tests_of_the_route(
+    repo: Path,
+) -> None:
+    """The templates name their scripts as ``{{ static_url('js/...') }}`` (the URL carries the build of the static files). Neither the
+    path nor a word of the changed line is in a browser test: only the page that loads the script leads to one."""
+    routes = repo / "openartifact" / "web" / "routes.py"
+    routes.write_text(
+        routes.read_text(encoding="utf-8")
+        + '\n\n@router.get("/gadgets")\ndef gadgets_page():\n    return render("gadgets.html")\n',
+        encoding="utf-8",
+    )
+    _write(
+        repo,
+        {
+            "openartifact/templates/gadgets.html": (
+                '{% extends "base.html" %}<script type="module" src="{{ static_url(\'js/zeta/thing.js\') }}"></script>\n'
+            ),
+            "openartifact/static/js/zeta/thing.js": "export const thing = 1;\n",
+            "tests/e2e/test_gadgets_page.py": 'def test_g(page):\n    page.goto("/gadgets")\n',
+        },
+    )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "a page that names its script through the helper")
+    _edit(repo, "openartifact/static/js/zeta/thing.js", "thing = 1", "thing = 2")
+    choice, _ = _choose(repo)
+    assert "tests/e2e/test_gadgets_page.py" in choice.e2e
+    assert not choice.e2e & set(tool.BROWSER_SMOKE)
+
+
 def test_a_script_no_browser_test_names_chooses_the_smoke_set_and_says_so(repo: Path) -> None:
     _edit(repo, "openartifact/static/js/other.js", "other = 1", "other = 2")
     choice, _ = _choose(repo)
