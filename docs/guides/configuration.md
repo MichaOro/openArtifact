@@ -126,7 +126,7 @@ A coding-agent CLI (Claude Code, OpenCode) runs in a job of the runner, never on
 
 | Variable | Type | Default | Bounds | Meaning |
 |----------|------|---------|--------|---------|
-| `OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED` | boolean | `false` | | Whether an external agent's job and the install job may ask for network access (the model server, the CLI's download). A switch of its own: `OPENARTIFACT_CODE_NETWORK_ALLOWED` does not open it. The runner must offer the agent network too (compose does). The network is not filtered: read the warning in the deploy README. |
+| `OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED` | boolean | `false` | | Whether an external agent's job and the install job may ask for network access (the model server, the CLI's download). A switch of its own: `OPENARTIFACT_CODE_NETWORK_ALLOWED` does not open it. The runner must offer the agent network too (compose does). The network is not filtered: a job with it holds the model key and can reach the internet, so use external agents only on repositories you trust (read the warning in the deploy README). |
 | `OPENARTIFACT_EXTERNAL_CLAUDE_CODE_VERSION` | text | `2.1.326` | `N.N.N` | The fixed version of Claude Code that `openartifact external install claude-code` installs. Never a channel. |
 | `OPENARTIFACT_EXTERNAL_OPENCODE_VERSION` | text | `1.19.6` | `N.N.N`, one the installer pinned | The fixed version of OpenCode that `openartifact external install opencode` installs. Only a version whose archive's SHA256 is pinned in `openartifact/runtime/installer.py` is accepted. |
 
