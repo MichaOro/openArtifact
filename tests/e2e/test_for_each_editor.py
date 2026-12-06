@@ -87,6 +87,8 @@ def test_for_each_is_in_the_flow_cluster_of_the_add_menu_with_its_ports_in_words
 ) -> None:
     action = post(api, "/api/actions", name="Menu")
     page.goto(f"{base_url}/actions/{action['slug']}")
+    # the editor has read its graph: only then does the menu answer a click
+    expect(page.locator(".ge-node--output")).to_be_visible()
     page.click("[data-add-menu]")
     pick_node(page, "for_each")
     card = page.locator(".ge-node--for_each")

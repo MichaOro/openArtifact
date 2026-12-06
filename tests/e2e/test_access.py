@@ -57,6 +57,9 @@ def test_the_board_loads_and_stays_live_with_the_session_cookie(
     secured_api.post("/api/tasks", json={"title": "Before sign-in"}).raise_for_status()
     _signed_in(page, secured_url)
     expect(page.locator(".task-card__title", has_text="Before sign-in")).to_be_visible()  # fetch
+    # the live stream's first connect reloads the board (main.js, onOpen): a card made while that read is on its way can be drawn by its event and
+    # then taken back by the older answer, so it must have landed before the card is made
+    page.wait_for_load_state("networkidle")
 
     secured_api.post("/api/tasks", json={"title": "After sign-in"}).raise_for_status()
     expect(page.locator(".task-card__title", has_text="After sign-in")).to_be_visible()  # SSE
