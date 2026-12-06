@@ -4,7 +4,7 @@ title: OpenArtifact Handbook
 summary: Cover page and table of contents of the OpenArtifact handbook, with how the handbook is organised and how the assistant reads it.
 order: 0
 since: 0.1.0
-handbook_version: 0.5.0 # x-release-please-version
+handbook_version: 0.6.0 # x-release-please-version
 ---
 
 # OpenArtifact Handbook
