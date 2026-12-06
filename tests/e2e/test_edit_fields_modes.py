@@ -70,10 +70,10 @@ def test_a_row_has_a_name_a_type_and_a_value_and_done_saves_the_lines(
     definition, node, window = _open(page, base_url, api)
     expect(rows(window)).to_have_count(1)  # a node without fields starts with one row to type in
     expect(rows(window).locator(".sf__type")).to_have_value(
-        ""
-    )  # a row has no type until one is chosen
+        "string"
+    )  # a new row shows String, which is what a row without a type stores
     expect(rows(window).locator(".sf__type option")).to_have_text(
-        ["Default", "String", "Number", "Boolean", "JSON"]
+        ["String", "Number", "Boolean", "JSON"]
     )
     fill_rows(window, "score: number = 3\nname = Ann\nactive: boolean = true")
     expect(rows(window)).to_have_count(3)
@@ -87,12 +87,39 @@ def test_a_row_has_a_name_a_type_and_a_value_and_done_saves_the_lines(
     node.dblclick(position={"x": 30, "y": 5})  # opened again, the rows are what was saved
     expect(window).to_be_visible()
     for index, (name, kind, value) in enumerate(
-        [("score", "number", "3"), ("name", "", "Ann"), ("active", "boolean", "true")]
+        [("score", "number", "3"), ("name", "string", "Ann"), ("active", "boolean", "true")]
     ):
         row = rows(window).nth(index)
         expect(row.locator(".sf__name")).to_have_value(name)
         expect(row.locator(".sf__type")).to_have_value(kind)
         expect(row.locator(".sf__extra")).to_have_value(value)
+
+
+def test_a_row_without_a_type_shows_the_type_its_value_gets_and_is_not_rewritten(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    definition, node, window = _open(page, base_url, api)
+    window.get_by_role("tab", name="Settings").click()
+    window.get_by_role("tabpanel").get_by_label("Value types").select_option("detect")
+    window.get_by_role("tab", name="Fields").click()
+    fill_rows(window, "a = 3\nb = high\nc: string = 4")
+    window.get_by_role("button", name="Done").click()
+    expect(window).not_to_be_visible()
+    eventually(lambda: _config(api, definition).get("fields"), "a = 3\nb = high\nc: string = 4")
+    node.dblclick(position={"x": 30, "y": 5})
+    expect(window).to_be_visible()
+    for index, kind in enumerate(
+        ["number", "string", "string"]
+    ):  # as the node stores them: a is detected, c was told
+        expect(rows(window).nth(index).locator(".sf__type")).to_have_value(kind)
+    rows(window).nth(0).locator(".sf__extra").fill("true")
+    expect(rows(window).nth(0).locator(".sf__type")).to_have_value(
+        "boolean"
+    )  # it follows the value while it is typed
+    window.get_by_role("button", name="Done").click()
+    expect(window).not_to_be_visible()
+    # the rows nobody gave a type are written without one, so the meaning is the node's setting as before
+    eventually(lambda: _config(api, definition).get("fields"), "a = true\nb = high\nc: string = 4")
 
 
 def test_a_row_can_be_removed_and_a_wrong_name_is_told_before_done(

@@ -125,6 +125,21 @@ test("a row that is added gets a free name and no type, and the list is edited w
   assert.equal(M.moveRow(rows, 0, 5), rows);
 });
 
+test("a row without a type shows what the node's value types make of its value, and a row with one shows its own", () => {
+  const row = (value, type = "") => ({ name: "a", type, value });
+  assert.equal(M.shownType(row("3"), "text"), "string", "text: every value is text");
+  assert.equal(M.shownType(row(""), "text"), "string");
+  const detected = (value) => M.shownType(row(value), "detect");
+  assert.deepEqual(
+    ["3", " -1.5 ", "2e3", "true", "false", "null", '{"a": 1}', "[1, 2]", "high", '"quoted"', "", "${var.n}", "1 2", "tru"].map(detected),
+    ["number", "number", "number", "boolean", "boolean", "json", "json", "json", "string", "string", "string", "string", "string", "string"],
+  );
+  assert.equal(M.shownType(row("3"), undefined), "string", "a node that names no value types stores text");
+  assert.equal(M.shownType(row("3", "string"), "detect"), "string", "a type of the row wins");
+  assert.equal(M.shownType(row("high", "number"), "detect"), "number", "even when the value does not fit it");
+  assert.equal(M.formatRows([row("3")]).includes(":"), false, "showing a type does not write it");
+});
+
 test("a row with a wrong name, a name twice or an unknown type is told before the server is asked", () => {
   const row = (name, type = "", value = "") => ({ name, type, value });
   assert.equal(M.rowsProblem([row("a"), row("b", "json")]), null);

@@ -25,5 +25,6 @@ def fill_rows(window: Locator, text: str) -> None:
         name, _, kind = head.partition(":")
         row = rows(window).nth(index)
         row.locator(".sf__name").fill(name.strip())
-        row.locator(".sf__type").select_option(kind.strip().lower())
+        if kind.strip():  # a row without a type keeps what the select shows for it
+            row.locator(".sf__type").select_option(kind.strip().lower())
         row.locator(".sf__extra").fill(value.strip())
