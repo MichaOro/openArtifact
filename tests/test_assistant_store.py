@@ -225,6 +225,70 @@ def test_finish_sets_status_end_totals_and_a_cut_error(client: TestClient) -> No
     assert again.status == "limit" and again.error == done.error
 
 
+def test_a_message_keeps_the_split_of_the_tokens_of_its_round_and_an_older_one_has_none(
+    client: TestClient,
+) -> None:
+    sid = _make(client).id
+    _run(client, lambda db: store.append_message(db, sid, "user", "hi"))
+    _run(
+        client,
+        lambda db: store.append_message(
+            db, sid, "assistant", "ok", tokens=18, prompt_tokens=11, completion_tokens=7
+        ),
+    )
+    got = _run(client, lambda db: store.get_session(db, sid))
+    assert [(m.tokens, m.prompt_tokens, m.completion_tokens) for m in got.messages or []] == [
+        (0, None, None),  # a message without a round says nothing about one
+        (18, 11, 7),
+    ]
+
+
+def test_the_calls_of_a_message_are_completed_in_place_when_their_results_are_in(
+    client: TestClient,
+) -> None:
+    sid = _make(client).id
+    first = _run(
+        client,
+        lambda db: store.append_message(
+            db, sid, "assistant", "looking", tool_calls=[{"name": "read_doc", "arguments": ""}]
+        ),
+    )
+    _run(
+        client,
+        lambda db: store.update_tool_calls(
+            db, sid, first.seq, [{"name": "read_doc", "arguments": {"path": "a.md"}, "ok": False}]
+        ),
+    )
+    got = _run(client, lambda db: store.get_session(db, sid))
+    assert [(m.seq, m.text) for m in got.messages or []] == [(1, "looking")]
+    assert (got.messages or [])[0].tool_calls == [
+        {"name": "read_doc", "arguments": '{"path": "a.md"}', "ok": False}
+    ]
+    with pytest.raises(LookupError, match="no message 9"):
+        _run(client, lambda db: store.update_tool_calls(db, sid, 9, []))
+
+
+def test_the_totals_of_a_session_grow_by_the_round_and_the_end_does_not_set_them_back(
+    client: TestClient,
+) -> None:
+    sid = _make(client).id
+    _run(client, lambda db: store.add_tokens(db, sid, 11, 7))
+    _run(client, lambda db: store.add_tokens(db, sid, 5, 3))
+    mid = _run(client, lambda db: store.get_session(db, sid))
+    assert (mid.status, mid.tokens_in, mid.tokens_out) == ("running", 16, 10)
+    # the end without numbers leaves them, one with smaller numbers does not lower them, one with bigger ones raises them
+    done = _run(client, lambda db: store.finish_session(db, sid, "done"))
+    assert (done.tokens_in, done.tokens_out) == (16, 10)
+    done = _run(
+        client, lambda db: store.finish_session(db, sid, "done", tokens_in=2, tokens_out=1)
+    )
+    assert (done.tokens_in, done.tokens_out) == (16, 10)
+    done = _run(
+        client, lambda db: store.finish_session(db, sid, "done", tokens_in=20, tokens_out=12)
+    )
+    assert (done.tokens_in, done.tokens_out) == (20, 12)
+
+
 def test_sessions_are_listed_newest_first_with_paging_and_without_messages(
     client: TestClient,
 ) -> None:
@@ -385,3 +449,41 @@ def test_utc_is_what_the_clock_gives(client: TestClient) -> None:
     before = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=5)
     made = _make(client)
     assert made.started_at.replace(tzinfo=None) >= before
+
+
+def test_migration_0105_adds_the_two_token_columns_and_keeps_every_old_row_with_none(
+    at_revision: Callable[[str], Path],
+) -> None:
+    from openartifact.engine.guard_views import install as install_guard_views
+
+    db = at_revision("0104")
+    install_guard_views(db)
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "INSERT INTO assistant_sessions (id, started_at) VALUES ('s', '2026-12-01 08:00:00')"
+        )
+        conn.execute(
+            "INSERT INTO assistant_messages (session_id, seq, role, tokens, created_at) "
+            "VALUES ('s', 1, 'assistant', 18, '2026-12-01 08:00:00')"
+        )
+        assert views_of(conn)
+    command.upgrade(alembic_config(), "0105")
+    with sqlite3.connect(db) as conn:
+        columns = [r[1] for r in conn.execute("PRAGMA table_info(assistant_messages)")]
+        assert columns[-2:] == ["prompt_tokens", "completion_tokens"]
+        assert conn.execute(
+            "SELECT tokens, prompt_tokens, completion_tokens FROM assistant_messages"
+        ).fetchall() == [(18, None, None)]  # no back-fill: an old message shows none
+        conn.execute(
+            "UPDATE assistant_messages SET prompt_tokens = 11, completion_tokens = 7"
+        )
+    command.downgrade(alembic_config(), "0104")
+    with sqlite3.connect(db) as conn:
+        columns = [r[1] for r in conn.execute("PRAGMA table_info(assistant_messages)")]
+        assert "prompt_tokens" not in columns and "completion_tokens" not in columns
+        assert conn.execute("SELECT seq, tokens FROM assistant_messages").fetchall() == [(1, 18)]
+    command.upgrade(alembic_config(), "head")
+
+
+def views_of(conn: sqlite3.Connection) -> set[str]:
+    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='view'")}

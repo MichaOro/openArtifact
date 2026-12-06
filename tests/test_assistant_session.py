@@ -157,6 +157,35 @@ def test_the_events_carry_no_arguments_and_no_texts(api: TestClient, llm: FakeLl
     }
 
 
+def test_a_finished_round_is_published_with_the_split_of_its_tokens(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    llm.script = [
+        (200, tool_call("list_pipelines", {})),
+        (200, completion("There are none yet.")),
+    ]
+    seen = publishes(api)
+    finished(api, start(api))
+    rounds = [d for t, d in seen if t == "assistant.turn" and d["state"] == "finished"]
+    assert [
+        (d["turn"], d["tokens"], d["prompt_tokens"], d["completion_tokens"], d["total_tokens"])
+        for d in rounds
+    ] == [(1, 18, 11, 7, 18), (2, 18, 11, 7, 36)]
+    assert {k for t, d in seen if t == "assistant.turn" for k in d} <= {
+        "session_id",
+        "turn",
+        "state",
+        "finish_reason",
+        "tokens",
+        "prompt_tokens",
+        "completion_tokens",
+        "total_tokens",
+        "tool_calls",
+        "wrap_up",
+        "error",
+    }
+
+
 def test_the_iteration_limit_ends_it_as_limit(api: TestClient, llm: FakeLlm) -> None:
     api.put(URL, json={"max_iterations": 1})
     llm.script = [
