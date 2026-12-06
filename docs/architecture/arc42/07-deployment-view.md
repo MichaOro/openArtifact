@@ -67,6 +67,7 @@ The deployment is defined by files, not copied here, so that it cannot drift:
 | Restart | `restart: unless-stopped` |
 | Configuration | `deploy/.env` (all `OPENARTIFACT_*` settings, [reference](../../guides/configuration.md)) |
 | TLS | not in the application; a reverse proxy ([guide](../../guides/reverse-proxy.md)) |
+| HTTP/2, compression | not in the application either: the proxy speaks HTTP/2 or HTTP/3 and compresses text answers except `text/event-stream`; the guide has the settings and the measurement ([ADR-011](../adr/011-board-interactions-sse-and-pointer-dnd.md)) |
 
 The commands for start, update, health, backup and restore are in the [operations guide](../../guides/operations.md):
 `docker compose -f deploy/docker-compose.yml ps` shows the health state, an update from source is
