@@ -309,6 +309,47 @@ def test_the_entry_writes_the_job_and_gives_the_code_only_its_own_environment(
     assert (tmp_path / "script.sh").read_text().startswith("env")
 
 
+PROXY_NAMES = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy")
+SHOW_ENVIRONMENT = "env | cut -d= -f1 | sort | tr '\\n' ' '"
+
+
+@pytest.mark.parametrize(
+    ("kind", "shown"),
+    [
+        ("agent", "HOME HTTPS_PROXY LANG NO_PROXY PATH PWD http_proxy no_proxy "),
+        ("install", "HOME HTTPS_PROXY LANG NO_PROXY PATH PWD http_proxy no_proxy "),
+        ("code", "HOME LANG PATH PWD "),
+    ],
+)
+def test_the_entry_hands_the_proxy_of_the_container_to_the_job_of_an_agent_or_install_kind_only(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capfd: pytest.CaptureFixture[str],
+    kind: str,
+    shown: str,
+) -> None:
+    for name in (
+        "HTTPS_PROXY",
+        "NO_PROXY",
+        "http_proxy",
+        "no_proxy",
+    ):  # the runner sets what it sets
+        monkeypatch.setenv(name, f"value-of-{name}")
+    monkeypatch.setenv("OPENARTIFACT_API_TOKEN", "must-not-reach-the-code")
+    code = _entry(monkeypatch, tmp_path, {"language": "sh", "code": SHOW_ENVIRONMENT, "kind": kind})
+    assert code == 0
+    assert capfd.readouterr().out == shown
+
+
+def test_the_entry_the_job_script_and_the_runner_name_the_same_proxy_variables() -> None:
+    from openartifact.agents.external import job_script
+    from openartifact.runtime import runner
+
+    assert tuple(job_entry.PROXY_VARIABLES) == PROXY_NAMES
+    assert tuple(job_script.PROXY_VARIABLES) == PROXY_NAMES
+    assert tuple(runner.PROXY_VARIABLES) == PROXY_NAMES
+
+
 def test_the_entry_reports_a_signal_on_its_last_line(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capfd: pytest.CaptureFixture[str]
 ) -> None:

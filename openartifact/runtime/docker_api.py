@@ -161,6 +161,16 @@ class DockerClient:
             raise
         return True
 
+    async def network_internal(self, name: str) -> bool | None:
+        """Whether the network has no way out of the host (``Internal``); ``None`` when there is no network of that name."""
+        try:
+            found = await self.call("GET", f"/networks/{quote(name, safe='')}", expect=(200,))
+        except DockerError as error:
+            if error.status == 404:
+                return None
+            raise
+        return bool(found.get("Internal")) if isinstance(found, dict) else False
+
     @contextlib.asynccontextmanager
     async def attach(self, container: str) -> AsyncIterator[Attached]:
         """A hijacked attach connection to a created container: stdin in, the multiplexed stdout and stderr out."""

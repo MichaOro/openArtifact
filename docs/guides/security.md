@@ -268,6 +268,82 @@ An agent with an external runtime ([ADR-116](../architecture/adr/116-external-co
 and anything else it can read to the internet, and it can reach services of the Docker host. A repository the agent reads, or a card text in its prompt, can carry instructions that steer it.
 Use external agents **only on repositories you trust**; the git token goes only to the host of its credential. See [deploy/README.md](../../deploy/README.md#external-coding-agents-adr-116).
 
+What limits the damage of a leaked model key is the key itself: store a **virtual key with a budget and an expiry** as the agent's credential
+(see [Operate the Docker deployment](operations.md#a-model-key-with-a-budget-and-an-expiry-litellm)), never a master key or a long-lived one.
+The way out of the job can be closed to a list of hosts with the [egress proxy](#5e-the-egress-proxy-agent-jobs-reach-a-list-of-hosts-and-nothing-else-optional) (5e) and the host's own services with it or with [rules of the host](#5d-closing-the-docker-host-to-agent-jobs-rules-of-the-host) (5d).
+
+### 5d. Closing the Docker host to agent jobs: rules of the host
+
+A job on the agents network reaches the services of the Docker host on the network's gateway address (`sshd`, a database, the Docker API if
+it listens on TCP), because that address belongs to the host. `enable_icc: false` does not change it. The rules below close the host and leave **one**
+port open, the one of a model server on the host (here LiteLLM on `4000`). They are the operator's: they live on the host, outside compose,
+and **OpenArtifact does not set them**. They are an example that was written from Docker's documented chain order and **not applied on a host
+by the author**: read them, adapt the port and the name, and try them on a host where you can reach the console.
+
+First give the network a bridge name that stays: start with
+[`deploy/docker-compose.agents-bridge.example.yml`](../../deploy/docker-compose.agents-bridge.example.yml) (opt-in; the shipped compose file is
+unchanged). The examples use its default name, `oa-agents`.
+
+A packet a job sends to the gateway address is for the host itself: it runs through the `INPUT` chain. A packet to any other address runs through
+`FORWARD`, where Docker first asks the chain `DOCKER-USER`, the one place for rules that Docker does not rewrite.
+
+```bash
+# the host's answers to connections a job opened (the model server's reply)
+iptables -I INPUT 1 -i oa-agents -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+# the one host service jobs may use: the model server
+iptables -I INPUT 2 -i oa-agents -p tcp --dport 4000 -j ACCEPT
+# everything else a job sends to the host itself
+iptables -I INPUT 3 -i oa-agents -j DROP
+# the machines behind the host (the local network, other private ranges) are not for jobs; the public internet stays open
+iptables -I DOCKER-USER 1 -i oa-agents -d 10.0.0.0/8 -j DROP
+iptables -I DOCKER-USER 1 -i oa-agents -d 172.16.0.0/12 -j DROP
+iptables -I DOCKER-USER 1 -i oa-agents -d 192.168.0.0/16 -j DROP
+```
+
+What to know before you use them:
+
+- The rules are lost at a reboot unless your distribution keeps them (`iptables-persistent`, `netfilter-persistent`, a unit of your own). On a host with
+  `nftables` as the firewall, the `iptables` command is usually the `iptables-nft` translation and takes the same lines; a host with `firewalld`
+  or `ufw` has its own way to add them.
+- A name server in a private range (a router, `systemd-resolved` on the host's address) may be needed by the jobs and is then closed by the three `DOCKER-USER`
+  lines (or by the `INPUT` rule, when it runs on the host): insert an `ACCEPT` for that address and port 53 at position 1 of the chain. Whether it is needed on your host was not tried.
+- The jobs still reach the whole public internet, and the model key is still in the job: the rules close the host, not the way out
+  (see [5c](#5c-external-coding-agents-a-trust-boundary-not-a-sandbox-for-the-network) and the key with a budget and an expiry).
+
+### 5e. The egress proxy: agent jobs reach a list of hosts and nothing else (optional)
+
+The compose profile `egress` (off by default; nothing changes for an installation that does not switch it on) puts agent and install jobs on an **internal**
+network with **no address of the Docker host on it**, and one proxy in that network, Squid, which is their only way out. The proxy lets a job
+through to the hosts of the operator's list, `deploy/egress/allow.txt`, and to nothing else. The runner gives such a job the proxy variables
+(`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, lower case too), and the job script hands them to every process it starts, git and the CLI. Switching it on
+and the list: [deploy/README.md](../../deploy/README.md#the-egress-proxy-optional).
+
+**What it closes:**
+
+- **The internet except the list.** The network has no route out. A connection without the proxy fails (`Network is unreachable`), and a job cannot
+  resolve a name: Docker's resolver answers for container names only in an internal network, so there is no DNS to tunnel through. A request to the proxy for a host that is
+  not on the list is answered `403`; the proxy sees the host and the port of a connection (`CONNECT github.com:443`), never its content.
+- **The services of the Docker host** (`sshd`, a database, the Docker API on TCP). On an ordinary internal network the host still has an address on the bridge, and its
+  services answer there (tried: `sshd` answered on an internal network); `gateway_mode_ipv4: isolated` takes that address away, and the job has no route to any address of the host. The one
+  exception is an entry you write: `host.docker.internal:4000` for a model server on the host opens that port, as a request of the proxy, and no other.
+- **A name that points inwards.** An entry without a port is refused when its name resolves to a private or local address, so a listed name cannot be used to reach the host or the
+  local network.
+
+**What stays open**, with the profile and without it:
+
+- **A listed target is a way out.** The agent can send data to the model provider (with a key of its own from an injected text, into an account of the attacker) or write content into the git
+  host as far as the token reaches (a new branch is the intention, but its content and commit messages are not). The list makes the surface smaller; it does not close it.
+- **The model key stays readable in the job.** The profile only stops it from going to a foreign target. What limits a leaked key is its budget and expiry
+  ([a model key with a budget and an expiry](operations.md#a-model-key-with-a-budget-and-an-expiry-litellm)).
+- **Commits on the branch of the run**, if manipulated, are not a matter of the network: the approval of changes and the branch protection of the repository are.
+- **The proxy does not open TLS.** It sees a host name and a port, not paths or content. A host of the list that serves other customers' content too (a CDN) is a way out to all of them.
+- **Jobs see each other.** The jobs and the proxy talk in one network, so the option that keeps two jobs apart (`enable_icc: false`) is off here: with it on, a job could not reach the proxy either (tried).
+  The jobs of one operator share the network; a job could scan the range and speak to a service another job started. Closing that needs a network for each job (see ADR-116), which the runner does not make.
+- **The proxy is one more container** that must run and whose list must be kept: a new git host is an entry and `docker compose restart egress-proxy`.
+
+Without the profile, 5c and 5d hold as they are. The tests of the boundary (`tests/sandbox/test_egress.py`): a listed target is reached, a target that is not on the list, an address of the host and the
+internet without the proxy are not.
+
 ### 6. Container hardening
 
 The Docker image runs as a non-root user (uid 1000) with `/app` owned by root; the compose file

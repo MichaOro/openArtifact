@@ -27,6 +27,7 @@
       "files": {
         "tests/sandbox/test_agent_jobs.py": {"tests": 16, "seconds": 0.8, "basis": "estimate", "block": 3},
         "tests/sandbox/test_boundaries.py": {"tests": 29, "seconds": 1.5, "basis": "estimate", "block": 1},
+        "tests/sandbox/test_egress.py": {"tests": 8, "seconds": 9.0, "basis": "measured", "block": 1},
         "tests/sandbox/test_engine_sandbox.py": {"tests": 3, "seconds": 0.2, "basis": "estimate", "block": 3},
         "tests/sandbox/test_files_end_to_end.py": {"tests": 2, "seconds": 0.1, "basis": "estimate", "block": 4},
         "tests/sandbox/test_opencode_jobs.py": {"tests": 6, "seconds": 0.3, "basis": "estimate", "block": 1},
@@ -145,6 +146,7 @@
         "tests/test_decimal_separator.py": {"tests": 10, "seconds": 7.8, "basis": "estimate", "block": 4},
         "tests/test_definition_changes.py": {"tests": 17, "seconds": 19.0, "basis": "estimate", "block": 2},
         "tests/test_definition_changes_sites.py": {"tests": 15, "seconds": 16.5, "basis": "estimate", "block": 1},
+        "tests/test_deploy_agent_network.py": {"tests": 4, "seconds": 0.6, "basis": "estimate", "block": 1},
         "tests/test_diff_coverage.py": {"tests": 12, "seconds": 3.6, "basis": "estimate", "block": 4},
         "tests/test_dry_run.py": {"tests": 31, "seconds": 36.3, "basis": "estimate", "block": 3},
         "tests/test_dry_run_standalone.py": {"tests": 12, "seconds": 16.2, "basis": "measured", "block": 4},
@@ -153,6 +155,7 @@
         "tests/test_edit_fields_modes.py": {"tests": 44, "seconds": 23.1, "basis": "estimate", "block": 4},
         "tests/test_editor_slots.py": {"tests": 18, "seconds": 13.5, "basis": "estimate", "block": 4},
         "tests/test_effects.py": {"tests": 46, "seconds": 13.8, "basis": "estimate", "block": 4},
+        "tests/test_egress_allow_list.py": {"tests": 22, "seconds": 1.0, "basis": "estimate", "block": 1},
         "tests/test_end_action.py": {"tests": 3, "seconds": 0.9, "basis": "estimate", "block": 3},
         "tests/test_engine.py": {"tests": 31, "seconds": 34.1, "basis": "estimate", "block": 1},
         "tests/test_engine_clock.py": {"tests": 4, "seconds": 1.2, "basis": "estimate", "block": 3},

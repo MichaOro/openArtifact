@@ -127,7 +127,7 @@ A coding-agent CLI (Claude Code, OpenCode) runs in a job of the runner, never on
 
 | Variable | Type | Default | Bounds | Meaning |
 |----------|------|---------|--------|---------|
-| `OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED` | boolean | `false` | | Whether an external agent's job and the install job may ask for network access (the model server, the CLI's download). A switch of its own: `OPENARTIFACT_CODE_NETWORK_ALLOWED` does not open it. The runner must offer the agent network too (compose does). The network is not filtered: a job with it holds the model key and can reach the internet, so use external agents only on repositories you trust (read the warning in the deploy README). |
+| `OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED` | boolean | `false` | | Whether an external agent's job and the install job may ask for network access (the model server, the CLI's download). A switch of its own: `OPENARTIFACT_CODE_NETWORK_ALLOWED` does not open it. The runner must offer the agent network too (compose does). The network is not filtered unless you switch on the egress proxy (compose profile `egress`, below): a job with it holds the model key and can reach the internet, so use external agents only on repositories you trust (read the warning in the deploy README). |
 | `OPENARTIFACT_EXTERNAL_CLAUDE_CODE_VERSION` | text | `2.1.326` | `N.N.N` | The fixed version of Claude Code that `openartifact external install claude-code` installs. Never a channel. |
 | `OPENARTIFACT_EXTERNAL_OPENCODE_VERSION` | text | `1.19.6` | `N.N.N`, one the installer pinned | The fixed version of OpenCode that `openartifact external install opencode` installs. Only a version whose archive's SHA256 is pinned in `openartifact/runtime/installer.py` is accepted. |
 
@@ -138,6 +138,8 @@ A run the sandbox stopped for its memory ends with the reason "The job ran out o
 
 The runner's own settings for agents (`OPENARTIFACT_RUNNER_AGENT_IMAGE`, `…_TOOLS_VOLUME`, `…_AGENT_NETWORK`, `…_AGENT_TIMEOUT_MAX_SECONDS`)
 are set by the compose file; the compose variables `OPENARTIFACT_AGENT_IMAGE`, `OPENARTIFACT_AGENT_TOOLS_VOLUME` and `OPENARTIFACT_AGENT_NETWORK` rename the parts.
+`OPENARTIFACT_RUNNER_AGENT_PROXY` (compose: `OPENARTIFACT_AGENT_PROXY`, default empty) is the address (`http://host:port`, no credentials) of the egress proxy: the runner gives it as `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` (lower case too) to agent and install jobs that join the agent network, and with it set it refuses
+such jobs when that network is not internal. It belongs to the compose profile `egress` (`COMPOSE_PROFILES=egress`, `OPENARTIFACT_AGENT_NETWORK=openartifact-agents-egress`, the list `OPENARTIFACT_EGRESS_ALLOW_FILE`): [deploy/README.md](../../deploy/README.md#the-egress-proxy-optional), [Security, 5e](security.md#5e-the-egress-proxy-agent-jobs-reach-a-list-of-hosts-and-nothing-else-optional).
 
 ## Logging
 

@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from openartifact.runtime.base import Job
+from openartifact.runtime.docker_api import DockerError
 from openartifact.runtime.policy import OperatorLimits, PolicyError, policy_for
 from openartifact.runtime.protocol import JobLimits, JobRequest
 from openartifact.runtime.runner import (
@@ -105,6 +106,124 @@ def test_a_job_with_network_joins_the_network_the_caller_chose() -> None:
         _settings(), "a" * 32, LIMITS, 200_001, "agents-net", None, 1, kind="agent"
     )
     assert (found["HostConfig"]["NetworkMode"], found["NetworkDisabled"]) == ("agents-net", False)
+
+
+# ── the proxy of agent jobs ───────────────────────────────────────────
+
+PROXY = "http://egress-proxy:3128"
+BASE_ENV = ["PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8", "HOME=/job"]
+PROXY_ENV = [
+    f"HTTP_PROXY={PROXY}",
+    f"HTTPS_PROXY={PROXY}",
+    "NO_PROXY=localhost,127.0.0.1,::1",
+    f"http_proxy={PROXY}",
+    f"https_proxy={PROXY}",
+    "no_proxy=localhost,127.0.0.1,::1",
+]
+
+
+@pytest.mark.parametrize("kind", ["agent", "install"])
+def test_an_agent_or_install_job_on_the_agent_network_gets_the_proxy_the_operator_set(
+    kind: Any,
+) -> None:
+    found = container_definition(
+        _settings(agent_proxy=PROXY), "a" * 32, LIMITS, 200_001, "agents-net", None, 1, kind=kind
+    )
+    assert found["Env"] == BASE_ENV + PROXY_ENV
+
+
+@pytest.mark.parametrize(
+    ("kind", "network", "proxy"),
+    [
+        ("agent", None, PROXY),  # no network: nothing to send through a proxy
+        ("code", "agents-net", PROXY),  # a code job's network is another setting, with no proxy
+        ("script", None, PROXY),
+        ("agent", "agents-net", ""),  # the default: no proxy, the environment is what it was
+    ],
+)
+def test_no_other_job_gets_proxy_variables_and_without_a_proxy_nothing_changes(
+    kind: Any, network: str | None, proxy: str
+) -> None:
+    found = container_definition(
+        _settings(agent_proxy=proxy), "a" * 32, LIMITS, 200_001, network, None, 1, kind=kind
+    )
+    assert found["Env"] == BASE_ENV
+
+
+@pytest.mark.parametrize("address", [PROXY, "http://proxy.internal:80", ""])
+def test_the_address_of_the_proxy_is_a_plain_http_host_and_port(address: str) -> None:
+    assert _settings(agent_proxy=address).agent_proxy == address
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "https://egress-proxy:3128",
+        "http://user:secret@egress-proxy:3128",
+        "http://egress-proxy",
+        "http://egress-proxy:3128/path",
+        "egress-proxy:3128",
+        "http://egress proxy:3128",
+        "http://-bad:3128",
+    ],
+)
+def test_an_address_of_the_proxy_with_a_credential_a_path_or_no_port_is_refused(
+    address: str,
+) -> None:
+    with pytest.raises(ValueError, match="agent_proxy"):
+        _settings(agent_proxy=address)
+
+
+class _Networks:
+    """What the runner asks the daemon about the agent network."""
+
+    def __init__(self, answer: bool | Exception | None) -> None:
+        self.answer = answer
+        self.asked: list[str] = []
+
+    async def network_internal(self, name: str) -> bool | None:
+        self.asked.append(name)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+async def test_with_a_proxy_the_runner_accepts_the_agent_network_only_when_it_is_internal() -> None:
+    """The proxy variables are an address; what keeps a job in is the network. A proxy on an open network would be one the agent can go around."""
+    runner = Runner(_settings(agent_proxy=PROXY))
+    runner.docker = _Networks(True)  # type: ignore[assignment]
+    await runner.check_agent_network()
+    assert runner.docker.asked == ["agents-net"]  # type: ignore[attr-defined]
+    assert runner.check(_request(network=True))[1] == "agents-net"
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        (False, "is not internal"),
+        (None, "does not exist"),
+        (DockerError("The Docker daemon is not there"), "could not be looked at"),
+    ],
+)
+async def test_with_a_proxy_agent_jobs_on_a_network_that_is_not_internal_are_refused_with_the_reason(
+    answer: Any, reason: str
+) -> None:
+    runner = Runner(_settings(agent_proxy=PROXY))
+    runner.docker = _Networks(answer)  # type: ignore[assignment]
+    await runner.check_agent_network()
+    with pytest.raises(_RefusedError, match=reason) as refused:
+        runner.check(_request(network=True))
+    assert refused.value.kind == "permission_denied"
+    assert runner.check(_request())[1] is None  # a job that asks for no network is not affected
+    assert runner.check(_request(kind="code"))[0].timeout_seconds == 300
+
+
+async def test_without_a_proxy_the_runner_does_not_ask_about_the_network() -> None:
+    runner = Runner(_settings())
+    runner.docker = _Networks(False)  # type: ignore[assignment]
+    await runner.check_agent_network()
+    assert runner.docker.asked == []  # type: ignore[attr-defined]
+    assert runner.check(_request(network=True))[1] == "agents-net"
 
 
 # ── what the runner checks of a request ──────────────────────────────

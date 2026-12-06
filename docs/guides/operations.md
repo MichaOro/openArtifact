@@ -22,6 +22,34 @@ docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.override.ym
 A command with only `-f deploy/docker-compose.yml` (the `oa` alias above) **leaves the override out**, and the container loses
 the network on its next recreate. A service on the host itself needs no network: use `http://host.docker.internal:PORT/v1`.
 
+## A model key with a budget and an expiry (LiteLLM)
+
+An external coding agent holds its model key in the environment of the CLI, and the agent can read it
+([Security](security.md#5c-external-coding-agents-a-trust-boundary-not-a-sandbox-for-the-network)). A network filter only limits where
+a leaked key can be sent; a **short-lived key with a spending limit** limits what it is worth when it has leaked. If the agents reach the model
+through a LiteLLM proxy, do not store the proxy's master key or a long-lived key as the agent's credential: make a virtual key for this use
+and store that one under Credentials.
+
+```bash
+curl -s http://LITELLM_HOST:4000/key/generate \
+  -H "Authorization: Bearer $LITELLM_MASTER_KEY" -H "Content-Type: application/json" \
+  -d '{"key_alias": "openartifact-agents", "duration": "24h", "max_budget": 5.0, "models": ["MODEL_NAME"], "max_parallel_requests": 4}'
+```
+
+What was checked, in the source of the image `ghcr.io/berriai/litellm:v1.100.0` (`deploy/` pins no LiteLLM version, because the proxy is not part of this compose file):
+
+- `POST /key/generate` takes `duration` (`30s`, `30m`, `24h`, `7d`, `2w`, `1mo`; the key expires that long after it was made), `max_budget` (the
+  spend at which the key is refused), `budget_duration` (the budget is reset after that time), `models` (the model names the key may use),
+  `rpm_limit`, `tpm_limit` and `max_parallel_requests`.
+- The endpoint needs the proxy's master key and a database behind the proxy (without one it answers that `DATABASE_URL` must be set).
+
+What was **not checked**: a real key against a running proxy (only the source was read), how the Anthropic-style requests of Claude Code
+and the OpenAI-style requests of OpenCode are counted against `max_budget` for each model, and the behaviour of other LiteLLM versions. Test a key with
+`openartifact external ping` and a low `max_budget` before you rely on it.
+
+Nothing renews the key: when it expires, the agent's jobs fail with the model server's refusal, and the operator makes a new key and replaces the
+credential. A key made for each run by the application is not built.
+
 ## First start
 
 ```bash

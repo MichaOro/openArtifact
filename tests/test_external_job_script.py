@@ -166,6 +166,55 @@ def test_the_cli_gets_the_prompt_on_stdin_and_the_key_under_the_name_the_order_g
     assert out.count("\n") >= 5 and "OA-STEP" in out
 
 
+def test_every_process_of_the_job_gets_the_proxy_of_the_container_and_no_other_variable_of_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    calls: Calls,
+    server: GitServer,
+) -> None:
+    """The entry hands the proxy to the script, and the script (which builds each environment from nothing) hands it to git and the CLI."""
+    proxy = {
+        "https_proxy": "http://127.0.0.1:9",  # nothing listens there: a process that honours it cannot get out
+        "http_proxy": "http://127.0.0.1:9",
+        "HTTPS_PROXY": "http://127.0.0.1:9",
+        "no_proxy": "127.0.0.1,localhost",  # the server of this test is there, so a process that honours this gets through
+        "NO_PROXY": "127.0.0.1,localhost",
+    }
+    for name, value in proxy.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("OPENARTIFACT_RUNNER_SCOPE", "must-not-be-handed-on")
+    set_up = len(calls.runs)  # the processes that made the test's server are not the script's
+    code, out = _run(tmp_path, _order(tmp_path, git=_git(server)), monkeypatch, capfd)
+    assert code == 0, out
+    # the processes of the script (the test's own server starts git-http-backend, with the whole environment of the test)
+    started = [c for c in calls.runs[set_up:] if c[0][0] == "git"] + [
+        c for c in calls.cli if c[0][0].endswith("/claude")
+    ]
+    assert any(argv[1:2] == ["push"] for argv, _ in started) and any(
+        argv[0].endswith("/claude") for argv, _ in started
+    )
+    for argv, env in started:
+        assert {n: v for n, v in env.items() if n in proxy} == proxy, argv
+        assert "OPENARTIFACT_RUNNER_SCOPE" not in env, argv
+    assert {n: v for n, v in _environment(tmp_path).items() if n in proxy} == proxy
+
+
+def test_a_clone_goes_through_the_proxy_the_script_hands_to_git(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    server: GitServer,
+) -> None:
+    """The variables are not only present: git acts on them (here a proxy that is not there, and no exception for the server)."""
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    code, out = _run(tmp_path, _order(tmp_path, git=_git(server)), monkeypatch, capfd)
+    assert code == job_script.EXIT_CLONE, out
+    assert (
+        server.requests == []
+    )  # git did not reach the server: it went to the proxy, and there was none
+
+
 def test_the_script_does_not_keep_the_secrets_in_its_own_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
