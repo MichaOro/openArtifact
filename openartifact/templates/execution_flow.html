@@ -13,6 +13,7 @@
    drawn with the editor's canvas; the panel lists what was walked. #}
 <div class="ef" data-flow data-task-ref="{{ task_ref }}" data-execution-id="{{ execution_id }}">
     {{ alert() }}
+    <div data-run-failure>{{ alert() }}</div>
     <div class="visually-hidden" role="status" aria-live="polite" data-live></div>
     <header class="ef-head glass" data-head>
         <div class="ef-head__main">

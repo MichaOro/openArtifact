@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-040](040-agent-tools.md) (a new kind of tool node), [ADR-054](054-node-kinds-as-yaml-manifests.md) (a new kind and a new setting type, `fields`), [ADR-072](072-result-contract.md) (the result of a tool node, recorded by the agent node), [ADR-078](078-build-context-node.md) (a new source, *Handover documents*)  
-**Amended by:** [ADR-085](085-answer-format-of-an-agent.md)  
+**Amended by:** [ADR-085](085-answer-format-of-an-agent.md), [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md)  
 **Implemented in:** `graph/field_schema.py` (the schema and its check), `agents/handover.py` (the sink of one node run), `agents/local_tools.py` (`build_handover_tool`), `engine/results.py` (`NodeResult.recorded`), `engine/context.py` (`RunContext.record`), `engine/executors.py` (`_agent`), `engine/context_builder.py` (the source), `graph/nodes/handover_tool.yaml`, `components/schema-fields.js` and `schema-fields-model.js`, `FieldsControl` in `editor/setting-controls.js`, migration `0062`  
 **Affected chapters:** guides [agents](../../guides/agents.md), [execution nodes](../../guides/execution-nodes.md), [ui catalog](../../guides/ui-catalog.md)
 

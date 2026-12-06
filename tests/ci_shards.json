@@ -477,6 +477,7 @@
         "tests/e2e/test_error_output_sync.py": {"tests": 7, "seconds": 17.7, "basis": "estimate", "block": 4},
         "tests/e2e/test_execute_command.py": {"tests": 3, "seconds": 7.6, "basis": "estimate", "block": 3},
         "tests/e2e/test_execution_back.py": {"tests": 5, "seconds": 9.4, "basis": "measured", "block": 3},
+        "tests/e2e/test_execution_failure.py": {"tests": 5, "seconds": 16.2, "basis": "measured", "block": 2},
         "tests/e2e/test_execution_flow.py": {"tests": 22, "seconds": 55.7, "basis": "estimate", "block": 2},
         "tests/e2e/test_execution_nodes.py": {"tests": 8, "seconds": 20.2, "basis": "estimate", "block": 2},
         "tests/e2e/test_execution_queue.py": {"tests": 2, "seconds": 5.1, "basis": "estimate", "block": 2},

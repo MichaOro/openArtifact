@@ -86,7 +86,7 @@ def test_a_code_node_is_added_configured_and_persists(
     expect(inspector.get_by_label("Code", exact=True)).to_have_value("echo hello\necho second")
     expect(inspector.get_by_label("Language")).to_have_value("python")
     expect(inspector.get_by_label("Timeout (seconds)", exact=True)).to_have_value("45")
-    expect(inspector.get_by_text("2 lines · 22 / 20000")).to_be_visible()
+    expect(inspector.get_by_text("2 lines · 22 / 100000")).to_be_visible()
 
 
 def test_a_refused_value_shows_the_server_message_and_keeps_the_text(

@@ -272,6 +272,7 @@
         "tests/e2e/test_dry_run_tab.py", "tests/e2e/test_dry_run_live_flow.py", "tests/e2e/test_execution_flow.py",
         "tests/e2e/test_execution_nodes.py", "tests/e2e/test_executions.py", "tests/e2e/test_executions_slots.py",
         "tests/e2e/test_execution_trace.py", "tests/e2e/test_stop_switch.py", "tests/e2e/test_execution_back.py",
+        "tests/e2e/test_execution_failure.py",
         "tests/e2e/test_processing.py"
       ]
     },

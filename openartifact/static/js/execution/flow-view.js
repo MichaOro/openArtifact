@@ -11,6 +11,7 @@ import { edgePill } from "../editor/edge-pill.js";
 import { addBubbles, FAILING_PORTS } from "./flow-bubbles.js";
 import { placeState, shieldTitle } from "./flow-guards.js";
 import { nameOf } from "./visit-model.js";
+import { shown } from "./failure-model.js";
 import { CARD_ORDER, cardIcon, placeCardIcon, removeCardIcon } from "../components/card-icons.js";
 import { skipMarker, skipText } from "../components/skip-marker.js";
 import { plural, t } from "../i18n.js";
@@ -34,9 +35,11 @@ export class FlowView {
    * @param {(node: object) => void} options.onActivate a node was clicked or Enter was pressed on it
    * @param {() => void} options.onClear the background was clicked
    * @param {(zoom: number) => void} options.onZoom
+   * @param {(failure: {node: object, text: string, state: string}) => void} [options.onShowError] the link "Show error" of a node was used
    */
-  constructor({ viewport, onActivate, onClear, onZoom }) {
+  constructor({ viewport, onActivate, onClear, onZoom, onShowError = () => {} }) {
     this.viewport = viewport;
+    this.onShowError = onShowError;
     this.nodes = new Map();
     this.edges = new Map();
     this.walk = null;
@@ -91,6 +94,9 @@ export class FlowView {
     if (nodeId && this.nodes.has(nodeId)) this.canvas.reveal(this.nodes.get(nodeId));
   }
 
+  /** The element of a node of the graph shown, or undefined. */
+  nodeElement = (nodeId) => this.canvas.elements.get(nodeId);
+
   zoomBy = (factor) => this.canvas.zoomBy(factor);
   fit = () => this.canvas.fit({ floor: READABLE });
 
@@ -120,11 +126,49 @@ export class FlowView {
     badge.title = word;
 
     const calls = info.tool ? toolCallsText(info) : null;
-    const facts = [word, calls, info.step?.exit_code != null ? t("execution.flow_panel.exit_code_exit_code", { exit_code: info.step.exit_code }) : null, info.passes > 1 ? `${info.passes} passes` : null, progress, info.passes ? t("execution.flow_panel.enter_opens") : null];
+    const failure = this.walk?.errors?.get(node.id) ?? null;
+    const reason = failure && !shown(failure.text).long ? failure.text : null; // a short error is part of what the node says; a long one is behind its link
+    const facts = [word, reason, calls, info.step?.exit_code != null ? t("execution.flow_panel.exit_code_exit_code", { exit_code: info.step.exit_code }) : null, info.passes > 1 ? `${info.passes} passes` : null, progress, info.passes ? t("execution.flow_panel.enter_opens") : null];
     el.setAttribute("aria-label", `${typeOf(node).label}: ${nameOf(node)}, ${facts.filter(Boolean).join(", ")}`);
     el.title = info.state === "not-run" ? t("execution.flow_view.not_run") : calls ?? "";
     this.#decorateSkip(node, el, info);
     this.#decorateGuard(node, el);
+    this.#decorateError(node, el, failure);
+  }
+
+  /** Why a node failed or was stopped, at the node: under it, the text itself (up to 100 characters) or a short line with the link "Show error" that opens
+   * the whole text (failure-model.js). A node that passed has none. The box is made again only when its text changes, so a link that has the focus keeps it
+   * while the page refreshes. */
+  #decorateError(node, el, failure) {
+    let box = el.querySelector(":scope > .ef-error");
+    if (!failure) {
+      box?.remove();
+      return;
+    }
+    const { full, long } = shown(failure.text);
+    const key = `${failure.state}|${full}`;
+    if (box?.dataset.key === key) return;
+    box?.remove();
+    box = document.createElement("div");
+    box.className = `ef-error ef-error--${failure.state}`;
+    box.dataset.error = failure.state;
+    box.dataset.key = key;
+    const line = document.createElement("span");
+    line.className = "ef-error__text";
+    if (long) {
+      line.textContent = failure.state === "stopped" ? t("execution.flow_error.stopped_here") : t("execution.flow_error.failed_here");
+      const link = document.createElement("button");
+      link.type = "button";
+      link.className = "ef-error__link";
+      link.dataset.showError = "";
+      link.textContent = t("execution.flow_error.show_error");
+      link.addEventListener("click", () => this.onShowError({ node, text: full, state: failure.state }));
+      box.append(line, link);
+    } else {
+      line.textContent = full;
+      box.append(line);
+    }
+    el.append(box);
   }
 
   /** A node a dry run skipped is drawn like one that ran (it was passed in the flow: dimmed means not reached) and carries the skip marker in the

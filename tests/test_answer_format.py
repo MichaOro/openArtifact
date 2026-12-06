@@ -406,7 +406,7 @@ async def test_a_document_that_stays_too_large_without_its_long_texts_is_refused
     None
 ):
     choices = ["v" * 60, "w" * 60]
-    fields = [
+    fields: list[dict[str, Any]] = [
         {
             "name": f"c{n:02d}",
             "type": "choice",
@@ -418,6 +418,6 @@ async def test_a_document_that_stays_too_large_without_its_long_texts_is_refused
     ]
     sink = answer_format.AnswerSink()
     tool = answer_format.report_tool(fields, sink, limit=1024)
-    answer = await tool.run({f["name"]: choices[0] for f in fields})
+    answer = await tool.run({str(f["name"]): choices[0] for f in fields})
     assert answer.startswith("Error: the answer was not accepted: the document is ")
     assert "more than the limit of 1024 bytes" in answer and sink.document is None
