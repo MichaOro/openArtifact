@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-033](033-run-context.md) (a node can be named by its id), [ADR-070](070-versions-of-actions-and-pipelines.md) (publishing asks a check first)  
-**Amended by:** [ADR-088](088-observe-mode.md), [ADR-101](101-plaintext-secret-warning-and-start-messages.md), [ADR-102](102-secrets-only-through-credentials.md), [ADR-119](119-files-of-an-execution-and-input-files-for-the-code-node.md)  
+**Amended by:** [ADR-088](088-observe-mode.md), [ADR-101](101-plaintext-secret-warning-and-start-messages.md), [ADR-102](102-secrets-only-through-credentials.md), [ADR-119](119-files-of-an-execution-and-input-files-for-the-code-node.md), [ADR-143](143-the-syntax-of-code-is-checked-by-a-register-of-checkers-in-the-sandbox.md)  
 **Implemented in:** `engine/context.py` (the id form, `NodeIndex.by_id`, `RunContext.entry_of`), `graph/placements.py`, `graph/preflight.py`, `api/graphs.py` (`GET …/check`, the publish body), `graph/repository.py` (`_numbered`, `placement_numbers`), `static/js/editor/reference-completion.js`, `findings.js`, `publication-control.js`, `versions-tab.js`, `clipboard.js`  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [API reference](../../guides/api-reference.md), [concepts](../../guides/concepts.md)
 
@@ -82,3 +82,7 @@ Addendum 2 kept the id out of the fields; the same rule holds for every short te
 ## Addendum 4 (2026-12-01): one marker for every shared name
 
 Names that nodes share are no longer told apart by a separate `(1)`, `(2)` in the reference list. Every node whose name another node of the graph shares carries the number of an action placed twice: `Code #1`, `Code #2`, `Artifact #1`. The number is `placement_number`, worked out in one place (`graph/placements.py` `numbers_of`: an action by its definition, any other node except a stage by its name, in the order of the nodes; nothing is kept for them), and the card title, the inspector, the neighbours, the flow, the reference completion and the conversions of addendum 2 all read it, so a unique name has no marker. `labelsFor` (`editor/reference-completion.js`) adds `#n` itself only for a shared label the server has not numbered yet (a node added since the last load). Stored references are ids and are untouched. The old shown form `${node:Name (1).field}` is not read any more: a text typed that way stays as typed and the check reports it; nothing stored is affected (see ADR-114, which makes the reference list the one place that offers names).
+
+## Update (2026-12-06): the check reads the code of a node
+
+With a runner, the check before publishing reads the code of Execute Command, Execute Command Tool and Code nodes as the node's language says: a syntax error is the error `code_syntax`; what could not be checked is a line of `notes` in the answer of `GET .../check`, never a finding. [ADR-143](143-the-syntax-of-code-is-checked-by-a-register-of-checkers-in-the-sandbox.md).

@@ -259,7 +259,7 @@
       "name": "e2e-editor-nodes-extended", "tier": "extended",
       "reason": "convenience, variants and details of: the browser tests of the pipeline editor, the node menus and the settings dialogs",
       "patterns": [
-        "tests/e2e/test_editor.py", "tests/e2e/test_graph_interaction.py", "tests/e2e/test_graph_versions_panel.py",
+        "tests/e2e/test_code_syntax.py", "tests/e2e/test_editor.py", "tests/e2e/test_graph_interaction.py", "tests/e2e/test_graph_versions_panel.py",
         "tests/e2e/test_connect_menu.py", "tests/e2e/test_dialog.py", "tests/e2e/test_node_settings.py",
         "tests/e2e/test_node_cards.py", "tests/e2e/test_mock_tab.py", "tests/e2e/test_execute_command.py",
         "tests/e2e/test_for_each_editor.py", "tests/e2e/test_if_conditions_dialog.py", "tests/e2e/test_branching.py",

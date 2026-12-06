@@ -206,6 +206,10 @@ What is *named*, not written:
 
 - **Rules** (`check: <name>`): `graph/validators.py` (`VALIDATORS`): `url`, `status_spec`, `text_references`, `secret_names`,
   `not_secret`, `sql_query`, `repository`, ... A new rule is Python in `validators.py`, reviewed with the application.
+- **The language of a code setting** (`syntax: {by: <select setting>}` or `syntax: {language: <name>}` on a setting of the type `code`): the language its text is checked as by the
+  button *Check syntax* and by the check before publishing. The checkers are a register, `graph/syntax_checks.py` (`CHECKERS`, one per language: `python`, `sh`);
+  a new language is one `register(language, checker)` and a checker that is a fixed program run in the sandbox (`program_checker`), so no manifest and no other code changes. A manifest that
+  names a language without a checker, or a `by` that is no select of the kind, is refused when it is read (ADR-143).
 - **Caption templates** (`ui.caption.template`): `{key}` (a setting), `{@field}` (a field of the node), `{key|filter}`,
   `{?flag:text}`; filters `default`, `trim`, `first_line`, `short`, `host_path`, `field_names` (`static/js/editor/caption.js`).
   `Postgres`: `"{?allow_write:changes · }{query|first_line|short|default:no query yet}"`.

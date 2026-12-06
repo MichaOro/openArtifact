@@ -416,6 +416,23 @@ A timeout is `timeout`, a result that does not follow the contract is `result_in
 **What it does not do.** No JavaScript or other language, no packages (no `pip`, no network), no binary files, no variables (`vars`), no files that outlive the execution (the permanent work folder is card #232), no link to agents (the Execute Command Tool of an agent is
 unchanged). A script can use its CPU, memory and time up to the limits.
 
+### The code field and the check of its syntax
+
+The code of a Code node, of an Execute Command node and of the Execute Command Tool is written in one field with **line numbers**. The field has a row for each line (at least 10, at most
+70 % of the height of the window, then it scrolls inside), and the window of the node is as wide as the longest line needs, up to the width a wide window may have. **Tab** inserts four spaces in
+Python, a tab character in a shell text and two spaces in other code; **Escape, then Tab** leaves the field, so the keyboard is never caught in it.
+
+**Check syntax** (the button under the field) asks whether the text has syntax problems, **without running it**. Python is compiled and never executed; a shell text is read with `sh -n`. The
+check runs in a job of the runner, never in the application itself, and uses the language the node has (the Code node is always Python; Execute Command and its tool follow their language
+setting). The answer is a note under the field with an icon (*No syntax problems*, or *Line 7, column 3: invalid syntax*; a shell names the line only) and a wavy underline on the position in
+the text. The colour is never the only sign. Typing removes the underline and dims the note, because both were about the text before the change; check again to see the new state. Without a
+reachable runner the note says *Not checked* and why: that is no error of the code.
+
+The **check before publishing** reads the same code once per distinct text. A syntax error is an **error** (`code_syntax`: the node cannot work). What could not be checked (no runner, too slow)
+is a line of `notes` in the answer of `GET /api/actions/{id}/check` and never a finding, so a runner that is away does not ask for an acknowledgement. Saving a draft and starting a run never check.
+The same check is `POST /api/node-types/syntax-check` ([API reference](api-reference.md#checking-the-syntax-of-code), [ADR-143](../architecture/adr/143-the-syntax-of-code-is-checked-by-a-register-of-checkers-in-the-sandbox.md)).
+It finds syntax errors only: a name that does not exist or a module that is missing shows when the code runs. A shell text is read by the shell of the application's image (`dash`).
+
 ## Execute Command node
 
 Runs shell or Python text stored in the node. It was called *Code* before ADR-075: the kind is still `code` in stored actions and in the
