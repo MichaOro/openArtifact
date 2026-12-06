@@ -129,6 +129,7 @@
   "/api/secrets/{name}",
   "/api/secrets/{name}/uses",
   "/api/security-events",
+  "/api/security-events/refusals",
   "/api/sessions",
   "/api/sessions/{session_id}",
   "/api/settings/assistant",
@@ -263,7 +264,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "85299edcf7b10154d5cdf057c826854105a8493de6cc761f4ab7a28231def1bd",
+ "openapi_sha256": "d928412538cceac81b5b2f5fd341c86fd80f396172382ce8089d154f6b5c30f2",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -3745,6 +3746,26 @@
     "401",
     "403",
     "422"
+   ],
+   "tags": [
+    "security"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.security.require_operator"
+   ],
+   "endpoint": "openartifact.api.security_events.count_refusals",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "count_refusals",
+   "path": "/api/security-events/refusals",
+   "responses": [
+    "401",
+    "403"
    ],
    "tags": [
     "security"
