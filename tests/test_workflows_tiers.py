@@ -525,3 +525,177 @@ def test_one_uv_release_is_pinned_in_the_image_the_ci_and_the_audit() -> None:
     assert {image.group(1), ci, *audit} == {image.group(1)}, (
         f"uv: Dockerfile {image.group(1)}, ci.yml {ci}, audit.yml {audit}"
     )
+
+
+# --- the image of a release is scanned and signed before the release is published --------------------------------------------
+
+ROOT = WORKFLOWS.parents[1]
+FULL_SHA_COMMENT = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
+
+
+def release_jobs() -> dict[str, Any]:
+    return load("release.yml")["jobs"]
+
+
+def step_index(job: dict[str, Any], action: str) -> int:
+    found = [
+        i for i, s in enumerate(job["steps"]) if str(s.get("uses", "")).startswith(f"{action}@")
+    ]
+    assert len(found) == 1, f"{action}: expected one step, found {len(found)}"
+    return found[0]
+
+
+def needs_of(job: dict[str, Any]) -> set[str]:
+    needs = job.get("needs", [])
+    return {needs} if isinstance(needs, str) else set(needs)
+
+
+def job_of(action: str) -> str:
+    owners = [
+        job_id
+        for job_id, job in release_jobs().items()
+        if any(str(s.get("uses", "")).startswith(f"{action}@") for s in job.get("steps", []))
+    ]
+    assert len(owners) == 1, f"{action}: used by {owners}"
+    return owners[0]
+
+
+def needed_before(job_id: str) -> set[str]:
+    """Every job that has to be done before the job runs (the transitive `needs`)."""
+    jobs = release_jobs()
+    seen: set[str] = set()
+    todo = list(needs_of(jobs[job_id]))
+    while todo:
+        current = todo.pop()
+        if current not in seen:
+            seen.add(current)
+            todo.extend(needs_of(jobs[current]))
+    return seen
+
+
+def test_the_release_scans_the_pushed_image_right_after_it_is_built() -> None:
+    build_job = job_of("docker/build-push-action")
+    assert job_of("aquasecurity/trivy-action") == build_job
+    steps = release_jobs()[build_job]["steps"]
+    build = step_index(release_jobs()[build_job], "docker/build-push-action")
+    scan = step_index(release_jobs()[build_job], "aquasecurity/trivy-action")
+    assert build < scan
+    assert steps[build].get("id") == "build"  # the scan reads the digest of this step
+    settings = steps[scan]["with"]
+    # the image that was pushed, by its digest: a tag can move between the push and the scan
+    assert "steps.build.outputs.digest" in settings["image-ref"]
+    assert "@" in settings["image-ref"]
+    # critical findings, and high ones only when a fix exists (an unfixable one cannot hold a release back)
+    assert settings["severity"] == "CRITICAL,HIGH"
+    assert settings["ignore-unfixed"] is True
+    assert settings["exit-code"] == "1"
+    assert settings["trivyignores"] == ".trivyignore"
+    # no cache of the scanner is restored or saved in the job that publishes the image
+    assert settings["cache"] is False
+
+
+def test_the_scan_result_is_written_to_the_job_summary() -> None:
+    build_job = job_of("docker/build-push-action")
+    steps = release_jobs()[build_job]["steps"]
+    scan = step_index(release_jobs()[build_job], "aquasecurity/trivy-action")
+    output = steps[scan]["with"]["output"]
+    after = steps[scan + 1 :]
+    summary = [s for s in after if "GITHUB_STEP_SUMMARY" in str(s.get("run", ""))]
+    assert summary, "no step writes the scan result to the job summary"
+    assert output in summary[0]["run"] or "SCAN_RESULT" in summary[0]["run"]
+    assert summary[0].get("if") == "always()"  # also when the scan found something
+
+
+def test_the_scan_and_the_signature_do_not_stop_a_release_until_they_have_run_once() -> None:
+    build_job = job_of("docker/build-push-action")
+    scan = release_jobs()[build_job]["steps"][
+        step_index(release_jobs()[build_job], "aquasecurity/trivy-action")
+    ]
+    assert scan.get("continue-on-error") is True
+    sign_job = release_jobs()[job_of("sigstore/cosign-installer")]
+    assert sign_job.get("continue-on-error") is True
+    source = text("release.yml")
+    # the comment says when this turns blocking, once, for both
+    assert source.count("blocking after one clean release") >= 2
+
+
+def test_the_image_is_signed_by_its_digest_after_the_scan_and_before_the_release_is_published() -> None:
+    jobs = release_jobs()
+    build_job = job_of("docker/build-push-action")
+    sign_job = job_of("sigstore/cosign-installer")
+    assert sign_job != build_job
+    assert build_job in needs_of(jobs[sign_job])
+    publish_job = job_of("softprops/action-gh-release")
+    assert {build_job, sign_job} <= needed_before(publish_job)
+    assert publish_job not in (build_job, sign_job)
+    # the digest is handed over by the job that built the image
+    assert "digest" in jobs[build_job]["outputs"]
+    steps = jobs[sign_job]["steps"]
+    sign = [s for s in steps if "cosign sign" in str(s.get("run", ""))]
+    assert len(sign) == 1
+    assert step_index(jobs[sign_job], "sigstore/cosign-installer") < steps.index(sign[0])
+    assert "--yes" in sign[0]["run"]
+    # the signed reference is the digest, read from variables of the step's env (a tag can move)
+    assert re.search(r'cosign sign --yes "\$\{?IMAGE\}?@\$\{?DIGEST\}?"', sign[0]["run"])
+    assert "needs.release.outputs.digest" in sign[0]["env"]["DIGEST"]
+
+
+def test_only_the_job_that_signs_may_ask_for_an_identity_token() -> None:
+    source = load("release.yml")
+    assert "id-token" not in (source.get("permissions") or {})
+    sign_job = job_of("sigstore/cosign-installer")
+    for job_id, job in source["jobs"].items():
+        granted = job.get("permissions") or {}
+        if job_id == sign_job:
+            assert granted.get("id-token") == "write"
+            # it pushes the signature next to the image, and reads nothing else
+            assert granted.get("packages") == "write"
+            assert granted.get("contents", "none") in ("none", "read")
+        else:
+            assert "id-token" not in granted, job_id
+    # the called workflows do not get the token either
+    assert "id-token" not in text("ci.yml") and "id-token" not in text("audit.yml")
+
+
+def test_the_job_that_publishes_the_release_has_what_it_needs_and_no_token_of_identity() -> None:
+    publish_job = job_of("softprops/action-gh-release")
+    granted = release_jobs()[publish_job]["permissions"]
+    assert granted == {"contents": "write"}
+
+
+def test_the_actions_of_the_scan_and_the_signature_are_pinned_to_a_commit() -> None:
+    for action in ("aquasecurity/trivy-action", "sigstore/cosign-installer"):
+        job = release_jobs()[job_of(action)]
+        uses = job["steps"][step_index(job, action)]["uses"]
+        assert FULL_SHA_COMMENT.match(uses), uses
+    # the comment names the release, as it does for every other action of this file
+    for line in re.findall(r"^\s*uses:\s*(?:aquasecurity|sigstore)/.*$", text("release.yml"), re.M):
+        assert re.search(r"# v\d+(\.\d+)*$", line), line
+
+
+def test_the_documented_exceptions_of_the_scan_exist_and_say_how_one_is_added() -> None:
+    ignore = (ROOT / ".trivyignore").read_text(encoding="utf-8")
+    entries = [ln for ln in ignore.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+    assert entries == []  # nothing is excepted today
+    header = ignore.lower()
+    for needed in ("cve", "reason", "exp:"):
+        assert needed in header, f"the header does not explain {needed!r}"
+
+
+def test_the_guide_explains_how_to_verify_the_signature_of_the_image() -> None:
+    guide = (ROOT / "docs" / "guides" / "CI-CD.md").read_text(encoding="utf-8")
+    command = re.search(r"cosign verify .*?(?=\n```)", guide, flags=re.S)
+    assert command, "no cosign verify command in the guide"
+    verify = command.group(0)
+    assert "--certificate-identity" in verify
+    assert "https://token.actions.githubusercontent.com" in verify  # the issuer
+    assert "michaoro/openartifact/.github/workflows/release.yml" in verify.lower()
+
+
+def test_the_compose_file_recommends_a_fixed_version_and_keeps_its_default() -> None:
+    compose = (ROOT / "deploy" / "docker-compose.yml").read_text(encoding="utf-8")
+    # existing installations keep what they get today: the default tag is not changed
+    assert compose.count("${OPENARTIFACT_TAG:-latest}") >= 3
+    assert re.search(r"^#.*OPENARTIFACT_TAG=\d+\.\d+\.\d+", compose, flags=re.M)
+    readme = (ROOT / "deploy" / "README.md").read_text(encoding="utf-8")
+    assert re.search(r"OPENARTIFACT_TAG.*fixed version|fixed version.*OPENARTIFACT_TAG", readme)
