@@ -54,6 +54,7 @@ const headerTools = {
 const pageModules = {
   "stop-banner": () => import("./components/stop-banner.js"), // the banner while STOP is on (ADR-076), on every page
   "system-overlay": () => import("./components/system-overlay.js"), // the one window for what the system reports (ADR-106, #295)
+  notifications: () => import("./components/notifications.js"), // the short, temporary boxes at the bottom right (ADR-143)
   assistant: async () => {
     await import("./assistant/panel.js"); // the panel next to the navigation (card #273)
     await import("./assistant/chat.js"); // the conversation in its body and footer (card #275)

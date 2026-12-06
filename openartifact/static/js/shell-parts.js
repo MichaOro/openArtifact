@@ -4,7 +4,7 @@
 export const HEADER_TOOLS_SLOT = "openartifact.shell.header-tools";
 export const BUILTIN_HEADER_TOOLS = ["language", "theme", "signout"];
 export const MODULES_SLOT = "openartifact.shell.modules";
-export const BUILTIN_MODULES = ["stop-banner", "system-overlay", "assistant"];
+export const BUILTIN_MODULES = ["stop-banner", "system-overlay", "notifications", "assistant"];
 
 /** `factories` itself when its keys are exactly `keys` (in that order), otherwise an error: a part added on one side only is a bug. */
 export function checkParts(slot, factories, keys) {

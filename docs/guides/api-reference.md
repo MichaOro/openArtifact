@@ -35,7 +35,7 @@ should use `/api/v1` and MCP. Open without a token: `/health`, `/login`, `/logou
 
 Errors are JSON `{"detail": "..."}`. The columns "Errors" below list the statuses specific to a route in
 addition to these. The OpenAPI schema (`/api/docs`, `/openapi.json`) declares them per route and lists the
-355 operations of the API only (the HTML pages are not part of it); `tests/test_openapi.py` guards the contract.
+357 operations of the API only (the HTML pages are not part of it); `tests/test_openapi.py` guards the contract.
 
 ## Integration API (`/api/v1`)
 
@@ -227,6 +227,20 @@ A running execution, cards, comments and their history are never touched. The se
 bounds is `422` with the bounds in plain words).
 
 The browser has the same routes under `/api/settings`.
+
+### Notifications (`/api/v1/notifications`, ADR-143)
+
+A short, temporary hint for the user on every page that is open now (small boxes at the bottom right). Nothing is stored: a page that is not open
+when it is sent never gets it, and a reload does not show it again. The event is `notification.sent`. The ending of an execution sends one by itself
+(`execution.done`, `execution.failed`, `execution.stopped`: "Execution #55 failed", the number of the card; no dry run, no hidden card).
+
+| Method | Path | Purpose | Errors |
+|--------|------|---------|--------|
+| POST | `/api/v1/notifications` | Body `{"type": "error" \| "success" \| "warning" \| "info", "text", "link?"}`. `text` is plain text, at most 200 characters (a longer one is cut), never HTML. `link` is a path of the application that a click opens (`/executions`, at most 500 characters, no space; `//host`, `http:` and `javascript:` are refused). Answers what was sent: `type`, `kind` (`message`), `params`, `text`, `link`, `at`. Publishes `notification.sent`. The MCP tool `send_notification` does the same | 422 |
+
+The browser has the same route under `/api/notifications`. The time a box stays (per type) and how many stand at once are the personal settings
+`notification_duration_success`, `_info`, `_warning` and `_error` (2 to 60 seconds, `null` is the default 5, 5, 8, 8) and `notification_max_visible` (1 to 10, `null` is 4) through
+`GET`/`PUT /api/settings/personal`; a number out of its bounds is `422` with the bounds in plain words.
 
 ### Window layouts (`/api/v1/ui-layouts`, ADR-063)
 
@@ -509,6 +523,7 @@ with its state `pass`, `fail`, `running` or `stopped` and the recorded steps wit
 | Method | Path | Purpose | Auth |
 |--------|------|---------|------|
 | GET | `/api/events` | Server-sent events (below) | token or cookie; `503` when full |
+| POST | `/api/notifications` | Send a notification (the same as `POST /api/v1/notifications`, above) | token or cookie |
 | GET | `/api/info` | Application identity, version and environment | token or cookie |
 | GET | `/health` | `{"status": "ok", "application", "version", "uptime_status"}`; used by the container health check | open |
 | GET, POST | `/login`, `/logout` | The sign-in form, sign in, sign out | open |
@@ -592,6 +607,7 @@ execution.
 | `release_observe_block` | `pipeline` | The pipeline runs for real from now on (immediate, recorded as `mcp`) |
 | `observe_again` | `pipeline`, `days?`, `runs?` | Observe again from now, with that limit or the published setting's (immediate, recorded) |
 | `heartbeat` | `execution_id`, `note?` | Restart the stall clock of a running execution |
+| `send_notification` | `type`, `text`, `link?` | Show the user a short notification on every open page (ADR-143): `type` `error`, `success`, `warning` or `info`, `text` at most 200 characters, `link` a path of the application; nothing is stored |
 
 Not available through MCP, on purpose: deleting cards, lanes or executions, creating, renaming or deleting lanes, creating, changing, publishing or deleting agents and providers, writing or deleting credentials, changing
 retention rules and reading one step's complete output (`get_execution` returns all steps).
@@ -624,6 +640,7 @@ while a client is disconnected are not replayed: a client that (re)connects relo
 | `comment.updated` | the comment | its text was changed |
 | `comment.deleted` | `{"id", "task_id"}` | a comment was deleted |
 | `task.questions` | `{"task_id", "open_questions"}` | the number of open questions of a card changed (a question or an answer was added or deleted) |
+| `notification.sent` | `{"type", "kind", "params", "text", "link", "at"}` | a short, temporary hint for the user (ADR-143): an execution ended, or one was sent over `POST /api/notifications`; never stored, a page that is not open does not get it |
 | `execution.updated` | `{"task_id", "execution"}` (the summary) | an execution starts and at every status change |
 | `execution.deleted` | `{"task_id", "id"}` | deleted by hand, by retention rules or by the operator's guard |
 | `executions.uncontrolled` | `{"ids"}` | the system ended executions nobody stopped (the recovery after a restart, an internal error): an open page shows the overlay ([ADR-106](../architecture/adr/106-uncontrolled-endings.md)) |

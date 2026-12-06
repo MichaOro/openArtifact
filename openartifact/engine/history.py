@@ -43,6 +43,7 @@ from openartifact.models import (
     Task,
     WorkbenchFile,
 )
+from openartifact.notifications import Notifications
 
 #: Rows per ``IN`` list when deleting (SQLite limits the number of variables of a statement).
 _CHUNK = 500
@@ -96,6 +97,8 @@ class Changes:
     updated: list[ExecutionRead] = field(default_factory=list)
     deleted: dict[str, list[str]] = field(default_factory=dict)  # task id -> execution ids
     traces: list[ActivityRead] = field(default_factory=list)  # what deleted executions leave behind
+    #: The endings to tell the user about (status, number of the card, execution id): real executions of a card of the board only.
+    ended: list[tuple[str, int | None, str]] = field(default_factory=list)
 
 
 class ExecutionHistory:
@@ -103,6 +106,7 @@ class ExecutionHistory:
 
     def __init__(self, bus: EventBus, default_keep: int = 50) -> None:
         self._bus = bus
+        self._notifications = Notifications(bus)
         self.default_keep = default_keep
 
     # ── recording ─────────────────────────────────────────────────────
@@ -211,8 +215,15 @@ class ExecutionHistory:
         execution = await session.get(Execution, run.execution_id)
         if execution is None:
             return
+        before = execution.status
         execution.status = status or run.status
         execution.note = run.note
+        if before in UNFINISHED and execution.status not in UNFINISHED and not execution.dry_run:
+            # the one place an execution that ran gets its final status: it is told once per ending (a run that goes on and ends again is
+            # told again), never a dry run and never a hidden card
+            task = await session.get(Task, execution.task_id)
+            if task is not None and not task.technical:
+                changes.ended.append((str(execution.status), task.number, execution.id))
         if execution.status == RunStatus.RUNNING:
             execution.finished_at = None
         else:
@@ -337,3 +348,5 @@ class ExecutionHistory:
                 self._bus.publish("execution.deleted", {"task_id": task_id, "id": execution_id})
         for trace in changes.traces:
             self._bus.publish("activity.created", trace.model_dump(mode="json"))
+        for status, number, execution_id in changes.ended:
+            self._notifications.execution_ended(status, number, execution_id)

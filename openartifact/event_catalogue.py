@@ -143,6 +143,12 @@ EVENTS: tuple[EventType, ...] = (
     ),
     _t("task.questions", "the open questions of a card changed", "the questions of the card"),
     _t("task.updated", "the content of a card changed", "the card model"),
+    # after the others, so the numbers of the types that were declared before stay what they were
+    _t(
+        "notification.sent",
+        "a short, temporary hint for the user (never stored)",
+        "type, kind, params, text, link, at",
+    ),
 )
 
 

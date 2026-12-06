@@ -8,7 +8,7 @@
  * own code, and a browser keeps only six connections per host open across all tabs): the connection closes when the last
  * caller has gone. A custom URL gets a connection of its own. */
 
-const EVENT_TYPES = ["task.created", "task.updated", "task.moved", "task.deleted", "board.resync", "board.lanes", "board.states", "board.labels", "board.lane_header", "board.sort", "run.updated", "execution.updated", "execution.deleted", "comment.created", "comment.updated", "comment.deleted", "task.questions", "executions.uncontrolled", "executions.acknowledged", "startup_findings.acknowledged", "startup_findings.changed", "activity.created", "artifact_fields.changed", "agents.changed", "providers.changed", "settings.changed", "graph.changed", "graph.contract_changed", "agent.tool_call", "agent.turn", "board.updated", "cards.rules.changed", "storage.cleaned", "credentials.changed", "definition.changed", "assistant.context_request", "assistant.turn"];
+const EVENT_TYPES = ["task.created", "task.updated", "task.moved", "task.deleted", "board.resync", "board.lanes", "board.states", "board.labels", "board.lane_header", "board.sort", "run.updated", "execution.updated", "execution.deleted", "comment.created", "comment.updated", "comment.deleted", "task.questions", "executions.uncontrolled", "executions.acknowledged", "startup_findings.acknowledged", "startup_findings.changed", "activity.created", "artifact_fields.changed", "agents.changed", "providers.changed", "settings.changed", "graph.changed", "graph.contract_changed", "agent.tool_call", "agent.turn", "board.updated", "cards.rules.changed", "storage.cleaned", "credentials.changed", "definition.changed", "assistant.context_request", "assistant.turn", "notification.sent"];
 
 /** The one connection of the page to the default URL: the source, who listens, and whether it has opened. */
 let hub = null;
@@ -33,7 +33,13 @@ function openHub(url) {
       } catch {
         return; /* ignore a malformed frame; the next resync repairs any drift */
       }
-      for (const listener of [...shared.listeners]) listener.onEvent(type, data);
+      for (const listener of [...shared.listeners]) {
+        try {
+          listener.onEvent(type, data);
+        } catch (error) {
+          console.error(error); // one caller that cannot read an event must not keep the others from hearing it
+        }
+      }
     });
   }
   return shared;

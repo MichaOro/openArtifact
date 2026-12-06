@@ -192,6 +192,24 @@ def _routers() -> list[tuple[str, Factory]]:
             ),
         ),
         (
+            "notifications",
+            _built(
+                "openartifact.api.notifications",
+                "build_notifications_router",
+                "/api",
+                ["notifications"],
+            ),
+        ),
+        (
+            "notifications-v1",
+            _api_v1(
+                "openartifact.api.notifications",
+                "build_notifications_router",
+                "/api/v1",
+                ["integration API"],
+            ),
+        ),
+        (
             "ui-layouts-v1",
             _api_v1(
                 "openartifact.api.ui_layouts",
