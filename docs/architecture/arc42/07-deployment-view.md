@@ -83,7 +83,7 @@ database runs in WAL mode, so copying the file is not safe). `docker compose dow
 | `OPENARTIFACT_CODE_PROCESS_LIMIT` (default 64) | Execute Command nodes | the processes of the job's container (the runner caps it with its own maximum; a Code node gets at most 16); in the `unsandboxed` runtime `RLIMIT_NPROC`: the user's current count plus this number |
 | other `OPENARTIFACT_CODE_*` limits | per job | file size, open files, output size, CPUs (`OPENARTIFACT_CODE_CPU_LIMIT`); CPU time follows the node's timeout |
 
-Execute Command nodes do not run in the application's container ([ADR-113](../adr/113-execution-runtime-with-a-container-per-job.md)): the compose service `runner` (the
+Execute Command nodes do not run in the application's container ([ADR-023](../adr/023-safety-model-of-execution-nodes.md), [ADR-113](../adr/113-execution-runtime-with-a-container-per-job.md)): the compose service `runner` (the
 Docker socket, no network, no capabilities, read-only, none of `deploy/.env`) starts a container per job from the same image,
 with no volume of the application, no network unless granted, a random user, cgroup limits of its own and an init as PID 1,
 and removes it when the job ends ([deploy/README.md](../../../deploy/README.md#the-runner-execute-command-adr-113)). The
