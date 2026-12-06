@@ -145,6 +145,10 @@ class QueueMirror:
         """Whether a card waits in the queue or mid-pipeline (a start that is being queued is not counted)."""
         return bool(self.queued) or bool(self.waiting)
 
+    def anyone_waits_mid_pipeline(self) -> bool:
+        """Whether the run of some card waits in the middle of its pipeline: nobody who comes later goes before it, so no place is taken then."""
+        return bool(self.waiting)
+
     def is_waiting(self, task_id: str) -> bool:
         """Whether the card's run waits mid-pipeline for the weighted quota."""
         return task_id in self.waiting

@@ -2022,6 +2022,20 @@ def test_the_end_of_a_stop_releases_the_hold_of_the_card_and_of_no_other() -> No
     assert owner.end_stop("c") is False
 
 
+def test_the_mirror_says_whether_a_run_waits_mid_pipeline_and_not_whether_a_start_waits() -> None:
+    mirror = run_queue.QueueMirror()
+    assert mirror.anyone_waits_mid_pipeline() is False
+    mirror.note_queued("q", "e1")
+    mirror.begin_queuing("b")
+    assert (
+        mirror.anyone_waits_mid_pipeline() is False
+    )  # a queued start and a start being queued are no run that waits
+    mirror.note_waiting("w", "e2")
+    assert mirror.anyone_waits_mid_pipeline() is True
+    mirror.drop_waiting("w")
+    assert mirror.anyone_waits_mid_pipeline() is False
+
+
 def test_note_waiting_notes_the_run_of_the_card_and_drop_waiting_takes_it_away() -> None:
     mirror = run_queue.QueueMirror()
     mirror.note_waiting("c", "e1")
