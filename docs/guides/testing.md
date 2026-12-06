@@ -242,6 +242,14 @@ tools/test_blocks.py --only 2           # one block of the plan (the coverage re
   `systemd-run --user --scope -p MemoryMax=2048M -p MemorySwapMax=0`: a block that runs away is killed by the kernel and
   the host stays responsive. Where `systemd-run` is missing or no user session works, the cap is skipped and the run says
   so. Keep the cap above the budget: the budget is the rule, the cap is the safety net.
+- **Blocks at the same time (optional).** `--parallel N` runs up to N blocks at once, for a machine with cores and memory to
+  spare. The budget is **per block**, so parallel multiplies it: N blocks may need N x 1,536 MB (N x the cap, when a cap is
+  given, because the cap is what the kernel enforces). Before anything starts the tool compares that with the memory the
+  machine has available minus a floor of 4,096 MB (`--floor-mb`) and refuses to start, with the numbers, when it does not
+  fit; a dry run only prints the figures. `--cores` is shared out between the blocks that run at once
+  (`--parallel 2 --cores 0,1,2,3` gives every block two cores of its own; with fewer cores than blocks they share all of
+  them and the run says so). The summary adds the sum of the peaks of all blocks and the sum of the largest N, which is
+  what the blocks needed together at most. The coverage steps still run once, after the last block.
 - **Coverage.** Every block writes its own data file (`.coverage.python-I`, `.coverage.rules`); at the end they are put
   together with `coverage combine` and reported, as the job "pytest (Python 3.12)" does, with `fail_under` of
   `pyproject.toml` on the result. The browser tests are not part of this tool.

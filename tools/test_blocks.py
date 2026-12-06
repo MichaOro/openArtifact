@@ -15,6 +15,7 @@ and starts every block anew:
                                               MemorySwapMax=0): a block that runs away is killed, the host stays responsive;
                                               skipped with a message where systemd-run is not usable (env OA_BLOCK_CAP_MB)
     tools/test_blocks.py --cores 2,3          pin every block to these cores (taskset)
+    tools/test_blocks.py --parallel 2         run up to 2 blocks at the same time (see below)
     tools/test_blocks.py --no-coverage        without coverage (the memory figure is then lower than in the CI)
     tools/test_blocks.py [--out DIR]          where the logs, the JUnit files, the coverage data and blocks.md go
 
@@ -32,6 +33,13 @@ written into ``blocks.md`` (and appended to the job summary of a GitHub run, ``G
 budget: a block over the budget fails the run and is named. The exit code is 1 for a red block, a block over the budget or a
 coverage report below ``fail_under``; the blocks do not stop each other.
 
+Blocks at the same time. ``--parallel N`` runs up to N blocks at once. The budget (or the cap, when one is given) is the
+memory of ONE block, so N blocks may need N times as much: before anything starts, N x (cap, else budget) must fit into the
+memory the machine has available minus a floor of 4096 MB (``--floor-mb``); if it does not, the tool refuses to start and
+prints the numbers. ``--cores`` is split between the blocks that run at once (``--parallel 2 --cores 0,1,2,3`` gives every
+block two cores of its own); with fewer cores than blocks they share all of them, and the run says so. The summary adds the sum
+of the peaks, which is what the blocks needed together at most.
+
 The coverage data of every block is its own file; at the end they are put together (``coverage combine``) and reported, as the
 job "pytest (Python 3.12)" of the CI does it. The browser tests are not part of this tool.
 """
@@ -41,13 +49,17 @@ from __future__ import annotations
 import argparse
 import math
 import os
+import queue
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -57,10 +69,12 @@ import shard_tests as shards
 ROOT = shards.ROOT
 DEFAULT_MAX_TESTS = 2000
 DEFAULT_BUDGET_MB = 1536
+DEFAULT_FLOOR_MB = 4096  # the memory that must stay free for the rest of the machine
 
 # runner(command, log file) -> (exit code, peak resident memory in kB of the process that ran)
 Runner = Callable[[list[str], Path], tuple[int, int]]
 Probe = Callable[[int], bool]
+Available = Callable[[], float]  # the memory available now, in MB
 
 
 @dataclass
@@ -172,6 +186,51 @@ def block_command(
     return cmd + block.files
 
 
+def parse_cores(spec: str) -> list[int]:
+    """``"0,1,4-5"`` -> [0, 1, 4, 5]; anything else is refused."""
+    found: list[int] = []
+    for part in spec.split(","):
+        match = re.fullmatch(r"\s*(\d+)\s*(?:-\s*(\d+)\s*)?", part)
+        if not match or (match.group(2) and int(match.group(2)) < int(match.group(1))):
+            raise ValueError(f"not a list of cores: {spec!r}")
+        found += range(int(match.group(1)), int(match.group(2) or match.group(1)) + 1)
+    return found
+
+
+def split_cores(spec: str | None, slots: int) -> tuple[list[str | None], bool]:
+    """The cores of every slot (a slot is one block running at a time) and whether every slot got cores of its own. With
+    fewer cores than slots every slot gets all of them (False)."""
+    if not spec:
+        return [None] * slots, True
+    cores = parse_cores(spec)
+    if len(cores) < slots:
+        return [spec] * slots, False
+    size, extra = divmod(len(cores), slots)
+    groups: list[str | None] = []
+    start = 0
+    for i in range(slots):
+        end = start + size + (1 if i < extra else 0)
+        groups.append(",".join(str(c) for c in cores[start:end]))
+        start = end
+    return groups, True
+
+
+def memory_available_mb() -> float:
+    """MemAvailable of /proc/meminfo in MB (infinite where there is no such file: the check then lets the run start)."""
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) / 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return math.inf
+
+
+def parallel_need_mb(slots: int, budget_mb: int, cap_mb: int | None) -> int:
+    """What ``slots`` blocks at the same time may take: the cap when one is set (the kernel enforces it), else the budget."""
+    return slots * (cap_mb or budget_mb)
+
+
 def combine_commands(out: Path, slugs: list[str], partial: bool) -> list[list[str]]:
     """Put the data files together and report, as the CI job does; a partial run has no ``fail_under``."""
     py = [sys.executable, "-m", "coverage"]
@@ -252,7 +311,7 @@ def over_budget(results: list[Result], budget_mb: float) -> list[Result]:
     return [r for r in results if r.peak_mb > budget_mb]
 
 
-def summary(results: list[Result], budget_mb: float, notes: list[str]) -> str:
+def summary(results: list[Result], budget_mb: float, notes: list[str], parallel: int = 1) -> str:
     rows = [
         "| Block | Files | Tests planned | Tests run | Time | Exit | Peak memory | Budget | Result |",
         "|---|--:|--:|--:|--:|--:|--:|---|---|",
@@ -269,6 +328,12 @@ def summary(results: list[Result], budget_mb: float, notes: list[str]) -> str:
     if peak:
         lines.append(
             f"Highest peak memory: {peak.peak_mb:.0f} MB in block {peak.block.name} (budget per block {budget_mb:.0f} MB)."
+        )
+    if parallel > 1 and results:
+        peaks = sorted((r.peak_mb for r in results), reverse=True)
+        lines.append(
+            f"Sum of the peaks of all blocks: {sum(peaks):.0f} MB. Up to {parallel} blocks ran at the same time, "
+            f"so at most {sum(peaks[:parallel]):.0f} MB (the {min(parallel, len(peaks))} largest) were in use together."
         )
     lines += [f"- {n}" for n in notes]
     return "\n".join(lines)
@@ -320,6 +385,18 @@ def parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--cap-mb", type=int, default=env_int("OA_BLOCK_CAP_MB", 0) or None)
     ap.add_argument("--cores", default=None, help="pin every block to these cores, for example 2,3")
+    ap.add_argument(
+        "--parallel",
+        type=int,
+        default=1,
+        help="run up to N blocks at the same time (N x the budget must fit into the available memory)",
+    )
+    ap.add_argument(
+        "--floor-mb",
+        type=int,
+        default=DEFAULT_FLOOR_MB,
+        help="the memory that must stay available for the rest of the machine when blocks run at the same time",
+    )
     ap.add_argument("--no-coverage", action="store_true")
     ap.add_argument(
         "--no-rules", action="store_true", help="leave out the block of the fast rule tests"
@@ -339,10 +416,14 @@ def main(
     runner: Runner = run_measured,
     probe: Probe = probe_cap,
     which: Callable[[str], str | None] = shutil.which,
+    available_mb: Available = memory_available_mb,
 ) -> int:
     args = parser().parse_args(argv)
     if args.max_tests < 1 or args.budget_mb < 1 or (args.blocks is not None and args.blocks < 1):
         print("--max-tests, --blocks and --budget-mb must be at least 1", file=sys.stderr)
+        return 2
+    if args.parallel < 1 or args.floor_mb < 0:
+        print("--parallel must be at least 1 and --floor-mb not negative", file=sys.stderr)
         return 2
     blocks = make_blocks(args.max_tests, args.blocks, with_rules=not args.no_rules)
     if args.only is not None:
@@ -373,6 +454,31 @@ def main(
     if cores and which("taskset") is None:
         notes.append("cores not pinned: taskset is not installed")
         cores = None
+    slots = max(1, min(args.parallel, len(chosen)))
+    try:
+        slot_cores, own_cores = split_cores(cores, slots)
+    except ValueError as error:
+        print(f"--cores: {error}", file=sys.stderr)
+        return 2
+    if slots > 1 and cores and not own_cores:
+        notes.append(
+            f"fewer cores ({cores}) than blocks at the same time ({slots}): the blocks share them"
+        )
+    need_mb = parallel_need_mb(slots, args.budget_mb, cap)
+    free_mb = available_mb()
+    if slots > 1:
+        notes.append(
+            f"{slots} blocks at the same time need up to {need_mb} MB ({slots} x {cap or args.budget_mb} MB, "
+            f"{'the cap' if cap else 'the budget'}); {free_mb:.0f} MB are available, {args.floor_mb} MB must stay free"
+        )
+        if need_mb > free_mb - args.floor_mb and not args.dry_run:
+            print(
+                f"refused: {slots} blocks at the same time need up to {need_mb} MB ({slots} x {cap or args.budget_mb} MB) "
+                f"but only {free_mb - args.floor_mb:.0f} MB can be used ({free_mb:.0f} MB available minus the floor of "
+                f"{args.floor_mb} MB). Lower --parallel, --budget-mb or --cap-mb, or free memory.",
+                file=sys.stderr,
+            )
+            return 2
 
     out = (
         Path(args.out)
@@ -388,16 +494,27 @@ def main(
     )
     print(
         f"budget {args.budget_mb} MB per block, memory cap {f'{cap} MB' if cap else 'none'}, cores {cores or 'any'}, "
+        f"{slots} block(s) at the same time, "
         f"coverage {'off' if args.no_coverage else 'on'}, output {out}"
     )
     for b in chosen:
         print(f"  {b.name}: {len(b.files)} files, {b.tests} tests")
     if args.dry_run:
         print("\nDry run, nothing is started. The commands:\n")
+        if slots > 1:
+            notes.append(
+                "the cores shown for a block are those of the slot it would take first; a later block takes the slot that is free"
+            )
         for b in chosen:
             print(
                 shell_line(
-                    block_command(b, out, coverage=not args.no_coverage, cores=cores, cap_mb=cap)
+                    block_command(
+                        b,
+                        out,
+                        coverage=not args.no_coverage,
+                        cores=slot_cores[chosen.index(b) % slots],
+                        cap_mb=cap,
+                    )
                 )
                 + "\n"
             )
@@ -409,20 +526,26 @@ def main(
         return 0
 
     out.mkdir(parents=True, exist_ok=True)
-    results: list[Result] = []
-    for i, b in enumerate(chosen, 1):
-        log = out / f"{b.slug}.log"
-        print(f"[{i}/{len(chosen)}] {b.name} ...", flush=True)
-        start = time.monotonic()
-        code, peak_kb = runner(
-            block_command(b, out, coverage=not args.no_coverage, cores=cores, cap_mb=cap), log
-        )
-        if code in (-9, 137) and cap:
-            notes.append(
-                f"block {b.name} was killed (exit {code}): probably the memory cap of {cap} MB"
+    free_slots: queue.Queue[str | None] = queue.Queue()
+    for c in slot_cores:
+        free_slots.put(c)
+    notes_lock = threading.Lock()
+
+    def run_block(i: int, b: Block) -> Result:
+        slot = free_slots.get()  # the cores of a slot that is free now
+        try:
+            log = out / f"{b.slug}.log"
+            print(f"[{i}/{len(chosen)}] {b.name} ...", flush=True)
+            start = time.monotonic()
+            code, peak_kb = runner(
+                block_command(b, out, coverage=not args.no_coverage, cores=slot, cap_mb=cap), log
             )
-        results.append(
-            Result(
+            if code in (-9, 137) and cap:
+                with notes_lock:
+                    notes.append(
+                        f"block {b.name} was killed (exit {code}): probably the memory cap of {cap} MB"
+                    )
+            return Result(
                 b,
                 code,
                 time.monotonic() - start,
@@ -430,7 +553,12 @@ def main(
                 tests_in_junit(out / f"{b.slug}.xml"),
                 result_line(log),
             )
-        )
+        finally:
+            free_slots.put(slot)
+
+    with ThreadPoolExecutor(max_workers=slots) as pool:
+        futures = [pool.submit(run_block, i, b) for i, b in enumerate(chosen, 1)]
+        results = [f.result() for f in futures]  # in the order of the plan
     code = verdict(results, args.budget_mb)
     if not args.no_coverage:
         data = [b.slug for b in chosen if (out / f".coverage.{b.slug}").exists()]
@@ -448,7 +576,7 @@ def main(
                 print(report.read_text(encoding="utf-8", errors="replace")[-3000:])
         else:
             notes.append("no coverage data to put together")
-    text = summary(results, args.budget_mb, notes)
+    text = summary(results, args.budget_mb, notes, slots)
     (out / "blocks.md").write_text(text + "\n", encoding="utf-8")
     print("\n" + text)
     step = os.environ.get("GITHUB_STEP_SUMMARY")

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import threading
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -287,6 +288,173 @@ def test_a_block_that_does_not_exist_is_refused(
 ) -> None:
     assert run(["--no-rules", "--only", "9", "--out", str(tmp_path)]) == 2
     assert "block 9 does not exist" in capsys.readouterr().err
+
+
+# ── blocks at the same time ──────────────────────────────────────────────────
+
+
+class MeetingRunner(FakeRunner):
+    """Every block of pytest waits until another one is inside the runner too: it only gets through when two run at once."""
+
+    def __init__(self, parties: int) -> None:
+        super().__init__()
+        self.meeting = threading.Barrier(parties, timeout=20)
+
+    def __call__(self, cmd: list[str], log: Path) -> tuple[int, int]:
+        if "pytest" in cmd:
+            self.meeting.wait()
+        return super().__call__(cmd, log)
+
+
+def test_the_cores_are_shared_out_between_the_blocks_that_run_at_the_same_time() -> None:
+    assert tool.split_cores("0,1,2,3", 2) == (["0,1", "2,3"], True)
+    assert tool.split_cores("2-5,8", 2) == (["2,3,4", "5,8"], True)
+    assert tool.split_cores(None, 3) == ([None, None, None], True)
+    assert tool.split_cores("0,1", 1) == (["0,1"], True)
+    assert tool.split_cores("2,3", 3) == (["2,3", "2,3", "2,3"], False)  # not enough: all share
+    with pytest.raises(ValueError, match="not a list of cores"):
+        tool.split_cores("2,x", 2)
+    with pytest.raises(ValueError, match="not a list of cores"):
+        tool.split_cores("5-2", 2)
+
+
+def test_blocks_run_at_the_same_time_each_on_cores_of_its_own(
+    fake_plan: None, tmp_path: Path
+) -> None:
+    runner = MeetingRunner(parties=2)  # sequential blocks would time out at the barrier
+    code = run(
+        [
+            "--no-rules",
+            "--max-tests",
+            "1600",
+            "--parallel",
+            "2",
+            "--cores",
+            "0,1,2,3",
+            "--no-coverage",
+            "--out",
+            str(tmp_path),
+        ],
+        runner,
+        which=lambda n: f"/bin/{n}",
+        available_mb=lambda: 64000,
+    )
+    assert code == 0
+    pinned = sorted(c[c.index("-c") + 1] for c in runner.commands if "taskset" in c)
+    assert pinned == ["0,1", "2,3"]
+    text = (tmp_path / "blocks.md").read_text()
+    assert (
+        "| python 1/2 |" in text and "| python 2/2 |" in text
+    )  # the table keeps the order of the plan
+
+
+def test_one_block_at_a_time_is_the_default_and_checks_no_memory(
+    fake_plan: None, tmp_path: Path
+) -> None:
+    runner = FakeRunner()
+    assert (
+        run(
+            ["--no-rules", "--max-tests", "1600", "--out", str(tmp_path)],
+            runner,
+            available_mb=lambda: 0,
+        )
+        == 0
+    )
+    assert sum("-m pytest" in " ".join(c) for c in runner.commands) == 2
+
+
+def test_blocks_at_the_same_time_are_refused_when_their_budgets_do_not_fit_the_memory(
+    fake_plan: None, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runner = FakeRunner()
+    code = run(
+        ["--no-rules", "--max-tests", "1600", "--parallel", "2", "--out", str(tmp_path)],
+        runner,
+        available_mb=lambda: 5000,
+    )
+    err = capsys.readouterr().err
+    assert code == 2
+    assert runner.commands == []
+    # 2 x 1536 MB = 3072 MB against 5000 MB available minus the floor of 4096 MB = 904 MB
+    assert "need up to 3072 MB (2 x 1536 MB)" in err and "only 904 MB can be used" in err
+
+
+def test_the_cap_and_the_floor_set_what_the_start_check_compares(
+    fake_plan: None, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = ["--no-rules", "--max-tests", "1600", "--parallel", "2", "--no-coverage"]
+    # the cap of 2048 MB counts instead of the budget: 4096 MB do not fit into 8000 - 4096
+    refused = run(
+        [*base, "--cap-mb", "2048", "--out", str(tmp_path / "a")],
+        FakeRunner(),
+        which=lambda n: f"/bin/{n}",
+        probe=lambda _: True,
+        available_mb=lambda: 8000,
+    )
+    assert refused == 2 and "need up to 4096 MB (2 x 2048 MB)" in capsys.readouterr().err
+    # a lower floor lets the same run start
+    started = run(
+        [*base, "--cap-mb", "2048", "--floor-mb", "3000", "--out", str(tmp_path / "b")],
+        MeetingRunner(parties=2),
+        which=lambda n: f"/bin/{n}",
+        probe=lambda _: True,
+        available_mb=lambda: 8000,
+    )
+    assert started == 0
+
+
+def test_the_summary_adds_the_peaks_of_the_blocks_that_ran_together(
+    fake_plan: None, tmp_path: Path
+) -> None:
+    runner = MeetingRunner(parties=2)
+    runner.peaks = {"python-1": 800, "python-2": 1200}
+    code = run(
+        [
+            "--no-rules",
+            "--max-tests",
+            "1600",
+            "--parallel",
+            "2",
+            "--no-coverage",
+            "--out",
+            str(tmp_path),
+        ],
+        runner,
+        available_mb=lambda: 64000,
+    )
+    text = (tmp_path / "blocks.md").read_text()
+    assert code == 0
+    assert "Sum of the peaks of all blocks: 2000 MB" in text
+    assert "so at most 2000 MB (the 2 largest) were in use together" in text
+    assert "2 blocks at the same time need up to 3072 MB" in text
+    sequential = tmp_path / "s"
+    run(["--no-rules", "--max-tests", "1600", "--out", str(sequential)])
+    assert "Sum of the peaks" not in (sequential / "blocks.md").read_text()
+
+
+def test_a_dry_run_shows_the_cores_of_every_block(
+    fake_plan: None, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    code = run(
+        [
+            "--dry-run",
+            "--no-rules",
+            "--max-tests",
+            "1600",
+            "--parallel",
+            "2",
+            "--no-coverage",
+            "--cores",
+            "0,1,2,3",
+            "--out",
+            str(tmp_path),
+        ],
+        which=lambda n: f"/bin/{n}",
+        available_mb=lambda: 1,  # a dry run starts nothing, so it never refuses
+    )
+    text = capsys.readouterr().out
+    assert code == 0
+    assert "taskset -c 0,1 " in text and "taskset -c 2,3 " in text
 
 
 # ── the real runner ──────────────────────────────────────────────────────────

@@ -362,7 +362,7 @@
         "tests/test_task_target.py": {"tests": 8, "seconds": 2.4, "basis": "estimate", "block": 3},
         "tests/test_tasks.py": {"tests": 70, "seconds": 68.0, "basis": "measured", "block": 3},
         "tests/test_tavily_tool.py": {"tests": 18, "seconds": 5.4, "basis": "estimate", "block": 3},
-        "tests/test_test_blocks.py": {"tests": 18, "seconds": 5.4, "basis": "estimate", "block": 1},
+        "tests/test_test_blocks.py": {"tests": 25, "seconds": 5.4, "basis": "estimate", "block": 1},
         "tests/test_test_redundancy.py": {"tests": 6, "seconds": 1.8, "basis": "estimate", "block": 4},
         "tests/test_tier_tests.py": {"tests": 36, "seconds": 9.3, "basis": "measured", "block": 1},
         "tests/test_time_limits.py": {"tests": 7, "seconds": 2.1, "basis": "estimate", "block": 4},
