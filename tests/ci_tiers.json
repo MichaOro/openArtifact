@@ -245,7 +245,7 @@
       "name": "handbook-api", "tier": "core",
       "reason": "routes and storage of the handbook (an API contract)",
       "patterns": [
-        "tests/test_handbook_routes.py", "tests/test_handbook_store.py"
+        "tests/test_handbook_routes.py", "tests/test_handbook_store.py", "tests/test_handbook_pages.py"
       ]
     },
     {
