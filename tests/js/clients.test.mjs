@@ -40,6 +40,14 @@ test("tasks", async () => {
   ]);
 });
 
+test("the board asks for the preview of the texts, every other list read keeps the whole text", async () => {
+  const calls = record();
+  await tasks.listBoardTasks();
+  await tasks.listTasks();
+  await tasks.listArchive();
+  assert.deepEqual(calls.map((c) => c[1]), ["/api/tasks?body=preview", "/api/tasks", "/api/tasks?archived=only&sort=archived_at&order=desc&limit=500"]);
+});
+
 test("placeTask sends only what is given; beforeId null means the end of the lane", async () => {
   const calls = record();
   await tasks.placeTask("1", { status: "done", beforeId: "2" });

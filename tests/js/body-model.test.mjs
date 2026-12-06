@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { bodySegments, bodyText, cardPreview, hasResolved, needsFullBody, previewSegments, rememberWarnings, warningsFor } from "../../openartifact/static/js/tasks/body-model.js";
+import { bodyOmitted, bodySegments, bodyText, cardPreview, hasResolved, needsFullBody, previewSegments, rememberWarnings, warningsFor } from "../../openartifact/static/js/tasks/body-model.js";
 
 const WRITTEN = "Elias: ${card.test}";
 
@@ -37,6 +37,15 @@ test("only a listed body with references still needs the single read for its ful
   assert.equal(needsFullBody({ preview: "x", body_resolved: "full" }), false);
   assert.equal(needsFullBody({ preview: null }), false);
   assert.equal(needsFullBody({ preview: null, body_resolved: null }), false); // no reference at all
+});
+
+test("a card whose text the board's list left out is told from one that has none", () => {
+  assert.equal(bodyOmitted({ body: null, preview: "first words…" }), true);
+  assert.equal(bodyOmitted({ preview: "first words…" }), true);
+  assert.equal(bodyOmitted({ body: "short", preview: null }), false); // a short text stays in the list
+  assert.equal(bodyOmitted({ body: "with ${card.x}", preview: "with 1" }), false); // the written text is there, only the filled in one is missing
+  assert.equal(bodyOmitted({ body: null, preview: null }), false); // a card without a text has nothing to load
+  assert.equal(bodyOmitted(null), false);
 });
 
 test("the notes of a save belong to the artifact that was saved and are not part of it", () => {

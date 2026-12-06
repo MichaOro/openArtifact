@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from playwright.sync_api import expect
 
-from tests.e2e.helpers import Board, eventually
+from tests.e2e.helpers import Board, Dialog, eventually
 
 FIELDS = [{"name": "test", "label": "Test", "kind": "text"}]
 BODY = "Elias: ${card.test} in ${card.title}"
@@ -67,3 +67,54 @@ def test_an_open_dialog_follows_the_field_it_refers_to(board: Board) -> None:
     expect(body).to_have_text("now: one")
     board.api.patch(f"/api/tasks/{task['id']}", json={"fields": {"test": "two"}}).raise_for_status()
     eventually(lambda: body.inner_text(), "now: two")
+
+
+# ── the board's list carries the first words of a long text, the dialog reads the whole one ──
+
+LONG = " ".join(f"w{i}" for i in range(400))  # more words than a preview shows
+
+
+def test_the_board_asks_for_the_preview_and_the_card_shows_the_first_words(board: Board) -> None:
+    board.create("Long", body=LONG)
+    listed: list[str] = []
+    board.page.on("request", lambda request: listed.append(request.url))
+    board.open()
+    expect(board.card("Long").locator(".task-card__body")).to_contain_text("w0 w1 w2")
+    asked = [u for u in listed if u.split("?")[0].endswith("/api/tasks")]
+    assert asked and all(u.endswith("/api/tasks?body=preview") for u in asked), asked
+    shown = board.card("Long").locator(".task-card__body").text_content() or ""
+    assert "w399" not in shown and shown.endswith("…")
+
+
+def test_the_dialog_reads_the_whole_text_of_a_card_the_list_cut(board: Board) -> None:
+    board.create("Long", body=LONG)
+    board.open()
+    dialog = board.open_card("Long")
+    expect(dialog.view_body).to_contain_text("w399")
+    dialog.edit()
+    expect(dialog.body_input).to_have_value(LONG)
+
+
+def test_saving_a_new_title_leaves_the_text_of_a_card_the_list_cut_as_it_was(board: Board) -> None:
+    made = board.create("Long", body=LONG)
+    board.open()
+    dialog = board.open_card("Long")
+    expect(dialog.view_body).to_contain_text("w399")
+    dialog.edit()
+    dialog.title_input.fill("Long, renamed")
+    dialog.save()
+    expect(dialog.view_title).to_have_text("Long, renamed")
+    assert board.api.get(f"/api/tasks/{made['id']}").json()["body"] == LONG
+    expect(board.card("Long, renamed").locator(".task-card__body")).to_contain_text("w0 w1 w2")
+
+
+def test_a_card_whose_text_cannot_be_read_does_not_open_with_an_empty_one(board: Board) -> None:
+    made = board.create("Long", body=LONG)
+    board.open()
+    board.page.route(
+        f"**/api/tasks/{made['id']}",
+        lambda route: route.abort() if route.request.method == "GET" else route.continue_(),
+    )
+    board.card("Long").locator(".task-card__title").click()
+    expect(board.page.locator("[data-alert]")).to_be_visible()
+    expect(Dialog(board.page).root).to_be_hidden()
