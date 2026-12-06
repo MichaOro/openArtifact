@@ -100,8 +100,9 @@ class Waker:
                 if entry.execution_id in gone:
                     # its row is still there (the start was rolled back): it is not tried again while this wake-up holds the lock
                     logger.error(
-                        "The queue entry %s of artifact %s points at execution %s, which is %s and neither queued nor waiting. The entry is "
-                        "not removed: it blocks the queue behind it (first in, first out) until somebody removes it.",
+                        "The queue entry %s of artifact %s (execution %s, status %s) was found gone by its start, but its row is still there: "
+                        "the execution is neither queued nor waiting. The entry is not removed: it blocks the queue behind it (first in, "
+                        "first out) until somebody removes it.",
                         entry.seq,
                         entry.task_id,
                         entry.execution_id,
