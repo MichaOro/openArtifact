@@ -133,6 +133,7 @@ GET /api/runs/{task_id}/results -> NodeResultRead[]
 GET /api/secrets -> SecretRead[]
 GET /api/secrets/{name}/uses -> SecretUse[]
 GET /api/security-events -> SecurityEventRead[]
+GET /api/security-events/refusals -> RefusalsRead
 GET /api/sessions -> SessionRead[]
 GET /api/settings/assistant -> AssistantRead
 GET /api/settings/assistant/options -> AssistantOptionsRead

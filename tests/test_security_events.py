@@ -245,3 +245,53 @@ def test_a_flood_of_anonymous_refusals_does_not_hide_a_known_tokens_refusal(
     )
     found = [(e["action"], e["actor"]) for e in _events(secured, limit=500)]
     assert ("credential.delete", "token:CI_T") in found
+
+
+def _refusals(client: TestClient) -> dict[str, Any]:
+    response = client.get("/api/security-events/refusals", headers=ADMIN)
+    assert response.status_code == 200, response.text
+    return response.json()  # type: ignore[no-any-return]
+
+
+def test_refused_sign_ins_are_counted_by_kind_and_only_refusals_are(
+    secured: TestClient,
+) -> None:
+    first = _refusals(secured)
+    assert first["total"] == 0 and first["by_action"] == {} and first["last_at"] is None
+    secured.get("/api/tasks")  # a visitor who has not signed in yet is not a refusal
+    for _ in range(3):
+        assert (
+            secured.get("/api/tasks", headers={"Authorization": "Bearer nope"}).status_code == 401
+        )
+    secured.cookies.set("oa_session", "a-session-the-server-does-not-know")
+    assert secured.get("/api/tasks").status_code == 401  # an expired or forged session
+    secured.cookies.clear()
+    assert (
+        secured.post("/login", data={"token": "wrong-" + "x" * 30, "next": "/"}).status_code == 401
+    )
+    assert (
+        secured.get("/api/tasks", headers=ADMIN).status_code == 200
+    )  # a good token is not counted
+    assert secured.post("/login", data={"token": TOKEN, "next": "/"}).status_code == 303
+    counted = _refusals(secured)
+    assert counted["by_action"] == {"auth.refused": 4, "login.token": 1}
+    assert counted["total"] == 5 and counted["last_at"] is not None
+
+
+def test_the_counter_counts_every_refusal_although_the_table_keeps_only_some(
+    secured: TestClient,
+) -> None:
+    for _ in range(REFUSALS_PER_MINUTE + 10):
+        secured.get("/api/tasks", headers={"Authorization": "Bearer nope"})
+    assert _refusals(secured)["total"] == REFUSALS_PER_MINUTE + 10
+
+
+def test_the_counter_of_refusals_is_for_the_operator_only(secured: TestClient) -> None:
+    assert secured.get("/api/security-events/refusals").status_code == 401
+    token = secured.post(
+        "/api/credentials/internal",
+        headers=ADMIN,
+        json={"type": "api_access_token", "name": "CI_T", "description": ""},
+    ).json()["token"]
+    managed = {"Authorization": f"Bearer {token}"}
+    assert secured.get("/api/security-events/refusals", headers=managed).status_code == 403

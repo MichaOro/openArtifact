@@ -466,3 +466,13 @@ def test_the_user_list_may_be_matched_against_the_subject_only(make: Make, idp: 
         oidc_allowed_emails="", oidc_allowed_users="user-1", oidc_users_by_subject_only=True
     )
     assert _sign_in_as(by_subject, idp).status_code == 303
+
+
+def test_a_refused_sso_sign_in_is_counted(make: Make, idp: FakeIdp) -> None:
+    client = make()
+    admin = {"Authorization": f"Bearer {TOKEN}"}
+    params = _begin(client)
+    client.get("/login/sso/callback", params={"error": "access_denied", "state": params["state"]})
+    client.get("/login/sso/callback", params={"code": "c", "state": "forged"})
+    counted = client.get("/api/security-events/refusals", headers=admin).json()
+    assert counted["by_action"] == {"login.sso": 2} and counted["total"] == 2

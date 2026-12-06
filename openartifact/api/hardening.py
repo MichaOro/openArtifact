@@ -176,6 +176,7 @@ class HeaderPolicy:
 
     def __init__(self, settings: Settings) -> None:
         self.hsts = settings.cookie_secure == "true"
+        self.docs = settings.docs_enabled
         scripts = "'self' 'unsafe-inline'" if settings.csp_script_unsafe_inline else "'self'"
         self.policy = (
             f"default-src 'self'; script-src {scripts}; style-src 'self' 'unsafe-inline'; "
@@ -191,7 +192,7 @@ class HeaderPolicy:
         )
 
     def headers(self, path: str, scheme: str | None) -> list[tuple[bytes, bytes]]:
-        policy = self.docs_policy if path == "/api/docs" else self.policy
+        policy = self.docs_policy if path == "/api/docs" and self.docs else self.policy
         found = [
             (b"content-security-policy", policy.encode()),
             (b"x-content-type-options", b"nosniff"),

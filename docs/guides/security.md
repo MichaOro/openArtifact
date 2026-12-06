@@ -35,7 +35,8 @@ rights, and limit the damage of mistakes, untrusted *outputs* and code that turn
 | A vulnerable dependency or image | Public CVEs | `pip-audit` on every pull request and weekly, Dependabot, actions pinned by SHA, hashed build backend, slim non-root image |
 
 Out of scope today: multiple users with different rights, TLS (the reverse proxy does it), rate limiting
-beyond a half-second delay for a wrong token (the proxy's job). Sessions are kept on the server and can be revoked one by one,
+beyond a half-second delay for a wrong token (the proxy's job; refused sign-ins are counted at
+`GET /api/security-events/refusals`, see [incident response](operations.md#security-events-and-incident-response)). Sessions are kept on the server and can be revoked one by one,
 security events are recorded ([incident response](operations.md#security-events-and-incident-response)), and Execute Command
 runs in a sandbox (section 5). The remaining risks are listed in arc42 chapter 11.
 
@@ -97,7 +98,8 @@ Pure ASGI middlewares around everything, including `/mcp` and Swagger (ADR-017):
   scripts, `frame-ancestors 'none'`, `base-uri 'none'`, `form-action 'self'`; `style-src` still allows
   inline styles because the UI sets style attributes), `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: same-origin`, `X-Frame-Options: DENY`, `Strict-Transport-Security` over HTTPS. Swagger
-  (`/api/docs`) has its own policy that also allows `cdn.jsdelivr.net`.
+  (`/api/docs`) has its own policy that also allows `cdn.jsdelivr.net`; `OPENARTIFACT_DOCS_ENABLED=false` removes
+  that page and with it the only policy that names a CDN.
 - **Caps:** `OPENARTIFACT_MAX_CONCURRENT_RUNS` (a start above it is queued, `202`) and `OPENARTIFACT_MAX_SSE_SUBSCRIBERS` (`503`).
 - **Output handling:** everything that came from a node, an artifact or a response is shown with
   `textContent`, never as HTML.
