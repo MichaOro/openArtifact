@@ -16,7 +16,7 @@
   },
   "/actions/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "ccce8bdf40d3211de9fe8ded9f8f0ffc98bbbdc9a243887b0a80fdc065ad7775",
+   "sha256": "d17bb527ca5a39974b14181dd1e543131899b3bf9315fed6f5be4dc2fe53e538",
    "status": 200
   },
   "/agents": {
@@ -60,7 +60,7 @@
   },
   "/pipelines/x": {
    "content-type": "text/html; charset=utf-8",
-   "sha256": "54129e81e89137c57fa479c9366436b6704ea16c19d035244581234e6f8c27ef",
+   "sha256": "b69717884ad453471cc506c31f4d3583db02bf94bc6ae663ee6969443c0ce28c",
    "status": 200
   },
   "/settings/credentials": {
