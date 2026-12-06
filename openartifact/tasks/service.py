@@ -43,6 +43,7 @@ from openartifact.engine import agent_turns, history_query, stop_switch
 from openartifact.engine import history as history_module
 from openartifact.engine import workbench as workbench_module
 from openartifact.engine.chain import pipeline_chain
+from openartifact.engine.end_actions import EndAction
 from openartifact.engine.flow import build_flow
 from openartifact.engine.flow_schemas import ExecutionFlow
 from openartifact.engine.history import Changes, labels_of
@@ -1289,7 +1290,7 @@ class ArtifactService:
             False  # the run asked for the archive at its end, and its end has passed already
         )
         if payload.archive and not archive_now and run is not None:
-            run_ended = not self._engine.defer_to_end(updated.id, run, "archive", actor)
+            run_ended = not self._engine.defer_to_end(updated.id, run, EndAction.ARCHIVE, actor)
             updated.warnings.append("The artifact is archived when the run ends")
         # lane/position only -> "moved"; anything touching the content -> "updated"
         moved_only = result.changed <= {"status", "position"} and not archive_now
@@ -1320,7 +1321,7 @@ class ArtifactService:
                 self.forbid_archived(task)
             self._forbid_deleted(task)
             if run is not None and await self._forbid_while_processing(session, task.id, run):
-                if not self._engine.defer_to_end(task.id, run, "delete"):
+                if not self._engine.defer_to_end(task.id, run, EndAction.DELETE):
                     await self._engine.apply_end(task.id, run)
                 return task.id
             await self._forbid_while_processing(session, task.id)
@@ -1937,23 +1938,23 @@ class ArtifactService:
         """An agent of the execution asks its one yes/no question (ADR-111); the refusal in words for the agent, or ``None``."""
         return self._engine.agent_asks(execution_id, text, agent)
 
-    def deferred_end(self, task_id: str) -> str | None:
-        """``"archive"`` or ``"delete"`` when the run that works on the card asked for it at its end (ADR-111), else ``None``."""
+    def deferred_end(self, task_id: str) -> EndAction | None:
+        """The end action the run that works on the card asked for at its end (ADR-111), else ``None``."""
         return self._engine.deferred(task_id)
 
     def _forbid_deleted(self, task: Task) -> None:
         """409 when the run of the card asked to delete it at its end (ADR-111)."""
-        if self._engine.deferred(task.id) == "delete":
+        if self._engine.deferred(task.id) == EndAction.DELETE:
             raise ArtifactError(409, DELETED_AT_END)
 
-    async def _end_of_run(self, task_id: str, action: str, actor: Author | None) -> None:
+    async def _end_of_run(self, task_id: str, action: EndAction, actor: Author | None) -> None:
         """What a run asked to be done to its own card, now that it has ended (ADR-111): archive or delete it. A card that is gone or
         already archived is left as it is."""
         async with self._session() as session:
             task = await session.get(Task, task_id)
             if task is None or task.archived_at is not None:
                 return
-        if action == "delete":
+        if action == EndAction.DELETE:
             await self.delete(task_id)
         else:
             await self.archive(task_id, actor or SYSTEM)

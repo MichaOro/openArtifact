@@ -62,6 +62,7 @@ from openartifact.engine.context import (
     file_references,
 )
 from openartifact.engine.decimal_separator import DEFAULT as DECIMAL_SEPARATOR_DEFAULT
+from openartifact.engine.end_actions import EndAction
 from openartifact.engine.error_kinds import kind_for_application_status
 from openartifact.engine.executors import EXECUTORS, Limits, Registered
 from openartifact.engine.history import Changes, ExecutionHistory, utcnow
@@ -575,7 +576,7 @@ class RunEngine:
         #: stays as it was.
         self._ends = end_actions.EndActions()
         #: Does an end action (``(task id, action, who asked)``); the artifact service sets it, the engine does not know how to archive or delete.
-        self.on_run_end: Callable[[str, str, Any], Awaitable[None]] | None = None
+        self.on_run_end: Callable[[str, EndAction, Any], Awaitable[None]] | None = None
         #: The yes/no question an agent asked through its board tools (ADR-111), by execution: ``(text, agent)``, written when its node ends;
         #: and the executions that asked one (one each).
         self._agent_questions: dict[str, tuple[str, str]] = {}
@@ -1810,14 +1811,16 @@ class RunEngine:
 
     # ── what a run does to its own card at its end (ADR-111) ────────────
 
-    def defer_to_end(self, task_id: str, execution_id: str, action: str, actor: Any = None) -> bool:
+    def defer_to_end(
+        self, task_id: str, execution_id: str, action: EndAction | str, actor: Any = None
+    ) -> bool:
         """Remember that the run ``execution_id`` asked (as ``actor``) to archive or delete its own card when it ends; a delete wins over an
         archive. ``True``: the run is open and its end applies the action. ``False``: the run has ended, so the caller applies it at once
         (:meth:`apply_end`)."""
         return self._ends.defer(task_id, execution_id, action, actor)
 
-    def deferred(self, task_id: str) -> str | None:
-        """``"archive"`` or ``"delete"`` when the run that works on the card asked for it at its end, else ``None``."""
+    def deferred(self, task_id: str) -> EndAction | None:
+        """The end action the run that works on the card asked for at its end, else ``None``."""
         return self._ends.deferred(task_id)
 
     async def apply_end(self, task_id: str, execution_id: str) -> None:
@@ -1842,7 +1845,7 @@ class RunEngine:
             await self._note_failed_end(task_id, execution_id, action, error)
 
     async def _note_failed_end(
-        self, task_id: str, execution_id: str, action: str, error: Exception
+        self, task_id: str, execution_id: str, action: EndAction, error: Exception
     ) -> None:
         """Leave an activity entry (kind ``end_action``) on the card that is still there: which action did not happen and why. Only the
         message of a refusal (``ArtifactError``) is shown, any other error says "internal error" (the details are in the log). The run's
