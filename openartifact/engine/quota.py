@@ -300,6 +300,14 @@ class QuotaGate:
         """Take the place in the ledger against the gate's own quota (see :meth:`Ledger.reserve`)."""
         return self._ledger.reserve(key, action_id, kind, weight, self._total)
 
+    def try_reserve(self, key: str, action_id: str, kind: str, *, behind_waiting: bool) -> bool:
+        """The one rule for taking a place: nobody waits (``behind_waiting`` is ``False``) and the weight of ``kind`` fits. Behind a waiting run
+        the reservation is not even tried and nothing changes. The run that waits itself is not behind anybody: it passes ``False``. A kind with
+        no weight fits always and holds nothing."""
+        if behind_waiting:
+            return False
+        return self.reserve(key, action_id, kind, self.weight_for(kind))
+
     def release(self, key: str) -> bool:
         return self._ledger.release(key)
 

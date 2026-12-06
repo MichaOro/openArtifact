@@ -316,9 +316,11 @@ def test_a_waiting_run_reads_its_weight_and_reserves_it_with_no_await_between() 
     reserve = [
         ast.unparse(node)
         for node in ast.walk(body[guard])
-        if isinstance(node, ast.Call) and ast.unparse(node.func) == "self._quota_gate.reserve"
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "self._quota_gate.try_reserve"
     ]
-    assert reserve == ["self._quota_gate.reserve(task_id, action_id, kind, weight)"]
+    assert reserve == [
+        "self._quota_gate.try_reserve(task_id, action_id, kind, behind_waiting=False)"
+    ]
 
 
 def test_the_memory_follows_the_database_in_the_queue_methods_of_the_start_path() -> None:

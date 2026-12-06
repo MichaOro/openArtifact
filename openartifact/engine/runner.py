@@ -978,7 +978,8 @@ class RunEngine:
         weight = self._quota_gate.weight_for(kind)
         taken = False
         if self._quota_on() and kind is not None and weight > 0:
-            if not self._quota_gate.reserve(task_id, action_id, kind, weight):
+            # the run that waits is the one that goes on, so it is behind nobody
+            if not self._quota_gate.try_reserve(task_id, action_id, kind, behind_waiting=False):
                 # the weights may have changed since: the entry says the kind, not the weight
                 return WakeOutcome.BLOCKED
             taken = True
