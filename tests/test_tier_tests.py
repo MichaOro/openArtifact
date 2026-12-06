@@ -78,28 +78,35 @@ def test_the_committed_ranking_keeps_security_core_and_every_area_gives_its_reas
             assert rank.file_tier(path) == ("core", "security"), path
 
 
-def test_the_owner_decisions_of_card_465_core_areas_are_core() -> None:
-    """The owner's rows: quota, connectors, agent telemetry, external agents and the board's second rank are core."""
+def test_the_core_is_the_minimum_and_what_is_comfort_or_a_connector_is_extended() -> None:
+    """Core is what the application cannot work or be started without, what keeps data correct and what keeps it secure,
+    plus the base case of each behaviour. The quota, the connectors, the telemetry of the agents, the external agents, the
+    second rank of the board in the browser, colours, the Workbench at its edges, the extras of the assistant, the handbook
+    examples and appearance run in the full run: a failure there is seen the next morning."""
     rank = tool.ranking()
     tiers = {a["name"]: a["tier"] for a in rank.areas}
-    for name in (
-        "quota",
-        "nodes-connectors",
-        "agents-telemetry",
-        "external-agents",
-        "e2e-secondary-board",
+    for path in (
+        "tests/test_quota.py",
+        "tests/test_github_node.py",
+        "tests/test_agent_usage.py",
+        "tests/test_external_adapter.py",
+        "tests/e2e/test_board_search.py",
+        "tests/test_card_format.py",
+        "tests/test_workbench_upload.py",
+        "tests/test_assistant_long_texts.py",
+        "tests/test_handbook_examples_board.py",
+        "tests/e2e/test_layout.py",
     ):
-        assert tiers[name] == "core", f"{name} must be core by the owner's decision"
+        assert rank.file_tier(path)[0] == "extended", path
     assert rank.file_tier("tests/test_sqlite_shadow.py") == ("core", "security")
-    # the rows the owner left as in the draft stay extended
-    for name in (
-        "board-colours",
-        "workbench-edges",
-        "assistant-extras",
-        "handbook-docs",
-        "e2e-appearance",
-    ):
-        assert tiers[name] == "extended", name
+    for path in ("tests/test_engine.py", "tests/test_tasks.py", "tests/test_graphs.py"):
+        assert rank.file_tier(path)[0] == "core", path
+    # the base case of the quota is still core: an exception of an extended file
+    assert (
+        rank.test_tier("tests/test_quota.py::test_a_start_that_ends_exactly_at_the_quota_fits")
+        == "core"
+    )
+    assert {"core", "extended"} <= set(tiers.values())
 
 
 def test_core_and_extended_together_are_every_test_file_and_none_is_twice_in_an_area() -> None:
@@ -433,6 +440,16 @@ def test_the_matrix_of_a_tier_has_its_own_block_numbers_and_the_full_run_the_who
     assert capsys.readouterr().out == tool.matrix("core") + "\n"
 
 
+def test_the_committed_block_size_gives_blocks_of_about_five_hundred_tests() -> None:
+    assert tool.load()["core_block_tests"] == 500
+    n = tool.block_count("core", "python")
+    rules = set(tool.shards.load()["groups"]["rules"]["files"])
+    tests = sum(
+        f.counts["core"] for f in tool.facts() if f.group == "python" and f.path not in rules
+    )
+    assert (n - 1) * 500 < tests <= n * 500
+
+
 def test_the_blocks_of_a_tier_hold_each_file_of_it_once_and_the_same_every_time() -> None:
     for tier in tool.TIERS:
         for group in tool.GROUPS:
@@ -447,9 +464,19 @@ def test_the_blocks_of_a_tier_hold_each_file_of_it_once_and_the_same_every_time(
 
 
 def test_the_blocks_of_a_tier_are_about_as_long_as_each_other() -> None:
-    blocks = tool.blocks_of("core", "python", 4)
-    seconds = [tool.block_seconds("core", b) for b in blocks]
+    blocks = tool.blocks_of("extended", "python", 4)
+    seconds = [tool.block_seconds("extended", b) for b in blocks]
     assert max(seconds) - min(seconds) < 0.1 * max(seconds)  # greedy, longest file first
+
+
+def test_the_blocks_of_core_hold_about_the_same_number_of_tests() -> None:
+    by_path = {f.path: f for f in tool.facts()}
+    blocks = tool.blocks_of("core", "python", tool.block_count("core", "python"))
+    sizes = [sum(by_path[p].counts["core"] for p in b) for b in blocks]
+    assert max(sizes) - min(sizes) <= max(by_path[p].counts["core"] for b in blocks for p in b)
+    assert max(sizes) <= 1.1 * int(tool.load()["core_block_tests"]), (
+        sizes
+    )  # about the size the owner asked for
 
 
 def test_a_block_that_does_not_exist_is_refused() -> None:
