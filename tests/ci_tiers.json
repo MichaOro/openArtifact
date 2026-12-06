@@ -106,7 +106,7 @@
         "tests/test_now_variable.py", "tests/test_decimal_separator.py", "tests/test_mcp.py",
         "tests/test_trigger_input_in_agent_prompt.py", "tests/test_engine_state_owners.py",
         "tests/test_start_cancel.py", "tests/test_queue_mirror_order.py", "tests/test_shutdown_tail.py",
-        "tests/test_admission_interleavings.py"
+        "tests/test_admission_interleavings.py", "tests/test_engine_container_ownership.py"
       ]
     },
     {

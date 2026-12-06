@@ -152,6 +152,7 @@
         "tests/test_effects.py": {"tests": 46, "seconds": 13.8, "basis": "estimate", "block": 4},
         "tests/test_engine.py": {"tests": 31, "seconds": 34.1, "basis": "estimate", "block": 1},
         "tests/test_engine_clock.py": {"tests": 4, "seconds": 1.2, "basis": "estimate", "block": 3},
+        "tests/test_engine_container_ownership.py": {"tests": 38, "seconds": 2.0, "basis": "estimate", "block": 1},
         "tests/test_engine_state_owners.py": {"tests": 84, "seconds": 46.5, "basis": "estimate", "block": 3},
         "tests/test_error_kind_flow.py": {"tests": 4, "seconds": 4.4, "basis": "estimate", "block": 1},
         "tests/test_error_kind_mock.py": {"tests": 2, "seconds": 0.6, "basis": "estimate", "block": 2},
