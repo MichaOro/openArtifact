@@ -27,6 +27,7 @@
       "files": {
         "tests/sandbox/test_agent_jobs.py": {"tests": 16, "seconds": 0.8, "basis": "estimate", "block": 3},
         "tests/sandbox/test_boundaries.py": {"tests": 29, "seconds": 1.5, "basis": "estimate", "block": 1},
+        "tests/sandbox/test_egress.py": {"tests": 8, "seconds": 9.0, "basis": "measured", "block": 1},
         "tests/sandbox/test_engine_sandbox.py": {"tests": 3, "seconds": 0.2, "basis": "estimate", "block": 3},
         "tests/sandbox/test_files_end_to_end.py": {"tests": 2, "seconds": 0.1, "basis": "estimate", "block": 4},
         "tests/sandbox/test_opencode_jobs.py": {"tests": 6, "seconds": 0.3, "basis": "estimate", "block": 1},

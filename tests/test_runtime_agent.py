@@ -178,7 +178,8 @@ class _Networks:
     """What the runner asks the daemon about the agent network."""
 
     def __init__(self, answer: bool | Exception | None) -> None:
-        self.answer, self.asked = answer, []
+        self.answer = answer
+        self.asked: list[str] = []
 
     async def network_internal(self, name: str) -> bool | None:
         self.asked.append(name)
