@@ -6,7 +6,7 @@
 **Superseded by:** —  
 **Amends:** —  
 **Amended by:** —  
-**Implemented in:** `openartifact/engine/end_actions.py` (`EndActions.forget`), `openartifact/engine/runner.py` (`RunEngine._execute`, `RunEngine.shutdown`), `openartifact/engine/slots.py` (`RunSlots.tails`), `openartifact/engine/state.py` (`EngineState`), `openartifact/engine/waker.py` (`Waker.wake`), `tests/test_start_cancel.py`, `tests/test_shutdown_tail.py`, `tests/test_engine_state_owners.py`  
+**Implemented in:** `openartifact/engine/end_actions.py` (`EndActions.forget`), `openartifact/engine/runner.py` (`RunEngine._execute`, `RunEngine.shutdown`, `_Walk.ending`, `_GuardHooks.interrupt`), `openartifact/engine/slots.py` (`RunSlots.tails`), `openartifact/engine/state.py` (`EngineState`), `openartifact/engine/waker.py` (`Waker.wake`), `tests/test_start_cancel.py`, `tests/test_shutdown_tail.py`, `tests/test_engine_state_owners.py`  
 **Affected chapters:** [building block view 5.6](../arc42/05-building-block-view/05.06-execution-engine-internals.md#who-owns-which-state)
 
 ## 1. Context
@@ -26,9 +26,9 @@ interrupted by the restart. A delete cannot be undone.
 **A run that is aborted by the shutdown does not apply its end action. The run is interrupted, the card stays as it is, and the entry
 is forgotten with the process.**
 
-- The shutdown closes the waker (`Waker.close` sets `closing`) before it cancels the jobs. A job that is cancelled while `closing` is
-  set, and that no guard decided on, notes that it is aborted by the shutdown. In its last step it then calls `EndActions.forget` for
-  its own execution instead of applying the action.
+- The shutdown closes the waker (`Waker.close` sets `closing`) before it cancels the jobs. A job whose last step finds `closing` set
+  and the end of its run not saved (see the update below) is aborted by the shutdown. It then calls `EndActions.forget` for its own
+  execution instead of applying the action.
 - Every other end of a run keeps its rule. A run that ends by itself (done, failed), a run that a guard pauses or aborts, a run that a
   stop ends and a waiting run that is ended as lost still apply their end action once. A stop that takes the job of a run during the
   shutdown still applies it: the job leaves the end action to the stop, as before.
@@ -44,9 +44,9 @@ the card as it was is exactly what a shutdown now does too.
   owner of the card sees the card unchanged and the run interrupted, and can run it again.
 - A run that was aborted by the shutdown and had asked to delete its card leaves the card; the request is lost. That is intended: a
   delete is applied only after a run was seen to end.
-- The signal is the `closing` flag of `EngineState` (set by `Waker.close`), read at the moment the job is cancelled: no new setting. A run that
-  ends by itself while the shutdown is already closing the waker but has not yet cancelled its job is not aborted, and applies its end
-  action.
+- The signal is the `closing` flag of `EngineState` (set by `Waker.close`) together with the saved end of the run, read at the last step of the
+  job: no new setting. A run that ends by itself while the shutdown is already closing the waker, and saves its end, is not aborted and
+  applies its end action.
 - Not decided here: end actions that survive a restart (ADR-111 does not build them either) and the behaviour of the other ends of a
   run, which stay as they are.
 
@@ -54,23 +54,22 @@ the card as it was is exactly what a shutdown now does too.
 
 The decision above stays. This update fixes one thing that it left to the code, how "aborted by the shutdown" is told, and records the
 rules around it: what ends a run, in which order, who applies the end action, what the shutdown waits for, and what is lost when the process
-dies. It is written as the target state. A sentence that starts with **Today** describes code that exists; a sentence that starts with
-**From this change on** is what the changes that follow this text make true, and until they are merged the code does not do it. Everything
-else holds today.
+dies. A sentence that starts with **From this change on** (section 5) is what a change that follows this text makes true, and until it is
+merged the code does not do it. Everything else holds in the code.
 
 ### 1. "Aborted by the shutdown" is a state, not a path
 
-The text above lets the job note that it is aborted in one place: the `except asyncio.CancelledError` branch of `RunEngine._execute`,
-which reads `closing` there. **Today** a cancel that reaches the job while it is inside the failure branches (`_fail`, `_pause`, or the
-`_save` of a failed run) is raised in a different place, the note stays unset, and the `finally` applies the end action although the run
-is still `running` in the database and nobody saw it end. The rule is about what is true, not about which branch was taken:
+The text above let the job note that it is aborted in one place: the `except asyncio.CancelledError` branch of `RunEngine._execute`,
+which read `closing` there. A cancel that reached the job while it was inside the failure branches (`_fail`, `_pause`, or the
+`_save` of a failed run) is raised in a different place, so the note stayed unset and the `finally` applied the end action although the run
+was still `running` in the database and nobody saw it end. The rule is about what is true, not about which branch was taken:
 
 > A run is **aborted by the shutdown** when `closing` is set **and the end of this execution was not saved**. The end is saved by the
 > commit that closes the execution (`_save` with an end status, `_pause`, or the close of `stop`). Whoever applies the end action asks
 > this question at the last step and nothing else: if the end was saved the action is applied, otherwise the entry is forgotten.
 
-**From this change on** the walk carries the fact that its end was saved; the commit sets it as the next step after the commit returns,
-before any other `await`. A cancel inside the commit itself leaves it unset although the database may have committed: the run then counts
+The job carries the fact that its end was saved: `RunSlots.saved` holds the job, and `mark_end_saved` sets it as the next step after the
+commit returns, before any other `await`; `RunEngine._execute` asks `closing and not end_is_saved(job)` at its last step. A cancel inside the commit itself leaves it unset although the database may have committed: the run then counts
 as aborted and its entry is forgotten. A mistake is allowed only in this direction (an action that is not applied), never in the other
 (an action for an end nobody saved). Nothing else in this ADR changes: a stop that took the job still applies the action, and a run that
 ends by itself while the shutdown is closing the waker still applies it.
@@ -137,13 +136,12 @@ between them; only what follows the decision may wait.
 | 1 | At most one run of a card is in its walk. The task of the run before may still be finishing when the next run has begun (the card is free after the end is saved, on purpose), but it touches nothing that belongs to the next run: its place in the weighted quota, its marks. | `test_a_new_run_of_a_card_keeps_its_place_while_the_failed_run_before_it_is_still_closing` |
 | 2 | "The card is free" does not mean "the end is finished". A task that is finishing does not count for the cap, and a new start of its card is let through. The finishing tasks are held apart from the places (`RunSlots.tails`) and `has_room` does not count them. | the test of invariant 1; `test_a_task_that_is_finishing_does_not_take_a_place_under_the_cap`, `test_a_new_start_of_a_card_is_possible_while_the_task_of_its_last_run_is_finishing` |
 | 3 | `shutdown()` does not return while a task of a run that ended by itself is still finishing, or, after a deadline, it returns with a warning that names the number. | `test_shutdown_waits_for_the_task_of_a_run_that_ended_by_itself`, `test_shutdown_ends_at_its_deadline_with_a_warning_that_names_the_number`, `test_shutdown_ends_at_its_deadline_when_a_job_ignores_its_cancel` |
-| 4 | A run aborted by the shutdown (section 1) never applies its end action, at every point of its job. **Today** this holds for a cancel in the walk only. | `test_a_run_aborted_by_the_shutdown_does_not_apply_its_end_action`; planned: `test_a_shutdown_in_the_failure_of_a_run_before_its_commit_does_not_apply_the_end_action`, the same for a pause and for the delete |
-| 5 | No run stays `running` without a job unless the process is going down. A guard verdict that arrives while the run is already ending cancels nothing. **From this change on.** | planned: `test_a_verdict_of_an_interval_guard_while_the_run_is_ending_does_not_cancel_its_job`; related today: `test_a_stop_in_the_same_turn_as_the_interrupt_of_a_guard_leaves_the_run_ended_and_nothing_held` |
-| 6 | The place in the quota and the marks of a run are given back once, on every ending: done, failed, paused, stopped, cancelled, shut down. | the tests of invariants 1 and 5; planned: `test_a_run_cancelled_by_the_shutdown_in_each_branch_of_its_end_holds_nothing_afterwards` |
-| 7 | An end action is applied at most once per entry, and only for a run whose end was saved. A run whose end was saved before the shutdown still applies it. | `test_a_run_that_ends_by_itself_applies_its_end_action`, `test_a_stop_of_a_run_applies_its_end_action_although_the_shutdown_follows`, `test_only_a_job_the_stop_took_leaves_its_end_action_to_the_stop`; planned: `test_a_run_whose_end_was_saved_before_the_shutdown_applies_its_end_action` |
+| 4 | A run aborted by the shutdown (section 1) never applies its end action, at every point of its job: in the walk, in the failure (`except Exception` and `_RunFailedError`) and in the pause, for "archive" and "delete". | `test_a_run_aborted_by_the_shutdown_does_not_apply_its_end_action`, `test_a_run_that_the_shutdown_cancels_while_it_ends_but_has_not_saved_its_end_forgets_its_end_action` |
+| 5 | No run stays `running` without a job unless the process is going down. A guard verdict that arrives while the run is already ending cancels nothing. | `test_a_verdict_of_a_guard_that_comes_while_the_run_ends_does_not_cancel_its_job`; related: `test_a_stop_in_the_same_turn_as_the_interrupt_of_a_guard_leaves_the_run_ended_and_nothing_held` |
+| 6 | The place in the quota and the marks of a run are given back once, on every ending: done, failed, paused, stopped, cancelled, shut down. | the tests of invariants 1, 4 and 5 (they assert the job, the place in the quota and the marks afterwards) |
+| 7 | An end action is applied at most once per entry, and only for a run whose end was saved. A run whose end was saved before the shutdown still applies it. | `test_a_run_that_ends_by_itself_applies_its_end_action`, `test_a_stop_of_a_run_applies_its_end_action_although_the_shutdown_follows`, `test_only_a_job_the_stop_took_leaves_its_end_action_to_the_stop`, `test_a_run_whose_end_is_saved_applies_its_end_action_although_the_shutdown_cancels_its_job` |
 
-"Planned" names are the tests that the changes after this text bring; a name here that no test carries is a sentence that is not yet
-true. The shutdown cancels only what has not saved its end, and waits for what has (section 6).
+The shutdown cancels only what has not saved its end, and waits for what has (section 6).
 
 ### 5. The end action is not stored
 
@@ -192,13 +190,14 @@ the event bus and the database after the shutdown returns, so the shutdown must 
 
 ### 7. A guard verdict that arrives while the run is ending
 
-**Today** `_GuardHooks.interrupt` cancels the job whenever it is not done, whatever the job is doing. A verdict of an interval guard that
-arrives while the job is in `_fail`, `_pause` or `_save` cancels the end write; the run is then `running` in the database with no job (a new
-start of the card is refused as "already being processed" until a stop or a restart). Event guards are awaited inside the walk and are not
-concerned.
+`_GuardHooks.interrupt` used to cancel the job whenever it was not done, whatever the job was doing. A verdict of an interval guard that
+arrived while the job was in `_fail`, `_pause` or `_save` cancelled the end write; the run was then `running` in the database with no job (a
+new start of the card was refused as "already being processed" until a stop or a restart). Event guards are awaited inside the walk and are
+not concerned.
 
-**From this change on** the walk carries a mark that it is ending, set by every branch that ends the run before its first `await`, and
-`interrupt` cancels only while it is not set. A verdict during the walk acts as before. The firing of the guard is still recorded by the
+The walk carries a mark that it is ending (`_Walk.ending`), set by every branch of `_execute` that ends the run before its first `await`
+(and again at the start of the `finally`), and `interrupt` cancels the job, and records the verdict, only while it is not set. A verdict
+during the walk acts as before. The firing of the guard is still recorded by the
 monitor; the run ends as it was ending. A shield around the end write is not used: it would hide the cancel of a stop and of the shutdown as
 well.
 
@@ -215,14 +214,15 @@ three moments of section 2 in order.
 - The steps of the `finally` that wait (the removal of the files, the end action) log their errors and go on, so one failing step does not
   skip the next. A cancel is what can break the chain, and sections 6 and 7 are about who may cancel when.
 - **Not decided here:** a failing write of the end itself (the database does not answer in `_save`). **Today** the error leaves the task, the
-  `finally` runs, and the run stays `running` without a job until a stop or a restart. This is the same state that a verdict cancelling the
-  end write leaves, and it is not covered by section 7.
+  `finally` runs, and the run stays `running` without a job until a stop or a restart. It is the state that a verdict cancelling the end
+  write used to leave; section 7 closes that way into it, not this one.
 - Observability is limited to what helps to diagnose: the warning of the shutdown with the number of tasks it did not wait for, the number
-  of stops that the emergency stop could not do, and optionally one log line with the duration of the last steps. No metrics, no new service.
+  of stops that the emergency stop could not do, one error naming the card of a stop whose closing write failed for good (the run then stays
+  as it is and a second stop closes it), and optionally one log line with the duration of the last steps. No metrics, no new service.
 
 ### 10. What follows for the changes after this text
 
-- The change to the abort in the failure branches brings the saved fact and the ending mark (sections 1 and 7) and forgets by state.
+- The change to the abort in the failure branches brought the saved fact and the ending mark (sections 1 and 7) and forgets by state.
 - The change to the shutdown brought `tails`, `EngineState`, the deadline with its warning, the `closing` check of `Waker.wake` and the
   mark that protects a paused run, which keeps its job through its last steps, from the cancel (section 6).
 - The change to the end actions brings `open`, `close` and the synchronous `defer` (section 5) and removes the compensation in the service;

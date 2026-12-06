@@ -581,3 +581,178 @@ def test_a_stop_of_a_run_applies_its_end_action_although_the_shutdown_follows(
     assert [status for status, _ in _rows(api, task)] == ["stopped"]
     assert applied == [(task["id"], "archive")]
     assert engine.deferred(task["id"]) is None
+
+
+# ── a run that is ending when it is cancelled ────────────────────────
+
+
+class Ending:
+    """A run whose walk ends as ``how`` says (``internal``, ``failed`` or ``paused``) and whose closing write is held: in ``before`` mode the
+    job waits ahead of the write that ends the run, in ``after`` mode right behind it (the end is saved). ``reached`` says the job is held."""
+
+    def __init__(
+        self, engine: Any, monkeypatch: pytest.MonkeyPatch, how: str, mode: str = "before"
+    ) -> None:
+        from openartifact.engine import runner
+        from openartifact.models import RunStatus
+
+        self.in_walk, self.go = asyncio.Event(), asyncio.Event()
+        self.reached, self.release = asyncio.Event(), asyncio.Event()
+        raised: dict[str, Callable[[], Exception]] = {
+            "internal": lambda: RuntimeError("the walk broke"),
+            "failed": lambda: runner._RunFailedError("the run fails"),
+            "paused": lambda: runner._RunPausedError("the run pauses"),
+        }
+
+        async def walk(*args: Any) -> None:
+            self.in_walk.set()
+            await self.go.wait()
+            raise raised[how]()
+
+        async def held(real: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
+            if mode == "before":
+                self.reached.set()
+                await self.release.wait()
+            await real(*args, **kwargs)
+            if mode == "after":
+                self.reached.set()
+                await self.release.wait()
+
+        real_save, real_pause = engine._save, engine._pause
+
+        async def save(task_id: str, **kwargs: Any) -> None:
+            if kwargs.get("status") == RunStatus.FAILED:
+                await held(real_save, task_id, **kwargs)
+            else:
+                await real_save(task_id, **kwargs)
+
+        async def pause(task_id: str, note: str) -> None:
+            await held(real_pause, task_id, note)
+
+        monkeypatch.setattr(engine, "_walk", walk)
+        monkeypatch.setattr(engine, "_save", save)
+        monkeypatch.setattr(engine, "_pause", pause)
+
+    @property
+    def events(self) -> tuple[asyncio.Event, ...]:
+        return self.go, self.release
+
+
+ENDINGS = [("internal", "failed"), ("failed", "failed"), ("paused", "stopped")]
+
+
+def _refusing_service(engine: Any) -> list[tuple[str, str]]:
+    """The end action as the service does it for a card whose run is still running: it refuses."""
+    applied: list[tuple[str, str]] = []
+
+    async def on_run_end(task_id: str, action: str, actor: Any) -> None:
+        applied.append((task_id, action))
+        raise ArtifactError(409, "The artifact is being processed")
+
+    engine.on_run_end = on_run_end
+    return applied
+
+
+@pytest.mark.parametrize("action", ["archive", "delete"])
+@pytest.mark.parametrize(("how", "ended"), ENDINGS, ids=[how for how, _ in ENDINGS])
+def test_a_run_that_the_shutdown_cancels_while_it_ends_but_has_not_saved_its_end_forgets_its_end_action(
+    api: TestClient,
+    hold: Hold,
+    monkeypatch: pytest.MonkeyPatch,
+    how: str,
+    ended: str,
+    action: str,
+) -> None:
+    """The job is in the error handling (the failure, the pause) when the shutdown cancels it, ahead of the write that ends the run: the run is
+    still ``running`` (the next start ends it as interrupted), so its end action is forgotten, not applied and not noted as failed."""
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+    ending, applied = Ending(engine, monkeypatch, how), _refusing_service(engine)
+
+    async def race() -> str:
+        started = await engine.start(task["id"], pipeline["id"])
+        engine.defer_to_end(task["id"], started.execution_id, action)
+        await ending.in_walk.wait()
+        ending.go.set()
+        await ending.reached.wait()
+        await engine.shutdown()
+        return str(started.execution_id)
+
+    execution_id = _on_loop(api, race, *ending.events)
+    assert applied == []
+    assert engine.deferred(task["id"]) is None
+    assert engine._ends.take(task["id"], execution_id) is None
+    assert _rows(api, task) == [("running", execution_id)]
+    kinds = [e["kind"] for e in api.get(f"/api/tasks/{task['id']}/activity").json()["items"]]
+    assert "end_action" not in kinds
+    assert engine._slots.jobs == {}
+    assert engine._quota_gate.has(task["id"]) is False
+    assert engine._quota_gate.used() == 0
+
+
+@pytest.mark.parametrize("action", ["archive", "delete"])
+@pytest.mark.parametrize(("how", "ended"), ENDINGS, ids=[how for how, _ in ENDINGS])
+def test_a_run_whose_end_is_saved_applies_its_end_action_although_the_shutdown_cancels_its_job(
+    api: TestClient,
+    hold: Hold,
+    monkeypatch: pytest.MonkeyPatch,
+    how: str,
+    ended: str,
+    action: str,
+) -> None:
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+    ending, applied = Ending(engine, monkeypatch, how, "after"), _recorded_ends(engine)
+
+    async def race() -> None:
+        started = await engine.start(task["id"], pipeline["id"])
+        engine.defer_to_end(task["id"], started.execution_id, action)
+        job = engine._slots.jobs[task["id"]]
+        await ending.in_walk.wait()
+        ending.go.set()
+        await ending.reached.wait()
+        await (
+            engine._waker.close()
+        )  # the shutdown has begun, its cancel reaches the job after the end was saved
+        job.cancel()
+        await asyncio.gather(job, return_exceptions=True)
+
+    _on_loop(api, race, *ending.events)
+    assert [status for status, _ in _rows(api, task)] == [ended]
+    assert applied == [(task["id"], action)]
+    assert engine.deferred(task["id"]) is None
+    assert engine._slots.jobs == {}
+    assert engine._quota_gate.has(task["id"]) is False
+    assert engine._quota_gate.used() == 0
+
+
+@pytest.mark.parametrize(("how", "ended"), ENDINGS, ids=[how for how, _ in ENDINGS])
+def test_a_verdict_of_a_guard_that_comes_while_the_run_ends_does_not_cancel_its_job(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch, how: str, ended: str
+) -> None:
+    """An interval guard decides while the job is in the error handling of the run: the run ends as it was ending, it is not left ``running``
+    without a job, and the card can be started again."""
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+    ending, applied = Ending(engine, monkeypatch, how), _recorded_ends(engine)
+
+    async def race() -> str:
+        started = await engine.start(task["id"], pipeline["id"])
+        engine.defer_to_end(task["id"], started.execution_id, "archive")
+        job = engine._slots.jobs[task["id"]]
+        await ending.in_walk.wait()
+        hooks = engine.monitors[started.execution_id][1].hooks
+        ending.go.set()
+        await ending.reached.wait()
+        await hooks.interrupt(Verdict("abort", "the guard ends it"))
+        assert not job.cancelling()
+        ending.release.set()
+        await asyncio.gather(job)
+        return str(started.execution_id)
+
+    execution_id = _on_loop(api, race, *ending.events)
+    assert _rows(api, task) == [(ended, execution_id)]
+    assert _executions(api, task) == [ended]
+    assert applied == [(task["id"], "archive")]
+    assert engine._slots.jobs == {}
+    assert engine._quota_gate.has(task["id"]) is False
+    assert engine._quota_gate.used() == 0
+    started = api.post(f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]})
+    assert started.status_code == 201

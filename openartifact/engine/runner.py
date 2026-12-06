@@ -293,6 +293,9 @@ class _Walk:
     interrupt: Verdict | None = None
     #: The task that walks this run (the job); an interval guard cancels this one, not whatever job the card has when it decides.
     job: asyncio.Task[None] | None = None
+    #: The walk is over and the job is ending the run (its failure, its pause, its close, the last steps): a verdict that comes now has nothing
+    #: left to stop, and a cancel from it would break the write that ends the run. Set before the first ``await`` of each way the run ends.
+    ending: bool = False
     #: The outputs the Output node of the action definition that just ended handed back (ADR-083); ``None`` when it declares none.
     outputs: dict[str, Any] | None = None
     #: The run is a dry run (ADR-086): what writes is skipped, a timer does not wait, the tools of an agent that change something answer
@@ -471,6 +474,8 @@ class _GuardHooks:
         return "asked"
 
     async def interrupt(self, verdict: Verdict) -> None:
+        if self._walk.ending:
+            return  # the run is ending: what it ends as is decided, the job is not cancelled for a verdict that came too late
         self._walk.interrupt = verdict
         job = self._walk.job
         if job is not None and not job.done():
@@ -1736,6 +1741,11 @@ class RunEngine:
                     # a write that found the database locked after its own wait is tried again (the session rolled back, the run row is read afresh);
                     # any other error, and the last try, go on as they are
                     if attempt == _STOP_WRITE_TRIES or "database is locked" not in str(error):
+                        logger.error(
+                            "The run of artifact %s could not be stopped: the closing write failed (%s); the run stays as it is and a second stop closes it",
+                            task_id,
+                            error,
+                        )
                         raise
                     logger.warning(
                         "The stop of artifact %s found the database locked (try %d of %d)",
@@ -1836,10 +1846,13 @@ class RunEngine:
             )
 
     async def set_stop(self, active: bool, not_stopped: list[str] | None = None) -> int:
-        """Switch the emergency stop on or off; on: abort every execution that runs. Returns how many were aborted.
+        """Switch the emergency stop on or off; on: cancel what waits in the queue and stop every run that has a job or is ``running``. Returns
+        how many were aborted (the cancelled queue entries and the stopped runs). A run whose end is saved and whose job only finishes is
+        over already: its card is free and nothing is stopped there (the shutdown, not this, waits for such a task).
 
         A stop that fails (a database that stays locked, any other error) is logged and does not end the loop: the other runs are stopped
-        all the same, and the cards whose stop failed are appended to ``not_stopped`` when the caller gives a list.
+        all the same, and the cards whose stop failed are appended to ``not_stopped`` when the caller gives a list. Such a run stays as it is
+        (still ``running``); a second stop closes it.
 
         Order matters for the race with a start that is on its way: the state is written first, then the process
         remembers it, then the starts that have not finished are waited for (each of them either refuses itself or
@@ -2255,7 +2268,11 @@ class RunEngine:
         and the numbering of the recorded steps goes on."""
         walk: _Walk | None = None
         suspended = False
-        aborted = False  # the shutdown cancelled this job: the run is interrupted and does not apply its end action
+
+        def ending() -> None:
+            if walk is not None:
+                walk.ending = True
+
         try:
             async with self._session() as session:
                 run = await self._run_of(session, task_id)
@@ -2310,12 +2327,13 @@ class RunEngine:
                     "(Settings > Personal > Execution)"
                 ) from None
             # it rests where it ended, even inside a called pipeline
+            ending()
             await self._save(task_id, status=RunStatus.DONE)
         except asyncio.CancelledError:
+            ending()
             interrupt = walk.interrupt if walk else None
             current = asyncio.current_task()
             if interrupt is None or current is None:
-                aborted = self._state.closing  # the waker is closed before the jobs are cancelled; a stop or a guard does not close it
                 raise
             current.uncancel()  # an interval guard stopped the running node: the run ends as it decided
             if interrupt.kind == "pause":
@@ -2325,21 +2343,28 @@ class RunEngine:
         except (
             _ObservationEndedError
         ) as end:  # not a failure: what could be observed was observed (ADR-088)
+            ending()
             await self._save(task_id, status=RunStatus.DONE, note=str(end))
         except _RunWaitingError as waiting:
+            ending()
             await self._save(task_id, status=RunStatus.DONE, note=str(waiting))
         except _RunSuspendedError:
+            ending()
             suspended = True  # it waits for the quota: its state is stored, the wake-up goes on with it (ADR-128)
         except _RunPausedError as paused:
+            ending()
             await self._pause(task_id, str(paused))
         except _RunFailedError as failure:
+            ending()
             if walk is not None and walk.monitor is not None:
                 await walk.monitor.fail()
             await self._fail(task_id, str(failure), walk)
         except Exception:
+            ending()
             logger.exception("Run of artifact %s failed", task_id)
             await self._fail(task_id, "Internal error", walk, end_cause=END_CRASH)
         finally:
+            ending()
             if walk is not None and walk.monitor is not None:
                 await walk.monitor.close()
             self.monitors.pop(execution_id, None)
@@ -2364,7 +2389,14 @@ class RunEngine:
             if not suspended and not self._slots.took_job(
                 task_id
             ):  # a stop that took this job does it after it has closed the run
-                if aborted:
+                if (
+                    self._state.closing
+                    and not (
+                        walk is not None
+                        and walk.job is not None
+                        and self._slots.end_is_saved(walk.job)
+                    )
+                ):  # the shutdown began and this run never saved its end: it is interrupted, the card is left as it is
                     self._ends.forget(task_id, execution_id)
                 else:
                     await self._apply_end(task_id, execution_id)
