@@ -1019,8 +1019,12 @@ class RunEngine:
         return WakeOutcome.STARTED
 
     def _resumed(self, entry: run_queue.Entry) -> bool:
-        """Whether the run of a waiting entry has its job again: a resume that failed or was cancelled after its commit registered the job."""
-        return not entry.parked and self._slots.has_job(entry.task_id)
+        """Whether the run of a waiting entry has its job again: a resume that failed or was cancelled after its commit registered the job, and a
+        parked job that was let go."""
+        if entry.parked:
+            released = self._slots.parked_future(entry.execution_id)
+            return released is not None and released.done()
+        return self._slots.has_job(entry.task_id)
 
     async def _end_lost(self, entry: run_queue.Entry) -> None:
         """A waiting entry that cannot go on although nobody cancelled it (its run row or its job is gone): its row is removed and the execution
@@ -1129,11 +1133,12 @@ class RunEngine:
             changes.updated.extend(await self._renumber(session))
             changes.updated.append(ExecutionRead.of(execution))
             await session.commit()
+            # the release is committed: the job goes on, whatever the news of it does (no await between the commit and this)
+            if not parked.done():
+                parked.set_result(None)
         self._queue_mirror.drop_waiting(entry.task_id)
         self.history.publish(changes)
         await self._publish(entry.task_id)
-        if not parked.done():
-            parked.set_result(None)
 
     async def _end_unstarted(
         self, entry: run_queue.Entry, note: str, crash: bool = False
