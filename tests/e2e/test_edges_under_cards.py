@@ -33,8 +33,8 @@ def _scene(api: httpx.Client) -> tuple[dict[str, Any], str, dict[str, Any]]:
     """Two cards on one level joined by a line, and a third card in the way between them (the action's own trigger line is elsewhere)."""
     action = post(api, "/api/actions", name="Under cards")
     left = node(api, action, "set", name="Left", x=60, y=500)
-    right = node(api, action, "set", name="Right", x=820, y=500)
-    between = node(api, action, "set", name="Between", x=380, y=500)
+    right = node(api, action, "set", name="Right", x=1000, y=500)
+    between = node(api, action, "set", name="Between", x=520, y=500)
     connect(api, action, left, "pass", right, "in")
     edges = api.get(f"/api/actions/{action['id']}").json()["edges"]
     edge = next(e["id"] for e in edges if e["source_id"] == left["id"])

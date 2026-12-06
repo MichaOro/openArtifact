@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { coveredRects, freeAreaPath, nearestFree, covers } = await import("../../openartifact/static/js/editor/edge-cover.js");
+const { barStop, coveredRects, covers, freeAreaPath, nearestLength } = await import("../../openartifact/static/js/editor/edge-cover.js");
 
 const box = (x, y, width, height) => ({ x, y, width, height });
 const area = (rects) => rects.reduce((sum, r) => sum + r.width * r.height, 0);
@@ -51,18 +51,38 @@ test("the free area is the whole canvas with a hole for each covered rectangle",
   assert.equal((freeAreaPath([]).match(/M /g) ?? []).length, 1, "nothing covered: no hole");
 });
 
-test("nearestFree keeps the middle when it is free", () => {
-  assert.equal(nearestFree(200, () => false), 100);
+const line = { total: 400, pointAt: (length) => ({ x: length, y: 0 }) };
+
+test("nearestLength is the length of the point of the line nearest to a position", () => {
+  assert.equal(nearestLength(line.total, line.pointAt, { x: 120, y: 30 }), 120);
+  assert.equal(nearestLength(line.total, line.pointAt, { x: -50, y: 0 }), 0);
+  assert.equal(nearestLength(line.total, line.pointAt, { x: 999, y: 0 }), 400);
 });
 
-test("nearestFree moves to the free place nearest the middle", () => {
-  const covered = (s) => s > 80 && s < 150; // the middle (100) is under a card that ends at 150
-  const at = nearestFree(200, covered);
+test("barStop keeps the middle when it is free", () => {
+  assert.equal(barStop(400, () => false), 200);
+});
+
+test("barStop moves to the free stretch nearest the middle when a card covers it", () => {
+  const covered = (s) => s > 100 && s < 300; // the middle (200) is under a card
+  const at = barStop(400, covered);
   assert.equal(covered(at), false);
-  assert.ok(at <= 80 || at >= 150);
-  assert.ok(Math.abs(at - 100) <= 22, `${at} is the nearest free place to the middle`);
+  assert.ok(at <= 100 || at >= 300, `${at} is the end of the free stretch nearest the middle`);
 });
 
-test("nearestFree falls back to the middle when the whole line is covered", () => {
-  assert.equal(nearestFree(200, () => true), 100);
+test("barStop stays on the stretch the pointer is on, even when another is nearer the middle", () => {
+  const covered = (s) => s > 100 && s < 300;
+  assert.ok(barStop(400, covered, 40) <= 100, "the pointer is on the left stretch");
+  assert.ok(barStop(400, covered, 360) >= 300, "the pointer is on the right stretch");
+});
+
+test("barStop keeps a distance from the card, when the stretch is long enough", () => {
+  const covered = (s) => s > 200 && s < 400;
+  assert.equal(barStop(600, covered, 450, 40), 442, "40 from the end of the stretch (found in steps of 4, so it ends at 402)");
+  assert.equal(barStop(600, covered, 450), 402, "no distance asked: the end of the stretch");
+  assert.equal(barStop(600, (s) => s > 20 && s < 600 - 20, 5, 40), 9, "a stretch shorter than twice the distance: its middle");
+});
+
+test("barStop falls back to the middle when the whole line is covered", () => {
+  assert.equal(barStop(400, () => true), 200);
 });

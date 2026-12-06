@@ -51,6 +51,7 @@
   --node-search: color-mix(in srgb, var(--lane-hue-3) 60%, var(--lane-hue-6));
   --node-mcp: color-mix(in srgb, var(--lane-hue-1) 55%, var(--lane-hue-4));
   --edge-pass: var(--lane-hue-3);
+  --edge-through-opacity: 0.25; /* a line under a card shows through this much (editor.css) */
 }
 
 /* Typed colour tokens: lets the browser interpolate every derived value (glass fills,
