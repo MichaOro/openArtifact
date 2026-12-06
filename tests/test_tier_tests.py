@@ -294,6 +294,8 @@ def test_an_exception_for_a_missing_file_or_test_is_a_warning(
             "non-empty list",
         ),
         ({"areas": [area("x", "core", "a"), area("x", "core", "b")]}, "appears twice"),
+        ({"core_block_tests": -1}, "core_block_tests"),
+        ({"core_block_tests": "many"}, "core_block_tests"),
         ({"tests": {"tests/test_a.py": "core"}}, "write it file::test"),
         ({"tests": {"tests/test_a.py::test_a": "maybe"}}, "the tier must be one of"),
     ],
@@ -342,6 +344,93 @@ def test_a_marker_in_the_source_moves_a_test_and_counts_in_the_numbers(
     facts = tool.facts()
     assert [f.counts for f in facts] == [{"core": 1, "extended": 1}]
     assert tool.files_of("extended") == ["tests/test_a.py"]
+
+
+def _sized_files(
+    sizes: list[int], *, group: str = "tests"
+) -> tuple[dict[str, str], dict[str, Any]]:
+    files = {f"{group}/test_f{i}.py": "def test_a():\n    pass\n" for i in range(len(sizes))}
+    entries = {
+        path: {"tests": n, "seconds": float(i + 1), "basis": "measured"}
+        for i, (path, n) in enumerate(zip(files, sizes, strict=True))
+    }
+    return files, entries
+
+
+def test_an_exception_for_a_parametrized_function_moves_all_its_cases(
+    repo: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = (
+        "import pytest\n\n\n@pytest.mark.parametrize('n', [1, 2, 3, 4])\ndef test_many(n):\n    pass\n\n\n"
+        "def test_one():\n    pass\n"
+    )
+    repo(
+        {"tests/test_p.py": text},
+        ranking_of(
+            areas=[area("rare", "extended", "tests/test_p.py")],
+            tests={"tests/test_p.py::test_many": "core"},
+        ),
+    )
+    entry = {"tests/test_p.py": {"tests": 5, "seconds": 5.0, "basis": "measured"}}
+    monkeypatch.setattr(tool, "shard_entries", lambda: entry)
+    (fact,) = tool.facts()
+    assert fact.counts == {"extended": 1, "core": 4}
+    assert tool.function_counts(text) == {"test_many": 4, "test_one": 1}
+
+
+def test_core_has_about_the_block_size_in_each_block_and_the_other_tiers_the_blocks_of_the_whole(
+    repo: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files, entries = _sized_files([9, 8, 7, 6, 5, 4])
+    repo(files, ranking_of(core_block_tests=10))
+    monkeypatch.setattr(tool, "shard_entries", lambda: entries)
+    whole = int(tool.shards.load()["groups"]["python"]["blocks"])
+    assert tool.block_count("core", "python") == 4  # 39 tests, 10 in a block
+    assert tool.block_count("core", "e2e") == 1  # a group with fewer tests is one block
+    assert tool.block_count("extended", "python") == whole
+    assert tool.block_count("full", "python") == whole
+    repo(files, ranking_of())  # no size: the blocks of the whole, as before
+    assert tool.block_count("core", "python") == whole
+
+
+def test_the_blocks_of_core_are_even_in_tests_and_the_blocks_of_extended_even_in_time(
+    repo: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files, entries = _sized_files([9, 8, 7, 6, 5, 4])
+    repo(files, ranking_of(core_block_tests=10))
+    monkeypatch.setattr(tool, "shard_entries", lambda: entries)
+    by_path = {f.path: f for f in tool.facts()}
+    blocks = tool.blocks_of("core", "python", tool.block_count("core", "python"))
+    assert sorted(sum(by_path[p].counts["core"] for p in b) for b in blocks) == [8, 9, 11, 11]
+    # a file is in exactly one block
+    assert sorted(p for b in blocks for p in b) == sorted(files)
+    # seconds grow from the first file to the last: balanced by time, the blocks are others than the ones even in tests
+    monkeypatch.setattr(tool, "_by_tests", lambda tier: False)
+    by_time = tool.blocks_of("core", "python", 4)
+    assert by_time != blocks
+
+
+def test_the_matrix_of_a_tier_has_its_own_block_numbers_and_the_full_run_the_whole_ones(
+    repo: Callable[..., None], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files, entries = _sized_files([9, 8, 7, 6, 5, 4])
+    repo(files, ranking_of(core_block_tests=10))
+    monkeypatch.setattr(tool, "shard_entries", lambda: entries)
+    assert tool.matrix("core").splitlines() == [
+        "python=[1, 2, 3, 4]",
+        "e2e=[1]",
+        "python_count=4",
+        "e2e_count=1",
+    ]
+    whole = tool.shards.load()["groups"]
+    full = tool.matrix("full").splitlines()
+    assert full[-2:] == [
+        f"python_count={whole['python']['blocks']}",
+        f"e2e_count={whole['e2e']['blocks']}",
+    ]
+    monkeypatch.setattr(sys, "argv", ["tier_tests.py", "--matrix", "core"])
+    assert tool.main() == 0
+    assert capsys.readouterr().out == tool.matrix("core") + "\n"
 
 
 def test_the_blocks_of_a_tier_hold_each_file_of_it_once_and_the_same_every_time() -> None:
