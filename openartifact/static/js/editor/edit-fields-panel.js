@@ -36,11 +36,12 @@ function make(tag, className = "", text = null) {
 
 /** The rows of the Mapping mode as a labelled field: the label and its help like every field of the editor, the rows below. The stored text is the lines;
  * what the window compares and saves is the text of the rows (`formatRows`), so a node nobody changed is not written again. */
-function mappingField(setting, text, source, onInput) {
+function mappingField(setting, text, valueTypes, source, onInput) {
   const names = source ? new ReferenceNames(() => source.nodes()) : null;
   const rows = new FieldRows({
     text,
     label: setting.label,
+    valueTypes,
     names,
     decorate: source ? (input) => suggestReferences(input, source, { allowSecrets: false }) : null,
     onInput,
@@ -91,7 +92,7 @@ export function buildEditFieldsPanel({ node, type, editor, source }) {
     if (key === "fields") continue;
     controls[key] = createControl(setting(key), state[key], own(key), source);
   }
-  controls.fields = mappingField(setting("fields"), stored("fields"), source, () => {
+  controls.fields = mappingField(setting("fields"), stored("fields"), stored("value_types"), source, () => {
     state.fields = controls.fields.rows.text();
   });
   controls.mode.input.dataset.editFieldsMode = "";

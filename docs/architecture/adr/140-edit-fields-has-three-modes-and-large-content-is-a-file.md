@@ -75,7 +75,7 @@ publishing or the import changes, and a node made earlier is read exactly as bef
 (two lists that must stay in step), or a list of objects instead of the text (a migration of every stored node and a second truth for the assistant).
 
 **The rules.** A row with a type is stored as that type and ignores `value_types`; a row without one follows `value_types` as before, so
-the node setting remains the choice for old rows and `Default` in the window means "no type". After the references of the value are filled in
+the node setting remains the choice for old rows. The window has no entry for "no type": a row stored without one shows the type the setting makes of its value (String for `text`; with `detect` Number, Boolean or JSON for a value that parses so, else String; a value with a `${...}` reference shows String, since it is known only in the run) and keeps no type until the user chooses one, so a row nobody changed is written back as it was and a stored node never changes its meaning. The setting *Value types* stays, for those rows. After the references of the value are filled in
 (one pass, as always): `string` is the text as it is; `number` must be a finite JSON number (`1e999`, `NaN` and `true` are not); `boolean` must be `true` or
 `false` in any case; `json` must be valid JSON of any kind (`NaN` and `Infinity` are not). Anything else fails the step with `invalid_input` and the
 message `Field 'NAME' (TYPE): 'VALUE' is not ...`, where the value is cut at 40 characters. A secret is still no source (it is refused when the text is
@@ -89,7 +89,7 @@ A Mapping field called `files` would be `data.files`; the files of a node are re
 `${node.NAME.data.name}` for the names a Mapping node sets.
 
 **The window.** The Mapping mode of the first register is a list of rows (`components/field-rows.js`, over the pure rows of `editor/edit-fields-model.js`),
-not the text field: a handle, the name, a native select of the type (`Default`, `String`, `Number`, `Boolean`, `JSON`), the value with the `${...}` suggestions
+not the text field: a handle, the name, a native select of the type (`String`, `Number`, `Boolean`, `JSON`), the value with the `${...}` suggestions
 (no secrets) and a bin, then *Add field*. The row styles and the column plan are those of the list of fields of an Output (`schema-fields.js`); the rows are not that
 component because it carries a description, "required" and the types of an answer format, which an Edit Fields row does not have. A row that is not a line (no name,
 no value) is dropped; a name that is not a variable name, a name twice and an unknown type are said under the rows as they are typed, and the server's answer is shown

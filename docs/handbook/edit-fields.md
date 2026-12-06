@@ -23,17 +23,16 @@ Before you start: every action starts at the **Trigger** and ends at the **Outpu
 
 ## Mapping: a name, a type and a value for each field
 
-In the Mapping mode the window shows one row per field. Type the **name** of the variable, choose its **type** and write the **value**; *Add field* adds a row, the bin takes one away and the handle at the left moves it. The value may hold `${...}` references (the editor offers them as you type). The node stores the rows as lines, `name = value` or, with a type, `name: type = value`.
+In the Mapping mode the window shows one row per field. Type the **name** of the variable, choose its **type** and write the **value**; *Add field* adds a row, the bin takes one away and the handle at the left moves it (on a small or touch screen, two arrows beside the bin move it too). The value may hold `${...}` references (the editor offers them as you type). The node stores the rows as lines, `name = value` or, with a type, `name: type = value`.
 
 | Type | The value must be | The variable is |
 |------|-------------------|-----------------|
-| `Default` | anything | text, or as the **Value types** of the Settings register say (`detect` turns a number, `true`, `false`, `null`, an object or a list into that) |
 | `String` | anything | the text, as written |
 | `Number` | a JSON number such as `3`, `-1.5` or `2e3` | a number |
 | `Boolean` | `true` or `false`, in any case | a boolean |
 | `JSON` | any JSON: an object, a list, a number, a quoted text, `true`, `false` or `null` | that value |
 
-A row with a type is stored as that type whatever **Value types** says; a row without one reads as it always did. A value that does not fit its type **fails the step** and says which: `Field 'count' (number): 'three' is not a number`. The message shows at most the first 40 characters of the value the references were filled in with. Build:
+A row with a type is stored as that type whatever **Value types** says. A row you have not given a type (every row of an older node) is stored without one and reads as it always did: text, or with `detect` in the Settings register a number, `true`, `false`, `null`, an object or a list as that; its type select shows what that makes of its value, and a type you choose is written from then on. A value that does not fit its type **fails the step** and says which: `Field 'count' (number): 'three' is not a number`. The message shows at most the first 40 characters of the value the references were filled in with. Build:
 
 ```text example=typed-fields
 Trigger.out -> Fill.in

@@ -70,10 +70,10 @@ def test_a_row_has_a_name_a_type_and_a_value_and_done_saves_the_lines(
     definition, node, window = _open(page, base_url, api)
     expect(rows(window)).to_have_count(1)  # a node without fields starts with one row to type in
     expect(rows(window).locator(".sf__type")).to_have_value(
-        ""
-    )  # a row has no type until one is chosen
+        "string"
+    )  # a new row shows String, which is what a row without a type stores
     expect(rows(window).locator(".sf__type option")).to_have_text(
-        ["Default", "String", "Number", "Boolean", "JSON"]
+        ["String", "Number", "Boolean", "JSON"]
     )
     fill_rows(window, "score: number = 3\nname = Ann\nactive: boolean = true")
     expect(rows(window)).to_have_count(3)
@@ -87,12 +87,39 @@ def test_a_row_has_a_name_a_type_and_a_value_and_done_saves_the_lines(
     node.dblclick(position={"x": 30, "y": 5})  # opened again, the rows are what was saved
     expect(window).to_be_visible()
     for index, (name, kind, value) in enumerate(
-        [("score", "number", "3"), ("name", "", "Ann"), ("active", "boolean", "true")]
+        [("score", "number", "3"), ("name", "string", "Ann"), ("active", "boolean", "true")]
     ):
         row = rows(window).nth(index)
         expect(row.locator(".sf__name")).to_have_value(name)
         expect(row.locator(".sf__type")).to_have_value(kind)
         expect(row.locator(".sf__extra")).to_have_value(value)
+
+
+def test_a_row_without_a_type_shows_the_type_its_value_gets_and_is_not_rewritten(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    definition, node, window = _open(page, base_url, api)
+    window.get_by_role("tab", name="Settings").click()
+    window.get_by_role("tabpanel").get_by_label("Value types").select_option("detect")
+    window.get_by_role("tab", name="Fields").click()
+    fill_rows(window, "a = 3\nb = high\nc: string = 4")
+    window.get_by_role("button", name="Done").click()
+    expect(window).not_to_be_visible()
+    eventually(lambda: _config(api, definition).get("fields"), "a = 3\nb = high\nc: string = 4")
+    node.dblclick(position={"x": 30, "y": 5})
+    expect(window).to_be_visible()
+    for index, kind in enumerate(
+        ["number", "string", "string"]
+    ):  # as the node stores them: a is detected, c was told
+        expect(rows(window).nth(index).locator(".sf__type")).to_have_value(kind)
+    rows(window).nth(0).locator(".sf__extra").fill("true")
+    expect(rows(window).nth(0).locator(".sf__type")).to_have_value(
+        "boolean"
+    )  # it follows the value while it is typed
+    window.get_by_role("button", name="Done").click()
+    expect(window).not_to_be_visible()
+    # the rows nobody gave a type are written without one, so the meaning is the node's setting as before
+    eventually(lambda: _config(api, definition).get("fields"), "a = true\nb = high\nc: string = 4")
 
 
 def test_a_row_can_be_removed_and_a_wrong_name_is_told_before_done(
@@ -112,6 +139,53 @@ def test_a_row_can_be_removed_and_a_wrong_name_is_told_before_done(
     window.get_by_role("button", name="Done").click()
     expect(window).not_to_be_visible()
     eventually(lambda: _config(api, definition).get("fields"), "good = 2")
+
+
+def _names(window: Locator, expected: list[str]) -> None:
+    """The rows stand in this order (by their names)."""
+    for index, name in enumerate(expected):
+        expect(rows(window).nth(index).locator(".sf__name")).to_have_value(name)
+
+
+def test_on_a_small_screen_the_rows_have_arrows_that_move_them_and_done_saves_the_new_order(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    page.set_viewport_size({"width": 390, "height": 800})
+    definition, _, window = _open(page, base_url, api)
+    fill_rows(window, "a = 1\nb = 2\nc = 3")
+    first = rows(window).nth(0)
+    expect(
+        first.get_by_role("button", name="Move a up")
+    ).to_be_disabled()  # the first row cannot go up
+    expect(rows(window).nth(2).get_by_role("button", name="Move c down")).to_be_disabled()
+    first.get_by_role("button", name="Move a down").click()
+    _names(window, ["b", "a", "c"])
+    expect(
+        rows(window).nth(0).get_by_role("button", name="Move b up")
+    ).to_be_disabled()  # b is first now
+    expect(
+        rows(window).nth(1).get_by_role("button", name="Move a down")
+    ).to_be_focused()  # the key stays at the moved row
+    rows(window).nth(2).get_by_role("button", name="Move c up").click()
+    _names(window, ["b", "c", "a"])
+    window.get_by_role("button", name="Done").click()
+    expect(window).not_to_be_visible()
+    eventually(lambda: _config(api, definition).get("fields"), "b = 2\nc = 3\na = 1")
+
+
+def test_on_a_wide_screen_the_rows_have_only_the_handle_to_reorder_them(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    _, _, window = _open(page, base_url, api)
+    fill_rows(window, "a = 1\nb = 2")
+    expect(rows(window).first.locator(".sf__grip")).to_be_visible()
+    for label in (
+        "Move a down",
+        "Move b up",
+    ):  # the buttons are in the row, but not shown (a role query would not find them at all)
+        arrow = window.locator(f'button[aria-label="{label}"]')
+        expect(arrow).to_have_count(1)
+        expect(arrow).to_be_hidden()
 
 
 def test_the_json_mode_shows_the_line_of_a_problem_while_typing_and_done_saves_it(

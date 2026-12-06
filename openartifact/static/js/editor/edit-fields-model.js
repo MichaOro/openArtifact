@@ -11,7 +11,7 @@ export const MODES = ["mapping", "json", "markdown"];
 /** The settings of the kind that the first register of the window holds itself (the second one shows the rest). */
 export const HELD = ["mode", "fields", "json", "markdown_name", "markdown"];
 
-/** The types a row of the Mapping mode may name (`name: type = value`; engine/fields.py `FIELD_TYPES`). A row without one follows the node's *Value types*. */
+/** The types a row of the Mapping mode may name (`name: type = value`; engine/fields.py `FIELD_TYPES`). A row without one follows the node's *Value types* (`shownType` says what that makes of it). */
 export const FIELD_TYPES = ["string", "number", "boolean", "json"];
 
 /** The mode of a node's config; a node stored without one is a Mapping node. */
@@ -228,6 +228,26 @@ export function parseRows(text) {
         value: equals < 0 ? "" : line.slice(equals + 1).trim(),
       };
     });
+}
+
+/** The type a row shows in the window: its own, or for a row stored without one what the node's *Value types* make of its value, as the server reads
+ * it (engine/fields.py `_typed`): with `detect` a JSON number, `true`/`false`, `null`, an object or a list is that (null, an object and a list
+ * are "json"), anything else text; with `text` (the default) everything is text. A value with a `${...}` reference is not known before the run, so
+ * it shows String. Showing a type writes nothing: the row keeps no type until the user chooses one. */
+export function shownType(row, valueTypes) {
+  if (row.type) return row.type;
+  if (valueTypes !== "detect") return "string";
+  const text = String(row.value ?? "").trim();
+  if (!text || !'-0123456789tfn[{"'.includes(text[0]) || text.includes("${")) return "string";
+  let found;
+  try {
+    found = JSON.parse(text);
+  } catch {
+    return "string";
+  }
+  if (typeof found === "number") return "number";
+  if (typeof found === "boolean") return "boolean";
+  return typeof found === "string" ? "string" : "json"; // a quoted JSON text stays the text as written
 }
 
 const isEmpty = (row) => row.name.trim() === "" && row.value.trim() === "";
