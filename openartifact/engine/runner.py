@@ -74,6 +74,7 @@ from openartifact.engine.snapshot import NestingError, build_action_snapshot, bu
 from openartifact.engine.storage import StorageLimits, cut_detail, load_policy
 from openartifact.engine.targets import TargetError, load_action, load_pipeline, pick_start
 from openartifact.engine.telemetry import TelemetrySource
+from openartifact.engine.waker import WakeOutcome
 from openartifact.events import EventBus
 from openartifact.exceptions import ArtifactError
 from openartifact.graph import observe_state, preflight
@@ -923,7 +924,7 @@ class RunEngine:
             await session.commit()
         self.history.publish(changes)
 
-    async def _start_entry(self, entry: run_queue.Entry) -> str:
+    async def _start_entry(self, entry: run_queue.Entry) -> WakeOutcome:
         """Begin one queued start: ``started``, ``gone`` (cancelled meanwhile, or failed and ended with its reason), ``kept`` (it stays queued:
         the emergency stop came on, or the database did not answer)."""
         request = entry.request
@@ -940,18 +941,18 @@ class RunEngine:
             )
         except _QueueEntryGoneError:
             self._queue_mirror.drop_queued(entry.task_id)
-            return "gone"
+            return WakeOutcome.GONE
         except _QuotaFullError as full:
             await self._note_blocked(entry, full.kind)
-            return "blocked"
+            return WakeOutcome.BLOCKED
         except ArtifactError as error:
             if error.code == stop_switch.CODE:
-                return "kept"
+                return WakeOutcome.KEPT
             return await self._end_unstarted(entry, error.message)
         except Exception:
             logger.exception("The queued start of artifact %s failed", entry.task_id)
             return await self._end_unstarted(entry, "Internal error", crash=True)
-        return "started"
+        return WakeOutcome.STARTED
 
     async def _note_blocked(self, entry: run_queue.Entry, kind: str) -> None:
         """The head of the queue finds no room in the quota: its note says for which weight (written once, the places follow)."""
@@ -968,7 +969,7 @@ class RunEngine:
                 "The note of the queued start of artifact %s was not written", entry.task_id
             )
 
-    async def _wake_waiting(self, entry: run_queue.Entry) -> str:
+    async def _wake_waiting(self, entry: run_queue.Entry) -> WakeOutcome:
         """Let the run that waits at the head of the queue go on if the quota has room for its next action: ``started``, ``blocked`` (no room, or no
         place for a job: nobody behind it goes on), ``gone`` (it was ended meanwhile) or ``kept`` (it stays, the database did not answer)."""
         kind, task_id = entry.kind, entry.task_id
@@ -977,7 +978,8 @@ class RunEngine:
         taken = False
         if self._quota_on() and kind is not None and weight > 0:
             if not self._quota_gate.reserve(task_id, action_id, kind, weight):
-                return "blocked"  # the weights may have changed since: the entry says the kind, not the weight
+                # the weights may have changed since: the entry says the kind, not the weight
+                return WakeOutcome.BLOCKED
             taken = True
         try:
             if entry.parked:
@@ -988,22 +990,22 @@ class RunEngine:
             if taken:
                 self._quota_gate.release(task_id)
             await self._end_lost(entry)
-            return "gone"
+            return WakeOutcome.GONE
         except ArtifactError:  # the emergency stop came on meanwhile: it stays and the stop ends it
             if taken:
                 self._quota_gate.release(task_id)
-            return "kept"
+            return WakeOutcome.KEPT
         except Exception:
             logger.exception("The run of artifact %s could not go on after its wait", task_id)
             if taken:
                 self._quota_gate.release(task_id)
-            return "kept"
+            return WakeOutcome.KEPT
         except BaseException:
             # cancelled (the wake-ups are closed): the run did not go on, so it holds nothing
             if taken:
                 self._quota_gate.release(task_id)
             raise
-        return "started"
+        return WakeOutcome.STARTED
 
     async def _end_lost(self, entry: run_queue.Entry) -> None:
         """A waiting entry that cannot go on although nobody cancelled it (its run row or its job is gone): its row is removed and the execution
@@ -1097,7 +1099,9 @@ class RunEngine:
         if not parked.done():
             parked.set_result(None)
 
-    async def _end_unstarted(self, entry: run_queue.Entry, note: str, crash: bool = False) -> str:
+    async def _end_unstarted(
+        self, entry: run_queue.Entry, note: str, crash: bool = False
+    ) -> WakeOutcome:
         """A queued start that cannot begin (the pipeline was deleted, the card lacks what it needs, ...) ends as ``failed`` with the reason."""
         try:
             async with self._session() as session:
@@ -1115,10 +1119,10 @@ class RunEngine:
                 await session.commit()
         except Exception:
             logger.exception("The queued start of artifact %s could not be ended", entry.task_id)
-            return "kept"
+            return WakeOutcome.KEPT
         self._queue_mirror.drop_queued(entry.task_id)
         self.history.publish(changes)
-        return "gone"
+        return WakeOutcome.GONE
 
     async def cancel_queued(
         self, task_id: str, note: str = run_queue.CANCELLED_NOTE

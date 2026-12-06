@@ -80,7 +80,7 @@ def test_the_outcomes_are_the_strings_that_logs_and_tests_know() -> None:
         "KEPT": "kept",
         "BLOCKED": "blocked",
     }
-    assert WakeOutcome.GONE == "gone"
+    assert str(WakeOutcome.GONE) == "gone"
     assert f"{WakeOutcome.KEPT}" == "kept"
 
 
@@ -103,15 +103,15 @@ def test_the_wake_loop_handles_every_outcome(
     goes_on = outcome in (WakeOutcome.STARTED, WakeOutcome.GONE)
     assert attempts == (["task-1", "task-2"] if goes_on else ["task-1"])
     assert started == (2 if outcome is WakeOutcome.STARTED else 0)
-    assert owner.admission.slots.busy("task-1") is False  # the mark of the start is gone in every case
+    assert (
+        owner.admission.slots.busy("task-1") is False
+    )  # the mark of the start is gone in every case
 
 
 def _wake_method() -> ast.AsyncFunctionDef:
     tree = ast.parse(inspect.getsource(waker))
     (cls,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Waker"]
-    (method,) = [
-        n for n in cls.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "wake"
-    ]
+    (method,) = [n for n in cls.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "wake"]
     return method
 
 
@@ -130,7 +130,9 @@ def test_the_wake_loop_names_every_outcome_and_ends_in_assert_never() -> None:
     }
     assert named == {member.name for member in WakeOutcome}
     last = match.cases[-1]
-    assert isinstance(last.pattern, ast.MatchAs) and last.pattern.pattern is None  # the case that catches the rest
+    assert (
+        isinstance(last.pattern, ast.MatchAs) and last.pattern.pattern is None
+    )  # the case that catches the rest
     calls = [
         n.func.id
         for stmt in last.body
