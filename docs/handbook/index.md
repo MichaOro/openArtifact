@@ -27,6 +27,16 @@ Start with the first three pages if you are new. Use the task index when you kno
 - [Catching a lazy agent](lazy-agent.md): check that an agent got its input and did real work.
 - [Releases](releases.md): what each version brought and what to do when you update.
 
+## 6 Graph editor
+
+- [Graph editor](graph-editor.md): the canvas of pipelines and action definitions, and the pages about it.
+- [The editor screen](graph-editor-screen.md): toolbar, canvas, status bar, the plus menu and its groups, windows.
+- [Working with nodes](graph-editor-nodes.md): add, select, move, rename, copy, delete; settings window and setting levels.
+- [Connections and ports](graph-editor-connections.md): draw, replace and remove connections; ports, kinds of line, refusals.
+- [Keyboard and mouse](graph-editor-keys.md): every shortcut and mouse action of the canvas, and touch.
+- [Saving, drafts and the check](graph-editor-saving.md): saving at once, the draft, the check before publishing, limits.
+- [The text notation](graph-editor-notation.md): read and draw a pipeline written as Node.port lines, with examples.
+
 ## 7 Actions and action definitions
 
 - [Actions and action definitions](actions.md): what a definition and an action are, and the pages of this chapter.
