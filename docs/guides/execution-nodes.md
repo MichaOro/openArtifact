@@ -862,8 +862,10 @@ second one after a `;` is refused by the database.
 first query has run before it, so the server itself refuses `INSERT`, `UPDATE`, `DROP` and a `DO` block that tries to
 change the mode: "25006: cannot execute DELETE in a read-only transaction (the node is read-only: turn on 'Allow
 changes' to write)". With *Allow changes* the statement may change data and its transaction is committed when it
-succeeds, rolled back when it fails. This does not replace a database role with only the privileges the node needs:
-**connect with such a role** (a read-only one for a read-only node).
+succeeds, rolled back when it fails. **Connect with a role that has read rights only** (`SELECT` on the tables the node reads, nothing
+else). "Read only" rests on the transaction mode, which stops the statement's own changes but not a function with a side effect that acts
+outside that transaction (for example one that opens a connection of its own or signals another session), and whatever the role may do,
+a statement of the node may do.
 
 **Result.** `data` is `{"rows": [...], "columns": [...], "row_count": 2, "truncated": false}`; the step's `output` is
 the rows as JSON. Each row is an object by column name (a repeated name becomes `name_2`). Numbers and text are as they
