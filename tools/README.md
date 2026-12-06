@@ -43,7 +43,7 @@ Development tooling, standard library only.
 - `tier_tests.py` — the ranking of the tests by importance (`tests/ci_tiers.json`): `core` (every pull request and push, the default) and
   `extended` (the full run only: nightly and release). `--check [--strict]` proves every test file has one tier (the job "Plan of the test
   blocks" runs it); the distribution, `--tier T` (the files), `--marker G` (the `-m` expression), `--select T GROUP I/N` (block I of N of a tier;
-  `full` is the blocks of the whole), `--plan` (the blocks of a tier) and `--verify` (core + extended are exactly all test IDs). The CI selects its
+  `full` is the blocks of the whole), `--matrix T` (the blocks of a tier for the matrices of the workflow: core has about 500 tests in each), `--plan` (the blocks of a tier) and `--verify` (core + extended are exactly all test IDs). The CI selects its
   files and markers with it. See [Tiers](../docs/guides/testing.md#tiers).
 - `diff_coverage.py --base REF [--coverage coverage.json] [--fail-under N]` — the coverage of the lines a change added or changed (`git diff -U0` against the
   report of `coverage json`): a summary, one annotation, by default only a report (`--fail-under 0`). A pull request has no global coverage bar; see
