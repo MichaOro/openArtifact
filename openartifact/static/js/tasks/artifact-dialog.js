@@ -9,7 +9,7 @@ import { Tabs } from "../components/tabs.js";
 import { headerTools } from "../components/header-tools.js";
 import { applyColour, applyFormat, applyTone, drawLabels } from "./card-marks.js";
 import { ResolvedLegend } from "../components/resolved-legend.js";
-import { bodySegments, bodyText, rememberWarnings, warningsFor } from "./body-model.js";
+import { bodyOmitted, bodySegments, bodyText, rememberWarnings, warningsFor } from "./body-model.js";
 import { MarkdownBar } from "../components/markdown-bar.js";
 import { renderBody, renderReferences } from "./references.js";
 import { pinView } from "./pin-model.js";
@@ -289,7 +289,7 @@ export class ArtifactDialog extends FormDialog {
 
   startEdit() {
     const task = this.editing;
-    if (!task || this.mode !== "view" || this.readOnly) return;
+    if (!task || this.mode !== "view" || this.readOnly || bodyOmitted(task)) return; // a record without its text would save an empty one
     this.draft ??= this.snapshot();
     this.setValues({ title: task.title, body: task.body ?? "" });
     this.mode = "edit";

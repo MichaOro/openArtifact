@@ -308,7 +308,8 @@ class TaskRead(BaseModel):
     #: The same for the board's ``preview`` (the first words only), under the same two conditions.
     preview_segments: list[dict[str, Any]] | None = None
     #: The list of the board only: the first words of the resolved body, ``null`` when the body holds no reference
-    #: (the client then shows the original as before).
+    #: (the client then shows the original as before). In the list asked with ``body=preview`` a body of more words than
+    #: a preview shows is left out (``body`` is ``null``) and ``preview`` has its first words, with or without references.
     preview: str | None = None
     #: What was saved but cannot take effect (a reference to a field the artifact has not): a calm note, never a refusal.
     #: Only in the answer to a create or an update.

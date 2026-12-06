@@ -44,7 +44,9 @@ LIST_DESCRIPTION = (
     "``include`` (both). Board order; with ``sort`` ``archived_at`` (the default of ``archived=only``, newest first) or ``title`` and "
     "``order`` ``asc`` / ``desc``. ``limit`` (1 to 500) and ``offset`` page the answer; the header ``X-Total-Count`` has the number of cards "
     "before paging. ``parent`` keeps the direct children of a card; ``label`` (a name or an id, repeatable) the cards that carry every one "
-    "of the labels (422 for one that is not defined, ADR-098). One card by id or number is always readable, archived or not."
+    "of the labels (422 for one that is not defined, ADR-098). ``body``: ``full`` (default) or ``preview``, the board's choice: a text of more "
+    "than 60 words is left out (``body`` is ``null``) and ``preview`` has its first words, cut with an ellipsis (ADR-064); the card by id or "
+    "number has the whole text. One card by id or number is always readable, archived or not."
 )
 
 
@@ -78,12 +80,19 @@ async def list_tasks(
             description="Only the cards that have a question to the user without an answer (ADR-103)."
         ),
     ] = False,
+    body: Annotated[
+        Literal["full", "preview"],
+        Query(
+            description="``preview``: a text of more than 60 words is left out (``body`` is ``null``) and ``preview`` holds its first words; "
+            "read the card itself for the whole text. ``full`` (default): every card with its whole text."
+        ),
+    ] = "full",
 ) -> list[TaskRead]:
     response.headers["X-Total-Count"] = str(
         await service.count_cards(archived, parent, label, open_questions)
     )
     return await service.list_all(
-        archived, sort, order, limit, offset, parent, label, open_questions
+        archived, sort, order, limit, offset, parent, label, open_questions, body
     )
 
 

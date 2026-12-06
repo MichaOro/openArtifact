@@ -87,3 +87,23 @@ mapped ran with empty inputs and the model answered that "the text is empty". Pr
 ## Update (2026-11-26): Markdown in the long texts
 
 The body is drawn as Markdown (bold, italic, strikethrough, bullet lists), with the `#12` links and the marks of filled in references inside the formatting; Edit shows the text as written and has the Markdown bar ([ADR-077](077-markdown-in-long-texts.md)).
+
+## Update (2026-12-06): the board's list leaves out the long texts
+
+`GET /api/tasks` returned the whole body of every card, though the board draws the first words only and the dialog reads the card
+itself. On a board of 120 cards with texts of about 4 KB that was 600 KB, 460 KB of it card text. The list now takes `?body=full|preview`:
+
+- **`full` is the default and what every other reader gets** (the integration API `/api/v1/artifacts`, the MCP tools, the assistant's
+  tools, the archive): nothing about their answers changed. **`preview`** is the board's choice (`listBoardTasks` in
+  `tasks/api.js`, the card list of the dry run tab, which reads titles and numbers only).
+- **What `preview` changes.** A body of more than `PREVIEW_WORDS` (60) words is left out: `body` is `null` and `preview` holds its first
+  60 words, cut at a word and ended with the same ellipsis as before (`artifact_fields/body.py`, `cut_preview`; with references the
+  filled in text as before, `preview_or_none`). A body of 60 words or fewer stays in `body` and `preview` is what it always was (`null`,
+  or the filled in text of a body with references), so a short card opens at once. The cut reads at most 61 words of the text.
+- **Who reads the text of a listed card.** The board's card draws `preview ?? body` (`cardPreview`); the search of the board looks at
+  the title and the number only; the archive and its search keep asking for the whole text. The dialog (view, Edit, the copy button, what the
+  assistant is told is on the screen) needs the whole text: `showTask` reads the single artifact first when `bodyOmitted(task)` (no `body`,
+  a `preview`) and opens the dialog with it, so the dialog is fitted to the real text; when that read fails the dialog does not open
+  and the board says why. `startEdit` does nothing for such a record, so a preview can never be saved over the text. The events of a change
+  and the single read carry the whole body, as before.
+- A preview is cut by words only: a text that is one very long word is not cut.
