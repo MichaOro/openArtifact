@@ -33,8 +33,8 @@ def _said(text: str) -> JobOutcome:
 
 
 def _use(client: TestClient, runtime: Any) -> None:
-    engine = client.app.state.engine  # type: ignore[attr-defined]
-    engine._limits = dataclasses.replace(engine._limits, runtime=runtime)
+    state = client.app.state  # type: ignore[attr-defined]
+    state.code_limits = dataclasses.replace(state.code_limits, runtime=runtime)
 
 
 def test_a_text_without_a_syntax_problem_is_ok(client: TestClient) -> None:

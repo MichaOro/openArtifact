@@ -17,8 +17,8 @@ BROKEN = "value = 1\nif value == 1\n    print(value)\n"
 
 
 def _use(client: TestClient, runtime: Any) -> None:
-    engine = client.app.state.engine  # type: ignore[attr-defined]
-    engine._limits = dataclasses.replace(engine._limits, runtime=runtime)
+    state = client.app.state  # type: ignore[attr-defined]
+    state.code_limits = dataclasses.replace(state.code_limits, runtime=runtime)
 
 
 def _action_with(client: TestClient, *nodes: tuple[str, str, dict[str, Any]]) -> dict[str, Any]:

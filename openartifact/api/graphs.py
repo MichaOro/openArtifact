@@ -155,7 +155,7 @@ async def _observe_mark(
 
 def _syntax_jobs(request: Request) -> syntax_checks.SyntaxJobs:
     """Where the check before publishing reads the code of the nodes: the runtime the nodes run in."""
-    limits = request.app.state.engine.code_limits
+    limits = request.app.state.code_limits
     return syntax_checks.SyntaxJobs(limits.runtime, operator_limits(limits))
 
 
@@ -922,8 +922,7 @@ async def check_code_syntax(request: Request, body: SyntaxCheckWrite) -> dict[st
     The text is read in a job of the sandbox and never run; it is never read in the application itself. Without a reachable runner the answer is
     ``not_checked`` and says why, which is not an error of the text. ``422`` for a language without a checker, a text that is too long or holds a NUL
     character."""
-    engine = request.app.state.engine
-    limits = engine.code_limits
+    limits = request.app.state.code_limits
     try:
         result = await syntax_checks.check_syntax(
             body.language, body.text, limits.runtime, operator_limits(limits)
