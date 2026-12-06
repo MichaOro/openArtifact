@@ -132,7 +132,7 @@ never run a repository with one.
 **What this does not protect against (read before you use it):** `enable_icc: false` separates the jobs from each other, but a job on
 that network can still reach services of the **Docker host** (on the network's gateway address, also `sshd`) and the **internet**. The
 model key is in the environment of the CLI process and the agent can read it and send it away. Until a network filter or a model
-proxy exists, use external agents **only on repositories you trust**. The subscription of Claude.ai is not a supported way to sign
+proxy exists, use external agents **only on repositories you trust**. Limit what a leaked key is worth: give the agents a LiteLLM virtual key with a budget and an expiry, not a master or long-lived key (what was verified and what not: [Operate the Docker deployment](../docs/guides/operations.md#a-model-key-with-a-budget-and-an-expiry-litellm)). The subscription of Claude.ai is not a supported way to sign
 in (Anthropic's terms); use an API key. See [ADR-116](../docs/architecture/adr/116-external-coding-agents-through-the-runner.md).
 
 ## Where to read on

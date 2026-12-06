@@ -268,6 +268,9 @@ An agent with an external runtime ([ADR-116](../architecture/adr/116-external-co
 and anything else it can read to the internet, and it can reach services of the Docker host. A repository the agent reads, or a card text in its prompt, can carry instructions that steer it.
 Use external agents **only on repositories you trust**; the git token goes only to the host of its credential. See [deploy/README.md](../../deploy/README.md#external-coding-agents-adr-116).
 
+What limits the damage of a leaked model key is the key itself: store a **virtual key with a budget and an expiry** as the agent's credential
+(see [Operate the Docker deployment](operations.md#a-model-key-with-a-budget-and-an-expiry-litellm)), never a master key or a long-lived one.
+
 ### 6. Container hardening
 
 The Docker image runs as a non-root user (uid 1000) with `/app` owned by root; the compose file
