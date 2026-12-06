@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.6.0](https://github.com/MichaOro/openArtifact/compare/v0.5.0...v0.6.0) (2026-12-06)
+
+
+### Features
+
+* **editor:** the code field has line numbers, grows with its lines and checks syntax with an underline on the position ([a971762](https://github.com/MichaOro/openArtifact/commit/a971762025ce052999c71dae2b1e6972270495fd))
+* **engine:** a content text may have 100,000 characters, and what does not fit the run is a file ([33d1c83](https://github.com/MichaOro/openArtifact/commit/33d1c83bda3f4a2f9d3299e1315caae7c53f5743))
+* **execution:** show why a node failed at the node, and why the run failed at the top ([01f512f](https://github.com/MichaOro/openArtifact/commit/01f512f18387b32f904b2ce387aaa52fe5988c43))
+* faster loading, failure display, notifications, syntax check, and time-balanced CI blocks ([6d8da98](https://github.com/MichaOro/openArtifact/commit/6d8da98fb89d89e36a66ef907ada8958553a3aaa))
+* **graph:** a code text can be checked for syntax errors in the sandbox, as the node's language says ([4c2c7ef](https://github.com/MichaOro/openArtifact/commit/4c2c7ef08885c2d50b4529106ad86a3ac230f5f5))
+* **notifications:** temporary notifications: service, event, API and MCP tool, shell display, personal settings, first trigger ([4064652](https://github.com/MichaOro/openArtifact/commit/4064652fb2381915f299dcbf7e9c9b3f84dd7840))
+* **rules:** the action Notify tells that a rule was executed (lane, board, retention, guard) ([d3bdb64](https://github.com/MichaOro/openArtifact/commit/d3bdb647e4c3912f10b1c10fd326fc3a45dca6ea))
+* **tasks:** the board's list carries the first words of a long card text instead of the whole text ([355ac28](https://github.com/MichaOro/openArtifact/commit/355ac28e11b173543b8c15d82e6f306ef32a69ba))
+
+
+### Bug Fixes
+
+* **ci:** spread the test files over the blocks by their measured run time ([5d0dd82](https://github.com/MichaOro/openArtifact/commit/5d0dd825fcbcc4447a7dea070f5efea38f2ada89))
+* **editor:** every setting that takes references shows the names of nodes and sends their ids ([1d4f8ae](https://github.com/MichaOro/openArtifact/commit/1d4f8ae0e313a88aece103d1e9fc822b462ab362))
+* **editor:** the default and the value of a field take as many characters as the server allows ([f06a93c](https://github.com/MichaOro/openArtifact/commit/f06a93c4801e4bd835ff51efe770a3d49cba586e))
+* **engine:** the engine hands out no limits, the syntax check reads them from the app state ([cde7e6e](https://github.com/MichaOro/openArtifact/commit/cde7e6e305884ca62239d0fd1464a03fc473cff4))
+* **engine:** the step of an Output whose values cannot be worked out says why it failed ([616f116](https://github.com/MichaOro/openArtifact/commit/616f11679d592f739db189241e68075e2112b8a6))
+* **graph:** a node written by the name its card shows is stored and read with its id ([8bf07cd](https://github.com/MichaOro/openArtifact/commit/8bf07cd1d50c947e8c6f787277164c2408ce55c0))
+* **ui:** the open rule of the retention list fits a narrow screen with the list of actions ([49114fd](https://github.com/MichaOro/openArtifact/commit/49114fd6514144e80e2348f8a3625b6a46e89274))
+
+
+### Performance Improvements
+
+* **board:** the lanes that hold cards show quiet placeholders and the board is busy until the cards are drawn ([3b464b9](https://github.com/MichaOro/openArtifact/commit/3b464b98f2d63c6c3f1b88d603ebe108187a26a7))
+* **board:** the start asks for the card list with the preview ([63eb5f2](https://github.com/MichaOro/openArtifact/commit/63eb5f26ec33cb491a62cfd1d520194cb2256a9f))
+* **board:** the start sends its requests together and the stream's first open does not load again ([6fe9374](https://github.com/MichaOro/openArtifact/commit/6fe9374341b067811e520531175f8b57cdc07d35))
+* **editor:** the editor is busy until its graph is drawn ([edc58b5](https://github.com/MichaOro/openArtifact/commit/edc58b54ab0f3971de0ed6d9a40d0b7d80546591))
+* **editor:** the graph is asked for with the node kinds and drawn before the contracts have come ([ee68e8f](https://github.com/MichaOro/openArtifact/commit/ee68e8fcd2e19120b8af5e35e035181718c4770f))
+* **web:** cache the static files for ever under a URL that carries the build ([82d0702](https://github.com/MichaOro/openArtifact/commit/82d0702f3a19e336e2250769edcc610c1fcd1ed8))
+* **web:** the pages name the modules they import so the browser fetches them as one set ([2208d0f](https://github.com/MichaOro/openArtifact/commit/2208d0f801801040c6d00f6ffd688a18a26dd5a5))
+
 ## [0.5.0](https://github.com/MichaOro/openArtifact/compare/v0.4.1...v0.5.0) (2026-12-06)
 
 

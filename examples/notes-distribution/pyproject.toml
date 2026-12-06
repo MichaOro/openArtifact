@@ -11,7 +11,7 @@ requires-python = ">=3.12"
 # ``~=X.Y.Z`` accepts X.Y.Z and the later patch versions of X.Y. The release of the application writes its version into the marked line
 # (release-please-config.json), so the example follows every release; tests/test_extension_facade.py checks it.
 dependencies = [
-    "openartifact~=0.5.0", # x-release-please-version
+    "openartifact~=0.6.0", # x-release-please-version
 ]
 
 # The distribution is announced in the entry-point group the host reads at start.

@@ -36,6 +36,36 @@ Every version has **one section**. Its heading is a level-2 heading with the ver
 
 The heading must be exactly `## <version> (<yyyy-mm-dd>)` with a version such as `1.2.0` (no `-rc1` or other suffix). A list has one `- ` line for each item; a long item goes on in an indented line. The newest entry comes first. A test reads this page and fails when a hand edit breaks the shape, because a heading that does not parse is not found by the assistant.
 
+## 0.6.0 (2026-12-06)
+
+### New
+- editor: the code field has line numbers, grows with its lines and checks syntax with an underline on the position
+- engine: a content text may have 100,000 characters, and what does not fit the run is a file
+- execution: show why a node failed at the node, and why the run failed at the top
+- faster loading, failure display, notifications, syntax check, and time-balanced CI blocks
+- graph: a code text can be checked for syntax errors in the sandbox, as the node's language says
+- notifications: temporary notifications: service, event, API and MCP tool, shell display, personal settings, first trigger
+- rules: the action Notify tells that a rule was executed (lane, board, retention, guard)
+- tasks: the board's list carries the first words of a long card text instead of the whole text
+
+### Changed
+- ci: spread the test files over the blocks by their measured run time
+- editor: every setting that takes references shows the names of nodes and sends their ids
+- editor: the default and the value of a field take as many characters as the server allows
+- engine: the engine hands out no limits, the syntax check reads them from the app state
+- engine: the step of an Output whose values cannot be worked out says why it failed
+- graph: a node written by the name its card shows is stored and read with its id
+- ui: the open rule of the retention list fits a narrow screen with the list of actions
+
+### Performance
+- board: the lanes that hold cards show quiet placeholders and the board is busy until the cards are drawn
+- board: the start asks for the card list with the preview
+- board: the start sends its requests together and the stream's first open does not load again
+- editor: the editor is busy until its graph is drawn
+- editor: the graph is asked for with the node kinds and drawn before the contracts have come
+- web: cache the static files for ever under a URL that carries the build
+- web: the pages name the modules they import so the browser fetches them as one set
+
 ## 0.5.0 (2026-12-06)
 
 ### New
