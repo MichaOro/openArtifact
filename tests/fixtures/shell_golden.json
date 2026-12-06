@@ -23,7 +23,8 @@
    "<link rel=\"stylesheet\" href=\"/static/css/agents.css\">",
    "<link rel=\"stylesheet\" href=\"/static/css/artifact-fields.css\">",
    "<link rel=\"stylesheet\" href=\"/static/css/rule-builder.css\">",
-   "<link rel=\"stylesheet\" href=\"/static/css/management.css\">"
+   "<link rel=\"stylesheet\" href=\"/static/css/management.css\">",
+   "<link rel=\"stylesheet\" href=\"/static/css/board-static.css\">"
   ]
  },
  "/actions": {
