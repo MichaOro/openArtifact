@@ -410,3 +410,251 @@ def test_the_assistant_channel_acts_as_the_assistant_and_has_no_run() -> None:
         tools._run is None
     )  # a card that is being processed is locked for it, like for the MCP channel
     assert tools._created_by == CreatedBy.MCP and tools._started_by == StartedBy.MCP
+
+
+# ── the rounds are written while the session runs ─────────────────────
+
+
+def second_request_running(client: TestClient, llm: FakeLlm) -> None:
+    """Wait until the model is asked the second time: the first round, its call and its result are done by then."""
+    wait_until(lambda: len(llm.completions()), lambda n: n >= 2, 15)
+
+
+def test_a_reader_sees_the_finished_rounds_while_the_session_still_runs(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    llm.script = [
+        (200, tool_call("list_pipelines", {})),
+        (200, completion("late"), None, 30),
+    ]
+    session_id = start(api)
+    second_request_running(api, llm)
+    try:
+        mid = read(api, session_id)
+        assert mid.status == "running" and mid.ended_at is None
+        messages = mid.messages or []
+        assert [m.role for m in messages] == ["user", "assistant", "tool"]
+        first = messages[1]
+        assert [(c["name"], c["ok"]) for c in first.tool_calls] == [("list_pipelines", True)]
+        assert (first.tokens, first.prompt_tokens, first.completion_tokens) == (18, 11, 7)
+        assert (mid.tokens_in, mid.tokens_out) == (
+            11,
+            7,
+        )  # the totals grow by round, not at the end
+        assert messages[0].prompt_tokens is None and messages[2].completion_tokens is None
+    finally:
+        assert call(api, lambda: run.stop_session(api.app, session_id)) is True  # type: ignore[arg-type]
+    done = read(api, session_id)
+    assert done.status == "stopped"
+    assert (done.tokens_in, done.tokens_out) == (11, 7)  # the end does not set them back
+    assert [m.role for m in done.messages or []] == ["user", "assistant", "tool"]
+
+
+def test_the_end_of_the_application_keeps_every_round_written_so_far(
+    migrated_settings: Settings, llm: FakeLlm
+) -> None:
+    llm.script = [(200, tool_call("list_pipelines", {})), (200, completion("late"), None, 30)]
+    with TestClient(
+        _create_app(migrated_settings.model_copy(update=SECURE)), headers=HEADERS
+    ) as client:
+        provider = make_provider(client, llm)
+        assert (
+            client.put(
+                URL,
+                json={
+                    "provider_id": provider["id"],
+                    "model": "small",
+                    "enabled_tools": ["list_pipelines"],
+                },
+            ).status_code
+            == 200
+        )
+        session_id = start(client)
+        second_request_running(client, llm)
+    with sqlite3.connect(migrated_settings.data_dir / migrated_settings.database_filename) as db:
+        rows = db.execute(
+            "SELECT role, tokens, prompt_tokens, completion_tokens FROM assistant_messages "
+            "WHERE session_id = ? ORDER BY seq",
+            (session_id,),
+        ).fetchall()
+        totals = db.execute(
+            "SELECT status, error, tokens_in, tokens_out FROM assistant_sessions WHERE id = ?",
+            (session_id,),
+        ).fetchone()
+    assert rows == [("user", 0, None, None), ("assistant", 18, 11, 7), ("tool", 0, None, None)]
+    assert totals == ("failed", "Interrupted by restart", 11, 7)
+
+
+def test_a_process_that_dies_leaves_the_rounds_that_were_written(
+    api: TestClient, llm: FakeLlm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing runs after the loop here, as after a kill: what a reader finds is what the sink wrote while the loop worked."""
+
+    async def nothing(*args: Any, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(run, "_close", nothing)
+    llm.script = [(200, tool_call("list_pipelines", {})), (200, completion("Done for now."))]
+    session_id = start(api)
+    wait_until(
+        lambda: read(api, session_id),
+        lambda found: (
+            [m.role for m in found.messages or []] == ["user", "assistant", "tool", "assistant"]
+        ),
+        15,
+    )
+    left = read(api, session_id)
+    assert left.status == "running"  # never closed
+    assert (left.tokens_in, left.tokens_out) == (22, 14)
+    assert call(api, run.recover) == 1  # the next start closes it, with the rounds in place
+    assert [m.role for m in read(api, session_id).messages or []] == [
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+    ]
+
+
+def test_the_secret_is_masked_in_the_rows_while_the_session_runs(
+    api: TestClient, llm: FakeLlm
+) -> None:
+    first = tool_call("list_comments", {"note": API_KEY})
+    first["choices"][0]["message"]["content"] = f"I will use {API_KEY}"
+    llm.script = [(200, first), (200, completion("late"), None, 30)]
+    session_id = start(api)
+    second_request_running(api, llm)
+    try:
+        mid = read(api, session_id)
+        assert [m.role for m in mid.messages or []] == ["user", "assistant", "tool"]
+        assert API_KEY not in json.dumps(mid.model_dump(mode="json"))
+        assert "***" in (mid.messages or [])[1].text
+    finally:
+        call(api, lambda: run.stop_session(api.app, session_id))  # type: ignore[arg-type]
+
+
+async def made_session(first: str = "question") -> str:
+    async with database.new_session() as db:
+        created = await store.create_session(db, {"provider": "P"}, first)
+        await store.append_message(db, created.id, "user", first)
+        await db.commit()
+        return created.id
+
+
+def sink_of(session_id: str, secrets: list[str]) -> Any:
+    from openartifact.assistant.turn_log import SessionTurnLog
+
+    return SessionTurnLog(session_id, secrets)
+
+
+def asked_round(text: str, calls: list[str]) -> dict[str, Any]:
+    """A round as the loop hands it over when the model has answered: the calls are only asked for."""
+    return {
+        "text": text,
+        "finish_reason": "tool_calls" if calls else "stop",
+        "tool_calls": [],
+        "asked": [{"tool": name, "args_key": "k"} for name in calls],
+        "tokens": 18,
+        "prompt_tokens": 11,
+        "completion_tokens": 7,
+    }
+
+
+def done_call(name: str, arguments: str, result: str, error: bool = False) -> dict[str, Any]:
+    return {"tool": name, "arguments": arguments, "result": result, "error": error}
+
+
+def test_the_sink_writes_the_message_at_the_first_write_and_completes_it_at_the_second(
+    api: TestClient,
+) -> None:
+    async def scenario() -> tuple[store.SessionRead, store.SessionRead]:
+        session_id = await made_session()
+        sink = sink_of(session_id, [API_KEY])
+        round_one = asked_round(f"Let me look {API_KEY}", ["list_pipelines", "list_comments"])
+        await sink(1, round_one)
+        async with database.new_session() as db:
+            after_first = await store.get_session(db, session_id)
+        await sink(
+            1,
+            {
+                **round_one,
+                "tool_calls": [
+                    done_call("list_pipelines", "{}", "[]"),
+                    done_call(
+                        "list_comments", f'{{"note": "{API_KEY}"}}', f"Error: {API_KEY}", True
+                    ),
+                ],
+            },
+        )
+        async with database.new_session() as db:
+            return after_first, await store.get_session(db, session_id)
+
+    first, second = call(api, scenario)
+    assert [(m.role, m.text) for m in first.messages or []][1:] == [
+        ("assistant", "Let me look ***")
+    ]
+    assert [c["name"] for c in (first.messages or [])[1].tool_calls] == [
+        "list_pipelines",
+        "list_comments",
+    ]
+    assert (first.tokens_in, first.tokens_out) == (11, 7)
+    got = second.messages or []
+    assert [m.role for m in got] == ["user", "assistant", "tool", "tool"]
+    assert [(c["name"], c["ok"]) for c in got[1].tool_calls] == [
+        ("list_pipelines", True),
+        ("list_comments", False),
+    ]
+    assert [m.text for m in got[2:]] == ["[]", "Error: ***"]  # in the order of the calls
+    assert (second.tokens_in, second.tokens_out) == (11, 7)  # the second write adds nothing
+    assert API_KEY not in json.dumps(second.model_dump(mode="json"))
+
+
+def test_a_round_that_failed_writes_no_message_and_no_tokens(api: TestClient) -> None:
+    async def scenario() -> store.SessionRead:
+        session_id = await made_session()
+        sink = sink_of(session_id, [])
+        await sink(1, {"text": None, "tool_calls": [], "error": "The request failed"})
+        async with database.new_session() as db:
+            return await store.get_session(db, session_id)
+
+    got = call(api, scenario)
+    assert [m.role for m in got.messages or []] == ["user"]
+    assert (got.tokens_in, got.tokens_out) == (0, 0)
+
+
+def test_a_stop_in_the_middle_of_the_calls_keeps_the_calls_that_were_done(api: TestClient) -> None:
+    async def scenario() -> store.SessionRead:
+        session_id = await made_session()
+        sink = sink_of(session_id, [])
+        round_one = asked_round("", ["list_pipelines", "list_comments"])
+        await sink(1, round_one)
+        await sink(1, {**round_one, "tool_calls": [done_call("list_pipelines", "{}", "[]")]})
+        async with database.new_session() as db:
+            return await store.get_session(db, session_id)
+
+    got = call(api, scenario).messages or []
+    assert [m.role for m in got] == ["user", "assistant", "tool"]
+    # the call that never ran is still named, and is not an answered one
+    assert [(c["name"], c["ok"]) for c in got[1].tool_calls] == [
+        ("list_pipelines", True),
+        ("list_comments", False),
+    ]
+
+
+def test_a_sink_that_cannot_write_never_raises_and_stops_writing(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario() -> store.SessionRead:
+        session_id = await made_session()
+        sink = sink_of(session_id, [])
+
+        async def broken(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError("the disk is full")
+
+        monkeypatch.setattr(store, "append_message", broken)
+        await sink(1, asked_round("one", []))  # must not raise: the run goes on
+        monkeypatch.undo()
+        await sink(2, asked_round("two", []))  # after a failure nothing more is written
+        async with database.new_session() as db:
+            return await store.get_session(db, session_id)
+
+    assert [m.role for m in call(api, scenario).messages or []] == ["user"]
