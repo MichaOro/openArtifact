@@ -1,0 +1,18 @@
+# Example: give the network of agent jobs a bridge name that does not change (ADR-116), so that a firewall rule of the host can name it.
+#
+# Docker names a bridge after the network's id (br-1a2b3c4d5e6f), and a network that is made again gets another id. A rule of the host
+# (deploy/README.md and docs/guides/security.md show them) needs a name that stays. It is not in docker-compose.yml on purpose: compose
+# removes and makes again a network whose options changed (a new address range, and not at all while a job is on it), so putting the name
+# in the shipped file would change every installation that updates. An installation that wants it starts with BOTH files, from the start
+# (the network is made once with the name; an existing one is made again at the next "up", with no job running):
+#
+#   cp deploy/docker-compose.agents-bridge.example.yml deploy/docker-compose.override.yml   (git-ignored)
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.override.yml up -d
+#
+# (A command with only -f deploy/docker-compose.yml leaves the file out.) The name has at most 15 characters (a Linux interface name)
+# and is one per Docker host: a second OpenArtifact there sets OPENARTIFACT_AGENT_BRIDGE to another one. If you already use an override
+# file (docker-compose.network.example.yml), put the lines below into it instead of copying over it.
+networks:
+  agents:
+    driver_opts:
+      com.docker.network.bridge.name: ${OPENARTIFACT_AGENT_BRIDGE:-oa-agents}

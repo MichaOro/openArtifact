@@ -93,7 +93,7 @@ Compose brings everything it needs; the user wires nothing:
 |------|------------|
 | service `agent-image` | pulls the **agent image** (the same pinned Python base plus git, `gpgv` and CA certificates; no Node; about 317 MB, 79 MB compressed) and **ends at once** (`entrypoint: ["true"]`, `restart: "no"`): `docker compose up` shows it as `Exited (0)`, which is not a failure. The runner pulls nothing, so this service is how the image arrives |
 | volume `agent-tools` | the CLIs, installed by an install job (a fixed version; Claude Code: SHA256 and the release signature checked; OpenCode: the SHA256 of its archive, pinned in the installer, since its releases carry no signature). Mounted **read-only** in agent jobs, **read-write** in the install job only. Named by `OPENARTIFACT_AGENT_TOOLS_VOLUME` (default `openartifact-agent-tools`) |
-| network `agents` | the one network agent jobs may join, with `com.docker.network.bridge.enable_icc: "false"`: two jobs cannot reach each other by address. Named by `OPENARTIFACT_AGENT_NETWORK` (default `openartifact-agents`). It needs a free address pool: on a host that already has many Docker networks the creation can fail |
+| network `agents` | the one network agent jobs may join, with `com.docker.network.bridge.enable_icc: "false"`: two jobs cannot reach each other by address. Named by `OPENARTIFACT_AGENT_NETWORK` (default `openartifact-agents`). It needs a free address pool: on a host that already has many Docker networks the creation can fail. Its bridge has the name Docker gives it (`br-` and the network's id); a fixed one for rules of the host is an opt-in, see below |
 | `runner` settings | `OPENARTIFACT_RUNNER_AGENT_IMAGE`, `_TOOLS_VOLUME`, `_AGENT_NETWORK` point at those; `OPENARTIFACT_RUNNER_AGENT_TIMEOUT_MAX_SECONDS` (default 1800) is the hard time limit of an agent job; an agent job gets **2048 MiB** of memory at least (OpenCode was measured at up to 1.4 GiB, see [ADR-138](../docs/architecture/adr/138-an-agent-job-gets-2048-mib-of-memory.md)), a higher `OPENARTIFACT_CODE_MEMORY_LIMIT_MB` wins up to the ceiling `OPENARTIFACT_RUNNER_MEMORY_MAX_MB` (default 2048) |
 
 The ceiling `OPENARTIFACT_RUNNER_MEMORY_MAX_MB` cuts what an agent job gets, so set it to 2048 or more; the runner warns at its start when it is lower. With the default `OPENARTIFACT_RUNNER_MAX_PARALLEL=4`, four agent jobs at the same time need 8 GiB of memory on the host (4 x 2048 MiB), more when you raise `OPENARTIFACT_CODE_MEMORY_LIMIT_MB`.
@@ -128,6 +128,13 @@ OpenCode's own service** (`opencode/deepseek-v4.1-flash-free`, no key, no accoun
 word pong` to that service; with `--model provider/name` and `--secret NAME` it uses another provider (`opencode`, `openrouter`,
 `anthropic`, `openai`). A free model is for trying it out: the service may keep or use what is sent to it (see its Zen page), so
 never run a repository with one.
+
+**A fixed bridge name and rules of the host (opt-in).** To close the Docker host's own services to agent jobs (`sshd` and the others on the gateway address) and
+leave only the model server's port open, a rule of the host needs a bridge name that does not change. It is **not** in `docker-compose.yml`: compose removes and makes
+again a network whose options changed, so the name would change every installation that updates. Copy
+[`docker-compose.agents-bridge.example.yml`](docker-compose.agents-bridge.example.yml) to `deploy/docker-compose.override.yml` (git-ignored; default name `oa-agents`,
+`OPENARTIFACT_AGENT_BRIDGE` sets another, at most 15 characters, one per Docker host), start with both files, and use the example rules in
+[Security, 5d](../docs/guides/security.md#5d-closing-the-docker-host-to-agent-jobs-rules-of-the-host). The rules are the operator's and are not applied by compose.
 
 **What this does not protect against (read before you use it):** `enable_icc: false` separates the jobs from each other, but a job on
 that network can still reach services of the **Docker host** (on the network's gateway address, also `sshd`) and the **internet**. The

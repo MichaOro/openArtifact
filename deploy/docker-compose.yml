@@ -42,6 +42,8 @@
 # The agents network keeps the jobs apart (enable_icc: false: two jobs cannot reach each other by address). It does NOT keep a job away from
 # the Docker host's own services (they stay reachable on the network's gateway address) nor from the internet: until a network filter
 # exists, run agents on trusted repositories only (see deploy/README.md and ADR-116).
+# A fixed bridge name for rules of the host is an opt-in: deploy/docker-compose.agents-bridge.example.yml (changing the network's options here would
+# make compose make the network again on every installation).
 
 services:
   openartifact:

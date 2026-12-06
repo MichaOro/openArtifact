@@ -271,6 +271,44 @@ Use external agents **only on repositories you trust**; the git token goes only 
 What limits the damage of a leaked model key is the key itself: store a **virtual key with a budget and an expiry** as the agent's credential
 (see [Operate the Docker deployment](operations.md#a-model-key-with-a-budget-and-an-expiry-litellm)), never a master key or a long-lived one.
 
+### 5d. Closing the Docker host to agent jobs: rules of the host
+
+A job on the agents network reaches the services of the Docker host on the network's gateway address (`sshd`, a database, the Docker API if
+it listens on TCP), because that address belongs to the host. `enable_icc: false` does not change it. The rules below close the host and leave **one**
+port open, the one of a model server on the host (here LiteLLM on `4000`). They are the operator's: they live on the host, outside compose,
+and **OpenArtifact does not set them**. They are an example that was written from Docker's documented chain order and **not applied on a host
+by the author**: read them, adapt the port and the name, and try them on a host where you can reach the console.
+
+First give the network a bridge name that stays: start with
+[`deploy/docker-compose.agents-bridge.example.yml`](../../deploy/docker-compose.agents-bridge.example.yml) (opt-in; the shipped compose file is
+unchanged). The examples use its default name, `oa-agents`.
+
+A packet a job sends to the gateway address is for the host itself: it runs through the `INPUT` chain. A packet to any other address runs through
+`FORWARD`, where Docker first asks the chain `DOCKER-USER`, the one place for rules that Docker does not rewrite.
+
+```bash
+# the host's answers to connections a job opened (the model server's reply)
+iptables -I INPUT 1 -i oa-agents -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+# the one host service jobs may use: the model server
+iptables -I INPUT 2 -i oa-agents -p tcp --dport 4000 -j ACCEPT
+# everything else a job sends to the host itself
+iptables -I INPUT 3 -i oa-agents -j DROP
+# the machines behind the host (the local network, other private ranges) are not for jobs; the public internet stays open
+iptables -I DOCKER-USER 1 -i oa-agents -d 10.0.0.0/8 -j DROP
+iptables -I DOCKER-USER 1 -i oa-agents -d 172.16.0.0/12 -j DROP
+iptables -I DOCKER-USER 1 -i oa-agents -d 192.168.0.0/16 -j DROP
+```
+
+What to know before you use them:
+
+- The rules are lost at a reboot unless your distribution keeps them (`iptables-persistent`, `netfilter-persistent`, a unit of your own). On a host with
+  `nftables` as the firewall, the `iptables` command is usually the `iptables-nft` translation and takes the same lines; a host with `firewalld`
+  or `ufw` has its own way to add them.
+- A name server in a private range (a router, `systemd-resolved` on the host's address) may be needed by the jobs and is then closed by the three `DOCKER-USER`
+  lines (or by the `INPUT` rule, when it runs on the host): insert an `ACCEPT` for that address and port 53 at position 1 of the chain. Whether it is needed on your host was not tried.
+- The jobs still reach the whole public internet, and the model key is still in the job: the rules close the host, not the way out
+  (see [5c](#5c-external-coding-agents-a-trust-boundary-not-a-sandbox-for-the-network) and the key with a budget and an expiry).
+
 ### 6. Container hardening
 
 The Docker image runs as a non-root user (uid 1000) with `/app` owned by root; the compose file
