@@ -28,6 +28,7 @@ from openartifact_core import (
     page_modules,
 )
 from openartifact_core.regions import region_slots
+from tests.golden_support import without_build
 
 ROOT = Path(__file__).parent.parent
 JS = ROOT / "openartifact" / "static" / "js"
@@ -157,7 +158,7 @@ def test_a_foreign_section_is_in_the_window_of_every_page_after_the_built_in_one
         assert page.index('data-system-section="extra"') < page.index(
             "</dialog>", page.index("system-modal")
         )
-        manifest = json.loads(BLOCK.search(page).group(1))  # type: ignore[union-attr]
+        manifest = json.loads(without_build(BLOCK.search(page).group(1)))  # type: ignore[union-attr]
         entry = manifest["slots"][system.SECTIONS_SLOT]
         assert [e["module"] for e in entry["entries"]] == ["/static/extra/system.js"]
         assert entry["order"] == ["executions", "findings", "extra"]

@@ -4,8 +4,8 @@
 {% from "components/modal.html" import modal %}
 {% from "components/icons.html" import icon %}
 {% block title %}{{ t('page.providers') }} · OpenArtifact{% endblock %}
-{% block page_styles %}<link rel="stylesheet" href="/static/css/editor.css">
-<link rel="stylesheet" href="/static/css/agents.css">{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ static_url('css/editor.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/agents.css') }}">{% endblock %}
 {% block content %}
 {{ alert(t('agents.providers_page.providers_could_not_be_loaded')) }}
 {{ render_region('openartifact.providers.sections') }}
@@ -68,4 +68,4 @@
 {% endcall %}
 {{ confirm_modal("confirm-modal", t('common.delete')) }}
 {% endblock %}
-{% block scripts %}<script type="module" src="/static/js/agents/providers-page.js"></script>{% endblock %}
+{% block scripts %}<script type="module" src="{{ static_url('js/agents/providers-page.js') }}"></script>{% endblock %}

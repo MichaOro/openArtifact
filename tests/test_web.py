@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from openartifact.app import _create_app
 from openartifact.config import Settings
 from openartifact.version import __version__
+from tests.golden_support import without_build
 
 
 @pytest.fixture
@@ -66,7 +67,7 @@ def test_static_assets_served(client: TestClient) -> None:
 
 def test_root_links_assets(client: TestClient) -> None:
     """Page references the design-system assets."""
-    html = client.get("/").text
+    html = without_build(client.get("/").text)
     assert "/static/css/tokens.css" in html
     assert "/static/js/theme.js" in html
 
@@ -179,7 +180,7 @@ def test_the_guards_page_renders_with_the_guard_editor_and_marks_its_entry(
     )
     # the list and its panel are drawn by the management page component (ADR-069): the page holds its mount point
     assert 'id="guard-modal"' in response.text and "data-management data-guards" in response.text
-    assert "/static/js/guards/library-page.js" in response.text
+    assert "/static/js/guards/library-page.js" in without_build(response.text)
 
 
 def test_board_has_three_empty_lanes(client: TestClient) -> None:
@@ -296,7 +297,7 @@ def test_create_task_modal_markup(client: TestClient) -> None:
 
 def test_task_modules_are_served(client: TestClient) -> None:
     """The ES modules of the task feature are reachable."""
-    assert 'type="module" src="/static/js/tasks/main.js"' in client.get("/").text
+    assert 'type="module" src="/static/js/tasks/main.js"' in without_build(client.get("/").text)
     for path in (
         "/static/js/tasks/main.js",
         "/static/js/tasks/api.js",
@@ -529,7 +530,7 @@ def test_the_execution_flow_page_and_its_modules_are_served(client: TestClient) 
     page = client.get("/artifacts/7/executions/abc")
     assert page.status_code == 200
     assert 'data-task-ref="7"' in page.text and 'data-execution-id="abc"' in page.text
-    assert 'type="module" src="/static/js/execution/flow-page.js"' in page.text
+    assert 'type="module" src="/static/js/execution/flow-page.js"' in without_build(page.text)
     assert 'id="history-step-template"' in page.text
     assert page.text.count('aria-current="page"') == 1  # the sidebar marks Executions
     assert 'href="/executions" title="Executions"' in page.text
@@ -550,7 +551,7 @@ def test_the_executions_page_and_its_modules_are_served(client: TestClient) -> N
     """The global execution list: page, sidebar entry (marked on it and on the flow page), modules, styles."""
     page = client.get("/executions")
     assert page.status_code == 200
-    assert 'type="module" src="/static/js/executions/page.js"' in page.text
+    assert 'type="module" src="/static/js/executions/page.js"' in without_build(page.text)
     assert 'data-page-size="50"' in page.text and 'id="ex-row-template"' in page.text
     assert page.text.count('aria-current="page"') == 1
     assert 'href="/executions" title="Executions"' in page.text

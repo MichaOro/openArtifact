@@ -482,7 +482,7 @@ assistant panel and the global dialogs (`windows`, see below) are components of 
 
 **Global stylesheets, scripts and windows.** The core slots `shell.styles` and `shell.scripts` take a
 `ShellAsset(url, stage="shell")`; the URL must lie under `/static/` (a contribution of another place is refused with an error), and
-the order of the contribution is the order of the links. A stylesheet has a stage: `bare` (every page), `shell` (pages with the shell,
+the order of the contribution is the order of the links. Name the URL as `/static/...` as shown: the page links it under the build of the static files (`/static/<build>/...`, cached for ever), also for the module of a page part; a file you import from your own module with a relative path resolves under the same build. A stylesheet has a stage: `bare` (every page), `shell` (pages with the shell,
 before the stylesheets of the regions' components, the default) or `late` (after them). Scripts are `type="module"` tags after the
 windows; the page's own module (`{% block scripts %}`) comes after them. The region `shell.region.windows` takes `ShellComponent`s
 too: the dialogs every page carries (`reader`, `help`, `system` of distribution 0). A window of another distribution is checked by

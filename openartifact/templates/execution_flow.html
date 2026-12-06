@@ -3,10 +3,10 @@
 {% from "components/icons.html" import icon %}
 {% block title %}{{ t('page.execution_flow') }} · OpenArtifact{% endblock %}
 {% block page_styles %}
-<link rel="stylesheet" href="/static/css/editor.css">
-<link rel="stylesheet" href="/static/css/history.css">
-<link rel="stylesheet" href="/static/css/execution.css">
-<link rel="stylesheet" href="/static/css/agents.css">
+<link rel="stylesheet" href="{{ static_url('css/editor.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/history.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/execution.css') }}">
+<link rel="stylesheet" href="{{ static_url('css/agents.css') }}">
 {% endblock %}
 {% block content %}
 {# The read-only flow of one execution (behaviour in static/js/execution/flow-page.js). The graph is
@@ -71,4 +71,4 @@
 </div>
 {% include "components/history_step_template.html" %}
 {% endblock %}
-{% block scripts %}<script type="module" src="/static/js/execution/flow-page.js"></script>{% endblock %}
+{% block scripts %}<script type="module" src="{{ static_url('js/execution/flow-page.js') }}"></script>{% endblock %}

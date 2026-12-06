@@ -27,6 +27,7 @@ from openartifact_core import (
     page_modules,
 )
 from openartifact_core.regions import region_slots
+from tests.golden_support import without_build
 
 ROOT = Path(__file__).parent.parent
 JS = ROOT / "openartifact" / "static" / "js"
@@ -272,7 +273,7 @@ def test_the_manifest_of_each_page_lists_the_parts_with_modules_and_the_whole_or
     client = start(extra(tmp_path))
     found = BLOCK.search(client.get("/executions").text)
     assert found is not None
-    slots = json.loads(found.group(1))["slots"]
+    slots = json.loads(without_build(found.group(1)))["slots"]
     assert set(slots) == set(SLOTS)
     assert slots[regions.COLUMNS_SLOT]["entries"] == [
         {

@@ -209,7 +209,7 @@ The entrypoint runs the migrations (`python -m openartifact.migrate`, the same m
 before the server starts and aborts the start when a migration fails: the container exits (and, with `restart: unless-stopped`, is restarted); `oa logs` shows why.
 A migration chain of another installed distribution that breaks a rule or fails stops the run with one sentence (*OpenArtifact cannot migrate: …*) and the
 container ends with the exit code 2; remove that distribution or install a version that migrates.
-The pages (HTML) are sent with `Cache-Control: no-cache` and the static files revalidate with their ETag, so a browser shows the new build after a reload, not the old one from its cache.
+The pages (HTML) are sent with `Cache-Control: no-cache`. The static files are linked as `/static/<build>/...`, where the build is a hash over all served files made at the start: they are cached for ever (`immutable`), and a new build has other URLs, so a browser shows the new build after a reload, not the old one from its cache. The plain `/static/...` URL still works and revalidates with its ETag. With `OPENARTIFACT_DEBUG` the versioned URL revalidates too, for files you edit while the server runs.
 After the update check `oa ps` (healthy), `curl http://localhost:2909/health` (the answer carries the
 version) and the start of the log (below).
 

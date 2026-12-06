@@ -27,6 +27,7 @@ from openartifact.ui import regions as ui_regions
 from openartifact.ui.regions import credentials, providers
 from openartifact.ui.regions import settings as personal
 from openartifact_core import Distribution, DistributionContext, PageComponent, contribute_assets
+from tests.golden_support import without_build
 from tests.handbook_sync_support import archive, pages
 
 ROOT = Path(__file__).parent.parent
@@ -194,10 +195,10 @@ def test_a_row_action_is_a_module_only_part_that_stands_after_the_built_in_ones(
     page = start(part).get("/settings/providers").text
     found = BLOCK.search(page)
     assert found is not None
-    slot = json.loads(found.group(1))["slots"][providers.ROW_ACTIONS_SLOT]
+    slot = json.loads(without_build(found.group(1)))["slots"][providers.ROW_ACTIONS_SLOT]
     assert slot["order"] == ["test", "refresh-models", "edit", "delete", "extra"]
     assert [e["module"] for e in slot["entries"]] == ["/static/extra/row.js"]
-    assert "/static/js/agents/providers-page.js" in page
+    assert "/static/js/agents/providers-page.js" in without_build(page)
 
 
 def test_the_built_in_row_actions_are_ordered_so_the_layout_cannot_hide_them(

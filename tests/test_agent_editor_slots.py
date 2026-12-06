@@ -26,6 +26,7 @@ from openartifact_core import (
     page_modules,
 )
 from openartifact_core.regions import region_slots
+from tests.golden_support import without_build
 
 ROOT = Path(__file__).parent.parent
 JS = ROOT / "openartifact" / "static" / "js"
@@ -154,7 +155,7 @@ def test_a_foreign_tab_and_block_are_in_their_place_and_in_the_manifest(
         for marker in ("ag-status", "data-options", "data-extra-block", "data-quick-test")
     ]
     assert side == sorted(side)  # status 100, options 200, extra 250, quick test 300
-    manifest = json.loads(BLOCK.search(page).group(1))  # type: ignore[union-attr]
+    manifest = json.loads(without_build(BLOCK.search(page).group(1)))  # type: ignore[union-attr]
     slots = manifest["slots"]
     assert [e["module"] for e in slots[regions.TABS_SLOT]["entries"]] == [
         "/static/extra/agent-tab.js"

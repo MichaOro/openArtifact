@@ -27,6 +27,7 @@ from openartifact_core.shell import (
     ShellComponent,
     region_slot,
 )
+from tests.golden_support import without_build
 from tests.test_window_rule import unknown_windows
 
 LINK = re.compile(r'<link rel="stylesheet" href="([^"]+)">')
@@ -102,7 +103,7 @@ def test_a_shell_asset_must_lie_under_static_and_have_a_known_stage() -> None:
 def test_a_distribution_adds_a_stylesheet_a_script_and_a_window(
     client: TestClient, with_notes: Registry
 ) -> None:
-    html = client.get("/").text
+    html = without_build(client.get("/").text)
     links = LINK.findall(html)
     # distribution 0's stylesheets keep their place; the one of notes comes after them, in the stage "shell"
     assert links.index("/static/css/modal.css") < links.index("/static/notes/notes.css")
