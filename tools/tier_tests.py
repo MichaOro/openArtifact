@@ -21,12 +21,19 @@ without ``-m`` everything runs as before.
                                                  tests/ci_shards.json by time, and the estimated seconds of each block
     tools/tier_tests.py --select T GROUP I/N     the files of block I of N of a tier (what a CI job would run); T = full is
                                                  core + extended in the blocks of tests/ci_shards.json
+    tools/tier_tests.py --matrix T               the blocks of the matrices of the workflow for a tier (GITHUB_OUTPUT lines): the
+                                                 full run has the blocks of tests/ci_shards.json, core has about
+                                                 "core_block_tests" tests of a group in each block (tests/ci_tiers.json)
     tools/tier_tests.py --verify                 pytest --collect-only: core + extended are exactly all test IDs, none twice,
                                                  and the blocks of a tier together are exactly its IDs
 
 Run a tier like this (a file with one exception is in both lists, the marker picks the tests):
 
     pytest $(tools/tier_tests.py --tier core --group python) -m "$(tools/tier_tests.py --tier core --marker python)"
+
+The blocks of the tier ``core`` are smaller than those of the full run on purpose: a pull request is spread over as many blocks as
+it takes to keep about ``core_block_tests`` tests (500) in each, a group that has fewer tests is one block. The number is derived from
+the numbers of ``tests/ci_shards.json`` and the exceptions, so it follows the ranking without a second list to keep.
 
 ``--check``, a listing and ``--select`` need only Python; the numbers come from ``tests/ci_shards.json`` (tests and seconds
 of each file), the count of the exceptions is one test per entry (``--verify`` prints the exact numbers of a collection).
@@ -107,6 +114,9 @@ def load(path: Path | None = None) -> dict[str, Any]:
             raise TierError(f"area {name!r}: 'patterns' must be a non-empty list of strings")
         if not isinstance(area.get("reason"), str) or not area["reason"]:
             raise TierError(f"area {name!r}: every area says why ('reason')")
+    block_tests = data.get("core_block_tests", 0)
+    if not isinstance(block_tests, int) or isinstance(block_tests, bool) or block_tests < 0:
+        raise TierError("'core_block_tests' must be a whole number (0: the blocks of the whole)")
     exceptions = data.get("tests")
     if not isinstance(exceptions, dict):
         raise TierError("'tests' must be an object")
@@ -234,6 +244,44 @@ def _source_markers(text: str) -> list[tuple[str, set[str]]]:
     return out
 
 
+def _literal_length(node: ast.expr) -> int | None:
+    return len(node.elts) if isinstance(node, ast.List | ast.Tuple) else None
+
+
+@functools.lru_cache(maxsize=1024)
+def _function_counts(text: str) -> tuple[tuple[str, int], ...]:
+    out: list[tuple[str, int]] = []
+
+    def visit(body: list[ast.stmt], prefix: str, factor: int) -> None:
+        for node in body:
+            decorators = getattr(node, "decorator_list", [])
+            times = factor
+            for deco in decorators:
+                if (
+                    isinstance(deco, ast.Call)
+                    and isinstance(deco.func, ast.Attribute)
+                    and deco.func.attr == "parametrize"
+                    and len(deco.args) > 1
+                ):
+                    times *= max(_literal_length(deco.args[1]) or 1, 1)
+            if isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+                visit(node.body, f"{prefix}{node.name}::", times)
+            elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name.startswith(
+                "test_"
+            ):
+                out.append((prefix + node.name, times))
+
+    visit(ast.parse(text).body, "", 1)
+    return tuple(out)
+
+
+def function_counts(text: str) -> dict[str, int]:
+    """Test name (``Class::test`` or ``test``) -> how many tests the function makes, read from the source: the product of the
+    lengths of its literal ``parametrize`` lists (a list that is not written out counts once). An estimate, like the rest of the
+    numbers of a file; what a collection finds is shown by ``--verify``."""
+    return dict(_function_counts(text))
+
+
 def marked_files(path: str) -> dict[str, int]:
     """Tier -> number of tests of the file that a source marker puts there (a conflict is counted under both)."""
     counts: Counter[str] = Counter()
@@ -288,7 +336,18 @@ class FileFacts:
         for name, marks in source_markers(shards.read(path)):
             if not security and marks == {other}:
                 moved.add(f"{path}::{name}")
-        moved_n = min(len(moved), tests)
+        # an exception covers every test of its function, so a parametrized function moves all of its cases
+        sizes = function_counts(shards.read(path)) if moved else {}
+        hit: set[str] = set()
+        stale = 0
+        for key in moved:
+            wanted = key[len(path) + 2 :]
+            found = {n for n in sizes if n == wanted or n.startswith(wanted + "::")}
+            hit |= found
+            stale += not found
+        listed = sum(sizes.values())
+        scale = tests / listed if listed else 1.0
+        moved_n = min(round((sum(sizes[n] for n in hit) + stale) * scale), tests)
         self.counts = {base: tests - moved_n, other: moved_n}
 
     def share(self, tier: str) -> float:
@@ -434,19 +493,47 @@ def distribution() -> str:
     return "\n".join(lines)
 
 
+def block_count(tier: str, group: str) -> int:
+    """How many blocks of a group a tier runs in. The full run and the tier ``extended`` use the blocks of tests/ci_shards.json.
+    The tier ``core`` keeps about ``core_block_tests`` tests in a block (``ceil(tests / that)``, at least one), so a pull request
+    is spread over small blocks that give their first red test early; a group with fewer tests than that is one block."""
+    whole = int(shards.load()["groups"][group]["blocks"])
+    size = int(load().get("core_block_tests", 0))
+    if tier != "core" or size < 1:
+        return whole
+    # the rule tests run in the gate, not in a block
+    rules = set(shards.load()["groups"]["rules"]["files"]) if group == "python" else set()
+    tests = sum(
+        f.counts[tier]
+        for f in facts()
+        if f.group == group and f.in_tier(tier) and f.path not in rules
+    )
+    return max(1, -(-tests // size))
+
+
+def _by_tests(tier: str) -> bool:
+    """The blocks of ``core`` are even in the number of tests (the size the owner asked for), those of the other tiers in time."""
+    return tier == "core" and int(load().get("core_block_tests", 0)) > 0
+
+
 def blocks_of(tier: str, group: str, count: int) -> list[list[str]]:
-    """The files of a tier of a group spread over ``count`` blocks, the longest first onto the lightest block. The seconds
-    of a file are those of its tests in the tier. Deterministic: every job of a run computes the same."""
+    """The files of a tier of a group spread over ``count`` blocks, the biggest first onto the lightest block: by the seconds of
+    a file's tests in the tier, for ``core`` by their number. Deterministic: every job of a run computes the same."""
     sel = [f for f in facts() if f.group == group and f.in_tier(tier)]
     # the rule tests run in the gate, not in a block (as in tests/ci_shards.json)
     rules = set(shards.load()["groups"]["rules"]["files"]) if group == "python" else set()
     sel = [f for f in sel if f.path not in rules]
+    by_tests = _by_tests(tier)
+
+    def weight(f: FileFacts) -> float:
+        return float(f.counts[tier]) if by_tests else f.seconds_in(tier)
+
     load_s = [0.0] * count
     out: list[list[str]] = [[] for _ in range(count)]
-    for f in sorted(sel, key=lambda f: (-f.seconds_in(tier), f.path)):
+    for f in sorted(sel, key=lambda f: (-weight(f), f.path)):
         i = min(range(count), key=lambda k: (load_s[k], k))
         out[i].append(f.path)
-        load_s[i] += f.seconds_in(tier)
+        load_s[i] += weight(f)
     return [sorted(b) for b in out]
 
 
@@ -458,8 +545,8 @@ def block_seconds(tier: str, files: list[str]) -> float:
 def plan(tiers: list[str], blocks_override: dict[str, int] | None = None) -> str:
     data = shards.load()
     lines = [
-        "Blocks per tier: the files of the tier spread anew over the blocks by time (seconds as in tests/ci_shards.json,"
-        " without coverage, two cores; an estimate, not a measurement)."
+        "Blocks per tier: the files of the tier spread anew over the blocks (core by the number of tests, the others by time;"
+        " seconds as in tests/ci_shards.json, without coverage, two cores; an estimate, not a measurement)."
     ]
     rows = facts()
     rules = set(data["groups"]["rules"]["files"])
@@ -467,7 +554,7 @@ def plan(tiers: list[str], blocks_override: dict[str, int] | None = None) -> str
         gate = sum(f.seconds_in(tier) for f in rows if f.path in rules)
         lines.append(f"{tier}: rule tests in the gate {gate:.0f} s")
         for group in GROUPS:
-            n = (blocks_override or {}).get(group) or int(data["groups"][group]["blocks"])
+            n = (blocks_override or {}).get(group) or block_count(tier, group)
             blocks = blocks_of(tier, group, n)
             secs = [block_seconds(tier, b) for b in blocks]
             by_path = {f.path: f for f in rows}
@@ -494,6 +581,19 @@ def select(tier: str, group: str, spec: str) -> list[str]:
     if not 1 <= i <= n:
         sys.exit(f"block {i} of {n} does not exist")
     return blocks_of(tier, group, n)[i - 1]
+
+
+def matrix(tier: str) -> str:
+    """The lines the plan job of the workflow writes to GITHUB_OUTPUT: the blocks of each group and their number. The same
+    names as ``tools/shard_tests.py --matrix`` (the full run has the same numbers), here for the blocks of a tier."""
+    counts = {
+        group: int(shards.load()["groups"][group]["blocks"])
+        if tier == "full"
+        else block_count(tier, group)
+        for group in GROUPS
+    }
+    lines = [f"{g}={json.dumps(list(range(1, n + 1)))}" for g, n in counts.items()]
+    return "\n".join(lines + [f"{g}_count={n}" for g, n in counts.items()])
 
 
 def marker_expression(tier: str, group: str) -> str:
@@ -538,7 +638,7 @@ def verify() -> int:
                     f"  {tier}: tests in files the listing does not name: {outside[:5]}",
                     file=sys.stderr,
                 )
-            n = int(data["groups"][group]["blocks"])
+            n = block_count(tier, group)
             ids: list[str] = []
             for i in range(1, n + 1):
                 files = select(tier, group, f"{i}/{n}")
@@ -592,6 +692,12 @@ def main() -> int:
         "--select", nargs=3, metavar=("TIER", "GROUP", "I/N"), help="the files of block I of N"
     )
     parser.add_argument(
+        "--matrix",
+        choices=(*TIERS, "full"),
+        metavar="TIER",
+        help="the blocks of a tier as lines for GITHUB_OUTPUT (python, e2e, python_count, e2e_count)",
+    )
+    parser.add_argument(
         "--verify", action="store_true", help="compare the test IDs of the tiers with all (pytest)"
     )
     args = parser.parse_args()
@@ -600,6 +706,9 @@ def main() -> int:
             return check(args.strict)
         if args.verify:
             return verify()
+        if args.matrix:
+            print(matrix(args.matrix))
+            return 0
         if args.select:
             tier, group, spec = args.select
             if tier == "full" and group in (*GROUPS, "rules"):

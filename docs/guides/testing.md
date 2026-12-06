@@ -186,9 +186,10 @@ The CI does not run the Python tests in one job (that took 3 hours and showed it
   A test file that is not in the file yet (a new one) is not lost: every job gives it to the lightest block, the same one
   everywhere, and `--check` warns that it is not written down; run `tools/shard_tests.py` and commit the file. A block with
   no file at all is an error, because `pytest` without files would run everything.
-- **The tier comes first, the block second.** A pull request and a push to `main` run only the tier `core`: its files are spread over the same number
-  of blocks again by time (`tools/tier_tests.py --select core python 2/4`), so a core block is shorter than a block of the whole; the
-  full run (release, nightly) uses the blocks of this file. See [Tiers](#tiers).
+- **The tier comes first, the block second.** A pull request and a push to `main` run only the tier `core`: its files are spread over
+  blocks of about 500 tests each (`tools/tier_tests.py --select core python 2/4`; today four Python blocks and one browser block, the
+  number follows the size of the tier), so a core block is much shorter than a block of the whole; the full run (release, nightly)
+  keeps the blocks of this file, about 2,000 tests each. See [Tiers](#tiers).
 - **Locally the same.** `tools/test_audit.sh --ci --shard 2/4` runs block 2 of 4 of the Python tests and of the browser tests
   (with the rule tests, as the gate does) like the CI; without `--shard` it still runs everything one after the other.
   `tools/shard_tests.py --select python 2/4` lists the files of a block. To run all Python blocks on one machine without
@@ -410,16 +411,19 @@ the full run (nightly, and before a release) proves the rest:
 
 | Tier | Meaning | Runs |
 |---|---|---|
-| `core` | without it the application is not usable or not safe (the default) | in every pull request and push to `main`, and in the full run |
-| `extended` | appearance, rare paths, very slow tests, duplicates, documentation checks | only in the full run |
+| `core` | what the application cannot work or be started without, what keeps data correct, what keeps it secure, and the representative base case of each behaviour (the default) | in every pull request and push to `main`, and in the full run |
+| `extended` | convenience, look, comfort, variants of a behaviour that a core test already covers, connectors, external agents, the assistant, rare paths, very slow tests, documentation checks | only in the full run |
 
 The full run is `core` plus `extended`: every test, as before. **`extended` is never run in a pull request or a push**, and there is no label
 that adds it. The full run is the release (`release.yml`) and the nightly run (`full.yml`, see [Coverage and the nightly run](#coverage-and-the-nightly-run)).
 
-Owner's decisions on the rows (card #465): the quota, the connectors (GitHub, Postgres, Tavily), the telemetry of the agents, the external
-agents (adapters, installation) and the second rank of the board in the browser (search, archive, pins) are `core`; so is `sqlite_shadow`
-(security). Ranked `extended` are the colours of states and labels, the Workbench at its edges, the extras of the assistant, the handbook
-examples, appearance, the phone layout and the arranging of windows (the table of areas in `tests/ci_tiers.json` is the list).
+The core is the minimum that still turns a pull request red when the application breaks: **one representative per behaviour**, and for
+the engine and the nodes its main failure path too. Where one tested case makes another very likely to pass, only the base case is core.
+Everything that is convenience, look, comfort, a variant of a behaviour already covered, a connector (GitHub, Postgres, Tavily), an
+external agent, the assistant, the telemetry of the agents, the Workbench at its edges, colours, the phone layout or the arranging of
+windows is `extended`: it runs in the nightly run and in the release, and a failure there is seen the next morning. The security list
+stays whole in `core`. The table of areas in `tests/ci_tiers.json` is the list: an area named `X-extended` holds the files of the
+area `X` that are not core, a file that is only partly core has its core tests as exceptions.
 
 ### How a test is ranked
 
@@ -440,16 +444,20 @@ the tests.
 
 ### When must something be `core`
 
-Rank a test `core` when its failure would make the application unusable, unsafe or untrustworthy: the start of the application,
-sign-in and **everything about security** (access, secrets and masking, the sandbox, the SQL guard, host checks), creating,
-saving, publishing and starting cards and pipelines, running and the results, loss of data and migrations, the functions of the
-nodes and menus, the basic function of the assistant, and the public API contracts (`/api/v1`, MCP, OpenAPI).
+Rank a test `core` when the application cannot work or be started without what it proves, when it keeps data correct, or when it keeps
+the application secure: the start of the application, sign-in and **everything about security** (access, secrets and masking, the
+sandbox, the SQL guard, host checks), creating, saving, publishing and starting cards and pipelines, a run that starts, finishes, stops,
+recovers and fails, a run that waits for a human, the base case and the main failure path of each node, loss of data and migrations,
+and the public API contracts (`/api/v1`, MCP, OpenAPI). Of each behaviour the **base case** is core, not every variant of it.
 
-Rank a test `extended` when its failure is annoying but not a reason to stop a merge: colours, spacing and animations, sizes and
-the layout of windows on a phone, rare paths, tests that take very long, the same function tested a second time in the browser
-that the API tests of the pull request already prove, and the examples of the handbook (unless a test is a contract). In the
-browser, a test of a **function** (a menu opens, a card moves, a run starts) is `core`; a test of **how it looks** is `extended`.
-When unsure, leave it `core`: a test can move to `extended` later, a lost regression cannot be undone.
+Rank a test `extended` when its failure is annoying but not a reason to stop a merge: convenience and comfort, colours, spacing and
+animations, sizes and the layout of windows on a phone, a variant or a refusal of a behaviour whose base case is core, connectors,
+external agents, the assistant, rare paths, tests that take very long, the same function tested a second time in the browser that
+the API tests of the pull request already prove, and the examples of the handbook (unless a test is a contract). In the browser the
+path that shows card, run and result is core (create a card, start and stop a run, read its stored result, move a card); the other
+functions and everything about **how it looks** are `extended`.
+When unsure whether a test is the base case of a behaviour, leave it `core`; a test can move to `extended` later, a lost regression
+cannot be undone.
 
 ### The tool
 
@@ -462,6 +470,7 @@ When unsure, leave it `core`: a test can move to `extended` later, a lost regres
     tools/tier_tests.py --tier core --marker python   the -m expression for pytest ("not e2e and core")
     tools/tier_tests.py --plan [--blocks python=6]    the blocks of each tier and the estimated seconds of each
     tools/tier_tests.py --select core python 2/4      the files of block 2 of 4 of a tier (full: the blocks of tests/ci_shards.json)
+    tools/tier_tests.py --matrix core                 the blocks of the tier for the matrices of the workflow (python=[1, 2, 3, 4], e2e=[1], and the counts)
     tools/tier_tests.py --verify                 core + extended are exactly all test IDs, and so are the blocks of each tier
 
 Run a tier by hand like this (a file with an exception is in both lists, the marker picks its tests):
@@ -469,11 +478,15 @@ Run a tier by hand like this (a file with an exception is in both lists, the mar
     pytest $(tools/tier_tests.py --tier core --group python) -m "$(tools/tier_tests.py --tier core --marker python)"
     pytest $(tools/tier_tests.py --tier core --group e2e) -m "$(tools/tier_tests.py --tier core --marker e2e)"
 
-**Together with the blocks.** The tiers come first, the blocks second: the files of a tier are spread over the blocks by time
-(`--select TIER GROUP I/N`, the same greedy distribution as `tools/shard_tests.py`, with the seconds of `tests/ci_shards.json`
-scaled to the tests of the tier), so the blocks of `core` are as even as the blocks of the whole. The number of blocks stays one
-number per group in `tests/ci_shards.json`; `--plan --blocks python=6` shows what another number would give. The rule tests
-(group `rules`) stay in the gate. The tier of a new file is `core`, its block the lightest one.
+**Together with the blocks.** The tiers come first, the blocks second: the files of a tier are spread over the blocks by the greedy
+distribution of `tools/shard_tests.py` (`--select TIER GROUP I/N`). The blocks of `core` are **about 500 tests each**:
+`"core_block_tests": 500` in `tests/ci_tiers.json` is that size, the number of blocks of a group is `ceil(core tests / 500)` (at least
+one: the few browser tests are one block) and the files are spread so that the blocks are even in their number of tests. The tests of a
+file that is only partly core are counted from the exceptions (a parametrized function counts all its cases). The full run and the
+tier `extended` keep the number of blocks of `tests/ci_shards.json` (one number per group), spread by the seconds of the files, about
+2,000 tests per Python block; `--plan --blocks python=6` shows what another number would give. The plan job writes the numbers for the
+matrices with `tools/tier_tests.py --matrix "$TIER"`. The rule tests (group `rules`) stay in the gate. The tier of a new file is
+`core`, its block the lightest one.
 
 A new test file: add its name to an area (or a new area) in `tests/ci_tiers.json`; `--check --strict` names every file that no
 area names (the job "Plan of the test blocks" runs it).
