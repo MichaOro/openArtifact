@@ -461,6 +461,7 @@ An agent can also use an **external runtime** (*Runtime & Limits* of the agent):
 - The prompt is filled in **the same way**: `${input.NAME}` and `${card.NAME}` work, and the same rule holds. **Put what the agent is to work on into the prompt** (the task, the card text, the files to look at). The board tools of OpenArtifact are not available to it.
 - The step of a run records the runtime, the version of the CLI, the git result (`branch`, `commit`, `pushed`) and the tokens. A dry run does not clone, push or spend tokens.
 - Commenting or opening a pull request is the job of a **GitHub node** after the agent, not of the agent.
+- **Use them on repositories you trust.** The job can reach the internet and holds the model key, and what it reads (the repository, the card text) can steer it. The network is not filtered; see [Security](../guides/security.md#5c-external-coding-agents-a-trust-boundary-not-a-sandbox-for-the-network).
 
 Use the agent of this page for a question that is answered in text (read, summarise, judge, decide). Use an external agent for work in a repository. How to set one up and what the operator provides is in the guide [Agents and LLM providers](../guides/agents.md#the-runtime-of-an-agent-adr-116-addendum-2).
 

@@ -259,6 +259,13 @@ The [Workbench](execution-nodes.md#workbench-node) ([ADR-123](../architecture/ad
 
 **Uploading a file** (card #368) is something only the signed-in browser does: the route refuses a request with a Bearer header (`403`), is not on `/api/v1`, not in MCP, and the assistant has no tool for it (it only reads). The server judges the **bytes**, not the name: valid UTF-8 without NUL, so a PDF, an image or any binary is refused, and so is a draw.io file with a compressed diagram; the file is never run and is shown only as plain text. A name that is taken is refused (nothing is overwritten) and the window asks for another. The limits of the Workbench hold. Every upload and every removal of an upload is a security event (`workbench.upload`, `workbench.upload_remove`: the number of the card, the name and the size, never the content; a refused upload is an event with its reason). A node cannot replace or remove a file the user uploaded; an upload belongs to the card, so deleting executions never removes it.
 
+### 5c. External coding agents: a trust boundary, not a sandbox for the network
+
+An agent with an external runtime ([ADR-116](../architecture/adr/116-external-coding-agents-through-the-runner.md), [Agents](agents.md#the-runtime-of-an-agent-adr-116-addendum-2)) runs a coding-agent CLI in a runner job with the hardening of section 5. Its job may have network access
+(`OPENARTIFACT_EXTERNAL_AGENTS_NETWORK_ALLOWED`, off by default), and then the network is **not filtered**: the model key is in the environment of the CLI process, the job can send it
+and anything else it can read to the internet, and it can reach services of the Docker host. A repository the agent reads, or a card text in its prompt, can carry instructions that steer it.
+Use external agents **only on repositories you trust**; the git token goes only to the host of its credential. See [deploy/README.md](../../deploy/README.md#external-coding-agents-adr-116).
+
 ### 6. Container hardening
 
 The Docker image runs as a non-root user (uid 1000) with `/app` owned by root; the compose file
