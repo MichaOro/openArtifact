@@ -19,6 +19,7 @@ import { ConnectMenu } from "./connect-menu.js";
 import { choosePort, connectionFor, placement, replacedEdges } from "./connect-plan.js";
 import { TOP_LEVEL_GAP, actionsOf, displayName, fitStage, nextActionPosition, nextToolPosition, nextTopLevelPosition, sizeOf } from "./geometry.js";
 import { GraphModel } from "./graph-model.js";
+import { ReferenceNames } from "./reference-names.js";
 import { DryRunPanel } from "./dry-run-panel.js";
 import { StatusBar } from "../components/status-bar.js";
 import { LAST } from "../components/icon-list-model.js";
@@ -554,6 +555,9 @@ export class GraphEditor {
    */
   async #saveSetting(node, setting, value) {
     const inConfig = setting.stored_in === "config";
+    // a reference to a node is stored with the node's id, whoever sends it (ADR-082, update of 2026-12-06): a control that shows the name converts it itself,
+    // and what it forgot is converted here, in the one place every setting passes
+    value = new ReferenceNames(() => [...this.nodes.values()]).storedValue(value);
     let updated;
     try {
       updated = await this.model.updateNode(node.id, inConfig ? { config: { [setting.key]: value } } : { [setting.key]: value });

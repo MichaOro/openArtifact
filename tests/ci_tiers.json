@@ -348,7 +348,7 @@
       "reason": "create, save and publish pipelines and actions, port rules, versions, the check before publishing, menu offers",
       "patterns": [
         "tests/test_graphs.py", "tests/test_graph_contract.py", "tests/test_graph_versions.py",
-        "tests/test_chain.py", "tests/test_preflight.py", "tests/test_id_references.py",
+        "tests/test_chain.py", "tests/test_preflight.py", "tests/test_id_references.py", "tests/test_readable_references.py",
         "tests/test_action_contract.py", "tests/test_routes_golden.py"
       ]
     },
@@ -429,7 +429,7 @@
       "reason": "settings of single nodes, special runs (queue, rerun, observe, limits) and system windows in the browser; the Python tests of the same functions run in the pull request",
       "patterns": [
         "tests/e2e/test_editor_draft_events.py", "tests/e2e/test_reverse_connect.py", "tests/e2e/test_tool_edges.py",
-        "tests/e2e/test_edges_under_cards.py", "tests/e2e/test_node_reference_names.py",
+        "tests/e2e/test_edges_under_cards.py", "tests/e2e/test_node_reference_names.py", "tests/e2e/test_suggested_references_are_valid.py",
         "tests/e2e/test_field_rows_and_names.py", "tests/e2e/test_repeat_editor.py",
         "tests/e2e/test_data_nodes_and_limits.py", "tests/e2e/test_edit_fields_modes.py",
         "tests/e2e/test_persist_policy.py", "tests/e2e/test_on_failure.py", "tests/e2e/test_retry_setting.py",
