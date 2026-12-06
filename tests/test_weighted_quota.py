@@ -1536,6 +1536,44 @@ def test_a_wake_up_that_is_cancelled_while_a_waiting_run_goes_on_gives_its_place
     assert api.portal.call(close) is False
 
 
+def test_a_wake_up_that_is_cancelled_after_the_waiting_run_became_running_leaves_it_with_its_job(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The resume has committed (the run is ``running``) and is held where it reads the answer; the shutdown cancels the wake-up there. A run that
+    is ``running`` has a job: it goes on, and it keeps the place it took."""
+    holder, runner, engine = _a_waiting_run(api)
+    _until_it_waits(api, gates, runner)
+    real_read = engine.read
+    in_read, go_on = threading.Event(), asyncio.Event()
+
+    async def held_read(session: Any, run: Any) -> Any:
+        if run.task_id == runner["id"] and asyncio.current_task() in engine._waker.wakes:
+            in_read.set()
+            await go_on.wait()
+        return await real_read(session, run)
+
+    monkeypatch.setattr(engine, "read", held_read)
+    gates.release(
+        holder
+    )  # the quota has room: the wake-up resumes the run and is held in the read after its commit
+    assert in_read.wait(10)
+
+    async def close() -> tuple[bool, bool]:
+        try:
+            await engine._waker.close()  # cancels the wake-up that is on its way
+        finally:
+            go_on.set()
+        return engine._slots.has_job(runner["id"]), engine._quota_gate.has(runner["id"])
+
+    assert api.portal is not None
+    has_job, has_place = api.portal.call(close)
+    assert _newest(api, runner)["status"] == "running"
+    assert has_job is True
+    assert has_place is True  # the run goes on with its place
+    gates.release(runner)
+    _until(api, runner, "done")
+
+
 # ── a run that waits for the quota stays open until it really ends ───
 
 
