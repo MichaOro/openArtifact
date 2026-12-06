@@ -53,8 +53,7 @@ settings:
     mapping: Mapping
     json: JSON
     markdown: Markdown
-  help: 'Mapping: one ''name = value'' per line. JSON: one JSON object, each key of the top level is a variable. Markdown: one text
-    that is one variable with a name you choose. Only the fields of the chosen mode are used; the others stay as they are.'
+  help: 'Mapping: one ''name = value'' per line; JSON: one object, each key a variable; Markdown: one text as one variable. Only the fields of the chosen mode are used; the others stay stored.'
   stored_in: config
 - key: fields
   label: Fields
@@ -76,10 +75,8 @@ settings:
   type: code
   default: ''
   max_length: 100000
-  placeholder: '{"priority": "${node.Classify.output}", "config": {"limit": 5}}'
-  help: 'One JSON object. Each key of the top level is a variable (${var.my_key}); a nested object or list stays one (${var.config.key}).
-    A key must be a variable name (lowercase letters, digits, _). ${...} in a text value is filled in. Content that does not fit the
-    variables of the run (32 KiB for all of them) is the file json.json of this node and sets no variable.'
+  placeholder: '{"priority": "${node.Classify.output}", "limit": 5}'
+  help: 'One JSON object: each top-level key is a variable; a nested value stays one (${var.config.key}). A key is a variable name (a-z, 0-9, _); ${...} is filled in; content over 32 KiB in total becomes the file json.json.'
   stored_in: config
   check: edit_fields_json
   references: context
@@ -104,8 +101,7 @@ settings:
   type: lines
   default: ''
   max_length: 100000
-  help: 'One text (Markdown or plain), shown as written. ${...} is filled in. Text that does not fit the variables of the run (32 KiB for
-    all of them) is the file text.md of this node and sets no variable.'
+  help: 'One text (Markdown or plain), shown as written; ${...} is filled in. Text too big for the variables of the run (32 KiB for all of them) is the file text.md of this node and sets no variable.'
   stored_in: config
   check: edit_fields_text
   references: context
