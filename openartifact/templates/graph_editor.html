@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="{{ static_url('css/node-window.css') }}">{% endblock %}
 {% block content %}
 {# data-*-path: where a pipeline / an action definition is edited (the links between them). #}
-<div class="ge-editor" data-graph-id="{{ graph_id }}" data-kind="{{ section.kind }}"
+<div class="ge-editor" data-graph-id="{{ graph_id }}" data-kind="{{ section.kind }}" aria-busy="true"{# until the graph is drawn (editor/editor-main.js) #}
      data-pipelines-path="/pipelines" data-actions-path="/actions"
      data-menu-placeholders='{{ menu_placeholders|tojson }}'>
     {{ alert() }}
