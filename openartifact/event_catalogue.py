@@ -89,7 +89,6 @@ EVENTS: tuple[EventType, ...] = (
         "assistant.turn",
         "a round of an assistant session",
         "session_id, the counts and the token split of the round",
-        False,
     ),
     _t("board.labels", "the labels of the board were changed", "the labels as the page shows them"),
     _t("board.lane_header", "the header of a lane was changed", "the lane header model"),

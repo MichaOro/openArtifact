@@ -322,7 +322,7 @@
       "reason": "function in the browser, the main path: agents and their tools, the assistant chat and panel",
       "patterns": [
         "tests/e2e/test_agents.py", "tests/e2e/test_agents_page.py", "tests/e2e/test_agent_tools.py",
-        "tests/e2e/test_answer_format.py", "tests/e2e/test_assistant_chat.py",
+        "tests/e2e/test_answer_format.py", "tests/e2e/test_assistant_chat.py", "tests/e2e/test_assistant_tokens.py",
         "tests/e2e/test_assistant_panel.py"
       ]
     },
