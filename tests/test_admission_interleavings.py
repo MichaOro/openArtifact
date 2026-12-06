@@ -454,6 +454,56 @@ def test_the_last_place_goes_to_one_of_an_api_start_and_a_queued_start_never_to_
     assert wake.started == (["queued"] if marked == {"queued"} else [])
 
 
+def _freeze_the_card(monkeypatch: pytest.MonkeyPatch, frozen: str) -> None:
+    """An extra rule of the card, added at the one place the admission makes it: the card ``frozen`` is never free."""
+    real = admission.Admission._card_hold
+
+    def extra_rule(
+        self: admission.Admission, task_id: str, *, own_job: bool = False
+    ) -> admission.WakeHold | None:
+        if task_id == frozen:
+            return admission.WakeHold.BUSY
+        return real(self, task_id, own_job=own_job)
+
+    monkeypatch.setattr(admission.Admission, "_card_hold", extra_rule)
+
+
+def test_an_extra_rule_of_the_card_refuses_a_start_through_the_engine(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = _engine(api)
+    _freeze_the_card(monkeypatch, "frozen")
+    began: list[str] = []
+
+    async def start(task_id: str, *args: Any, **kwargs: Any) -> str:
+        began.append(task_id)
+        return "started"
+
+    monkeypatch.setattr(engine, "_start", start)
+
+    async def scenario() -> object:
+        with pytest.raises(ArtifactError, match="already being processed"):
+            await engine.start("frozen", "pipeline")
+        return await engine.start("free", "pipeline")
+
+    assert api.portal is not None
+    assert api.portal.call(scenario) == "started"
+    assert began == ["free"] and engine._slots.starting == set()
+
+
+def test_the_same_extra_rule_of_the_card_holds_back_an_entry_of_the_queue(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _freeze_the_card(monkeypatch, "frozen")
+    owner = _owner()
+    wake = _Wake(monkeypatch, owner, _entry("frozen"))
+    assert asyncio.run(wake.waker.wake()) == 0
+    assert wake.started == [] and owner.slots.starting == set()
+    free = _Wake(monkeypatch, owner, _entry("free"))
+    assert asyncio.run(free.waker.wake()) == 1
+    assert free.started == ["free"]
+
+
 # ── the start through the API, in the engine ─────────────────────────
 
 
