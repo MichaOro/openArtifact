@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact import identity, personal_settings
 from openartifact.activity import recorder as activity
-from openartifact.artifact_fields.service import card_of
+from openartifact.artifact_fields.service import card_of, card_of_new
 from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
 from openartifact.engine import (
@@ -1576,13 +1576,14 @@ class RunEngine:
             return found
 
     async def card_needs(
-        self, task_id: str, pipeline_id: str, version: str | None = None
+        self, task_id: str | None, pipeline_id: str, version: str | None = None
     ) -> list[dict[str, Any]]:
         """The card fields the pipeline needs, with what this card has for each (``engine/needed_fields.py``): the answer of the card dialog's
-        rail, built from the same snapshot a start would freeze. Reads only."""
+        rail, built from the same snapshot a start would freeze. ``task_id`` ``None``: a card that is not made yet, which has what the fields
+        default to (the dialog that creates one asks so). Reads only."""
         async with self._session() as session:
-            task = await session.get(Task, task_id)
-            if task is None:
+            task = None if task_id is None else await session.get(Task, task_id)
+            if task_id is not None and task is None:
                 raise ArtifactError(404, "Artifact not found")
             try:
                 snapshot = await build_snapshot(
@@ -1590,9 +1591,8 @@ class RunEngine:
                 )
             except (TargetError, NestingError) as error:
                 raise ArtifactError(422, str(error)) from error
-            return needed_fields.report(
-                needed_fields.needed_fields(snapshot), await card_of(session, task)
-            )
+            card = await card_of(session, task) if task is not None else await card_of_new(session)
+            return needed_fields.report(needed_fields.needed_fields(snapshot), card)
 
     @staticmethod
     def _entry_inputs(

@@ -50,6 +50,8 @@ class TaskCreate(BaseModel):
     state: str | None = None
     #: The labels the card carries (ADR-098), each by name or id; left out: none. A name that is not defined is refused (422), never made.
     labels: list[str] | None = None
+    #: Create the card pinned: it joins the end of the pinned block of its lane (ADR-108); cannot be null.
+    pinned: bool = False
     #: Parent artifact (the new one becomes its child).
     parent_id: str | None = None
     #: Pipeline to start with; the stage and action default to the first ones of the pipeline.

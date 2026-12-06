@@ -1,4 +1,5 @@
-/* The artifact fields in the rail of the artifact dialog (ADR-044). "Fields" is an entry with sub-entries like the
+/* The artifact fields in the rail of the artifact dialog (ADR-044). For a card that is being created the same entry collects the values (`save` hands them to the
+ * draft instead of the server) and the create request sends them. "Fields" is an entry with sub-entries like the
  * main navigation's (components/nav-group.js): open, the fields hang below it, indented; with the rail collapsed a
  * click opens them beside the icon, like the Lane entry opens its list. Each field shows its name, the reference
  * pipelines read it by (${card.NAME}) and below them its control (text, number, a yes/no switch, a choice list, the
@@ -68,6 +69,21 @@ export class FieldRail {
     this.task = task;
     // an update (often of our own save, arriving later) must not take away a field that is being typed in
     if (!same && !typing) this.#render();
+  }
+
+  /** Show the server's refusal of the values of a card that is being created (the create request checks them all at once) under the fields it names, and open the
+   * list so they are seen. Returns whether it named a field this rail draws. */
+  showProblems(detail) {
+    let shown = false;
+    for (const [name, message] of parseProblems(detail).byField) {
+      const error = this.list.querySelector(`#${this.#idOf(name)}-error`);
+      if (!error) continue;
+      error.textContent = message;
+      error.hidden = false;
+      shown = true;
+    }
+    if (shown && !this.root.hidden && !this.group.isOpen) this.group.open();
+    return shown;
   }
 
   /** While the artifact is processed its fields cannot change. */

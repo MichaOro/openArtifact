@@ -91,6 +91,20 @@ async def needed_fields(
     return await engine.card_needs(task_id, pipeline_id, version)
 
 
+@router.get(
+    "/pipelines/{pipeline_id}/needed-fields",
+    response_model=list[NeededFieldRead],
+    summary="Get the card fields a pipeline needs for a card that is not made yet",
+    responses=errors(404, 422),
+)
+async def needed_fields_of_new_card(
+    pipeline_id: str, engine: EngineDep, version: str | None = None
+) -> list[dict[str, Any]]:
+    """The same answer as for a card, for the dialog that creates one: each field the pipeline points at with whether it is required,
+    whether the artifact has the field and whether a new card has a value for it (only a default). Reads only."""
+    return await engine.card_needs(None, pipeline_id, version)
+
+
 @router.post(
     "/tasks/{task_id}/dry-run/check",
     response_model=DryRunProblems,
