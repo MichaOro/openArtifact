@@ -638,3 +638,27 @@ def test_the_live_engine_has_no_instance_attribute_of_the_old_names(api: TestCli
     engine = _engine(api)
     assert [name for name in _REMOVED_NAMES + _MOVED_NAMES if name in vars(engine)] == []
     assert [name for name in _REMOVED_NAMES + _MOVED_NAMES if hasattr(engine, name)] == []
+
+
+def test_a_start_is_handed_on_by_name_so_that_a_swapped_argument_is_a_type_error() -> None:
+    """``_start`` and ``_start_run`` take their arguments by keyword only and have no ``*args``: with typed parameters mypy then reports a value
+    that is handed to the wrong name, which a positional pass-through of eleven values cannot."""
+    for name in ("_start", "_start_run"):
+        parameters = inspect.signature(getattr(RunEngine, name)).parameters
+        kinds = {parameter.name: parameter.kind for parameter in parameters.values()}
+        assert list(kinds)[:2] == ["self", "task_id"], name
+        assert [n for n, kind in kinds.items() if kind is inspect.Parameter.VAR_POSITIONAL] == []
+        assert [n for n, kind in kinds.items() if kind is inspect.Parameter.VAR_KEYWORD] == []
+        assert [
+            n for n, kind in kinds.items() if kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+        ] == ["self", "task_id"], name
+        assert parameters["started_by"].annotation is not inspect.Parameter.empty
+    for name in ("start", "_start_entry"):
+        (call,) = [
+            node
+            for node in ast.walk(_engine_method(name))
+            if isinstance(node, ast.Call) and ast.unparse(node.func) == "self._start"
+        ]
+        assert len(call.args) == 1, name  # the card, and everything else by name
+        assert {keyword.arg for keyword in call.keywords} >= {"pipeline_id", "started_by"}, name
+        assert None not in {keyword.arg for keyword in call.keywords}, name  # no ** either
