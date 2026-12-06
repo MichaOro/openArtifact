@@ -15,11 +15,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from openartifact.schemas_common import BODY_MAX_LENGTH
+
 #: The most changes one node holds.
 MAX_CHANGES = 40
 #: The longest value (the card's text may be longer than the others).
 MAX_VALUE_CHARS = 2000
-MAX_BODY_CHARS = 20000
+MAX_BODY_CHARS = BODY_MAX_LENGTH  # a card's text holds that much, so does the change that writes it
 MAX_FIELD_NAME_CHARS = 64
 
 

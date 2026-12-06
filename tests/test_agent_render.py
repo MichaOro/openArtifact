@@ -69,7 +69,7 @@ def test_a_configuration_sets_nothing_and_the_runtime_has_the_agreed_defaults() 
         {"total_timeout_seconds": 1801},
         {"retries": 5},
         {"retries": -1},
-        {"user_prompt": "x" * 20001},
+        {"user_prompt": "x" * 100_001},
         {"user_prompt": "a\x00b"},
         {"unknown": 1},
         {"inputs": [{"name": "Ticket"}]},
@@ -78,7 +78,7 @@ def test_a_configuration_sets_nothing_and_the_runtime_has_the_agreed_defaults() 
         {"inputs": [{"name": "a", "required": True, "default": "x"}]},
         {"inputs": [{"name": "a", "type": "number", "default": "x"}]},
         {"inputs": [{"name": "a", "type": "boolean", "default": 1}]},
-        {"inputs": [{"name": "a", "default": "x" * 20001}]},
+        {"inputs": [{"name": "a", "default": "x" * 100_001}]},
         {"inputs": [{"name": f"i{n}"} for n in range(31)]},
     ],
 )

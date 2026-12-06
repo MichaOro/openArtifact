@@ -99,6 +99,10 @@ of the draft; *Quick test* is not saved and is off whenever the page opens.
     and the model may **correct it once**; a second call that does not fit fails the node with the reasons (*If the node fails* applies). A text answer without the
     tool is reminded once. Both calls and the reasons stay in the step (*Answer reported, corrected once*).
   - The agent may use its other tools first and report when it has the answer. At a limit (iterations, time, tokens) the last request offers only the report tool.
+  - A text field may have **100,000 characters** and an entry of a list as many (ADR-142). The document as a whole stays at 16 KiB so that the run context holds it: when it
+    is larger, its longest texts and lists become files of the agent node (`answer_NAME.md`, `answer_NAME.json`), the field holds `{"spilled_to_file": "answer_NAME.md",
+    "characters": N}` and the note of the step says which files there are. Read one in a later node as `${node:NAME.file:answer_NAME.md}`; `${(Agent).data.NAME}` of a
+    field that went to a file fails and names the file, so a marker never passes for the text. A text of more than 100,000 characters is refused with the field and the limit.
   - A node can set a format of its own (*Add setting*, *Answer format*); an empty list on the node switches the agent's format off for that node. The reference list offers
     the fields as `data.NAME`.
   - A field may not be named like the data the agent leaves anyway (`model`, `usage`, `finish_reason`, `iterations`, `tools`, `attempts`, `status`, `provider`,
@@ -388,8 +392,8 @@ afterwards ([ADR-080](../architecture/adr/080-hand-over-tool.md)). The *Hand Ove
 fields you define. The server checks every call:
 
 - A field has a **name** (lowercase letters, digits and `_`), a **type** (*Text*, *Number*, *True or false*, *Choice* with its values, *List of texts*), *Required*
-  or not, and a **description** the model reads. The list is **flat**: no field holds another object. At most 30 fields; the whole document at most
-  *Size limit* (default 16 KiB).
+  or not, and a **description** the model reads. The list is **flat**: no field holds another object. At most 30 fields; a text or a list entry has at most 100,000
+  characters, the whole document at most *Size limit* (default 16 KiB; a Hand Over Tool does not leave long texts in files, an answer format does).
 - A call that does not fit (a required field missing, a wrong type, a value that is not one of a choice, a field that is not in the list, a document that is too big)
   is **refused** and the model gets all that is wrong in one answer, `Error: the document was not accepted: 'passed' must be true or false; 'verdict' is required.
   Call the tool again with a corrected document.` It may try again; every call stays in the step.

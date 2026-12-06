@@ -71,3 +71,8 @@ the **final answer** of an agent: a shape you define, a deterministic check, one
 The failures of this ADR have an error kind ([ADR-112](112-error-kind-of-a-node-result.md)): a text answer although the answer format asks for the report tool, also after the
 reminder, is `result_missing`; a report that does not fit after the one correction is `result_invalid`. A pipeline reads them as `${(Agent).error_kind}` in an If or a
 Switch; there is no extra output "result missing" on the node (the owner's decision).
+
+## Update (2026-12-06): a text may have 100,000 characters
+
+The text limit of 8000 characters and the entry limit of 500 are the standard length of a content string now (100,000, [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md)).
+The document keeps its bound of 16 KiB: a document over it does not fail, its longest texts and lists become the files `answer_NAME.md` / `answer_NAME.json` of the agent node and the field holds a marker.

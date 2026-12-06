@@ -15,11 +15,11 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from openartifact.agents import runtimes
 from openartifact.graph import field_schema
-from openartifact.schemas_common import UtcDateTime
+from openartifact.schemas_common import BODY_MAX_LENGTH, UtcDateTime
 
 INPUT_NAME = re.compile(r"[a-z][a-z0-9_]{0,31}")
 MAX_INPUTS = 30
-PROMPT_MAX_CHARS = 20000
+PROMPT_MAX_CHARS = BODY_MAX_LENGTH
 NAME_MAX = 100
 DESCRIPTION_MAX = 2000
 MODEL_ID_MAX = 200

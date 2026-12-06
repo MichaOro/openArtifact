@@ -106,13 +106,13 @@ def test_a_refused_value_shows_the_server_message_and_keeps_the_text(
     timeout.press("Enter")
     expect(inspector.get_by_role("alert")).to_have_count(0)  # hidden again
 
-    long = "x" * 20001
+    long = "x" * 100_001
     code = inspector.get_by_label("Code", exact=True)
     code.fill(long)
     code.blur()
     expect(inspector.get_by_role("alert")).to_have_text("'code' is too long")
     expect(inspector.get_by_text("(too long)")).to_be_visible()
-    assert len(code.input_value()) == 20001  # nothing was lost
+    assert len(code.input_value()) == 100_001  # nothing was lost
     assert _stored(api, definition, "code")["config"]["code"] == ""
     code.fill("echo ok")
     code.blur()

@@ -10,6 +10,10 @@ without calling the tool is reminded once (:data:`REMINDER`) and then fails the 
 The checked fields become the ``data`` of the node (``${(Agent).data.passed}``) and ``output`` is their JSON text. The names of the
 fields may not be names the agent's own data already has (``field_schema.RESERVED_NAMES``). Nothing in a document is read as a
 reference or executed.
+
+A text may be as long as every content text of the application (100,000 characters). The document as a whole is held to a size that fits the
+run context; a text that makes it larger is not refused: it becomes a file of the node, ``answer_NAME.md``, and the field in the data says so
+(``engine/long_values.py``, ADR-142).
 """
 
 from __future__ import annotations
@@ -19,6 +23,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from openartifact.agents.tools import Tool
+from openartifact.engine.long_values import ANSWER_PREFIX, spill
+from openartifact.engine.results import ResultFile
 from openartifact.graph import field_schema
 
 REPORT_TOOL = "report_result"
@@ -41,6 +47,8 @@ class AnswerSink:
 
     def __init__(self) -> None:
         self.document: dict[str, Any] | None = None
+        #: The texts the document does not hold because they are files of the node (``answer_NAME.md``).
+        self.files: list[ResultFile] = []
         self.refused: list[list[str]] = []
         self.calls = 0
 
@@ -62,6 +70,8 @@ class AnswerRun:
     fields: list[dict[str, Any]]
     sink: AnswerSink
     tool: str
+    #: The name of the node, for the reference to a file it leaves (``${node:NAME.file:PATH}``).
+    name: str = "NAME"
 
 
 def fields_of(value: Any) -> list[dict[str, Any]]:
@@ -77,11 +87,22 @@ def report_tool(fields: list[dict[str, Any]], sink: AnswerSink, limit: int | Non
 
     async def run(arguments: dict[str, Any]) -> str:
         sink.calls += 1
-        problems = field_schema.validate(fields, arguments, size)
+        problems = field_schema.validate(
+            fields, arguments, None
+        )  # the size is checked for what stays in the document
+        document: dict[str, Any] = {}
+        files: list[ResultFile] = []
+        if not problems:
+            document, files = spill(
+                fields, field_schema.clean(fields, arguments), size, ANSWER_PREFIX
+            )
+            problem = field_schema.document_problem(document, size)
+            if problem:
+                problems = [f"{problem}, also with its long texts left in files"]
         if problems:
             sink.refused.append(problems)
             return NOT_ACCEPTED.format(problems="; ".join(problems), tool=REPORT_TOOL)
-        sink.document = field_schema.clean(fields, arguments)
+        sink.document, sink.files = document, files
         return ACCEPTED
 
     return Tool(

@@ -45,7 +45,7 @@ settings:
   label: Code
   type: code
   default: ''
-  max_length: 20000
+  max_length: 100000
   help: "The model's arguments are 'input' in context.json; what the code prints is the answer. It runs in a container of its
     own, like an Execute Command node (ADR-113)."
   stored_in: config

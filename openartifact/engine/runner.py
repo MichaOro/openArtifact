@@ -13,6 +13,7 @@ opens an ``Execution`` (see ``history.py``) that keeps its steps and its end res
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
@@ -68,8 +69,9 @@ from openartifact.engine.error_kinds import kind_for_application_status
 from openartifact.engine.executors import EXECUTORS, Limits, Registered
 from openartifact.engine.history import Changes, ExecutionHistory, utcnow
 from openartifact.engine.limits import RunLimits, load_limits
+from openartifact.engine.long_values import OUTPUT_PREFIX, spill
 from openartifact.engine.loops import LOOP_KINDS, Arrival
-from openartifact.engine.results import NodeResult, failed
+from openartifact.engine.results import NodeResult, ResultFile, failed
 from openartifact.engine.retry import retry_of, tried
 from openartifact.engine.schemas import ExecutionRead, NodeResultRead, RunRead, RunStageRead
 from openartifact.engine.snapshot import NestingError, build_snapshot
@@ -2628,7 +2630,9 @@ class RunEngine:
             raise _RunFailedError(str(error)) from error
         finally:
             walk.context.inputs = earlier
-        await self._place_result(walk, node, True, "", outputs)
+        passed, why = await self._place_result(walk, node, True, "", outputs)
+        if not passed:
+            raise _RunFailedError(why)
 
     async def _run_actions(
         self,
@@ -2869,8 +2873,7 @@ class RunEngine:
             outputs = walk.outputs if passed else None
         finally:
             walk.context.inputs, walk.outputs = earlier, None
-        await self._place_result(walk, node, passed, reason, outputs)
-        return passed, reason
+        return await self._place_result(walk, node, passed, reason, outputs)
 
     async def _place_result(
         self,
@@ -2879,9 +2882,48 @@ class RunEngine:
         passed: bool,
         reason: str,
         outputs: dict[str, Any] | None,
-    ) -> None:
+    ) -> tuple[bool, str]:
         """Store the result of an action node that runs a definition with a contract (ADR-083): its outputs are the ``data``, read by the
-        node's id (``${node:ID.data.name}``); the context is written at once, a later step may be far away."""
+        node's id (``${node:ID.data.name}``); the context is written at once, a later step may be far away. Returns whether the node passed
+        and why not: it does not when a text left in a file would pass the limit of the files of the execution."""
+        files: list[ResultFile] = []
+        if passed and outputs and walk.execution_id is not None:
+            # a text that does not fit the data the run keeps is a file of this node (ADR-142): the output says which
+            outputs, files = spill(
+                [
+                    {"name": name, "type": "text" if isinstance(value, str) else "list"}
+                    for name, value in outputs.items()
+                    if isinstance(value, str | list)
+                ],
+                outputs,
+                prefix=OUTPUT_PREFIX,
+            )
+        if files:
+            try:
+                async with self._session() as session:
+                    await run_files.keep(
+                        session,
+                        walk.execution_id or "",
+                        str(node["id"]),
+                        walk.seq + 1,
+                        files,
+                        self._limits.files,
+                    )
+                    await session.commit()
+            except run_files.FileStoreError as error:
+                passed, reason, outputs, files = False, str(error), None, []
+                walk.last_error_kind = "result_invalid"
+            else:
+                listed: list[dict[str, Any]] = [
+                    {
+                        "path": f.path,
+                        "size": len(f.content.encode("utf-8")),
+                        "sha256": hashlib.sha256(f.content.encode("utf-8")).hexdigest(),
+                    }
+                    for f in files
+                ]
+                outputs = {**(outputs or {})}
+                outputs.setdefault("files", listed)  # an output called files stays what it is
         result = NodeResult(
             "pass" if passed else "fail",
             reason=None if passed else (reason or None),
@@ -2897,6 +2939,7 @@ class RunEngine:
                     .values(context=walk.context.dumps())
                 )
                 await session.commit()
+        return passed, reason
 
     def _action_failed(self, node: dict[str, Any], reason: str, walk: _Walk) -> str:
         """The connector a failed action leaves by, by its setting *If the action fails* (ADR-061): ``fail`` stops the

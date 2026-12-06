@@ -60,7 +60,7 @@ settings:
     label: Query
     type: code
     default: ''
-    max_length: 20000
+    max_length: 100000
     placeholder: SELECT id, title FROM tickets WHERE status = $1 LIMIT 20
     help: One SQL statement; values go in as $1, $2, ... (never ${...}). Stored in plain text, so no passwords.
     stored_in: config

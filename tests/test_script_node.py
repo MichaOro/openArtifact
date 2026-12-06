@@ -1143,7 +1143,7 @@ def test_the_code_node_is_in_the_menu_next_to_execute_command(client: TestClient
         {"timeout_seconds": True},
         {"output_limit_bytes": 10},
         {"code": 5},
-        {"code": "x" * 20001},
+        {"code": "x" * 100_001},
         {"code": "a\x00b"},
         {"description": "d" * 1001},
     ],

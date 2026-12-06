@@ -150,6 +150,16 @@ def test_variables_are_never_dropped_to_make_room() -> None:
     assert len(context.dumps().encode()) <= CONTEXT_LIMIT_BYTES
 
 
+def test_a_long_input_does_not_make_the_results_of_older_nodes_vanish() -> None:
+    context = RunContext()
+    context.inputs = {
+        "prompt": "é" * 100_000
+    }  # the caller's value: it cannot be dropped, so the limit of the context does not count it
+    for i in range(5):
+        context.record({"name": f"N{i}", "kind": "code"}, _result(output="y" * 1000), "pass")
+    assert [n["output"] for n in context.nodes.values()] == ["y" * 1000] * 5
+
+
 def test_a_stored_text_that_is_not_a_context_reads_as_empty() -> None:
     for text in (None, "", "{", "[]", '{"vars": 1, "nodes": []}'):
         context = RunContext.loads(text)

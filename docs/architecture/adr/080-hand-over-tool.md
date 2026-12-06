@@ -59,3 +59,8 @@ workspaces and no files for runs (ADR-032), so the "files" are documents of the 
   a large document should stay small (the node's size limit is 16 KiB by default).
 - A field named like the keys of the result (`output`, `success`) is no problem: the document is under `data`.
 - Flat only. A list of objects has to be several tools or several fields; that is on purpose.
+
+## Update (2026-12-06): a text may have 100,000 characters
+
+The limits "text of at most 8000 characters" and "entries of at most 500" are the standard length (100,000, [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md)). The size of the
+whole document (the node's *Size limit*) is unchanged and still refuses a document that is too large: a Hand Over Tool has no file form for long texts.

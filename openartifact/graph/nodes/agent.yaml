@@ -58,7 +58,7 @@ settings:
   label: Inputs
   type: lines
   default: ''
-  max_length: 20000
+  max_length: 100000
   placeholder: ticket = ${node.Fetch_ticket.output}
   help: One 'name = value' per line for the inputs the agent declares. The value is text and may hold ${node.NAME.output},
     ${node.NAME.data.key}, ${var.name} or ${card.name}; secrets cannot be used.
@@ -73,7 +73,7 @@ settings:
 - key: system_prompt
   label: System prompt
   type: lines
-  max_length: 20000
+  max_length: 100000
   stored_in: config
   check: agent_prompt
   references: prompt
@@ -82,7 +82,7 @@ settings:
 - key: user_prompt
   label: User prompt
   type: lines
-  max_length: 20000
+  max_length: 100000
   stored_in: config
   check: agent_prompt
   references: prompt

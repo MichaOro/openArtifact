@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from openartifact.app import _create_app
 from openartifact.config import Settings
+from openartifact.engine.context import ContextError, bind_given
 from openartifact.graph.node_types import SettingError, node_type
 from tests.helpers import (
     connect,
@@ -203,8 +204,8 @@ def test_a_definition_without_a_contract_runs_as_before_and_leaves_no_result_of_
 def test_the_settings_of_the_contract_say_what_is_wrong() -> None:
     with pytest.raises(SettingError, match="Field 1 has no option 'type2'"):
         node_type("trigger").merge_config(None, {"inputs": [{"name": "a", "type2": "x"}]})
-    with pytest.raises(SettingError, match="Field 'a': the value is a text of at most 2000"):
-        node_type("output").merge_config(None, {"outputs": [{"name": "a", "value": "x" * 2001}]})
+    with pytest.raises(SettingError, match="Field 'a': the value is a text of at most 100000"):
+        node_type("output").merge_config(None, {"outputs": [{"name": "a", "value": "x" * 100_001}]})
     with pytest.raises(SettingError, match="'input_values': 'beta!' is no input name"):
         node_type("action").merge_config(None, {"input_values": {"beta!": "x"}})
     with pytest.raises(SettingError, match="must be an object of input name: value"):
@@ -275,3 +276,78 @@ def test_a_called_pipeline_without_its_required_input_fails_the_run_and_names_it
     ).raise_for_status()
     run = _run(ctx_client, outer, "failed")
     assert run["note"] == "Inner: input 'who' is required and has no value"
+
+
+# ── long texts: the standard length for an input and an output; what the context does not hold is a file ──────────
+
+LONG_IN = [{"name": "who", "type": "text", "required": True}]
+LONG_OUT = [{"name": "greeting", "type": "text", "value": "${input.who}"}]
+
+
+def _entries(detail: dict[str, Any], placed: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    nodes = detail["context"]["nodes"]
+    by_id = {entry["id"]: entry for entry in nodes.values() if "id" in entry}
+    return [by_id[p["id"]] for p in placed]
+
+
+@pytest.mark.parametrize("length", [9000, 20_000, 100_000])
+def test_an_input_and_an_output_may_be_as_long_as_every_other_text(
+    ctx_client: TestClient, length: int
+) -> None:
+    definition = _greeting_action(ctx_client, LONG_IN, LONG_OUT, fields="seen = yes")
+    pipeline, placed = _stage_with(ctx_client, definition, [{"who": "x" * length}])
+    (first,) = _entries(_run(ctx_client, pipeline), placed)
+    assert first["success"] is True
+    greeting = first["data"]["greeting"]
+    if length <= 9000:  # fits the document the context keeps: the text is the data
+        assert greeting == "x" * length
+    else:  # it does not: the text is a file of the action's node and the data says so
+        assert greeting == {
+            "spilled_to_file": "output_greeting.md",
+            "characters": length,
+        }
+
+
+def test_a_later_node_reads_the_long_output_from_its_file_whole(ctx_client: TestClient) -> None:
+    definition = _greeting_action(ctx_client, LONG_IN, LONG_OUT, fields="seen = yes")
+    pipeline, placed = _stage_with(
+        ctx_client,
+        definition,
+        [
+            {"who": "ä" * 100_000},
+            "${{{0}.file:output_greeting.md}}",
+        ],  # the second takes the file of the first
+    )
+    first, second = _entries(_run(ctx_client, pipeline), placed)
+    assert first["data"]["greeting"]["characters"] == 100_000
+    assert second["success"] is True and second["data"]["greeting"]["characters"] == 100_000
+
+
+def test_the_data_of_a_long_output_does_not_pass_as_if_it_were_the_text(
+    ctx_client: TestClient,
+) -> None:
+    definition = _greeting_action(ctx_client, LONG_IN, LONG_OUT, fields="seen = yes")
+    pipeline, placed = _stage_with(
+        ctx_client, definition, [{"who": "ä" * 30_000}, "${{{0}.data.greeting}}"]
+    )
+    run = _run(ctx_client, pipeline, "failed")
+    assert "the text is the file output_greeting.md of node" in str(run["note"])
+    assert f"${{node:{placed[0]['id']}.file:output_greeting.md}}" in str(run["note"])
+
+
+def test_an_input_over_the_standard_length_fails_with_the_input_and_the_limit() -> None:
+    declared = [{"name": "who", "type": "text", "required": True}]
+    with pytest.raises(
+        ContextError, match=r"^Greet: input 'who': 'who' is longer than 100000 characters$"
+    ):
+        bind_given("Greet", declared, {"who": "x" * 100_001})
+    assert bind_given("Greet", declared, {"who": "x" * 100_000}) == {"who": "x" * 100_000}
+
+
+def test_the_inputs_of_one_call_are_held_to_one_size_together() -> None:
+    declared = [{"name": f"t{n}", "type": "text", "required": True} for n in range(8)]
+    with pytest.raises(
+        ContextError,
+        match=r"^Greet: the inputs together are \d+ KiB, more than the \d+ KiB a run keeps$",
+    ):
+        bind_given("Greet", declared, {f"t{n}": "x" * 100_000 for n in range(8)})

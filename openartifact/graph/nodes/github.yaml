@@ -501,7 +501,7 @@ settings:
   label: Comment
   type: lines
   default: ''
-  max_length: 20000
+  max_length: 100000
   help: 'Create comment: the text, may hold ${node...} or ${var...}; no secrets.'
   stored_in: config
   check: not_secret
@@ -514,7 +514,7 @@ settings:
   label: Text
   type: lines
   default: ''
-  max_length: 20000
+  max_length: 100000
   help: The text, may hold ${node...} or ${var...}; no secrets. Empty when editing leaves it as it is.
   stored_in: config
   check: not_secret
