@@ -6,15 +6,22 @@ from __future__ import annotations
 import ast
 import asyncio
 import inspect
-from collections.abc import Callable, Coroutine
+import uuid
+from collections.abc import Callable, Coroutine, Generator
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
+from openartifact.app import _create_app
+from openartifact.config import Settings
 from openartifact.engine import queue as run_queue
 from openartifact.engine import waker
+from openartifact.engine.runner import RunEngine
 from openartifact.engine.waker import WakeOutcome
-from tests.engine_owner_support import _admission
+from openartifact.models import Execution
+from tests.engine_owner_support import HEADERS, TOKEN, _admission
+from tests.helpers import make_task, slow_pipeline
 
 
 class _NoSession:
@@ -146,3 +153,104 @@ def test_the_wake_loop_names_every_outcome_and_ends_in_assert_never() -> None:
         if isinstance(n, ast.Constant) and isinstance(n.value, str)
     }
     assert strings.isdisjoint({member.value for member in WakeOutcome})
+
+
+class _TooOften(AssertionError):
+    """A start that was tried more often than a wake-up may try it."""
+
+
+def test_an_entry_that_is_gone_every_time_is_tried_once_and_the_wake_up_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The queue gives the same entry again and again (its row stays); the lock is held while the loop works, so a loop that tried it again
+    would never let go of it. The count is the held point: a second try fails the test instead of spinning."""
+    attempts: list[str] = []
+
+    async def start(entry: run_queue.Entry) -> WakeOutcome:
+        attempts.append(entry.execution_id)
+        if len(attempts) > 1:
+            raise _TooOften(f"{entry.execution_id} was tried {len(attempts)} times")
+        return WakeOutcome.GONE
+
+    heads = _Heads([_entry(1)], repeat=True)
+    owner = _waker(monkeypatch, heads, start)
+
+    started = asyncio.run(owner.wake())
+
+    assert (started, attempts) == (0, ["execution-1"])
+    assert owner.lock.locked() is False
+    assert owner.admission.slots.busy("task-1") is False
+
+
+@pytest.fixture
+def api(migrated_settings: Settings) -> Generator[TestClient, None, None]:
+    settings = migrated_settings.model_copy(update={"api_token": TOKEN, "secret_key": "k" * 40})
+    with TestClient(_create_app(settings), headers=HEADERS) as client:
+        yield client
+
+
+def test_a_queue_row_of_an_execution_that_is_not_queued_is_dropped_from_the_mirror_and_tried_once(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An inconsistent row (its execution is neither queued nor waiting): the start finds that out, rolls back, and says ``gone``. The row is
+    still there, so the queue gives the same entry again; the wake-up must not try it again."""
+    engine: RunEngine = api.app.state.engine  # type: ignore[attr-defined]
+    pipeline = slow_pipeline(api)
+    task = make_task(api)
+    execution_id = str(uuid.uuid4())
+    request = {
+        "pipeline_id": pipeline["id"],
+        "stage_id": None,
+        "action_id": None,
+        "started_by": "user",
+        "retarget": False,
+        "resume": None,
+    }
+    outcomes: list[WakeOutcome] = []
+    dropped: list[str] = []
+    real_start_entry = engine._start_entry
+    real_drop = engine._queue_mirror.drop_queued
+
+    async def counted(entry: run_queue.Entry) -> WakeOutcome:
+        if len(outcomes) >= 2:
+            raise _TooOften(f"{entry.execution_id} was tried {len(outcomes) + 1} times")
+        outcome = await real_start_entry(entry)
+        outcomes.append(outcome)
+        return outcome
+
+    def drop(task_id: str) -> bool:
+        dropped.append(task_id)
+        return real_drop(task_id)
+
+    monkeypatch.setattr(engine, "_start_entry", counted)
+    monkeypatch.setattr(engine._queue_mirror, "drop_queued", drop)
+
+    async def scenario() -> tuple[int, int | None]:
+        async with engine._session() as session:
+            session.add(
+                Execution(
+                    id=execution_id,
+                    task_id=task["id"],
+                    number=1,
+                    pipeline_id=pipeline["id"],
+                    status="failed",
+                    started_by="user",
+                )
+            )
+            await session.flush()
+            await run_queue.add(session, execution_id, task["id"], request)
+            await session.commit()
+        engine._queue_mirror.queued[task["id"]] = execution_id
+        started = await engine.wake()
+        async with engine._session() as session:
+            return started, await run_queue.position_of(session, execution_id)
+
+    assert api.portal is not None
+    started, position = api.portal.call(scenario)
+
+    assert outcomes == [WakeOutcome.GONE]
+    assert dropped == [task["id"]]
+    assert started == 0
+    assert (
+        position == 1
+    )  # the row is still there: nothing here removes it, the next wake-up reads the same entry once more
