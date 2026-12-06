@@ -214,8 +214,8 @@ three moments of section 2 in order.
 - The steps of the `finally` that wait (the removal of the files, the end action) log their errors and go on, so one failing step does not
   skip the next. A cancel is what can break the chain, and sections 6 and 7 are about who may cancel when.
 - **Not decided here:** a failing write of the end itself (the database does not answer in `_save`). **Today** the error leaves the task, the
-  `finally` runs, and the run stays `running` without a job until a stop or a restart. This is the same state that a verdict cancelling the
-  end write leaves, and it is not covered by section 7.
+  `finally` runs, and the run stays `running` without a job until a stop or a restart. It is the state that a verdict cancelling the end
+  write used to leave; section 7 closes that way into it, not this one.
 - Observability is limited to what helps to diagnose: the warning of the shutdown with the number of tasks it did not wait for, the number
   of stops that the emergency stop could not do, one error naming the card of a stop whose closing write failed for good (the run then stays
   as it is and a second stop closes it), and optionally one log line with the duration of the last steps. No metrics, no new service.
