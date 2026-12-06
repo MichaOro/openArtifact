@@ -215,3 +215,86 @@ def test_the_quota_gate_gives_the_weight_of_a_kind_and_zero_for_an_unknown_one()
     assert (
         gate.weights is gate.weights
     )  # the weights are read, never copied or changed by the lookup
+
+
+def test_try_reserve_takes_the_place_when_nobody_waits_and_it_fits() -> None:
+    gate = quota.QuotaGate()
+    gate.configure(_quota_settings(1.5, claude=1.0, opencode=0.5))
+    assert gate.try_reserve("a", "act-a", quota.CLAUDE_CODE, behind_waiting=False) is True
+    assert gate.holds("a", "act-a") is True
+    assert gate.ledger.used() == Decimal("1.0")
+    assert (
+        gate.try_reserve("b", "act-b", quota.OPENCODE, behind_waiting=False) is True
+    )  # 1.5 at 1.5
+    assert gate.used() == Decimal("1.5")
+    assert gate.holds("b", "act-b") is True
+
+
+def test_try_reserve_refuses_what_does_not_fit_and_changes_nothing() -> None:
+    gate = quota.QuotaGate()
+    gate.configure(_quota_settings(1.5, claude=1.0, opencode=0.75))
+    assert gate.try_reserve("a", "act-a", quota.CLAUDE_CODE, behind_waiting=False) is True
+    assert (
+        gate.try_reserve("b", "act-b", quota.OPENCODE, behind_waiting=False) is False
+    )  # 1.75 > 1.5
+    assert gate.has("b") is False
+    assert gate.used() == Decimal("1.0")
+
+
+def test_try_reserve_behind_a_waiting_run_refuses_even_when_it_would_fit_and_changes_nothing() -> (
+    None
+):
+    gate = quota.QuotaGate()
+    gate.configure(_quota_settings(2.0, claude=1.0, internal=0.25))
+    assert gate.ledger.fits(Decimal("0.25"), Decimal("2.0"))  # there would be room
+    assert gate.try_reserve("a", "act-a", quota.INTERNAL, behind_waiting=True) is False
+    assert gate.has("a") is False
+    assert gate.used() == Decimal(0)
+    assert gate.try_reserve("a", "act-a", quota.INTERNAL, behind_waiting=False) is True
+    assert gate.used() == Decimal("0.25")  # the same call goes through when nobody waits
+
+
+def test_try_reserve_with_the_quota_off_fits_everything_unless_somebody_waits() -> None:
+    gate = quota.QuotaGate()
+    assert gate.on() is False
+    assert gate.try_reserve("a", "act-a", quota.CLAUDE_CODE, behind_waiting=False) is True
+    assert gate.used() == Decimal("1.0")  # the ledger still counts what is held
+    assert gate.try_reserve("b", "act-b", quota.CLAUDE_CODE, behind_waiting=True) is False
+    assert gate.has("b") is False
+
+
+def test_try_reserve_of_a_kind_with_no_weight_holds_nothing_and_fits_even_a_full_quota() -> None:
+    gate = quota.QuotaGate()
+    gate.configure(_quota_settings(1.0, claude=1.0, internal=0))
+    assert gate.try_reserve("a", "act-a", quota.CLAUDE_CODE, behind_waiting=False) is True
+    assert (
+        gate.try_reserve("b", "act-b", quota.INTERNAL, behind_waiting=False) is True
+    )  # full, weight 0
+    assert gate.has("b") is False  # nothing is held, so nothing is to be given back
+    assert gate.used() == Decimal("1.0")
+    assert (
+        gate.try_reserve("b", "act-b", quota.INTERNAL, behind_waiting=True) is False
+    )  # still behind
+    assert gate.try_reserve("c", "act-c", "no-such-kind", behind_waiting=False) is True  # weight 0
+    assert gate.has("c") is False
+
+
+def test_try_reserve_uses_the_weight_of_the_kind_as_it_is_now() -> None:
+    gate = quota.QuotaGate()
+    gate.configure(_quota_settings(1.0, claude=0.75))
+    assert gate.try_reserve("a", "act-a", quota.CLAUDE_CODE, behind_waiting=False) is True
+    assert gate.ledger.holds("a", "act-a") is True
+    assert gate.used() == gate.weight_for(quota.CLAUDE_CODE) == Decimal("0.75")
+    assert (
+        gate.try_reserve("a", "act-b", quota.CLAUDE_CODE, behind_waiting=False) is False
+    )  # 1.5 > 1
+    assert gate.holds("a", "act-a") is True  # a refusal leaves what the card holds
+
+
+def test_try_reserve_decides_synchronously() -> None:
+    assert inspect.iscoroutinefunction(quota.QuotaGate.try_reserve) is False
+    assert "behind_waiting" in inspect.signature(quota.QuotaGate.try_reserve).parameters
+    assert (
+        inspect.signature(quota.QuotaGate.try_reserve).parameters["behind_waiting"].kind
+        is inspect.Parameter.KEYWORD_ONLY
+    )
