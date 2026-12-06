@@ -249,3 +249,15 @@ async def card_of(session: AsyncSession, task: Task) -> dict[str, Any]:
         "body": resolve_body(task.body, named),
         **{name: value for name, value in named.items() if name not in ("id", "number", "title")},
     }
+
+
+async def card_of_new(session: AsyncSession) -> dict[str, Any]:
+    """The ``card`` of an artifact that is not made yet: the built-in values empty and every field at its default, else ``None``."""
+    named = rules.card_values(await field_specs(session), {})
+    return {
+        "id": "",
+        "number": 0,
+        "title": "",
+        "body": "",
+        **{name: value for name, value in named.items() if name not in rules.BUILT_IN_NAMES},
+    }

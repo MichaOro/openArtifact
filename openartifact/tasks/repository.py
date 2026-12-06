@@ -66,7 +66,10 @@ class TaskRepository:
             body=data.body,
             status=status,
             state_id=state_id,
-            position=await self._top_position(status),
+            position=await self._end_of_pins(status)
+            if data.pinned
+            else await self._top_position(status),
+            pinned=data.pinned,
             parent_id=data.parent_id,
             pipeline_id=target[0],
             stage_id=target[1],
@@ -230,6 +233,15 @@ class TaskRepository:
             )
         ).scalar()
         return 0.0 if lowest is None else float(lowest) - 1.0
+
+    async def _end_of_pins(self, status: str) -> float:
+        """The position after the last pinned card of the lane (positions are only compared inside a block, ADR-108)."""
+        highest = (
+            await self._session.execute(
+                select(func.max(Task.position)).where(Task.status == status, Task.pinned.is_(True))
+            )
+        ).scalar()
+        return 0.0 if highest is None else float(highest) + 1.0
 
     async def _place(self, task: Task, target: str, data: TaskUpdate, result: UpdateResult) -> None:
         others = await self._lane(target, exclude=task.id)

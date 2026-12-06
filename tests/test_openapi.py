@@ -122,6 +122,7 @@ GET /api/pipelines/{graph_id}/stages -> ChainEntryRead[]
 GET /api/pipelines/{graph_id}/uses -> GraphUses
 GET /api/pipelines/{graph_id}/versions -> GraphVersionRead[]
 GET /api/pipelines/{graph_id}/versions/{number} -> GraphVersionDetail
+GET /api/pipelines/{pipeline_id}/needed-fields -> NeededFieldRead[]
 GET /api/pipelines/{ref}/observe -> ObserveRead
 GET /api/providers -> ProviderRead[]
 GET /api/providers/{ref} -> ProviderRead
