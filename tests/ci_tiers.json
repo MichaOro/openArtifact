@@ -416,7 +416,7 @@
         "tests/test_handbook_examples_code_node.py", "tests/test_handbook_examples_edit_fields.py",
         "tests/test_handbook_examples_getting_started.py", "tests/test_handbook_examples_lazy_agent.py",
         "tests/test_handbook_examples_graph_editor.py",
-        "tests/test_handbook_examples_lists_loops.py", "tests/test_handbook_examples_variables.py",
+        "tests/test_handbook_examples_lists_loops.py", "tests/test_handbook_examples_pipelines.py", "tests/test_handbook_examples_variables.py",
         "tests/test_handbook_sync.py", "tests/test_handbook_sync_live.py"
       ]
     },
