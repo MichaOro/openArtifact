@@ -55,7 +55,7 @@ def _lines(text: str) -> list[tuple[str, str, str, str]]:
 
 def test_the_front_matter_follows_the_contract_of_the_handbook() -> None:
     meta = check_page(PAGE)
-    assert (meta["id"], meta["order"], meta["since"]) == ("edit-fields", 40, "0.1.0")
+    assert (meta["id"], meta["order"], meta["since"]) == ("edit-fields", 40, "0.5.0")
     assert {"variables", "json", "markdown"} <= set(meta["tags"])
 
 

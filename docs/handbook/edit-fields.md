@@ -3,7 +3,7 @@ id: edit-fields
 title: Edit Fields in three modes
 summary: How to set variables of the run with an Edit Fields node as lines, as one JSON object or as one text, and what happens to content that is too large for variables.
 order: 40
-since: 0.1.0
+since: 0.5.0
 tags: [variables, json, markdown, files]
 ---
 

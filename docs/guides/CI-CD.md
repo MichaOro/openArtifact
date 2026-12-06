@@ -310,8 +310,9 @@ find no starting point and list the whole history in the first changelog.
 
 1. Merge work into main as usual, with commit subjects as described in "Commit messages".
 2. release-please keeps one pull request, "chore(main): release X.Y.Z", up to date. It changes
-   `openartifact/version.py` and `examples/notes-distribution/pyproject.toml` (in each the line with the
-   `x-release-please-version` marker: the version, and the version the example distribution requires), `.release-please-manifest.json`,
+   `openartifact/version.py`, `examples/notes-distribution/pyproject.toml` and `docs/handbook/index.md` (in each the line with the
+   `x-release-please-version` marker: the version, the version the example distribution requires and the `handbook_version` of the
+   cover page of the handbook), `.release-please-manifest.json`,
    `version.txt` (written by the strategy, not read by anything) and `CHANGELOG.md`. A step of `release-please.yml` then adds the
    entry of the new version to the page of releases (`docs/handbook/releases.md`, read by the assistant with `check_updates`) with
    `tools/releases_page.py`: it turns the sections of the changelog into the lists of the page (Features: New, Bug Fixes: Changed,

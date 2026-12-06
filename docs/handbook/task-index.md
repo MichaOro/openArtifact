@@ -1,0 +1,76 @@
+---
+id: task-index
+title: Task index
+summary: Look up what you want to do in OpenArtifact (sign in, make a card, run a pipeline, pass a value or JSON between nodes, loop over a list, write a prompt) and find the page that answers it.
+order: 6
+since: 0.1.0
+tags: [index, how do I, lookup]
+---
+
+# Task index
+
+Find what you want to do in the left column; the right column names the page and the section that answers it. A row exists only for a page that is in the handbook, so a missing row means the handbook does not cover it yet.
+
+## Start and the board
+
+| I want to ... | Page and section |
+|---------------|------------------|
+| Sign in, or find out why there is no sign-in page | [Getting started](getting-started.md), section "Sign in" |
+| Make my first card | [Getting started](getting-started.md), section "Make a first card" |
+| Build my first pipeline and run it | [Getting started](getting-started.md), sections "Make a first action", "Make a first pipeline" and "Start the pipeline on the card" |
+| Find out why a run failed | [Getting started](getting-started.md), section "When it does not work"; the messages of references are in [Variables and references](variables-and-references.md), section "Errors and what they say" |
+| Understand the words artifact, pipeline, stage, action, run and execution | [Getting started](getting-started.md), section "The words you meet" |
+| Add, rename, reorder or delete a lane | [Board and cards](board-and-cards.md), section "Lanes" |
+| Give a card a status or a label | [Board and cards](board-and-cards.md), sections "Status" and "Labels" |
+| Keep a card at the top of its lane | [Board and cards](board-and-cards.md), section "Pin" |
+| Make a card part of another card, or see how far its children are | [Board and cards](board-and-cards.md), section "Parent and children" |
+| Find a card by its title or number | [Board and cards](board-and-cards.md), section "Search" |
+| Take a card off the board and bring it back | [Board and cards](board-and-cards.md), section "Archive" |
+| See what was done to a card and who did it | [Board and cards](board-and-cards.md), section "History" |
+| Know why a card cannot be moved or deleted | [Board and cards](board-and-cards.md), section "While a run works on a card" |
+
+## Data between nodes
+
+| I want to ... | Page and section |
+|---------------|------------------|
+| Use the title, the text or a field of the card in a node | [Variables and references](variables-and-references.md), section "Card fields" |
+| Pass a value from one node to a later node | [Variables and references](variables-and-references.md), sections "Variables" and "Results of earlier nodes" |
+| Pass JSON from one node to another and read one value out of it | [Variables and references](variables-and-references.md), section "How JSON travels between two nodes" |
+| Give an action an input and use it inside | [Variables and references](variables-and-references.md), section "Inputs of an action" |
+| Use a secret, such as an API key, in an HTTP request | [Variables and references](variables-and-references.md), section "Secrets" |
+| Get the current time in a node | [Variables and references](variables-and-references.md), section "Loops and the time" |
+| Set variables without writing code | [Edit Fields in three modes](edit-fields.md) |
+| Put a whole JSON object into variables, or one long text into one variable | [Edit Fields in three modes](edit-fields.md), sections "JSON" and "Markdown" |
+| Run a small Python script, or build a text or a file | [The Code node](code-node.md) |
+| Hand a file from one Code node to another | [The Code node](code-node.md), section "A file in: a second Code node" |
+| Fix an error of a Code node | [The Code node](code-node.md), section "Typical errors" |
+
+## Lists and loops
+
+| I want to ... | Page and section |
+|---------------|------------------|
+| Turn a text into a list, or a list into a text | [Lists and loops](lists-and-loops.md), section "Lists" |
+| Do something for every entry of a list | [Lists and loops](lists-and-loops.md), section "For Each" |
+| Skip an entry that fails and go on | [Lists and loops](lists-and-loops.md), section "Scenario C: skip an entry that fails" |
+| Repeat something n times, or until a condition holds, or until another round brings little | [Lists and loops](lists-and-loops.md), section "Repeat" |
+| Process every file of the Workbench of a card | [Lists and loops](lists-and-loops.md), section "A worked example: process every file of the Workbench" |
+| Know the limits of a loop | [Lists and loops](lists-and-loops.md), section "Limits and what they mean" |
+
+## Agents
+
+| I want to ... | Page and section |
+|---------------|------------------|
+| Tell an agent which card it works on | [Agents and prompts](agents-and-prompts.md), section "Bring the card into the prompt"; the short version is [Explicit instead of implicit](explicit-instead-of-implicit.md) |
+| Give the tools of an agent the number of a card | [Agents and prompts](agents-and-prompts.md), section "Tools need the number" |
+| Write a good prompt | [Agents and prompts](agents-and-prompts.md), section "Build a good prompt" |
+| Choose a model, or know what a limit does | [Agents and prompts](agents-and-prompts.md), sections "Limits and cost" and "Choose the model" |
+| Let one agent check the answer of another | [Agents and prompts](agents-and-prompts.md), section "An agent checks another agent" |
+| Test an agent without side effects | [Agents and prompts](agents-and-prompts.md), section "Dry run and mock" |
+| Know why an agent answered about the wrong card, or about nothing | [Agents and prompts](agents-and-prompts.md), section "Typical errors" |
+| Stop an agent from answering "nothing found" without having looked | [Catching a lazy agent](lazy-agent.md) |
+
+## Updates
+
+| I want to ... | Page and section |
+|---------------|------------------|
+| Know what a version brought and what to do when I update | [Releases](releases.md) |
