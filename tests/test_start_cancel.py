@@ -756,3 +756,149 @@ def test_a_verdict_of_a_guard_that_comes_while_the_run_ends_does_not_cancel_its_
     assert engine._quota_gate.used() == 0
     started = api.post(f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]})
     assert started.status_code == 201
+
+
+# ── the executions that are open: who asks for an end action knows whether the run's end takes it ──
+
+
+@pytest.mark.parametrize(
+    ("outcome", "ended"), [("pass", "done"), ("raise", "failed")], ids=["done", "failed"]
+)
+def test_an_end_action_asked_while_the_run_is_open_is_kept_for_its_end_and_applied_once(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch, outcome: str, ended: str
+) -> None:
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+    in_action = _held_action(hold, monkeypatch, outcome)
+    applied = _recorded_ends(engine)
+
+    async def race() -> tuple[bool, bool, bool, bool]:
+        started = await engine.start(task["id"], pipeline["id"])
+        execution_id = started.execution_id
+        await in_action.wait()
+        kept = engine.defer_to_end(task["id"], execution_id, "archive")
+        again = engine.defer_to_end(task["id"], execution_id, "archive")  # the same ask twice
+        open_before = engine._ends.is_open(execution_id)
+        job = engine._slots.jobs[task["id"]]
+        hold.finish.set()
+        await asyncio.gather(job)
+        return kept, again, open_before, engine._ends.is_open(execution_id)
+
+    assert _on_loop(api, race, hold.finish) == (True, True, True, False)
+    assert [status for status, _ in _rows(api, task)] == [ended]
+    assert applied == [(task["id"], "archive")]
+    assert engine.deferred(task["id"]) is None
+
+
+def test_an_end_action_asked_after_the_end_of_the_run_is_applied_at_once_and_once(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+    in_action = _held_action(hold, monkeypatch)
+    applied = _recorded_ends(engine)
+
+    async def race() -> tuple[bool, list[tuple[str, str]]]:
+        started = await engine.start(task["id"], pipeline["id"])
+        await in_action.wait()
+        job = engine._slots.jobs[task["id"]]
+        hold.finish.set()
+        await asyncio.gather(job)
+        assert applied == []  # the run asked for nothing
+        kept = engine.defer_to_end(task["id"], started.execution_id, "archive")
+        await engine.apply_end(task["id"], started.execution_id)
+        await engine.apply_end(task["id"], started.execution_id)  # a second trigger finds no entry
+        return kept, list(applied)
+
+    assert _on_loop(api, race, hold.finish) == (False, [(task["id"], "archive")])
+    assert engine.deferred(task["id"]) is None
+
+
+def test_an_end_action_asked_between_the_saved_end_and_the_last_step_of_the_job_is_kept_and_applied_once(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run row says ``failed`` already, but the job is still in its last steps: the card is free and the end action is still owed. The
+    ask is taken by the job, not applied a second time at once."""
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+    ending, applied = Ending(engine, monkeypatch, "failed", "after"), _recorded_ends(engine)
+
+    async def race() -> tuple[bool, list[tuple[str, str]]]:
+        started = await engine.start(task["id"], pipeline["id"])
+        job = engine._slots.jobs[task["id"]]
+        await ending.in_walk.wait()
+        ending.go.set()
+        await ending.reached.wait()  # the end is saved, the job is held in its last steps
+        assert [status for status, _ in _rows(api, task)] == ["failed"]
+        kept = engine.defer_to_end(task["id"], started.execution_id, "archive")
+        ending.release.set()
+        await asyncio.gather(job)
+        return kept, list(applied)
+
+    assert _on_loop(api, race, *ending.events) == (True, [(task["id"], "archive")])
+    assert engine.deferred(task["id"]) is None
+
+
+@pytest.mark.parametrize("action", ["archive", "delete"])
+def test_an_ask_that_comes_after_the_end_took_the_first_is_an_entry_of_its_own_applied_once(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+    in_action = _held_action(hold, monkeypatch)
+    applied = _recorded_ends(engine)
+
+    async def race() -> tuple[bool, bool]:
+        started = await engine.start(task["id"], pipeline["id"])
+        await in_action.wait()
+        first = engine.defer_to_end(task["id"], started.execution_id, action)
+        job = engine._slots.jobs[task["id"]]
+        hold.finish.set()
+        await asyncio.gather(job)
+        assert applied == [(task["id"], action)]
+        second = engine.defer_to_end(task["id"], started.execution_id, action)
+        await engine.apply_end(task["id"], started.execution_id)
+        await engine.apply_end(task["id"], started.execution_id)
+        return first, second
+
+    assert _on_loop(api, race, hold.finish) == (True, False)
+    assert applied == [(task["id"], action), (task["id"], action)]  # two entries, each applied once
+    assert engine.deferred(task["id"]) is None
+
+
+@pytest.mark.parametrize("path", ["done", "failed", "stopped", "paused", "shut down"])
+def test_after_every_end_of_a_run_the_end_actions_hold_no_open_execution_of_it(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    task, pipeline, engine = make_task(api), _flow(api), _engine(api)
+    applied = _recorded_ends(engine)
+    ending = Ending(engine, monkeypatch, "paused", "after") if path == "paused" else None
+    in_action = (
+        _held_action(hold, monkeypatch, "raise" if path == "failed" else "pass")
+        if ending is None
+        else None
+    )
+
+    async def race() -> tuple[bool, bool]:
+        started = await engine.start(task["id"], pipeline["id"])
+        execution_id = started.execution_id
+        engine.defer_to_end(task["id"], execution_id, "archive")
+        opened = engine._ends.is_open(execution_id)
+        job = engine._slots.jobs[task["id"]]
+        if ending is not None:
+            await ending.in_walk.wait()
+            ending.go.set()
+            await ending.reached.wait()
+            ending.release.set()
+            await asyncio.gather(job)
+        else:
+            assert in_action is not None
+            await in_action.wait()
+            if path == "stopped":
+                await engine.stop(task["id"])
+            elif path == "shut down":
+                await engine.shutdown()
+            else:
+                hold.finish.set()
+                await asyncio.gather(job)
+        return opened, engine._ends.is_open(execution_id)
+
+    assert _on_loop(api, race, hold.finish, *(ending.events if ending else ())) == (True, False)
+    assert engine.deferred(task["id"]) is None
+    assert applied == ([] if path == "shut down" else [(task["id"], "archive")])

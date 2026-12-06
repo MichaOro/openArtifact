@@ -2794,7 +2794,9 @@ def test_defer_answers_that_the_execution_is_open_and_keeps_the_entry() -> None:
     assert owner.take("card", "run-1") == ("archive", "who")
 
 
-def test_defer_answers_that_the_execution_has_ended_and_leaves_the_entry_to_be_applied_at_once() -> None:
+def test_defer_answers_that_the_execution_has_ended_and_leaves_the_entry_to_be_applied_at_once() -> (
+    None
+):
     """An ask for an execution that is not open (it ended, or the process began again) says so, and still makes the entry: whoever takes it
     applies it, so the caller that applies it at once and an end that takes it first do it once between them."""
     owner = end_actions.EndActions()

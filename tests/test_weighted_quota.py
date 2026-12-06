@@ -1534,3 +1534,107 @@ def test_a_wake_up_that_is_cancelled_while_a_waiting_run_goes_on_gives_its_place
 
     assert api.portal is not None
     assert api.portal.call(close) is False
+
+
+# ── a run that waits for the quota stays open until it really ends ───
+
+
+def _recorded(engine: Any, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    applied: list[tuple[str, str]] = []
+
+    async def recorded(task_id: str, action: str, actor: Any) -> None:
+        applied.append((task_id, action))
+
+    monkeypatch.setattr(engine, "on_run_end", recorded)
+    return applied
+
+
+def test_a_run_that_waits_for_the_quota_keeps_its_entry_and_its_open_state_until_it_really_ends(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    holder, runner, engine = _a_waiting_run(api)
+    applied = _recorded(engine, monkeypatch)
+    _until_it_waits(api, gates, runner)
+    execution_id = _newest(api, runner)["id"]
+    assert engine._ends.is_open(execution_id) is True  # its job ended, the run did not
+    assert (
+        engine.defer_to_end(runner["id"], execution_id, "archive") is True
+    )  # asked while it waits
+    assert (engine.deferred(runner["id"]), applied) == ("archive", [])
+    gates.release(holder)
+    gates.release(runner)  # the quota has room: the same execution goes on and ends
+    _until(api, runner, "done")
+    wait_until(lambda: runner["id"] in engine._slots.jobs, lambda held: not held)
+    assert applied == [(runner["id"], "archive")]
+    assert (engine.deferred(runner["id"]), engine._ends.is_open(execution_id)) == (None, False)
+
+
+def test_a_run_that_goes_on_after_its_wait_opens_its_execution_again(
+    api: TestClient, gates: Gates
+) -> None:
+    """After a restart the set of open executions is empty (it is not stored) and the run that waited goes on with a new job: the job that
+    begins opens its execution. The set is emptied here the way a restart does."""
+    holder, runner, engine = _a_waiting_run(api)
+    _until_it_waits(api, gates, runner)
+    execution_id = _newest(api, runner)["id"]
+    assert engine._ends.close(execution_id) is True
+    assert (
+        engine._ends.defer(runner["id"], execution_id, "archive") is False
+    )  # nobody holds it open
+    engine._ends.forget(runner["id"], execution_id)
+    gates.release(holder)  # the quota has room; the runner's action waits for its permit
+    _until(api, runner, "running")
+    assert engine._ends.is_open(execution_id) is True
+    gates.release(runner)
+    _until(api, runner, "done")
+    wait_until(lambda: runner["id"] in engine._slots.jobs, lambda held: not held)
+    assert engine._ends.is_open(execution_id) is False
+
+
+def test_the_stop_of_a_waiting_run_applies_its_end_action_once_and_closes_its_execution(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    holder, runner, engine = _a_waiting_run(api)
+    applied = _recorded(engine, monkeypatch)
+    _until_it_waits(api, gates, runner)
+    execution_id = _newest(api, runner)["id"]
+    assert engine.defer_to_end(runner["id"], execution_id, "archive") is True
+    assert _stop(api, runner).status_code == 200
+    assert applied == [(runner["id"], "archive")]
+    assert (engine.deferred(runner["id"]), engine._ends.is_open(execution_id)) == (None, False)
+    assert engine.defer_to_end(runner["id"], execution_id, "archive") is False  # it has ended
+    _nothing_left(api, runner)
+
+
+def test_a_waiting_run_that_is_lost_closes_its_execution_when_it_applies_its_end_action(
+    api: TestClient, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    holder, runner, engine = _a_waiting_run(api)
+    applied = _recorded(engine, monkeypatch)
+    _until_it_waits(api, gates, runner)
+    execution_id = _newest(api, runner)["id"]
+    assert engine.defer_to_end(runner["id"], execution_id, "archive") is True
+    settings = api.app.state.settings  # type: ignore[attr-defined]
+    with sqlite3.connect(settings.data_dir / settings.database_filename) as db:
+        db.execute("UPDATE pipeline_runs SET status = 'stopped' WHERE task_id = ?", (runner["id"],))
+    gates.release(holder)  # the wake-up finds the run lost
+    _until(api, runner, "failed")
+    wait_until(lambda: len(engine._waker.wakes), lambda left: left == 0)
+    assert applied == [(runner["id"], "archive")]
+    assert engine._ends.is_open(execution_id) is False
+
+
+def test_a_queued_start_that_is_cancelled_was_never_open(api: TestClient, gates: Gates) -> None:
+    """A start that waits in the queue has no job yet, so its execution is not open; cancelling it leaves nothing open either."""
+    holder, runner, engine = _a_waiting_run(api)
+    _until_it_waits(api, gates, runner)
+    queued = make_task(api)
+    assert _go(api, queued, _flow(api, HEAVY)).status_code == 202  # behind the run that waits
+    execution_id = _newest(api, queued)["id"]
+    assert engine._ends.is_open(execution_id) is False
+    assert _stop(api, queued).json()["note"] == "Cancelled while queued"
+    assert engine._ends.is_open(execution_id) is False
+    assert engine.defer_to_end(queued["id"], execution_id, "archive") is False
+    engine._ends.forget(queued["id"], execution_id)
+    assert engine._ends.is_open(_newest(api, holder)["id"]) is True  # the run that works is open
+    assert engine._ends.is_open(_newest(api, runner)["id"]) is True  # and so is the one that waits
