@@ -145,6 +145,7 @@
         "tests/test_decimal_separator.py": {"tests": 10, "seconds": 7.8, "basis": "estimate", "block": 4},
         "tests/test_definition_changes.py": {"tests": 17, "seconds": 19.0, "basis": "estimate", "block": 2},
         "tests/test_definition_changes_sites.py": {"tests": 15, "seconds": 16.5, "basis": "estimate", "block": 1},
+        "tests/test_deploy_agent_network.py": {"tests": 4, "seconds": 0.6, "basis": "estimate", "block": 1},
         "tests/test_diff_coverage.py": {"tests": 12, "seconds": 3.6, "basis": "estimate", "block": 4},
         "tests/test_dry_run.py": {"tests": 31, "seconds": 36.3, "basis": "estimate", "block": 3},
         "tests/test_dry_run_standalone.py": {"tests": 12, "seconds": 16.2, "basis": "measured", "block": 4},
