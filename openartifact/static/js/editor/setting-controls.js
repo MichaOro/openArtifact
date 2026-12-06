@@ -74,9 +74,10 @@ class SettingControl {
     this.save = save;
     this.busy = false;
     this.again = false;
-    // a text that takes references shows the names of the nodes where the value holds their ids (reference-names.js) and saves the ids
-    this.names = suggest && setting.references && this.takesReferences() ? new ReferenceNames(() => suggest.nodes()) : null;
-    this.input = this.createInput(value);
+    // a setting that takes references shows the names of the nodes where the value holds their ids (reference-names.js) and saves the ids, whatever
+    // its control looks like (a text, lines, the rows of a list of changes): the control makes its input from the value as it is shown
+    this.names = suggest?.nodes && setting.references ? new ReferenceNames(() => suggest.nodes()) : null;
+    this.input = this.createInput(this.names ? this.names.displayValue(value) : value);
     if (this.names && typeof this.input.value === "string") this.input.value = this.names.display(this.input.value);
     this.input.dataset.focusKey = `setting-${setting.key}`;
     if (this.constructor.kind !== "toggle")
@@ -182,11 +183,17 @@ class SettingControl {
     }
   }
 
+  /** The value with the ids of the nodes it names (the value itself when it names none, so a list that did not change is still the stored one). */
+  #withIds(value) {
+    const converted = this.names.storedValue(value);
+    return typeof value === "object" && value !== null && JSON.stringify(converted) === JSON.stringify(value) ? value : converted;
+  }
+
   async #saveCurrent() {
     let value;
     try {
       value = this.parse(this.read());
-      if (this.names && typeof value === "string") value = this.names.stored(value); // the ids go to the server, what the user reads stays the names
+      if (this.names) value = this.#withIds(value); // the ids go to the server, what the user reads stays the names
     } catch (error) {
       this.fail(error.message);
       return;

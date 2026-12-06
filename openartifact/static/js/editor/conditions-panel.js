@@ -17,6 +17,7 @@ import { countConditions, hasType, problemOf, problemsOf } from "../components/e
 import { suggestErrorKindsWhen } from "./error-kind-suggest.js";
 import { mentionsErrorKind } from "./error-kinds-model.js";
 import { suggestReferences } from "./reference-suggest.js";
+import { ReferenceNames } from "./reference-names.js";
 import { DEFAULT_TREE } from "./conditions-model.js";
 import { CONFIRM_DEPTH, dialogSettings, expressionSpec, footerText } from "./conditions-schema.js";
 import { registerNodeWindow } from "./node-window-model.js";
@@ -94,7 +95,11 @@ export function buildConditionsPanel({ node, type, editor, source, confirm, stat
     if (role === "right") suggestErrorKindsWhen(input, () => mentionsErrorKind(current().left));
   };
   const builder = new RuleBuilder(treeBox, { expression: spec }, { onChange: changed, confirm, decorate });
-  builder.load(structuredClone(stored && typeof stored === "object" ? stored : DEFAULT_TREE));
+  // the window shows the names of the nodes the texts refer to, never their ids, and saves the ids (ADR-082, update of 2026-12-06): one converter both ways, so a
+  // node that is gone goes back to its own id
+  const names = source?.nodes ? new ReferenceNames(() => source.nodes()) : null;
+  const shownTree = (tree) => (names ? names.displayValue(tree) : tree);
+  builder.load(shownTree(structuredClone(stored && typeof stored === "object" ? stored : DEFAULT_TREE)));
   const baseline = JSON.stringify(builder.read());
   changed(builder.read());
 
@@ -106,7 +111,7 @@ export function buildConditionsPanel({ node, type, editor, source, confirm, stat
     async save() {
       const tree = builder.read();
       if (JSON.stringify(tree) !== baseline) {
-        const message = await editor.saveSetting(node, setting, tree);
+        const message = await editor.saveSetting(node, setting, names ? names.storedValue(tree) : tree);
         if (message) {
           const { path, text } = problemOf(message);
           builder.setProblems(new Map([[path, { level: "error", text }]]));
