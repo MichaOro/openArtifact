@@ -184,7 +184,7 @@
         "tests/test_external_node.py", "tests/test_external_opencode.py", "tests/test_external_service.py",
         "tests/test_installer.py", "tests/test_installer_opencode.py", "tests/test_runtime_agent.py",
         "tests/test_runtimes_api.py", "tests/sandbox/test_agent_jobs.py", "tests/sandbox/test_opencode_jobs.py",
-        "tests/test_deploy_agent_network.py"
+        "tests/test_deploy_agent_network.py", "tests/test_egress_allow_list.py"
       ]
     },
     {

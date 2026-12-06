@@ -154,6 +154,7 @@
         "tests/test_edit_fields_modes.py": {"tests": 44, "seconds": 23.1, "basis": "estimate", "block": 4},
         "tests/test_editor_slots.py": {"tests": 18, "seconds": 13.5, "basis": "estimate", "block": 4},
         "tests/test_effects.py": {"tests": 46, "seconds": 13.8, "basis": "estimate", "block": 4},
+        "tests/test_egress_allow_list.py": {"tests": 22, "seconds": 1.0, "basis": "estimate", "block": 1},
         "tests/test_end_action.py": {"tests": 3, "seconds": 0.9, "basis": "estimate", "block": 3},
         "tests/test_engine.py": {"tests": 31, "seconds": 34.1, "basis": "estimate", "block": 1},
         "tests/test_engine_clock.py": {"tests": 4, "seconds": 1.2, "basis": "estimate", "block": 3},
