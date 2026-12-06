@@ -71,9 +71,14 @@ from openartifact.engine.loops import LOOP_KINDS, Arrival
 from openartifact.engine.results import NodeResult, failed
 from openartifact.engine.retry import retry_of, tried
 from openartifact.engine.schemas import ExecutionRead, NodeResultRead, RunRead, RunStageRead
-from openartifact.engine.snapshot import NestingError, build_action_snapshot, build_snapshot
+from openartifact.engine.snapshot import NestingError, build_snapshot
 from openartifact.engine.storage import StorageLimits, cut_detail, load_policy
-from openartifact.engine.targets import TargetError, load_action, load_pipeline, pick_start
+from openartifact.engine.targets import (
+    TargetError,
+    load_pipeline,
+    pick_start,
+    plan_start,
+)
 from openartifact.engine.telemetry import TelemetrySource
 from openartifact.engine.waker import WakeOutcome
 from openartifact.events import EventBus
@@ -1338,23 +1343,17 @@ class RunEngine:
                 if run is not None and run.status == RunStatus.RUNNING:
                     raise ArtifactError(409, "The artifact is already being processed")
                 try:
-                    if (
-                        definition_id is not None
-                    ):  # one action by itself: its own nodes up to its Output (ADR-089)
-                        pipeline_id = definition_id
-                        snapshot = await build_action_snapshot(
-                            session,
-                            await load_action(session, definition_id),
-                            draft=version == "draft",
-                        )
-                        stage_id = action_id = None
-                        if inputs is not None:
-                            action_id = snapshot["nodes"][2][
-                                "id"
-                            ]  # the wrapper's placement of the action
-                    else:
-                        pipeline = await load_pipeline(session, pipeline_id)
-                        snapshot = await build_snapshot(session, pipeline, draft=version == "draft")
+                    plan = await plan_start(
+                        session,
+                        pipeline_id=pipeline_id,
+                        stage_id=stage_id,
+                        action_id=action_id,
+                        definition_id=definition_id,
+                        inputs=inputs,
+                        draft=version == "draft",
+                    )  # one action by itself runs its own nodes up to its Output (ADR-089)
+                    pipeline_id, snapshot = plan.pipeline_id, plan.snapshot
+                    stage_id, action_id = plan.stage_id, plan.action_id
                     snapshot["limits"] = (await load_limits(session))[
                         0
                     ].to_data()  # frozen for this run
@@ -1581,17 +1580,17 @@ class RunEngine:
             if task is None and task_id:
                 raise ArtifactError(404, "Artifact not found")
             try:
-                if definition_id is not None:
-                    pipeline_id = definition_id
-                    snapshot = await build_action_snapshot(
-                        session, await load_action(session, definition_id), draft=version == "draft"
-                    )
-                    stage_id = action_id = None
-                    if inputs is not None:
-                        action_id = snapshot["nodes"][2]["id"]
-                else:
-                    pipeline = await load_pipeline(session, pipeline_id)
-                    snapshot = await build_snapshot(session, pipeline, draft=version == "draft")
+                plan = await plan_start(
+                    session,
+                    pipeline_id=pipeline_id,
+                    stage_id=stage_id,
+                    action_id=action_id,
+                    definition_id=definition_id,
+                    inputs=inputs,
+                    draft=version == "draft",
+                )
+                pipeline_id, snapshot = plan.pipeline_id, plan.snapshot
+                stage_id, action_id = plan.stage_id, plan.action_id
                 chain = pipeline_chain(snapshot["nodes"], snapshot["edges"])
                 pick_start(chain, stage_id, action_id)
             except (TargetError, NestingError) as error:
