@@ -259,6 +259,33 @@ def test_delete_removes_the_session_and_its_messages(client: TestClient) -> None
         _run(client, lambda db: store.delete_session(db, gone))
 
 
+def test_delete_finished_removes_every_ended_session_with_its_messages_and_keeps_a_running_one(
+    client: TestClient,
+) -> None:
+    ended = {status: _make(client, status).id for status in store.STATUSES if status != "running"}
+    running = _make(client, "still running").id
+    for status, sid in ended.items():
+        _run(client, partial(store.append_message, session_id=sid, role="user", text="a"))
+        _run(client, partial(store.finish_session, session_id=sid, status=status))
+    _run(client, partial(store.append_message, session_id=running, role="user", text="b"))
+
+    removed = _run(client, store.delete_finished)
+
+    assert removed == len(ended)
+    left = _run(client, lambda db: store.list_sessions(db, limit=50))
+    assert [(s.id, s.status) for s in left] == [(running, "running")]
+    counts = _run(
+        client,
+        lambda db: db.execute(
+            text("SELECT session_id, count(*) FROM assistant_messages GROUP BY session_id")
+        ),
+    )
+    assert [tuple(r) for r in counts] == [(running, 1)], (
+        "the messages of the removed went with them"
+    )
+    assert _run(client, store.delete_finished) == 0, "nothing finished is left to remove"
+
+
 def test_creating_beyond_the_cap_removes_the_oldest_session_and_its_messages(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

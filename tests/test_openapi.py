@@ -27,6 +27,7 @@ DELETE /api/actions/{graph_id} -> -
 DELETE /api/actions/{graph_id}/edges/{edge_id} -> -
 DELETE /api/actions/{graph_id}/nodes/{node_id} -> -
 DELETE /api/agents/{ref} -> -
+DELETE /api/assistant/sessions -> HistoryCleared
 DELETE /api/assistant/sessions/{session_id} -> -
 DELETE /api/board/labels/{label} -> LabelsRead
 DELETE /api/board/states/{state} -> StatesRead

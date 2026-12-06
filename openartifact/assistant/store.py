@@ -303,6 +303,18 @@ async def delete_session(session: AsyncSession, session_id: str) -> None:
     await session.flush()
 
 
+async def delete_finished(session: AsyncSession) -> int:
+    """Remove every session that is not running, with its messages (``ON DELETE CASCADE``); returns how many.
+
+    One statement, so a session that is running stays whatever happens meanwhile; a running one is never touched.
+    """
+    done = await session.execute(
+        delete(AssistantSession).where(AssistantSession.status != "running")
+    )
+    await session.flush()
+    return int(getattr(done, "rowcount", 0) or 0)
+
+
 async def _prune(session: AsyncSession) -> None:
     """Delete the oldest sessions beyond ``MAX_SESSIONS``; the messages follow by the cascade."""
     total = await session.scalar(select(func.count()).select_from(AssistantSession))

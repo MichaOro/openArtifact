@@ -201,6 +201,7 @@ The assistant's conversation ([ADR-127](../architecture/adr/127-assistant-sessio
 | GET | `/api/assistant/sessions` | `?limit` (1 to 200, default 20) and `?offset`; `id`, `title`, `status`, `started_at`, `ended_at`, `tokens_in`, `tokens_out`, newest first (50 are kept) | 403, 422 |
 | GET | `/api/assistant/sessions/{id}` | The summary plus `error`, `notices` (the small facts in force now: `{kind: "github_rate_limit", resets_at, token}`, `resets_at` the UTC time the reading GitHub tools work again or `null`, card #290; a notice ends by itself) and the `messages` (`seq`, `role` user, assistant or tool, `text`, `tool_calls` with `name`, cut `arguments` and `ok`, `tokens`, `created_at`). The answer to a message is read here: poll while `status` is `running` | 403, 404 |
 | DELETE | `/api/assistant/sessions/{id}` | Deletes a finished session (`204`) | 403, 404, 409 (running) |
+| DELETE | `/api/assistant/sessions` | "Clear history": deletes every session that is not running, with its transcript, in one statement, and returns `{deleted}` (`200`; `0` when there is nothing to delete). A running session is never removed. No security event, like the single delete | 403 |
 
 
 | GET | `/api/v1/settings/stop` | The emergency stop (ADR-076): `active`, `since`, `available` (the personal setting `show_stop_switch`), `running` (executions running now), `aborted` | |
