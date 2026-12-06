@@ -441,6 +441,7 @@
         "tests/e2e/test_dry_run_live_flow.py": {"tests": 3, "seconds": 7.6, "basis": "estimate", "block": 1},
         "tests/e2e/test_dry_run_stop.py": {"tests": 2, "seconds": 5.1, "basis": "estimate", "block": 1},
         "tests/e2e/test_dry_run_tab.py": {"tests": 12, "seconds": 30.4, "basis": "estimate", "block": 3},
+        "tests/e2e/test_edges_under_cards.py": {"tests": 5, "seconds": 12.7, "basis": "estimate", "block": 3},
         "tests/e2e/test_edit_fields_modes.py": {"tests": 6, "seconds": 15.2, "basis": "estimate", "block": 4},
         "tests/e2e/test_editor.py": {"tests": 37, "seconds": 93.6, "basis": "estimate", "block": 2},
         "tests/e2e/test_editor_draft_events.py": {"tests": 3, "seconds": 7.6, "basis": "estimate", "block": 2},
