@@ -1230,7 +1230,7 @@ class RunEngine:
                 logger.exception("The execution queue could not be checked")
             await asyncio.sleep(interval)
 
-    def check_can_start(self, task_id: str, *, dry_run: bool = False) -> None:
+    def check_can_start(self, task_id: str) -> None:
         """Raise what would refuse a start of this artifact right now (the emergency stop, a run that is on its way or running or a start that
         waits in the queue); reads memory only and starts nothing. :meth:`start`
         makes the same checks, and marks the card in the same step, so a caller that must not store anything before a start would be refused (the answer to a question, ADR-103)
