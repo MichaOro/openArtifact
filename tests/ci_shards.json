@@ -110,6 +110,7 @@
         "tests/test_card_states.py": {"tests": 21, "seconds": 26.2, "basis": "estimate", "block": 3},
         "tests/test_cards_gateway.py": {"tests": 6, "seconds": 6.6, "basis": "estimate", "block": 1},
         "tests/test_chain.py": {"tests": 22, "seconds": 6.6, "basis": "estimate", "block": 2},
+        "tests/test_check_arc42.py": {"tests": 9, "seconds": 1.0, "basis": "estimate", "block": 4},
         "tests/test_check_commit_messages.py": {"tests": 20, "seconds": 6.0, "basis": "estimate", "block": 4},
         "tests/test_ci_trigger.py": {"tests": 5, "seconds": 1.5, "basis": "estimate", "block": 3},
         "tests/test_cleaning_finding.py": {"tests": 7, "seconds": 6.1, "basis": "estimate", "block": 4},
