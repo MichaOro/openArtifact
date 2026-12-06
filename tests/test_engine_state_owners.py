@@ -2765,9 +2765,69 @@ def test_the_end_actions_decide_synchronously() -> None:
         for name, member in vars(end_actions.EndActions).items()
         if inspect.isfunction(member) and not name.startswith("__")
     )
-    assert methods == ["defer", "deferred", "forget", "take"]
+    assert methods == ["close", "defer", "deferred", "forget", "is_open", "open", "take"]
     for name in ("__init__", *methods):
         assert inspect.iscoroutinefunction(getattr(end_actions.EndActions, name)) is False, name
+
+
+def test_the_end_actions_alone_know_no_open_execution() -> None:
+    owner = end_actions.EndActions()
+    assert owner.is_open("run-1") is False
+    assert owner.close("run-1") is False  # closing what was never open changes nothing
+
+
+def test_an_execution_is_open_from_its_open_until_its_close_and_closing_twice_is_harmless() -> None:
+    owner = end_actions.EndActions()
+    owner.open("run-1")
+    owner.open("run-1")  # a job that goes on after a wait opens the execution it already had
+    assert (owner.is_open("run-1"), owner.is_open("run-2")) == (True, False)
+    assert owner.close("run-1") is True  # one close ends it, however often it was opened
+    assert owner.is_open("run-1") is False
+    assert owner.close("run-1") is False
+
+
+def test_defer_answers_that_the_execution_is_open_and_keeps_the_entry() -> None:
+    owner = end_actions.EndActions()
+    owner.open("run-1")
+    assert owner.defer("card", "run-1", "archive", "who") is True
+    assert owner.deferred("card") == "archive"
+    assert owner.take("card", "run-1") == ("archive", "who")
+
+
+def test_defer_answers_that_the_execution_has_ended_and_leaves_the_entry_to_be_applied_at_once() -> None:
+    """An ask for an execution that is not open (it ended, or the process began again) says so, and still makes the entry: whoever takes it
+    applies it, so the caller that applies it at once and an end that takes it first do it once between them."""
+    owner = end_actions.EndActions()
+    assert owner.defer("card", "run-1", "archive", "who") is False  # never opened
+    owner.open("run-2")
+    owner.close("run-2")
+    assert owner.defer("other", "run-2", "delete", "who") is False  # closed
+    assert (owner.deferred("card"), owner.deferred("other")) == ("archive", "delete")
+    assert owner.take("card", "run-1") == ("archive", "who")
+    assert owner.take("card", "run-1") is None  # applied once
+
+
+def test_the_open_executions_are_by_execution_and_not_by_card() -> None:
+    owner = end_actions.EndActions()
+    owner.open("run-1")
+    owner.open("run-2")
+    assert owner.defer("card", "run-2", "archive") is True
+    owner.close("run-1")  # the first run of the card ended; the second one goes on
+    assert owner.defer("card", "run-2", "archive") is True
+    assert owner.defer("card", "run-1", "archive") is False
+    assert owner.is_open("run-2") is True
+
+
+def test_taking_or_forgetting_an_entry_does_not_close_the_execution() -> None:
+    """Closing is its own step of the engine: an entry that is taken (or forgotten) for a run that goes on leaves the run open."""
+    owner = end_actions.EndActions()
+    owner.open("run-1")
+    owner.defer("card", "run-1", "archive")
+    assert owner.take("card", "run-1") == ("archive", None)
+    assert owner.is_open("run-1") is True
+    owner.defer("card", "run-1", "archive")
+    assert owner.forget("card", "run-1") is True
+    assert owner.is_open("run-1") is True
 
 
 def test_the_end_actions_module_imports_only_the_standard_library() -> None:
