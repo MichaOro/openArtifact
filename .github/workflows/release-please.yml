@@ -72,6 +72,7 @@ jobs:
       contents: write
       packages: write
       actions: read # release.yml calls ci.yml, whose job "pytest (Python 3.12)" reads the artifacts of the run (coverage data)
+      id-token: write # a called workflow has at most what its caller grants: only the job that signs the image asks for it there
     uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
