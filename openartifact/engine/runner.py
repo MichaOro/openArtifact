@@ -763,16 +763,16 @@ class RunEngine:
         try:
             return await self._start(
                 task_id,
-                pipeline_id,
-                stage_id,
-                action_id,
-                started_by,
-                dry_run,
-                inputs,
-                version,
-                definition_id,
-                retarget,
-                resume,
+                pipeline_id=pipeline_id,
+                stage_id=stage_id,
+                action_id=action_id,
+                started_by=started_by,
+                dry_run=dry_run,
+                inputs=inputs,
+                version=version,
+                definition_id=definition_id,
+                retarget=retarget,
+                resume=resume,
             )
         except _NeedsQueueError:
             self._queue_mirror.begin_queuing(
@@ -937,10 +937,10 @@ class RunEngine:
         try:
             await self._start(
                 entry.task_id,
-                request["pipeline_id"],
-                request["stage_id"],
-                request["action_id"],
-                StartedBy(request["started_by"]),
+                pipeline_id=request["pipeline_id"],
+                stage_id=request["stage_id"],
+                action_id=request["action_id"],
+                started_by=StartedBy(request["started_by"]),
                 retarget=bool(request["retarget"]),
                 resume=request["resume"],
                 queued_execution_id=entry.execution_id,
@@ -1289,11 +1289,39 @@ class RunEngine:
         self._slots.set_parallel_limit(value if isinstance(value, int) else None)
         return self._slots.parallel_limit
 
-    async def _start(self, task_id: str, *args: Any, **kwargs: Any) -> RunRead:
+    async def _start(
+        self,
+        task_id: str,
+        *,
+        pipeline_id: str,
+        stage_id: str | None,
+        action_id: str | None,
+        started_by: StartedBy,
+        dry_run: bool = False,
+        inputs: Mapping[str, Any] | None = None,
+        version: str | None = None,
+        definition_id: str | None = None,
+        retarget: bool = True,
+        resume: Mapping[str, Any] | None = None,
+        queued_execution_id: str | None = None,
+    ) -> RunRead:
         """Begin the processing (see :meth:`_start_run`). The place in the weighted quota that the first action took (ADR-128) is given back when
-        the start does not end in a job."""
+        the start does not end in a job. Everything is handed on by name, so that a value for the wrong parameter is an error of the types."""
         try:
-            return await self._start_run(task_id, *args, **kwargs)
+            return await self._start_run(
+                task_id,
+                pipeline_id=pipeline_id,
+                stage_id=stage_id,
+                action_id=action_id,
+                started_by=started_by,
+                dry_run=dry_run,
+                inputs=inputs,
+                version=version,
+                definition_id=definition_id,
+                retarget=retarget,
+                resume=resume,
+                queued_execution_id=queued_execution_id,
+            )
         except BaseException:
             if not self._slots.has_job(task_id):
                 self._quota_gate.release(task_id)
@@ -1302,6 +1330,7 @@ class RunEngine:
     async def _start_run(
         self,
         task_id: str,
+        *,
         pipeline_id: str,
         stage_id: str | None,
         action_id: str | None,
