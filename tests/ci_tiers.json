@@ -411,7 +411,8 @@
       "name": "handbook-docs", "tier": "extended",
       "reason": "the handbook chapters' examples and the sync from the repository: documentation, no contract of the application",
       "patterns": [
-        "tests/test_handbook_examples_agents_prompts.py", "tests/test_handbook_examples_board.py",
+        "tests/test_handbook_examples_actions.py", "tests/test_handbook_examples_agents_prompts.py",
+        "tests/test_handbook_examples_board.py",
         "tests/test_handbook_examples_code_node.py", "tests/test_handbook_examples_edit_fields.py",
         "tests/test_handbook_examples_getting_started.py", "tests/test_handbook_examples_lazy_agent.py",
         "tests/test_handbook_examples_lists_loops.py", "tests/test_handbook_examples_variables.py",
