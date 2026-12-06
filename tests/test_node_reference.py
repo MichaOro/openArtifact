@@ -15,8 +15,8 @@ assert _SPEC is not None and _SPEC.loader is not None
 tool = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(tool)
 
-#: Kinds whose manifest text breaks a rule of the pages today: the test is expected to fail for them (strict, so that it says when the
-#: manifest is fixed and the entry can go). A page for the kind cannot hold its block until then.
+#: Kinds whose manifest text uses a word the pages do not use: the test is expected to fail for them (strict, so that it says when the
+#: manifest changes and the entry can go). A page that holds such a block is named in ALLOWED_FORBIDDEN of tests/test_handbook_pages.py.
 KNOWN_BROKEN = {
     "github": "its option labels say 'Review' / 'reviews' (the GitHub object), a word the pages do not use"
 }
@@ -43,7 +43,7 @@ def test_the_kinds_are_the_ones_the_menu_offers() -> None:
 
 def test_the_block_of_the_code_node_has_its_settings_ports_and_result() -> None:
     block = tool.render("script")
-    assert "| Setting | Key | Type | Default | Required/level | What it does |" in block
+    assert "| Setting | Key | Type | Default | Level | What it does |" in block
     assert "| Code | `code` | code, up to 100000 characters (python) | empty | Core |" in block
     assert (
         "| Timeout (seconds) | `timeout_seconds` | whole number, 1 to 600 | 30 | Optional |"
@@ -102,6 +102,16 @@ def test_a_drifted_region_is_named_with_its_page_and_kind(tmp_path: Path) -> Non
     assert tool.sync(tmp_path, write=True) == []
     assert page.read_text(encoding="utf-8") == _page("if", tool.render("if"))
     assert tool.sync(tmp_path, write=False) == []
+
+
+def test_a_product_word_in_a_block_is_left_to_the_page_test(tmp_path: Path) -> None:
+    """The GitHub node names its objects "review": the tool fills and checks the region, the page test decides whether the page may say it."""
+    page = tmp_path / "node-github.md"
+    page.write_text(_page("github", "old\n"), encoding="utf-8")
+    assert tool.sync(tmp_path, write=True) == []
+    assert tool.sync(tmp_path, write=False) == []
+    assert "review" in page.read_text(encoding="utf-8").casefold()
+    assert tool.problems_in("github", tool.render("github"))  # the word itself is still seen
 
 
 def test_an_unknown_kind_is_refused_and_left_alone(tmp_path: Path) -> None:

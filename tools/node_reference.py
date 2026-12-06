@@ -17,7 +17,7 @@ heading and the explanations around it.
 
     tools/node_reference.py                write or refresh every marked region below docs/handbook/
     tools/node_reference.py --check        exit 1 and name the page and kind of every region that differs, of an unknown kind,
-                                           of a block that breaks a page rule (a heading, a card number, a word the pages do not use)
+                                           of a block with a heading line (the words a page does not use are checked by tests/test_handbook_pages.py)
     tools/node_reference.py --print KIND   print the block of one kind (for authors)
     tools/node_reference.py --list         list the kinds that have a reference
 
@@ -187,7 +187,7 @@ def _settings(node: Any) -> list[str]:
     lines = [
         "**Settings**",
         "",
-        "| Setting | Key | Type | Default | Required/level | What it does |",
+        "| Setting | Key | Type | Default | Level | What it does |",
         "|---|---|---|---|---|---|",
     ]
     for s in node.settings:
@@ -273,17 +273,21 @@ def render(kind: str) -> str:
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
-def problems_in(kind: str, text: str) -> list[str]:
-    """What in the block of a kind breaks a rule of the handbook pages (empty when it is fine)."""
+def problems_in(kind: str, text: str, words: bool = True) -> list[str]:
+    """What in the block of a kind breaks a rule of the handbook pages (empty when it is fine). ``words=False`` leaves out the words a page
+    does not use: in a page that rule belongs to ``tests/test_handbook_pages.py``, which names the pages that may use a product's own word
+    (GitHub calls an object "review")."""
     found = [
         f"kind `{kind}`: a line starts with # (a heading)"
         for line in text.split("\n")
         if line.startswith("#")
     ]
-    words = sorted({m.group(0).casefold() for m in FORBIDDEN.finditer(text)})
+    if not words:
+        return found
+    words_found = sorted({m.group(0).casefold() for m in FORBIDDEN.finditer(text)})
     found += [
         f"kind `{kind}`: the text uses '{w}', which a page does not use (change the manifest)"
-        for w in words
+        for w in words_found
     ]
     return found
 
@@ -312,7 +316,7 @@ def sync(directory: Path, write: bool) -> list[str]:
                 )
                 return match[0]
             block = render(kind)
-            page_problems.extend(f"{shown}: {p}" for p in problems_in(kind, block))
+            page_problems.extend(f"{shown}: {p}" for p in problems_in(kind, block, words=False))
             if match["body"] != block and not write:
                 page_problems.append(
                     f"{shown}: node-reference '{kind}' differs from the manifest: run tools/node_reference.py"
