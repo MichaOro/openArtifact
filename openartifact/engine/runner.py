@@ -1102,20 +1102,22 @@ class RunEngine:
                     )
                 raise
         self._queue_mirror.drop_waiting(task_id)
-        self._bus.publish("run.updated", result.model_dump(mode="json"))
-        self.history.publish(changes)
-        self._slots.register_job(
-            task_id,
-            asyncio.create_task(
-                self._execute(
-                    task_id,
-                    execution_id,
-                    elapsed=float(request.get("elapsed") or 0.0),
-                    steps=int(request.get("steps") or 0),
-                    seq=int(request.get("seq") or 0),
-                )
-            ),
-        )
+        try:
+            self._bus.publish("run.updated", result.model_dump(mode="json"))
+            self.history.publish(changes)
+        finally:  # the run is ``running`` since the commit: it has its job whatever the news of it does
+            self._slots.register_job(
+                task_id,
+                asyncio.create_task(
+                    self._execute(
+                        task_id,
+                        execution_id,
+                        elapsed=float(request.get("elapsed") or 0.0),
+                        steps=int(request.get("steps") or 0),
+                        seq=int(request.get("seq") or 0),
+                    )
+                ),
+            )
 
     async def _unpark(self, entry: run_queue.Entry) -> None:
         """Let go a run that waited inside a called pipeline: its job is still there, waiting for this."""
