@@ -1048,3 +1048,42 @@ def test_a_wake_up_of_a_waiting_run_that_fails_keeps_its_entry_and_gives_its_pla
     assert [status for status, _ in _rows(api, waiter)] == ["done"]
     assert _rows(api, waiter)[0][1] == seen["execution"]  # the same execution, not a second one
     assert _left_over(engine, waiter["id"]) == {}
+
+
+# ── what a stop that takes a job in its last steps leaves behind ─────
+
+
+def test_a_stop_that_takes_the_job_of_a_paused_run_in_its_last_steps_wakes_the_queue_for_the_place_it_frees(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig, waiting = Rig(api, hold, monkeypatch), make_task(api)
+    assert api.put("/api/settings/personal", json={"max_parallel_executions": 1}).status_code == 200
+    begun, waker = asyncio.Event(), rig.engine._waker
+    real_start_entry = waker._start_entry
+
+    async def start_entry(entry: Any) -> Any:
+        begun.set()
+        return await real_start_entry(entry)
+
+    monkeypatch.setattr(waker, "_start_entry", start_entry)
+    seen: dict[str, Any] = {}
+
+    async def race() -> None:
+        await _in_the_removal_of_the_files_of_a_paused_run(rig)
+        seen["queued"] = (await rig.engine.start(waiting["id"], rig.pipeline["id"])).status
+        await asyncio.gather(
+            *waker.wakes
+        )  # the wake-up the queueing asked for finds no place and leaves the entry
+        seen["before the stop"] = begun.is_set()
+        seen["answer"] = await _stop(
+            rig
+        )  # takes the job out of its last steps, before it gave its place back or woke anybody
+        # the queue is woken by the stop, not by the check every 30 seconds: that one has run at the start of the application only
+        await asyncio.wait_for(begun.wait(), 5)
+        rig.let_go()
+        assert rig.job is not None
+        await asyncio.wait_for(asyncio.gather(rig.job, return_exceptions=True), 10)
+
+    _on_loop(api, race, *rig.held)
+    assert (seen["queued"], seen["before the stop"]) == ("queued", False)
+    assert seen["answer"] == NOT_PROCESSED
