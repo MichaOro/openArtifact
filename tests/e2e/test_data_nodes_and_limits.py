@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 from playwright.sync_api import Page, expect
 
+from tests.e2e.edit_fields_rows import fill_rows
 from tests.e2e.helpers import eventually
 from tests.e2e.test_execution_nodes import _add, _config, _open_action, _select
 
@@ -18,8 +19,7 @@ def test_an_edit_fields_node_is_added_and_its_fields_are_saved(
     card = _add(page, "set")
     expect(card.locator(".ge-node__kind")).to_have_text("no field yet")
     window = page.locator("#node-window")  # _add opened the node's window; Done saves it
-    fields = window.get_by_role("textbox", name="Fields", exact=True)
-    fields.fill("priority = high\nscore = ${var.points}")
+    fill_rows(window, "priority = high\nscore = ${var.points}")
     window.get_by_role("button", name="Done").click()
     expect(window).to_be_hidden()
     _config(api, definition, "set", fields="priority = high\nscore = ${var.points}")
@@ -31,7 +31,7 @@ def test_an_edit_fields_node_is_added_and_its_fields_are_saved(
     expect(window).to_be_hidden()
     _config(api, definition, "set", value_types="detect")
     card.dblclick(position={"x": 30, "y": 5})
-    fields.fill("Bad = 1")
+    fill_rows(window, "Bad = 1")
     window.get_by_role("button", name="Done").click()
     expect(
         window.locator(".field__error").filter(has_text="is not a variable name")

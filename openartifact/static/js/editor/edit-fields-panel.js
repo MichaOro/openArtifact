@@ -7,13 +7,18 @@
  *   dirty()   whether anything differs from what the node stores
  *   save()    saves what changed (a setting each); resolves when stored, throws the server's refusal after showing it at the field it is about
  *
- * The inputs are the controls of the settings (setting-controls.js): the lines of Mapping, the code field of JSON (with the check of the text as it
+ * The inputs are the rows of Mapping (components/field-rows.js: a name, a type and a value each; the setting stays the text of lines) and the controls of the
+ * settings (setting-controls.js): the code field of JSON (with the check of the text as it
  * is typed, edit-fields-model.js, and the line of the problem) and the text field of Markdown (with copy and expand). All of them are made once and
  * the ones of the other modes are hidden, so a text typed in one mode is still there when the user comes back; only the mode's fields are used.
  */
 import { createControl } from "./setting-controls.js";
-import { HELD, MODES, jsonProblem } from "./edit-fields-model.js";
+import { HELD, MODES, formatRows, jsonProblem, parseRows } from "./edit-fields-model.js";
 import { registerNodeWindow } from "./node-window-model.js";
+import { FieldRows } from "../components/field-rows.js";
+import { infoTip } from "../components/info-tip.js";
+import { suggestReferences } from "./reference-suggest.js";
+import { ReferenceNames } from "./reference-names.js";
 import { t } from "../i18n.js";
 
 /** The settings this register holds, in the order they are saved. */
@@ -29,6 +34,31 @@ function make(tag, className = "", text = null) {
   return el;
 }
 
+/** The rows of the Mapping mode as a labelled field: the label and its help like every field of the editor, the rows below. The stored text is the lines;
+ * what the window compares and saves is the text of the rows (`formatRows`), so a node nobody changed is not written again. */
+function mappingField(setting, text, source, onInput) {
+  const names = source ? new ReferenceNames(() => source.nodes()) : null;
+  const rows = new FieldRows({
+    text,
+    label: setting.label,
+    names,
+    decorate: source ? (input) => suggestReferences(input, source, { allowSecrets: false }) : null,
+    onInput,
+  });
+  const box = make("div", "ge-setting");
+  const labelled = make("div", "field");
+  const head = make("div", "field__head");
+  const label = make("span", "field__label", setting.label);
+  label.id = "edit-fields-rows-label";
+  head.append(label);
+  if (setting.help) head.append(infoTip(setting.help, { label: setting.label }).button);
+  rows.element.setAttribute("role", "group");
+  rows.element.setAttribute("aria-labelledby", label.id);
+  labelled.append(head, rows.element);
+  box.append(labelled);
+  return { rows, element: box, input: { focus: () => rows.focus() }, fail: (message) => rows.fail(message), isDirty: () => false };
+}
+
 /** The sentence for a problem of the JSON text: where, then what. */
 export function problemText(problem) {
   return `${t("editor.edit_fields.at", { line: problem.line, column: problem.column })}: ${t(`editor.edit_fields.problem.${problem.code}`, problem.params)}`;
@@ -41,6 +71,7 @@ export function buildEditFieldsPanel({ node, type, editor, source }) {
   const setting = (key) => type.settings.find((s) => s.key === key);
   const stored = (key) => node.config?.[key] ?? setting(key).default ?? "";
   const state = Object.fromEntries(KEYS.map((key) => [key, stored(key)]));
+  state.fields = formatRows(parseRows(state.fields)); // the text in the form of the rows: a node nobody changed is not written again
   const baseline = { ...state };
   const controls = {};
   const parts = {};
@@ -56,7 +87,13 @@ export function buildEditFieldsPanel({ node, type, editor, source }) {
     if (key === "mode") show();
     return null;
   };
-  for (const key of KEYS) controls[key] = createControl(setting(key), state[key], own(key), source);
+  for (const key of KEYS) {
+    if (key === "fields") continue;
+    controls[key] = createControl(setting(key), state[key], own(key), source);
+  }
+  controls.fields = mappingField(setting("fields"), stored("fields"), source, () => {
+    state.fields = controls.fields.rows.text();
+  });
   controls.mode.input.dataset.editFieldsMode = "";
   element.append(controls.mode.element);
   for (const mode of MODES) {

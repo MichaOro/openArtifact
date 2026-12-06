@@ -12,6 +12,7 @@ import pytest
 from playwright.sync_api import Locator, Page, expect
 
 from tests.e2e.conftest import SECURED_TOKEN
+from tests.e2e.edit_fields_rows import fill_rows, rows
 from tests.e2e.helpers import eventually, pick_node
 from tests.helpers import connect, graph_url, kind_of, node, post
 
@@ -131,9 +132,7 @@ def test_nodes_added_with_the_menu_and_a_variable_typed_in_the_settings_are_offe
     window = _open(
         page, {"id": page.locator(".ge-node--set").get_attribute("data-node-id")}, WINDOW
     )
-    fields = window.get_by_role("textbox", name="Fields", exact=True)
-    fields.fill("level = high")
-    fields.press("Tab")
+    fill_rows(window, "level = high")
     window.get_by_role("button", name="Done").click()  # the window saves with Done
     expect(window).to_be_hidden()
     http = {"id": page.locator(".ge-node--http").get_attribute("data-node-id")}
@@ -203,9 +202,9 @@ def test_every_field_that_takes_references_offers_the_list_its_manifest_declares
     _sign_in(page, secured_url, f"/actions/{action['slug']}")
     field = _focus(
         page,
-        _open(page, target, WINDOW if kind == "set" else DIALOG).locator(
-            f'[data-focus-key="setting-{key}"]'
-        ),
+        rows(_open(page, target, WINDOW)).first.locator(".sf__extra")
+        if kind == "set"
+        else _open(page, target, DIALOG).locator(f'[data-focus-key="setting-{key}"]'),
         [*groups, "(Remember)."],
     )
     assert _heads(page, field, "${") == [*groups, "(Remember)."]

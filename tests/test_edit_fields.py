@@ -157,7 +157,7 @@ def test_a_secret_that_got_into_the_config_is_never_replaced() -> None:
 
 
 def test_a_row_may_name_a_type_between_the_name_and_the_value() -> None:
-    assert parse_fields("a: number = 1\nvar.b :boolean= true\nc = x: y\nd: json = {\"k\": 1}") == {
+    assert parse_fields('a: number = 1\nvar.b :boolean= true\nc = x: y\nd: json = {"k": 1}') == {
         "a": "1",
         "b": "true",
         "c": "x: y",

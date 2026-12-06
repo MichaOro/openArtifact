@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 from playwright.sync_api import Locator, Page, expect
 
+from tests.e2e.edit_fields_rows import fill_rows, rows
 from tests.e2e.helpers import eventually, pick_node
 from tests.helpers import graph_url
 
@@ -37,9 +38,7 @@ def _config(api: httpx.Client, definition: dict[str, Any]) -> dict[str, Any]:
 
 
 def _fields(window: Locator) -> Locator:
-    return window.get_by_role(
-        "textbox", name="Fields", exact=True
-    )  # the label alone also names the register's panel
+    return window.get_by_role("group", name="Fields", exact=True)  # the rows of the Mapping mode
 
 
 def _json(window: Locator) -> Locator:
@@ -63,6 +62,56 @@ def test_a_double_click_opens_the_window_with_the_registers_fields_and_settings_
     expect(panel.get_by_label("Value types")).to_be_visible()
     expect(panel.get_by_label("Mode", exact=True)).to_have_count(0)  # the first register holds it
     expect(panel.get_by_label("JSON", exact=True)).to_have_count(0)
+
+
+def test_a_row_has_a_name_a_type_and_a_value_and_done_saves_the_lines(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    definition, node, window = _open(page, base_url, api)
+    expect(rows(window)).to_have_count(1)  # a node without fields starts with one row to type in
+    expect(rows(window).locator(".sf__type")).to_have_value(
+        ""
+    )  # a row has no type until one is chosen
+    expect(rows(window).locator(".sf__type option")).to_have_text(
+        ["Default", "String", "Number", "Boolean", "JSON"]
+    )
+    fill_rows(window, "score: number = 3\nname = Ann\nactive: boolean = true")
+    expect(rows(window)).to_have_count(3)
+    window.get_by_role("button", name="Done").click()
+    expect(window).not_to_be_visible()
+    eventually(
+        lambda: _config(api, definition).get("fields"),
+        "score: number = 3\nname = Ann\nactive: boolean = true",
+    )
+    expect(node.locator(".ge-node__kind")).to_have_text("score, name, active")
+    node.dblclick(position={"x": 30, "y": 5})  # opened again, the rows are what was saved
+    expect(window).to_be_visible()
+    for index, (name, kind, value) in enumerate(
+        [("score", "number", "3"), ("name", "", "Ann"), ("active", "boolean", "true")]
+    ):
+        row = rows(window).nth(index)
+        expect(row.locator(".sf__name")).to_have_value(name)
+        expect(row.locator(".sf__type")).to_have_value(kind)
+        expect(row.locator(".sf__extra")).to_have_value(value)
+
+
+def test_a_row_can_be_removed_and_a_wrong_name_is_told_before_done(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    definition, _, window = _open(page, base_url, api)
+    fill_rows(window, "a = 1\nb = 2")
+    rows(window).nth(0).get_by_role("button", name="Remove a").click()
+    expect(rows(window)).to_have_count(1)
+    expect(rows(window).locator(".sf__name")).to_have_value("b")
+    rows(window).locator(".sf__name").fill("Bad")
+    expect(window.get_by_role("alert").filter(has_text="is not a variable name")).to_have_text(
+        "Field 1 is not a variable name: use lowercase letters, digits and underscores, starting with a letter."
+    )
+    rows(window).locator(".sf__name").fill("good")
+    expect(window.get_by_role("alert").filter(has_text="is not a variable name")).to_be_hidden()
+    window.get_by_role("button", name="Done").click()
+    expect(window).not_to_be_visible()
+    eventually(lambda: _config(api, definition).get("fields"), "good = 2")
 
 
 def test_the_json_mode_shows_the_line_of_a_problem_while_typing_and_done_saves_it(
@@ -118,14 +167,16 @@ def test_the_text_typed_in_one_mode_is_still_there_when_the_user_comes_back_to_i
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
     _, _, window = _open(page, base_url, api)
-    _fields(window).fill("a = 1")
+    fill_rows(window, "a = 1")
     mode = window.get_by_label("Mode", exact=True)
     mode.select_option("json")
     _json(window).fill('{"b": 2}')
     mode.select_option("markdown")
     window.get_by_role("textbox", name="Text", exact=True).fill("kept")
     mode.select_option("mapping")
-    expect(_fields(window)).to_have_value("a = 1")
+    expect(rows(window)).to_have_count(1)
+    expect(rows(window).locator(".sf__name")).to_have_value("a")
+    expect(rows(window).locator(".sf__extra")).to_have_value("1")
     mode.select_option("json")
     expect(_json(window)).to_have_value('{"b": 2}')
     mode.select_option("markdown")

@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 from playwright.sync_api import Locator, Page, expect
 
+from tests.e2e.edit_fields_rows import rows
 from tests.e2e.helpers import add_setting
 from tests.e2e.test_agents import _agent, _provider, agents_url, api, llm, signed_in
 from tests.helpers import connect, graph_url, kind_of, node
@@ -110,7 +111,7 @@ def test_a_set_node_and_an_http_node_offer_the_results_of_the_artifact_node_too(
         action = _action(api, kind=kind)
         dialog = _open_ask(signed_in, agents_url, action, WINDOW if kind == "set" else DIALOG)
         field = (
-            dialog.get_by_role("textbox", name=label, exact=True)
+            rows(dialog).first.locator(".sf__extra")
             if kind == "set"
             else dialog.get_by_label(label, exact=True)
         )
