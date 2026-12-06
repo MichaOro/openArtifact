@@ -335,10 +335,10 @@ def test_the_memory_follows_the_database_in_the_queue_methods_of_the_start_path(
     assert _lines(unstarted[unstarted.index(guarded) + 1 :]) == [
         "self._queue_mirror.drop_queued(entry.task_id)",
         "self.history.publish(changes)",
-        "return 'gone'",
+        "return WakeOutcome.GONE",
     ]
     assert (
-        _lines(guarded.handlers[0].body)[-1] == "return 'kept'"
+        _lines(guarded.handlers[0].body)[-1] == "return WakeOutcome.KEPT"
     )  # the path that keeps the entry never reaches the drop
     lost = _engine_method("_end_lost").body
     assert _lines(lost[1:2]) == [
@@ -351,7 +351,10 @@ def test_the_memory_follows_the_database_in_the_queue_methods_of_the_start_path(
         for handler in guarded_start.handlers
         if ast.unparse(cast(ast.expr, handler.type)) == "_QueueEntryGoneError"
     )
-    assert _lines(gone.body) == ["self._queue_mirror.drop_queued(entry.task_id)", "return 'gone'"]
+    assert _lines(gone.body) == [
+        "self._queue_mirror.drop_queued(entry.task_id)",
+        "return WakeOutcome.GONE",
+    ]
 
 
 def test_forgetting_a_deleted_card_wakes_the_queue_only_when_it_was_queued(api: TestClient) -> None:
