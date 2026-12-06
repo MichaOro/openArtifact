@@ -43,7 +43,7 @@ from openartifact.ui.regions import providers as providers_regions
 from openartifact.ui.regions import settings as settings_regions
 from openartifact.version import __version__ as APP_VERSION  # noqa: N812
 from openartifact.web import navigation
-from openartifact.web.static import StaticUrls
+from openartifact.web.static import ModuleGraph, StaticUrls
 from openartifact_core import template_functions
 from openartifact_core.shell import REGIONS, SCRIPTS_SLOT, STAGES, STYLES_SLOT, region_slot
 
@@ -95,6 +95,10 @@ def _navigation_context(request: Request) -> dict[str, Any]:
         "page_modules_json": manifest_json(core, url=static_url),
         # the URL of a static file under the build, for the templates (of this application, not the last one built)
         "static_url": static_url,
+        # the hints for the head of a page: the modules it imports at once, as a flat set (web/static.py ModuleGraph)
+        "module_preload": (
+            getattr(request.app, "_module_graph", None) or ModuleGraph([], static_url)
+        ).links,
     }
 
 
@@ -106,6 +110,7 @@ install_i18n(templates)
 templates.env.globals["static_url"] = StaticUrls(
     ""
 )  # replaced by the application with the build of its static files
+templates.env.globals["module_preload"] = ModuleGraph([], StaticUrls("")).links  # likewise
 
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)

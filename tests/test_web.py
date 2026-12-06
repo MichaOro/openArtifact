@@ -211,21 +211,32 @@ def test_the_board_is_busy_until_its_cards_are_drawn_and_a_lane_with_cards_shows
     on their way; it holds quiet placeholders that the page removes when it draws the cards. An empty lane has none, and the lane that
     the page copies for a new lane has none either."""
     for number in range(5):
-        assert client.post("/api/tasks", json={"title": f"x{number}", "status": "backlog"}).status_code == 201
+        assert (
+            client.post("/api/tasks", json={"title": f"x{number}", "status": "backlog"}).status_code
+            == 201
+        )
     html = client.get("/").text
     assert re.search(r'<div class="board"[^>]* aria-busy="true"', html)
     backlog = _board_lane(html, "Backlog")
     assert backlog.count('<li class="lane__loading-card"') == 3  # the count, up to three
-    assert 'class="lane__loading"' in backlog and 'aria-hidden="true"' in backlog.split('class="lane__loading"')[1][:40]
+    assert (
+        'class="lane__loading"' in backlog
+        and 'aria-hidden="true"' in backlog.split('class="lane__loading"')[1][:40]
+    )
     assert 'class="lane__loading"' not in _board_lane(html, "Done")
     template = html[html.index('<template id="lane-template">') :]
     assert "lane__loading" not in template[: template.index("</template>")]
 
 
-def test_the_stylesheet_without_script_shows_the_lanes_as_they_always_were(client: TestClient) -> None:
+def test_the_stylesheet_without_script_shows_the_lanes_as_they_always_were(
+    client: TestClient,
+) -> None:
     """Without JavaScript no card is ever drawn: the page then has no placeholders and says what a lane holds, as before."""
     html = client.get("/").text
-    link = re.search(r"<noscript>\s*<link rel=\"stylesheet\" href=\"(/static/v[0-9a-f]{12}/css/board-static\.css)\">\s*</noscript>", html)
+    link = re.search(
+        r"<noscript>\s*<link rel=\"stylesheet\" href=\"(/static/v[0-9a-f]{12}/css/board-static\.css)\">\s*</noscript>",
+        html,
+    )
     assert link, "the noscript stylesheet is missing"
     css = client.get(link.group(1))
     assert css.status_code == 200

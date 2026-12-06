@@ -24,7 +24,7 @@ from openartifact.version import __version__
 from openartifact.web.assets import install_assets, static_files
 from openartifact.web.navigation import build_registry
 from openartifact.web.routes import templates as web_templates
-from openartifact.web.static import StaticUrls, fingerprint
+from openartifact.web.static import ModuleGraph, StaticUrls, fingerprint
 from openartifact_core import (
     FailClosedError,
     build_services,
@@ -122,6 +122,10 @@ def _assemble(settings: Settings, refuse: dict[str, str]) -> FastAPI:
     static_urls = StaticUrls(fingerprint(asset_dirs, fallback=__version__))
     web_templates.env.globals["static_url"] = static_urls
     setattr(app, "_static_urls", static_urls)  # noqa: B010
+    # the hints that let the browser fetch the modules of a page as one flat set (the files can change while the server runs in development)
+    module_graph = ModuleGraph(asset_dirs, static_urls, cache=not settings.debug)
+    web_templates.env.globals["module_preload"] = module_graph.links
+    setattr(app, "_module_graph", module_graph)  # noqa: B010
     # every part of a page region is a PageComponent whose template exists; a foreign one that is not is refused as a whole (add. 18)
     check_regions(app.state.core, web_templates.env)
     # the same for the shell's regions, stylesheets and scripts: a part that cannot be drawn is refused here, no page fails for it

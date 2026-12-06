@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "components/alert.html" import alert %}
 {% from "components/icons.html" import icon %}
+{% set entry_module = 'js/editor/editor-main.js' %}
 {% block title %}{{ t('page.' ~ section.key) }} · OpenArtifact{% endblock %}
 {% block page_styles %}<link rel="stylesheet" href="{{ static_url('css/editor.css') }}">
 <link rel="stylesheet" href="{{ static_url('css/agents.css') }}">
@@ -37,4 +38,4 @@
 </div>
 {% for window in region('openartifact.editor.windows') %}{% include window.template %}
 {% endfor %}{% endblock %}
-{% block scripts %}<script type="module" src="{{ static_url('js/editor/editor-main.js') }}"></script>{% endblock %}
+{% block scripts %}<script type="module" src="{{ static_url(entry_module) }}"></script>{% endblock %}

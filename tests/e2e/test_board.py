@@ -37,7 +37,9 @@ def test_the_lanes_are_there_before_the_cards_and_hold_placeholders_until_they_a
     expect(lanes).to_have_text(["Backlog", "In Progress", "Done"])
     expect(board.page.locator(".board")).to_have_attribute("aria-busy", "true")
     expect(board.page.locator(".board .lane__loading-card")).to_have_count(2)
-    expect(board.page.locator(".board .empty-state:visible")).to_have_count(2)  # the other two lanes are empty
+    expect(board.page.locator(".board .empty-state:visible")).to_have_count(
+        2
+    )  # the other two lanes are empty
     assert board.page.locator(".board .task-card").count() == 0
     assert held, "the card list was not asked for"
     released.append(True)

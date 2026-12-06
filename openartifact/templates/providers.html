@@ -3,6 +3,7 @@
 {% from "components/confirm_modal.html" import confirm_modal %}
 {% from "components/modal.html" import modal %}
 {% from "components/icons.html" import icon %}
+{% set entry_module = 'js/agents/providers-page.js' %}
 {% block title %}{{ t('page.providers') }} · OpenArtifact{% endblock %}
 {% block page_styles %}<link rel="stylesheet" href="{{ static_url('css/editor.css') }}">
 <link rel="stylesheet" href="{{ static_url('css/agents.css') }}">{% endblock %}
@@ -68,4 +69,4 @@
 {% endcall %}
 {{ confirm_modal("confirm-modal", t('common.delete')) }}
 {% endblock %}
-{% block scripts %}<script type="module" src="{{ static_url('js/agents/providers-page.js') }}"></script>{% endblock %}
+{% block scripts %}<script type="module" src="{{ static_url(entry_module) }}"></script>{% endblock %}
