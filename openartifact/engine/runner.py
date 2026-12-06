@@ -997,15 +997,20 @@ class RunEngine:
             return WakeOutcome.KEPT
         except Exception:
             logger.exception("The run of artifact %s could not go on after its wait", task_id)
-            if taken:
+            if taken and not self._resumed(entry):
                 self._quota_gate.release(task_id)
             return WakeOutcome.KEPT
         except BaseException:
-            # cancelled (the wake-ups are closed): the run did not go on, so it holds nothing
-            if taken:
+            # cancelled (the wake-ups are closed): a run that did not go on holds nothing; one whose resume had committed has its job and keeps
+            # its place
+            if taken and not self._resumed(entry):
                 self._quota_gate.release(task_id)
             raise
         return WakeOutcome.STARTED
+
+    def _resumed(self, entry: run_queue.Entry) -> bool:
+        """Whether the run of a waiting entry has its job again: a resume that failed or was cancelled after its commit registered the job."""
+        return not entry.parked and self._slots.has_job(entry.task_id)
 
     async def _end_lost(self, entry: run_queue.Entry) -> None:
         """A waiting entry that cannot go on although nobody cancelled it (its run row or its job is gone): its row is removed and the execution
@@ -1058,9 +1063,30 @@ class RunEngine:
             if await self._stop_gate.blocks(session):
                 raise ArtifactError(409, stop_switch.MESSAGE, stop_switch.CODE)
             await session.commit()
-            result = await self.read(session, run)
             # the run goes on with a job (also after a restart emptied the open executions): its end takes the entry asked for it
             self._ends.open(execution_id)
+            try:
+                result = await self.read(session, run)
+            except BaseException:
+                # The run is ``running`` since the commit, so it gets its job also when the caller is cancelled (the shutdown) or the answer
+                # cannot be read, as a start that has committed does (:meth:`_begin_job`). Nothing is awaited from here to the registration.
+                try:
+                    self.history.publish(changes)
+                finally:
+                    self._queue_mirror.drop_waiting(task_id)
+                    self._slots.register_job(
+                        task_id,
+                        asyncio.create_task(
+                            self._execute(
+                                task_id,
+                                execution_id,
+                                elapsed=float(request.get("elapsed") or 0.0),
+                                steps=int(request.get("steps") or 0),
+                                seq=int(request.get("seq") or 0),
+                            )
+                        ),
+                    )
+                raise
         self._queue_mirror.drop_waiting(task_id)
         self._bus.publish("run.updated", result.model_dump(mode="json"))
         self.history.publish(changes)
