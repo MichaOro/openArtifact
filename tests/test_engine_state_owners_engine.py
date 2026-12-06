@@ -662,3 +662,8 @@ def test_a_start_is_handed_on_by_name_so_that_a_swapped_argument_is_a_type_error
         assert len(call.args) == 1, name  # the card, and everything else by name
         assert {keyword.arg for keyword in call.keywords} >= {"pipeline_id", "started_by"}, name
         assert None not in {keyword.arg for keyword in call.keywords}, name  # no ** either
+
+
+def test_the_check_before_a_start_takes_the_card_and_nothing_else() -> None:
+    """A dry run is never held back by a limit and the check reads no limit: it has nothing to say about a dry run, so it is not asked."""
+    assert list(inspect.signature(RunEngine.check_can_start).parameters) == ["self", "task_id"]
