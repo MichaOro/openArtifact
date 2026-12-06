@@ -11,6 +11,9 @@ export const MODES = ["mapping", "json", "markdown"];
 /** The settings of the kind that the first register of the window holds itself (the second one shows the rest). */
 export const HELD = ["mode", "fields", "json", "markdown_name", "markdown"];
 
+/** The types a row of the Mapping mode may name (`name: type = value`; engine/fields.py `FIELD_TYPES`). A row without one follows the node's *Value types*. */
+export const FIELD_TYPES = ["string", "number", "boolean", "json"];
+
 /** The mode of a node's config; a node stored without one is a Mapping node. */
 export function modeOf(config) {
   return config?.mode || "mapping";
@@ -205,4 +208,73 @@ export function jsonKeys(text) {
   const source = String(text ?? "");
   if (source.trim() === "" || jsonProblem(source)) return [];
   return read(source).entries.map((entry) => entry.key);
+}
+
+// ── the rows of the Mapping mode ─────────────────────────────────────
+
+/** The `fields` text as rows `{name, type, value}` (`type` is "" for a row without one); a line without "=" is a row with no value yet, and the
+ * type is read as the server reads it (case does not matter). The colon is looked for left of the first "=" only, so a value may hold any colon. */
+export function parseRows(text) {
+  return String(text ?? "")
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => {
+      const equals = line.indexOf("=");
+      const head = equals < 0 ? line : line.slice(0, equals);
+      const colon = head.indexOf(":");
+      return {
+        name: (colon < 0 ? head : head.slice(0, colon)).trim().replace(/^var\./, ""),
+        type: colon < 0 ? "" : head.slice(colon + 1).trim().toLowerCase(),
+        value: equals < 0 ? "" : line.slice(equals + 1).trim(),
+      };
+    });
+}
+
+const isEmpty = (row) => row.name.trim() === "" && row.value.trim() === "";
+
+/** The rows as the `fields` text: one line each, `name = value` or `name: type = value`; a row with neither name nor value is no line. */
+export function formatRows(rows) {
+  return rows
+    .filter((row) => !isEmpty(row))
+    .map((row) => `${row.name.trim()}${row.type ? `: ${row.type}` : ""} = ${row.value.trim()}`.trimEnd())
+    .join("\n");
+}
+
+/** A name no row has: `field`, `field_2`, `field_3` ... */
+function freeName(rows) {
+  const used = new Set(rows.map((row) => row.name));
+  if (!used.has("field")) return "field";
+  let n = 2;
+  while (used.has(`field_${n}`)) n += 1;
+  return `field_${n}`;
+}
+
+export const addRow = (rows) => [...rows, { name: freeName(rows), type: "", value: "" }];
+export const removeRow = (rows, index) => rows.filter((_, i) => i !== index);
+export const setRow = (rows, index, key, value) => rows.map((row, i) => (i === index ? { ...row, [key]: value } : row));
+
+/** The row at `from` moved to place `to`; the same list when either place is not there. */
+export function moveRow(rows, from, to) {
+  if (from === to || from < 0 || to < 0 || from >= rows.length || to >= rows.length) return rows;
+  const next = [...rows];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  return next;
+}
+
+/** What is wrong with the rows as `{code, params}` (the component says it in words), or null: the server's rules for a name, a name twice and a
+ * type, so the user hears it before a request. The number is the place among the rows that are lines. */
+export function rowsProblem(rows) {
+  const seen = new Set();
+  let n = 0;
+  for (const row of rows) {
+    if (isEmpty(row)) continue;
+    n += 1;
+    const name = row.name.trim().replace(/^var\./, "");
+    if (!VAR_NAME.test(name)) return { code: "name_format", params: { n } };
+    if (row.type && !FIELD_TYPES.includes(row.type)) return { code: "type", params: { n, type: row.type.slice(0, 40) } };
+    if (seen.has(name)) return { code: "name_twice", params: { name } };
+    seen.add(name);
+  }
+  return null;
 }
