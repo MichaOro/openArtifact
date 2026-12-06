@@ -262,7 +262,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "2802f1e2ba11e4c4ea6b8e30e23460b628ca458f99c920ae1c81a8574df31ad5",
+ "openapi_sha256": "7957994f6fc3359533d0a3506c23e9aedd18e64663061eb6da99bfc319c435d2",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -7323,6 +7323,28 @@
     "403",
     "404",
     "409",
+    "413",
+    "422"
+   ],
+   "tags": [
+    "assistant"
+   ]
+  },
+  {
+   "dependencies": [
+    "openartifact.api.assistant_chat.browser_only"
+   ],
+   "endpoint": "openartifact.api.assistant_chat.build_assistant_chat_router.<locals>.clear_history",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "DELETE"
+   ],
+   "name": "clear_assistant_history",
+   "path": "/api/assistant/sessions",
+   "responses": [
+    "401",
+    "403",
     "413",
     "422"
    ],
