@@ -210,8 +210,9 @@ The CI does not run the Python tests in one job (that took 3 hours and showed it
 ## Memory: blocks in fresh processes
 
 One pytest process grows with every test it runs: the application, the engines and the caches of the libraries stay in
-memory. The whole Python suite in one process (7,672 tests) ended at about 2.9 GB, roughly 0.34 MB per test, and the
-growth is a property of the suite, not of one test. The machine has to share its memory with other services, so a run
+memory. The whole Python suite in one process (7,672 tests) ended at about 2.9 GB. A block of about 2,000 tests, run alone
+in a fresh process with coverage as the CI does it, peaked at **546 MB** (2,030 tests, 34 minutes, measured on 2026-12-06),
+so the memory does not simply grow in step with the tests, see "What grows in one process" below. The machine has to share its memory with other services, so a run
 must not need more than about 1.5 GB per process, however many tests there are. `tools/test_blocks.py` runs the Python tests
 in blocks, one after the other, **each block in its own process**, so the memory starts anew in every block:
 
@@ -282,10 +283,9 @@ growth per test.
   application, and no other cache of the suite grew. Dropping the captured text of passed reports would save the 5 to 7 KB
   per test, but it would change what `-rP` shows; the saving (14 MB for a block of 2,000 tests) is not worth that, so it is
   not done. The remaining lever is the one this tool already uses: more blocks, each in a fresh process.
-- Extrapolated, not measured: a block of 2,000 tests ends at about 300 to 350 MB without coverage, and even 25,000 tests in
-  one process would stay below 1 GB by these slopes. The 2.9 GB of the whole suite in one process at the top of this section is
-  therefore not explained by growth per test in these areas; the measured peak of a real block (the table of `blocks.md`) is
-  the figure to trust.
+- A whole block, measured: 2,030 tests of one block with coverage peaked at 546 MB; without coverage the slices above
+  suggest 300 to 350 MB. The 2.9 GB of the whole suite in one process is therefore not explained by the growth per test
+  measured in these areas; the peak of a real block (the table of `blocks.md`) is the figure to trust.
 
 ### The browser tests
 
