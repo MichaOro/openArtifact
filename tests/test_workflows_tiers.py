@@ -666,6 +666,14 @@ def test_the_job_that_publishes_the_release_has_what_it_needs_and_no_token_of_id
     assert granted == {"contents": "write"}
 
 
+def test_the_release_page_is_made_for_the_tag_the_workflow_is_given_and_not_for_its_own_ref() -> None:
+    # release-please calls this workflow with the ref of main and the tag as an input: without an explicit tag the action
+    # looks at the ref, is not on a tag and stops with "GitHub Releases requires a tag"
+    job = release_jobs()[job_of("softprops/action-gh-release")]
+    step = job["steps"][step_index(job, "softprops/action-gh-release")]
+    assert step["with"]["tag_name"] == "${{ needs.release.outputs.tag }}"
+
+
 def test_the_actions_of_the_scan_and_the_signature_are_pinned_to_a_commit() -> None:
     for action in ("aquasecurity/trivy-action", "sigstore/cosign-installer"):
         job = release_jobs()[job_of(action)]
