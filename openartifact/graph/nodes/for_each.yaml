@@ -56,7 +56,7 @@ settings:
   label: List
   type: lines
   default: ''
-  max_length: 20000
+  max_length: 100000
   placeholder: ${node:ID.data.paths}
   help: The list to go through, for example ${node:ID.data.paths}; a JSON array or one item per line also works. No secrets.
   stored_in: config
@@ -66,7 +66,7 @@ settings:
   label: Collect per item
   type: lines
   default: ''
-  max_length: 20000
+  max_length: 100000
   placeholder: '### ${loop.item}'
   help: A text worked out after every item, with ${loop.item} and the results of the branch, joined into the output. Empty - nothing is collected.
   stored_in: config

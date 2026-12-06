@@ -285,7 +285,7 @@ differ from it (`script_modules` is `ALLOWED_MODULES` of `runtime/script_host.py
 
 A setting is one `Setting(key, label, type, ...)` in a node type. The types are `integer`, `number` (whole or
 decimal), `switch`, `text` (one line), `lines` (several lines), `code` (source code, monospace) and `select` (one of
-`options`). Settings are bounded by `minimum` / `maximum` (integers and numbers), `max_length` (texts; the default is 2000 for `text` and 20000 for `lines` and `code`) and `options`; `check` is an extra validation function for a text (not sent to the editor;
+`options`). Settings are bounded by `minimum` / `maximum` (integers and numbers), `max_length` (texts; the default is 2000 for `text` and 100000 for `lines` and `code`, the length of every content text) and `options`; `check` is an extra validation function for a text (not sent to the editor;
 raise `SettingError`); `placeholder` and `help` are shown in the inspector. `Setting.validate` is the one
 place that decides whether a value fits. Using an existing type needs only the `Setting` entry.
 

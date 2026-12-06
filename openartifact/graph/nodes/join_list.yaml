@@ -40,7 +40,7 @@ settings:
   label: List
   type: lines
   default: ''
-  max_length: 20000
+  max_length: 100000
   placeholder: ${node:ID.data.paths}
   help: The list to join, usually a reference to a list of an earlier node (${node:ID.data.paths}). A JSON array or one item per line also work; no secrets.
   stored_in: config

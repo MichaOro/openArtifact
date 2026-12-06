@@ -28,6 +28,7 @@ arguments or results.
 
 from __future__ import annotations
 
+import hashlib
 import math
 import time
 from collections.abc import Callable
@@ -455,15 +456,34 @@ async def run_turns(
         data["answer_calls"] = answer.sink.calls
         if answer.sink.repaired:
             notes.append("the answer was corrected once: " + "; ".join(answer.sink.refused[0]))
-        return finish(
-            NodeResult(
-                "pass",
-                output=rendering(document),
-                reason=("Note: " + "; ".join(notes)) if notes else None,
-                data=data,
-                detail=detail,
+        files = answer.sink.files
+        if files:
+            # a text that does not fit the document is a file of the node (ADR-142): the step lists it, never shows its text
+            listed: list[dict[str, Any]] = [
+                {
+                    "path": f.path,
+                    "size": len(f.content.encode("utf-8")),
+                    "sha256": hashlib.sha256(f.content.encode("utf-8")).hexdigest(),
+                }
+                for f in files
+            ]
+            data.setdefault("files", listed)  # a field called files stays what the model reported
+            detail["files"] = listed
+            notes.append(
+                f"{'a text does' if len(files) == 1 else 'texts do'} not fit the answer the run keeps, so "
+                f"{'it is the file' if len(files) == 1 else 'they are the files'} "
+                + ", ".join(f"{f.path} (${{node:{answer.name}.file:{f.path}}})" for f in files)
+                + " of this node and the field names the file"
             )
+        result = NodeResult(
+            "pass",
+            output=rendering(document),
+            reason=("Note: " + "; ".join(notes)) if notes else None,
+            data=data,
+            detail=detail,
         )
+        result.files = list(files)
+        return finish(result)
 
     async def report(done: Completion, call: Any) -> None:
         """Run the call of the report tool of the last request (the final one: no more tools follow) and keep it in the step."""

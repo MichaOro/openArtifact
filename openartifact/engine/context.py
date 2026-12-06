@@ -81,6 +81,7 @@ from openartifact.engine.limits import (
     LOOP_MAX_ROUNDS_DEFAULT,
     WorkbenchLimits,
 )
+from openartifact.engine.long_values import spilled_path
 from openartifact.engine.results import AGENT_OUTPUT_FILE, AGENT_PROMPT_FILES
 from openartifact.graph import field_schema
 from openartifact.runtime import file_paths
@@ -97,6 +98,11 @@ CARD_LIMIT_BYTES = 40 * 1024
 #: What `${card.NAME}` is for every artifact; `text` is derived from the others (ADR-064).
 BUILT_IN_CARD = ("title", "body", "text", "number", "id")
 VARS_LIMIT_BYTES = 32 * 1024
+#: The inputs of the action or pipeline that runs now, all together (JSON in UTF-8). They are the values the caller handed in and cannot be
+#: dropped like the result of an older node, so they are not part of ``CONTEXT_LIMIT_BYTES``: counted there, one long text would make every
+#: older result vanish. A text input may be as long as every content text (``field_schema.MAX_TEXT_CHARS``); a call whose inputs are larger
+#: than this fails and says so.
+INPUTS_LIMIT_BYTES = 512 * 1024
 MAX_VARS = 100
 MAX_DEPTH = 3
 #: How deep a field of the artifact may point at another field that points at another (card #209): more is an error, not a long walk.
@@ -433,9 +439,15 @@ class RunContext:
             return legacy
         return None
 
+    def _held(self) -> int:
+        """The size the limit of the context counts: all of it except the inputs of the running definition (see :data:`INPUTS_LIMIT_BYTES`)."""
+        data = self.to_data()
+        data.pop("inputs", None)
+        return _size(data)
+
     def _fit(self) -> None:
         """Make the context fit its limit: the oldest results lose output, then data, then go."""
-        if _size(self.to_data()) <= CONTEXT_LIMIT_BYTES:
+        if self._held() <= CONTEXT_LIMIT_BYTES:
             return
         older = list(self.nodes)[:-1]
         for step in ("output", "data", "node"):
@@ -449,7 +461,7 @@ class RunContext:
                     self.nodes[key]["truncated"] = True
                 else:
                     self.nodes[key]["data"] = None
-                if _size(self.to_data()) <= CONTEXT_LIMIT_BYTES:
+                if self._held() <= CONTEXT_LIMIT_BYTES:
                     return
 
 
@@ -757,7 +769,17 @@ def resolve(ref: Reference, context: RunContext, index: NodeIndex) -> Any:
         return value
     if ref.path and value is None:
         raise ContextError(f'node "{label}" has no data')
-    return _walk(value, ref.path, f'the data of node "{label}"')
+    found_value = _walk(value, ref.path, f'the data of node "{label}"')
+    left_in = spilled_path(found_value)
+    if (
+        left_in is not None
+    ):  # a text that did not fit the data of the node (ADR-142): say where it is, never pass the marker on as text
+        shown = f"${{node:{entry.get('id')}.file:{left_in}}}" if entry.get("id") else left_in
+        raise ContextError(
+            f'the text is the file {left_in} of node "{label}" ({found_value["characters"]} characters, too long to keep in the data of the run): '
+            f"read it as {shown}"
+        )
+    return found_value
 
 
 def _check_item_path(value: str) -> None:
@@ -996,6 +1018,12 @@ def _bind(
             problems.append(f"input '{name}': {error}")
     if problems:
         raise ContextError(f"{definition_name}: {'; '.join(problems)}")
+    held = _size(bound)
+    if held > INPUTS_LIMIT_BYTES:
+        raise ContextError(
+            f"{definition_name}: the inputs together are {held // 1024 + 1} KiB, more than the "
+            f"{INPUTS_LIMIT_BYTES // 1024} KiB a run keeps"
+        )
     return bound
 
 

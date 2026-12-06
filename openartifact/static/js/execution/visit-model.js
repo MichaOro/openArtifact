@@ -7,6 +7,7 @@
  * stopped (the execution was stopped there), skipped (in front of where it started) or not-run. */
 
 import { requestFacts } from "./trace-model.js";
+import { lastFailure, runFailure, visitFailures } from "./failure-model.js";
 import { LOOPS } from "../editor/loop-model.js";
 
 /** What a node is called (a linked node carries the name of what it links to, as in the editor). */
@@ -235,7 +236,25 @@ export class FlowModel {
     }
     const edgeOrder = new Map(visit.edges.map((e, i) => [e.id, i + 1]));
     const edgeCount = new Map(visit.edges.map((e) => [e.id, e.count ?? 1])); // how often an edge was gone along (a flow written before the count has none: once)
-    return { entries, states, edgeOrder, edgeCount };
+    const errors = this.#failures(visit, entries);
+    return { entries, states, edgeOrder, edgeCount, errors };
+  }
+
+  /** Why the nodes of a visit failed or were stopped, by node id (see failure-model.js): from their own steps, from what failed inside the action or
+   * pipeline they run, and, for the node the run ended in, from the note of the execution when no step says it. */
+  #failures(visit, entries) {
+    const ending = this.visits[this.visits.length - 1];
+    const onTheWayOut = Boolean(ending) && this.chain(ending).includes(visit); // only the visits down to where the run ended hold its note
+    return visitFailures(entries, {
+      inside: (entry) => lastFailure(this.describe(entry.children[entry.children.length - 1]).errors),
+      note: onTheWayOut ? this.execution.note : "",
+      last: visit.nodes.length - 1,
+    });
+  }
+
+  /** What the top of the page says when the run failed or was stopped: `{state, text}` or null (see failure-model.js). */
+  runFailure() {
+    return this.root ? runFailure(this.execution, lastFailure(this.describe(this.root).errors)) : null;
   }
 
   /** A short description of what the visit is: its graph's name and, for an action, where it sits. */

@@ -57,7 +57,7 @@ settings:
   label: Query
   type: code
   default: ''
-  max_length: 20000
+  max_length: 100000
   placeholder: SELECT lane, count(*) FROM v_guard_artifacts GROUP BY lane
   help: One read-only SQL statement on the views of the data source; values go in as ?1, ?2, ... (never ${...}). Anything that changes data is refused by the database itself.
   stored_in: config
@@ -66,7 +66,7 @@ settings:
   label: Values
   type: lines
   default: ''
-  max_length: 20000
+  max_length: 100000
   placeholder: backlog
   help: One value per line (the first is ?1, the second ?2). ${node...} and ${var...} insert earlier results, no secrets.
   stored_in: config

@@ -37,6 +37,7 @@ from openartifact.graph.validators import (
     parse_status_spec,
 )
 from openartifact.models import GraphKind, NodeKind
+from openartifact.schemas_common import BODY_MAX_LENGTH
 
 #: The inputs one action or pipeline node can map.
 MAX_MAPPING = field_schema.MAX_FIELDS
@@ -97,7 +98,7 @@ OPERATORS = (
 )
 #: Operators that look at the left side only (the right side is ignored).
 UNARY_OPERATORS = frozenset({"is empty", "is not empty", "is true", "is false"})
-_DEFAULT_MAX_LENGTH = {"text": 2000, "lines": 20000, "code": 20000}
+_DEFAULT_MAX_LENGTH = {"text": 2000, "lines": BODY_MAX_LENGTH, "code": BODY_MAX_LENGTH}
 #: *Retry on fail* (ADR-073): how many tries in all (the first one included), how long to wait between two, and how long all the waits of
 #: one node may add up to. A node tries again only itself, never the run; the bounds keep a node from holding a run for hours.
 RETRY_MIN_TRIES = 2

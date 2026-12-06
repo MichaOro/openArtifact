@@ -53,10 +53,21 @@ def attach_output_file(result: NodeResult, name: str, limits: FileLimits) -> Nod
         )
     kept = text.encode("utf-8")
     listed: list[dict[str, Any]] = [
-        {"path": OUTPUT_FILE, "size": len(kept), "sha256": hashlib.sha256(kept).hexdigest()}
+        {
+            "path": made.path,
+            "size": len(made.content.encode("utf-8")),
+            "sha256": hashlib.sha256(made.content.encode("utf-8")).hexdigest(),
+        }
+        for made in result.files  # the texts an answer format left in files (ADR-142) stay in the list
     ]
+    earlier = list(listed)
+    listed.append(
+        {"path": OUTPUT_FILE, "size": len(kept), "sha256": hashlib.sha256(kept).hexdigest()}
+    )
     result.files = [*result.files, ResultFile(OUTPUT_FILE, text)]
     data = dict(result.data or {})
+    if earlier and data.get("files") == earlier:
+        data["files"] = listed
     data.setdefault(
         "files", listed
     )  # a field of the answer format that is called files stays what the model reported

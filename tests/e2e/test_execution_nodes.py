@@ -86,7 +86,7 @@ def test_a_code_node_is_added_configured_and_persists(
     expect(inspector.get_by_label("Code", exact=True)).to_have_value("echo hello\necho second")
     expect(inspector.get_by_label("Language")).to_have_value("python")
     expect(inspector.get_by_label("Timeout (seconds)", exact=True)).to_have_value("45")
-    expect(inspector.get_by_text("2 lines · 22 / 20000")).to_be_visible()
+    expect(inspector.get_by_text("2 lines · 22 / 100000")).to_be_visible()
 
 
 def test_a_refused_value_shows_the_server_message_and_keeps_the_text(
@@ -106,13 +106,13 @@ def test_a_refused_value_shows_the_server_message_and_keeps_the_text(
     timeout.press("Enter")
     expect(inspector.get_by_role("alert")).to_have_count(0)  # hidden again
 
-    long = "x" * 20001
+    long = "x" * 100_001
     code = inspector.get_by_label("Code", exact=True)
     code.fill(long)
     code.blur()
     expect(inspector.get_by_role("alert")).to_have_text("'code' is too long")
     expect(inspector.get_by_text("(too long)")).to_be_visible()
-    assert len(code.input_value()) == 20001  # nothing was lost
+    assert len(code.input_value()) == 100_001  # nothing was lost
     assert _stored(api, definition, "code")["config"]["code"] == ""
     code.fill("echo ok")
     code.blur()

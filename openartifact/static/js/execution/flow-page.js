@@ -14,12 +14,14 @@ import { executionSeconds, formatDuration, formatTime, originLabel, setChip } fr
 import { RunningClock } from "../tasks/history-row.js";
 import { backTarget } from "./back-link.js";
 import { Breadcrumb } from "./breadcrumb.js";
+import { shown } from "./failure-model.js";
+import { showFailure } from "./failure-view.js";
 import { loadContext, loadFlow, loadStep, loadTask, loadTurns } from "./flow-client.js";
 import { FlowPanel } from "./flow-panel.js";
 import { guardPlaces } from "./flow-guards.js";
 import { FlowView } from "./flow-view.js";
 import { PANELS_SLOT, panelFactories } from "./flow-slots.js";
-import { FlowModel, noteAgentCall, noteAgentTurn, noteToolCall } from "./visit-model.js";
+import { FlowModel, nameOf, noteAgentCall, noteAgentTurn, noteToolCall } from "./visit-model.js";
 import { t } from "../i18n.js";
 
 const REFETCH_MS = 300;
@@ -51,6 +53,9 @@ class FlowPage {
 
     this.alert = new AlertBar(root.querySelector("[data-alert]"));
     this.alert.onRetry(() => this.load());
+    // the run did not go well: the message at the top (a long text behind the link "Show error", which takes the place of Retry)
+    this.failureBar = new AlertBar(root.querySelector("[data-run-failure] [data-alert]"));
+    this.failureBar.onRetry(() => this.#showRunError());
     this.live = root.querySelector("[data-live]");
     this.up = root.querySelector("[data-up]");
     this.zoomLabel = root.querySelector("[data-zoom-label]");
@@ -60,6 +65,7 @@ class FlowPage {
       onActivate: (node) => this.activate(node.id),
       onClear: () => this.select(null),
       onZoom: (zoom) => (this.zoomLabel.textContent = `${Math.round(zoom * 100)}%`),
+      onShowError: (failure) => this.#showNodeError(failure),
     });
     this.panel = new FlowPanel({
       root: root.querySelector("[data-panel]"),
@@ -111,6 +117,36 @@ class FlowPage {
     }
   }
 
+  /** The whole text of the error of a node in the reader window; the focus goes back to the node when it closes. */
+  #showNodeError({ node, text, state }) {
+    const name = nameOf(node);
+    const title = state === "stopped" ? t("execution.flow_error.title_stopped", { name }) : t("execution.flow_error.title_failed", { name });
+    showFailure({ title, text, onClosed: () => this.view.nodeElement(node.id)?.focus() });
+  }
+
+  /** The whole text of why the run failed, in the same window. */
+  #showRunError() {
+    const failure = this.model?.runFailure();
+    if (!failure?.text) return;
+    const title = failure.state === "stopped" ? t("execution.flow_error.title_run_stopped") : t("execution.flow_error.title_run_failed");
+    showFailure({ title, text: failure.text });
+  }
+
+  /** At the top: that the run failed or was stopped and why; a text of more than 100 characters is a short line with the link "Show error". */
+  #renderFailure() {
+    const failure = this.model.runFailure();
+    if (!failure) {
+      this.failureBar.hide();
+      return;
+    }
+    const { full, long } = shown(failure.text);
+    const stopped = failure.state === "stopped";
+    const plain = stopped ? t("execution.flow_error.run_stopped") : t("execution.flow_error.run_failed");
+    if (!full) this.failureBar.show(plain);
+    else if (!long) this.failureBar.show(stopped ? t("execution.flow_error.run_stopped_why", { text: full }) : t("execution.flow_error.run_failed_why", { text: full }));
+    else this.failureBar.show(plain, { retry: true, retryLabel: t("execution.flow_error.show_error") });
+  }
+
   /** The execution is gone: say so, with the way back. */
   #vanished(text) {
     this.gone = true;
@@ -118,6 +154,7 @@ class FlowPage {
     this.clock.dispose();
     root.querySelector("[data-body]").hidden = true;
     root.querySelector("[data-head]").hidden = true;
+    this.failureBar.hide();
     root.querySelector("[data-gone]").hidden = false;
     root.querySelector("[data-gone-text]").textContent = text;
     this.alert.hide();
@@ -276,6 +313,7 @@ class FlowPage {
   #renderHead() {
     const { execution } = this.model;
     this.#renderBack();
+    this.#renderFailure();
     const artifact = this.task ? `#${this.task.number} ${this.task.title}` : null;
     root.querySelector("[data-head-title]").textContent = `Execution #${execution.number}${artifact ? ` of ${artifact}` : ""}`;
     document.title = `Execution #${execution.number}${artifact ? ` · ${artifact}` : ""} · OpenArtifact`;

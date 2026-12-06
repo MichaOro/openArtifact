@@ -40,7 +40,7 @@ settings:
   label: Code
   type: code
   default: ''
-  max_length: 20000
+  max_length: 100000
   help_doc: script_code
   stored_in: config
 - key: input_files

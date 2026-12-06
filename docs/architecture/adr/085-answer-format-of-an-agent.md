@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-040](040-agent-tools.md) (the loop ends with a report instead of free text), [ADR-047](047-agent-versions-and-use.md) (a new setting of the agent), [ADR-054](054-node-kinds-as-yaml-manifests.md) (the `fields` setting may refuse reserved names), [ADR-072](072-result-contract.md) (what `data` of an agent holds), [ADR-080](080-hand-over-tool.md) (its schema module and editor are reused)  
-**Amended by:** —  
+**Amended by:** [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md)  
 **Implemented in:** `agents/answer_format.py` (the report tool, the sink, the reminder), `agents/loop.py` (the ending of the loop, the reminder, the repair, the final request), `agents/runtime.py`, `agents/tools.py` (`Toolbox.add`, `schemas(only=)`), `agents/schemas.py` (`AgentConfig.answer_format`), `graph/field_schema.py` (`RESERVED_NAMES`), `graph/nodes/agent.yaml` (the setting `answer_format`), `static/js/agents/editor-page.js`, `static/js/editor/` (the reference list), `static/js/agents/view.js`  
 **Affected chapters:** guides [agents](../../guides/agents.md), [execution nodes](../../guides/execution-nodes.md), [api reference](../../guides/api-reference.md)
 
@@ -71,3 +71,8 @@ the **final answer** of an agent: a shape you define, a deterministic check, one
 The failures of this ADR have an error kind ([ADR-112](112-error-kind-of-a-node-result.md)): a text answer although the answer format asks for the report tool, also after the
 reminder, is `result_missing`; a report that does not fit after the one correction is `result_invalid`. A pipeline reads them as `${(Agent).error_kind}` in an If or a
 Switch; there is no extra output "result missing" on the node (the owner's decision).
+
+## Update (2026-12-06): a text may have 100,000 characters
+
+The text limit of 8000 characters and the entry limit of 500 are the standard length of a content string now (100,000, [ADR-142](142-one-standard-length-for-content-strings-and-long-values-are-files.md)).
+The document keeps its bound of 16 KiB: a document over it does not fail, its longest texts and lists become the files `answer_NAME.md` / `answer_NAME.json` of the agent node and the field holds a marker.

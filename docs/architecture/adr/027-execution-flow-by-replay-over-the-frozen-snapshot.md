@@ -62,3 +62,13 @@ and successors, and an execution knows where it is, askable without the page.
 
 A **For Each** leads the end of its branch back to its own input, so the same edge is gone along once for every item. The replay already followed this (it visits a node more than once and links two steps by the edge of the port the first one left by, [ADR-121](121-for-each-as-a-branch-with-a-back-edge.md)); what it did not do was say how often.
 `_Visit.add_edge` now **counts** every pass over an edge and still lists the edge once; `TraversedEdge.count` (`engine/flow_schemas.py`, default 1, so an older answer reads as once) carries the number. A loop between the actions of a stage ([ADR-060](060-guards.md)) is counted the same way. The steps carry the item (`run_node_results.item_index`, migration 0090) so that the display can group them; the display itself is stage 238-B.
+
+## Update (2026-12-06): why a node failed is shown at the node
+
+The page showed no reason for a failure: the note of the execution was only in the list of executions, and the step of an Output whose values could not be worked out
+(`output 'x': ... is longer than ...`) stored none. The Output step now stores its reason (`_record(..., reason)`), and the page shows the text of a failure at the node that failed
+(`execution/failure-model.js`): from the `reason` of its step, else from the error of the last round of an agent; a node that runs an action or a pipeline shows what failed inside it; the note of the execution is the
+reason of the node a run ended in only where nothing else in that visit says why (a run that was stopped, an action whose input did not fit). Up to 100 characters the text is under the node; a longer one is a short
+line with the link *Show error* (*Fehler anzeigen*) that opens the whole text in the reader window (ADR-096), with its copy button; Escape closes it and the focus goes back to the node. The top of the page says that the
+run failed or was stopped, with the same text and the same link (the alert bar, whose button is the link). The rows of the dry-run panel in the editor are rows of the list and open this page, so the rule holds for a dry run there too.
+

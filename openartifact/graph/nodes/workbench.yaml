@@ -97,7 +97,7 @@ settings:
   label: Content
   type: lines
   default: ''
-  max_length: 20000
+  max_length: 100000
   placeholder: ${node:ID.file:report.md}
   help: 'The text to keep: a file of another node (${node:ID.file:PATH}) or any text with ${node...}, ${var...} or ${card...} references. Text only, no secrets.'
   stored_in: config

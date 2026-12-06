@@ -254,6 +254,10 @@ An action definition can say what it needs and what it gives (ADR-083). Both are
   fails the run: `Greet: input 'who' is required and has no value`. A value that does not fit the type fails with the input and the value.
 - **Outputs are read by the id of that node.** The same definition placed twice, or three times, gives each placement its own outputs, so the third
   action can take the outputs of the first and the second.
+- **Long texts.** A text input or output may have 100,000 characters, like a card text (ADR-142). The outputs are the `data` of the node and the run keeps 64 KiB of
+  context for everything, so outputs that together are more than 16 KiB leave their longest texts (and lists) in files of the node: `output_NAME.md` for a text,
+  `output_NAME.json` for a list. The output then holds `{"spilled_to_file": "output_NAME.md", "characters": N}`; a node that reads `${node:ID.data.NAME}` of it fails and
+  says which file to read instead, and `${node:ID.file:output_NAME.md}` is the whole text (it lasts until the execution ends). The inputs of one call together are at most 512 KiB.
 
 The result of a node that ran a definition with a contract carries the result contract (`success`, `outcome`, `reason`, `attempts`); a node that ran a definition
 without one has no result of its own. A called pipeline works the same way: it declares its inputs on its Trigger and its outputs on its **Complete**, the pipeline node that calls it
@@ -351,7 +355,7 @@ application has no API token (open mode).
 
 | Setting | Values | Default |
 |---------|--------|---------|
-| Code | Python, up to 20000 characters | empty (an empty program fails with "The code is empty") |
+| Code | Python, up to 100000 characters | empty (an empty program fails with "The code is empty") |
 | Description | up to 1000 characters; for the people who read the pipeline, no effect on the run | empty |
 | Timeout (seconds) | 1 to 600 | 30 |
 | Output limit | 1 KiB to 64 MiB; what the node keeps of what the script prints; never above `OPENARTIFACT_CODE_OUTPUT_LIMIT_BYTES` | the instance's limit (64 KiB) |
@@ -423,7 +427,7 @@ documents and data and needs no commands, use the [Code node](#code-node) instea
 | Setting | Values | Default |
 |---------|--------|---------|
 | Language | `sh` or `python` | `sh` |
-| Code | up to 20000 characters | empty (an empty program fails with "The code is empty") |
+| Code | up to 100000 characters | empty (an empty program fails with "The code is empty") |
 | Secrets | one secret name per line, up to 32 | none |
 | Timeout (seconds) | 1 to 600 | 30 |
 | Output limit | optional: a size (B, KiB, MiB) from 1 KiB to 64 MiB; never above `OPENARTIFACT_CODE_OUTPUT_LIMIT_BYTES` | the limit of the instance (64 KiB) |
@@ -530,7 +534,7 @@ Sends one request and passes when the status is accepted.
 | Method | `GET`, `POST`, `PUT`, `PATCH`, `DELETE` | `GET` |
 | URL | `http` or `https`, up to 2000 characters, no user name or password | empty (fails with "The URL is empty") |
 | Headers | one `Name: value` per line | none |
-| Body | text, up to 20000 characters, sent as UTF-8 | none |
+| Body | text, up to 100000 characters, sent as UTF-8 | none |
 | Timeout (seconds) | 1 to 120; covers name resolution, connecting, sending and reading | 30 |
 | Success status | comma separated codes or ranges, 100 to 599, for example `200-299, 404` | `200-299` |
 
@@ -839,7 +843,7 @@ can be offered to an [agent](agents.md) as a *Postgres Tool*.
 | Setting | Values | Default |
 |---------|--------|---------|
 | Secret with the connection URL | the *name* of a stored secret that holds `postgresql://user:password@host:5432/db` (an `@` in the user name or the password is written as `%40`; a URL with more than one `@` is refused) | empty (fails with "No secret with the connection URL is set") |
-| Query | one SQL statement, up to 20000 characters, stored in plain text | empty |
+| Query | one SQL statement, up to 100000 characters, stored in plain text | empty |
 | Values | one value per line: the first is `$1`, the second `$2`, ...; may hold `${node...}` and `${var...}`, no secrets | none |
 | Allow changes | off: the database refuses every change; on: the statement may change data | off |
 | Private network | the database is on a private network (also needs the operator's switch, below) | off |

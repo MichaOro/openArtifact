@@ -180,7 +180,7 @@ settings:
   label: Comment
   type: lines
   default: ''
-  max_length: 20000
+  max_length: 100000
   help: 'The text (Markdown, line breaks are kept). May hold ${node...}, ${var...} or ${card...}, for example the question an agent worked out: ${node.NAME.data.question}; no secrets.'
   stored_in: config
   check: not_secret

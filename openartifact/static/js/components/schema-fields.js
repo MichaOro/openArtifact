@@ -200,7 +200,7 @@ export class SchemaFields {
   extraInput(field, index, name) {
     const shown = field[this.extra] ?? "";
     const extra = this.typed("input", "sf__extra", this.names ? this.names.display(shown) : shown, (value) => this.change(index, this.extra, this.names ? this.names.stored(value) : value));
-    extra.maxLength = 2000;
+    extra.maxLength = this.limits.extra_chars ?? LIMITS.extra_chars; // a default or a value is a content text: the server says how long
     extra.spellcheck = false;
     // a wide row has the column headers of its columns; the default of an input sits on a line of its own without one: it says what it is
     if (!this.wide) extra.placeholder = t(`components.schema_fields.${this.extra}_placeholder`);

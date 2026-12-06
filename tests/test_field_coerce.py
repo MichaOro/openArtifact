@@ -89,3 +89,15 @@ def test_the_editor_is_told_the_types_and_bounds_and_an_output_is_never_required
 def test_a_document_with_a_lone_surrogate_cannot_be_stored_and_says_so() -> None:
     fields = [_field("text")]
     assert schema.validate(fields, {"f": "\ud800"}) == ["the document cannot be stored as JSON"]
+
+
+def test_an_input_or_output_text_may_be_as_long_as_every_other_text_of_the_application() -> None:
+    for length in (20_000, 100_000):
+        assert schema.coerce(_field("text"), "x" * length) == "x" * length
+    with pytest.raises(ValueError, match=r"^'f' is longer than 100000 characters$"):
+        schema.coerce(_field("text"), "x" * 100_001)
+
+
+def test_the_editor_is_told_how_long_a_default_and_a_value_may_be() -> None:
+    assert schema.describe("default")["field_limits"]["extra_chars"] == 100_000
+    assert schema.describe("value")["field_limits"]["extra_chars"] == 100_000
