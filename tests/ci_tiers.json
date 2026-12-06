@@ -71,7 +71,7 @@
         "tests/test_forms.py", "tests/test_setting_metadata.py", "tests/test_setting_validators.py",
         "tests/test_window_rule.py", "tests/test_navigation_modularity.py", "tests/test_menu_kinds_addable.py",
         "tests/test_shell_golden.py", "tests/test_core_registry.py", "tests/test_core_independence.py",
-        "tests/test_core_placement.py", "tests/test_core_introspection.py", "tests/test_slot_reference.py",
+        "tests/test_core_placement.py", "tests/test_core_introspection.py", "tests/test_slot_reference.py", "tests/test_node_reference.py",
         "tests/test_assets_golden.py", "tests/test_core_assets.py", "tests/test_forms_slot.py",
         "tests/test_forms_golden.py", "tests/test_routers_slot.py", "tests/test_lifecycle_golden.py",
         "tests/test_lifecycle_slot.py", "tests/test_node_kinds_golden.py", "tests/test_migration_golden.py",

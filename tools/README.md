@@ -19,6 +19,11 @@ Development tooling, standard library only.
   (`Registry.describe(adaptation=True)`: every slot with its owner, whether it is arrangeable, its description and the built-in
   contributions with order and adapt level); `--check` compares the file with the registration and exits with 1 when it differs.
   `tests/test_slot_reference.py` runs the same comparison. `python tools/slot_reference.py [--check]`.
+- `node_reference.py` — writes the reference of a node kind (settings table, ports, result) into the handbook pages from the
+  node registry the application builds from its manifests; a page marks a region with `<!-- node-reference: KIND -->` ...
+  `<!-- /node-reference -->`; `--check` names the page and kind that differs (or an unknown kind, or a text that breaks a page
+  rule); `--print KIND` prints one block; `--list` the kinds. `tests/test_node_reference.py` runs the same comparison.
+  `python tools/node_reference.py [--check | --print KIND | --list]`.
 - `smoke_compose.sh IMAGE` — starts `deploy/docker-compose.yml` as shipped (the application and the runner with the Docker
   socket) with the image, a throw-away token and key, runs an Execute Command node with a secret through the API and checks the
   sandbox's boundaries (`smoke_compose_job.py`); refuses to run when `deploy/.env` exists, removes all it made. Used by CI.
