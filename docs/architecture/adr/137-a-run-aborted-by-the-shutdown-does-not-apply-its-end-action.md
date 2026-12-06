@@ -156,13 +156,13 @@ window covers a wake-up that ends a lost run and is cancelled by the shutdown be
 cancelled after its commit. This is accepted: a store would need a migration and would change the rule above (the end action of an
 interrupted run is not applied) for a window that is short and loses nothing but an intention.
 
-The entries are by card, with the execution that asked, as before. **From this change on** `EndActions` also knows which executions are
-open: `open(execution_id)` when a job begins (also the job that goes on with a run that waited), `close(execution_id)` in the step that
-takes or forgets the entry, and `defer(...)` answers synchronously whether the execution is open (the entry is kept) or has already ended
-(the caller applies the action at once). The set is not stored either: after a restart it is empty and every job that begins opens its
-execution. The check of the service, which looks at the database again after it has made an entry (`_settle_end`), goes away with this.
-An ask that arrives after the close is applied on its own, so a run that asks twice around its own end may cause two actions; each entry
-is applied at most once.
+The entries are by card, with the execution that asked. `EndActions` also knows which executions are open: `open(execution_id)` when a job begins
+(also the job that goes on with a run that waited for the quota), `close(execution_id)` in the step that takes or forgets the entry, and
+`defer(...)` answers synchronously whether the execution is open (the entry is kept and the end of the run takes it) or has already ended (the
+caller applies the action at once with `apply_end`; the entry is made in both cases, and taking it is what makes the action happen once). A run that waits for the quota keeps its entry and stays open until it really ends. The set is
+not stored either: after a restart it is empty and every job that begins opens its execution. The service does not look at the database again
+after it has made an entry. An ask that arrives after the close is applied on its own, so a run that asks twice around its own end may cause two
+actions; each entry is applied at most once.
 
 ### 6. The shutdown waits for the tail of a run that ended by itself
 
