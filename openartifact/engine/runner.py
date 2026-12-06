@@ -1806,7 +1806,6 @@ class RunEngine:
                             )  # the places behind it move up
                         await session.commit()
                         wakes_itself = waiting
-                        result = await self.read(session, run)
                 except OperationalError as error:
                     # a write that found the database locked after its own wait is tried again (the session rolled back, the run row is read afresh);
                     # any other error, and the last try, go on as they are
@@ -1826,6 +1825,7 @@ class RunEngine:
                     await asyncio.sleep(_STOP_WRITE_PAUSE_SECONDS)
                 else:
                     break
+            result = await self._read_stopped(run)
         finally:
             if owed is not None:
                 # the job was cancelled in its last steps, before it gave its place back, and this stop ends in a refusal: who took the job
@@ -1847,6 +1847,25 @@ class RunEngine:
         if execution_id is not None:
             await self._apply_end(task_id, execution_id)
         return result
+
+    async def _read_stopped(self, run: PipelineRun) -> RunRead:
+        """The run a stop has committed, as the API returns it. A database that is locked is waited out here: the stop is written and is never
+        repeated (a second try would find the run stopped and refuse)."""
+        for attempt in range(1, _STOP_WRITE_TRIES + 1):
+            try:
+                async with self._session() as session:
+                    return await self.read(session, run)
+            except OperationalError as error:
+                if attempt == _STOP_WRITE_TRIES or "database is locked" not in str(error):
+                    raise
+                logger.warning(
+                    "The answer of the stop of artifact %s found the database locked (try %d of %d)",
+                    run.task_id,
+                    attempt,
+                    _STOP_WRITE_TRIES,
+                )
+                await asyncio.sleep(_STOP_WRITE_PAUSE_SECONDS)
+        raise AssertionError("unreachable: the last try returns or raises")
 
     # ── what a run does to its own card at its end (ADR-111) ────────────
 
