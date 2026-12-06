@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from openartifact import database
 from openartifact.engine import quota, runner
@@ -1087,3 +1088,101 @@ def test_a_stop_that_takes_the_job_of_a_paused_run_in_its_last_steps_wakes_the_q
     _on_loop(api, race, *rig.held)
     assert (seen["queued"], seen["before the stop"]) == ("queued", False)
     assert seen["answer"] == NOT_PROCESSED
+
+
+def _read_locked_once(engine: RunEngine, patch: pytest.MonkeyPatch) -> list[int]:
+    """The next ``read`` of the engine finds the database locked, the ones after it do not; the list counts the calls."""
+    calls: list[int] = []
+    real = engine.read
+
+    async def read(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        if len(calls) == 1:
+            raise OperationalError(
+                "SELECT pipeline_runs", {}, sqlite3.OperationalError("database is locked")
+            )
+        return await real(*args, **kwargs)
+
+    patch.setattr(engine, "read", read)
+    return calls
+
+
+def _published(engine: RunEngine, patch: pytest.MonkeyPatch) -> list[str]:
+    """The names of the events the engine sends from now on."""
+    names: list[str] = []
+    real = engine._bus.publish
+
+    def publish(name: str, *args: Any, **kwargs: Any) -> Any:
+        names.append(name)
+        return real(name, *args, **kwargs)
+
+    patch.setattr(engine._bus, "publish", publish)
+    return names
+
+
+def test_a_stop_whose_answer_could_not_be_read_is_not_repeated_and_is_not_refused(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = Rig(api, hold, monkeypatch)
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(runner, "_STOP_WRITE_PAUSE_SECONDS", 0)
+
+    async def race() -> None:
+        await _in_a_node(rig)
+        seen["calls"] = _read_locked_once(rig.engine, monkeypatch)
+        seen["events"] = _published(rig.engine, monkeypatch)
+        seen["answer"] = str((await rig.engine.stop(rig.task["id"])).status)
+        rig.let_go()
+        assert rig.job is not None
+        await asyncio.wait_for(asyncio.gather(rig.job, return_exceptions=True), 10)
+
+    _on_loop(api, race, *rig.held)
+    assert seen["answer"] == "stopped"
+    assert "run.updated" in seen["events"]
+    assert rig.applied == [(rig.task["id"], _ARCHIVE)]
+    assert [status for status, _ in _rows(api, rig.task)] == ["stopped"]
+    assert _left_over(rig.engine, rig.task["id"], rig.execution_id) == {}
+
+
+def test_a_stop_of_a_waiting_run_whose_answer_could_not_be_read_still_applies_its_end_action(
+    api: TestClient, hold: Hold, gates: Gates, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    holder, waiter, one, two, engine = (
+        make_task(api, "Holder"),
+        make_task(api, "Waiter"),
+        _flow(api),
+        _two_stage_flow(api),
+        _engine(api),
+    )
+    engine.set_quota(_quota_settings(1.0, 0.75, 0.75, 0.25))
+    applied, stored = _recorded_ends(engine), asyncio.Event()
+    seen: dict[str, Any] = {}
+    real_store = engine._store_waiting
+    monkeypatch.setattr(runner, "_STOP_WRITE_PAUSE_SECONDS", 0)
+
+    async def store_waiting(*args: Any, **kwargs: Any) -> None:
+        await real_store(*args, **kwargs)
+        stored.set()
+
+    monkeypatch.setattr(engine, "_store_waiting", store_waiting)
+
+    async def race() -> None:
+        await engine.start(holder["id"], one["id"])
+        await gates.entry(holder, 1).wait()
+        waiting = await engine.start(waiter["id"], two["id"])
+        engine.defer_to_end(waiter["id"], _id_of(waiting), _ARCHIVE)
+        await gates.entry(waiter, 1).wait()
+        gates.permit(waiter)
+        await stored.wait()
+        seen["calls"] = _read_locked_once(engine, monkeypatch)
+        seen["events"] = _published(engine, monkeypatch)
+        seen["answer"] = str((await engine.stop(waiter["id"])).status)
+        seen["end action left"] = engine._ends.is_open(_id_of(waiting))
+        gates.permit(holder)
+
+    _on_loop(api, race, hold.finish)
+    assert seen["answer"] == "stopped"
+    assert "run.updated" in seen["events"]
+    assert applied == [(waiter["id"], _ARCHIVE)]
+    assert seen["end action left"] is False
+    assert [status for status, _ in _rows(api, waiter)] == ["stopped"]
