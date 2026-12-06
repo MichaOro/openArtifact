@@ -653,10 +653,11 @@ export class Board {
     return this.lanes.get(status)?.hue ?? "1";
   }
 
-  /** Reconcile with the server: add/update everything listed, drop everything else. */
-  async load() {
+  /** Reconcile with the server: add/update everything listed, drop everything else. `request`: the list is already on its way (the start of the page
+   * asks for it while the rest of the page is still being set up); a failed one is shown here like a failed load. */
+  async load(request = null) {
     try {
-      const tasks = await this.loadTasks();
+      const tasks = await (request ?? this.loadTasks());
       const seen = new Set(tasks.map((t) => t.id));
       this.batching = true;
       try {

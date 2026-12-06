@@ -228,3 +228,17 @@ Delete): a dialog for how the lane draws its cards. First setting: `lanes.style`
 `PUT /api/lanes/{status}` takes `title` and/or `style`; `LaneRead.style`); a finished lane gets `lane--finished` and its
 cards show struck-through, muted titles. Details: [ADR-036](036-ui-conventions-and-lane-settings.md).
 
+
+## Update (2026-12-06): the start of the board asks once
+
+The board's start (`tasks/start-model.js`, wired in `tasks/main.js`) sends the requests that do not depend on each other at the same time: the
+personal settings, the states, the labels, the sort rules and the cards. The answers are applied in the old order once the slots of the page are
+planned (view, states, labels, sort rules), and the cards are drawn last, so no card is drawn before the sort rule is known. A request that fails
+is left out as before (the classic view, no states), and a failing list of cards is shown by the board with its retry.
+
+The stream is connected before the start asks, and its **first** open does not load the cards, states, labels and sort rules again (the list of
+cards is the largest answer of the page): only what the start could not read, now or later, is read once more. Every later open is a reconnect and
+resyncs as before, because events of the gap are not replayed. The two are no longer one request: an event that the server publishes between the
+moment it answers the start's request for the cards and the moment the stream is subscribed would not reach the page until the next resync
+(any `board.resync`, a reconnect, a reload). The stream is opened first so that this window stays a matter of milliseconds; it is not closed by a
+check.
