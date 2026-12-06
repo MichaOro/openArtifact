@@ -18,7 +18,15 @@ Everything here is synchronous: it takes part in decisions of the engine that mu
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Any
+
+
+class EndAction(StrEnum):
+    """What a run asks to be done to its own card when it ends. The values are the words of the wire and of the activity log."""
+
+    ARCHIVE = "archive"
+    DELETE = "delete"
 
 
 class EndActions:
@@ -26,7 +34,7 @@ class EndActions:
 
     def __init__(self) -> None:
         #: What each card's run asked for: ``(execution id, action, who asked)``.
-        self._entries: dict[str, tuple[str, str, Any]] = {}
+        self._entries: dict[str, tuple[str, EndAction, Any]] = {}
         #: The executions whose run has not ended: a job has begun for them and nobody has closed them yet.
         self._open: set[str] = set()
 
@@ -44,23 +52,28 @@ class EndActions:
         """Whether the run of the execution has not ended: its end takes the entry that is made for it."""
         return execution_id in self._open
 
-    def defer(self, task_id: str, execution_id: str, action: str, actor: Any = None) -> bool:
+    def defer(
+        self, task_id: str, execution_id: str, action: EndAction | str, actor: Any = None
+    ) -> bool:
         """Remember that the run ``execution_id`` asked (as ``actor``) to archive or delete its own card when it ends. A delete of the same run
         wins over an archive; an entry of another run is replaced.
 
         Whether the execution is open: ``True`` means the end of the run takes the entry. ``False`` means the run has ended (or never began in
-        this process): nobody will take the entry, so the caller applies it at once, and taking it is what makes it happen once."""
+        this process): nobody will take the entry, so the caller applies it at once, and taking it is what makes it happen once.
+
+        A plain word is read as its member; a word that is no end action raises ``ValueError``."""
+        action = EndAction(action)
         found = self._entries.get(task_id)
-        if found is None or found[0] != execution_id or found[1] != "delete":
+        if found is None or found[0] != execution_id or found[1] != EndAction.DELETE:
             self._entries[task_id] = (execution_id, action, actor)
         return execution_id in self._open
 
-    def deferred(self, task_id: str) -> str | None:
-        """``"archive"`` or ``"delete"`` when the run that works on the card asked for it at its end, else ``None``."""
+    def deferred(self, task_id: str) -> EndAction | None:
+        """The end action the run that works on the card asked for, else ``None``."""
         found = self._entries.get(task_id)
         return found[1] if found else None
 
-    def take(self, task_id: str, execution_id: str) -> tuple[str, Any] | None:
+    def take(self, task_id: str, execution_id: str) -> tuple[EndAction, Any] | None:
         """Remove the entry of the card and return ``(action, who asked)``, but only if it belongs to the execution; otherwise nothing is
         removed and ``None`` is returned."""
         found = self._entries.get(task_id)

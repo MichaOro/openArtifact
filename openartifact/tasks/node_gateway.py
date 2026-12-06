@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from openartifact.artifact_fields.service import ArtifactFieldService
 from openartifact.comments.schemas import Author
+from openartifact.engine.end_actions import EndAction
 from openartifact.exceptions import ArtifactError
 from openartifact.models import CreatedBy
 from openartifact.tasks.schemas import TaskCreate, TaskRead, TaskUpdate
@@ -159,7 +160,7 @@ class NodeArtifacts:
         return self._card(card)
 
     def is_deleted(self, task_id: str) -> bool:
-        return self._service.deferred_end(task_id) == "delete"
+        return self._service.deferred_end(task_id) == EndAction.DELETE
 
 
 def _first(error: ValidationError) -> str:

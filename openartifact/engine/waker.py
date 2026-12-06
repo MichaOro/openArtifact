@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Coroutine
-from typing import Any
+from enum import StrEnum
+from typing import Any, assert_never
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +23,19 @@ from openartifact.engine import queue as run_queue
 from openartifact.engine.admission import Admission
 from openartifact.engine.state import EngineState
 from openartifact.models import RunStatus
+
+
+class WakeOutcome(StrEnum):
+    """What the start of one entry of the queue came to; the wake loop handles each member (mypy reports one that it does not)."""
+
+    #: The run began.
+    STARTED = "started"
+    #: The entry is over without a run beginning (cancelled meanwhile, or ended as failed with its reason): the next one goes.
+    GONE = "gone"
+    #: The entry stays where it is (the emergency stop came on, or the database did not answer): nobody goes before it.
+    KEPT = "kept"
+    #: The quota has no room for it: nobody goes before it.
+    BLOCKED = "blocked"
 
 
 class Waker:
@@ -33,8 +47,8 @@ class Waker:
         *,
         open_session: Callable[[], AsyncSession],
         publish_places: Callable[[], Awaitable[None]],
-        start_entry: Callable[[run_queue.Entry], Awaitable[str]],
-        wake_waiting: Callable[[run_queue.Entry], Awaitable[str]],
+        start_entry: Callable[[run_queue.Entry], Awaitable[WakeOutcome]],
+        wake_waiting: Callable[[run_queue.Entry], Awaitable[WakeOutcome]],
         quiet_wake: Callable[[], Coroutine[Any, Any, None]],
         state: EngineState | None = None,
     ) -> None:
@@ -69,6 +83,7 @@ class Waker:
         started = 0
         if self.state.closing:
             return started
+        gone: set[str] = set()
         async with self.lock:
             await self.sync_queued()
             await self._publish_places()
@@ -79,6 +94,8 @@ class Waker:
                     entry = await run_queue.head(session)
                 if entry is None:
                     break
+                if entry.execution_id in gone:
+                    break  # its row is still there (the start was rolled back): it is not tried again while this wake-up holds the lock
                 waiting = entry.state == RunStatus.WAITING
                 if self.admission.try_begin_queued(entry) is not None:
                     break  # no place, the card has a start or a job, or its stop is on its way: nobody goes before the entry
@@ -88,10 +105,15 @@ class Waker:
                     )
                 finally:
                     self.admission.end_start(entry.task_id)
-                if outcome in ("kept", "blocked"):
-                    break  # first in first out: nobody goes before the entry that cannot go on
-                if outcome == "started":
-                    started += 1
+                match outcome:
+                    case WakeOutcome.KEPT | WakeOutcome.BLOCKED:
+                        break  # first in first out: nobody goes before the entry that cannot go on
+                    case WakeOutcome.STARTED:
+                        started += 1
+                    case WakeOutcome.GONE:
+                        gone.add(entry.execution_id)
+                    case _:
+                        assert_never(outcome)
         return started
 
     async def sync_queued(self) -> None:

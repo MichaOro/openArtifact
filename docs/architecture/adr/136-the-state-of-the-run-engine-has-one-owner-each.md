@@ -155,3 +155,14 @@ Two things in the text above were true only by convention and are now true by co
 
 Relations: the four leaves still do not know each other, `admission.py` still contains no `async`, and `waker.py` still imports neither the engine nor the
 application.
+
+## Update (2026-12-06): the outcome of a start from the queue is a type, and the gates show their state read-only
+
+- **`WakeOutcome`** (`waker.py`, a `StrEnum` with the words `started`, `gone`, `kept`, `blocked`) is what the start of one entry of the queue came to. The loop of
+  `Waker.wake` matches every member and ends in `assert_never`, so mypy reports an outcome that it does not handle. An execution that was `gone` is not tried
+  again in the same wake-up: its queue row can stay (the start was rolled back), so the head would be the same entry again while the wake-up holds the lock.
+- **The gates show their state read-only.** `StopGate.active` can be read but not assigned (it changes through `remember` and `refresh`), and
+  `QuotaGate.weights` is a `MappingProxyType` of the weights that `configure` last took.
+- **A resume that has committed has its job.** `RunEngine._resume` registers the job of the run, without an `await` after the commit, also when its caller is
+  cancelled or the answer cannot be read, as `_begin_job` does for a start; the wake keeps the place that run took.
+- The words an end action is asked with (`archive`, `delete`) are the members of `EndAction` (`end_actions.py`); the values are those of the wire and of the activity log.

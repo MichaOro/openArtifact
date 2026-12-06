@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from types import MappingProxyType
 from typing import Any
 
 CLAUDE_CODE = "claude_code"
@@ -260,6 +261,8 @@ class QuotaGate:
     def __init__(self) -> None:
         self._total: Decimal | None = None
         self._weights: dict[str, Decimal] = dict(DEFAULT_WEIGHTS)
+        #: What :attr:`weights` hands out: a view of ``_weights`` that cannot be written (made again when the weights are replaced).
+        self._weights_view: Mapping[str, Decimal] = MappingProxyType(self._weights)
         self._ledger = Ledger()
 
     @property
@@ -268,9 +271,9 @@ class QuotaGate:
         return self._total
 
     @property
-    def weights(self) -> dict[str, Decimal]:
-        """The weight of each kind."""
-        return self._weights
+    def weights(self) -> Mapping[str, Decimal]:
+        """The weight of each kind, as a view that cannot be written (:meth:`configure` is the only way to change them)."""
+        return self._weights_view
 
     @property
     def ledger(self) -> Ledger:
@@ -280,6 +283,7 @@ class QuotaGate:
     def configure(self, values: Mapping[str, Any]) -> None:
         """Take the quota and the weights of the personal settings (``execution_quota``, ``quota_weight_*``)."""
         self._total, self._weights = from_settings(values)
+        self._weights_view = MappingProxyType(self._weights)
 
     def on(self) -> bool:
         return self._total is not None and self._total > 0

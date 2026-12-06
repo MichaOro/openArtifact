@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from typing import Any
+from typing import Any, Never, NoReturn, Self, overload
 
 from pydantic import BaseModel, SerializerFunctionWrapHandler, model_serializer
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -79,6 +79,30 @@ async def store(session: AsyncSession, active: bool, now: datetime) -> None:
         row.value = value
 
 
+class _ReadOnlyFlag:
+    """A flag that others read as an attribute and that only the methods of its holder change: assigning it from outside raises
+    ``AttributeError``. The value lives in the holder under the same name with a leading underscore."""
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self._slot = f"_{name}"
+
+    @overload
+    def __get__(self, obj: None, owner: type) -> Self: ...
+
+    @overload
+    def __get__(self, obj: object, owner: type) -> bool: ...
+
+    def __get__(self, obj: object | None, owner: type) -> Self | bool:
+        if obj is None:
+            return self
+        return bool(getattr(obj, self._slot))
+
+    def __set__(self, obj: object, value: Never) -> NoReturn:
+        raise AttributeError(
+            f"{self._slot[1:]} is read-only: it is changed through the methods of the gate"
+        )
+
+
 class StopGate:
     """The emergency stop as this process last saw it, and the only place that holds it.
 
@@ -90,15 +114,17 @@ class StopGate:
     session; the caller hands it one.
     """
 
+    #: Whether the emergency stop is on, as this process last saw it (read-only: :meth:`remember` and :meth:`refresh` change it).
+    active: _ReadOnlyFlag = _ReadOnlyFlag()
+
     def __init__(self) -> None:
-        #: Whether the emergency stop is on, as this process last saw it.
-        self.active = False
+        self._active = False
         #: How many values :meth:`remember` has taken: a read that began before the last of them is older than it.
         self._remembered = 0
 
     def remember(self, active: bool) -> None:
         """Take the state that was just written to the database."""
-        self.active = active
+        self._active = active
         self._remembered += 1
 
     async def refresh(self, session: AsyncSession) -> bool:
@@ -106,7 +132,7 @@ class StopGate:
         remembered = self._remembered
         active = (await load(session))[0]
         if self._remembered == remembered:
-            self.active = active
+            self._active = active
         return self.active
 
     async def blocks(self, session: AsyncSession) -> bool:

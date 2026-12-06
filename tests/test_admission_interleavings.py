@@ -85,7 +85,7 @@ class _Wake:
         monkeypatch: pytest.MonkeyPatch,
         owner: admission.Admission,
         *entries: run_queue.Entry,
-        outcome: str = "started",
+        outcome: waker.WakeOutcome = waker.WakeOutcome.STARTED,
         on_start: Callable[[run_queue.Entry], Any] | None = None,
     ) -> None:
         self.owner = owner
@@ -127,7 +127,7 @@ class _Wake:
     async def _publish(self) -> None:
         return None
 
-    async def _begin(self, entry: run_queue.Entry, into: list[str]) -> str:
+    async def _begin(self, entry: run_queue.Entry, into: list[str]) -> waker.WakeOutcome:
         into.append(entry.task_id)
         if self.on_start is not None:
             await self.on_start(entry)
@@ -243,9 +243,9 @@ def test_the_emergency_stop_starts_nothing_from_the_queue(monkeypatch: pytest.Mo
     assert wake.started == [] and wake.reads == 0
 
 
-@pytest.mark.parametrize("outcome", ["kept", "blocked"])
+@pytest.mark.parametrize("outcome", [waker.WakeOutcome.KEPT, waker.WakeOutcome.BLOCKED])
 def test_nobody_goes_before_an_entry_that_cannot_go_on(
-    monkeypatch: pytest.MonkeyPatch, outcome: str
+    monkeypatch: pytest.MonkeyPatch, outcome: waker.WakeOutcome
 ) -> None:
     owner = _owner()
     wake = _Wake(monkeypatch, owner, _entry("first"), _entry("second"), outcome=outcome)
