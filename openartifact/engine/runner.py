@@ -1825,6 +1825,7 @@ class RunEngine:
                     await asyncio.sleep(_STOP_WRITE_PAUSE_SECONDS)
                 else:
                     break
+            assert run is not None  # the loop ends by the commit of the stop of this run
             result = await self._read_stopped(run)
         finally:
             if owed is not None:
