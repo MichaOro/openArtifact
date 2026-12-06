@@ -8,15 +8,20 @@ section (the loader cuts sections at every line that looks like a heading, fence
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 from openartifact import version
-from openartifact.handbook.index import COVER_ID, HandbookError, Page, load_pages
+from openartifact.handbook.index import COVER_ID, HandbookError, Page, load_pages, parse_page
 from tests.handbook_examples import check_page
 
 ROOT = Path(__file__).parent.parent
 HANDBOOK = ROOT / "docs" / "handbook"
+
+#: The release configuration and the mark on a line whose version number the release replaces (release-please, the generic updater).
+RELEASE_CONFIG = ROOT / "release-please-config.json"
+RELEASE_MARK = "x-release-please-version"
 
 #: Pages written by a tool from the changelog: their layout and their words are the changelog's, not the handbook's rules.
 GENERATED = frozenset({"releases"})
@@ -198,3 +203,20 @@ def test_the_checks_find_what_they_are_for(tmp_path: Path) -> None:
     ]
     page("long", "# Long\n\n" + "word " * (PAGE_WORDS - 1))
     assert "long.md: 2501 words, the limit is 2500" in problems_of(tmp_path, "0.1.0")
+
+
+def test_the_release_writes_its_version_into_the_cover_page() -> None:
+    """The cover page names the newest version the handbook describes, so a release has to move it with the version of the application: the
+    configuration of the release names the page, and the one marked line is the line of ``handbook_version``."""
+    files = json.loads(RELEASE_CONFIG.read_text(encoding="utf-8"))["packages"]["."]["extra-files"]
+    assert {"type": "generic", "path": "docs/handbook/index.md"} in files
+    text = (HANDBOOK / "index.md").read_text(encoding="utf-8")
+    marked = [line for line in text.splitlines() if RELEASE_MARK in line]
+    assert len(marked) == 1, marked
+    assert re.fullmatch(rf"handbook_version: \d+\.\d+\.\d+ # {RELEASE_MARK}", marked[0]), marked[0]
+    # what the updater does to the line (the first X.Y.Z on it becomes the new version): the page is still read, and says the new version
+    written = "\n".join(
+        re.sub(r"\d+\.\d+\.\d+", "9.8.7", line, count=1) if RELEASE_MARK in line else line
+        for line in text.splitlines()
+    )
+    assert parse_page(written, "index.md").handbook_version == "9.8.7"
