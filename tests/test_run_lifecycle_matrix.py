@@ -1186,3 +1186,34 @@ def test_a_stop_of_a_waiting_run_whose_answer_could_not_be_read_still_applies_it
     assert applied == [(waiter["id"], _ARCHIVE)]
     assert seen["end action left"] is False
     assert [status for status, _ in _rows(api, waiter)] == ["stopped"]
+
+
+def test_the_emergency_stop_leaves_a_paused_run_whose_end_is_saved_to_finish_its_last_steps(
+    api: TestClient, hold: Hold, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = Rig(api, hold, monkeypatch)
+    dropped: list[str] = []
+    seen: dict[str, Any] = {}
+    real_drop = rig.engine._drop_files
+
+    async def record_drop(execution_id: str) -> None:
+        await real_drop(execution_id)
+        dropped.append(execution_id)
+
+    monkeypatch.setattr(rig.engine, "_drop_files", record_drop)
+
+    async def race() -> None:
+        await _in_the_removal_of_the_files_of_a_paused_run(rig)
+        seen["aborted"] = await rig.engine.set_stop(True)
+        rig.let_go()
+        assert rig.job is not None
+        await asyncio.wait_for(asyncio.gather(rig.job, return_exceptions=True), 10)
+        seen["cancelled"] = rig.job.cancelled()
+        await rig.engine.set_stop(False)
+
+    _on_loop(api, race, *rig.held)
+    assert seen == {"aborted": 0, "cancelled": False}
+    assert dropped == [rig.execution_id]  # its last steps were done, not cut off
+    assert rig.applied == [(rig.task["id"], _ARCHIVE)]
+    assert [status for status, _ in _rows(api, rig.task)] == ["stopped"]
+    assert _left_over(rig.engine, rig.task["id"], rig.execution_id) == {}
