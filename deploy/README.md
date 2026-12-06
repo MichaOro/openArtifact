@@ -138,9 +138,42 @@ again a network whose options changed, so the name would change every installati
 
 **What this does not protect against (read before you use it):** `enable_icc: false` separates the jobs from each other, but a job on
 that network can still reach services of the **Docker host** (on the network's gateway address, also `sshd`) and the **internet**. The
-model key is in the environment of the CLI process and the agent can read it and send it away. Until a network filter or a model
-proxy exists, use external agents **only on repositories you trust**. Limit what a leaked key is worth: give the agents a LiteLLM virtual key with a budget and an expiry, not a master or long-lived key (what was verified and what not: [Operate the Docker deployment](../docs/guides/operations.md#a-model-key-with-a-budget-and-an-expiry-litellm)). The subscription of Claude.ai is not a supported way to sign
+model key is in the environment of the CLI process and the agent can read it and send it away. Unless you switch on the
+[egress proxy](#the-egress-proxy-optional), use external agents **only on repositories you trust**; with it the way out is a list, and a listed target is still a way out. Limit what a leaked key is worth: give the agents a LiteLLM virtual key with a budget and an expiry, not a master or long-lived key (what was verified and what not: [Operate the Docker deployment](../docs/guides/operations.md#a-model-key-with-a-budget-and-an-expiry-litellm)). The subscription of Claude.ai is not a supported way to sign
 in (Anthropic's terms); use an API key. See [ADR-116](../docs/architecture/adr/116-external-coding-agents-through-the-runner.md).
+
+## The egress proxy (optional)
+
+By default an agent job with network access has the whole internet (see the warning above). The compose profile `egress` changes that, for the operator who switches it on;
+**without it nothing changes**. Agent and install jobs then join an **internal** network with no address of the Docker host on it, and one proxy (Squid, service `egress-proxy`,
+pinned by digest, 256 MB) is their only way out: it lets a connection through to the hosts of `deploy/egress/allow.txt` and to nothing else. What it closes and what stays open:
+[Security, 5e](../docs/guides/security.md#5e-the-egress-proxy-agent-jobs-reach-a-list-of-hosts-and-nothing-else-optional).
+
+Switch it on with three lines in `deploy/.env` (the second names the network the profile brings, the third is the proxy's address in it), then `docker compose -f deploy/docker-compose.yml up -d`
+with **no agent job running** (the runner is made again with the new settings):
+
+```bash
+COMPOSE_PROFILES=egress
+OPENARTIFACT_AGENT_NETWORK=openartifact-agents-egress
+OPENARTIFACT_AGENT_PROXY=http://egress-proxy:3128
+```
+
+The list is one host per line (`#` starts a comment). `github.com` allows a TLS tunnel (`CONNECT`) to port 443 of that name, `.example.com` also every name below it; `host.docker.internal:4000` allows **any request to that
+port**, also plain HTTP and also at a private address: it is the one way to a model server on the Docker host (for a LiteLLM on the host, the agent's base URL is then `http://host.docker.internal:4000`). An IP address is not an entry (use a name);
+a line that is none of these stops the proxy at its start and says which line. The shipped list holds the git host `github.com` and what the install of both CLIs needs (`downloads.claude.ai`,
+`release-assets.githubusercontent.com`); the model server is yours to add (`api.anthropic.com`, `api.openai.com`, a host of your gateway). Another list: `OPENARTIFACT_EGRESS_ALLOW_FILE` (readable for everyone: the proxy runs as an
+unprivileged user); after a change `docker compose -f deploy/docker-compose.yml restart egress-proxy`. The proxy's log, one line per connection with its answer (`TCP_TUNNEL/200`, `TCP_DENIED/403`), is
+`docker compose -f deploy/docker-compose.yml logs egress-proxy`: it is also the way to find the host a CLI needs that is not on the list yet.
+
+Things to know:
+
+- **The network has no address of the host** (`gateway_mode_ipv4: isolated`). This option was tried on Docker Engine 29.9.2; whether an older engine knows it was not checked (an engine that does not makes the network's creation fail, not silently open). Without it
+  the host's own services would stay reachable on the network's gateway address even though the network is internal.
+- **Jobs see each other** in this network (`enable_icc` is on, because with it off a job could not reach the proxy). See [Security, 5e](../docs/guides/security.md#5e-the-egress-proxy-agent-jobs-reach-a-list-of-hosts-and-nothing-else-optional).
+- **A proxy is only an address.** What keeps a job in is that its network is internal. The runner therefore looks at the agent network when it starts, and when a proxy is set but the network is not internal (the second line above forgotten) it refuses agent jobs that ask for network and says why.
+- **Two more networks** (the internal one and the proxy's way out) need two free address ranges of the Docker daemon, which is a limit on a host with many networks.
+- **The CLIs.** Claude Code `2.1.326` and OpenCode `1.19.6` use the proxy variables (tried: a model server over plain HTTP with both, and a model server over HTTPS with Claude Code, which showed up as `CONNECT host:443` at the proxy), and the install job of both CLIs works through the shipped list. OpenCode also asks `models.opencode.ai` and
+  `registry.npmjs.org`: the proxy refuses both and a run still works. **Not tried:** OpenCode against an HTTPS provider, other versions of the CLIs, and tools the agent starts itself (an MCP server it starts, a program that ignores the variables: such a program finds no way out, which is the point, but a tool that needs one fails).
 
 ## Where to read on
 

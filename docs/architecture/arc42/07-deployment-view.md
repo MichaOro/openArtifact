@@ -91,6 +91,8 @@ application reaches the runner through a socket on the volume `runner-socket` (r
 application's container itself has an init as PID 1 and a sized `/tmp` ([8.5](08-cross-cutting-concepts/08.05-execution-nodes-safety.md)).
 In the `unsandboxed` runtime (development only) the code runs in the application's container as before
 ([6.7](06-runtime-view/06.07-code-node-execution.md)).
+Agent jobs (external coding agents, [ADR-116](../adr/116-external-coding-agents-through-the-runner.md)) join the network `agents`; with the optional compose profile `egress` they join an internal network
+without an address of the host instead, and the service `egress-proxy` (Squid, a list of allowed hosts) is their only way out ([deploy/README.md](../../../deploy/README.md#the-egress-proxy-optional)).
 Settings reference: [configuration guide](../../guides/configuration.md).
 
 ### 7.5 Data, backup and the secret key

@@ -270,6 +270,7 @@ Use external agents **only on repositories you trust**; the git token goes only 
 
 What limits the damage of a leaked model key is the key itself: store a **virtual key with a budget and an expiry** as the agent's credential
 (see [Operate the Docker deployment](operations.md#a-model-key-with-a-budget-and-an-expiry-litellm)), never a master key or a long-lived one.
+The way out of the job can be closed to a list of hosts with the [egress proxy](#5e-the-egress-proxy-agent-jobs-reach-a-list-of-hosts-and-nothing-else-optional) (5e) and the host's own services with it or with [rules of the host](#5d-closing-the-docker-host-to-agent-jobs-rules-of-the-host) (5d).
 
 ### 5d. Closing the Docker host to agent jobs: rules of the host
 
@@ -308,6 +309,40 @@ What to know before you use them:
   lines (or by the `INPUT` rule, when it runs on the host): insert an `ACCEPT` for that address and port 53 at position 1 of the chain. Whether it is needed on your host was not tried.
 - The jobs still reach the whole public internet, and the model key is still in the job: the rules close the host, not the way out
   (see [5c](#5c-external-coding-agents-a-trust-boundary-not-a-sandbox-for-the-network) and the key with a budget and an expiry).
+
+### 5e. The egress proxy: agent jobs reach a list of hosts and nothing else (optional)
+
+The compose profile `egress` (off by default; nothing changes for an installation that does not switch it on) puts agent and install jobs on an **internal**
+network with **no address of the Docker host on it**, and one proxy in that network, Squid, which is their only way out. The proxy lets a job
+through to the hosts of the operator's list, `deploy/egress/allow.txt`, and to nothing else. The runner gives such a job the proxy variables
+(`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, lower case too), and the job script hands them to every process it starts, git and the CLI. Switching it on
+and the list: [deploy/README.md](../../deploy/README.md#the-egress-proxy-optional).
+
+**What it closes:**
+
+- **The internet except the list.** The network has no route out. A connection without the proxy fails (`Network is unreachable`), and a job cannot
+  resolve a name: Docker's resolver answers for container names only in an internal network, so there is no DNS to tunnel through. A request to the proxy for a host that is
+  not on the list is answered `403`; the proxy sees the host and the port of a connection (`CONNECT github.com:443`), never its content.
+- **The services of the Docker host** (`sshd`, a database, the Docker API on TCP). On an ordinary internal network the host still has an address on the bridge, and its
+  services answer there (tried: `sshd` answered on an internal network); `gateway_mode_ipv4: isolated` takes that address away, and the job has no route to any address of the host. The one
+  exception is an entry you write: `host.docker.internal:4000` for a model server on the host opens that port, as a request of the proxy, and no other.
+- **A name that points inwards.** An entry without a port is refused when its name resolves to a private or local address, so a listed name cannot be used to reach the host or the
+  local network.
+
+**What stays open**, with the profile and without it:
+
+- **A listed target is a way out.** The agent can send data to the model provider (with a key of its own from an injected text, into an account of the attacker) or write content into the git
+  host as far as the token reaches (a new branch is the intention, but its content and commit messages are not). The list makes the surface smaller; it does not close it.
+- **The model key stays readable in the job.** The profile only stops it from going to a foreign target. What limits a leaked key is its budget and expiry
+  ([a model key with a budget and an expiry](operations.md#a-model-key-with-a-budget-and-an-expiry-litellm)).
+- **Commits on the branch of the run**, if manipulated, are not a matter of the network: the approval of changes and the branch protection of the repository are.
+- **The proxy does not open TLS.** It sees a host name and a port, not paths or content. A host of the list that serves other customers' content too (a CDN) is a way out to all of them.
+- **Jobs see each other.** The jobs and the proxy talk in one network, so the option that keeps two jobs apart (`enable_icc: false`) is off here: with it on, a job could not reach the proxy either (tried).
+  The jobs of one operator share the network; a job could scan the range and speak to a service another job started. Closing that needs a network for each job (see ADR-116), which the runner does not make.
+- **The proxy is one more container** that must run and whose list must be kept: a new git host is an entry and `docker compose restart egress-proxy`.
+
+Without the profile, 5c and 5d hold as they are. The tests of the boundary (`tests/sandbox/test_egress.py`): a listed target is reached, a target that is not on the list, an address of the host and the
+internet without the proxy are not.
 
 ### 6. Container hardening
 
