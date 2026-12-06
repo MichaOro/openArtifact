@@ -6,12 +6,15 @@ from __future__ import annotations
 import ast
 import asyncio
 import inspect
+import logging
 import uuid
 from collections.abc import Callable, Coroutine, Generator
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
 from openartifact.app import _create_app
 from openartifact.config import Settings
@@ -19,7 +22,7 @@ from openartifact.engine import queue as run_queue
 from openartifact.engine import waker
 from openartifact.engine.runner import RunEngine
 from openartifact.engine.waker import WakeOutcome
-from openartifact.models import Execution
+from openartifact.models import Execution, ExecutionQueue
 from tests.engine_owner_support import HEADERS, TOKEN, _admission
 from tests.helpers import make_task, slow_pipeline
 
@@ -193,7 +196,7 @@ def test_a_queue_row_of_an_execution_that_is_not_queued_is_dropped_from_the_mirr
     api: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An inconsistent row (its execution is neither queued nor waiting): the start finds that out, rolls back, and says ``gone``. The row is
-    still there, so the queue gives the same entry again; the wake-up must not try it again."""
+    still there, so the queue gives the same entry again; the wake-up must not try the start again, it removes the row."""
     engine: RunEngine = api.app.state.engine  # type: ignore[attr-defined]
     pipeline = slow_pipeline(api)
     task = make_task(api)
@@ -251,23 +254,25 @@ def test_a_queue_row_of_an_execution_that_is_not_queued_is_dropped_from_the_mirr
     assert outcomes == [WakeOutcome.GONE]
     assert dropped == [task["id"]]
     assert started == 0
-    assert (
-        position == 1
-    )  # the row is still there: nothing here removes it, the next wake-up reads the same entry once more
+    assert position is None  # the wake-up removed the row of the ended execution
 
 
 def test_a_wake_up_that_ends_at_a_row_it_cannot_clear_says_so_once_and_leaves_the_row(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The row of an execution that is neither queued nor waiting is not removed by the wake-up, and it stays the head: the queue behind it
-    does not move. The wake-up says that once, with the entry and the execution, and does not try the entry again."""
+    """The row of an execution that is neither queued nor waiting stays the head when the wake-up cannot remove it: the queue behind it does
+    not move. The wake-up says that once, with the entry and the execution, and does not try the entry again."""
 
     async def start(entry: run_queue.Entry) -> WakeOutcome:
         return WakeOutcome.GONE
 
+    async def not_removed(session: Any, execution_id: str) -> bool:
+        return False  # the guard of the removal found the execution queued or waiting after all
+
     # the state is what the execution of the row says; the row is from before it ended
     heads = _Heads([run_queue.Entry(1, "execution-1", "task-1", {}, state="failed")], repeat=True)
     owner = _waker(monkeypatch, heads, start)
+    monkeypatch.setattr(run_queue, "drop_orphan", not_removed)
 
     with caplog.at_level("DEBUG", logger="openartifact.engine.waker"):
         started = asyncio.run(owner.wake())
@@ -284,7 +289,7 @@ def test_a_wake_up_that_ends_at_a_row_it_cannot_clear_says_so_once_and_leaves_th
     assert heads.asked == 2  # the entry was read, tried, read again and left
 
 
-def test_the_inconsistent_row_of_the_database_is_reported_once_and_stays_in_the_queue(
+def test_the_inconsistent_row_of_the_database_is_reported_once_and_removed(
     api: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     engine: RunEngine = api.app.state.engine  # type: ignore[attr-defined]
@@ -323,10 +328,189 @@ def test_the_inconsistent_row_of_the_database_is_reported_once_and_stays_in_the_
     assert api.portal is not None
     with caplog.at_level("DEBUG", logger="openartifact.engine.waker"):
         started, position = api.portal.call(scenario)
+    logged = [
+        (record.levelname, record.getMessage())
+        for record in caplog.records
+        if record.name == "openartifact.engine.waker" and record.levelno >= logging.WARNING
+    ]
+
+    assert (started, position) == (0, None)  # not started, and the row is gone
+    assert [level for level, _ in logged] == ["WARNING"]  # once, and not as an error
+    message = logged[0][1]
+    assert execution_id in message
+    assert task["id"] in message
+    assert "failed" in message  # the state that was found
+    assert "removed" in message
+    assert "not removed" not in message
+
+
+def _request(pipeline: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "pipeline_id": pipeline["id"],
+        "stage_id": None,
+        "action_id": None,
+        "started_by": "user",
+        "retarget": False,
+        "resume": None,
+    }
+
+
+async def _put_in_queue(
+    engine: RunEngine, pipeline: dict[str, Any], task: dict[str, Any], status: str
+) -> str:
+    """An execution of ``status`` with a row at the end of the queue; returns its id."""
+    execution_id = str(uuid.uuid4())
+    async with engine._session() as session:
+        session.add(
+            Execution(
+                id=execution_id,
+                task_id=task["id"],
+                number=1,
+                pipeline_id=pipeline["id"],
+                status=status,
+                started_by="user",
+            )
+        )
+        await session.flush()
+        await run_queue.add(session, execution_id, task["id"], _request(pipeline))
+        await session.commit()
+    return execution_id
+
+
+async def _rows(engine: RunEngine) -> list[str]:
+    async with engine._session() as session:
+        return list(
+            (
+                await session.execute(
+                    select(ExecutionQueue.execution_id).order_by(ExecutionQueue.seq)
+                )
+            ).scalars()
+        )
+
+
+def test_the_entry_behind_an_orphan_row_starts_in_the_same_wake_up(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The row of an ended execution is at the head; the entry behind it goes in the same wake-up, not after somebody removed the row."""
+    engine: RunEngine = api.app.state.engine  # type: ignore[attr-defined]
+    pipeline = slow_pipeline(api)
+    orphan_task, next_task = make_task(api), make_task(api)
+    real_start_entry = engine._start_entry
+    begun: list[str] = []
+
+    async def start(entry: run_queue.Entry) -> WakeOutcome:
+        if entry.task_id != next_task["id"]:
+            return await real_start_entry(entry)
+        begun.append(
+            entry.execution_id
+        )  # the start itself is not what is held here: it takes the row, as a start does
+        async with engine._session() as session:
+            await run_queue.take(session, entry.execution_id)
+            await session.commit()
+        return WakeOutcome.STARTED
+
+    monkeypatch.setattr(engine, "_start_entry", start)
+
+    async def scenario() -> tuple[int, list[str], str, str]:
+        orphan = await _put_in_queue(engine, pipeline, orphan_task, "failed")
+        queued = await _put_in_queue(engine, pipeline, next_task, "queued")
+        engine._queue_mirror.queued[orphan_task["id"]] = orphan
+        engine._queue_mirror.queued[next_task["id"]] = queued
+        started = await engine.wake()
+        return started, await _rows(engine), orphan, queued
+
+    assert api.portal is not None
+    started, rows, _orphan, queued = api.portal.call(scenario)
+
+    assert begun == [queued]
+    assert started == 1
+    assert rows == []
+
+
+def test_the_row_of_a_waiting_run_is_never_removed_as_an_orphan(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A start that says ``gone`` for a row whose execution still waits (the run could not be ended meanwhile) does not cost the row: the
+    removal checks the state of the execution in its own statement."""
+    engine: RunEngine = api.app.state.engine  # type: ignore[attr-defined]
+    pipeline = slow_pipeline(api)
+    task = make_task(api)
+    tried: list[str] = []
+
+    async def wake_waiting(entry: run_queue.Entry) -> WakeOutcome:
+        tried.append(entry.execution_id)
+        return WakeOutcome.GONE
+
+    monkeypatch.setattr(engine, "_wake_waiting", wake_waiting)
+
+    async def scenario() -> tuple[int, list[str], str]:
+        waiting = await _put_in_queue(engine, pipeline, task, "waiting")
+        started = await engine.wake()
+        return started, await _rows(engine), waiting
+
+    assert api.portal is not None
+    with caplog.at_level("DEBUG", logger="openartifact.engine.waker"):
+        started, rows, waiting = api.portal.call(scenario)
     errors = [record.getMessage() for record in caplog.records if record.levelname == "ERROR"]
 
-    assert (started, position) == (0, 1)  # not started, and the row is still there
+    assert (started, tried) == (0, [waiting])  # tried once
+    assert rows == [waiting]  # and the row of the waiting run is still there
     assert len(errors) == 1
-    assert execution_id in errors[0]
-    assert task["id"] in errors[0]
     assert "not removed" in errors[0]
+
+
+class _RefusingSession:
+    """A session whose every statement fails, as a database that does not answer."""
+
+    async def __aenter__(self) -> _RefusingSession:
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        return None
+
+    async def execute(self, *args: Any, **kwargs: Any) -> Any:
+        self.statements = getattr(self, "statements", 0) + 1
+        raise OperationalError("DELETE", {}, Exception("database is locked"))
+
+    async def commit(self) -> None:
+        return None
+
+    async def rollback(self) -> None:
+        return None
+
+
+def test_a_removal_that_fails_is_logged_and_the_row_stays_the_head(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The database does not answer when the row of the ended execution is to go: the wake-up says so with the cause, does not try the entry
+    again, and ends (the row is read again by the next wake-up, which tries once more)."""
+    sessions: list[_RefusingSession] = []
+    attempts: list[str] = []
+
+    def refusing() -> _RefusingSession:
+        sessions.append(_RefusingSession())
+        return sessions[-1]
+
+    async def start(entry: run_queue.Entry) -> WakeOutcome:
+        attempts.append(entry.execution_id)
+        return WakeOutcome.GONE
+
+    heads = _Heads([run_queue.Entry(1, "execution-1", "task-1", {}, state="failed")], repeat=True)
+    owner = _waker(monkeypatch, heads, start)
+    owner._open_session = refusing  # type: ignore[assignment]
+
+    with caplog.at_level("DEBUG", logger="openartifact.engine.waker"):
+        started = asyncio.run(owner.wake())
+        errors = [record for record in caplog.records if record.levelname == "ERROR"]
+
+    assert (started, attempts) == (0, ["execution-1"])
+    assert (
+        sum(getattr(session, "statements", 0) for session in sessions) >= 1
+    )  # the removal was tried
+    assert len(errors) == 1
+    assert errors[0].exc_info is not None  # with the cause
+    message = errors[0].getMessage()
+    assert "execution-1" in message
+    assert "not removed" in message
+    assert "blocks the queue" in message
+    assert owner.lock.locked() is False
