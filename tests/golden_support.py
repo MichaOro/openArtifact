@@ -32,9 +32,13 @@ def without_build(text: str) -> str:
     return _BUILD.sub("/static/", text)
 
 
+#: The hints that name the modules a page will load: they follow the import graph of the scripts, so a goldens that hashed them would change with every edit of a script.
+_PRELOAD = re.compile(r"\s*<link rel=\"modulepreload\"[^>]*>")
+
+
 def page_without_version(html: str) -> str:
-    """The rendered page with the version in the sidebar footer replaced by the placeholder and the build out of the static URLs."""
-    return without_build(html.replace(_footer(version.__version__), _footer(PLACEHOLDER)))
+    """The rendered page with the version in the sidebar footer replaced by the placeholder, the build out of the static URLs and the module hints left out."""
+    return _PRELOAD.sub("", without_build(html.replace(_footer(version.__version__), _footer(PLACEHOLDER))))
 
 
 def openapi_without_version(schema: dict[str, Any]) -> dict[str, Any]:
