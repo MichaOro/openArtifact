@@ -107,6 +107,72 @@ def test_a_job_with_network_joins_the_network_the_caller_chose() -> None:
     assert (found["HostConfig"]["NetworkMode"], found["NetworkDisabled"]) == ("agents-net", False)
 
 
+# ── the proxy of agent jobs ───────────────────────────────────────────
+
+PROXY = "http://egress-proxy:3128"
+BASE_ENV = ["PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8", "HOME=/job"]
+PROXY_ENV = [
+    f"HTTP_PROXY={PROXY}",
+    f"HTTPS_PROXY={PROXY}",
+    f"http_proxy={PROXY}",
+    f"https_proxy={PROXY}",
+    "NO_PROXY=localhost,127.0.0.1,::1",
+    "no_proxy=localhost,127.0.0.1,::1",
+]
+
+
+@pytest.mark.parametrize("kind", ["agent", "install"])
+def test_an_agent_or_install_job_on_the_agent_network_gets_the_proxy_the_operator_set(
+    kind: Any,
+) -> None:
+    found = container_definition(
+        _settings(agent_proxy=PROXY), "a" * 32, LIMITS, 200_001, "agents-net", None, 1, kind=kind
+    )
+    assert found["Env"] == BASE_ENV + PROXY_ENV
+
+
+@pytest.mark.parametrize(
+    ("kind", "network", "proxy"),
+    [
+        ("agent", None, PROXY),  # no network: nothing to send through a proxy
+        ("code", "agents-net", PROXY),  # a code job's network is another setting, with no proxy
+        ("script", None, PROXY),
+        ("agent", "agents-net", ""),  # the default: no proxy, the environment is what it was
+    ],
+)
+def test_no_other_job_gets_proxy_variables_and_without_a_proxy_nothing_changes(
+    kind: Any, network: str | None, proxy: str
+) -> None:
+    found = container_definition(
+        _settings(agent_proxy=proxy), "a" * 32, LIMITS, 200_001, network, None, 1, kind=kind
+    )
+    assert found["Env"] == BASE_ENV
+
+
+@pytest.mark.parametrize("address", [PROXY, "http://proxy.internal:80", ""])
+def test_the_address_of_the_proxy_is_a_plain_http_host_and_port(address: str) -> None:
+    assert _settings(agent_proxy=address).agent_proxy == address
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "https://egress-proxy:3128",
+        "http://user:secret@egress-proxy:3128",
+        "http://egress-proxy",
+        "http://egress-proxy:3128/path",
+        "egress-proxy:3128",
+        "http://egress proxy:3128",
+        "http://-bad:3128",
+    ],
+)
+def test_an_address_of_the_proxy_with_a_credential_a_path_or_no_port_is_refused(
+    address: str,
+) -> None:
+    with pytest.raises(ValueError, match="agent_proxy"):
+        _settings(agent_proxy=address)
+
+
 # ── what the runner checks of a request ──────────────────────────────
 
 
