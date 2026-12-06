@@ -2491,7 +2491,7 @@ class RunEngine:
             self._release(task_id)
             self.wake_soon()  # a place is free: what waits in the queue may begin (ADR-129, ADR-128)
             if not suspended and not self._slots.took_job(
-                task_id
+                task_id, asyncio.current_task()
             ):  # a stop that took this job does it after it has closed the run
                 if (
                     self._state.closing

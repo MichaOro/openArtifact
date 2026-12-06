@@ -64,6 +64,9 @@ class RunSlots:
         self.stopping: set[str] = set()
         #: The cards whose job the stop took (popped from :attr:`jobs` and cancelled): that job leaves its end action to the stop.
         self.taken: set[str] = set()
+        #: The job each of those stops took, by card: an earlier run of the card may still be finishing its last steps, and the stop of the
+        #: new run did not take that one.
+        self._taken_jobs: dict[str, asyncio.Task[None]] = {}
         #: The cards being stopped at which a wake-up stopped: their stop asks for a wake-up when it is over.
         self.held_back: set[str] = set()
 
@@ -207,17 +210,22 @@ class RunSlots:
         job = self.jobs.pop(task_id, None)
         if job is not None:
             self.taken.add(task_id)
+            self._taken_jobs[task_id] = job
             _keep_as_tail(self.tails, job)
         return job
 
-    def took_job(self, task_id: str) -> bool:
-        """Whether a stop took the card's job: then the stop applies the end action, not the job."""
-        return task_id in self.taken
+    def took_job(self, task_id: str, job: asyncio.Task[None] | None = None) -> bool:
+        """Whether a stop took the card's job: then the stop applies the end action, not the job. With ``job`` (the task that asks): whether
+        the stop took that very job, not the job of a later run of the card."""
+        if task_id not in self.taken:
+            return False
+        return job is None or self._taken_jobs.get(task_id) is job
 
     def end_stop(self, task_id: str) -> bool:
         """The stop of the card is over: its marks go. Whether a wake-up stopped at the card meanwhile."""
         self.stopping.discard(task_id)
         self.taken.discard(task_id)
+        self._taken_jobs.pop(task_id, None)
         return self.release_hold(task_id)
 
     def release_own(self, task_id: str) -> None:
