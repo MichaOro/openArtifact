@@ -110,6 +110,7 @@
   "/api/pipelines/{graph_id}/versions",
   "/api/pipelines/{graph_id}/versions/{number}",
   "/api/pipelines/{graph_id}/versions/{number}/republish",
+  "/api/pipelines/{pipeline_id}/needed-fields",
   "/api/pipelines/{ref}/observe",
   "/api/pipelines/{ref}/observe/again",
   "/api/pipelines/{ref}/observe/release",
@@ -262,7 +263,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "73a1b3c063795f5ed99674ed7978dbd1fcbf8a2e5601631f1cd7733f0e50c4eb",
+ "openapi_sha256": "1144fa69ff564ae6a560bf7fef3954ce01e70de0c31f78f99fb72c4881625a9b",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -2612,6 +2613,25 @@
    ],
    "name": "needed_fields",
    "path": "/api/tasks/{task_id}/needed-fields",
+   "responses": [
+    "401",
+    "404",
+    "422"
+   ],
+   "tags": [
+    "runs"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.runs.needed_fields_of_new_card",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "GET"
+   ],
+   "name": "needed_fields_of_new_card",
+   "path": "/api/pipelines/{pipeline_id}/needed-fields",
    "responses": [
     "401",
     "404",
