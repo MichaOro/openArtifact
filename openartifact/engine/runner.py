@@ -1981,6 +1981,9 @@ class RunEngine:
             )
         aborted = queued
         for task_id in sorted(running | self._slots.job_ids()):
+            job = self._slots.jobs_snapshot().get(task_id)
+            if job is not None and self._slots.end_is_saved(job):
+                continue  # its end is saved (a paused run in its last steps): it is over, and cutting its last steps short would stop nothing
             try:
                 await self.stop(task_id, note=stop_switch.NOTE)
                 aborted += 1
