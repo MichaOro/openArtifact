@@ -48,7 +48,13 @@ def test_the_node_offers_four_operations_and_shows_only_the_settings_of_the_chos
     content = dialog.get_by_label("Content")
     content.fill("Hello ${card.title}")
     content.press("Control+Enter")
-    eventually(lambda: _config(api, definition).get("file_name"), "notes/hello.txt")
+
+    # each field is saved by its own request: the name is stored long before the content is, so all three are waited for
+    def written() -> tuple[object, object, object]:
+        saved = _config(api, definition)
+        return saved.get("operation"), saved.get("file_name"), saved.get("source")
+
+    eventually(written, ("Add", "notes/hello.txt", "Hello ${card.title}"))
     stored = _config(api, definition)
     assert (stored["operation"], stored["source"]) == ("Add", "Hello ${card.title}")
     assert not stored.get("overwrite")

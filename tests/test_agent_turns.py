@@ -37,12 +37,12 @@ async def factory(migrated_settings: Settings) -> AsyncIterator[Callable[[], Asy
         await engine.dispose()
 
 
-async def _execution(factory: Callable[[], AsyncSession]) -> str:
+async def _execution(factory: Callable[[], AsyncSession], number: int = 1) -> str:
     async with factory() as session:
         lane = (
             await session.execute(select(Lane.key).order_by(Lane.position).limit(1))
         ).scalar_one()
-        task = Task(id=str(uuid.uuid4()), title="T", number=1, status=lane)
+        task = Task(id=str(uuid.uuid4()), title="T", number=number, status=lane)
         session.add(task)
         await session.flush()
         execution = Execution(
@@ -404,3 +404,120 @@ async def test_the_rounds_are_counted_in_the_data_of_executions_and_go_with_them
         await ExecutionHistory.remove(session, str(task_id), [execution], Changes())
     async with factory() as session:
         assert await session.scalar(select(func.count()).select_from(AgentTurn)) == 0
+
+
+async def _delete_with_foreign_keys(settings: Settings, statement: str, **values: str) -> None:
+    """Plain SQL on a connection of the application's own engine, so the per-connection pragma is the real one (it is checked, not assumed)."""
+    engine = create_engine_for(settings)
+    try:
+        async with engine.begin() as connection:
+            assert (await connection.execute(text("PRAGMA foreign_keys"))).scalar_one() == 1
+            await connection.execute(text(statement), values)
+    finally:
+        await engine.dispose()
+
+
+async def _write_round(
+    factory: Callable[[], AsyncSession], execution: str, node_id: str, said: str
+) -> None:
+    await TurnStore(factory).save(
+        execution,
+        node_id,
+        1,
+        1,
+        {"text": said},
+        started_at=datetime.now(UTC),
+        entry_chars=1000,
+        run_bytes=RUN_BYTES,
+    )
+
+
+async def _rounds_per_execution(factory: Callable[[], AsyncSession]) -> dict[str, int]:
+    async with factory() as session:
+        rows = await session.execute(
+            select(AgentTurn.execution_id, func.count()).group_by(AgentTurn.execution_id)
+        )
+        return {execution: count for execution, count in rows}
+
+
+async def test_deleting_an_execution_row_removes_its_rounds_and_leaves_those_of_another(
+    migrated_settings: Settings, factory: Callable[[], AsyncSession]
+) -> None:
+    gone = await _execution(factory)
+    kept = await _execution(factory, number=2)
+    for execution in (gone, kept):
+        await _write_round(factory, execution, "n1", "x")
+        await _write_round(factory, execution, "n2", "y")
+    assert await _rounds_per_execution(factory) == {gone: 2, kept: 2}
+
+    await _delete_with_foreign_keys(
+        migrated_settings, "DELETE FROM executions WHERE id = :id", id=gone
+    )
+
+    assert await _rounds_per_execution(factory) == {kept: 2}
+
+
+async def test_deleting_a_card_removes_its_executions_and_their_rounds_and_leaves_the_others(
+    migrated_settings: Settings, factory: Callable[[], AsyncSession]
+) -> None:
+    """The chain card, execution, rounds is the database's own: nothing in the application deletes the rounds of a card that goes."""
+    gone = await _execution(factory)
+    kept = await _execution(factory, number=2)
+    for execution in (gone, kept):
+        await _write_round(factory, execution, "n1", "x")
+    async with factory() as session:
+        card = await session.scalar(select(Execution.task_id).where(Execution.id == gone))
+
+    await _delete_with_foreign_keys(
+        migrated_settings, "DELETE FROM tasks WHERE id = :id", id=str(card)
+    )
+
+    assert await _rounds_per_execution(factory) == {kept: 1}
+    async with factory() as session:
+        assert await session.scalar(select(Execution.id).where(Execution.id == gone)) is None
+        assert await session.scalar(select(Execution.id).where(Execution.id == kept)) == kept
+
+
+async def test_two_agent_nodes_of_one_execution_keep_their_rounds_apart_and_both_go_with_it(
+    migrated_settings: Settings, factory: Callable[[], AsyncSession]
+) -> None:
+    execution = await _execution(factory)
+    for node_id, script in (
+        ("n1", Scripted(_talks("n1 looks.", ("c1", "weather", '{"city": "Bonn"}')), OK)),
+        ("n2", Scripted(Completion("n2 answers.", "stop", 5, 2, 7, 200))),
+    ):
+
+        async def weather(arguments: dict[str, Any]) -> str:
+            return "Sunny"
+
+        await run_node(
+            _with_tools(),
+            VIEW,
+            "key",
+            complete=script.complete,
+            sleep=script.sleep,
+            open_tools=_box(Tool("weather", "", WEATHER, weather)),
+            turns=_log(factory, execution, node_id),
+        )
+
+    store = TurnStore(factory)
+    first_visit, first = await store.load(execution, "n1")
+    second_visit, second = await store.load(execution, "n2")
+    assert (first_visit, second_visit) == (1, 1), "each node has its own visits"
+    assert [(r["turn"], r["text"]) for r in first] == [(1, "n1 looks."), (2, "Fine")]
+    assert [(r["turn"], r["text"]) for r in second] == [(1, "n2 answers.")]
+    async with factory() as session:
+        stored = (
+            await session.execute(
+                select(AgentTurn.node_id, AgentTurn.turn)
+                .where(AgentTurn.execution_id == execution)
+                .order_by(AgentTurn.node_id, AgentTurn.turn)
+            )
+        ).all()
+    assert [tuple(row) for row in stored] == [("n1", 1), ("n1", 2), ("n2", 1)]
+
+    await _delete_with_foreign_keys(
+        migrated_settings, "DELETE FROM executions WHERE id = :id", id=execution
+    )
+
+    assert await _rounds_per_execution(factory) == {}

@@ -153,21 +153,23 @@ def _rail(ctx: DistributionContext) -> None:
         ("fields", NavFieldEntry("state", "flag", dot=False), 150),
         # the labels of the card (ADR-098): any number of them, picked in a list that stays open (static/js/tasks/label-picker.js)
         ("fields", NavFieldEntry("labels", "tags", dot=False), 170),
-        # the parent is always the last field of this group, above the divider
-        ("fields", NavFieldEntry("parent", "parent", dot=False, only="edit"), 200),
-        ("fields", NavDividerEntry("div-fields", only="edit"), 300),
-        ("fields", NavFieldEntry("pipeline", "pipeline", only="edit"), 400),
+        # the parent is always the last field of this group, above the divider; the entries from here on are offered while a card is created too (its values are
+        # collected and go with the one create request, ADR-114); only Archive, Delete and Remove from archive need a saved artifact
+        ("fields", NavFieldEntry("parent", "parent", dot=False), 200),
+        ("fields", NavDividerEntry("div-fields"), 300),
+        ("fields", NavFieldEntry("pipeline", "pipeline"), 400),
         # the card fields the selected pipeline needs (ADR-116, addendum 3): an entry with sub-entries like Fields, between Pipeline and Stage;
         # it is drawn only when the pipeline needs one (static/js/tasks/main.js, ``neededRail``)
-        ("fields", NavGroupEntry("needed", "tag", only="edit"), 450),
-        ("fields", NavFieldEntry("stage", "layers", only="edit"), 500),
-        ("fields", NavFieldEntry("action", "action", only="edit"), 600),
-        ("custom", NavDividerEntry("div-custom", only="edit"), 100),
-        ("custom", NavGroupEntry("fields", "tag", only="edit"), 200),
+        ("fields", NavGroupEntry("needed", "tag"), 450),
+        ("fields", NavFieldEntry("stage", "layers"), 500),
+        ("fields", NavFieldEntry("action", "action"), 600),
+        ("custom", NavDividerEntry("div-custom"), 100),
+        ("custom", NavGroupEntry("fields", "tag"), 200),
         # pin the card to the top of its lane (ADR-108); its words turn into "Unpin card" while it is pinned (static/js/tasks/artifact-dialog.js)
-        ("actions", NavActionEntry("pin", "pin", toggle=True, only="edit"), 30),
-        # the files its Workbench nodes kept with the card (card #241, ADR-123): a read-only explorer, also for an archived card
-        ("actions", NavActionEntry("workbench", "folder", only="edit"), 40),
+        ("actions", NavActionEntry("pin", "pin", toggle=True), 30),
+        # the files its Workbench nodes kept with the card (ADR-123): a read-only explorer, also for an archived card; while a card is created it opens the
+        # files that go with it (static/js/tasks/workbench-draft-view.js)
+        ("actions", NavActionEntry("workbench", "folder"), 40),
         ("actions", NavActionEntry("archive", "inbox", only="edit"), 50),
         ("actions", NavActionEntry("delete", "trash", danger=True, only="edit"), 100),
         # only drawn in the read-only window of an archived card, in the place of Delete (static/js/tasks/artifact-dialog.js)

@@ -1,0 +1,156 @@
+"""The Edit Fields node in the browser: the window with two registers (Fields, Settings), the three modes, the live check of the JSON with the line of
+the problem, and what Done saves. The pure rules of the JSON check are tested in ``tests/js/edit-fields-model.test.mjs``."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+from playwright.sync_api import Locator, Page, expect
+
+from tests.e2e.helpers import eventually, pick_node
+from tests.helpers import graph_url
+
+WINDOW = "#node-window"
+INSPECTOR = "#node-modal"
+
+
+def _open(page: Page, base_url: str, api: httpx.Client) -> tuple[dict[str, Any], Locator, Locator]:
+    """An action with an Edit Fields node, opened by a double click: the definition, the node on the canvas and the window."""
+    definition: dict[str, Any] = api.post("/api/actions", json={"name": "Prepare"}).json()
+    page.goto(f"{base_url}/actions/{definition['slug']}")
+    expect(page.locator(".ge-node--output")).to_be_visible()
+    page.click("[data-add-menu]")
+    pick_node(page, "set")
+    node = page.locator(".ge-node--set")
+    expect(node).to_have_count(1)
+    node.dblclick(position={"x": 30, "y": 5})
+    window = page.locator(WINDOW)
+    expect(window).to_be_visible()
+    return definition, node, window
+
+
+def _config(api: httpx.Client, definition: dict[str, Any]) -> dict[str, Any]:
+    nodes = api.get(graph_url(definition)).json()["nodes"]
+    config: dict[str, Any] = next(n for n in nodes if n["kind"] == "set")["config"] or {}
+    return config
+
+
+def _fields(window: Locator) -> Locator:
+    return window.get_by_role(
+        "textbox", name="Fields", exact=True
+    )  # the label alone also names the register's panel
+
+
+def _json(window: Locator) -> Locator:
+    return window.get_by_role("textbox", name="JSON", exact=True)
+
+
+def test_a_double_click_opens_the_window_with_the_registers_fields_and_settings_on_mapping(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    _, node, window = _open(page, base_url, api)
+    expect(page.locator(INSPECTOR)).not_to_be_visible()
+    name = node.locator(".ge-node__name").inner_text()
+    expect(window.locator(".modal__title")).to_have_text(f"Edit Fields \u2013 {name}")
+    expect(window.get_by_role("tab")).to_have_text(["Fields", "Settings"])
+    expect(window.get_by_label("Mode", exact=True)).to_have_value("mapping")
+    expect(_fields(window)).to_be_visible()
+    expect(_json(window)).to_be_hidden()
+    expect(window.get_by_role("textbox", name="Variable name", exact=True)).to_be_hidden()
+    window.get_by_role("tab", name="Settings").click()
+    panel = window.get_by_role("tabpanel")
+    expect(panel.get_by_label("Value types")).to_be_visible()
+    expect(panel.get_by_label("Mode", exact=True)).to_have_count(0)  # the first register holds it
+    expect(panel.get_by_label("JSON", exact=True)).to_have_count(0)
+
+
+def test_the_json_mode_shows_the_line_of_a_problem_while_typing_and_done_saves_it(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    definition, node, window = _open(page, base_url, api)
+    window.get_by_label("Mode", exact=True).select_option("json")
+    code = _json(window)
+    expect(code).to_be_visible()
+    expect(_fields(window)).to_be_hidden()
+    code.fill('{\n  "priority": "high",\n  "score": }')
+    problem = window.get_by_role("alert").filter(has_text="Line 3, column 12")
+    expect(problem).to_have_text("Line 3, column 12: a value is expected here")
+    code.fill('{\n  "priority": "high",\n  "MyField": 1\n}')
+    expect(window.get_by_role("alert").filter(has_text="Line 3, column 3")).to_have_text(
+        "Line 3, column 3: the key 'MyField' ($.MyField) is not a variable name: use lowercase letters, "
+        "digits and underscores, starting with a letter"
+    )
+    code.fill('{\n  "priority": "high",\n  "config": {"limit": 7}\n}')
+    expect(window.get_by_role("alert").filter(has_text="Line")).to_have_count(0)
+    window.get_by_role("button", name="Done").click()
+    expect(window).not_to_be_visible()
+    eventually(lambda: _config(api, definition).get("mode"), "json")
+    assert (
+        _config(api, definition)["json"] == '{\n  "priority": "high",\n  "config": {"limit": 7}\n}'
+    )
+    expect(node.locator(".ge-node__kind")).to_have_text("JSON: priority, config")
+
+
+def test_the_markdown_mode_has_a_name_and_a_long_text_with_copy_and_done_saves_both(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    definition, node, window = _open(page, base_url, api)
+    window.get_by_label("Mode", exact=True).select_option("markdown")
+    name, text = (
+        window.get_by_role("textbox", name="Variable name", exact=True),
+        window.get_by_role("textbox", name="Text", exact=True),
+    )
+    expect(name).to_be_visible()
+    expect(_fields(window)).to_be_hidden()
+    name.fill("report")
+    text.fill("# Report\n\nFor ${card.title}")
+    expect(window.locator("[data-mode='markdown'] .copy-button")).to_be_visible()
+    window.get_by_role("button", name="Done").click()
+    expect(window).not_to_be_visible()
+    eventually(lambda: _config(api, definition).get("markdown_name"), "report")
+    config = _config(api, definition)
+    assert (config["mode"], config["markdown"]) == ("markdown", "# Report\n\nFor ${card.title}")
+    expect(node.locator(".ge-node__kind")).to_have_text("Markdown: report")
+
+
+def test_the_text_typed_in_one_mode_is_still_there_when_the_user_comes_back_to_it(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    _, _, window = _open(page, base_url, api)
+    _fields(window).fill("a = 1")
+    mode = window.get_by_label("Mode", exact=True)
+    mode.select_option("json")
+    _json(window).fill('{"b": 2}')
+    mode.select_option("markdown")
+    window.get_by_role("textbox", name="Text", exact=True).fill("kept")
+    mode.select_option("mapping")
+    expect(_fields(window)).to_have_value("a = 1")
+    mode.select_option("json")
+    expect(_json(window)).to_have_value('{"b": 2}')
+    mode.select_option("markdown")
+    expect(window.get_by_role("textbox", name="Text", exact=True)).to_have_value("kept")
+
+
+def test_a_refusal_of_the_server_stays_at_its_field_and_the_window_stays_open(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    definition, _, window = _open(page, base_url, api)
+    window.get_by_label("Mode", exact=True).select_option("markdown")
+    window.get_by_role("textbox", name="Variable name", exact=True).fill("Report")
+    window.get_by_role("button", name="Done").click()
+    expect(window).to_be_visible()
+    message = "'Report' is not a variable name"
+    expect(window.locator(".field__error").filter(has_text=message)).to_be_visible()  # at the field
+    expect(window.locator("[data-form-error]")).to_contain_text(message)  # and in the window
+    assert _config(api, definition).get("markdown_name") in (None, "")
+
+
+def test_cancel_saves_nothing(page: Page, base_url: str, api: httpx.Client) -> None:
+    definition, _, window = _open(page, base_url, api)
+    window.get_by_label("Mode", exact=True).select_option("json")
+    _json(window).fill('{"a": 1}')
+    window.get_by_role("button", name="Cancel").click()
+    expect(window).not_to_be_visible()
+    config = _config(api, definition)
+    assert config.get("mode") in (None, "mapping") and not config.get("json")

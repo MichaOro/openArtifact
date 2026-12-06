@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from openartifact import identity, personal_settings
 from openartifact.activity import recorder as activity
-from openartifact.artifact_fields.service import card_of
+from openartifact.artifact_fields.service import card_of, card_of_new
 from openartifact.comments.schemas import Author
 from openartifact.database import SessionOpener
 from openartifact.engine import (
@@ -48,6 +48,7 @@ from openartifact.engine import (
 )
 from openartifact.engine import queue as run_queue
 from openartifact.engine import resume as resume_block
+from openartifact.engine.agent_prompt_files import attach_prompt_files, prompt_files_wanted
 from openartifact.engine.chain import edge_from, locate, pipeline_chain
 from openartifact.engine.context import (
     ContextError,
@@ -328,6 +329,8 @@ class _Walk:
     last_error_kind: str = ""
     #: Which nodes of the frozen pipeline read files of which (``run_files.file_users``), worked out when the first node made files.
     file_users: dict[str, set[str]] | None = None
+    #: Which files of which node a setting refers to (``run_files.paths_read``), worked out when the first agent step ended.
+    file_paths: dict[str, set[str]] | None = None
     #: An action with an agent ended and gave its place back: the queue is looked at again at the next action (a run that goes on takes the next
     #: place before a start that waits), or when the run ends.
     wake_pending: bool = False
@@ -1653,13 +1656,14 @@ class RunEngine:
             return found
 
     async def card_needs(
-        self, task_id: str, pipeline_id: str, version: str | None = None
+        self, task_id: str | None, pipeline_id: str, version: str | None = None
     ) -> list[dict[str, Any]]:
         """The card fields the pipeline needs, with what this card has for each (``engine/needed_fields.py``): the answer of the card dialog's
-        rail, built from the same snapshot a start would freeze. Reads only."""
+        rail, built from the same snapshot a start would freeze. ``task_id`` ``None``: a card that is not made yet, which has what the fields
+        default to (the dialog that creates one asks so). Reads only."""
         async with self._session() as session:
-            task = await session.get(Task, task_id)
-            if task is None:
+            task = None if task_id is None else await session.get(Task, task_id)
+            if task_id is not None and task is None:
                 raise ArtifactError(404, "Artifact not found")
             try:
                 snapshot = await build_snapshot(
@@ -1667,9 +1671,8 @@ class RunEngine:
                 )
             except (TargetError, NestingError) as error:
                 raise ArtifactError(422, str(error)) from error
-            return needed_fields.report(
-                needed_fields.needed_fields(snapshot), await card_of(session, task)
-            )
+            card = await card_of(session, task) if task is not None else await card_of_new(session)
+            return needed_fields.report(needed_fields.needed_fields(snapshot), card)
 
     @staticmethod
     def _entry_inputs(
@@ -3213,6 +3216,16 @@ class RunEngine:
         and say in the step when nothing in the action uses them (ADR-119). A result that would pass the execution's limit fails."""
         if walk.execution_id is None or result.outcome != "pass":
             return result
+        if (
+            node["kind"] == NodeKind.AGENT
+        ):  # the prompts of the step, when a node of the pipeline reads them (ADR-139)
+            if walk.file_paths is None:
+                walk.file_paths = run_files.paths_read(run_files.graphs_of_snapshot(walk.snapshot))
+            result = attach_prompt_files(
+                result,
+                prompt_files_wanted(node, walk.file_paths),
+                min(walk.storage.step_output_chars, RESULT_OUTPUT_LIMIT_CHARS),
+            )
         if not result.files and str(node["kind"]) != NodeKind.SCRIPT:
             return result
         try:
@@ -3231,9 +3244,10 @@ class RunEngine:
         if result.files:
             if walk.file_users is None:
                 walk.file_users = run_files.file_users(run_files.graphs_of_snapshot(walk.snapshot))
-            if (
-                not walk.file_users.get(str(node["id"])) and str(node["kind"]) != NodeKind.AGENT
-            ):  # an agent's note names its file
+            if not walk.file_users.get(str(node["id"])) and str(node["kind"]) not in (
+                NodeKind.AGENT,
+                NodeKind.SET,
+            ):  # the note of an agent and of an Edit Fields node names its file
                 result.reason = run_files.unused_note(result.files)
         return result
 

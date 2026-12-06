@@ -117,6 +117,13 @@ Documentation is part of the change. Where it goes:
 | Built or planned feature, known limitation | arc42 chapter 4.3 (built and planned), chapter 11 (risks and technical debt) |
 | Architectural decision | A new ADR, or a dated *Update* section on the ADR whose reality changed ([format](../docs/README.md#architecture-decision-records)), and arc42 chapter 9 |
 
+A chapter of arc42 is changed in the same pull request as the thing it names: a module, a table, a route, a setting, a number or a decision
+that arc42 states is changed, renamed or removed. The commit says which chapter (`docs(arc42): ...`, or the chapter in the body) and what in
+the code is the evidence. A chapter says what the code does today: a sentence about the future becomes present tense when the thing is built, and
+where a chapter and an ADR disagree the code decides and the chapter follows it (an accepted ADR keeps its text and gets a dated *Update*).
+`python tools/check_arc42.py` (and `tests/test_check_arc42.py` in the tier `core`) checks what a machine can: every file that arc42 names
+exists, every `ADR-nnn` is an ADR file, and a chapter that an ADR lists under *Affected chapters* names that ADR.
+
 Write for a senior engineer who does not know the project: plain, concrete, no marketing, and say what is *not* done. No
 emojis. Do not point to private tracking systems; describe the intent in words. Relative links are checked in CI
 (`tools/check_links.py`).

@@ -216,6 +216,30 @@ def test_the_needed_fields_endpoint_tells_what_the_card_has_for_each(api: TestCl
     assert api.get(f"/api/tasks/nope/needed-fields?pipeline_id={pipeline['id']}").status_code == 404
 
 
+def test_the_needed_fields_of_a_pipeline_are_told_before_there_is_a_card(api: TestClient) -> None:
+    pipeline = _pipeline(api, repo="${card.repository}", base="${card.branch}")
+    answer = api.get(f"/api/pipelines/{pipeline['id']}/needed-fields")
+    assert answer.status_code == 200, answer.text
+    assert answer.json() == [
+        {
+            "name": "repository",
+            "required": True,
+            "used_by": ["Ask: repo"],
+            "defined": True,
+            "empty": True,
+        },
+        {
+            "name": "branch",
+            "required": False,
+            "used_by": ["Ask: base"],
+            "defined": True,
+            "empty": True,
+        },
+    ], "the same answer as for a card that has no value yet"
+    missing = api.get("/api/pipelines/nope/needed-fields")
+    assert missing.status_code == 422, missing.text  # as for a card
+
+
 def test_the_run_keeps_the_values_it_started_with_even_when_the_card_is_edited_meanwhile(
     api: TestClient,
 ) -> None:

@@ -348,9 +348,21 @@ def echo_pipeline(client: httpx.Client, text: str = "hello from echo") -> dict[s
 
 
 def start(client: httpx.Client, task: dict[str, Any], pipeline: dict[str, Any]) -> None:
-    """Start the artifact in the pipeline over the API."""
-    response = client.post(f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]})
-    assert response.status_code in (200, 201), response.text
+    """Start the artifact in the pipeline over the API.
+
+    An execution that has just ended says "done" a moment before the engine lets go of its card (the job is released after the end is stored): a start that
+    meets that moment is refused as "already being processed" and is asked again until the card is free."""
+    refused = "already being processed"
+    answers: list[httpx.Response] = []
+
+    def accepted() -> bool:
+        answers.append(
+            client.post(f"/api/tasks/{task['id']}/run", json={"pipeline_id": pipeline["id"]})
+        )
+        return not (answers[-1].status_code == 409 and refused in answers[-1].text)
+
+    eventually(accepted, True)
+    assert answers[-1].status_code in (200, 201), answers[-1].text
 
 
 def executions(client: httpx.Client, task: dict[str, Any]) -> list[dict[str, Any]]:

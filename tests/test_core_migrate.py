@@ -112,7 +112,7 @@ def test_a_second_chain_runs_after_the_first_and_leaves_its_tables_alone(
         extra_version = conn.execute("SELECT version_num FROM alembic_version_extra").fetchall()
     assert extra_version == [("x0001",)]
     assert after["alembic_version"] == [
-        ["0104"]
+        ["0105"]
     ]  # the version table of distribution 0 has no second row
 
     # nothing of distribution 0 changed: every object of the golden schema is there as it was; only the second chain's are added

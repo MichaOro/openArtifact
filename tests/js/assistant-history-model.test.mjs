@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 const JS = "../../openartifact/static/js/";
-const { PAGE_SIZE, anyRunning, canDelete, hasMore, mergePage, newestFirst, relativeTime, rowTitle, statusMark, toMillis } = await import(`${JS}assistant/history-model.js`);
+const { PAGE_SIZE, anyRunning, canDelete, clearable, hasMore, mergePage, newestFirst, relativeTime, rowTitle, statusMark, toMillis } = await import(`${JS}assistant/history-model.js`);
 const { SESSION_KEY, isGone, readSession, writeSession } = await import(`${JS}assistant/chat-model.js`);
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
@@ -120,4 +120,12 @@ test("the history leaves localStorage alone (it is for the dock position, card #
     const source = readFileSync(new URL(`${JS}assistant/${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(source, /localStorage/, file);
   }
+});
+
+test("clearing the history removes the finished conversations only: they are counted, a running one is not", () => {
+  const items = [row("a", ago(1), "running"), row("b", ago(2)), row("c", ago(3), "failed"), row("d", ago(4), "stopped"), row("e", ago(5), "limit")];
+  assert.deepEqual(clearable(items), { count: 4, keepsRunning: true });
+  assert.deepEqual(clearable([row("a", ago(1))]), { count: 1, keepsRunning: false });
+  assert.deepEqual(clearable([row("a", ago(1), "running")]), { count: 0, keepsRunning: true });
+  assert.deepEqual(clearable([]), { count: 0, keepsRunning: false });
 });

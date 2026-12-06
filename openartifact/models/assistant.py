@@ -45,6 +45,9 @@ class AssistantMessage(Base):
         role: ``user``, ``assistant`` or ``tool``.
         text: The text, cut to a limit with a marker.
         tool_calls: JSON text, a list of ``{name, arguments, ok}``; the arguments are cut and hide secrets.
+        tokens: The tokens of the round an assistant message belongs to (prompt and completion together).
+        prompt_tokens, completion_tokens: The split of ``tokens`` (migration 0105); ``None`` for a message of before, for a message that is no
+            round and when the provider did not say.
     """
 
     __tablename__ = "assistant_messages"
@@ -62,3 +65,5 @@ class AssistantMessage(Base):
     tool_calls: Mapped[str] = mapped_column(Text, default="[]", server_default="[]")
     tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)

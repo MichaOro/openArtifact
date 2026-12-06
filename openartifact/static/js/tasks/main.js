@@ -2,6 +2,10 @@
 import { CollapsibleNav } from "../components/collapsible-nav.js";
 import { LanePicker } from "../components/lane-picker.js";
 import { parentChoices, parentSearch } from "./parent-picker-model.js";
+import { draftCard, NEW_CARD, parentChoicesFor, parentTitleOf } from "./create-draft-model.js";
+import { uploadAll } from "./workbench-draft-model.js";
+import { uploadBody, uploadUrl } from "./workbench-model.js";
+import { WorkbenchDraftView } from "./workbench-draft-view.js";
 import { Modal } from "../components/modal.js";
 import { ReferencePicker } from "../components/reference-picker.js";
 import { ConfirmDialog } from "../components/confirm-dialog.js";
@@ -183,6 +187,8 @@ const artifactDialog = new ArtifactDialog({
   },
   updateTask,
   onSaved: (task) => board.upsert(task),
+  afterCreate: uploadDraftFiles,
+  showProblems: (detail) => [fieldRail.showProblems(detail), neededRail.showProblems(detail)].some(Boolean),
   onGone: (task) => {
     board.remove(task.id);
     board.showError(t("tasks.main.title_no_longer_exists", { title: task.title }));
@@ -201,6 +207,24 @@ const artifactDialog = new ArtifactDialog({
     else artifactDialog.modal.close();
   },
 });
+
+/** The files chosen for a card that was just created go to it now, one request each: the card stays whatever fails, and the failures are said at the board. */
+async function uploadDraftFiles(task, files) {
+  const failed = await uploadAll(files, (file) => request(uploadUrl(task.id), { method: "POST", body: uploadBody(file.name, file.bytes) }));
+  if (failed.length) board.showError(t("workbench.draft_upload_failed", { title: task.title, files: failed.map((file) => (file.reason ? `${file.name} (${file.reason})` : file.name)).join(", ") }));
+}
+
+/** The rails show the card that is being created: nothing chosen, its field values from the draft (they are collected, not saved), no pipeline suggested. */
+function showNewCard() {
+  const card = draftCard(artifactDialog.cardDraft);
+  fieldRail.show(null); // drawn again from the draft, whatever the rail showed before
+  neededRail.show(null);
+  fieldRail.show(card);
+  fieldRail.setLocked(false);
+  neededRail.show(card);
+  neededRail.setLocked(false);
+  processing.showNew();
+}
 
 /** Ids of the artifacts left by following references, so "Back" can return to them. */
 const trail = [];
@@ -274,9 +298,9 @@ const cardNav = new CollapsibleNav(cardNavRoot, cardNavRoot.querySelector("[data
 const fieldRail = new FieldRail({
   rail: cardNavRoot,
   nav: cardNav,
-  save: (id, values) => updateTask(id, { fields: values }),
+  save: (id, values) => (id === NEW_CARD ? Promise.resolve(artifactDialog.collectFields(values)) : updateTask(id, { fields: values })),
   onSaved: (task) => {
-    board.upsert(task);
+    if (task.id !== NEW_CARD) board.upsert(task); // the card that is being created is not on the board
     neededRail.show(task);
     processing.refreshNeeds(); // what the card has for the fields the pipeline needs changed: Start follows
   },
@@ -287,9 +311,9 @@ const neededRail = new FieldRail({
   rail: cardNavRoot,
   nav: cardNav,
   group: "needed",
-  save: (id, values) => updateTask(id, { fields: values }),
+  save: (id, values) => (id === NEW_CARD ? Promise.resolve(artifactDialog.collectFields(values)) : updateTask(id, { fields: values })),
   onSaved: (task) => {
-    board.upsert(task);
+    if (task.id !== NEW_CARD) board.upsert(task);
     fieldRail.show(task);
     processing.refreshNeeds();
   },
@@ -352,9 +376,15 @@ const workbenchView = new WorkbenchView({
   rename: new FormDialog(new Modal(document.getElementById("rename-upload-modal"))),
   confirm: new ConfirmDialog(new Modal(document.getElementById("delete-upload-modal"))),
 });
+const workbenchDraft = new WorkbenchDraftView({
+  modal: new Modal(document.getElementById("workbench-draft-modal")),
+  loadLimits: () => request("/api/settings/run-limits"),
+  onChange: (files) => artifactDialog.setDraftFiles(files),
+});
 cardNavRoot.querySelector('[data-card-action="workbench"]').addEventListener("click", () => {
   const task = artifactDialog.editing;
   if (task) workbenchView.open(task);
+  else workbenchDraft.open(artifactDialog.cardDraft.files); // the card does not exist yet: the files are only chosen, and go to it once it is created
 });
 
 /** An archived card in the same window as a card of the board, read only; its rail offers "Remove from archive" (ADR-071). */
@@ -443,6 +473,9 @@ const processing = new ProcessingPanel({
   },
   onError: (message) => board.showError(message),
   onNeeds: (needs) => neededRail.setNeeds(needs),
+  onTarget: (owner, target) => {
+    if (owner === NEW_CARD) artifactDialog.setDraftTarget(target); // the card that is being created: sent with the create request, nothing is started
+  },
 });
 processing.onRun = (taskId, run) => board.setRun(taskId, run);
 
@@ -503,7 +536,22 @@ async function setParent(id, parentId) {
 }
 cardNavRoot.querySelector('[data-card-field="parent"]').addEventListener("click", (event) => {
   const editing = artifactDialog.editing;
-  const task = editing && board.tasks.get(editing.id);
+  if (!editing) {
+    // a card that is being created: the same list as for a saved card (it has no descendants yet), the choice is only remembered for the create request
+    lanePicker.toggle({
+      trigger: event.currentTarget,
+      items: parentChoicesFor({ cards: board.inBoardOrder(), draft: artifactDialog.cardDraft, noParentLabel: t("tasks.main.no_parent"), hueOf: (card) => board.laneHue(card.lane_id) }),
+      caption: t("tasks.main.parent"),
+      placement: "left",
+      search: parentSearch(t("tasks.main.parent_search"), t("tasks.main.parent_search_empty")),
+      onSelect: (value) => {
+        artifactDialog.setDraftParent(value || null);
+        artifactDialog.setParent(parentTitleOf(board.inBoardOrder(), artifactDialog.cardDraft));
+      },
+    });
+    return;
+  }
+  const task = board.tasks.get(editing.id);
   if (!task || board.locked.has(task.id)) return;
   const blocked = board.descendantIds(task.id);
   const items = parentChoices({
@@ -618,6 +666,7 @@ async function setPinned(task, pinned) {
 }
 cardNavRoot.querySelector('[data-card-action="pin"]').addEventListener("click", () => {
   const task = artifactDialog.editing;
+  if (!task && !artifactDialog.busy) return artifactDialog.setPinned(!artifactDialog.cardDraft.pinned); // a card that is being created: pinned with the create request
   if (!task || artifactDialog.readOnly || artifactDialog.busy) return;
   setPinned(task, !(board.tasks.get(task.id) ?? task).pinned);
 });
@@ -637,7 +686,9 @@ cardNavRoot.querySelector('[data-card-action="delete"]').addEventListener("click
 
 board.element.addEventListener("click", (event) => {
   const button = event.target.closest("[data-create-task]");
-  if (button) artifactDialog.openCreate(button.dataset.laneId, button.dataset.laneTitle, board.laneHue(button.dataset.laneId));
+  if (!button) return;
+  artifactDialog.openCreate(button.dataset.laneId, button.dataset.laneTitle, board.laneHue(button.dataset.laneId));
+  showNewCard();
 });
 
 board.element.addEventListener("click", (event) => {

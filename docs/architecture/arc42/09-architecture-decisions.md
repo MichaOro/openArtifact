@@ -46,6 +46,7 @@ The table below lists only the early decisions (ADR-001 to ADR-036) as they stoo
 | 31 | [Licence Apache-2.0](../adr/031-licence-apache-2-0.md) | Accepted | — |
 | 32 | [Removal of the unused workspace model (Project/WorkItem) and repositories](../adr/032-removal-of-the-unused-workspace-model.md) | Accepted | Amends [ADR-018](../adr/018-typed-runs-one-error-one-persistence-rule.md) §3.1, [ADR-019](../adr/019-module-boundaries-and-single-sources.md) §4 |
 | 33 | [Run context](../adr/033-run-context.md) | Accepted | Amends [ADR-021](../adr/021-execution-nodes-as-executors.md), [ADR-025](../adr/025-execution-history-and-retention.md) |
+| 34 | [Branching nodes and reference suggestions](../adr/034-branching-nodes-and-reference-suggestions.md) | Accepted | Amends [ADR-021](../adr/021-execution-nodes-as-executors.md), [ADR-022](../adr/022-node-settings-as-json-config.md) |
 | 35 | [Artifact types and card parameters](../adr/035-artifact-types-and-card-parameters.md) | Superseded by ADR-044 | Amends [ADR-022](../adr/022-node-settings-as-json-config.md), [ADR-033](../adr/033-run-context.md) |
 | 36 | [UI conventions and lane settings](../adr/036-ui-conventions-and-lane-settings.md) | Accepted | Amends [ADR-011](../adr/011-board-interactions-sse-and-pointer-dnd.md), [ADR-029](../adr/029-dialog-system.md) |
 
@@ -67,8 +68,10 @@ The table below lists only the early decisions (ADR-001 to ADR-036) as they stoo
 | The definition of the assistant | ADR-125 (one setting `assistant.config`, a fixed system prompt in code, a definition frozen per session, `/api/settings/assistant` on the browser API only) | ADR-039, ADR-111 |
 | The change log of definitions | ADR-126 (the table `definition_changes`, names and never values, 500 per object, entries of a deleted object stay, the author kind `assistant`, the read route and the event `definition.changed`) | ADR-058, ADR-084 |
 | The storage of assistant sessions | ADR-127 (the tables `assistant_sessions` and `assistant_messages`, a definition without secrets, 50 sessions kept, texts cut with a marker, the service in the caller's transaction) | ADR-125, ADR-084 |
+| One turn loop and one sink for the assistant and the agent node | ADR-141 (the layers core, settings, adapters and specialisation; `TurnSink` as the seam; the assistant writes its rounds while it runs; one list of the settings the loop reads; one preparation of a run) | ADR-040, ADR-125, ADR-127, ADR-130 |
 | Lists as the output of a node | ADR-120 (a list is an array in `data`, the path segment `length`, Split List and Join List, the limit `list_max_items`, the error kind `limit_reached`) | ADR-072, ADR-082, ADR-112, ADR-114 |
 | Tools of an agent | ADR-040 (tool nodes, the loop) | ADR-117 (web access: the HTTP Request tool reads pages the agent names, Tavily Search, the groups Agent tools and Agent MCP), ADR-079, ADR-080, ADR-110 |
+| Edit Fields in three modes | ADR-140 (Mapping, JSON and Markdown; what does not fit the variables of the run is the file `json.json` / `text.md` of the node, never a failure for size; `${var.NAME.path}`) | ADR-039, ADR-033, ADR-119 |
 | Core, distributions and slots | ADR-131 (closed: the core, distribution 0, slots, discovery, the addenda per slot family) | ADR-132 (the layout file only for arrangeable slots), ADR-133 (one refusal rule, migrations stop the start), ADR-134 (files and text keys have one owner), ADR-135 (the public surface `openartifact.extension`, versions); the generated [slot reference](../../reference/slots.md) |
 | Frontend | ADR-010, ADR-011 (board), ADR-029 (dialogs) | ADR-030 (accessibility scope) |
 | Structure and conventions | ADR-015 (vocabulary), ADR-019 (module boundaries) | ADR-032 (unused model removed) |

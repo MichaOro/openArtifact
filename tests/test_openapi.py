@@ -27,6 +27,7 @@ DELETE /api/actions/{graph_id} -> -
 DELETE /api/actions/{graph_id}/edges/{edge_id} -> -
 DELETE /api/actions/{graph_id}/nodes/{node_id} -> -
 DELETE /api/agents/{ref} -> -
+DELETE /api/assistant/sessions -> HistoryCleared
 DELETE /api/assistant/sessions/{session_id} -> -
 DELETE /api/board/labels/{label} -> LabelsRead
 DELETE /api/board/states/{state} -> StatesRead
@@ -121,6 +122,7 @@ GET /api/pipelines/{graph_id}/stages -> ChainEntryRead[]
 GET /api/pipelines/{graph_id}/uses -> GraphUses
 GET /api/pipelines/{graph_id}/versions -> GraphVersionRead[]
 GET /api/pipelines/{graph_id}/versions/{number} -> GraphVersionDetail
+GET /api/pipelines/{pipeline_id}/needed-fields -> NeededFieldRead[]
 GET /api/pipelines/{ref}/observe -> ObserveRead
 GET /api/providers -> ProviderRead[]
 GET /api/providers/{ref} -> ProviderRead

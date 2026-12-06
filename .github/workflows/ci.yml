@@ -14,8 +14,8 @@
 #   1. The gate ("Gate (fast checks)", under two minutes): Ruff, mypy, the static checks (JavaScript, links, quarantine,
 #      ADR relations, translations), the fast rule tests and the plan of the test blocks. All run beside each other; the heavy jobs below
 #      need the gate, so they do not start when it is red.
-#   2. Test execution + coverage: the Python test files of the tier in blocks (tools/tier_tests.py, by the measured duration of
-#      tests/ci_shards.json), one coverage file per block, then one job puts them together; in the full run it checks fail_under on
+#   2. Test execution + coverage: the Python test files of the tier in blocks (tools/tier_tests.py: the full run by the measured
+#      duration of tests/ci_shards.json, core in blocks of about 500 tests), one coverage file per block, then one job puts them together; in the full run it checks fail_under on
 #      the result, in a pull request it reports the coverage of the changed lines ("pytest (Python 3.12)")
 #   3. Browser tests (Playwright, headless Chromium) in blocks of the same kind, beside the Python tests
 #   4. Docker image build (application and agent image) + smoke test, run as deployed (read-only, no capabilities, token),
@@ -349,7 +349,8 @@ jobs:
   # ── Plan of the blocks ──────────────────────────────────────────
 
   # Reads tests/ci_shards.json and tests/ci_tiers.json: fails when a test file would run twice or not at all or has no tier, and
-  # tells the matrices how many blocks there are (one number per group in the first file). Needs nothing but Python.
+  # tells the matrices how many blocks there are. The full run has the blocks of the first file (about 2,000 tests each); the tier
+  # core has about 500 tests in each block (core_block_tests in the second file). Needs nothing but Python.
   plan:
     name: Plan of the test blocks
     runs-on: ubuntu-latest
@@ -376,7 +377,7 @@ jobs:
       - name: Blocks of the matrices
         id: plan
         run: |
-          python3 tools/shard_tests.py --matrix | tee -a "$GITHUB_OUTPUT"
+          python3 tools/tier_tests.py --matrix "$TIER" | tee -a "$GITHUB_OUTPUT"
 
   # ── The gate: the fast checks before the heavy jobs ─────────────
 
@@ -400,7 +401,7 @@ jobs:
 
   # ── Stage 3: Test Suite ─────────────────────────────────────────
 
-  # The Python tests in blocks (tests/ci_shards.json, shared by duration, one number of blocks per group). A block that is
+  # The Python tests in blocks (the number of blocks per group comes from the plan job). A block that is
   # clearly broken stops after 10 red tests; the blocks do not stop each other (fail-fast: false), so one run shows all red tests.
   python-block:
     name: Python tests, block ${{ matrix.block }}/${{ needs.plan.outputs.python_count }}
@@ -461,7 +462,8 @@ jobs:
           marker="$(python3 tools/tier_tests.py --tier "$TIER" --marker python)"
           mkdir -p coverage-data junit
           # a red test is an annotation at once (the lines of -v), the list of all of them is the summary of the job
-          uv run --no-sync coverage run --data-file="coverage-data/python-$BLOCK" -m pytest "${files[@]}" -m "$marker" \
+          # GNU time writes the highest resident memory of the process tree (kB) into peak-memory.txt: the summary shows it
+          /usr/bin/time -f "%M" -o peak-memory.txt uv run --no-sync coverage run --data-file="coverage-data/python-$BLOCK" -m pytest "${files[@]}" -m "$marker" \
             -v --tb=short -rfE --maxfail=10 -p no:cacheprovider --junitxml="junit/python-$BLOCK.xml" 2>&1 \
             | tee pytest.log \
             | awk '{ print; fflush() } / (FAILED|ERROR) +\[ *[0-9]+%\]$/ { sub(/ +\[.*$/, ""); print "::error title=Red test::" $0; fflush() }'
@@ -482,6 +484,10 @@ jobs:
               echo '```'
             else
               echo "No red test. $(tail -1 pytest.log)"
+            fi
+            if [ -s peak-memory.txt ]; then
+              echo ""
+              echo "Highest memory of this block: $(( $(tail -1 peak-memory.txt) / 1024 )) MB (budget 1536 MB, tools/test_blocks.py)."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 

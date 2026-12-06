@@ -194,20 +194,46 @@ def test_acknowledging_the_findings_leaves_the_executions_and_one_row_leaves_the
     assert _unseen_findings(both) == []
 
 
+#: Counts the events of the acknowledgement that reach the page: the page's own listener comes after this one, so a count of one says that the page has
+#: been told (the window must not come back for it).
+COUNT_ACKNOWLEDGED = """
+(() => {
+  const Native = window.EventSource;
+  window.__acknowledged = 0;
+  window.EventSource = class extends Native {
+    constructor(...args) {
+      super(...args);
+      this.addEventListener('executions.acknowledged', () => { window.__acknowledged += 1; });
+    }
+  };
+})();
+"""
+
+
+def _acknowledgement(response: Any) -> bool:
+    return bool(
+        response.request.method == "POST" and response.url.endswith("/executions/acknowledge")
+    )
+
+
 @pytest.mark.parametrize("how", ["escape", "close"])
 def test_closing_acknowledges_the_executions_only_and_the_findings_stay(
     page: Page, both: str, how: str
 ) -> None:
+    page.add_init_script(COUNT_ACKNOWLEDGED)
     page.goto(f"{both}/")
     window = _armed(page)
-    if how == "escape":
-        page.keyboard.press("Escape")
-    else:
-        window.get_by_role("button", name="Close").click()
+    with page.expect_response(
+        _acknowledgement
+    ):  # the close sends it, the server stores it before it answers
+        if how == "escape":
+            page.keyboard.press("Escape")
+        else:
+            window.get_by_role("button", name="Close").click()
     expect(window).to_be_hidden()
-    page.wait_for_timeout(
-        500
-    )  # the acknowledgement and its event arrive: the window must not come back
+    page.wait_for_function(
+        "window.__acknowledged > 0"
+    )  # the event of the acknowledgement has arrived
     expect(window).to_be_hidden()
     assert _unseen_executions(both) == []
     assert len(_unseen_findings(both)) == 2

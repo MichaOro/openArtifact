@@ -1,0 +1,119 @@
+---
+id: edit-fields
+title: Edit Fields in three modes
+summary: How to set variables of the run with an Edit Fields node as lines, as one JSON object or as one text, and what happens to content that is too large for variables.
+order: 40
+since: 0.5.0
+tags: [variables, json, markdown, files]
+---
+
+# Edit Fields in three modes
+
+An **Edit Fields** node (cluster Data) puts values into the run, so that every later node can read them as `${var.name}`. Open it with a double click. The window has two registers: **Fields** (the mode and its input) and **Settings**. The **Mode** decides what the node reads:
+
+| Mode | Input | What it sets |
+|------|-------|--------------|
+| `Mapping` | one `name = value` per line | one variable per line |
+| `JSON` | one JSON object | one variable per key of the top level |
+| `Markdown` | one text and a name | one variable with that name |
+
+A node made before the modes existed is a Mapping node and works as it did. The fields of the modes you are not using stay as they are; only the fields of the chosen mode count. Every example on this page was run by a test, and the output printed under it is the real one.
+
+Before you start: every action starts at the **Trigger** and ends at the **Output**. The lines that read `Trigger.out -> Fill.in` say: draw a connection from the output `out` of the node `Trigger` to the input `in` of the node `Fill`. Rename a node with its name field.
+
+## JSON: every key is a variable
+
+Choose **Mode** `JSON` and write one object. Every key of the top level is a variable; a nested object or list stays an object or a list, and you read into it with a path. Build:
+
+```text example=json-vars
+Trigger.out -> Fill.in
+Fill.pass -> Use.in
+Use.pass -> Output.pass
+```
+
+```text setting=json-vars.Fill.json
+{
+  "priority": "high",
+  "config": {"limit": 7, "tags": ["a", "b"]}
+}
+```
+
+`Fill` sets two variables, `${var.priority}` and `${var.config}`. A second Edit Fields node `Use` (mode `Mapping`) reads into the object:
+
+```text setting=json-vars.Use.fields
+line = ${var.priority} / ${var.config.limit} / ${var.config.tags.1}
+```
+
+```text expected=json-vars step=Use
+{"line":"high / 7 / b"}
+```
+
+A path is a key of an object, or the number of an entry of a list counted from 0. `${var.config}` alone is the whole object as compact JSON text.
+
+The editor checks the JSON as you type: a mistake is shown under the field with its line and column, for example `Line 3, column 8: a value is expected here`. The same rules apply when the node runs:
+
+- A key of the top level must be a variable name: lowercase letters, digits and `_`, starting with a letter. `MyField` or `a-b` is an **error that names the key and its path** (`$.MyField`); nothing is renamed silently.
+- A key written twice is an error, and so is a JSON that is not an object.
+- `${secret:NAME}` cannot be used, as in every Edit Fields mode.
+
+### References in text values
+
+A `${...}` reference in a **text value** is filled in. The JSON is read first and the references are filled in afterwards, so whatever the reference holds (a quote, a line break) the result is still valid JSON. Build:
+
+```text example=json-refs
+Trigger.out -> Name.in
+Name.pass -> Pack.in
+Pack.pass -> Output.pass
+```
+
+```text setting=json-refs.Name.fields
+name = Ann "the boss"
+```
+
+```text setting=json-refs.Pack.json
+{"message": "Hello ${var.name}!"}
+```
+
+```text expected=json-refs step=Pack
+{"message":"Hello Ann \"the boss\"!"}
+```
+
+Keys are never filled in.
+
+## Markdown: one text, one variable
+
+Choose **Mode** `Markdown`, give the **Variable name** and write the text. It is text only, shown as written (there is no rendering); the field has the copy and expand buttons of other long texts. References are filled in. Build:
+
+```text example=markdown-text
+Trigger.out -> Write.in
+Write.pass -> Output.pass
+```
+
+```text setting=markdown-text.Write.markdown_name
+report
+```
+
+```text setting=markdown-text.Write.markdown
+# Report on ${card.title}
+
+Written by the run.
+```
+
+```text expected=markdown-text step=Write
+# Report on Item
+
+Written by the run.
+```
+
+Later nodes read it as `${var.report}`.
+
+## Content that does not fit the variables
+
+All variables of a run together may hold 32 KiB, and one node sets at most 100. A text may be longer than that: the fields of the JSON and Markdown modes take up to 100,000 characters. What does not fit is **not an error**:
+
+- In the Markdown mode the text becomes the **file** `text.md` of the node, and no variable is set.
+- In the JSON mode the whole JSON text (with the references filled in) becomes the file `json.json`, and no variable is set.
+
+The step says so in its note, with the reference that reads it: `${node:NAME.file:text.md}` or `${node:NAME.file:json.json}` (pick it from the list the editor offers after `${`). A Workbench node or a Code node can use the file; the file lasts until the execution ends. Content that fits stays a variable, as above.
+
+Every variable a node sets is also in the `data` of the node (`${node.NAME.data.priority}`), as long as the values together are at most 8 KiB. Above that only the variables hold them, because a second copy would take the room of the results of earlier nodes in the run; the note of the step says so.

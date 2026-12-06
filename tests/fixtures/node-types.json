@@ -2616,7 +2616,9 @@
   "produces_result": true,
   "produces_files": false,
   "result_files": [
-   "output.md"
+   "output.md",
+   "system_prompt.md",
+   "user_prompt.md"
   ],
   "timed": true,
   "result_data": [
@@ -2681,6 +2683,29 @@
   ],
   "settings": [
    {
+    "key": "mode",
+    "label": "Mode",
+    "type": "select",
+    "minimum": null,
+    "maximum": null,
+    "default": "mapping",
+    "stored_in": "config",
+    "options": [
+     "mapping",
+     "json",
+     "markdown"
+    ],
+    "option_labels": {
+     "mapping": "Mapping",
+     "json": "JSON",
+     "markdown": "Markdown"
+    },
+    "help": "Mapping: one 'name = value' per line. JSON: one JSON object, each key of the top level is a variable. Markdown: one text that is one variable with a name you choose. Only the fields of the chosen mode are used; the others stay as they are.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
     "key": "fields",
     "label": "Fields",
     "type": "lines",
@@ -2688,9 +2713,79 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
+    "shown_when": {
+     "setting": "mode",
+     "values": [
+      "mapping"
+     ]
+    },
     "max_length": 20000,
     "placeholder": "priority = ${node.Classify.output}",
     "help": "One 'name = value' per line; each sets ${var.name} for later nodes (lowercase letters, digits, _). A value may hold ${node.NAME.output}, ${node.NAME.data.key}, ${var.name} or ${card.name}, but no secrets.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "json",
+    "label": "JSON",
+    "type": "code",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "mode",
+     "values": [
+      "json"
+     ]
+    },
+    "max_length": 100000,
+    "placeholder": "{\"priority\": \"${node.Classify.output}\", \"config\": {\"limit\": 5}}",
+    "help": "One JSON object. Each key of the top level is a variable (${var.my_key}); a nested object or list stays one (${var.config.key}). A key must be a variable name (lowercase letters, digits, _). ${...} in a text value is filled in. Content that does not fit the variables of the run (32 KiB for all of them) is the file json.json of this node and sets no variable.",
+    "references": "context",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "markdown_name",
+    "label": "Variable name",
+    "type": "text",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "mode",
+     "values": [
+      "markdown"
+     ]
+    },
+    "max_length": 2000,
+    "placeholder": "report",
+    "help": "The name of the variable the text becomes (lowercase letters, digits, _): ${var.name}.",
+    "section": "definition",
+    "level": "core",
+    "inherits": null
+   },
+   {
+    "key": "markdown",
+    "label": "Text",
+    "type": "lines",
+    "minimum": null,
+    "maximum": null,
+    "default": "",
+    "stored_in": "config",
+    "shown_when": {
+     "setting": "mode",
+     "values": [
+      "markdown"
+     ]
+    },
+    "max_length": 100000,
+    "help": "One text (Markdown or plain), shown as written. ${...} is filled in. Text that does not fit the variables of the run (32 KiB for all of them) is the file text.md of this node and sets no variable.",
     "references": "context",
     "section": "definition",
     "level": "core",
@@ -2708,7 +2803,7 @@
      "text",
      "detect"
     ],
-    "help": "text: every value is stored as text. detect: a value that is a number, true, false, null, a JSON object or a JSON list is stored as that.",
+    "help": "Mapping only. text: every value is stored as text. detect: a value that is a number, true, false, null, a JSON object or a JSON list is stored as that.",
     "section": "definition",
     "level": "core",
     "inherits": null
@@ -2742,7 +2837,10 @@
   "guardable": true,
   "produces_result": true,
   "produces_files": false,
-  "result_files": [],
+  "result_files": [
+   "json.json",
+   "text.md"
+  ],
   "timed": false,
   "result_data": [],
   "result_lists": [],
@@ -2762,7 +2860,7 @@
    "icon": "pencil",
    "color": "set",
    "caption": {
-    "template": "{fields|field_names|short|default:no field yet}"
+    "fn": "set_summary"
    }
   }
  },

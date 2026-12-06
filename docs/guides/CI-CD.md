@@ -59,8 +59,10 @@ so CI, a local `uv sync` and the image use the same versions.
      translations, ...), under coverage; they run in no other block
    - **plan** ("Plan of the test blocks") — `tools/shard_tests.py --check` (every test file in exactly one block) and the
      number of blocks for the matrices of the next jobs
-2. **test** — the Python tests of the tier in **blocks** (job `python-block`, "Python tests, block I/N", four by default, a matrix
-   of the numbers in `tests/ci_shards.json`; the files of the tier are spread over the blocks by time, `tools/tier_tests.py --select`), each with `coverage run --data-file=coverage-data/python-I`,
+2. **test** — the Python tests of the tier in **blocks** (job `python-block`, "Python tests, block I/N", a matrix of the numbers that the
+   plan job writes with `tools/tier_tests.py --matrix "$TIER"`: the full run has the blocks of `tests/ci_shards.json` (four, about 2,000 tests
+   each), the tier `core` blocks of about 500 tests (`core_block_tests` in `tests/ci_tiers.json`; today four); the files of the tier are spread over
+   the blocks, `tools/tier_tests.py --select`), each with `coverage run --data-file=coverage-data/python-I`,
    `--maxfail=10`, a Postgres service, `fail-fast: false`. The job **"pytest (Python 3.12)"** (the name the ruleset of `main`
    requires, kept) runs after all blocks and the rule tests: `tools/tier_tests.py --verify` (core + extended are exactly all test IDs and
    the blocks of each tier are exactly the tier; in the full run `tools/shard_tests.py --verify`, the blocks of the whole), then
@@ -68,7 +70,7 @@ so CI, a local `uv sync` and the image use the same versions.
    **Full run:** `coverage report` with **`fail_under = 95` on the combined result**. **Core (pull request, push):** no global bar
    (`--fail-under=0`) and the coverage of the changed lines instead ([Coverage](#coverage-in-a-pull-request-and-in-the-full-run)).
    The artifact `coverage-report` holds `coverage.xml` and `total.txt`. See the [testing guide](testing.md#tests-in-blocks).
-3. **e2e** — the browser tests of the tier in blocks (job `e2e-block`, "Browser tests, block I/N", four by default; `pytest -m "e2e and core"` (full: `-m e2e`) on
+3. **e2e** — the browser tests of the tier in blocks (job `e2e-block`, "Browser tests, block I/N", four in the full run, one in the core run; `pytest -m "e2e and core"` (full: `-m e2e`) on
    the files of the block, Playwright, headless Chromium, traces of failures uploaded per block). They start beside the Python
    blocks, not after them. The job "Browser tests (Playwright)" is green when the gate and all blocks are.
 4. **docker** — needs only the gate. Builds the image and runs `tools/smoke_container.sh` against it (the job
@@ -127,11 +129,12 @@ estimates with the real times.
 | nightly (`full.yml`), release (`release.yml`) | `full` | the same jobs with all tests (core + extended) | `fail_under = 95` on the combined result |
 
 **`extended` never runs in a pull request or a push**: the jobs select their files with `tools/tier_tests.py --select core ...` and
-pytest with the marker of the tier; there is no label or switch that adds it (the owner's decision, card #465). The sandbox tests of the
+pytest with the marker of the tier; there is no label or switch that adds it (the owner's decision). The sandbox tests of the
 `docker` job use the marker too. The plan job fails the run when a test file has no tier (`tier_tests.py --check --strict`) or no block.
-The full run keeps the blocks of `tests/ci_shards.json` for all files together; a block of the core run holds only the core tests of its files,
-so the core blocks are about 60 % as long. More blocks are one number in `tests/ci_shards.json` (`tools/shard_tests.py --blocks python=6`):
-the matrices of both runs follow it.
+The full run keeps the blocks of `tests/ci_shards.json` for all files together (more blocks are one number there,
+`tools/shard_tests.py --blocks python=6`). The core run has its own number of blocks, about 500 tests in each (the minimal core of about 2,000
+tests is four Python blocks and one browser block); the plan job derives it from the ranking (`tools/tier_tests.py --matrix core`), so adding a
+core test needs no second list to keep.
 
 **Permissions.** `ci.yml` asks for nothing new: `contents: read` for the workflow and `actions: read` for the one job that downloads the
 coverage data of its own run (as before; the caller must grant it: `release.yml` and `release-please.yml` already do, `full.yml` does).
@@ -358,8 +361,9 @@ find no starting point and list the whole history in the first changelog.
 
 1. Merge work into main as usual, with commit subjects as described in "Commit messages".
 2. release-please keeps one pull request, "chore(main): release X.Y.Z", up to date. It changes
-   `openartifact/version.py` and `examples/notes-distribution/pyproject.toml` (in each the line with the
-   `x-release-please-version` marker: the version, and the version the example distribution requires), `.release-please-manifest.json`,
+   `openartifact/version.py`, `examples/notes-distribution/pyproject.toml` and `docs/handbook/index.md` (in each the line with the
+   `x-release-please-version` marker: the version, the version the example distribution requires and the `handbook_version` of the
+   cover page of the handbook), `.release-please-manifest.json`,
    `version.txt` (written by the strategy, not read by anything) and `CHANGELOG.md`. A step of `release-please.yml` then adds the
    entry of the new version to the page of releases (`docs/handbook/releases.md`, read by the assistant with `check_updates`) with
    `tools/releases_page.py`: it turns the sections of the changelog into the lists of the page (Features: New, Bug Fixes: Changed,

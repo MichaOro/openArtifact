@@ -309,13 +309,15 @@
 
 /* edges */
 .ge-edge__hit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: pointer; }
-.ge-edge__line { fill: none; stroke: var(--color-text-secondary); stroke-width: 2; pointer-events: none; }
-.ge-edge--pass .ge-edge__line { stroke: var(--edge-pass); }
-.ge-edge--error .ge-edge__line,
-.ge-edge--else .ge-edge__line,
-.ge-edge--fail .ge-edge__line { stroke: var(--color-danger); stroke-dasharray: 6 4; }
-.ge-edge:hover .ge-edge__line,
-.ge-edge.is-selected .ge-edge__line { stroke-width: 3; }
+.ge-edge__line, .ge-edge__through { fill: none; stroke: var(--color-text-secondary); stroke-width: 2; pointer-events: none; }
+/* the line is clipped to what no card covers (and takes the pointer only there: the hit line has the same clip), its copy to what the cards cover (canvas.js, edge-cover.js) */
+.ge-edge__through { opacity: var(--edge-through-opacity); }
+.ge-edge--pass .ge-edge__line, .ge-edge--pass .ge-edge__through { stroke: var(--edge-pass); }
+.ge-edge--error .ge-edge__line, .ge-edge--error .ge-edge__through,
+.ge-edge--else .ge-edge__line, .ge-edge--else .ge-edge__through,
+.ge-edge--fail .ge-edge__line, .ge-edge--fail .ge-edge__through { stroke: var(--color-danger); stroke-dasharray: 6 4; }
+.ge-edge:hover .ge-edge__line, .ge-edge:hover .ge-edge__through,
+.ge-edge.is-selected .ge-edge__line, .ge-edge.is-selected .ge-edge__through { stroke-width: 3; }
 /* the bar of a connection (hover or selected): a pencil for the line style and a bin; it keeps its size when the canvas zooms */
 .ge-edge-bar {
   position: absolute;
@@ -344,9 +346,9 @@
 }
 .ge-edge-bar__style[aria-pressed="true"] { background: var(--accent-soft); color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--accent-ring); }
 .ge-edge__line--draft { stroke: var(--color-accent); stroke-dasharray: 4 4; }
-.ge-edge--attachment .ge-edge__line { stroke: var(--color-text-muted); stroke-dasharray: 5 5; }
+.ge-edge--attachment .ge-edge__line, .ge-edge--attachment .ge-edge__through { stroke: var(--color-text-muted); stroke-dasharray: 5 5; }
 /* the way back of a loop: the line of a flow edge (same width and arrow), dashed, with its name or its count in a pill (edge-pill.js) */
-.ge-edge--loop .ge-edge__line { stroke-dasharray: 8 4; }
+.ge-edge--loop .ge-edge__line, .ge-edge--loop .ge-edge__through { stroke-dasharray: 8 4; }
 .ge-edge__pill rect { fill: var(--color-surface); stroke: var(--color-text-secondary); stroke-width: 1.5; }
 .ge-edge__pill text { fill: var(--color-text-primary); font-size: 10px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
 .ge-arrow { fill: var(--color-text-secondary); }

@@ -12,7 +12,7 @@
 #   Postgres for the tests that need one (OA_TEST_POSTGRES_URL), set it to run them here too.
 # --shard I/N: only block I of N of the Python tests and of the browser tests, the blocks of tests/ci_shards.json as the CI runs
 #   them (jobs "Python tests, block I/N" and "Browser tests, block I/N"), plus the fast rule tests of the gate, which the CI runs
-#   before the blocks. N is the number of blocks the file says (tools/shard_tests.py --matrix). The coverage report is of that block
+#   before the blocks. N is the number of blocks of the run (tools/tier_tests.py --matrix TIER; the full run has the blocks of the file). The coverage report is of that block
 #   alone, so it does not check fail_under (the CI puts the blocks together and checks it on the result). Not with --fast.
 #   OA_AUDIT_CORES=2,3 picks other cores than 0,1 for --ci.
 # --changed [BASE]: the quick run (card #440): only the tests that belong to the files changed against BASE (default: the merge base

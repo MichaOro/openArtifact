@@ -147,6 +147,27 @@ def test_a_session_runs_with_the_fake_model_and_is_read(browser: TestClient, llm
     assert "messages" not in listed[0]
 
 
+def test_the_transcript_carries_the_split_of_each_round_for_the_page(
+    browser: TestClient, llm: FakeLlm
+) -> None:
+    llm.script = [
+        (200, TOOL_CALL),
+        (
+            200,
+            completion("There are none yet.", usage={"prompt_tokens": 40, "completion_tokens": 5}),
+        ),
+    ]
+    done = finished(browser, start(browser))
+    rounds = [m for m in done["messages"] if m["role"] == "assistant"]
+    assert [(m["prompt_tokens"], m["completion_tokens"]) for m in rounds] == [(11, 7), (40, 5)]
+    assert [m["role"] for m in done["messages"] if m["prompt_tokens"] is not None] == [
+        "assistant",
+        "assistant",
+    ]
+    user = done["messages"][0]
+    assert (user["prompt_tokens"], user["completion_tokens"]) == (None, None)
+
+
 def test_a_message_continues_a_finished_session(browser: TestClient, llm: FakeLlm) -> None:
     llm.script = [(200, completion("first answer")), (200, completion("second answer"))]
     session_id = start(browser)
@@ -273,6 +294,38 @@ def test_delete_refuses_a_running_session_and_removes_a_finished_one(
     assert browser.delete(f"{BASE}/{session_id}").status_code == 204
     assert browser.get(f"{BASE}/{session_id}").status_code == 404
     assert browser.delete(f"{BASE}/{session_id}").status_code == 404
+
+
+def test_clearing_the_history_removes_every_finished_session_and_never_a_running_one(
+    browser: TestClient, llm: FakeLlm
+) -> None:
+    older = start(browser, "first")
+    finished(browser, older)
+    newer = start(browser, "second")
+    finished(browser, newer)
+    llm.script = [(200, completion("slow"), None, 1.5)]
+    running = start(browser, "third")
+
+    cleared = browser.delete(BASE)
+
+    assert (cleared.status_code, cleared.json()) == (200, {"deleted": 2})
+    assert [s["id"] for s in browser.get(BASE).json()] == [running]
+    assert browser.get(f"{BASE}/{older}").status_code == 404
+    assert browser.get(f"{BASE}/{running}").status_code == 200
+    finished(browser, running)
+    assert browser.delete(BASE).json() == {"deleted": 1}, "the one that ended meanwhile goes now"
+    assert browser.delete(BASE).json() == {"deleted": 0}
+    assert browser.get(BASE).json() == []
+
+
+def test_clearing_the_history_is_refused_for_a_bearer_header_and_changes_nothing(
+    browser: TestClient,
+) -> None:
+    session_id = start(browser)
+    finished(browser, session_id)
+    refused = browser.delete(BASE, headers=HEADERS)
+    assert (refused.status_code, refused.json()["detail"]) == (403, REFUSED)
+    assert [s["id"] for s in browser.get(BASE).json()] == [session_id]
 
 
 def test_confirm_start_grants_exactly_one_start_to_a_running_session(

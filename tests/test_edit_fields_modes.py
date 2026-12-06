@@ -1,0 +1,618 @@
+"""The Edit Fields node in its modes: Mapping (the line text), JSON (the top-level keys become variables) and Markdown (one variable with a chosen name).
+
+Content that does not fit the variables of the run (``VARS_LIMIT_BYTES`` for all of them, ``MAX_VARS`` for one node) is never a failure for
+its size: it becomes a file of the node (``json.json`` / ``text.md``) and no variable (ADR-140). Text is accepted up to ``BODY_MAX_LENGTH``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from openartifact.engine.context import (
+    MAX_VARS,
+    VARS_LIMIT_BYTES,
+    NodeIndex,
+    RunContext,
+    RunView,
+)
+from openartifact.engine.fields import (
+    DATA_COPY_LIMIT_BYTES,
+    JSON_FILE,
+    MARKDOWN_FILE,
+    FieldsError,
+    mode_of,
+    parse_json_fields,
+    run_set,
+    variable_names,
+)
+from openartifact.engine.results import FileLimits, NodeResult
+from openartifact.graph.node_types import SettingError, node_type
+from openartifact.schemas_common import BODY_MAX_LENGTH
+from tests.helpers import (
+    connect,
+    graph_url,
+    kind_of,
+    make_task,
+    node,
+    post,
+    wait_for_run,
+)
+from tests.script_support import chain
+from tests.test_assistant_tools_graph_edit import action, api, llm, ok, refused
+
+__all__ = ["action", "api", "llm"]
+
+# the compact JSON text of {"note": "<text>"} is 11 characters longer than the text: the most that fits is VARS_LIMIT_BYTES
+FITS = VARS_LIMIT_BYTES - len('{"note":""}')
+
+
+def _view(**variables: Any) -> RunView:
+    context = RunContext({"vars": variables, "card": {"tier": "gold"}})
+    context.record(
+        {"name": "Fetch", "kind": "http"},
+        NodeResult("pass", output='He said "hi"\nand left', data={"n": 3}),
+        "pass",
+    )
+    graph = {"name": "A", "nodes": [{"id": "f", "kind": "http", "name": "Fetch"}]}
+    return RunView(context, NodeIndex.of_graphs([graph]))
+
+
+def _json(document: Any) -> dict[str, Any]:
+    return {"mode": "json", "json": json.dumps(document)}
+
+
+def _markdown(text: str, name: str = "note") -> dict[str, Any]:
+    return {"mode": "markdown", "markdown_name": name, "markdown": text}
+
+
+# ── the mode of a node ───────────────────────────────────────────────
+
+
+def test_a_node_without_a_mode_is_a_mapping_node() -> None:
+    assert mode_of({}) == "mapping" and mode_of({"fields": "a = 1"}) == "mapping"
+    assert mode_of({"mode": None}) == "mapping"
+    assert mode_of({"mode": "json"}) == "json" and mode_of({"mode": "markdown"}) == "markdown"
+    result = run_set({"fields": "a = 1"}, _view())
+    assert result.variables == {"a": "1"} and result.data == {"fields": ["a"]}
+
+
+def test_an_unknown_mode_fails_the_node_and_names_the_modes() -> None:
+    result = run_set({"mode": "yaml", "fields": "a = 1"}, _view())
+    assert result.outcome == "fail" and result.error_kind == "invalid_input"
+    assert result.reason == "Unknown mode 'yaml': use mapping, json or markdown"
+
+
+# ── the one rule for what fits ───────────────────────────────────────
+
+
+def test_what_fits_the_variables_is_decided_in_bytes_of_all_variables_at_the_boundary() -> None:
+    from openartifact.engine.context import fits_variables
+
+    assert fits_variables({}, {"note": "a" * FITS}) is True
+    assert fits_variables({}, {"note": "a" * (FITS + 1)}) is False
+    # the variables that are there count too, and a name that is set again replaces its old value
+    assert fits_variables({"other": "b" * 100}, {"note": "a" * (FITS - 100 - len(',"other":""'))})
+    assert not fits_variables({"other": "b" * 100}, {"note": "a" * (FITS - 100)})
+    assert fits_variables({"note": "b" * 40000}, {"note": "a" * FITS}) is True
+    # bytes, not characters
+    assert fits_variables({}, {"note": "é" * ((FITS) // 2)}) is True
+    assert fits_variables({}, {"note": "é" * ((FITS) // 2 + 1)}) is False
+    # the number of variables of one node is part of the budget
+    assert fits_variables({}, {f"v{n}": 1 for n in range(MAX_VARS)}) is True
+    assert fits_variables({}, {f"v{n}": 1 for n in range(MAX_VARS + 1)}) is False
+
+
+# ── Markdown mode ────────────────────────────────────────────────────
+
+
+def test_markdown_is_one_variable_with_the_chosen_name_and_the_references_filled() -> None:
+    text = "# Report\n\n${node.Fetch.output}\n\nTier: ${card.tier}, again: ${var.earlier}"
+    result = run_set(_markdown(text, "report"), _view(earlier="x"))
+    expected = '# Report\n\nHe said "hi"\nand left\n\nTier: gold, again: x'
+    assert result.outcome == "pass"
+    assert result.variables == {"report": expected}
+    assert result.data == {"report": expected}, "data.NAME for what is a variable"
+    assert result.output == expected
+    assert result.files == [] and result.reason is None
+
+
+def test_markdown_text_that_fits_to_the_last_byte_is_a_variable_and_one_byte_more_is_a_file() -> (
+    None
+):
+    fits = run_set(_markdown("a" * FITS), _view())
+    assert fits.variables == {"note": "a" * FITS} and fits.files == []
+    over = run_set(_markdown("a" * (FITS + 1)), _view())
+    assert over.outcome == "pass"
+    assert over.variables is None, "no variable for content that does not fit"
+    assert [(f.path, f.content) for f in over.files] == [(MARKDOWN_FILE, "a" * (FITS + 1))]
+    listed = [
+        {
+            "path": MARKDOWN_FILE,
+            "size": FITS + 1,
+            "sha256": hashlib.sha256(b"a" * (FITS + 1)).hexdigest(),
+        }
+    ]
+    assert over.data == {"files": listed} and (over.detail or {})["files"] == listed
+    assert over.reason is not None and over.reason.startswith("Note: ")
+    assert "${node:NAME.file:text.md}" in over.reason, "a node with no name given is shown as NAME"
+    assert "a" * 50 not in over.reason and "a" * 50 not in str(over.detail), "never the text"
+
+
+def test_the_variables_already_set_count_when_markdown_is_asked_to_fit() -> None:
+    result = run_set(_markdown("a" * 1000), _view(big="b" * (FITS - 500)))
+    assert result.variables is None and [f.path for f in result.files] == [MARKDOWN_FILE]
+
+
+def test_the_note_of_a_file_names_the_node_and_the_reference_that_reads_it() -> None:
+    result = run_set(_markdown("a" * (FITS + 1)), _view(), name="Report text")
+    assert result.reason is not None
+    assert "${node:Report text.file:text.md}" in result.reason
+    assert (
+        f"{VARS_LIMIT_BYTES // 1024} KiB" in result.reason and "no variable is set" in result.reason
+    )
+
+
+def test_markdown_up_to_the_size_rule_is_accepted_when_the_node_is_saved() -> None:
+    kind = node_type("set")
+    stored = kind.merge_config(None, {"mode": "markdown", "markdown": "a" * BODY_MAX_LENGTH})
+    assert len(stored["markdown"]) == BODY_MAX_LENGTH
+    with pytest.raises(SettingError, match="'markdown' is too long"):
+        kind.merge_config(None, {"markdown": "a" * (BODY_MAX_LENGTH + 1)})
+
+
+@pytest.mark.parametrize(
+    ("config", "reason"),
+    [
+        ({"mode": "markdown", "markdown": "x"}, "No variable name is set for the text"),
+        (
+            {"mode": "markdown", "markdown_name": "Bad", "markdown": "x"},
+            "'Bad' is not a variable name",
+        ),
+        (
+            {"mode": "markdown", "markdown_name": "note", "markdown": "${var.nope}"},
+            "Text: ${var.nope}: variable 'nope' is not set",
+        ),
+        (
+            {"mode": "markdown", "markdown_name": "note", "markdown": "k ${secret:KEY}"},
+            "${secret:NAME} cannot be a field",
+        ),
+    ],
+)
+def test_markdown_that_cannot_be_set_fails_the_node_and_sets_nothing(
+    config: dict[str, Any], reason: str
+) -> None:
+    result = run_set(config, _view())
+    assert result.outcome == "fail" and str(result.reason).startswith(reason)
+    assert result.variables is None and result.files == []
+
+
+def test_a_markdown_text_the_reference_makes_longer_than_a_file_may_be_fails_and_says_so() -> None:
+    limits = FileLimits(max_file_bytes=FITS + 50)
+    result = run_set(_markdown("a" * (FITS + 40) + "${node.Fetch.output}"), _view(), files=limits)
+    assert result.outcome == "fail" and result.error_kind == "invalid_input"
+    assert result.reason is not None and result.reason.startswith("The text is")
+    assert f"longer than the {FITS + 50} bytes a file may have" in result.reason
+
+
+# ── JSON mode ────────────────────────────────────────────────────────
+
+
+def test_top_level_keys_become_variables_and_nested_values_stay_objects_and_lists() -> None:
+    document = {"my_key": "v", "n": 3, "config": {"key": [1, {"deep": True}], "none": None}}
+    result = run_set(_json(document), _view())
+    assert result.outcome == "pass" and result.variables == document
+    assert result.data == document, "data.NAME for every key of the top level"
+    assert result.output == json.dumps(document, separators=(",", ":"))
+    assert result.files == [] and result.reason is None
+
+
+def test_a_reference_in_a_text_value_is_filled_in_and_the_result_is_still_valid_json() -> None:
+    # the output holds a quote and a line break: put into the text as it is, the JSON would be broken
+    document = {"said": "He: ${node.Fetch.output}!", "list": ["${card.tier}", 1], "n": "${var.k}"}
+    result = run_set(_json(document), _view(k="a\\b"))
+    assert result.variables == {
+        "said": 'He: He said "hi"\nand left!',
+        "list": ["gold", 1],
+        "n": "a\\b",
+    }
+    assert json.loads(result.output) == result.variables
+
+
+def test_a_key_is_not_filled_in_and_not_renamed() -> None:
+    result = run_set({"mode": "json", "json": '{"${var.k}": 1}'}, _view(k="x"))
+    assert result.outcome == "fail"
+    assert result.reason is not None and result.reason.startswith("The key '${var.k}' at $.")
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ('{"MyField": 1}', "The key 'MyField' at $.MyField is not a variable name"),
+        ('{"ok": 1, "a-b": 2}', "The key 'a-b' at $.a-b is not a variable name"),
+        ('{"1st": 1}', "The key '1st' at $.1st is not a variable name"),
+        ('{"a": 1, "a": 2}', "The key 'a' at $.a is set twice"),
+        ('{"a": {"b": 1, "b": 2}}', "The key 'b' at $.a.b is set twice"),
+        ("[1, 2]", "The JSON must be an object"),
+        ('"text"', "The JSON must be an object"),
+        ('{"a": NaN}', "The JSON is not valid: NaN is not allowed, write a number"),
+        ('{\n  "a": 1,\n  "b": }', "The JSON is not valid (line 3, column 8): Expecting value"),
+        ('{"a": "${secret:KEY}"}', "${secret:NAME} cannot be a field"),
+    ],
+)
+def test_a_wrong_json_text_says_what_and_where_and_the_same_rule_holds_when_it_is_saved(
+    text: str, message: str
+) -> None:
+    with pytest.raises(FieldsError, match=re.escape(message)):
+        parse_json_fields(text)
+    with pytest.raises(SettingError, match=re.escape(message)):
+        node_type("set").merge_config(None, {"json": text})
+    result = run_set({"mode": "json", "json": text}, _view())
+    assert result.outcome == "fail" and str(result.reason).startswith(message)
+    assert result.variables is None and result.error_kind == "invalid_input"
+
+
+def test_an_empty_json_text_is_saved_and_fails_when_the_node_runs() -> None:
+    assert node_type("set").merge_config(None, {"json": ""}) == {"json": ""}
+    assert node_type("set").merge_config(None, {"json": "{}"}) == {"json": "{}"}
+    with pytest.raises(FieldsError, match="The JSON is empty: write an object"):
+        parse_json_fields("  ")
+    assert parse_json_fields("{}") == {}
+    empty = run_set({"mode": "json", "json": " "}, _view())
+    assert empty.outcome == "fail" and empty.reason == "The JSON is empty: write an object"
+    none = run_set({"mode": "json", "json": "{}"}, _view())
+    assert none.outcome == "fail" and none.reason == "No field is set"
+
+
+def test_a_reference_that_cannot_be_filled_names_the_path_of_the_value() -> None:
+    result = run_set(_json({"a": {"b": ["x", "${var.nope}"]}}), _view())
+    assert result.outcome == "fail"
+    assert result.reason == "Value at $.a.b[1]: ${var.nope}: variable 'nope' is not set"
+
+
+def test_json_nested_deeper_than_a_variable_may_be_fails_whatever_its_size() -> None:
+    result = run_set(_json({"deep": [[[[1]]]]}), _view())
+    assert result.outcome == "fail" and str(result.reason).startswith(
+        "Invalid fields: variable 'deep':"
+    )
+
+
+def test_json_that_fits_to_the_last_byte_is_variables_and_one_byte_more_is_one_file() -> None:
+    fits = run_set(_json({"note": "a" * FITS}), _view())
+    assert fits.variables == {"note": "a" * FITS} and fits.files == []
+    over = run_set(_json({"note": "a" * (FITS + 1)}), _view(), name="Config")
+    assert over.outcome == "pass" and over.variables is None
+    [file] = over.files
+    assert file.path == JSON_FILE and json.loads(file.content) == {"note": "a" * (FITS + 1)}
+    assert over.data == {
+        "files": [
+            {
+                "path": JSON_FILE,
+                "size": len(file.content.encode()),
+                "sha256": hashlib.sha256(file.content.encode()).hexdigest(),
+            }
+        ]
+    }
+    assert over.reason is not None and "${node:Config.file:json.json}" in over.reason
+    assert "no variable is set" in over.reason
+
+
+def test_more_keys_than_a_node_may_set_is_a_file_too_never_a_failure() -> None:
+    document = {f"v{n}": n for n in range(MAX_VARS + 1)}
+    result = run_set(_json(document), _view())
+    assert result.outcome == "pass" and result.variables is None
+    assert json.loads(result.files[0].content) == document
+    assert run_set(_json({f"v{n}": n for n in range(MAX_VARS)}), _view()).files == []
+
+
+def test_the_file_holds_the_text_after_the_references_are_filled_in() -> None:
+    result = run_set(_json({"big": "a" * FITS, "said": "${node.Fetch.output}"}), _view())
+    assert result.variables is None
+    assert json.loads(result.files[0].content)["said"] == 'He said "hi"\nand left'
+
+
+def test_data_keeps_the_values_only_while_they_are_small_and_says_so_otherwise() -> None:
+    """A copy of every value in ``data`` is a second copy in the run context (64 KiB): above the limit only the variables hold it."""
+    small = run_set(_json({"a": "x" * 100}), _view())
+    assert small.data == {"a": "x" * 100} and small.reason is None
+    value = "x" * DATA_COPY_LIMIT_BYTES
+    middle = run_set(_json({"a": value}), _view())
+    assert middle.variables == {"a": value} and middle.files == []
+    assert middle.data == {}, "the context does not hold a second copy"
+    assert middle.reason is not None and "${var.NAME}" in middle.reason
+    text = run_set(_markdown(value), _view())
+    assert text.variables == {"note": value} and text.data == {}
+
+
+# ── the names a node sets (what the check and the editor suggest) ────
+
+
+def test_the_names_a_node_sets_follow_its_mode() -> None:
+    assert variable_names({"fields": "a = 1\nb = 2"}) == ["a", "b"]
+    assert variable_names({"mode": "mapping", "fields": "a = 1", "json": '{"x": 1}'}) == ["a"]
+    assert variable_names(_json({"x": 1, "y": {"z": 2}})) == ["x", "y"]
+    assert variable_names({"mode": "json", "json": '{"x": 1, "Bad": 2}'}) == []
+    assert variable_names({"mode": "json", "json": "{"}) == []
+    assert variable_names(_markdown("t", "report")) == ["report"]
+    assert variable_names({"mode": "markdown", "markdown_name": "Bad"}) == []
+    assert variable_names({"mode": "markdown", "fields": "a = 1"}) == []
+
+
+# ── the description of the kind ──────────────────────────────────────
+
+
+def test_the_kind_describes_its_modes_and_the_size_rule(client: TestClient) -> None:
+    described = {t["kind"]: t for t in client.get("/api/node-types").json()}["set"]
+    settings = {s["key"]: s for s in described["settings"]}
+    assert list(settings)[:5] == ["mode", "fields", "json", "markdown_name", "markdown"]
+    assert settings["mode"]["options"] == ["mapping", "json", "markdown"]
+    assert settings["mode"]["default"] == "mapping"
+    for key, mode in (("fields", "mapping"), ("json", "json"), ("markdown_name", "markdown")):
+        assert settings[key]["shown_when"] == {"setting": "mode", "values": [mode]}, key
+    assert settings["json"]["type"] == "code" and settings["markdown"]["type"] == "lines"
+    assert settings["json"]["max_length"] == settings["markdown"]["max_length"] == BODY_MAX_LENGTH
+    assert settings["fields"]["max_length"] == 20000, "the Mapping text is as before"
+    assert settings["json"]["references"] == settings["markdown"]["references"] == "context"
+    assert described["result_files"] == [JSON_FILE, MARKDOWN_FILE]
+    assert described["variables"] == {"setting": "fields", "format": "assignments"}
+
+
+def test_a_setting_of_another_mode_is_kept_when_the_mode_changes(client: TestClient) -> None:
+    action = post(client, "/api/actions", name="Modes")
+    made = node(client, action, "set", config={"fields": "a = 1"})
+    url = f"{graph_url(action)}/nodes/{made['id']}"
+    patched = client.patch(url, json={"config": {"mode": "json", "json": '{"b": 2}'}})
+    assert patched.status_code == 200, patched.text
+    config = patched.json()["config"]
+    assert (config["fields"], config["mode"], config["json"]) == ("a = 1", "json", '{"b": 2}')
+    refused = client.patch(url, json={"config": {"mode": "yaml"}})
+    assert refused.status_code == 422 and "mode" in refused.text
+    broken = client.patch(url, json={"config": {"json": '{"Bad": 1}'}})
+    assert (
+        broken.status_code == 422 and "The key 'Bad' at $.Bad is not a variable name" in broken.text
+    )
+    named = client.patch(url, json={"config": {"markdown_name": "Bad"}})
+    assert named.status_code == 422 and "'Bad' is not a variable name" in named.text
+
+
+def test_references_of_the_json_and_markdown_texts_get_the_same_hints_as_the_fields(
+    client: TestClient,
+) -> None:
+    action = post(client, "/api/actions", name="Hints")
+    json_node = node(client, action, "set", config=_json({"a": "${node.Nobody.output}"}))
+    assert json_node["warnings"] == ['${node.Nobody.output}: no node is named "Nobody"']
+    text_node = node(client, action, "set", config=_markdown("see ${node.Nobody.output}"))
+    assert text_node["warnings"] == ['${node.Nobody.output}: no node is named "Nobody"']
+
+
+# ── in a run ─────────────────────────────────────────────────────────
+
+
+def _run(client: TestClient, pipeline: dict[str, Any]) -> dict[str, Any]:
+    task = make_task(client)
+    post(client, f"/api/tasks/{task['id']}/run", pipeline_id=pipeline["id"])
+    return wait_for_run(client, task, "done", timeout=30)
+
+
+def _step(run: dict[str, Any], name: str) -> dict[str, Any]:
+    return next(r for r in run["node_results"] if r["node_name"] == name)
+
+
+def _context(client: TestClient, run: dict[str, Any]) -> dict[str, Any]:
+    url = f"/api/tasks/{run['task_id']}/executions/{run['execution_id']}/context"
+    return client.get(url).json()  # type: ignore[no-any-return]
+
+
+def test_a_json_node_sets_variables_that_later_nodes_read(client: TestClient) -> None:
+    pipeline, definition, made = chain(
+        client,
+        [
+            ("set", _json({"priority": "high", "config": {"limit": 7, "tags": ["a", "b"]}})),
+            (
+                "set",
+                {"fields": "line = ${var.priority}/${var.config.limit}/${node.Fill.data.priority}"},
+            ),
+        ],
+    )
+    client.patch(f"{graph_url(definition)}/nodes/{made[0]['id']}", json={"name": "Fill"})
+    run = _run(client, pipeline)
+    assert [(s["node_name"], s["outcome"]) for s in run["node_results"] if s["kind"] == "set"] == [
+        ("Fill", "pass"),
+        ("Edit Fields", "pass"),
+    ]
+    assert _context(client, run)["vars"] == {
+        "priority": "high",
+        "config": {"limit": 7, "tags": ["a", "b"]},
+        "line": "high/7/high",
+    }
+
+
+def test_a_markdown_text_over_the_variables_is_a_file_that_a_later_node_reads(
+    client: TestClient,
+) -> None:
+    text = "line of the report\n" * 1900  # 36 100 bytes: more than all variables may hold
+    assert len(text.encode()) > VARS_LIMIT_BYTES
+    pipeline, definition, made = chain(
+        client,
+        [
+            ("set", _markdown(text, "report")),
+            (
+                "set",
+                lambda before: _json(
+                    {"copy": f"${{node:{before[0]['id']}.file:{MARKDOWN_FILE}}}", "n": 1}
+                ),
+            ),
+        ],
+    )
+    client.patch(f"{graph_url(definition)}/nodes/{made[0]['id']}", json={"name": "Report"})
+    run = _run(client, pipeline)
+    first, second = _step(run, "Report"), _step(run, "Edit Fields")
+    assert first["outcome"] == "pass" and second["outcome"] == "pass"
+    context = _context(client, run)
+    assert "report" not in context["vars"], "no variable for what does not fit"
+    assert first["reason"].startswith("Note: ") and "${node:Report.file:text.md}" in first["reason"]
+    # the second node filled the file into its JSON: that is larger than the variables hold, so it is a file in turn
+    assert "copy" not in context["vars"] and second["reason"].startswith("Note: ")
+    assert "json.json" in second["reason"]
+    detail = client.get(
+        f"/api/tasks/{run['task_id']}/executions/{run['execution_id']}/steps/{second['id']}"
+    ).json()["detail"]
+    assert detail["files"][0]["path"] == JSON_FILE
+    assert detail["files"][0]["size"] > len(text.encode()), "the whole text, read from the file"
+
+
+# ── the check ────────────────────────────────────────────────────────
+
+
+def _findings(client: TestClient, graph: dict[str, Any]) -> list[dict[str, Any]]:
+    found = client.get(f"/api/actions/{graph['id']}/check").json()["findings"]
+    assert isinstance(found, list)
+    return found
+
+
+def _two_nodes(
+    client: TestClient, first: dict[str, Any], second: dict[str, Any] | Any
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    action = post(client, "/api/actions", name="Check")
+    trigger, output = kind_of(client, action, "trigger"), kind_of(client, action, "output")
+    for edge in client.get(graph_url(action)).json()["edges"]:
+        client.delete(f"{graph_url(action)}/edges/{edge['id']}")
+    one = node(client, action, "set", name="One", config=first)
+    two = node(
+        client, action, "http", name="Two", config=second(one) if callable(second) else second
+    )
+    connect(client, action, trigger, "out", one, "in")
+    connect(client, action, one, "pass", two, "in")
+    connect(client, action, two, "pass", output, "pass")
+    return action, [one, two]
+
+
+def test_a_variable_that_a_json_or_markdown_node_sets_is_known_to_the_check(
+    client: TestClient,
+) -> None:
+    action, _ = _two_nodes(
+        client, _json({"token": "t", "other": 1}), {"url": "http://x.test/${var.token}"}
+    )
+    assert _findings(client, action) == []
+    action, _ = _two_nodes(client, _markdown("t", "report"), {"url": "http://x.test/${var.report}"})
+    assert _findings(client, action) == []
+    action, _ = _two_nodes(client, _json({"token": "t"}), {"url": "http://x.test/${var.report}"})
+    assert [f["code"] for f in _findings(client, action)] == ["variable_unknown"]
+    # a Mapping node that has an old JSON text in it sets what its mode says
+    action, _ = _two_nodes(
+        client, {"fields": "a = 1", "json": '{"report": 1}'}, {"url": "http://x.test/${var.report}"}
+    )
+    assert [f["code"] for f in _findings(client, action)] == ["variable_unknown"]
+
+
+def test_the_files_of_the_node_can_be_named_and_other_names_are_an_error(
+    client: TestClient,
+) -> None:
+    action, _ = _two_nodes(
+        client,
+        _markdown("t"),
+        lambda one: {"url": f"http://x.test/${{node:{one['id']}.file:{MARKDOWN_FILE}}}"},
+    )
+    assert _findings(client, action) == []
+    action, _ = _two_nodes(
+        client,
+        _markdown("t"),
+        lambda one: {"url": f"http://x.test/${{node:{one['id']}.file:a.txt}}"},
+    )
+    [finding] = _findings(client, action)
+    assert (
+        finding["code"] == "node_no_files"
+        and "returns only the file json.json, text.md" in finding["message"]
+    )
+
+
+def test_a_node_whose_mode_has_no_usable_content_is_an_error_of_the_check(
+    client: TestClient,
+) -> None:
+    action, _ = _two_nodes(
+        client, {"mode": "markdown", "markdown": "text"}, {"url": "http://x.test"}
+    )
+    [finding] = _findings(client, action)
+    assert (finding["level"], finding["code"], finding["node_name"]) == (
+        "error",
+        "edit_fields_invalid",
+        "One",
+    )
+    assert finding["message"] == "No variable name is set for the text"
+    action, _ = _two_nodes(client, {"mode": "json"}, {"url": "http://x.test"})
+    [finding] = _findings(client, action)
+    assert finding["code"] == "edit_fields_invalid"
+    assert finding["message"] == "The JSON is empty: write an object"
+    action, _ = _two_nodes(client, {"fields": "a = 1"}, {"url": "http://x.test"})
+    assert _findings(client, action) == [], "a Mapping node is checked as before"
+
+
+# ── a variable that holds an object or a list ────────────────────────
+
+
+def test_a_reference_reads_into_a_variable_that_is_an_object_or_a_list() -> None:
+    from openartifact.engine.context import ContextError, Reference, parse
+
+    assert parse("var.config.key") == Reference("var", "config", "", ("key",))
+    assert parse("var.my_key") == Reference("var", "my_key")
+    view = _view(config={"key": "v", "list": [{"n": 1}, 2], "n": 5})
+    assert view.render("${var.config.key} ${var.config.list.0.n} ${var.config.list.1}") == "v 1 2"
+    assert view.render("${var.config.list.length}") == "2"
+    assert view.render("${var.config}") == '{"key":"v","list":[{"n":1},2],"n":5}'
+    with pytest.raises(ContextError, match="the variable 'config' has no 'nope'"):
+        view.render("${var.config.nope}")
+    with pytest.raises(ContextError, match="the variable 'text' has no 'x'"):
+        _view(text="plain").render("${var.text.x}")
+
+
+# ── the assistant ────────────────────────────────────────────────────
+
+
+def test_the_assistant_writes_the_modes_checked_like_the_editor_and_reads_them_back(
+    api: TestClient, action: dict[str, Any]
+) -> None:
+    made = ok(
+        api,
+        "add_node",
+        {
+            "graph": "Triage",
+            "kind": "set",
+            "name": "Prepare",
+            "config": {"mode": "json", "json": '{"priority": "high"}'},
+        },
+    )
+    assert made["node"]["config"]["mode"] == "json"
+    read = next(
+        n for n in ok(api, "get_graph", {"graph": "Triage"})["nodes"] if n["name"] == "Prepare"
+    )
+    assert (read["config"]["mode"], read["config"]["json"]) == ("json", '{"priority": "high"}')
+    refused(
+        api,
+        "update_node",
+        {"graph": "Triage", "node": "Prepare", "config": {"json": '{"Priority": "high"}'}},
+        "The key 'Priority' at $.Priority is not a variable name",
+    )
+    changed = ok(
+        api,
+        "update_node",
+        {
+            "graph": "Triage",
+            "node": "Prepare",
+            "config": {"mode": "markdown", "markdown_name": "report", "markdown": "# ${var.x}"},
+        },
+    )
+    assert sorted(changed["changed"]) == ["markdown", "markdown_name", "mode"]
+    assert changed["node"]["config"]["json"] == '{"priority": "high"}', (
+        "the text of the other mode stays"
+    )
+    refused(
+        api,
+        "update_node",
+        {"graph": "Triage", "node": "Prepare", "config": {"mode": "yaml"}},
+        "'mode' must be one of: mapping, json, markdown",
+    )

@@ -119,3 +119,10 @@ Until now only a node wrote the Workbench. The user can now put a file there fro
 - **Security events.** Every upload writes `workbench.upload` (outcome `ok`, or `refused` with the `reason` code, throttled like other refusals) and every removal `workbench.upload_remove`: the target is `#number` of the card, the detail holds the card number, the name and the size, never the content.
 
 Not built: several files in one request (the window sends one request per file), folders, editing a file, a PDF text extraction (a card of its own if the owner wants it), a file type list that can be changed. Tests: `tests/test_workbench_upload.py`, `tests/test_workbench_upload_migration.py`, `tests/js/workbench-model.test.mjs`, `tests/e2e/test_workbench_upload.py`.
+
+## Addendum: files chosen while a card is created
+
+The dialog that creates a card has a Workbench entry too (ADR-114, section 5). It opens a window of its own, not this read-only explorer: the files are only chosen there and kept in the browser's memory, with the limits of an
+upload to a saved card (text only, the size of one file, the number of files and the total of `workbench_max_*`, a name once with case ignored). Nothing reaches the server before the card exists; then each file is sent to
+`POST /api/tasks/{id}/workbench/upload` as above, one request each. A file the server refuses leaves the card as it is and is named in an error of the board; cancelling the dialog drops the files, so the server never
+held anything to clean up. Tests: `tests/js/workbench-draft-model.test.mjs`, `tests/e2e/test_create_rail.py`.

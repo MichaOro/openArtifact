@@ -42,6 +42,7 @@ EXCEPTIONS = {
     "system-modal": "displays what the system reports (the executions it ended, to open, rerun or acknowledge, and the findings of the start, to acknowledge) as rows in two sections, no fields (ADR-106 add.3, card #295)",
     # one choice or one name (binding rule 3: the name is the title)
     "guard-attach-modal": "a picker: attach an existing guard or make a new one",
+    "workbench-draft-modal": "a picker: the text files chosen for a card that is being created, kept in the browser until the card exists, no fields (ADR-123 addendum)",
     "new-modal": "a name dialog (the name goes into the title when it is migrated)",
     # still handmade, waiting for a manifest (the owner schedules them; see the list in guides/extending.md)
     "provider-modal": "to migrate: the LLM provider dialog (text, a credential chooser and a model list)",

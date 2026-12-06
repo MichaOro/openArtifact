@@ -23,7 +23,7 @@ to follow it, and moved to track its state), so a lane change must not unpin.
   of that lane's pinned block; an unpinned one lands at the top as before. A `before_id` or an end that points into the other block is **corrected to the nearest place of
   the card's own block** instead of refused: a pinned card goes at most to the end of the pins, an unpinned one at least below the last pin. (Smaller than answering
   422 for a pointer position the user cannot see.)
-- **API.** `pinned` (bool) on the card read model and in `PATCH` (`null` is 422; creating makes an unpinned card). It is an update (`task.updated`), never a
+- **API.** `pinned` (bool) on the card read model and in `PATCH` (`null` is 422; creating makes an unpinned card unless the create request says `pinned`, see the addendum). It is an update (`task.updated`), never a
   move-only event. An archived card answers 409 `archived`. MCP: `pinned` on `update_artifact` and in the short records; `card_record` carries it. The activity has the
   entries `pinned` and `unpinned`.
 - **Interface.**
@@ -41,3 +41,9 @@ to follow it, and moved to track its state), so a lane change must not unpin.
 
 Pinning costs one column and one ordering key. Because a pinned card keeps its pin across lanes, a pin set long ago can surprise in a lane the owner rarely looks at;
 the pin on the card makes it visible. An agent that moves cards (`move_artifacts`, rules) does not unpin them.
+
+## Addendum: a card can be created pinned
+
+`TaskCreate` takes `pinned` (bool, default `false`, `null` is 422), so the dialog that creates a card can make a pinned one with ONE request instead of a create and a pin. The new card
+joins the **end of the pinned block** of its lane (`TaskRepository._end_of_pins`), the same place pinning an existing card puts it; an unpinned one still lands at the top of the lane.
+Creating is recorded as `created` only (no extra `pinned` entry: the card was never unpinned). The Artifact node keeps creating and then pinning, as before.
