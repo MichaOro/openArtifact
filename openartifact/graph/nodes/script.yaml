@@ -43,6 +43,8 @@ settings:
   max_length: 100000
   help_doc: script_code
   stored_in: config
+  syntax:
+    language: python
 - key: input_files
   label: Input files
   type: lines

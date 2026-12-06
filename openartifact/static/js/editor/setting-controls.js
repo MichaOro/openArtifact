@@ -27,9 +27,10 @@ import { listGraphs } from "./api.js";
 import { listStages } from "../tasks/api.js";
 import { suggestReferences } from "./reference-suggest.js";
 import { ReferenceNames } from "./reference-names.js";
+import { CodeField } from "./code-field.js";
+import { MIN_ROWS, indentFor } from "./code-syntax-model.js";
 import { t, tn } from "../i18n.js";
 
-const INDENT = "  ";
 /** What an added size setting starts at: the default output limit of an instance (64 KiB). */
 const SIZE_START = 64 * 1024;
 const LEAVE_HINT = t("editor.setting_controls.tab_indents_press_escape_then");
@@ -61,14 +62,16 @@ class SettingControl {
    * @param {(value: *) => Promise<string|null>} save resolves to null, or to why the value was refused
    * @param {{nodes: () => object[], exceptId?: string}|null} suggest the graph's nodes, for the suggestions
    *   of a text that takes references (null: none)
-   * @param {{unsaved?: boolean, end?: HTMLElement|null}} [options] `unsaved`: nothing is stored yet (an override being made, an
+   * @param {{unsaved?: boolean, end?: HTMLElement|null, syntaxLanguage?: string|null}} [options] `syntaxLanguage`: the language a code text is checked as
+   *   (code-syntax-model.js `languageOf`), null: it is not checked. `unsaved`: nothing is stored yet (an override being made, an
    *   optional setting just added): `value` is only what the field starts with, and committing it saves it even when it is
    *   the same (Enter on a field is a decision). `end`: what closes the field (the bin of a removable setting): in the label's row,
    *   or after the control of a field whose label is on the control's line, so it never lies over the control
    */
-  constructor(setting, value, save, suggest = null, { unsaved = false, end = null } = {}) {
+  constructor(setting, value, save, suggest = null, { unsaved = false, end = null, syntaxLanguage = null } = {}) {
     this.setting = setting;
     this.end = end;
+    this.syntaxLanguage = syntaxLanguage;
     this.saved = unsaved ? NOT_SAVED : value;
     this.source = suggest; // what the graph offers a control (its nodes, the inputs a placement maps), also for controls that take no suggestions
     this.save = save;
@@ -539,11 +542,12 @@ class LinesControl extends SettingControl {
   }
 }
 
-/** Source code: monospace, Tab indents; Escape then Tab leaves the field (so the keyboard is never trapped). */
+/** Source code: monospace with line numbers, grows with its lines; Tab indents (four spaces in Python, a tab in a shell text); Escape then Tab leaves the
+ * field (so the keyboard is never trapped). A setting with a `syntax` has the button *Check syntax* under the field (code-field.js). */
 class CodeControl extends LinesControl {
   static suggests = false; // the code text is never interpolated, so a reference in it means nothing
   static inputClass = "field__control--code";
-  static rows = 10;
+  static rows = MIN_ROWS;
 
   takesReferences() {
     return Boolean(this.setting.references);
@@ -565,7 +569,7 @@ class CodeControl extends LinesControl {
       } else if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
         if (!leaving) {
           event.preventDefault();
-          area.setRangeText(INDENT, area.selectionStart, area.selectionEnd, "end");
+          area.setRangeText(indentFor(this.codeField?.language() ?? this.syntaxLanguage), area.selectionStart, area.selectionEnd, "end");
           area.dispatchEvent(new Event("input", { bubbles: true }));
         }
         leaving = false;
@@ -577,6 +581,14 @@ class CodeControl extends LinesControl {
       leaving = false;
     });
     return area;
+  }
+
+  build() {
+    const box = super.build();
+    this.codeField = new CodeField(this.input, this.syntaxLanguage ? { ...this.setting.syntax, language: this.syntaxLanguage } : null);
+    const tools = this.codeField.tools();
+    if (tools) box.firstElementChild?.after(tools); // under the field, before its error
+    return box;
   }
 
   hint() {

@@ -12,6 +12,7 @@ import { ActionMenu } from "../components/action-menu.js";
 import { icon } from "../components/icons.js";
 import { overrideRow } from "../components/override-row.js";
 import { createControl, settingValue } from "./setting-controls.js";
+import { languageOf } from "./code-syntax-model.js";
 import { allShown } from "./node-window-model.js";
 import { controllerValue, groupsOf, optionLabel, planSettings, shaped } from "./settings-plan.js";
 import { suggestErrorKinds } from "./error-kind-suggest.js";
@@ -163,7 +164,8 @@ export function buildSettings({ node, editor, suggest, skip = [], extras = [], i
   const rowOf = (setting, listed) => {
     if (setting.inherits && inheritance) return overrideOf(setting);
     if (setting.level === "optional") return listed === "added" ? addedRow(setting) : shownRow(setting);
-    const control = createControl(shape(setting), valueFor(setting), save(setting), suggest);
+    const syntaxLanguage = languageOf(type.settings, setting, (key) => node.config?.[key]);
+    const control = createControl(shape(setting), valueFor(setting), save(setting), suggest, syntaxLanguage ? { syntaxLanguage } : {});
     suggestErrorKinds(control.input, node, setting);
     return control.element;
   };

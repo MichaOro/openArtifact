@@ -137,13 +137,15 @@ def test_the_code_field_indents_with_tab_and_escape_then_tab_leaves_it(
     code.click()
     page.keyboard.type("if x:")
     page.keyboard.press("Tab")
-    assert code.input_value() == "if x:  "
+    assert code.input_value() == "if x:\t"  # the language is sh: Tab inserts a tab character
     expect(code).to_be_focused()
     page.keyboard.press("Escape")
     page.keyboard.press("Tab")
     expect(code).not_to_be_focused()
-    # what follows Code in the Definition column is the one Add setting of the dialog (the Behaviour area has nothing to show,
-    # so the button sits here), then the folded Advanced disclosure (secrets, declared variables)
+    # what follows Code in the Definition column is its button Check syntax, then the one Add setting of the dialog (the Behaviour area has
+    # nothing to show, so the button sits here), then the folded Advanced disclosure (secrets, declared variables)
+    expect(page.locator("#node-modal").get_by_role("button", name="Check syntax")).to_be_focused()
+    page.keyboard.press("Tab")
     expect(page.locator("#node-modal").get_by_role("button", name="Add setting")).to_be_focused()
     page.keyboard.press("Tab")
     summary = page.locator("#node-modal .ge-advanced[data-section=definition] summary")

@@ -92,6 +92,7 @@
   "/api/lanes/{lane}/rules",
   "/api/lanes/{lane}/rules/preview",
   "/api/node-types",
+  "/api/node-types/syntax-check",
   "/api/notifications",
   "/api/pipelines",
   "/api/pipelines/{graph_id}",
@@ -266,7 +267,7 @@
   "/api/v1/ui-layouts/{kind}/{name}/export",
   "/health"
  ],
- "openapi_sha256": "20951da1c17670467966ca6e4a2682c61db074349b19789043d447e916353534",
+ "openapi_sha256": "04b7b7b50e3b99513a23c4ecacc7d74ce0ad77edc0c5c009ad0de54e6360aba9",
  "routes": [
   {
    "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi",
@@ -1517,6 +1518,27 @@
    "path": "/api/node-types",
    "responses": [
     "401"
+   ],
+   "tags": [
+    "node-types"
+   ]
+  },
+  {
+   "dependencies": [],
+   "endpoint": "openartifact.api.graphs.check_code_syntax",
+   "include_in_schema": true,
+   "kind": "included",
+   "methods": [
+    "POST"
+   ],
+   "name": "check_code_syntax",
+   "path": "/api/node-types/syntax-check",
+   "responses": [
+    "401",
+    "403",
+    "413",
+    "415",
+    "422"
    ],
    "tags": [
     "node-types"

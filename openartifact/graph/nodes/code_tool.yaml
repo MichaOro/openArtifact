@@ -49,6 +49,8 @@ settings:
   help: "The model's arguments are 'input' in context.json; what the code prints is the answer. It runs in a container of its
     own, like an Execute Command node (ADR-113)."
   stored_in: config
+  syntax:
+    by: language
 - key: secrets
   label: Secrets
   type: lines

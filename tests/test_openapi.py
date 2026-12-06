@@ -272,6 +272,7 @@ POST /api/lanes -> LaneRead[]
 POST /api/lanes/order -> LaneRead[]
 POST /api/lanes/{lane}/rules/preview -> CardPreviewRead
 POST /api/notifications -> NotificationRead
+POST /api/node-types/syntax-check -> SyntaxCheckRead
 POST /api/pipelines -> GraphRead
 POST /api/pipelines/{graph_id}/draft/discard -> GraphDetail
 POST /api/pipelines/{graph_id}/edges -> EdgeRead

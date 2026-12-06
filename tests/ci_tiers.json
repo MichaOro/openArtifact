@@ -145,7 +145,8 @@
         "tests/test_http_runner.py", "tests/test_name_resolution.py", "tests/test_sqlite_node.py",
         "tests/test_mcp_tool.py", "tests/test_mcp_client_errors.py", "tests/test_openartifact_tool.py",
         "tests/test_local_tools.py", "tests/test_local_tool_words.py", "tests/test_http_request_tool.py",
-        "tests/test_agent_tools_graph.py", "tests/test_agent_tools_run.py"
+        "tests/test_agent_tools_graph.py", "tests/test_agent_tools_run.py",
+        "tests/test_syntax_checks.py", "tests/test_syntax_check_api.py", "tests/test_syntax_preflight.py"
       ]
     },
     {
@@ -258,7 +259,7 @@
       "name": "e2e-editor-nodes-extended", "tier": "extended",
       "reason": "convenience, variants and details of: the browser tests of the pipeline editor, the node menus and the settings dialogs",
       "patterns": [
-        "tests/e2e/test_editor.py", "tests/e2e/test_graph_interaction.py", "tests/e2e/test_graph_versions_panel.py",
+        "tests/e2e/test_code_syntax.py", "tests/e2e/test_editor.py", "tests/e2e/test_graph_interaction.py", "tests/e2e/test_graph_versions_panel.py",
         "tests/e2e/test_connect_menu.py", "tests/e2e/test_dialog.py", "tests/e2e/test_node_settings.py",
         "tests/e2e/test_node_cards.py", "tests/e2e/test_mock_tab.py", "tests/e2e/test_execute_command.py",
         "tests/e2e/test_for_each_editor.py", "tests/e2e/test_if_conditions_dialog.py", "tests/e2e/test_branching.py",

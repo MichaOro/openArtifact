@@ -5,7 +5,7 @@
 **Supersedes:** —  
 **Superseded by:** —  
 **Amends:** [ADR-033](033-run-context.md) (a node can be named by its id), [ADR-070](070-versions-of-actions-and-pipelines.md) (publishing asks a check first)  
-**Amended by:** [ADR-088](088-observe-mode.md), [ADR-101](101-plaintext-secret-warning-and-start-messages.md), [ADR-102](102-secrets-only-through-credentials.md), [ADR-119](119-files-of-an-execution-and-input-files-for-the-code-node.md)  
+**Amended by:** [ADR-088](088-observe-mode.md), [ADR-101](101-plaintext-secret-warning-and-start-messages.md), [ADR-102](102-secrets-only-through-credentials.md), [ADR-119](119-files-of-an-execution-and-input-files-for-the-code-node.md), [ADR-144](144-the-syntax-of-code-is-checked-by-a-register-of-checkers-in-the-sandbox.md)  
 **Implemented in:** `engine/context.py` (the id form, `NodeIndex.by_id`, `RunContext.entry_of`), `graph/placements.py`, `graph/preflight.py`, `api/graphs.py` (`GET …/check`, the publish body), `graph/repository.py` (`_numbered`, `placement_numbers`), `graph/readable_references.py`, `static/js/editor/reference-completion.js`, `reference-names.js`, `findings.js`, `publication-control.js`, `versions-tab.js`, `clipboard.js`  
 **Affected chapters:** guides [execution nodes](../../guides/execution-nodes.md), [API reference](../../guides/api-reference.md), [concepts](../../guides/concepts.md)
 
@@ -91,3 +91,7 @@ Addendum 2 made the editor show and insert `${node:<name>.field}` and store the 
 - **The server.** What a client other than the editor sends (an API call, MCP, an older page) is converted as well, by `graph/readable_references.py`: `labels_of` gives every node the name the editor writes (the definition name of an action, `#1`, `#2` for a shared name, the same rule as `labelsFor`), `resolve` writes a readable form that names **exactly one** node with the node's id. It runs when a node is saved (`GraphRepository.add_node`, `update_node`) and when a graph is read as content (`graph_of`, which the check, a publication, a dry run and a run read), so a draft saved before this update is published and run with ids too. A name that names no node, or two, is not converted: the check (`_Checker.check_node`, `reference_unknown_node`) and the hints of a save say which name it is and, for a shared name, which numbered names tell the nodes apart; it no longer says "malformed reference". The text of a `code` or `query` setting is never converted.
 - **Why not leave it to the editor.** The server's check and the run are the ones that decide; a text the editor cannot have converted (written by an assistant, an import, an old page) would otherwise be accepted by the page that wrote it and refused by the check.
 - The two implementations are held to one table, `tests/js/fixtures/readable-references.json`, read by `tests/test_readable_references.py` and `tests/js/reference-names.test.mjs`.
+
+## Update (2026-12-06): the check reads the code of a node
+
+With a runner, the check before publishing reads the code of Execute Command, Execute Command Tool and Code nodes as the node's language says: a syntax error is the error `code_syntax`; what could not be checked is a line of `notes` in the answer of `GET .../check`, never a finding. [ADR-144](144-the-syntax-of-code-is-checked-by-a-register-of-checkers-in-the-sandbox.md).

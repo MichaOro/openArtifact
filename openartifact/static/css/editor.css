@@ -433,6 +433,14 @@
 /* two columns need room (the container query above measures the dialog, which is no longer wide by itself): a node dialog
    that shows both (inspector-panel.js sets is-wide) is at least this wide; an action's one select stays compact */
 #node-modal.is-wide .modal__panel { --dialog-min-w: 56rem; }
+/* a window with a code field is as wide as the longest line of its code needs (editor/code-field.js sets --code-ch, the length of that line in characters), up
+   to the width a wide dialog may have; in two columns the second one keeps its own width (20rem) and the code gets the rest (the 31rem are that column, the
+   gap, the padding of the window, the line numbers and a scroll bar) */
+#node-modal:has(.code-field) .modal__panel { --dialog-min-w: min(calc(var(--code-ch, 0) * 0.49rem + 9rem), var(--dialog-cap-w)); }
+#node-modal.is-wide:has(.code-field) .modal__panel { --dialog-min-w: min(max(56rem, calc(var(--code-ch, 0) * 0.49rem + 31rem)), var(--dialog-cap-w)); }
+@container (min-width: 44rem) {
+  #node-modal:has(.code-field) .ge-settings[data-columns="2"] { grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); }
+}
 /* a window with a compact field list (Trigger, Output, Complete): small, the row is handle, name, type, required and the menu */
 #node-modal.has-fields .modal__panel { --dialog-min-w: 34rem; }
 /* a field list that shows descriptions or defaults as columns (components.css, .sf--inline) asks for the width of one line */

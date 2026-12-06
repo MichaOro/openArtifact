@@ -13,6 +13,7 @@ not need a run, so a dry run can ask the same question.
 
 from __future__ import annotations
 
+import asyncio
 import re
 from collections import defaultdict, deque
 from collections.abc import Iterator, Mapping
@@ -45,6 +46,13 @@ from openartifact.graph.observe_state import published_setting
 from openartifact.graph.publishing import graph_for_run
 from openartifact.graph.readable_references import explain, labels_of
 from openartifact.graph.secret_scan import assigned, shapes
+from openartifact.graph.syntax_checks import (
+    CHECKERS,
+    SyntaxJobs,
+    SyntaxRefusedError,
+    SyntaxResult,
+    check_syntax,
+)
 from openartifact.models import Graph, NodeKind, Secret
 from openartifact.runtime import file_paths
 
@@ -819,6 +827,82 @@ class _Checker:
                 )
 
 
+#: The most time the check before publishing gives the syntax checks of all the code of a graph together (each job has a short limit of its own).
+SYNTAX_BUDGET_SECONDS = 30
+
+
+def _code_of(node: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """The code texts of a node that has a syntax to check, as ``(language, text)``: the language of the setting (fixed, or the one the node
+    chose in its language setting, else that setting's default). A language without a checker is left out; an empty text has nothing to check."""
+    try:
+        kind = NODE_TYPES[kind_of(str(node["kind"]))]
+    except (KeyError, ValueError):
+        return []
+    config = node.get("config") or {}
+    found = []
+    for setting in kind.settings:
+        if setting.syntax is None:
+            continue
+        language = setting.syntax.get("language")
+        if language is None:
+            chosen = next((s for s in kind.settings if s.key == setting.syntax["by"]), None)
+            language = config.get(setting.syntax["by"], chosen.default if chosen else None)
+        text = config.get(setting.key)
+        if (
+            isinstance(language, str)
+            and language in CHECKERS
+            and isinstance(text, str)
+            and text.strip()
+        ):
+            found.append((language, text))
+    return found
+
+
+def _where(result: SyntaxResult) -> str:
+    if result.line is None:
+        return ""
+    return f" in line {result.line}" + (f", column {result.column}" if result.column else "")
+
+
+async def _syntax_findings(
+    checker: _Checker, nodes: list[Mapping[str, Any]], jobs: SyntaxJobs, notes: list[str]
+) -> None:
+    """A syntax error in the code of a node is an error (it cannot work). A text is checked once however many nodes hold it, all within
+    :data:`SYNTAX_BUDGET_SECONDS`. What could not be checked is a note of the answer, never a finding: no finding may need an acknowledgement
+    because a runner was away."""
+    results: dict[tuple[str, str], SyntaxResult | None] = {}
+    try:
+        async with asyncio.timeout(SYNTAX_BUDGET_SECONDS):
+            for node in nodes:
+                for language, text in _code_of(node):
+                    if (language, text) in results:
+                        continue
+                    try:
+                        results[(language, text)] = await check_syntax(
+                            language, text, jobs.runtime, jobs.operator
+                        )
+                    except SyntaxRefusedError:  # a text above the limit of its setting is the setting's own error, not this check's
+                        results[(language, text)] = None
+    except TimeoutError:
+        notes.append("Not all code was checked: the check took too long")
+    for node in nodes:
+        for language, text in _code_of(node):
+            result = results.get((language, text))
+            if result is None:
+                continue
+            if result.status == "error":
+                checker.add(
+                    "error",
+                    "code_syntax",
+                    node,
+                    f"the code has a syntax error{_where(result)}: {result.message}",
+                )
+            elif result.status == "not_checked":
+                note = f"{_label(node)}: the code was not checked: {result.message}"
+                if note not in notes:
+                    notes.append(note)
+
+
 async def _observe_findings(
     session: AsyncSession, graph_id: str, content: dict[str, Any]
 ) -> list[Finding]:
@@ -846,12 +930,19 @@ async def _observe_findings(
 
 
 async def check(
-    session: AsyncSession, graph_id: str, secret_values: Mapping[str, str] | None = None
+    session: AsyncSession,
+    graph_id: str,
+    secret_values: Mapping[str, str] | None = None,
+    syntax: SyntaxJobs | None = None,
+    notes: list[str] | None = None,
 ) -> list[Finding]:
     """The findings for the draft of the graph ``graph_id`` (an action or a pipeline), errors first. Reads only.
 
     ``secret_values`` are the values of the stored credentials (``SecretStore.plain_values``), used only to find one typed into a node
-    (ADR-101); they are compared and never returned or logged. Without them the check still recognises the usual token shapes."""
+    (ADR-101); they are compared and never returned or logged. Without them the check still recognises the usual token shapes.
+
+    ``syntax`` (where code is checked, ``graph/syntax_checks.py``) adds a check of the code of the nodes that have a syntax; without it nothing is
+    read as code, which is what a start of a run and the assistant do. ``notes`` collects what could not be checked."""
     content = await graph_of(session, graph_id, mocks=True)
     definition_ids = {
         str(n["definition_id"])
@@ -885,6 +976,10 @@ async def check(
         checker.check_mapping(node)
         checker.check_unused_files(node)
     checker.check_loops()
+    if syntax is not None:
+        await _syntax_findings(
+            checker, list(content["nodes"]), syntax, notes if notes is not None else []
+        )
     found = sorted(checker.findings, key=lambda f: (f.level != "error", f.node_name, f.code))
     mocks = sum(1 for n in content["nodes"] if (n.get("mock") or {}).get("enabled"))
     if mocks:  # a mock lives in the draft only (ADR-087): the owner should know it stays behind

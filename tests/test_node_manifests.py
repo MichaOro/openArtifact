@@ -529,3 +529,67 @@ def test_no_caption_template_writes_a_node_id_and_every_caption_of_a_card_is_mad
     root = Path(__file__).resolve().parents[1] / "openartifact" / "static" / "js" / "editor"
     assert "type.caption(node, this.nodes)" in (root / "canvas.js").read_text()
     assert "type.subtitle(node, this.model.nodes)" in (root / "inspector.js").read_text()
+
+
+# ── the language of a code text (the syntax check) ───────────────────
+
+
+def _code_setting(**syntax: Any) -> dict[str, Any]:
+    return {"key": "code", "label": "Code", "type": "code", "syntax": syntax}
+
+
+def _language_setting() -> dict[str, Any]:
+    return {"key": "language", "label": "Language", "type": "select", "options": ["sh", "python"]}
+
+
+def test_the_kinds_that_hold_code_name_the_language_their_text_is_checked_as() -> None:
+    def syntax_of(kind: str) -> dict[str, Any] | None:
+        (setting,) = [s for s in node_type(kind).settings if s.key == "code"]
+        return setting.syntax
+
+    assert syntax_of("code") == {"by": "language"}
+    assert syntax_of("code_tool") == {"by": "language"}
+    assert syntax_of("script") == {"language": "python"}
+
+
+def test_the_description_lists_the_languages_that_have_a_checker() -> None:
+    (setting,) = [s for s in node_type("code").describe()["settings"] if s["key"] == "code"]
+    assert setting["syntax"] == {"by": "language", "languages": ["python", "sh"]}
+    others = [s for s in node_type("code").describe()["settings"] if s["key"] != "code"]
+    assert all("syntax" not in s for s in others)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ([_code_setting()], "name either language or by"),
+        ([_code_setting(language="python", by="language")], "name either language or by"),
+        ([_code_setting(language="cobol")], "no syntax checker for 'cobol'"),
+        ([_code_setting(by="language")], "'language' is no setting of the kind"),
+        (
+            [
+                _code_setting(by="language"),
+                {"key": "language", "label": "Language", "type": "text"},
+            ],
+            "'language' is not a select",
+        ),
+        (
+            [{"key": "x", "label": "X", "type": "text", "syntax": {"language": "python"}}],
+            "only a code setting has a syntax",
+        ),
+    ],
+)
+def test_a_syntax_that_does_not_fit_is_refused_with_the_file_name(
+    tmp_path: Path, settings: list[dict[str, Any]], message: str
+) -> None:
+    path = _write(tmp_path, "broken", _minimal(settings=settings))
+    with pytest.raises(ManifestError, match=r"broken\.yaml") as error:
+        manifest.read(path)
+    assert message in str(error.value)
+
+
+def test_a_syntax_that_fits_is_read(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path, "fine", _minimal(settings=[_language_setting(), _code_setting(by="language")])
+    )
+    assert manifest.read(path).settings[1].syntax.by == "language"  # type: ignore[union-attr]

@@ -25,7 +25,7 @@ from typing import Any, Literal, cast
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from openartifact.graph import help_docs
+from openartifact.graph import help_docs, syntax_checks
 from openartifact.graph.validators import VALIDATORS
 
 SCHEMA_VERSION = 1
@@ -143,6 +143,24 @@ class OptionsBy(_Strict):
     map: dict[str, list[str]]
 
 
+class SyntaxSpec(_Strict):
+    """The language the text of a ``code`` setting is checked as (``graph/syntax_checks.py``): a fixed ``language``, or ``by``, the key of the select
+    setting of the same kind that holds it (the check follows what is chosen there)."""
+
+    language: str | None = None
+    by: str | None = None
+
+    @model_validator(mode="after")
+    def _one(self) -> SyntaxSpec:
+        if (self.language is None) == (self.by is None):
+            raise ValueError("name either language or by")
+        if self.language is not None and self.language not in syntax_checks.CHECKERS:
+            raise ValueError(
+                f"no syntax checker for '{self.language}' (languages: {', '.join(syntax_checks.languages())})"
+            )
+        return self
+
+
 class SettingSpec(_Strict):
     """One setting; ``use`` takes the rest from a snippet of ``_shared.yaml`` and the fields given here win."""
 
@@ -190,6 +208,8 @@ class SettingSpec(_Strict):
     help_doc: str | None = None
     stored_in: Literal["column", "config"] | None = None
     check: str | None = None
+    #: A ``code`` setting: the language its text is checked as by the button *Check syntax* and by the check before publishing.
+    syntax: SyntaxSpec | None = None
     group: str | None = None
     references: Literal["context", "all", "prompt"] | None = None
     #: What a ``text`` setting names: ``card`` is the number of a card (the editor shows the card's title under the field, ADR-111 add. 1);
@@ -216,6 +236,8 @@ class SettingSpec(_Strict):
             )
         if self.check is not None and self.check not in validators():
             raise ValueError(f"unknown rule {self.check!r}: use {', '.join(sorted(validators()))}")
+        if self.syntax is not None and self.type != "code":
+            raise ValueError("only a code setting has a syntax")
         if self.option_labels is not None and self.options is not None:
             unknown = sorted(set(self.option_labels) - set(self.options))
             if unknown:
@@ -415,6 +437,22 @@ class NodeManifest(_Strict):
             )
         if self.former_replaced_by is not None and not self.former_settings:
             raise ValueError("former_replaced_by needs former_settings")
+        own = [
+            spec
+            for each in self.settings
+            for spec in (each.settings if isinstance(each, RepeatSpec) else [each])
+            if spec.key
+        ]
+        for spec in own:
+            if spec.syntax is None or spec.syntax.by is None:
+                continue
+            chosen = next((o for o in own if o.key == spec.syntax.by), None)
+            if chosen is None:
+                raise ValueError(
+                    f"'{spec.syntax.by}' is no setting of the kind (syntax of '{spec.key}')"
+                )
+            if chosen.type != "select":
+                raise ValueError(f"'{spec.syntax.by}' is not a select (syntax of '{spec.key}')")
         return self
 
 

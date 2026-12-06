@@ -631,6 +631,13 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
+    "syntax": {
+     "by": "language",
+     "languages": [
+      "python",
+      "sh"
+     ]
+    },
     "max_length": 100000,
     "help": "Runs in a container of its own, without the application's data or network; stored as it is (no secrets, no ${...}). context.json is the run; a last line {\"ok\": true, \"vars\": {...}} sets variables.",
     "section": "definition",
@@ -878,6 +885,13 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
+    "syntax": {
+     "language": "python",
+     "languages": [
+      "python",
+      "sh"
+     ]
+    },
     "max_length": 100000,
     "help_doc": {
      "id": "script_code",
@@ -4509,6 +4523,13 @@
     "maximum": null,
     "default": "",
     "stored_in": "config",
+    "syntax": {
+     "by": "language",
+     "languages": [
+      "python",
+      "sh"
+     ]
+    },
     "max_length": 100000,
     "help": "The model's arguments are 'input' in context.json; what the code prints is the answer. It runs in a container of its own, like an Execute Command node (ADR-113).",
     "section": "definition",

@@ -592,6 +592,12 @@ class RunEngine:
         self._agent_questions: dict[str, tuple[str, str]] = {}
         self._asked_executions: set[str] = set()
 
+    @property
+    def code_limits(self) -> Limits:
+        """The limits the executors run with: the runtime that runs code (the sandbox) and what the operator allows every job. The syntax check of a
+        code setting runs through the same runtime, so it reaches the runner the nodes use."""
+        return self._limits
+
     # ── reading ───────────────────────────────────────────────────────
 
     async def read(self, session: AsyncSession, run: PipelineRun) -> RunRead:

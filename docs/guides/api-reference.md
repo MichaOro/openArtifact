@@ -35,7 +35,7 @@ should use `/api/v1` and MCP. Open without a token: `/health`, `/login`, `/logou
 
 Errors are JSON `{"detail": "..."}`. The columns "Errors" below list the statuses specific to a route in
 addition to these. The OpenAPI schema (`/api/docs`, `/openapi.json`) declares them per route and lists the
-357 operations of the API only (the HTML pages are not part of it); `tests/test_openapi.py` guards the contract.
+358 operations of the API only (the HTML pages are not part of it); `tests/test_openapi.py` guards the contract.
 
 ## Integration API (`/api/v1`)
 
@@ -473,6 +473,7 @@ is saved at once.
 | POST | `/api/{kind}/{graph_id}/publish` | Publish the draft as a new version. Body `{"acknowledge": true}` (optional) publishes although the check found something; without it findings answer `409` with code `findings` and the list in `findings` | 404, 409 (nothing new, findings, or a secret in plain text), 422 |
 | POST | `/api/{kind}/{graph_id}/draft/discard` | Throw the draft away: it is the published version again | 404, 409 (nothing published, or equal) |
 | GET | `/api/node-types` | The kinds of nodes: ports, settings (with `group` and `references` hints for the inspector), links (the editor draws from this); texts in the language of the request (cookie `oa_lang`, else `Accept-Language`) where a translation exists, stored values unchanged | |
+| POST | `/api/node-types/syntax-check` | Whether the text of a code setting has syntax problems. Body `{"language", "text"}` (the language of the node's language setting; a setting with a `syntax` in `GET /api/node-types` names it). Answers `status` `ok`, `error` (`message`, `line`, `column`, `end_line`, `end_column`; lines and columns count from 1, a column only where the language's checker knows it) or `not_checked` (the runner is not reachable: a note, never an error). The text is read in a job of the sandbox and never run; see [Checking syntax](#checking-the-syntax-of-code) | 422 (no checker for the language, text over 100 000 characters or with a NUL character) |
 
 `{kind}` is `pipelines` or `actions`.
 
@@ -489,6 +490,12 @@ value of a stored credential in a text, and `secret_in_plaintext`, a known token
 `secret_in_plaintext`, **also with `acknowledge`**, and a text with a token shape is refused (422) when a setting is saved
 ([ADR-102](../architecture/adr/102-secrets-only-through-credentials.md)); a bearer line or a `password=` assignment is the warning
 `secret_assigned_in_plaintext`.
+
+The check also reads the code of Execute Command, Execute Command Tool and Code nodes as the node's language says (`code_syntax`, an **error**: the node cannot work, with the line and, where the checker knows it, the column) in the sandbox, once per distinct text. What could not be checked (the runner is not reachable, the time ran out) is never a finding: it is a line of `notes` in the answer of `GET .../check` (no acknowledgement is needed for it), and a run start never reads code.
+
+#### Checking the syntax of code
+
+`POST /api/node-types/syntax-check` with `{"language": "python", "text": "..."}` answers `{"status", "language", "message", "line", "column", "end_line", "end_column"}`. A code setting that can be checked has a `syntax` in `GET /api/node-types`: `{"by": "language"}` (the select setting of the node that holds the language) or `{"language": "python"}` (fixed), and `languages`, the languages that have a checker (today `python` and `sh`). Python is compiled and never run; a shell text is read with `sh -n`. Both happen in a job of the sandbox, never in the application itself; without a reachable runner the answer is `not_checked` with the reason. `422` for a language without a checker, a text longer than 100 000 characters or with a NUL character.
 
 #### Neighbours and position
 
