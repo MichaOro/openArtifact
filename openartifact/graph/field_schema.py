@@ -104,6 +104,7 @@ def describe(extra: str | None = None) -> dict[str, Any]:
             "description_chars": MAX_DESCRIPTION_CHARS,
             "choices": [2, MAX_CHOICES],
             "choice_chars": MAX_CHOICE_CHARS,
+            "extra_chars": MAX_EXTRA_CHARS,
         },
     }
 
