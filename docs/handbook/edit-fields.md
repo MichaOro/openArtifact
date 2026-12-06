@@ -1,7 +1,7 @@
 ---
 id: edit-fields
 title: Edit Fields in three modes
-summary: How to set variables of the run with an Edit Fields node as lines, as one JSON object or as one text, and what happens to content that is too large for variables.
+summary: How to set variables of the run with an Edit Fields node as rows with a type, as one JSON object or as one text, and what happens to content that is too large for variables.
 order: 40
 since: 0.5.0
 tags: [variables, json, markdown, files]
@@ -13,13 +13,46 @@ An **Edit Fields** node (cluster Data) puts values into the run, so that every l
 
 | Mode | Input | What it sets |
 |------|-------|--------------|
-| `Mapping` | one `name = value` per line | one variable per line |
+| `Mapping` | one row per field: a name, a type and a value (stored as `name = value` or `name: type = value`) | one variable per row |
 | `JSON` | one JSON object | one variable per key of the top level |
 | `Markdown` | one text and a name | one variable with that name |
 
 A node made before the modes existed is a Mapping node and works as it did. The fields of the modes you are not using stay as they are; only the fields of the chosen mode count. Every example on this page was run by a test, and the output printed under it is the real one.
 
 Before you start: every action starts at the **Trigger** and ends at the **Output**. The lines that read `Trigger.out -> Fill.in` say: draw a connection from the output `out` of the node `Trigger` to the input `in` of the node `Fill`. Rename a node with its name field.
+
+## Mapping: a name, a type and a value for each field
+
+In the Mapping mode the window shows one row per field. Type the **name** of the variable, choose its **type** and write the **value**; *Add field* adds a row, the bin takes one away and the handle at the left moves it. The value may hold `${...}` references (the editor offers them as you type). The node stores the rows as lines, `name = value` or, with a type, `name: type = value`.
+
+| Type | The value must be | The variable is |
+|------|-------------------|-----------------|
+| `Default` | anything | text, or as the **Value types** of the Settings register say (`detect` turns a number, `true`, `false`, `null`, an object or a list into that) |
+| `String` | anything | the text, as written |
+| `Number` | a JSON number such as `3`, `-1.5` or `2e3` | a number |
+| `Boolean` | `true` or `false`, in any case | a boolean |
+| `JSON` | any JSON: an object, a list, a number, a quoted text, `true`, `false` or `null` | that value |
+
+A row with a type is stored as that type whatever **Value types** says; a row without one reads as it always did. A value that does not fit its type **fails the step** and says which: `Field 'count' (number): 'three' is not a number`. The message shows at most the first 40 characters of the value the references were filled in with. Build:
+
+```text example=typed-fields
+Trigger.out -> Fill.in
+Fill.pass -> Output.pass
+```
+
+```text setting=typed-fields.Fill.fields
+count: number = 3
+ready: boolean = TRUE
+label: string = 007
+config: json = {"limit": 5}
+plain = 7
+```
+
+```text expected=typed-fields step=Fill
+{"count":3,"ready":true,"label":"007","config":{"limit":5},"plain":"7"}
+```
+
+Later nodes read `${var.count}`, `${var.config.limit}` and so on. A number or a boolean in a text is written as JSON writes it: `${var.count}` gives `3` and `${var.ready}` gives `true`.
 
 ## JSON: every key is a variable
 
@@ -116,4 +149,4 @@ All variables of a run together may hold 32 KiB, and one node sets at most 100. 
 
 The step says so in its note, with the reference that reads it: `${node:NAME.file:text.md}` or `${node:NAME.file:json.json}` (pick it from the list the editor offers after `${`). A Workbench node or a Code node can use the file; the file lasts until the execution ends. Content that fits stays a variable, as above.
 
-Every variable a node sets is also in the `data` of the node (`${node.NAME.data.priority}`), as long as the values together are at most 8 KiB. Above that only the variables hold them, because a second copy would take the room of the results of earlier nodes in the run; the note of the step says so.
+Every variable a node sets, in every mode, is also in the `data` of the node (`${node.NAME.data.priority}`), as long as the values together are at most 8 KiB. Above that only the variables hold them, because a second copy would take the room of the results of earlier nodes in the run; the note of the step says so.
