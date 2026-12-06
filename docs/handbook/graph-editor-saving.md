@@ -66,4 +66,4 @@ The application programming interface refuses to publish over results as well, w
 
 ## Limits
 
-A name has 1 to 255 characters. A position or a size is at most 1,000,000 units from the origin. A stage is never smaller than its actions need. The zoom is between 25% and 200%. The editor and the node interface set no limit on the number of nodes or connections of a drawing.
+A name has 1 to 255 characters. A position or a size is at most 1,000,000 units from the origin. A stage is never smaller than its actions need. The zoom is between 25% and 200%.
