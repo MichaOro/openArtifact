@@ -284,3 +284,28 @@ The application does not compress its answers and does not speak HTTP/2; the rev
 What the application does for a proxy: the versioned static URLs are `immutable`, every other answer revalidates, the event stream carries
 `X-Accel-Buffering: no`, and no header is added that would stop a proxy from compressing (there is no `Content-Encoding` or `Vary` of its own: the proxy sets
 `Vary: Accept-Encoding`). A deployment without a proxy works as before, only slower on a slow link.
+
+## Update (2026-12-06): the page is there before its scripts are
+
+A first visit drew the header, the lanes and the editor frame from the server's HTML at once (about 0.4 s with 40 ms per request), and then waited
+for about 160 modules and the first API request (about 1.3 s) before a card or a node appeared. What changed is what that wait looks like and
+how long the modules take to arrive.
+
+- **The board is busy, not empty.** The server renders the lanes with their titles and counts, as before. A lane whose count is above zero now
+  also holds up to three quiet placeholder cards (`lane__loading`, `aria-hidden`; the pulse is off under `prefers-reduced-motion`), and the lane's
+  "No artifacts yet" is not shown for it: it would say something untrue while the cards are on their way. The board is `aria-busy="true"`.
+  `Board.load` removes the placeholders and the attribute when the first answer of the cards has been drawn or has failed (the alert then offers
+  the retry). A lane with no cards shows its empty text at once, because it is true. A browser without scripts links `css/board-static.css`
+  from a `<noscript>`: no placeholders, the lanes as they were. The editor frame and toolbar are server-made already; the editor is
+  `aria-busy` until its graph is drawn (`editor/editor-main.js`).
+- **The modules are named in the page.** `base.html` emits `<link rel="modulepreload">` for the entry module of the page (`{% set entry_module %}`
+  in the page template, also used for its script tag) and the shell's scripts, and for everything they import statically (`ModuleGraph`,
+  `web/static.py`, read from the `import`/`export ... from` lines of the files; an import that names no file is left out, a literal `import()` is
+  not listed because it is not needed for the first screen). The links come after the stylesheets and the theme script, so the first paint is not
+  asked later than before. Measured (harness in the scratchpad, HTTP/2 through a local proxy, the database of a real board with 120 cards): cold
+  start at 100 ms per request 1262 to 903 ms (board), 1171 to 742 ms (action editor); at 40 ms 995 to 914 and 824 to 676 ms; no gain on a
+  loopback connection with HTTP/1.1 and six connections, where the number of requests, not their discovery, sets the time.
+- **Tried and dropped.** `content-visibility: auto` on the cards: the frame after drawing 120 cards took the same time (69 ms against 70 ms), so the
+  cost is not layout of off-screen cards; it would only have risked drag and drop and scroll positions. A `preload` of the first API request
+  (the card list, the graph) started the request 500 ms earlier and asked once, but the first drawing waits for the modules, not for the data:
+  no change in the time until the cards were drawn, so the page keeps asking for it when its script runs.

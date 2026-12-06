@@ -3,6 +3,7 @@
 {% from "components/confirm_modal.html" import confirm_modal %}
 {% from "components/manifest_modal.html" import manifest_modal %}
 {% from "components/icons.html" import icon %}
+{% set entry_module = 'js/agents/list-page.js' %}
 {% block title %}{{ t('page.agents') }} · OpenArtifact{% endblock %}
 {% block page_styles %}<link rel="stylesheet" href="{{ static_url('css/editor.css') }}">
 <link rel="stylesheet" href="{{ static_url('css/agents.css') }}">
@@ -20,4 +21,4 @@
 {{ manifest_modal("agent-modal", t('page.agents')) }}
 {{ confirm_modal("confirm-modal", t('dialog.delete_agent')) }}
 {% endblock %}
-{% block scripts %}<script type="module" src="{{ static_url('js/agents/list-page.js') }}"></script>{% endblock %}
+{% block scripts %}<script type="module" src="{{ static_url(entry_module) }}"></script>{% endblock %}

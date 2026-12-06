@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import os
+import posixpath
 import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from markupsafe import Markup, escape
 from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
@@ -103,3 +105,82 @@ class RevalidatingStaticFiles(StaticFiles):
         response = super().file_response(*args, **kwargs)
         response.headers["Cache-Control"] = REVALIDATE
         return response
+
+
+#: The files a module names in its static imports and re-exports (``import a from "./a.js"``, ``import {a} from "./a.js"``,
+#: ``import "./a.js"``, ``export * from "./a.js"``); comments are cut out first.
+_STATIC_IMPORT = re.compile(
+    r"""\b(?:import|export)\b[^;'"()]*?\bfrom\s*["']([^"']+)["']|\bimport\s*["']([^"']+)["']"""
+)
+_COMMENT = re.compile(r"/\*.*?\*/|(?<![:\"'\\])//[^\n]*", re.S)
+
+
+class ModuleGraph:
+    """``module_preload(entry, ...)``: the URLs of the modules a page's entry modules import, for ``<link rel="modulepreload">``.
+
+    A browser finds the imports of a module only when it has fetched and parsed it, so about 160 modules of the board come in levels, a
+    round trip each. Told at once, it fetches them as one flat set. The list is read from the files themselves (the static imports of
+    each module, relative ones; a file of the first directory that has it wins, as in :class:`RevalidatingStaticFiles`), entries first
+    and then each level of the imports. An import that names no file of the directories is left out: a hint that does not exist must
+    not cost a request. A module that is only imported when something happens (``import("./x.js")``) is no part of the first screen
+    and is not listed.
+
+    The list of an entry is made once per build (the files do not change under one); with ``cache=False`` (development) every call reads the files."""
+
+    def __init__(
+        self, directories: Sequence[str | os.PathLike[str]], urls: StaticUrls, *, cache: bool = True
+    ) -> None:
+        self.directories = [Path(d) for d in directories]
+        self.urls = urls
+        self.cache = cache
+        self._known: dict[str, list[str]] = {}
+
+    def __call__(self, *entries: str) -> list[str]:
+        """The versioned URLs of ``entries`` (a path or a ``/static/...`` URL, like ``static_url``) and of what they import, each once."""
+        found: list[str] = []
+        for entry in entries:
+            relative = entry.removeprefix("/static/").lstrip("/")
+            first, _, rest = relative.partition("/")
+            for path in self._graph(
+                rest if BUILD_SEGMENT.fullmatch(first) else relative
+            ):  # a URL that carries the build already
+                if path not in found:
+                    found.append(path)
+        return [self.urls(path) for path in found]
+
+    def links(self, *entries: str) -> Markup:
+        """The ``<link rel="modulepreload">`` lines for ``entries`` and what they import, for the head of a page (nothing for no file)."""
+        return Markup(
+            "".join(f'<link rel="modulepreload" href="{escape(url)}">\n' for url in self(*entries))
+        )
+
+    def _graph(self, entry: str) -> list[str]:
+        if self.cache and entry in self._known:
+            return self._known[entry]
+        order = [entry] if self._read(entry) is not None else []
+        for path in order:  # grows while it is walked: the next level follows the one before
+            for name in self._imports(path):
+                if name not in order and self._read(name) is not None:
+                    order.append(name)
+        if self.cache:
+            self._known[entry] = order
+        return order
+
+    def _read(self, path: str) -> str | None:
+        for directory in self.directories:
+            file = directory / path
+            if file.is_file() and file.resolve().is_relative_to(directory.resolve()):
+                try:
+                    return file.read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError):
+                    return None
+        return None
+
+    def _imports(self, path: str) -> list[str]:
+        text = _COMMENT.sub("", self._read(path) or "")
+        named = [first or second for first, second in _STATIC_IMPORT.findall(text)]
+        return [
+            posixpath.normpath(posixpath.join(posixpath.dirname(path), name))
+            for name in named
+            if name.startswith("./") or name.startswith("../")
+        ]

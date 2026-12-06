@@ -14,6 +14,8 @@
 {% endfor %}    {% block styles %}{% endblock %}
     {# Blocking on purpose: applies stored/system theme before first paint (no flash). #}
     <script src="{{ static_url('js/theme.js') }}"></script>
+    {# After the styles and the theme: what the first paint needs is asked for first. #}
+    {% block hints %}{% endblock %}
 </head>
 <body>
 {% block body %}{% endblock %}

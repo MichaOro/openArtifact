@@ -3,6 +3,7 @@
 {% from "components/confirm_modal.html" import confirm_modal %}
 {% from "components/guard_modal.html" import guard_modal %}
 {% from "components/icons.html" import icon %}
+{% set entry_module = 'js/guards/library-page.js' %}
 {% block title %}{{ t('page.guards') }} · OpenArtifact{% endblock %}
 {% block page_styles %}<link rel="stylesheet" href="{{ static_url('css/editor.css') }}">
 <link rel="stylesheet" href="{{ static_url('css/rule-builder.css') }}">
@@ -20,4 +21,4 @@
 {{ guard_modal() }}
 {{ confirm_modal("confirm-modal", t('common.delete')) }}
 {% endblock %}
-{% block scripts %}<script type="module" src="{{ static_url('js/guards/library-page.js') }}"></script>{% endblock %}
+{% block scripts %}<script type="module" src="{{ static_url(entry_module) }}"></script>{% endblock %}

@@ -2,6 +2,7 @@
 {% from "components/alert.html" import alert %}
 {% from "components/confirm_modal.html" import confirm_modal %}
 {% from "components/icons.html" import icon %}
+{% set entry_module = 'js/settings/personal-page.js' %}
 {% block title %}{{ t('page.personal') }} · OpenArtifact{% endblock %}
 {% block page_styles %}<link rel="stylesheet" href="{{ static_url('css/settings.css') }}"><link rel="stylesheet" href="{{ static_url('css/rule-builder.css') }}">{% endblock %}
 {% block content %}
@@ -21,4 +22,4 @@
 </div>
 {{ confirm_modal("storage-confirm", t('storage.confirm_title'), note="data-storage-note") }}
 {% endblock %}
-{% block scripts %}<script type="module" src="{{ static_url('js/settings/personal-page.js') }}"></script>{% endblock %}
+{% block scripts %}<script type="module" src="{{ static_url(entry_module) }}"></script>{% endblock %}

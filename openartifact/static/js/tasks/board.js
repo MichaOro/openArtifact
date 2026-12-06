@@ -672,7 +672,15 @@ export class Board {
       this.#clearError();
     } catch (error) {
       this.showError(error.message || t("tasks.board.artifacts_could_not_be_loaded"), { retry: true });
+    } finally {
+      this.#settled();
     }
+  }
+
+  /** The first answer of the cards is there (drawn, or failed and the alert offers a retry): the server's placeholders in the lanes are gone and the board is no longer busy. */
+  #settled() {
+    this.element.setAttribute("aria-busy", "false");
+    this.element.querySelectorAll(".lane__loading").forEach((placeholder) => placeholder.remove());
   }
 
   /** Create the card, or update it (and move it between lanes) if it exists. */

@@ -31,4 +31,6 @@ startEditor({
     registerScreenReader(() => editorScreen(editor)); // what the assistant reads when it asks what is on the screen (card #289)
     return editor;
   },
-}).catch(() => new AlertBar(root.querySelector("[data-alert]")).show(t("editor.editor_main.editor_could_not_be_loaded")));
+})
+  .catch(() => new AlertBar(root.querySelector("[data-alert]")).show(t("editor.editor_main.editor_could_not_be_loaded")))
+  .finally(() => root.setAttribute("aria-busy", "false")); // drawn, or failed and said so

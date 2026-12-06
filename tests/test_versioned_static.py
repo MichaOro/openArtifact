@@ -15,7 +15,7 @@ from openartifact.config import Settings
 from openartifact.distribution import build_core
 from openartifact.ui.modules import manifest
 from openartifact.web.assets import install_assets, static_files
-from openartifact.web.static import StaticUrls, fingerprint
+from openartifact.web.static import ModuleGraph, StaticUrls, fingerprint
 from openartifact_core import (
     Distribution,
     DistributionContext,
@@ -245,3 +245,131 @@ def test_the_directories_of_an_installed_distribution_are_covered_by_the_build(
     with_notes = install_assets(core, Jinja2Templates(directory=str(PACKAGE / "templates")))
     without = install_assets(build_core(), Jinja2Templates(directory=str(PACKAGE / "templates")))
     assert fingerprint(with_notes, fallback="1") != fingerprint(without, fallback="1")
+
+
+# ── the hints that let a page fetch its modules as one flat set ──
+
+PRELOAD = re.compile(r'<link rel="modulepreload" href="([^"]+)">')
+
+
+def graph_of(static: Path, *entries: str, cache: bool = True) -> list[str]:
+    return ModuleGraph([static], StaticUrls("v0123456789ab"), cache=cache)(*entries)
+
+
+def test_the_graph_lists_what_the_entry_imports_level_by_level_each_file_once(
+    tmp_path: Path,
+) -> None:
+    js = tmp_path / "js"
+    write(
+        js / "main.js",
+        'import { a } from "./a.js";\nimport {\n  b,\n  c,\n} from "./sub/b.js";\nimport "./side.js";\nexport * from "./re.js";\n',
+    )
+    write(js / "a.js", 'import { c } from "./sub/c.js";\nexport const a = c;\n')
+    write(
+        js / "sub" / "b.js",
+        'import { a } from "../a.js";\nimport { c } from "./c.js";\nexport const b = 1, c2 = c, a2 = a;\n',
+    )
+    write(js / "sub" / "c.js", "export const c = 1;\n")
+    write(js / "side.js", "document.title = 'x';\n")
+    write(js / "re.js", "export const r = 1;\n")
+    found = graph_of(tmp_path, "js/main.js")
+    base = "/static/v0123456789ab/js/"
+    assert found == [
+        base + name for name in ("main.js", "a.js", "sub/b.js", "side.js", "re.js", "sub/c.js")
+    ]
+    assert (
+        graph_of(tmp_path, "/static/js/main.js", "js/a.js") == found
+    )  # the URL of a slot and a second entry that is part of the first
+
+
+def test_the_graph_leaves_out_what_is_not_a_static_import_of_a_file(tmp_path: Path) -> None:
+    js = tmp_path / "js"
+    write(
+        js / "main.js",
+        '// import { x } from "./commented.js";\n'
+        '/* import { y } from "./block.js"; */\n'
+        'import { here } from "./here.js";\n'
+        'import { gone } from "./gone.js";\n'  # no such file: a hint for it would cost a request that fails
+        'import { away } from "../../outside.js";\n'
+        'import { bare } from "some-package";\n'
+        'const later = () => import("./later.js");\n'  # only when something happens: not the first screen
+        '/** @param {import("./typed.js").Typed} t */\n'
+        'const text = "see https://example.org/a//b";\n',
+    )
+    for name in ("here", "later", "commented", "block", "typed"):
+        write(js / f"{name}.js", f"export const {name} = 1;\n")
+    write(tmp_path / "outside.js", "export const away = 1;\n")
+    assert graph_of(tmp_path, "js/main.js") == [
+        "/static/v0123456789ab/js/main.js",
+        "/static/v0123456789ab/js/here.js",
+    ]
+    assert graph_of(tmp_path, "js/nothing.js") == []
+
+
+def test_the_graph_reads_the_directories_in_order_and_each_file_by_the_first_that_has_it(
+    tmp_path: Path,
+) -> None:
+    write(tmp_path / "core" / "js" / "main.js", 'import "./x.js";\n')
+    write(tmp_path / "core" / "js" / "x.js", 'import "./core-only.js";\n')
+    write(tmp_path / "core" / "js" / "core-only.js", "")
+    write(
+        tmp_path / "dist" / "js" / "x.js", 'import "./dist-only.js";\n'
+    )  # the second directory's copy is never served
+    write(tmp_path / "dist" / "js" / "dist-only.js", "")
+    write(tmp_path / "dist" / "js" / "added.js", 'import "./x.js";\n')
+    graph = ModuleGraph([tmp_path / "core", tmp_path / "dist"], StaticUrls("v0123456789ab"))
+    assert [u.rsplit("/", 1)[1] for u in graph("js/main.js", "js/added.js")] == [
+        "main.js",
+        "x.js",
+        "core-only.js",
+        "added.js",
+    ]
+
+
+def test_the_graph_is_made_once_per_build_and_read_again_in_development(tmp_path: Path) -> None:
+    write(tmp_path / "js" / "main.js", 'import "./a.js";\n')
+    write(tmp_path / "js" / "a.js", "")
+    write(tmp_path / "js" / "b.js", "")
+    once = ModuleGraph([tmp_path], StaticUrls("v0123456789ab"))
+    again = ModuleGraph([tmp_path], StaticUrls("v0123456789ab"), cache=False)
+    assert len(once("js/main.js")) == len(again("js/main.js")) == 2
+    write(tmp_path / "js" / "main.js", 'import "./a.js";\nimport "./b.js";\n')
+    assert len(once("js/main.js")) == 2
+    assert len(again("js/main.js")) == 3
+
+
+def test_the_board_and_the_editors_name_their_modules_for_the_browser_to_fetch_at_once(
+    client: TestClient,
+) -> None:
+    board = PRELOAD.findall(client.get("/").text)
+    assert board[0].endswith("/js/tasks/main.js")  # the page's own module first
+    assert any(url.endswith("/js/main.js") for url in board)  # the shell's script
+    assert any(url.endswith("/js/tasks/main.js") for url in board)
+    assert any(url.endswith("/js/tasks/board.js") for url in board)  # a module far down the imports
+    assert len(board) == len(set(board)) > 100
+    editor = PRELOAD.findall(client.get("/pipelines").text)  # the list of the pipelines
+    assert any(url.endswith("/js/editor/list.js") for url in editor)
+    pipeline = client.post("/api/pipelines", json={"name": "Flow"}).json()
+    opened = PRELOAD.findall(client.get(f"/pipelines/{pipeline['slug']}").text)
+    assert any(url.endswith("/js/editor/editor-main.js") for url in opened)
+    assert any(url.endswith("/js/editor/editor.js") for url in opened)
+
+
+def test_every_hint_of_every_page_names_a_file_the_app_serves_under_the_build_of_the_page(
+    client: TestClient,
+) -> None:
+    named = 0
+    for path in page_paths():
+        response = client.get(path, follow_redirects=False)
+        if response.status_code != 200 or "text/html" not in response.headers["content-type"]:
+            continue
+        hints = PRELOAD.findall(response.text)
+        builds = {re.match(rf"/static/({BUILD})/", url).group(1) for url in hints}  # type: ignore[union-attr]
+        assert len(builds) <= 1, path
+        for url in hints:
+            assert client.get(url).headers["cache-control"] == IMMUTABLE, (path, url)
+        entry = re.search(r'<script type="module" src="([^"]+)"', response.text)
+        if entry and hints:
+            assert entry.group(1) in hints, path  # the page's own script is among the hints
+        named += len(hints)
+    assert named > 300

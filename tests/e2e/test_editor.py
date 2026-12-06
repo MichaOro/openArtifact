@@ -85,6 +85,35 @@ def test_pipeline_name_is_required(page: Page, base_url: str, api: httpx.Client)
 # ── editor ────────────────────────────────────────────────────────────
 
 
+def test_the_frame_and_the_toolbar_are_there_before_the_graph_and_the_editor_is_busy_until_it_is_drawn(
+    page: Page, base_url: str, api: httpx.Client
+) -> None:
+    """The server makes the canvas frame and the toolbar: with the graph still on its way they are shown, the editor busy; the graph's answer
+    draws the nodes and ends the busy state."""
+    pipeline = api.post("/api/pipelines", json={"name": "Flow"}).json()
+    held: list[Route] = []
+    released: list[bool] = []
+
+    def hold(route: Route) -> None:
+        if released:
+            route.continue_()
+        else:
+            held.append(route)
+
+    page.route(re.compile(r".*/api/pipelines/[^/?]+$"), hold)
+    page.goto(f"{base_url}/pipelines/{pipeline['slug']}")
+    expect(page.locator(".ge-viewport")).to_be_visible()
+    expect(page.locator(".ge-bar")).to_be_visible()
+    expect(page.locator(".ge-editor")).to_have_attribute("aria-busy", "true")
+    assert page.locator(".ge-node").count() == 0
+    eventually(lambda: bool(held), True)  # the graph was asked for and is held
+    released.append(True)
+    for route in held:
+        route.continue_()
+    expect(page.locator(".ge-node").first).to_be_visible()
+    expect(page.locator(".ge-editor")).to_have_attribute("aria-busy", "false")
+
+
 def test_add_stage_and_actions_and_they_persist(
     page: Page, base_url: str, api: httpx.Client
 ) -> None:
