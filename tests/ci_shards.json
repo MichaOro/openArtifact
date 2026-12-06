@@ -325,6 +325,7 @@
         "tests/test_rules.py": {"tests": 13, "seconds": 6.9, "basis": "estimate", "block": 4},
         "tests/test_run_context.py": {"tests": 67, "seconds": 52.0, "basis": "estimate", "block": 2},
         "tests/test_run_files.py": {"tests": 14, "seconds": 13.0, "basis": "estimate", "block": 4},
+        "tests/test_run_lifecycle_matrix.py": {"tests": 54, "seconds": 59.4, "basis": "estimate", "block": 3},
         "tests/test_run_limits.py": {"tests": 10, "seconds": 15.1, "basis": "measured", "block": 1},
         "tests/test_runtime.py": {"tests": 46, "seconds": 18.1, "basis": "estimate", "block": 3},
         "tests/test_runtime_agent.py": {"tests": 25, "seconds": 7.5, "basis": "estimate", "block": 1},

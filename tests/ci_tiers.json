@@ -110,7 +110,8 @@
         "tests/test_engine_state_owners_stop_gate.py", "tests/test_engine_state_owners_waker.py",
         "tests/test_start_cancel.py", "tests/test_queue_mirror_order.py", "tests/test_shutdown_tail.py",
         "tests/test_admission_interleavings.py", "tests/test_engine_container_ownership.py",
-        "tests/test_wake_outcome.py", "tests/test_engine_gates_read_only.py", "tests/test_end_action.py"
+        "tests/test_wake_outcome.py", "tests/test_engine_gates_read_only.py", "tests/test_end_action.py",
+        "tests/test_run_lifecycle_matrix.py"
       ]
     },
     {
