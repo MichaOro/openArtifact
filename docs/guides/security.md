@@ -132,8 +132,8 @@ invitation gives at most *maintain*); it never merges or
 closes a pull request or deletes a branch. Give its token only the scopes the flow needs, best a fine-grained token on
 one repository. The *Postgres node* and *Postgres Tool* run one
 statement with the values as bound parameters, never as SQL text, and read-only by the database's own enforcement unless
-*Allow changes* is on; that switch is no replacement for a database role with only the privileges the statement needs, so
-connect with such a role, and with TLS (`?sslmode=require`) beyond a trusted network. The connection URL is a secret; it
+*Allow changes* is on; that enforcement is the transaction mode and does not stop a function with a side effect outside the transaction, so
+connect with a role that has read rights only (for a read-only node, and in any case only the privileges the statement needs), and with TLS (`?sslmode=require`) beyond a trusted network. The connection URL is a secret; it
 and its password are masked in results, history and logs, and error texts never contain the URL, the user or the
 address. Connections go through the HTTP node's address guard (metadata addresses never, private ones only with both
 switches). Rows and answers are data from outside, like every node output. A Postgres Tool with *Allow changes* lets the

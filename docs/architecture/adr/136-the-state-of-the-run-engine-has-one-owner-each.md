@@ -6,7 +6,7 @@
 **Superseded by:** —  
 **Amends:** —  
 **Amended by:** —  
-**Implemented in:** `openartifact/engine/stop_switch.py` (`StopGate`), `openartifact/engine/quota.py` (`QuotaGate`), `openartifact/engine/slots.py` (`RunSlots`), `openartifact/engine/queue.py` (`QueueMirror`), `openartifact/engine/admission.py` (`Admission`), `openartifact/engine/waker.py` (`Waker`), `openartifact/engine/state.py` (`EngineState`), `openartifact/engine/end_actions.py` (`EndActions`), `openartifact/engine/runner.py` (`RunEngine` holds them), `tests/test_engine_state_owners.py`  
+**Implemented in:** `openartifact/engine/stop_switch.py` (`StopGate`), `openartifact/engine/quota.py` (`QuotaGate`), `openartifact/engine/slots.py` (`RunSlots`), `openartifact/engine/queue_mirror.py` (`QueueMirror`, handed out by `queue.py` too), `openartifact/engine/admission.py` (`Admission`), `openartifact/engine/waker.py` (`Waker`), `openartifact/engine/state.py` (`EngineState`), `openartifact/engine/end_actions.py` (`EndActions`), `openartifact/engine/runner.py` (`RunEngine` holds them), `tests/test_engine_state_owners_*.py`, `tests/test_engine_container_ownership.py`, `tests/test_admission_interleavings.py`  
 **Affected chapters:** [building block view 5.6](../arc42/05-building-block-view/05.06-execution-engine-internals.md#who-owns-which-state), [5.3](../arc42/05-building-block-view/05.03-backend-components.md)
 
 ## 1. Context
@@ -34,8 +34,8 @@ interface and reaches that state only through the owner.**
 |---|---|---|---|
 | `StopGate` | `stop_switch.py` | the emergency stop as this process last saw it | yes: read at startup and when it is asked, written when it is set |
 | `QuotaGate` | `quota.py` | the weighted quota, the weights, the ledger of what running actions hold | the quota and the weights (personal settings); the ledger lives in the process |
-| `RunSlots` | `slots.py` | the starts on their way, the jobs, the tasks still finishing (`tails`), the parked jobs, the cards being stopped, the operator's cap, the user's limit | only the user's limit (a personal setting) |
-| `QueueMirror` | `queue.py` | the cards that wait in the queue, the starts being written into it, the runs that wait mid-pipeline | yes: `execution_queue` with the state of the execution, brought in step at every wake-up |
+| `RunSlots` | `slots.py` | the starts on their way, the jobs, the tasks still finishing (`tails`), the jobs whose run has saved its end (`saved`), the parked jobs, the cards being stopped, the operator's cap, the user's limit | only the user's limit (a personal setting) |
+| `QueueMirror` | `queue_mirror.py` | the cards that wait in the queue, the starts being written into it, the runs that wait mid-pipeline | yes: `execution_queue` with the state of the execution, brought in step at every wake-up |
 | `Admission` | `admission.py` | no container; the four owners above | — |
 | `Waker` | `waker.py` | the lock of the wake-ups, the wake-ups on their way (whether the application shuts down is the `EngineState` it sets, see the update of 2026-12-06) | no |
 | `EndActions` | `end_actions.py` | what each run asked to be done to its own card when it ends (archive or delete), by card, and which executions are open | no: lives in the process only |
@@ -44,11 +44,11 @@ The rules that hold for all of them:
 
 1. **One place.** An attribute exists in its owner and nowhere else. `RunEngine` has no attribute of the same meaning.
 2. **The four leaves do not know each other.** `StopGate`, `QuotaGate`, `RunSlots` and `QueueMirror` do not use each other
-   and do not import the engine. (The module `queue.py` imports `quota.py` for the text of a note; the class `QueueMirror`
-   uses nothing of it.) What connects them is in `Admission`: who may start, whether a start must queue, whether the next
+   and do not import the engine. (The module `queue.py`, which reads and writes the rows of the queue, imports `quota.py` for the
+   text of a note; `QueueMirror` is in `queue_mirror.py`, which imports only the standard library.) What connects them is in `Admission`: who may start, whether a start must queue, whether the next
    action of a run gets its place in the weighted quota or waits.
 3. **Decisions are synchronous.** Every method of a leaf and of `Admission` that takes part in a decision is a plain
-   function: no `await`, no lock, no session. `admission.py` contains no `async` at all. The engine decides and registers
+   function: no `await`, no lock, no session. `admission.py` has no `async def` and awaits nothing. The engine decides and registers
    in one step of the event loop.
 4. **The wake-ups are a separate owner.** `Waker` is asynchronous and holds a lock, so it is not part of `Admission`. Its
    lock lets one wake-up at a time work on the queue; it is not what keeps a place from being given twice (rule 3 is).
@@ -136,7 +136,7 @@ entry, otherwise the run has ended and the caller applies the action with `apply
 
 Two things in the text above were true only by convention and are now true by construction.
 
-- **A check and its mark are one operation of the admission.** `Admission.try_begin_start(task_id, dry_run=False)` checks a start through the API and marks
+- **A check and its mark are one operation of the admission.** `Admission.try_begin_start(task_id, *, dry_run=False)` checks a start through the API and marks
   the card, and `Admission.try_begin_queued(entry)` does the same for the head of the queue. Both are plain functions: no `await`, no lock. They answer
   `None` (the card is marked as having a start on its way), a `StartRefusal` (nothing is marked; `refusal_error` gives the 409) or, for a real start that
   must wait, `StartRefusal.MUST_QUEUE` (the card is marked as being queued), and for the queue a `WakeHold` (no place, the card is busy, or its stop is on
@@ -181,3 +181,13 @@ application.
 - **A queue row that cannot be cleared is reported.** When a wake-up meets an entry again that it has just left as `gone`, the execution of its row is neither
   queued nor waiting: the wake-up logs one error that names the entry and the execution and says that the row is not removed and holds up the queue behind it
   (first in, first out) until somebody removes it.
+
+## Update (2026-12-06): the text is read against the code
+
+The decision and the earlier updates hold. What was corrected in place because it named a place that has moved or was only partly true: the module of
+`QueueMirror` (`queue_mirror.py`, section 2 and the header), the test files that hold the structure (`test_engine_state_owners_*.py`,
+`test_engine_container_ownership.py`, `test_admission_interleavings.py`), the jobs whose run has saved its end (`RunSlots.saved`) in the list of what
+`RunSlots` holds, the keyword-only `dry_run` of `Admission.try_begin_start`, and rule 2 (the module `queue.py` still imports `quota.py` for the text of a
+note; the class `QueueMirror` imports only the standard library). The owners are objects of one process, as the update of 2026-12-05 says
+([ADR-094](094-one-process-per-data-directory-lock.md)); the size of `runner.py` and the tests that still reach an owner through a private attribute of the
+engine are entries of the risks and debt of the architecture documentation (chapter 11).
