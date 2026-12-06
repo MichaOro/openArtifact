@@ -3115,6 +3115,9 @@ class RunEngine:
                 )
             if current["kind"] == NodeKind.OUTPUT and edge is not None:
                 passed = edge["target_port"] == Ports.PASS
+                says_why: str | None = (
+                    None  # the step says why only when the outputs could not be worked out: a failure that came in is the failed node's
+                )
                 if record and passed:
                     try:  # what the action hands back (ADR-083): worked out where it ends, inside its own inputs
                         walk.outputs = build_outputs(
@@ -3125,10 +3128,20 @@ class RunEngine:
                         if walk.observed and depends_on_skipped(str(error)):
                             raise _not_observable(current["name"]) from error
                         passed, reason = False, str(error)
+                        says_why = reason
                         walk.last_error_kind = "invalid_input"
                 outcome = "pass" if passed else "fail"
                 if record:
-                    await self._record(walk, definition_id, current, outcome, None, None, started)
+                    await self._record(
+                        walk,
+                        definition_id,
+                        current,
+                        outcome,
+                        None,
+                        None,
+                        started,
+                        says_why,
+                    )
                 return bool(passed), (answer or reason) if passed and not record else reason
             try:
                 executor = EXECUTORS.get(kind_of(current["kind"]))
@@ -3450,8 +3463,10 @@ class RunEngine:
         port: str | None,
         result: NodeResult | None,
         started: datetime,
+        reason: str | None = None,
     ) -> None:
-        """Store one step of the run (never logged but as id, kind and outcome: the output may hold anything)."""
+        """Store one step of the run (never logged but as id, kind and outcome: the output may hold anything). A step with no result of its
+        own (the Output of an action) may still say why it failed with ``reason``."""
         logger.info(
             "Node %s (%s) of artifact %s: %s", node["id"], node["kind"], walk.task_id, outcome
         )
@@ -3504,7 +3519,7 @@ class RunEngine:
                     port=port,
                     exit_code=result.exit_code if result else None,
                     output=output,
-                    reason=result.reason if result else None,
+                    reason=result.reason if result else reason,
                     data=result.data if result else None,
                     detail=result.detail if result else None,
                     attempts=result.attempts if result else 1,

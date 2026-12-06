@@ -191,6 +191,20 @@ def test_an_output_that_cannot_be_worked_out_fails_the_action_and_names_the_outp
     assert "output 'missing': ${var.not_set}: variable 'not_set' is not set" in str(run["note"])
 
 
+def test_the_step_of_an_output_that_cannot_be_worked_out_carries_the_reason(
+    ctx_client: TestClient,
+) -> None:
+    broken = [{"name": "missing", "type": "text", "value": "${var.not_set}"}]
+    definition = _greeting_action(ctx_client, INPUTS, broken)
+    pipeline, _ = _stage_with(ctx_client, definition, [{"who": "Ann"}])
+    run = _run(ctx_client, pipeline, "failed")
+    flow = ctx_client.get(f"/api/tasks/{run['task_id']}/executions/{run['id']}/flow").json()
+    (failed,) = [step for step in flow["steps"] if step["outcome"] == "fail"]
+    assert failed["kind"] == "output"  # the page shows the reason at this node
+    assert failed["reason"] == "output 'missing': ${var.not_set}: variable 'not_set' is not set"
+    assert failed["error_kind"] == "invalid_input"
+
+
 def test_a_definition_without_a_contract_runs_as_before_and_leaves_no_result_of_its_node(
     ctx_client: TestClient,
 ) -> None:
